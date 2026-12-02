@@ -1,0 +1,10 @@
+2026-12-02 05:15:06.6493 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage 3f4fa13c-a604-4f8a-8c52-4af4fc737952, Payload: {"schemaVersion":1,"taskId":"<account>:<user>-r5ioajex4ncfqliqcgoxoo67ya","topic":"test_topic","
+2026-12-02 05:15:06.6576 INFO [ssm-session-worker] [<user>-r5ioajex4ncfqliqcgoxoo67ya] [DataBackend] {"DocumentInformation":{"DocumentID":"<user>-r5ioajex4ncfqliqcgoxoo67ya","CommandID":"<user>-r5ioajex4ncfqliqcgoxoo67ya","Asso
+2026-12-02 05:15:06.7859 INFO [ssm-session-worker] [<user>-r5ioajex4ncfqliqcgoxoo67ya] [DataBackend] [pluginName=Standard_Stream] Initiating Handshake with HandshakeTimeout: 15s
+2026-12-02 05:15:07.6479 INFO [ssm-session-worker] [<user>-r5ioajex4ncfqliqcgoxoo67ya] [DataBackend] [pluginName=Standard_Stream] Verifying encryption challenge..
+2026-12-02 05:15:07.6480 INFO [ssm-session-worker] [<user>-r5ioajex4ncfqliqcgoxoo67ya] [DataBackend] [pluginName=Standard_Stream] Encryption challenge confirmed.
+2026-12-02 05:15:07.6480 INFO [ssm-session-worker] [<user>-r5ioajex4ncfqliqcgoxoo67ya] [DataBackend] [pluginName=Standard_Stream] Handshake successfully completed.
+2026-12-02 05:15:40.5181 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage 19eece3c-102d-4c13-b7fa-0d0bd6ece048, Payload: {"schemaVersion":1,"taskId":"<account>:<user>-ppoo9tn8ue37co5g78frqasdx8","topic":"test_topic","
+2026-12-02 05:15:40.5225 INFO [ssm-session-worker] [<user>-ppoo9tn8ue37co5g78frqasdx8] [DataBackend] {"DocumentInformation":{"DocumentID":"<user>-ppoo9tn8ue37co5g78frqasdx8","CommandID":"<user>-ppoo9tn8ue37co5g78frqasdx8","Asso
+2026-12-02 05:15:40.6581 INFO [ssm-session-worker] [<user>-ppoo9tn8ue37co5g78frqasdx8] [DataBackend] [pluginName=Port] Initiating Handshake with HandshakeTimeout: 15s
+2026-12-02 05:15:40.8751 INFO [ssm-session-worker] [<user>-ppoo9tn8ue37co5g78frqasdx8] [DataBackend] [pluginName=Port] Handshake successfully completed.

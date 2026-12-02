@@ -1,0 +1,7 @@
+$ ./clients.sh mi-0b1b7a9598eb61648
+# 2026-12-02T04:43:58Z
+attached variant-a to PowerUserPB-zae-tunnel-confine-client-a
+attached variant-b to PowerUserPB-zae-tunnel-confine-client-b
+attached variant-c to PowerUserPB-zae-tunnel-confine-client-c
+# exit=0
+

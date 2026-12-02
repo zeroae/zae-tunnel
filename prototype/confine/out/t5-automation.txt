@@ -1,0 +1,39 @@
+$ aws ssm create-document --name zae-tunnel-confine-auto-runcmd --document-type Automation --document-format JSON --content file://policies/automation-runcmd.json --query DocumentDescription.Status --output text
+# 2026-12-02T04:54:27Z
+Creating
+# exit=0
+
+$ ./auto.sh mi-0b1b7a9598eb61648 u0
+# 2026-12-02T04:54:31Z
+execution 3a645d46-8125-4eb9-847a-43a90fcb8c56
+[
+    "Success",
+    null,
+    [
+        [
+            "run",
+            "Success"
+        ]
+    ]
+]
+file on the box:
+AUTOMATION-RAN as uid=1500 agentuser at 04:54:32
+# exit=0
+
+$ ./auto.sh mi-08954ef395a42b517 r0
+# 2026-12-02T04:56:04Z
+execution 7ed183b4-78f4-434a-964f-b12f7898ff07
+[
+    "Success",
+    null,
+    [
+        [
+            "run",
+            "Success"
+        ]
+    ]
+]
+file on the box:
+AUTOMATION-RAN as uid=0 root at 04:56:05
+# exit=0
+

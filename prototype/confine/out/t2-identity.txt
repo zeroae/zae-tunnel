@@ -1,0 +1,116 @@
+$ ./recreate.sh u0 user zae-tunnel-confine-u0 02:5a:41:43:00:10
+# 2026-12-02T04:59:45Z
+registration file: {"ManagedInstanceID":"mi-0b1b7a9598eb61648","Region":"us-east-1"}
+2026-12-02 04:59:46.5276 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 04:59:46.5279 INFO Agent will take identity from OnPrem
+2026-12-02 04:59:46.5279 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:59:46.5279 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+mi-0b1b7a9598eb61648	Online	172.17.0.8	zae-tunnel-confine-u0
+3
+# exit=0
+
+$ ./recreate.sh u0 user other-hostname-1 02:5a:41:43:00:10
+# 2026-12-02T05:00:36Z
+registration file: {"ManagedInstanceID":"mi-0b1b7a9598eb61648","Region":"us-east-1"}
+2026-12-02 05:00:37.6494 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:00:37.6497 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:00:37.6497 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:00:37.6503 INFO Agent will take identity from OnPrem
+mi-0b1b7a9598eb61648	Online	172.17.0.8	other-hostname-1
+3
+# exit=0
+
+$ ./recreate.sh u0 user zae-tunnel-confine-u0 02:5a:41:43:00:99
+# 2026-12-02T05:01:23Z
+registration file: {"ManagedInstanceID":"mi-0b1b7a9598eb61648","Region":"us-east-1"}
+2026-12-02 05:01:24.5631 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:01:24.5633 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:01:24.5634 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:01:24.5640 INFO Agent will take identity from OnPrem
+mi-0b1b7a9598eb61648	Online	172.17.0.8	zae-tunnel-confine-u0
+3
+# exit=0
+
+$ ./recreate.sh u0 user other-hostname-2 02:5a:41:43:00:98
+# 2026-12-02T05:02:15Z
+registration file: {"ManagedInstanceID":"mi-0b1b7a9598eb61648","Region":"us-east-1"}
+2026-12-02 05:02:16.1278 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:02:16.1281 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:02:16.1281 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:02:16.1282 INFO Agent will take identity from OnPrem
+mi-0b1b7a9598eb61648	Online	172.17.0.8	other-hostname-2
+3
+# exit=0
+
+$ ./recreate.sh u0 root zae-tunnel-confine-u0 02:5a:41:43:00:10
+# 2026-12-02T05:03:02Z
+registration file: {"ManagedInstanceID":"mi-0b1b7a9598eb61648","Region":"us-east-1"}
+2026-12-02 05:03:03.7639 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:03:03.7640 INFO Agent will take identity from OnPrem
+2026-12-02 05:03:03.7640 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:03:03.7640 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+mi-0b1b7a9598eb61648	Online	172.17.0.8	zae-tunnel-confine-u0
+3
+# exit=0
+
+$ ./recreate.sh u0 user zae-tunnel-confine-u0 02:5a:41:43:00:10
+# 2026-12-02T05:03:55Z
+registration file: Error response from daemon: container c2163a8656be27d005ba665c0fbd12a3c3eda5093198e7c08e951e70ae65a941 is not running
+2026-12-02 05:03:56.1865 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:03:56.1867 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:03:56.1868 INFO Agent will take identity from OnPrem
+2026-12-02 05:03:56.1868 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:04:11.2102 ERROR Error occurred when starting amazon-ssm-agent: failed to start message bus, failed to start health channel: failed to listen on the channel: ipc:///var/lib/amazon/ssm/ipc/health, address in use
+mi-0b1b7a9598eb61648	Online	172.17.0.8	zae-tunnel-confine-u0
+3
+# exit=0
+
+$ ./recreate.sh r0 user zae-tunnel-confine-r0 02:5a:41:43:00:20
+# 2026-12-02T05:04:43Z
+registration file: Error response from daemon: container bcccb08ff6ec5c8d0f2a5d90e4af9526792ffe9f747d7b4fe64878e6f7d15812 is not running
+2026-12-02 05:04:43.8917 INFO Checking if agent identity type EC2 can be assumed
+2026-12-02 05:04:43.8917 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:04:53.8920 ERROR Agent failed to assume any identity
+2026-12-02 05:04:53.8920 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context dead
+2026-12-02 05:04:53.8920 ERROR failed to find identity, retrying: failed to find agent identity
+2026-12-02 05:04:53.8920 INFO Checking if agent identity type CustomIdentity can be assumed
+2026-12-02 05:04:54.3923 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:04:54.3924 INFO Checking if agent identity type EC2 can be assumed
+2026-12-02 05:05:04.3930 ERROR Agent failed to assume any identity
+2026-12-02 05:05:04.3930 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context dead
+2026-12-02 05:05:04.3930 ERROR failed to find identity, retrying: failed to find agent identity
+2026-12-02 05:05:04.3930 INFO Checking if agent identity type CustomIdentity can be assumed
+mi-08954ef395a42b517	Online	172.17.0.9	zae-tunnel-confine-r0
+3
+# exit=0
+
+$ ./recreate.sh r0 root zae-tunnel-confine-r0 02:5a:41:43:00:20
+# 2026-12-02T05:05:35Z
+registration file: {"ManagedInstanceID":"mi-08954ef395a42b517","Region":"us-east-1"}
+2026-12-02 05:05:36.3572 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:05:36.3574 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:05:36.3574 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:05:36.3575 INFO Agent will take identity from OnPrem
+mi-08954ef395a42b517	Online	172.17.0.9	zae-tunnel-confine-r0
+3
+# exit=0
+
+2026-12-02 05:04:11.2102 ERROR Error occurred when starting amazon-ssm-agent: failed to start message bus, failed to start health channel: failed to listen on the channel: ipc:///var/lib/amazon/ssm/ipc/health, address in use
+/s/mi-0b1b7a9598eb61648/document/state/completed
+/s/ipc/health
+/s/ipc/preshutdown
+/s/ipc/termination
+...
+4
+chowned
+$ ./recreate.sh u0 user zae-tunnel-confine-u0 02:5a:41:43:00:10
+# 2026-12-02T05:06:46Z
+registration file: {"ManagedInstanceID":"mi-0b1b7a9598eb61648","Region":"us-east-1"}
+2026-12-02 05:06:47.7400 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:06:47.7406 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:06:47.7406 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 05:06:47.7407 INFO Agent will take identity from OnPrem
+mi-0b1b7a9598eb61648	Online	172.17.0.8	zae-tunnel-confine-u0
+3
+# exit=0
+

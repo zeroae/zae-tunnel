@@ -1,0 +1,12 @@
+2026-12-02 04:52:49.2054 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - agent_job, Id - 12c50c6e-f639-4aa9-9d9d-03ce67e785e2
+2026-12-02 04:52:49.2054 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage 12c50c6e-f639-4aa9-9d9d-03ce67e785e2, Payload: {"schemaVersion":1,"jobId":"aws.ssm.a4c6bfd5-229d-4bec-92b1-13191ae21d8b.mi-0b1b7a9598eb61648","topic":"aws.ss
+2026-12-02 04:52:49.2059 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Sending reply {
+2026-12-02 04:52:49.2124 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - agent_job_reply_ack, Id - 5ffce6a0-11c4-43be-adc6-45d1620bc2d3
+2026-12-02 04:52:49.2124 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] received ack id 3608b105-972e-4b09-bfde-d90c791695d6 for message id 5ffce6a0-11c4-43be-adc6-45d1620bc2d3
+2026-12-02 04:52:49.2124 WARN [ssm-agent-worker] [MessageService] [MGSInteractor] acknowledgement 3608b105-972e-4b09-bfde-d90c791695d6 received but could not find any reply threads running
+2026-12-02 04:52:49.2473 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] received reply for RunCommandResult aws.ssm.a4c6bfd5-229d-4bec-92b1-13191ae21d8b.mi-0b1b7a9598eb61648 with message id 4e7d9154-c67f-490d-926e-59b11b206901
+2026-12-02 04:52:49.2474 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] received reply for RunCommandResult aws.ssm.a4c6bfd5-229d-4bec-92b1-13191ae21d8b.mi-0b1b7a9598eb61648 with message id 4ba76838-933f-4ca2-973c-1ef0d985a857
+2026-12-02 04:52:49.2474 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Sending reply {
+2026-12-02 04:52:49.2475 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Sending reply {
+      2 "topic":"aws.ssm.sendCommand"
+     11 "topic":"test_topic"

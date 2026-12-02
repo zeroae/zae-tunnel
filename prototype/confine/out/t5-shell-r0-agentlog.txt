@@ -1,0 +1,16 @@
+2026-12-02 04:57:16.0291 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - interactive_shell, Id - 25226bd8-7f94-49d5-a931-b8f8055694da
+2026-12-02 04:57:16.0347 ERROR [ssm-session-worker] [<user>-3hlava9ds97d4hbtti8h76sju8] filewatcher listener encountered error when start watcher: too many open files
+2026-12-02 04:57:16.0348 ERROR [ssm-session-worker] [<user>-3hlava9ds97d4hbtti8h76sju8] failed to create channel: too many open files
+2026-12-02 04:57:29.0126 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-3hlava9ds97d4hbtti8h76sju8] write file /var/lib/amazon/ssm/mi-08954ef395a42b517/channels/<user>-3hlava9ds97d4hbtti8h76sju8/tmp/master-20261202045716-001 encountered erro
+2026-12-02 04:57:29.0126 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-3hlava9ds97d4hbtti8h76sju8] failed to send message to ipc channel: open /var/lib/amazon/ssm/mi-08954ef395a42b517/channels/<user>-3hlava9ds97d4hbtti8h76sju8/tmp/master-20
+2026-12-02 04:57:29.0126 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-3hlava9ds97d4hbtti8h76sju8] messaging worker encountered error: open /var/lib/amazon/ssm/mi-08954ef395a42b517/channels/<user>-3hlava9ds97d4hbtti8h76sju8/tmp/master-20261
+2026-12-02 04:57:29.0127 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-3hlava9ds97d4hbtti8h76sju8] document state during messaging worker error: InProgress
+2026-12-02 04:57:29.0127 WARN [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-3hlava9ds97d4hbtti8h76sju8] file watcher remove error: can't remove non-existent inotify watch for: /var/lib/amazon/ssm/mi-08954ef395a42b517/channels/<user>-3hlava9ds97d4
+2026-12-02 04:57:37.1060 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - interactive_shell, Id - 09a121e4-dca8-454f-9d03-01f03f70d581
+2026-12-02 04:57:37.1063 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-tl9ai8yr7pa5roxaf9lo6ylv7u] filewatcher listener encountered error when start watcher: too many open files
+2026-12-02 04:57:37.1064 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-tl9ai8yr7pa5roxaf9lo6ylv7u] failed to create ipc channel: too many open files
+2026-12-02 04:57:37.1067 ERROR [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-tl9ai8yr7pa5roxaf9lo6ylv7u] failed to prepare outofproc executer, falling back to InProc Executer
+ls: cannot access '/etc/sudoers.d/': No such file or directory
+amazon-ssm-agent.log
+audits
+errors.log

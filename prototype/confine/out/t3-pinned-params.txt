@@ -1,0 +1,98 @@
+$ ./sess.sh t3-doc2-noparams sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080-params localPortNumber=18111 18111
+# 2026-12-02T04:39:02Z
+--- forwarded curl (127.0.0.1:18111):
+confine app on 8080 at zae-tunnel-confine-u0
+ [curl rc=0]
+terminated <user>-gyjglstdploey8nhdtcxqsae2a
+--- client output:
+
+Starting session with SessionId: <user>-gyjglstdploey8nhdtcxqsae2a
+Port 18111 opened for sessionId <user>-gyjglstdploey8nhdtcxqsae2a.
+Waiting for connections...
+
+Connection accepted for session [<user>-gyjglstdploey8nhdtcxqsae2a]
+# exit=0
+
+$ ./sess.sh t3-doc2-portNumber8081 sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080-params portNumber=8081,localPortNumber=18112 18112
+# 2026-12-02T04:39:12Z
+--- forwarded curl (127.0.0.1:18112):
+confine app on 8080 at zae-tunnel-confine-u0
+ [curl rc=0]
+terminated <user>-kxcr7pd2gls8sprpf34yaex6ha
+--- client output:
+
+Starting session with SessionId: <user>-kxcr7pd2gls8sprpf34yaex6ha
+Port 18112 opened for sessionId <user>-kxcr7pd2gls8sprpf34yaex6ha.
+Waiting for connections...
+
+Connection accepted for session [<user>-kxcr7pd2gls8sprpf34yaex6ha]
+# exit=0
+
+$ ./sess.sh t3-doc2-host-peer sso mi-0b1b7a9598eb61648 host=172.17.0.9,portNumber=9000,localPortNumber=18113 18113
+# 2026-12-02T04:39:27Z
+--- forwarded curl (127.0.0.1:):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (ParamValidation): Error parsing parameter '--parameters': Expected: '=', received: 'EOF' for input:
+ 18113
+     ^
+# exit=0
+
+$ ./sess.sh t3-doc2-undeclared sso mi-0b1b7a9598eb61648 remoteHost=172.17.0.9,localPortNumber=18114 18114
+# 2026-12-02T04:39:37Z
+--- forwarded curl (127.0.0.1:):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (ParamValidation): Error parsing parameter '--parameters': Expected: '=', received: 'EOF' for input:
+ 18114
+     ^
+# exit=0
+
+$ ./sess.sh t3-doc2-host-peer sso mi-0b1b7a9598eb61648 {"host":["172.17.0.9"],"portNumber":["9000"],"localPortNumber":["18113"]} 18113
+# 2026-12-02T04:39:52Z
+--- forwarded curl (127.0.0.1:):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (ParamValidation): Error parsing parameter '--parameters': Expected: '=', received: 'EOF' for input:
+ 18113
+     ^
+# exit=0
+
+$ ./sess.sh t3-doc2-undeclared sso mi-0b1b7a9598eb61648 {"remoteHost":["172.17.0.9"],"localPortNumber":["18114"]} 18114
+# 2026-12-02T04:40:02Z
+--- forwarded curl (127.0.0.1:):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (ParamValidation): Error parsing parameter '--parameters': Expected: '=', received: 'EOF' for input:
+ 18114
+     ^
+# exit=0
+
+$ ./sess.sh t3-doc2-host-peer sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080-params host=172.17.0.9,portNumber=9000,localPortNumber=18113 18113
+# 2026-12-02T04:42:49Z
+--- forwarded curl (127.0.0.1:18113):
+confine app on 8080 at zae-tunnel-confine-u0
+ [curl rc=0]
+terminated <user>-lanv78679gsqruus5gvnejatoi
+--- client output:
+
+Starting session with SessionId: <user>-lanv78679gsqruus5gvnejatoi
+Port 18113 opened for sessionId <user>-lanv78679gsqruus5gvnejatoi.
+Waiting for connections...
+
+Connection accepted for session [<user>-lanv78679gsqruus5gvnejatoi]
+# exit=0
+
+$ ./sess.sh t3-doc2-undeclared sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080-params remoteHost=172.17.0.9,localPortNumber=18114 18114
+# 2026-12-02T04:42:59Z
+--- forwarded curl (127.0.0.1:18114):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (InvalidParameters) when calling the StartSession operation: Parameter "remoteHost" is not defined in the document.
+# exit=0
+

@@ -1,0 +1,1 @@
+{"schemaVersion":"1.0","description":"zae-tunnel confine test: a shell session document that turns Run As on for this document only","sessionType":"Standard_Stream","inputs":{"runAsEnabled":true,"runAsDefaultUser":"nobody","idleSessionTimeout":"20","shellProfile":{"linux":"","windows":""}}}

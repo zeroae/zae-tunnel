@@ -1,0 +1,65 @@
+$ aws ssm create-document --name zae-tunnel-confine-port-8080 --document-type Session --document-format JSON --content file://policies/doc-pinned.json --query DocumentDescription.[Name,Status,Parameters[].Name] --output text
+# 2026-12-02T04:37:55Z
+zae-tunnel-confine-port-8080	Creating	None
+# exit=0
+
+$ aws ssm create-document --name zae-tunnel-confine-port-8080-params --document-type Session --document-format JSON --content file://policies/doc-pinned-params.json --query DocumentDescription.[Name,Status,Parameters[].Name] --output text
+# 2026-12-02T04:37:56Z
+zae-tunnel-confine-port-8080-params	Creating
+portNumber	localPortNumber	host
+# exit=0
+
+$ ./sess.sh t3-doc1-noparams sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080  18101
+# 2026-12-02T04:38:05Z
+--- forwarded curl (127.0.0.1:18101):
+ [curl rc=7]
+terminated <user>-y2foz6bzsx44fu7i5g5g9rfos8
+--- client output:
+
+Starting session with SessionId: <user>-y2foz6bzsx44fu7i5g5g9rfos8
+Port 40927 opened for sessionId <user>-y2foz6bzsx44fu7i5g5g9rfos8.
+Waiting for connections...
+# exit=0
+
+$ ./sess.sh t3-doc1-portNumber8081 sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080 portNumber=8081 18102
+# 2026-12-02T04:38:15Z
+--- forwarded curl (127.0.0.1:18102):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (InvalidParameters) when calling the StartSession operation: Document does not allow parameters.
+# exit=0
+
+$ ./sess.sh t3-doc1-localPortNumber sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080 localPortNumber=18103 18103
+# 2026-12-02T04:38:25Z
+--- forwarded curl (127.0.0.1:18103):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (InvalidParameters) when calling the StartSession operation: Document does not allow parameters.
+# exit=0
+
+$ ./sess.sh t3-doc1-host sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080 host=172.17.0.9,portNumber=9000 18104
+# 2026-12-02T04:38:35Z
+--- forwarded curl (127.0.0.1:18104):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (InvalidParameters) when calling the StartSession operation: Document does not allow parameters.
+# exit=0
+
+$ ./sess.sh t3-doc1-noparams-retry sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080  0
+# 2026-12-02T04:38:51Z
+--- forwarded curl (127.0.0.1:37145):
+confine app on 8080 at zae-tunnel-confine-u0
+ [curl rc=0]
+terminated <user>-sltsox5df5puvpp9gr3x4pjtn8
+--- client output:
+
+Starting session with SessionId: <user>-sltsox5df5puvpp9gr3x4pjtn8
+Port 37145 opened for sessionId <user>-sltsox5df5puvpp9gr3x4pjtn8.
+Waiting for connections...
+
+Connection accepted for session [<user>-sltsox5df5puvpp9gr3x4pjtn8]
+# exit=0
+

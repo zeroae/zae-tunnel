@@ -1,0 +1,6 @@
+$ ./box.sh u0 user unset PowerUserPB-zae-tunnel-confine-node chown 10
+# 2026-12-02T04:33:01Z
+prep: ran chown as root (one-time root step)
+started zae-tunnel-confine-u0 as user (activation 9b90f1a4-d864-480f-9a3d-c1366b49fee4)
+# exit=0
+

@@ -1,0 +1,25 @@
+2026-12-02 04:58:53.1802 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:58:53.1763 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage a681b9ad-1e51-4bd1-9e43-5ce0fd527724, Payload: {"schemaVersion":1,"taskId":"<account>:<user>-t9nl7gytpq6rauptb8drh3yciq","topic":"test_topic","content":"{\"RunAsUser\":\"\",\"Parameters\":{},\"DocumentContent\":{\"schemaVersion\":\"1.0\",\"inpu
+2026-12-02 04:58:53.1802 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Manifest because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:58:53.1802 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:58:53.1802 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/InstanceFingerprint because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:58:53.1803 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Store/RegistrationKey because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:58:53.1762 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - interactive_shell, Id - a681b9ad-1e51-4bd1-9e43-5ce0fd527724
+2026-12-02 04:58:53.1800 INFO ssm-session-worker - v3.3.5828.0
+2026-12-02 04:58:53.1800 INFO picking up runtime config identity selector
+2026-12-02 04:58:53.1764 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] document <user>-t9nl7gytpq6rauptb8drh3yciq submission started
+2026-12-02 04:58:53.1801 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 04:58:53.1803 INFO Agent will take identity from OnPrem
+2026-12-02 04:58:53.1766 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] document <user>-t9nl7gytpq6rauptb8drh3yciq submission ended
+2026-12-02 04:58:53.1773 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-t9nl7gytpq6rauptb8drh3yciq] inter process communication started at /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/channels/<user>-t9nl7gytpq6rauptb8drh3yciq
+2026-12-02 04:58:53.1803 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] document: <user>-t9nl7gytpq6rauptb8drh3yciq worker started
+2026-12-02 04:58:53.1804 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] inter process communication started at /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/channels/<user>-t9nl7gytpq6rauptb8drh3yciq
+2026-12-02 04:58:53.1805 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] [DataBackend] received plugin config message
+2026-12-02 04:58:53.1807 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] [DataBackend] Running plugin Standard_Stream Standard_Stream
+2026-12-02 04:58:53.1872 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] [DataBackend] [pluginName=Standard_Stream] Setting up datachannel for session: <user>-t9nl7gytpq6rauptb8drh3yciq, requestId: 38539473-dbb4-40f4-90b4-4c673f22df8c, clientId: 
+2026-12-02 04:58:53.2545 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] [DataBackend] [pluginName=Standard_Stream] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/<user>-t9nl7gytpq6rauptb8drh3yciq?role=publish_subscribe
+2026-12-02 04:58:53.1762 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - interactive_shell, Id - a681b9ad-1e51-4bd1-9e43-5ce0fd527724
+2026-12-02 04:58:53.1763 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage a681b9ad-1e51-4bd1-9e43-5ce0fd527724, Payload: {"schemaVersion":1,"taskId":"<account>:<user>-t9nl7gytpq6rauptb8drh3yciq","topic":"test_topic","content":"{\"RunAsUser\":\"\",\"Parameters\":{},\"DocumentContent\":{\"schemaVersion\":\"1.0\",\"inputs\":{\"runAsDefaultUser\":\"nobody\",\"runAsEnabled\":true,\"idleSession
+2026-12-02 04:58:53.1805 INFO [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] [DataBackend] {"DocumentInformation":{"DocumentID":"<user>-t9nl7gytpq6rauptb8drh3yciq","CommandID":"<user>-t9nl7gytpq6rauptb8drh3yciq","AssociationID":"","InstanceID":"mi-0b1b7a9598eb61648","MessageID":"<user>-t9nl7gytpq6rauptb8drh3yciq","RunID":"2026-12-02T04-58-53.176Z","CreatedDate":"58888-11-30 13:26:12 +0000 UTC","DocumentName
+2026-12-02 04:58:53.3123 ERROR [ssm-session-worker] [<user>-t9nl7gytpq6rauptb8drh3yciq] [DataBackend] [pluginName=Standard_Stream] Unable to start command: the agent must run as root to use RunAs
+2026-12-02 04:58:55.3138 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [<user>-t9nl7gytpq6rauptb8drh3yciq] requested terminate messaging worker, destroying the channel

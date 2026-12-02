@@ -1,0 +1,121 @@
+$ ./try.sh u0-shell sso mi-0b1b7a9598eb61648 -  echo SHELL: $(id); echo HOME=$HOME; sudo -n id 2>&1 | head -1; echo parent: $(ps -o user= -p $PPID) $(ps -o args= -p $PPID | cut -c1-60)\nexit\n
+# 2026-12-02T04:57:00Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[u0-shell role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-dpd439fij94azff39jnvzjqrc4
+$ echo SHELL: $(id); echo HOME=$HOME; sudo -n id 2>&1 | head -1; echo parent: $(ps -o user= -p $PPID) $(ps -o args= -p $PPID | cut -c1-60)
+exit
+SHELL: uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+HOME=/home/agentuser
+sh: 1: sudo: not found
+parent: agentuser /usr/bin/ssm-session-worker <user>-dpd439fij94azf
+$ 
+
+Exiting session with sessionId: <user>-dpd439fij94azff39jnvzjqrc4.
+
+# exit=0
+
+$ ./try.sh r0-shell sso mi-08954ef395a42b517 -  echo SHELL: $(id); echo HOME=$HOME; sudo -n id 2>&1 | head -1\nexit\n
+# 2026-12-02T04:57:15Z
+terminated <user>-3hlava9ds97d4hbtti8h76sju8
+RESULT[r0-shell role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-3hlava9ds97d4hbtti8h76sju8
+# exit=0
+
+$ ./try.sh r0-shell-retry sso mi-08954ef395a42b517 -  echo SHELL: $(id); echo HOME=$HOME; cat /etc/sudoers.d/ssm-agent-users\nexit\n
+# 2026-12-02T04:57:36Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[r0-shell-retry role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-tl9ai8yr7pa5roxaf9lo6ylv7u
+# exit=0
+
+$ ./try.sh r0-shell-retry2 sso mi-08954ef395a42b517 -  echo SHELL: $(id); echo HOME=$HOME; cat /etc/sudoers.d/ssm-agent-users\nexit\n
+# 2026-12-02T04:58:13Z
+terminated <user>-4hplz8oaojgb2ejpfp2da3gyda
+RESULT[r0-shell-retry2 role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-4hplz8oaojgb2ejpfp2da3gyda
+# exit=0
+
+$ aws ssm create-document --name zae-tunnel-confine-shell-runas --document-type Session --document-format JSON --content file://policies/doc-shell-runas.json --query DocumentDescription.Status --output text
+# 2026-12-02T04:58:48Z
+Creating
+# exit=0
+
+$ ./try.sh u0-shell-runas sso mi-0b1b7a9598eb61648 zae-tunnel-confine-shell-runas  echo SHELL: $(id)\nexit\n
+# 2026-12-02T04:58:52Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[u0-shell-runas role=sso doc=zae-tunnel-confine-shell-runas]: SESSION OPENED
+
+Starting session with SessionId: <user>-t9nl7gytpq6rauptb8drh3yciq
+# exit=0
+
+$ ./try.sh u0-interactive-command sso mi-0b1b7a9598eb61648 AWS-StartInteractiveCommand command=id
+# 2026-12-02T05:25:24Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[u0-interactive-command role=sso doc=AWS-StartInteractiveCommand]: SESSION OPENED
+
+Starting session with SessionId: <user>-4fh74zje3746n7xjgx9dbivyhu
+uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+
+
+Exiting session with sessionId: <user>-4fh74zje3746n7xjgx9dbivyhu.
+
+# exit=0
+
+$ ./try.sh r0-shell-retry3 sso mi-08954ef395a42b517 -  echo SHELL: $(id)\nexit\n
+# 2026-12-02T05:25:45Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[r0-shell-retry3 role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-yareztpybyctzj2hapcj4c2ffi
+$ echo SHELL: $(id)
+exit
+SHELL: uid=1501(ssm-user) gid=1501(ssm-user) groups=1501(ssm-user)
+$ 
+
+Exiting session with sessionId: <user>-yareztpybyctzj2hapcj4c2ffi.
+
+# exit=0
+
+$ ./try.sh r0-shell-sudoers sso mi-08954ef395a42b517 -  cat /etc/sudoers.d/ssm-agent-users; ls -l /etc/sudoers.d\nexit\n
+# 2026-12-02T05:26:09Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[r0-shell-sudoers role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-sg2pbjib7g7jp2pf5sajyad3qi
+$ cat /etc/sudoers.d/ssm-agent-users; ls -l /etc/sudoers.d
+exit
+cat: /etc/sudoers.d/ssm-agent-users: No such file or directory
+ls: cannot access '/etc/sudoers.d': No such file or directory
+$ 
+
+Exiting session with sessionId: <user>-sg2pbjib7g7jp2pf5sajyad3qi.
+
+# exit=0
+
+$ ./try.sh r0-shell-runas sso mi-08954ef395a42b517 zae-tunnel-confine-shell-runas  echo SHELL: $(id)\nexit\n
+# 2026-12-02T05:26:29Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[r0-shell-runas role=sso doc=zae-tunnel-confine-shell-runas]: SESSION OPENED
+
+Starting session with SessionId: <user>-lbfvs6pgrt2p4qvjzj688zhg6u
+$ echo SHELL: $(id)
+exit
+SHELL: uid=65534(nobody) gid=65534(nogroup) groups=65534(nogroup)
+$ 
+
+Exiting session with sessionId: <user>-lbfvs6pgrt2p4qvjzj688zhg6u.
+
+# exit=0
+

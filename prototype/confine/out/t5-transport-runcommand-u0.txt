@@ -1,0 +1,41 @@
+2026-12-02 04:51:10.2302 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Telemetry initialized
+2026-12-02 04:51:10.2302 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Init the cloudwatchlogs publisher
+2026-12-02 04:51:10.2302 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] document: ba8b8eda-4441-46b4-9b1e-5e08dbf08582 worker started
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:configurePackage
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:downloadContent
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:softwareInventory
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:runPowerShellScript
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:updateSsmAgent
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:configureDocker
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:runDockerAction
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:runDocument
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] Successfully loaded platform independent plugin aws:refreshAssociation
+2026-12-02 04:51:10.2244 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - agent_job, Id - 7cc6b7f1-b8e6-422f-b67c-f2c177f2095b
+2026-12-02 04:51:10.2298 INFO ssm-document-worker - v3.3.5828.0
+2026-12-02 04:51:10.2301 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault because EnforceWorkspaceRootOwnership is disabled
+2026-12-02 04:51:10.2299 INFO picking up runtime config identity selector
+2026-12-02 04:51:10.2300 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 04:51:10.2302 INFO Agent will take identity from OnPrem
+2026-12-02 04:51:10.2302 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] document: ba8b8eda-4441-46b4-9b1e-5e08dbf08582 worker started
+2026-12-02 04:51:10.2303 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] inter process communication started at /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/channels/ba8b8eda-4441-46b4-9b1e-5e08dbf08582
+2026-12-02 04:51:10.2306 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] received plugin config message
+2026-12-02 04:51:10.2309 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] Running plugin aws:runShellScript aws:runShellScript
+2026-12-02 04:51:10.2311 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] [pluginName=aws:runShellScript] aws:runShellScript started with configuration {<nil> map[id:0.aws:runShellScript runCommand:[echo "whoami=$(whoami) HOME=$HOME"; id
+2026-12-02 04:51:10.3006 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] Sending plugin aws:runShellScript completion message
+2026-12-02 04:51:10.3007 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] document execution complete
+2026-12-02 04:51:10.3008 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] sending document complete response...
+2026-12-02 04:51:10.3010 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] [DataBackend] stopping ipc worker...
+2026-12-02 04:51:10.3010 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] requested shutdown, prepare to stop messaging
+2026-12-02 04:51:10.3010 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] worker listener stopped on path: /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/channels/ba8b8eda-4441-46b4-9b1e-5e08dbf08582
+2026-12-02 04:51:10.3013 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] file channel already closed: /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/channels/ba8b8eda-4441-46b4-9b1e-5e08dbf08582
+2026-12-02 04:51:10.3013 INFO [ssm-document-worker] [ba8b8eda-4441-46b4-9b1e-5e08dbf08582] document worker closed
+2026-12-02 04:51:10.2301 WARN Skipping chown to root for path /var/lib/amazon/ssm/Vault/Manifest because EnforceWorkspaceRootOwnership is disabled
+====
+2026-12-02 04:34:55.4880 INFO [ssm-agent-worker] [MessageService] Appending MGSInteractor to MessageService interactors
+2026-12-02 04:34:55.4884 INFO [ssm-agent-worker] Initializing replies folder for MGS reply requests that couldn't reach the service
+2026-12-02 04:34:55.4890 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] SSM Agent is trying to setup control channel for MGSInteractor
+2026-12-02 04:34:55.4896 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] agent telemetry cloudwatch metrics disabled
+2026-12-02 04:34:55.4896 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Setting up websocket for controlchannel for instance: mi-0b1b7a9598eb61648
+2026-12-02 04:34:55.4897 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/control-channel/mi-0b1b7a9598eb61648?role=subscribe&stream=input
+2026-12-02 04:34:55.5446 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Successfully opened websocket connection to: 44.216.203.22:443
+2026-12-02 04:34:55.5447 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Starting websocket pinger

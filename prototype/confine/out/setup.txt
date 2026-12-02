@@ -1,0 +1,9 @@
+$ ./up-iam.sh
+# 2026-12-02T04:31:55Z
+created PowerUserPB-zae-tunnel-confine-node
+created PowerUserPB-zae-tunnel-confine-node-min
+created PowerUserPB-zae-tunnel-confine-client-a
+created PowerUserPB-zae-tunnel-confine-client-b
+created PowerUserPB-zae-tunnel-confine-client-c
+# exit=0
+

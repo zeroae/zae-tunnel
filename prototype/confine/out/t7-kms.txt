@@ -1,0 +1,41 @@
+$ ./try.sh kms-shell-control sso mi-0b1b7a9598eb61648 zae-tunnel-confine-shell-kms  echo SHELL: $(id)\nexit\n
+# 2026-12-02T05:15:05Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[kms-shell-control role=sso doc=zae-tunnel-confine-shell-kms]: SESSION OPENED
+
+Starting session with SessionId: <user>-r5ioajex4ncfqliqcgoxoo67ya
+This session is encrypted using AWS KMS.
+$ echo SHELL: $(id)
+exit
+SHELL: uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+$ 
+
+Exiting session with sessionId: <user>-r5ioajex4ncfqliqcgoxoo67ya.
+
+# exit=0
+
+$ ./sess.sh kms-port sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-kms localPortNumber=18151 18151
+# 2026-12-02T05:15:26Z
+--- forwarded curl (127.0.0.1:18151):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (InvalidParameters) when calling the StartSession operation: Document does not allow parameters.
+# exit=0
+
+$ ./sess.sh kms-port sso mi-0b1b7a9598eb61648 zae-tunnel-confine-port-kms  0
+# 2026-12-02T05:15:39Z
+--- forwarded curl (127.0.0.1:38819):
+confine app on 8080 at zae-tunnel-confine-u0
+ [curl rc=0]
+terminated <user>-ppoo9tn8ue37co5g78frqasdx8
+--- client output:
+
+Starting session with SessionId: <user>-ppoo9tn8ue37co5g78frqasdx8
+Port 38819 opened for sessionId <user>-ppoo9tn8ue37co5g78frqasdx8.
+Waiting for connections...
+
+Connection accepted for session [<user>-ppoo9tn8ue37co5g78frqasdx8]
+# exit=0
+

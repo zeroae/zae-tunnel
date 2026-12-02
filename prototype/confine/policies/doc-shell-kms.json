@@ -1,0 +1,1 @@
+{"schemaVersion":"1.0","description":"zae-tunnel confine test (positive control): shell session whose document carries a KMS key","sessionType":"Standard_Stream","inputs":{"kmsKeyId":"alias/zae-tunnel-confine","idleSessionTimeout":"20","shellProfile":{"linux":"","windows":""}}}

@@ -1,0 +1,107 @@
+$ ./runcmd.sh mi-0b1b7a9598eb61648 probe.sh
+# 2026-12-02T04:51:09Z
+command ba8b8eda-4441-46b4-9b1e-5e08dbf08582
+whoami=agentuser HOME=/home/agentuser
+uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+--- agent credentials file (size only, never content):
+-rw------- 1 agentuser agentuser 990 Dec  2 04:34 /home/agentuser/.aws/credentials
+990
+--- vault (node private key) listing:
+total 8
+-rw------- 1 agentuser agentuser  301 Dec  2 04:34 InstanceFingerprint
+-rw------- 1 agentuser agentuser 1824 Dec  2 04:34 RegistrationKey
+--- read /etc/shadow:
+not-readable
+--- write /etc:
+not-writable
+--- write agent state dir:
+WRITABLE
+--- agent binary writable:
+not-writable
+--- network: peer host 172.17.0.9:9000 and own loopback 8080:
+PEER HOST r0 port 9000
+confine app on 8080 at zae-tunnel-confine-u0
+--- outbound internet:
+400
+--- can it read the other agent users files (/home/agentuser):
+app
+app8080
+app8081
+--- parent chain:
+USER         PID    PPID COMMAND
+agentus+     263     249 sh -c /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/orchestration/ba8b8eda-4441-46b4-9b1e-5
+agentus+     264     263 /bin/sh /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/orchestration/ba8b8eda-4441-46b4-9b1e
+
+[status: Success	Success	]
+# exit=0
+
+$ ./runcmd.sh mi-08954ef395a42b517 probe.sh
+# 2026-12-02T04:51:34Z
+command dda7120c-48ad-4f5b-8852-70c28ba39180
+whoami=root HOME=/root
+uid=0(root) gid=0(root) groups=0(root)
+--- agent credentials file (size only, never content):
+-rw------- 1 root root 990 Dec  2 04:36 /root/.aws/credentials
+990
+--- vault (node private key) listing:
+total 8
+-rw------- 1 root root  301 Dec  2 04:36 InstanceFingerprint
+-rw------- 1 root root 1824 Dec  2 04:36 RegistrationKey
+--- read /etc/shadow:
+READABLE
+--- write /etc:
+WRITABLE
+--- write agent state dir:
+WRITABLE
+--- agent binary writable:
+WRITABLE
+--- network: peer host 172.17.0.9:9000 and own loopback 8080:
+PEER HOST r0 port 9000
+confine app on 8080 at zae-tunnel-confine-r0
+--- outbound internet:
+400
+--- can it read the other agent users files (/home/agentuser):
+--- parent chain:
+USER         PID    PPID COMMAND
+root         120     105 sh -c /var/lib/amazon/ssm/mi-08954ef395a42b517/document/orchestration/dda7120c-48ad-4f5b-8852-7
+root         121     120 /bin/sh /var/lib/amazon/ssm/mi-08954ef395a42b517/document/orchestration/dda7120c-48ad-4f5b-8852
+
+[status: Success	Success	]
+# exit=0
+
+$ ./runcmd.sh mi-02cd393e3227e8ef7 probe.sh
+# 2026-12-02T04:51:56Z
+command ef441b30-bd7e-46b5-8642-0a4047f50287
+whoami=agentuser HOME=/home/agentuser
+uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+--- agent credentials file (size only, never content):
+-rw------- 1 agentuser agentuser 990 Dec  2 04:36 /home/agentuser/.aws/credentials
+990
+--- vault (node private key) listing:
+total 8
+-rw------- 1 agentuser agentuser  302 Dec  2 04:36 InstanceFingerprint
+-rw------- 1 agentuser agentuser 1820 Dec  2 04:36 RegistrationKey
+--- read /etc/shadow:
+not-readable
+--- write /etc:
+not-writable
+--- write agent state dir:
+WRITABLE
+--- agent binary writable:
+not-writable
+--- network: peer host 172.17.0.9:9000 and own loopback 8080:
+PEER HOST r0 port 9000
+confine app on 8080 at zae-tunnel-confine-m0
+--- outbound internet:
+400
+--- can it read the other agent users files (/home/agentuser):
+app
+app8080
+--- parent chain:
+USER         PID    PPID COMMAND
+agentus+      92      78 sh -c /var/lib/amazon/ssm/mi-02cd393e3227e8ef7/document/orchestration/ef441b30-bd7e-46b5-8642-0
+agentus+      93      92 /bin/sh /var/lib/amazon/ssm/mi-02cd393e3227e8ef7/document/orchestration/ef441b30-bd7e-46b5-8642
+
+[status: Success	Success	]
+# exit=0
+

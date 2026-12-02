@@ -1,0 +1,34 @@
+$ ./box.sh r0 root unset PowerUserPB-zae-tunnel-confine-node none 20
+# 2026-12-02T04:36:56Z
+started zae-tunnel-confine-r0 as root (activation 97c6aed4-83d5-49e6-ab3c-da313725319d)
+# exit=0
+
+$ ./inflight.sh mi-08954ef395a42b517 r0
+# 2026-12-02T05:24:15Z
+current/e1b047c6-2d7c-419a-b3b2-652c26f42810
+---owners:
+-rw------- 1 0 0 3319 Dec  2 05:24 /var/lib/amazon/ssm/mi-08954ef395a42b517/document/state/current/e1b047c6-2d7c-419a-b3b2-652c26f42810
+== restarting
+after restart:
+current: e1b047c6-2d7c-419a-b3b2-652c26f42810 
+pending: 
+completed: 
+corrupt: 
+InProgress	InProgress
+# exit=0
+
+$ ./sess.sh t1-root-port sso mi-08954ef395a42b517 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18161 18161
+# 2026-12-02T05:25:14Z
+--- forwarded curl (127.0.0.1:18161):
+confine app on 8080 at zae-tunnel-confine-r0
+ [curl rc=0]
+terminated <user>-rq8utuftlqse5ayxvp84l6ykei
+--- client output:
+
+Starting session with SessionId: <user>-rq8utuftlqse5ayxvp84l6ykei
+Port 18161 opened for sessionId <user>-rq8utuftlqse5ayxvp84l6ykei.
+Waiting for connections...
+
+Connection accepted for session [<user>-rq8utuftlqse5ayxvp84l6ykei]
+# exit=0
+

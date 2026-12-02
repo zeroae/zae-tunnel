@@ -1,0 +1,27 @@
+$ ./assoc.sh mi-0b1b7a9598eb61648 u0
+# 2026-12-02T04:52:35Z
+association c4dc978e-c5ba-49db-9263-e97be9a64e06
+None	Success	Success	2026-12-01T23:52:49.336000-05:00
+file on the box:
+ASSOC-RAN as uid=1500 agentuser at 04:52:49
+deleted association
+# exit=0
+
+$ ./assoc.sh mi-02cd393e3227e8ef7 m0
+# 2026-12-02T04:53:26Z
+association c0c1cb7c-7908-4572-8d96-87d5c119e0e4
+None	Success	Success	2026-12-01T23:53:28.165000-05:00
+file on the box:
+ASSOC-RAN as uid=1500 agentuser at 04:53:28
+deleted association
+# exit=0
+
+$ ./assoc.sh mi-08954ef395a42b517 r0
+# 2026-12-02T04:55:17Z
+association ff0dd9e6-42a4-40ad-984d-a2d30b7ff2db
+None	Success	Success	2026-12-01T23:55:18.527000-05:00
+file on the box:
+ASSOC-RAN as uid=0 root at 04:55:18
+deleted association
+# exit=0
+

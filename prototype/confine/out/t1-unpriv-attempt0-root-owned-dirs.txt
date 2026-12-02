@@ -1,0 +1,85 @@
+$ ./box.sh u0 user unset PowerUserPB-zae-tunnel-confine-node chown 10
+# 2026-12-02T04:32:10Z
+prep: ran chown as root (one-time root step)
+started zae-tunnel-confine-u0 as user (activation 7ce64b11-a2d2-48b1-a452-d1fee1eeb46c)
+# exit=0
+
+$ docker logs zae-tunnel-confine-u0
+# 2026-12-02T04:32:38Z
+entrypoint: uid=1500 gid=1500 groups=1500 home=/home/agentuser
+Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+Initializing new seelog logger
+New Seelog Logger Creation Complete
+2026/12/02 04:32:12 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 processing appconfig overrides
+Failed to create directory for audits mkdir /var/log/amazon/ssm/audits: permission denied
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+2026-12-02 04:32:12.6587 ERROR Registration failed due to Unable to save registration information. failed to store instance info in vault. failed to create vault folder. failed to create directory /var/lib/amazon/ssm/Vault/Store. mkdir /var/lib/amazon/ssm/Vault: permission denied
+Try running as sudo/administrator.
+REGISTER FAILED rc=1
+Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+Initializing new seelog logger
+2026/12/02 04:32:12 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 processing appconfig overrides
+2026/12/02 04:32:12 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 processing appconfig overrides
+2026/12/02 04:32:12 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:12 processing appconfig overrides
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+New Seelog Logger Creation Complete
+Failed to create directory for audits mkdir /var/log/amazon/ssm/audits: permission denied
+Failed to write on the event log. failed to write contents to file
+2026-12-02 04:32:12.6731 INFO Proxy environment variables:
+2026-12-02 04:32:12.6731 INFO https_proxy: 
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:12.6731 INFO http_proxy: 
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:12.6731 INFO no_proxy: 
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:12.6732 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 04:32:12.6732 INFO Checking if agent identity type EC2 can be assumed
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+2026-12-02 04:32:22.6740 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context deadline exceeded
+2026-12-02 04:32:22.6740 INFO Checking if agent identity type CustomIdentity can be assumed
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:22.6740 ERROR Agent failed to assume any identity
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+2026-12-02 04:32:22.6740 ERROR failed to find identity, retrying: failed to find agent identity
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+2026/12/02 04:32:23 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:23 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:23 processing appconfig overrides
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:23.1744 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 04:32:23.1744 INFO Checking if agent identity type EC2 can be assumed
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+2026-12-02 04:32:33.1750 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context deadline exceeded
+2026-12-02 04:32:33.1750 INFO Checking if agent identity type CustomIdentity can be assumed
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:33.1750 ERROR Agent failed to assume any identity
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+seelog internal error: open /var/log/amazon/ssm/errors.log: permission denied
+2026-12-02 04:32:33.1750 ERROR failed to find identity, retrying: failed to find agent identity
+2026/12/02 04:32:33 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:33 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:32:33 processing appconfig overrides
+2026-12-02 04:32:33.6758 INFO Checking if agent identity type OnPrem can be assumed
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+2026-12-02 04:32:33.6758 INFO Checking if agent identity type EC2 can be assumed
+seelog internal error: open /var/log/amazon/ssm/amazon-ssm-agent.log: permission denied
+# exit=0
+

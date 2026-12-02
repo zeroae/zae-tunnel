@@ -1,0 +1,1 @@
+{"schemaVersion":"1.0","description":"zae-tunnel confine test: Port session whose document carries a KMS key","sessionType":"Port","inputs":{"kmsKeyId":"alias/zae-tunnel-confine"},"properties":{"portNumber":"8080","type":"LocalPortForwarding"}}

@@ -1,0 +1,1 @@
+{"schemaVersion":"1.0","description":"zae-tunnel confine test: Port session with the port fixed in the document, no parameters","sessionType":"Port","properties":{"portNumber":"8080","type":"LocalPortForwarding"}}

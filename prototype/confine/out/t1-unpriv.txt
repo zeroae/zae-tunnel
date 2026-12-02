@@ -1,0 +1,163 @@
+$ ./box.sh u0 user unset PowerUserPB-zae-tunnel-confine-node none 10
+# 2026-12-02T04:33:53Z
+started zae-tunnel-confine-u0 as user (activation 7d9093e3-25f2-4d0c-ba2f-ee41bd609ba1)
+# exit=0
+
+$ docker logs zae-tunnel-confine-u0
+# 2026-12-02T04:34:46Z
+entrypoint: uid=1500 gid=1500 groups=1500 home=/home/agentuser
+Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+Initializing new seelog logger
+New Seelog Logger Creation Complete
+2026/12/02 04:33:54 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 processing appconfig overrides
+2026-12-02 04:33:54.5800 ERROR Registration failed due to Unable to save registration information. failed to store instance info in vault. failed to set permission for vault folder or its content. chown /var/lib/amazon/ssm/Vault: operation not permitted
+Try running as sudo/administrator.
+REGISTER FAILED rc=1
+Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+Initializing new seelog logger
+New Seelog Logger Creation Complete
+2026/12/02 04:33:54 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 processing appconfig overrides
+2026/12/02 04:33:54 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 processing appconfig overrides
+2026/12/02 04:33:54 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:33:54 processing appconfig overrides
+2026-12-02 04:33:54.5940 INFO Proxy environment variables:
+2026-12-02 04:33:54.5940 INFO https_proxy: 
+2026-12-02 04:33:54.5940 INFO http_proxy: 
+2026-12-02 04:33:54.5940 INFO no_proxy: 
+2026-12-02 04:33:54.5941 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 04:33:54.5941 INFO Checking if agent identity type EC2 can be assumed
+2026-12-02 04:34:04.5950 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context deadline exceeded
+2026-12-02 04:34:04.5950 INFO Checking if agent identity type CustomIdentity can be assumed
+2026-12-02 04:34:04.5950 ERROR Agent failed to assume any identity
+2026-12-02 04:34:04.5950 ERROR failed to find identity, retrying: failed to find agent identity
+2026-12-02 04:34:05.0951 INFO Checking if agent identity type OnPrem can be assumed
+2026/12/02 04:34:05 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:34:05 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:34:05 processing appconfig overrides
+2026-12-02 04:34:05.0952 INFO Checking if agent identity type EC2 can be assumed
+2026-12-02 04:34:15.0960 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context deadline exceeded
+2026-12-02 04:34:15.0960 INFO Checking if agent identity type CustomIdentity can be assumed
+2026-12-02 04:34:15.0960 ERROR Agent failed to assume any identity
+2026-12-02 04:34:15.0960 ERROR failed to find identity, retrying: failed to find agent identity
+2026-12-02 04:34:15.5966 INFO Checking if agent identity type OnPrem can be assumed
+2026/12/02 04:34:15 Found config file at /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:34:15 Applying config override from /etc/amazon/ssm/amazon-ssm-agent.json.
+2026/12/02 04:34:15 processing appconfig overrides
+2026-12-02 04:34:15.5966 INFO Checking if agent identity type EC2 can be assumed
+2026-12-02 04:34:25.5970 ERROR [EC2Identity] Failed to get instance info from IMDS. Err: failed to get identity instance id. Error: operation error ec2imds: GetMetadata, failed to get API token, operation error ec2imds: getToken, request canceled, context deadline exceeded
+2026-12-02 04:34:25.5970 INFO Checking if agent identity type CustomIdentity can be assumed
+2026-12-02 04:34:25.5970 ERROR Agent failed to assume any identity
+2026-12-02 04:34:25.5970 ERROR failed to get identity: failed to find agent identity
+2026-12-02 04:34:25.5970 ERROR Error occurred when starting amazon-ssm-agent: failed to get identity: failed to find agent identity
+# exit=0
+
+$ ./box.sh u0 user false PowerUserPB-zae-tunnel-confine-node none 10
+# 2026-12-02T04:34:49Z
+started zae-tunnel-confine-u0 as user (activation df063412-5628-4182-9b0a-ab1c597ad424)
+# exit=0
+
+uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+agentus+       1 amazon-ssm-agent
+agentus+      51 /usr/bin/ssm-agent-worker
+/home/agentuser/.aws:
+total 12
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:34 .
+drwxr-x--- 1 agentuser agentuser 4096 Dec  2 04:34 ..
+-rw------- 1 agentuser agentuser  990 Dec  2 04:34 credentials
+
+/var/lib/amazon/ssm:
+total 44
+drwxr-xr-x 9 agentuser agentuser 4096 Dec  2 04:34 .
+drwxr-xr-x 1 root      root      4096 Dec  2 04:31 ..
+drwx------ 3 agentuser agentuser 4096 Dec  2 04:34 Vault
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:34 daemons
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:34 dynamicconfig
+drwxr-x--- 2 agentuser agentuser 4096 Dec  2 04:34 ipc
+drwx------ 3 agentuser agentuser 4096 Dec  2 04:34 localcommands
+drwx------ 8 agentuser agentuser 4096 Dec  2 04:34 mi-0b1b7a9598eb61648
+-rw------- 1 agentuser agentuser   65 Dec  2 04:34 registration
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:34 runtimeconfig
+
+/var/lib/amazon/ssm/Vault/Store:
+total 16
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:34 .
+drwx------ 3 agentuser agentuser 4096 Dec  2 04:34 ..
+-rw------- 1 agentuser agentuser  301 Dec  2 04:34 InstanceFingerprint
+-rw------- 1 agentuser agentuser 1824 Dec  2 04:34 RegistrationKey
+total 116
+-rw-r--r-- 1 1500 1500 18986 Nov  6 20:06 NOTICE.md
+-rw-r--r-- 1 1500 1500 17045 Nov  6 20:06 README.md
+-rw-r--r-- 1 1500 1500 63699 Nov  6 20:06 RELEASENOTES.md
+-rw-r--r-- 1 1500 1500  1848 Dec  2 04:34 amazon-ssm-agent.json
+-rw-r--r-- 1 1500 1500  2143 Nov  6 20:06 amazon-ssm-agent.json.template
+-rw-r--r-- 1 1500 1500  1196 Nov  6 20:06 seelog.xml.template
+2026-12-02 04:34:55.4390 ERROR [initSystemInfoCache @ platform_unix.go.274] [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+$ ./sess.sh t1-port-sso sso mi-0b1b7a9598eb61648 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18081 18081
+# 2026-12-02T04:35:56Z
+--- forwarded curl (127.0.0.1:18081):
+confine app on 8080 at zae-tunnel-confine-u0
+ [curl rc=0]
+terminated <user>-5k7uq2yjg3q87sl7d8rcu6ioeu
+--- client output:
+
+Starting session with SessionId: <user>-5k7uq2yjg3q87sl7d8rcu6ioeu
+Port 18081 opened for sessionId <user>-5k7uq2yjg3q87sl7d8rcu6ioeu.
+Waiting for connections...
+
+Connection accepted for session [<user>-5k7uq2yjg3q87sl7d8rcu6ioeu]
+# exit=0
+
+$ docker restart -t 5 zae-tunnel-confine-u0
+# 2026-12-02T04:36:15Z
+zae-tunnel-confine-u0
+# exit=0
+
+/var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/state/completed:
+total 8
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:36 .
+drwx------ 6 agentuser agentuser 4096 Dec  2 04:36 ..
+
+/var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/state/corrupt:
+total 8
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:34 .
+drwx------ 6 agentuser agentuser 4096 Dec  2 04:36 ..
+
+/var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/state/current:
+total 8
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:36 .
+drwx------ 6 agentuser agentuser 4096 Dec  2 04:36 ..
+
+/var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/state/pending:
+total 8
+drwx------ 2 agentuser agentuser 4096 Dec  2 04:36 .
+drwx------ 6 agentuser agentuser 4096 Dec  2 04:36 ..
+total 12
+drwx------  3 agentuser agentuser 4096 Dec  2 04:35 .
+drwx------ 10 agentuser agentuser 4096 Dec  2 04:35 ..
+drwx------  3 agentuser agentuser 4096 Dec  2 04:35 orchestration
+$ ./inflight.sh mi-0b1b7a9598eb61648 u0
+# 2026-12-02T05:23:17Z
+current/fdfccee5-e207-4746-9a6a-063c06855162
+---owners:
+-rw------- 1 1500 1500 3320 Dec  2 05:23 /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/state/current/fdfccee5-e207-4746-9a6a-063c06855162
+== restarting
+after restart:
+current: 
+pending: 
+completed: 
+corrupt: fdfccee5-e207-4746-9a6a-063c06855162 
+2026-12-02 05:01:25.6741 ERROR [initSystemInfoCache @ platform_unix.go.274] [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+2026-12-02 05:02:17.2412 ERROR [initSystemInfoCache @ platform_unix.go.274] [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+2026-12-02 05:06:48.8890 ERROR [initSystemInfoCache @ platform_unix.go.274] [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+2026-12-02 05:23:27.1668 ERROR [initSystemInfoCache @ platform_unix.go.274] [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+2026-12-02 05:23:27.2077 ERROR [GetDocumentState @ docmanager.go.158] [ssm-agent-worker] [MessageService] [EngineProcessor] file has incorrect access privilege: /var/lib/amazon/ssm/mi-0b1b7a9598eb61648/document/state/current/fdfccee5-e207-4746-9a6a-063c06855162, error: file is not owned by root, own
+InProgress	InProgress
+# exit=0
+

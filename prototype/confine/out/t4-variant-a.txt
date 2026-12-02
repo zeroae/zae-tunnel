@@ -1,0 +1,42 @@
+$ ./try.sh a-nodoc PowerUserPB-zae-tunnel-confine-client-a mi-0b1b7a9598eb61648 -  echo SHELL-id=$(id)\nexit\n
+# 2026-12-02T04:44:10Z
+RESULT[a-nodoc role=PowerUserPB-zae-tunnel-confine-client-a doc=-]: no session
+
+aws: [ERROR]: An error occurred (AccessDeniedException) when calling the StartSession operation: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-client-a/zt-confine is not authorized to perform: ssm:StartSession on resource: arn:aws:ssm:us-east-1:<account>:document/SSM-SessionManagerRunShell because no identity-based policy allows the ssm:StartSession action
+# exit=0
+
+$ ./try.sh a-pf PowerUserPB-zae-tunnel-confine-client-a mi-0b1b7a9598eb61648 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18131
+# 2026-12-02T04:44:24Z
+RESULT[a-pf role=PowerUserPB-zae-tunnel-confine-client-a doc=AWS-StartPortForwardingSession]: no session
+
+aws: [ERROR]: An error occurred (AccessDeniedException) when calling the StartSession operation: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-client-a/zt-confine is not authorized to perform: ssm:StartSession on resource: arn:aws:ssm:us-east-1::document/AWS-StartPortForwardingSession because no identity-based policy allows the ssm:StartSession action
+# exit=0
+
+$ ./try.sh a-ssh PowerUserPB-zae-tunnel-confine-client-a mi-0b1b7a9598eb61648 AWS-StartSSHSession portNumber=22
+# 2026-12-02T04:44:38Z
+RESULT[a-ssh role=PowerUserPB-zae-tunnel-confine-client-a doc=AWS-StartSSHSession]: no session
+
+aws: [ERROR]: An error occurred (AccessDeniedException) when calling the StartSession operation: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-client-a/zt-confine is not authorized to perform: ssm:StartSession on resource: arn:aws:ssm:us-east-1::document/AWS-StartSSHSession because no identity-based policy allows the ssm:StartSession action
+# exit=0
+
+$ ./try.sh a-ic PowerUserPB-zae-tunnel-confine-client-a mi-0b1b7a9598eb61648 AWS-StartInteractiveCommand command=id
+# 2026-12-02T04:44:52Z
+RESULT[a-ic role=PowerUserPB-zae-tunnel-confine-client-a doc=AWS-StartInteractiveCommand]: no session
+
+aws: [ERROR]: An error occurred (AccessDeniedException) when calling the StartSession operation: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-client-a/zt-confine is not authorized to perform: ssm:StartSession on resource: arn:aws:ssm:us-east-1::document/AWS-StartInteractiveCommand because no identity-based policy allows the ssm:StartSession action
+# exit=0
+
+$ ./try.sh a-pinned PowerUserPB-zae-tunnel-confine-client-a mi-0b1b7a9598eb61648 zae-tunnel-confine-port-8080 
+# 2026-12-02T04:45:06Z
+terminated zt-confine-o9k8sgbq277d9gslr3yqaruas4
+RESULT[a-pinned role=PowerUserPB-zae-tunnel-confine-client-a doc=zae-tunnel-confine-port-8080]: SESSION OPENED
+
+Starting session with SessionId: zt-confine-o9k8sgbq277d9gslr3yqaruas4
+Port 35455 opened for sessionId zt-confine-o9k8sgbq277d9gslr3yqaruas4.
+Waiting for connections...
+
+
+Exiting session with sessionId: zt-confine-o9k8sgbq277d9gslr3yqaruas4.
+
+# exit=0
+

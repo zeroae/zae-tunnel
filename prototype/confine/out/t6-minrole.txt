@@ -1,0 +1,235 @@
+$ ./box.sh m0 user false PowerUserPB-zae-tunnel-confine-node-min none 30
+# 2026-12-02T04:36:57Z
+started zae-tunnel-confine-m0 as user (activation a7b6b2d1-37de-4d2e-9749-97c40008c1b5)
+# exit=0
+
+$ aws ssm describe-instance-information --filters Key=InstanceIds,Values=mi-02cd393e3227e8ef7 --query InstanceInformationList[].[InstanceId,PingStatus,LastPingDateTime,AgentVersion] --output text
+# 2026-12-02T04:48:11Z
+mi-02cd393e3227e8ef7	Online	2026-12-01T23:46:02.583000-05:00	3.3.5828.0
+# exit=0
+
+      2 Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+$ ./sess.sh t6-min-port sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18141 18141
+# 2026-12-02T04:48:11Z
+--- forwarded curl (127.0.0.1:18141):
+confine app on 8080 at zae-tunnel-confine-m0
+ [curl rc=0]
+terminated <user>-5guzldv7bhreviuj7zd6pd9nze
+--- client output:
+
+Starting session with SessionId: <user>-5guzldv7bhreviuj7zd6pd9nze
+Port 18141 opened for sessionId <user>-5guzldv7bhreviuj7zd6pd9nze.
+Waiting for connections...
+
+Connection accepted for session [<user>-5guzldv7bhreviuj7zd6pd9nze]
+# exit=0
+
+$ ./runcmd.sh mi-02cd393e3227e8ef7 id; whoami
+# 2026-12-02T04:48:33Z
+Detail: Success
+Err: ''
+Out: 'uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+
+  agentuser
+
+  '
+Status: Success
+# exit=0
+
+$ ./try.sh m0-shell sso mi-02cd393e3227e8ef7 -  echo SHELL-id=$(id)\nexit\n
+# 2026-12-02T04:49:01Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[m0-shell role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-llnxz9pbvn9s98gblyujb97d28
+$ echo SHELL-id=$(id)
+exit
+SHELL-id=uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+$ 
+
+Exiting session with sessionId: <user>-llnxz9pbvn9s98gblyujb97d28.
+
+# exit=0
+
+$ ./minrole-iter.sh policies/node-min-i1.json
+# 2026-12-02T04:49:29Z
+policy now: ['ssmmessages:CreateControlChannel', 'ssmmessages:CreateDataChannel', 'ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel']
+mi-02cd393e3227e8ef7	Online	2026-12-01T23:50:16.071000-05:00
+      1 Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+# exit=0
+
+$ ./sess.sh t6-i1-port sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18142 18142
+# 2026-12-02T04:50:44Z
+--- forwarded curl (127.0.0.1:18142):
+confine app on 8080 at zae-tunnel-confine-m0
+ [curl rc=0]
+terminated <user>-lnlfve4iycs25j5bnf9k9oevri
+--- client output:
+
+Starting session with SessionId: <user>-lnlfve4iycs25j5bnf9k9oevri
+Port 18142 opened for sessionId <user>-lnlfve4iycs25j5bnf9k9oevri.
+Waiting for connections...
+
+Connection accepted for session [<user>-lnlfve4iycs25j5bnf9k9oevri]
+# exit=0
+
+zae-tunnel-confine-u0	Online	2026-12-02T00:06:48.951000-05:00
+zae-tunnel-confine-r0	Online	2026-12-02T00:06:33.550000-05:00
+zae-tunnel-confine-m0	ConnectionLost	2026-12-01T23:50:16.071000-05:00
+$ ./sess.sh t6-i1-port-after-connectionlost sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18143 18143
+# 2026-12-02T05:07:42Z
+--- forwarded curl (127.0.0.1:18143):
+confine app on 8080 at zae-tunnel-confine-m0
+ [curl rc=0]
+terminated <user>-96eenv6xar4cgrcyxbry9236bq
+--- client output:
+
+Starting session with SessionId: <user>-96eenv6xar4cgrcyxbry9236bq
+Port 18143 opened for sessionId <user>-96eenv6xar4cgrcyxbry9236bq.
+Waiting for connections...
+
+Connection accepted for session [<user>-96eenv6xar4cgrcyxbry9236bq]
+# exit=0
+
+$ ./runcmd.sh mi-02cd393e3227e8ef7 id
+# 2026-12-02T05:07:58Z
+command 53276ab2-a104-4bd5-bc1f-433714b64a94
+uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+
+[status: Success	Success	]
+# exit=0
+
+$ ./minrole-iter.sh policies/node-min-i3.json
+# 2026-12-02T05:08:28Z
+policy now: ['ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel']
+mi-02cd393e3227e8ef7	ConnectionLost	2026-12-01T23:50:16.071000-05:00
+      1 Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+# exit=0
+
+$ ./sess.sh t6-i3-port sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18144 18144
+# 2026-12-02T05:09:32Z
+--- forwarded curl (127.0.0.1:18144):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (TargetNotConnected) when calling the StartSession operation: mi-02cd393e3227e8ef7 is not connected.
+# exit=0
+
+$ ./runcmd.sh mi-02cd393e3227e8ef7 id
+# 2026-12-02T05:09:45Z
+command ca8dfaa1-8448-4311-89b3-a15e1b2179d2
+
+[status: Failed	Undeliverable	]
+# exit=0
+
+2026-12-02 05:08:43.9618 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] all replies done
+2026-12-02 05:08:43.9618 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Closing controlchannel with channel Id mi-02cd393e3227e8ef7
+2026-12-02 05:08:43.9618 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Closing websocket channel connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/control-channel/mi-02cd393e3227e8ef7?role=subscribe&stream=input
+2026-12-02 05:08:43.9619 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Ending websocket pinger
+2026-12-02 05:08:43.9620 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Ending the channel listening routine since the channel is closed
+2026-12-02 05:08:43.9620 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Ending websocket listener
+2026-12-02 05:08:43.9620 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Successfully closed websocket connection to: 98.87.172.61:443
+2026-12-02 05:08:43.9649 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Update reply watcher closed
+2026-12-02 05:09:49.3660 INFO [CredentialRefresher] Next credential rotation will be in 27.16342100665 minutes
+2026-12-02 05:08:50.3219 INFO [ssm-agent-worker] Starting TelemetryDynamicConfiguration File Watcher on directory: /var/lib/amazon/ssm/dynamicconfig
+2026-12-02 05:08:50.3220 INFO [ssm-agent-worker] Telemetry initialized
+2026-12-02 05:08:50.3317 INFO [ssm-agent-worker] Dial to Core Agent broadcast channel
+2026-12-02 05:08:50.3317 INFO [ssm-agent-worker] Dial to Core Agent broadcast channel
+2026-12-02 05:08:50.3317 INFO [ssm-agent-worker] Dial to Core Agent broadcast channel
+2026-12-02 05:08:50.3318 INFO [ssm-agent-worker] Create new startup processor
+2026-12-02 05:08:50.3318 ERROR [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+2026-12-02 05:08:50.3318 WARN [ssm-agent-worker] [HealthCheck] Could not find file /sys/hypervisor/version/extra. Will skip caching the data
+2026-12-02 05:08:50.3318 WARN [ssm-agent-worker] [HealthCheck] Could not find file /sys/hypervisor/uuid. Will skip caching the data
+2026-12-02 05:08:50.3320 INFO [ssm-agent-worker] Start to listen to Core Agent termination channel
+2026-12-02 05:08:50.3320 INFO [ssm-agent-worker] Start to listen to Core Agent health channel
+2026-12-02 05:08:50.3320 INFO [ssm-agent-worker] Start to listen to Core Agent prepare-shutdown channel
+2026-12-02 05:08:50.3738 INFO [ssm-agent-worker] Entering SSM Agent hibernate - operation error SSM: UpdateInstanceInformation, https response error StatusCode: 400, RequestID: a0ceac26-9546-4ff8-ab0e-a14084a6c903, api error AccessDeniedException: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-node-min/mi-02cd393e3227e8ef7 is not authorized to perform: ssm:UpdateInstanceInformation on resour
+2026-12-02 05:09:49.3660 INFO [CredentialRefresher] Next credential rotation will be in 27.16342100665 minutes
+
+2026-12-02 05:05:16.1016 ERROR [HandleAwsError @ awserr.go.176] [ssm-agent-worker] [HealthCheck] error when calling AWS APIs. error details - operation error SSM: UpdateInstanceInformation, https response error StatusCode: 400, RequestID: 2b28d4e2-a8b0-4a18-9331-72c90c7f7249, api error AccessDeniedException: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-node-min/mi-02cd393e3227e8ef7 is not 
+2026-12-02 05:05:16.1016 ERROR [HandleAwsError @ awserr.go.176] [ssm-agent-worker] [HealthCheck] error when calling AWS APIs. error details - operation error SSM: UpdateInstanceInformation, https response error StatusCode: 400, RequestID: 2b28d4e2-a8b0-4a18-9331-72c90c7f7249, api error AccessDeniedException: User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-confine-node-min/mi-02cd393e3227e8ef7 is not 
+2026-12-02 05:07:52.6953 ERROR [transferDataToMgs @ port_mux.go.243] [ssm-session-worker] [<user>-96eenv6xar4cgrcyxbry9236bq] [DataBackend] [pluginName=Port] Unable to read from connection: read unix @->/var/lib/amazon/ssm/session/2891149770_mux.sock: use of closed network connection
+2026-12-02 05:07:52.6954 ERROR [handleServerConnections @ port_mux.go.273] [ssm-session-worker] [<user>-96eenv6xar4cgrcyxbry9236bq] [DataBackend] [pluginName=Port] Unable to accept stream: EOF
+2026-12-02 05:08:50.3318 ERROR [initSystemInfoCache @ platform_unix.go.274] [ssm-agent-worker] [HealthCheck] No sufficient permissions to read file /sys/class/dmi/id/product_uuid, error open /sys/class/dmi/id/product_uuid: permission denied. Will skip caching the data
+$ ./minrole-iter.sh policies/node-min-i2.json
+# 2026-12-02T05:10:54Z
+policy now: ['ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel', 'ssm:UpdateInstanceInformation']
+mi-02cd393e3227e8ef7	ConnectionLost	2026-12-01T23:50:16.071000-05:00
+      1 Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+# exit=0
+
+$ ./sess.sh t6-i2-port sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18145 18145
+# 2026-12-02T05:11:57Z
+--- forwarded curl (127.0.0.1:18145):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (TargetNotConnected) when calling the StartSession operation: mi-02cd393e3227e8ef7 is not connected.
+# exit=0
+
+$ ./sess.sh t6-i2-port-retry sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18146 18146
+# 2026-12-02T05:16:49Z
+--- forwarded curl (127.0.0.1:18146):
+ [curl rc=7]
+--- client output:
+
+aws: [ERROR]: An error occurred (TargetNotConnected) when calling the StartSession operation: mi-02cd393e3227e8ef7 is not connected.
+# exit=0
+
+$ ./runcmd.sh mi-02cd393e3227e8ef7 id
+# 2026-12-02T05:16:59Z
+command 824381e3-5570-4d09-80f5-739cd8b094ac
+
+[status: Pending	Delayed	]
+(cancelled 824381e3-5570-4d09-80f5-739cd8b094ac)
+# exit=0
+
+$ ./try.sh m0-shell-i2 sso mi-02cd393e3227e8ef7 -  echo SHELL: $(id)\nexit\n
+# 2026-12-02T05:17:21Z
+RESULT[m0-shell-i2 role=sso doc=-]: no session
+
+aws: [ERROR]: An error occurred (TargetNotConnected) when calling the StartSession operation: mi-02cd393e3227e8ef7 is not connected.
+# exit=0
+
+2026-12-02 05:16:01.9745 INFO [ssm-agent-worker] [MessageService] [MDSInteractor] Starting send failed replies to MDS
+2026-12-02 05:16:02.0701 ERROR [ssm-agent-worker] [MessageService] [MGSInteractor] Failed to get controlchannel token after dial, error: CreateControlChannel failed with error: createControlChannel request failed: unexpected response from the service <AccessDeniedException>
+2026-12-02 05:16:10.7223 ERROR [ssm-agent-worker] [MessageService] [MGSInteractor] Failed to get controlchannel token after dial, error: CreateControlChannel failed with error: createControlChannel request failed: unexpected response from the service <AccessDeniedException>
+2026-12-02 05:16:27.4249 ERROR [ssm-agent-worker] [MessageService] [MGSInteractor] Failed to get controlchannel token after dial, error: CreateControlChannel failed with error: createControlChannel request failed: unexpected response from the service <AccessDeniedException>
+$ ./minrole-iter.sh policies/node-min-i4.json
+# 2026-12-02T05:17:47Z
+policy now: ['ssmmessages:CreateControlChannel', 'ssmmessages:OpenControlChannel', 'ssmmessages:OpenDataChannel', 'ssm:UpdateInstanceInformation']
+mi-02cd393e3227e8ef7	Online	2026-12-02T00:21:15.764000-05:00
+      1 Error occurred fetching the seelog config file path:  open /etc/amazon/ssm/seelog.xml: no such file or directory
+# exit=0
+
+$ ./sess.sh t6-i4-port sso mi-02cd393e3227e8ef7 AWS-StartPortForwardingSession portNumber=8080,localPortNumber=18147 18147
+# 2026-12-02T05:22:11Z
+--- forwarded curl (127.0.0.1:18147):
+ [curl rc=7]
+
+aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+--- client output:
+
+Starting session with SessionId: <user>-qnpvb4jzpapkl2u4jvblrq9oya
+# exit=0
+
+$ ./runcmd.sh mi-02cd393e3227e8ef7 id
+# 2026-12-02T05:22:21Z
+command d997559b-264a-43aa-8caa-b77137a538d3
+uid=1500(agentuser) gid=1500(agentuser) groups=1500(agentuser)
+
+[status: Success	Success	]
+# exit=0
+
+$ ./try.sh m0-shell-i4 sso mi-02cd393e3227e8ef7 -  echo SHELL: $(id)\nexit\n
+# 2026-12-02T05:22:44Z
+terminated 
+terminated aws: [ERROR]: An error occurred (ValidationException) when calling the TerminateSession operation: Session is not in a valid state
+RESULT[m0-shell-i4 role=sso doc=-]: SESSION OPENED
+
+Starting session with SessionId: <user>-azk6e8dqpj5laxjrsjnd8666s8
+# exit=0
+
+2026-12-02 05:22:48.9922 ERROR [ssm-session-worker] [<user>-azk6e8dqpj5laxjrsjnd8666s8] [DataBackend] [pluginName=Standard_Stream] Failed to get datachannel token, error: CreateDataChannel failed with no output or error: createDataChannel request failed: unexpected response from the service <AccessDeniedException>
+2026-12-02 05:22:48.9923 ERROR [ssm-session-worker] [<user>-azk6e8dqpj5laxjrsjnd8666s8] [DataBackend] [pluginName=Standard_Stream] Setting up data channel with id <user>-azk6e8dqpj5laxjrsjnd8666s8 failed: failed to create websocket for datachannel with error: CreateDataChannel failed with no output or error: createDataChannel request failed: unexpected response from the service <AccessDeniedExcept

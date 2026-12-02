@@ -1,0 +1,3 @@
+{"Version":"2012-10-17","Statement":[
+{"Sid":"NodeAndPinnedDocNoCheck","Effect":"Allow","Action":"ssm:StartSession","Resource":["arn:aws:ssm:us-east-1:ACCT:managed-instance/NODE","arn:aws:ssm:us-east-1:ACCT:document/zae-tunnel-confine-port-8080"]},
+{"Sid":"EndOrResumeOwnSessions","Effect":"Allow","Action":["ssm:TerminateSession","ssm:ResumeSession"],"Resource":"arn:aws:ssm:us-east-1:ACCT:session/*","Condition":{"StringLike":{"ssm:resourceTag/aws:ssmmessages:session-id":["${aws:userid}"]}}}]}

@@ -1,0 +1,45 @@
+== containers
+removed zae-tunnel-confine-u0
+removed zae-tunnel-confine-r0
+removed zae-tunnel-confine-m0
+== volumes
+removed zae-tunnel-confine-m0-etc
+removed zae-tunnel-confine-m0-log
+removed zae-tunnel-confine-m0-state
+removed zae-tunnel-confine-r0-etc
+removed zae-tunnel-confine-r0-log
+removed zae-tunnel-confine-r0-state
+removed zae-tunnel-confine-u0-etc
+removed zae-tunnel-confine-u0-log
+removed zae-tunnel-confine-u0-state
+== image
+removed image zae-tunnel-confine-box
+== nodes tagged zae-tunnel=confine
+deregistered mi-0b1b7a9598eb61648
+deregistered mi-08954ef395a42b517
+deregistered mi-02cd393e3227e8ef7
+== activations
+deleted activation df063412-5628-4182-9b0a-ab1c597ad424
+deleted activation 9b90f1a4-d864-480f-9a3d-c1366b49fee4
+deleted activation a7b6b2d1-37de-4d2e-9749-97c40008c1b5
+deleted activation 7ce64b11-a2d2-48b1-a452-d1fee1eeb46c
+deleted activation 97c6aed4-83d5-49e6-ab3c-da313725319d
+deleted activation 7d9093e3-25f2-4d0c-ba2f-ee41bd609ba1
+== associations
+== documents
+deleted document zae-tunnel-confine-auto-runcmd
+deleted document zae-tunnel-confine-port-8080
+deleted document zae-tunnel-confine-port-8080-params
+deleted document zae-tunnel-confine-port-kms
+deleted document zae-tunnel-confine-shell-kms
+deleted document zae-tunnel-confine-shell-runas
+== roles
+deleted role PowerUserPB-zae-tunnel-confine-client-a
+deleted role PowerUserPB-zae-tunnel-confine-client-b
+deleted role PowerUserPB-zae-tunnel-confine-client-c
+deleted role PowerUserPB-zae-tunnel-confine-node
+deleted role PowerUserPB-zae-tunnel-confine-node-min
+== kms
+deleted alias alias/zae-tunnel-confine
+PendingDeletion	2026-12-09T00:29:02.425000-05:00
+key deletion scheduled

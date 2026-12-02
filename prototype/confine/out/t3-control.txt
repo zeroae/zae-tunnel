@@ -1,0 +1,30 @@
+$ ./sess.sh t3-control-aws-doc-8081 sso mi-0b1b7a9598eb61648 AWS-StartPortForwardingSession portNumber=8081,localPortNumber=18121 18121
+# 2026-12-02T04:43:15Z
+--- forwarded curl (127.0.0.1:18121):
+SECOND PORT 8081 on u0
+ [curl rc=0]
+terminated <user>-ux8eg8iq3ylh87c3vn9a2dxuqy
+--- client output:
+
+Starting session with SessionId: <user>-ux8eg8iq3ylh87c3vn9a2dxuqy
+Port 18121 opened for sessionId <user>-ux8eg8iq3ylh87c3vn9a2dxuqy.
+Waiting for connections...
+
+Connection accepted for session [<user>-ux8eg8iq3ylh87c3vn9a2dxuqy]
+# exit=0
+
+$ ./sess.sh t3-control-remotehost sso mi-0b1b7a9598eb61648 AWS-StartPortForwardingSessionToRemoteHost host=172.17.0.9,portNumber=9000,localPortNumber=18122 18122
+# 2026-12-02T04:43:28Z
+--- forwarded curl (127.0.0.1:18122):
+PEER HOST r0 port 9000
+ [curl rc=0]
+terminated <user>-jqsqjykky8uocdfvjrq2layjgq
+--- client output:
+
+Starting session with SessionId: <user>-jqsqjykky8uocdfvjrq2layjgq
+Port 18122 opened for sessionId <user>-jqsqjykky8uocdfvjrq2layjgq.
+Waiting for connections...
+
+Connection accepted for session [<user>-jqsqjykky8uocdfvjrq2layjgq]
+# exit=0
+

@@ -1,0 +1,11 @@
+containers: 0
+volumes: 0
+nodes tagged confine: 0
+managed instances (all): mi-09cd32c5aaffc9cdb	zae-tunnel-sandbox-box mi-04b7e0f272a7fefb1	zae-tunnel-rate-agent mi-0c5964eb883b3a735	zae-tunnel-rate-box 
+confine roles: 
+confine policies: 
+confine documents: 
+confine activations: 
+confine associations: 
+kms alias: 
+sandbox container: zae-tunnel-sandbox-box
