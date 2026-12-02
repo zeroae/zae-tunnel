@@ -68,6 +68,10 @@ _Avoid_: engine, SDK, protocol crate
 The program around a core that does its I/O and passes it the time.
 _Avoid_: host, embedder, shell
 
+**Client**:
+A program that reaches a tunnel through zae-tunnel's library.
+_Avoid_: consumer, user, SDK
+
 **Stream**:
 One app connection carried through a session to a mapping.
 _Avoid_: channel, connection, socket
