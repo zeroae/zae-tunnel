@@ -1,0 +1,36 @@
+<!doctype html><meta charset=utf8><title>wasm core demo (throwaway)</title><pre id=out></pre>
+<script type=module>
+import init, { Tunnel } from "/pkg/zt_wasm.js";
+import { ssmCall } from "./sigv4.js";
+const out = document.getElementById("out"), log = s => { out.textContent += s + "\n"; };
+window.result = { log: [], echoes: [] };
+const L = s => { window.result.log.push(s); log(s); };
+const c = await (await fetch("/creds.json")).json();
+await init();
+const r = await ssmCall(c, "AmazonSSM.StartSession", { Target: c.node, DocumentName: "AWS-StartPortForwardingSession", Parameters: { portNumber: ["9101"], localPortNumber: ["0"] } });
+const s = await r.json(); L(`StartSession ${r.status} ${s.SessionId}`); window.result.sessionId = s.SessionId;
+const t = new Tunnel(crypto.getRandomValues(new Uint8Array(32)), s.TokenValue, "127.0.0.1:9101");
+const ws = new WebSocket(s.StreamUrl); ws.binaryType = "arraybuffer";
+const pump = () => { for (let e; (e = t.next_event());) onEvent(e); for (let f; (f = t.next_tx());) ws.send(f); };
+const msgs = ["hello from wasm", "second message", "third: " + "x".repeat(2000)];
+let got = 0;
+const done = new Promise(res => {
+  window.finish = res;
+  window._onEvent = e => {
+    L("event: " + (e.length > 80 ? e.slice(0, 60) + `...(${e.length} chars)` : e));
+    if (e === "ws-open") msgs.forEach(m => t.send_text(m));
+    if (e.startsWith("text:")) { window.result.echoes.push(e.slice(5)); if (++got === msgs.length) { t.close(); pump(); setTimeout(res, 500); } }
+    if (e.startsWith("closed:")) res();
+  };
+});
+const onEvent = e => window._onEvent(e);
+ws.onopen = () => { L("browser WebSocket open (unsigned)"); ws.send(t.open_frame()); pump(); };
+ws.onmessage = e => { L("rx " + new TextDecoder().decode(new Uint8Array(e.data).slice(4,36)).trim() + " " + e.data.byteLength); t.input(Date.now(), new Uint8Array(e.data)); pump(); };
+ws.onclose = e => { L(`outer close ${e.code} ${e.reason}`); window.finish(); };
+setTimeout(window.finish, 20000);
+await done;
+window.result.allEchoed = window.result.echoes.length === msgs.length && window.result.echoes.every((x, i) => x === msgs[i]);
+ws.close();
+const tr = await ssmCall(c, "AmazonSSM.TerminateSession", { SessionId: s.SessionId }); L(`TerminateSession ${tr.status}`);
+window.done = true;
+</script>

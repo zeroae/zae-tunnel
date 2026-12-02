@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/core", "crates/wasm", "crates/native"]
+resolver = "2"
+[profile.release]
+opt-level = "s"
+lto = true

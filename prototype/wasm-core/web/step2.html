@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf8><title>step 2 (throwaway)</title><pre id=out></pre>
+<script type=module>
+import { ssmCall } from "./sigv4.js";
+const log = s => { out.textContent += s + "\n"; };
+window.result = {};
+const c = await (await fetch("/creds.json")).json();
+// 1. a signed call that fails (bad document), to see CORS on error responses (no session is opened)
+try {
+  const r = await ssmCall(c, "AmazonSSM.StartSession", { Target: c.node, DocumentName: "AWS-NoSuchDoc" });
+  window.result.errorCall = { status: r.status, acao: r.headers.get("access-control-allow-origin"), errortype: r.headers.get("x-amzn-errortype"), body: await r.text() };
+} catch (e) { window.result.errorCall = { fetchError: String(e) }; }
+// 2. real StartSession
+let s;
+try {
+  const r = await ssmCall(c, "AmazonSSM.StartSession", { Target: c.node, DocumentName: "AWS-StartPortForwardingSession", Parameters: { portNumber: ["9101"], localPortNumber: ["0"] } });
+  const txt = await r.text(); s = JSON.parse(txt);
+  window.result.startSession = { status: r.status, acao: r.headers.get("access-control-allow-origin"), keys: Object.keys(s) };
+} catch (e) { window.result.startSession = { fetchError: String(e) }; }
+// 3. open the WebSocket from the page, send OpenDataChannel, report first frame
+if (s) {
+  window.result.sessionId = s.SessionId;
+  await new Promise(done => {
+    const ws = new WebSocket(s.StreamUrl); ws.binaryType = "arraybuffer";
+    const t = setTimeout(() => { window.result.ws = { ...window.result.ws, timeout: true }; done(); }, 15000);
+    window.result.ws = { events: [] };
+    ws.onopen = () => { window.result.ws.events.push("open"); ws.send(JSON.stringify({ MessageSchemaVersion: "1.0", RequestId: crypto.randomUUID(), TokenValue: s.TokenValue, ClientId: crypto.randomUUID(), ClientVersion: "1.2.764.0" })); };
+    ws.onmessage = e => { const b = new Uint8Array(e.data); const type = new TextDecoder().decode(b.slice(4, 36)).replace(/[\0 ]+$/, ""); window.result.ws.events.push("message " + type + " ptype=" + new DataView(b.buffer).getUint32(112)); if (window.result.ws.events.length >= 2) { clearTimeout(t); ws.close(); done(); } };
+    ws.onclose = e => { window.result.ws.events.push(`close ${e.code} ${e.reason}`); clearTimeout(t); done(); };
+    ws.onerror = () => window.result.ws.events.push("error");
+  });
+  // terminate from the page too (also tests CORS on TerminateSession)
+  try { const r = await ssmCall(c, "AmazonSSM.TerminateSession", { SessionId: s.SessionId }); window.result.terminate = { status: r.status, acao: r.headers.get("access-control-allow-origin") }; } catch (e) { window.result.terminate = { fetchError: String(e) }; }
+}
+log(JSON.stringify(window.result, null, 1)); window.done = true;
+</script>

@@ -1,0 +1,15 @@
+import { chromium } from "playwright-core"; import os from "node:os"; import { serve } from "./server.mjs";
+const s = await serve(0), port = s.address().port;
+const b = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium-1255/chrome-linux-arm64/chrome` });
+const p = await b.newPage();
+const cdp = await p.context().newCDPSession(p); await cdp.send("Network.enable");
+cdp.on("Network.responseReceived", e => { if (e.response.url.includes("amazonaws")) console.log("CDP response", e.type, e.response.status, e.response.url.slice(0,60), JSON.stringify(e.response.headers)); });
+cdp.on("Network.responseReceivedExtraInfo", e => { if (e.headers && (e.statusCode)) console.log("CDP extra", e.statusCode, JSON.stringify(e.headers), "corsErr:", JSON.stringify(e.corsErrorStatus)); });
+cdp.on("Network.requestWillBeSentExtraInfo", e => { if (e.headers[":authority"]?.includes("amazonaws") || e.headers.Host?.includes("amazonaws")) console.log("CDP req", JSON.stringify(Object.keys(e.headers))); });
+cdp.on("Network.loadingFailed", e => console.log("CDP failed", e.errorText, JSON.stringify(e.corsErrorStatus)));
+p.on("response", async r => { if (r.url().includes("amazonaws.com")) { const h = await r.allHeaders().catch(() => ({})); console.log("NET", r.request().method(), r.url().slice(0, 70), r.status(), JSON.stringify(h)); } });
+p.on("console", m => console.log("console:", m.text()));
+await p.goto(`http://localhost:${port}/step2.html`);
+await p.waitForFunction("window.done", null, { timeout: 60000 });
+console.log(JSON.stringify(await p.evaluate("window.result"), null, 1));
+await b.close(); s.close();

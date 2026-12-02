@@ -1,0 +1,33 @@
+console: Failed to load resource: the server responded with a status of 404 (Not Found)
+StartSession 200 zt-sandbox-o65rxqqx8bn7s3237777vxzr6e
+browser WebSocket open (unsigned)
+rx output_stream_data 333
+rx acknowledge 295
+rx output_stream_data 178
+event: session-ready
+rx acknowledge 295
+rx acknowledge 295
+rx output_stream_data 257
+event: ws-open
+rx acknowledge 295
+rx acknowledge 295
+rx acknowledge 295
+rx acknowledge 295
+rx output_stream_data 169
+event: text:hello from wasm
+event: text:second message
+rx output_stream_data 1144
+rx output_stream_data 1115
+event: text:third: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...(2012 chars)
+rx acknowledge 295
+rx acknowledge 295
+rx output_stream_data 128
+event: stream-closed
+outer close 1006 
+TerminateSession 200
+echoes: [
+  'hello from wasm',
+  'second message',
+  'third: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...(2007)'
+]
+ALL ECHOED: true

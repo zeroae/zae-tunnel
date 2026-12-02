@@ -1,0 +1,33 @@
+CDP extra 200 {"Access-Control-Allow-Headers":"*,Authorization,Date,X-Amz-Date,X-Amz-Security-Token,X-Amz-Target,content-type,x-amz-content-sha256,x-amz-user-agent,x-amzn-platform-id,x-amzn-trace-id","Access-Control-Allow-Methods":"POST","Access-Control-Allow-Origin":"*","Access-Control-Expose-Headers":"x-amzn-errortype,x-amzn-requestid,x-amzn-errormessage,x-amzn-trace-id,x-amz-apigw-id,date","Access-Control-Max-Age":"86400","Connection":"keep-alive","Content-Length":"0","Content-Type":"text/plain","Date":"Wed, 02 Dec 2026 03:46:30 GMT","Server":"Server"} corsErr: undefined
+CDP extra 400 {"Access-Control-Allow-Origin":"*","Access-Control-Expose-Headers":"x-amzn-RequestId,x-amzn-ErrorType,x-amzn-ErrorMessage,Date,smithy-protocol","Connection":"keep-alive","Content-Encoding":"gzip","Content-Length":"241","Content-Type":"application/x-amz-json-1.1","Date":"Wed, 02 Dec 2026 03:46:31 GMT","Server":"Server","x-amzn-RequestId":"54a4024e-e892-432e-804f-6df1246101c1"} corsErr: undefined
+CDP extra 200 {"Access-Control-Allow-Origin":"*","Access-Control-Expose-Headers":"x-amzn-RequestId,x-amzn-ErrorType,x-amzn-ErrorMessage,Date,smithy-protocol","Cache-Control":"no-store","Connection":"keep-alive","Content-Encoding":"gzip","Content-Length":"984","Content-Type":"application/x-amz-json-1.1","Date":"Wed, 02 Dec 2026 03:46:31 GMT","Server":"Server","x-amzn-RequestId":"ce4958f9-7d98-4dca-9ac6-65bd88734b1c"} corsErr: undefined
+CDP extra 200 {"Access-Control-Allow-Origin":"*","Access-Control-Expose-Headers":"x-amzn-RequestId,x-amzn-ErrorType,x-amzn-ErrorMessage,Date,smithy-protocol","Cache-Control":"no-store","Connection":"keep-alive","Content-Encoding":"gzip","Content-Length":"73","Content-Type":"application/x-amz-json-1.1","Date":"Wed, 02 Dec 2026 03:46:31 GMT","Server":"Server","x-amzn-RequestId":"c9f83be2-a3fa-4e70-8f48-a39f17357ebf"} corsErr: undefined
+{
+ "errorCall": {
+  "status": 400,
+  "acao": null,
+  "errortype": null,
+  "body": "{\"__type\":\"AccessDeniedException\",\"Message\":\"User: arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-sandbox-client/zt-sandbox is not authorized to perform: ssm:StartSession on resource: arn:aws:ssm:us-east-1::document/AWS-NoSuchDoc because no identity-based policy allows the ssm:StartSession action\"}"
+ },
+ "startSession": {
+  "status": 200,
+  "acao": null,
+  "keys": [
+   "SessionId",
+   "StreamUrl",
+   "TokenValue"
+  ]
+ },
+ "sessionId": "zt-sandbox-37nk2n2vonze8ilojdlr9oa988",
+ "ws": {
+  "events": [
+   "open",
+   "message output_stream_data ptype=5",
+   "close 1006 "
+  ]
+ },
+ "terminate": {
+  "status": 200,
+  "acao": null
+ }
+}

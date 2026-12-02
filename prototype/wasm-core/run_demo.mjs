@@ -1,0 +1,11 @@
+import { chromium } from "playwright-core"; import os from "node:os"; import { serve } from "./server.mjs";
+const s = await serve(0), port = s.address().port;
+const b = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium-1255/chrome-linux-arm64/chrome` });
+const p = await b.newPage();
+p.on("console", m => console.log("console:", m.text()));
+p.on("pageerror", e => console.log("pageerror:", e.message));
+await p.goto(`http://localhost:${port}/demo.html`);
+await p.waitForFunction("window.done", null, { timeout: 60000 });
+const r = await p.evaluate("window.result");
+console.log(r.log.join("\n")); console.log("echoes:", r.echoes.map(x => x.length > 60 ? x.slice(0, 40) + `...(${x.length})` : x)); console.log("ALL ECHOED:", r.allEchoed);
+await b.close(); s.close();

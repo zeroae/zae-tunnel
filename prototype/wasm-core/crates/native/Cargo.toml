@@ -1,0 +1,9 @@
+[package]
+name = "zt-native"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[dependencies]
+zt-core = { path = "../core" }
+tungstenite = { version = "0.24", features = ["native-tls"] }
+serde_json = "1"
