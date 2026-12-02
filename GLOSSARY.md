@@ -27,7 +27,7 @@ The one-use code the broker issues for registering one tunnel.
 _Avoid_: token, activation, authtoken
 
 **Grant**:
-The broker's signed permission for one session to one mapping of a tunnel.
+The broker's signed permission for one client to reach one mapping of a tunnel, within one session.
 _Avoid_: token, ticket, lease
 
 ### On the box
@@ -57,3 +57,17 @@ _Avoid_: inner protocol, zae layer
 **Plain session**:
 A session that carries an app's bytes with no tunnel layer, as AWS's own client opens one.
 _Avoid_: raw session, compatible mode
+
+### The library
+
+**Core**:
+The protocol library that every client and the agent are built on.
+_Avoid_: engine, SDK, protocol crate
+
+**Driver**:
+The program around a core that does its I/O and passes it the time.
+_Avoid_: host, embedder, shell
+
+**Stream**:
+One app connection carried through a session to a mapping.
+_Avoid_: channel, connection, socket
