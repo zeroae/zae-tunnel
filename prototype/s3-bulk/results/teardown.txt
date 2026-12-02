@@ -1,0 +1,9 @@
+== left (each should be empty / not found):
+bucket: 
+aws: [ERROR]: An error occurred (404) when calling the HeadBucket operation: No
+buckets named zae-tunnel-bulk-*: 
+managed nodes tagged bulk: 
+all registered nodes with the tag (incl. not-yet-seen): 
+activations named zae-tunnel-bulk: 
+roles PowerUserPB-zae-tunnel-bulk-*: 
+the other zae-tunnel-* roles (must still exist, untouched): PowerUserPB-zae-tunnel-sandbox-client	PowerUserPB-zae-tunnel-sandbox-node
