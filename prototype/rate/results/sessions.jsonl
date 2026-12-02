@@ -1,0 +1,95 @@
+{"t": "2026-12-02T05:12:56.158459Z", "kind": "aws", "tag": "smoke aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:13:16.320233Z", "kind": "aws", "tag": "s1-1024 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:16:01.563586Z", "kind": "aws", "tag": "s1-1024 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:16:29.323077Z", "kind": "aws", "tag": "dbg aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:20:46.284657Z", "kind": "aws", "tag": "dbg2 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:22:10.872860Z", "kind": "aws", "tag": "dbg3 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:23:21.879963Z", "kind": "aws", "tag": "dbg3 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:24:46.368091Z", "kind": "own", "tag": "dbg4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:25:07.619913Z", "kind": "own", "tag": "dbg4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:25:46.099671Z", "kind": "own", "tag": "dbg5 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:26:21.780261Z", "kind": "own", "tag": "dbg6 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:26:43.413461Z", "kind": "aws", "tag": "dbg7 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:27:17.819597Z", "kind": "aws", "tag": "dbg7 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:27:56.823195Z", "kind": "aws", "tag": "pace aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:28:29.706033Z", "kind": "aws", "tag": "pace aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:29:11.495315Z", "kind": "aws", "tag": "pace aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:30:49.004786Z", "kind": "aws", "tag": "pace2 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:31:35.296336Z", "kind": "aws", "tag": "pace3 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:32:13.694506Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:32:36.672508Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:32:39.548508Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:33:06.460270Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:33:09.445279Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:34:14.380492Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:34:17.338267Z", "kind": "aws", "tag": "s1-w1M aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:35:19.576462Z", "kind": "aws", "tag": "s1-rto500 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:35:22.895871Z", "kind": "aws", "tag": "s1-rto500 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:35:40.775750Z", "kind": "aws", "tag": "s1-rto500 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:35:43.639493Z", "kind": "aws", "tag": "s1-rto500 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:35:46.451069Z", "kind": "aws", "tag": "s1-rto500 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19414}
+{"t": "2026-12-02T05:37:06.178591Z", "kind": "aws", "tag": "s1-split aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:37:09.483242Z", "kind": "aws", "tag": "s1-split aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:37:12.364331Z", "kind": "aws", "tag": "s1-split aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:37:14.742025Z", "kind": "aws", "tag": "s1-split aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:37:37.174936Z", "kind": "aws", "tag": "s1-split aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:37:39.603137Z", "kind": "aws", "tag": "s1-split aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19414}
+{"t": "2026-12-02T05:38:19.651921Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:38:21.754220Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:38:23.146195Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:38:24.469429Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19415}
+{"t": "2026-12-02T05:38:25.856908Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19416}
+{"t": "2026-12-02T05:38:27.246708Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19417}
+{"t": "2026-12-02T05:38:28.543999Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19418}
+{"t": "2026-12-02T05:38:30.083495Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19419}
+{"t": "2026-12-02T05:38:36.787366Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:38:45.061747Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:39:24.836777Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:39:59.448158Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:40:35.336922Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:40:39.568288Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:40:42.224157Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19414}
+{"t": "2026-12-02T05:40:45.110797Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19415}
+{"t": "2026-12-02T05:40:47.752962Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19416}
+{"t": "2026-12-02T05:41:05.033677Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19417}
+{"t": "2026-12-02T05:41:07.836789Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19418}
+{"t": "2026-12-02T05:41:10.307734Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19419}
+{"t": "2026-12-02T05:41:12.408014Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19420}
+{"t": "2026-12-02T05:41:14.860213Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19421}
+{"t": "2026-12-02T05:41:16.935307Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19422}
+{"t": "2026-12-02T05:41:19.761813Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19423}
+{"t": "2026-12-02T05:41:22.354553Z", "kind": "aws", "tag": "trial-nc", "node": "mi-04b7e0f272a7fefb1", "local": 19424}
+{"t": "2026-12-02T05:42:14.656981Z", "kind": "aws", "tag": "S1 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:43:18.133160Z", "kind": "aws", "tag": "S1 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:43:34.464056Z", "kind": "aws", "tag": "S1 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:43:37.336690Z", "kind": "aws", "tag": "S1 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:43:49.160229Z", "kind": "aws", "tag": "S1 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:45:11.876262Z", "kind": "aws", "tag": "S1-paced3 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:46:30.756838Z", "kind": "aws", "tag": "S2 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:49:43.813206Z", "kind": "aws", "tag": "S2 aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:53:59.834868Z", "kind": "aws", "tag": "S3 aws->aws", "node": "mi-0c5964eb883b3a735", "local": 19411}
+{"t": "2026-12-02T05:56:29.001373Z", "kind": "own", "tag": "S3 own->aws", "node": "mi-0c5964eb883b3a735", "local": 19410}
+{"t": "2026-12-02T05:57:49.162731Z", "kind": "own", "tag": "S3 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:58:22.268542Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T05:58:41.523739Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T05:58:59.322432Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T05:59:16.789287Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T05:59:35.964734Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19414}
+{"t": "2026-12-02T05:59:57.906590Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T06:00:55.432995Z", "kind": "own", "tag": "S4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T06:02:36.683381Z", "kind": "own", "tag": "S4b own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T06:03:06.719869Z", "kind": "own", "tag": "S4c own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T06:03:31.988048Z", "kind": "aws", "tag": "S4d aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T06:03:48.837420Z", "kind": "aws", "tag": "S4d aws->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T06:03:54.092810Z", "kind": "own", "tag": "S4e own->aws", "node": "mi-0c5964eb883b3a735", "local": 19413}
+{"t": "2026-12-02T06:04:00.091713Z", "kind": "own", "tag": "S4e own->aws", "node": "mi-0c5964eb883b3a735", "local": 19414}
+{"t": "2026-12-02T06:04:19.101975Z", "kind": "own", "tag": "S5ack own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19415}
+{"t": "2026-12-02T06:04:35.203453Z", "kind": "own", "tag": "S5x2 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19411}
+{"t": "2026-12-02T06:04:35.922025Z", "kind": "own", "tag": "S5x2 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19416}
+{"t": "2026-12-02T06:05:08.990192Z", "kind": "own", "tag": "S5x4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T06:05:09.908851Z", "kind": "own", "tag": "S5x4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19412}
+{"t": "2026-12-02T06:05:10.527938Z", "kind": "own", "tag": "S5x4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19413}
+{"t": "2026-12-02T06:05:11.195420Z", "kind": "own", "tag": "S5x4 own->own", "node": "mi-04b7e0f272a7fefb1", "local": 19414}
+{"t": "2026-12-02T06:05:35.589129Z", "kind": "own", "tag": "S6", "node": "mi-04b7e0f272a7fefb1", "local": 19415}
+{"t": "2026-12-02T06:06:41.155398Z", "kind": "own", "tag": "S6nodelay", "node": "mi-04b7e0f272a7fefb1", "local": 19410}
+{"t": "2026-12-02T06:07:30.662293Z", "kind": "own", "tag": "S6w256k", "node": "mi-04b7e0f272a7fefb1", "local": 19411}

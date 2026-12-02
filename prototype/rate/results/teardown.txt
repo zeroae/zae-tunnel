@@ -1,0 +1,18 @@
+teardown 2026-12-02T06:08:59Z
+agent pid 1156609: 0 running; app pid 3223529: 0 running
+zae-tunnel-rate-box
+zae-tunnel-rate-ssm
+Untagged: zae-tunnel-rate-box:latest
+Deleted: sha256:449122a2fd0bc8219dd5ca639c3a2666c9dcc837ca3bf78956f886718b42203a
+deregistered mi-04b7e0f272a7fefb1
+deregistered mi-0c5964eb883b3a735
+deleted activation 8fb63c22-f065-49c2-82a3-fefec2900678
+deleted activation 7423a67a-fefe-42db-a9ad-00506fa0628b
+--- verification 2026-12-02T06:09:09Z
+nodes tagged zae-tunnel=rate: 0
+managed nodes by name rate*: 0
+activations named zae-tunnel-rate*: 0
+active sessions to our nodes: 1 (all targets in the account)
+docker containers named rate: 0; volumes: 0; images: 0
+others untouched: zae-tunnel-sandbox-box Up 3 hours
+processes: 0 leftover

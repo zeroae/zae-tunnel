@@ -1,0 +1,8 @@
+date 2026-12-02T06:04:57Z
+cloudflare down 100MB: 20 B/s  time 0.048852
+cloudflare down 100MB: 23 B/s  time 0.041752
+cloudflare up 50MB: 33746890 B/s  time 1.481618
+cloudflare up 50MB: 38298915 B/s  time 1.305520
+cloudflare down 25MB: 83652607 B/s
+cloudflare down 25MB: 81705220 B/s
+real	0m0.007s

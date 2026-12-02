@@ -1,0 +1,4 @@
+#!/bin/sh
+# THROWAWAY stand-in for AWS's plugin: the AWS CLI hands it the StartSession response (StreamUrl, TokenValue, SessionId) as argv[1];
+# we only store it so our own client can use the session. Output file: $ZT_OUT.
+printf '%s' "$1" > "$ZT_OUT"
