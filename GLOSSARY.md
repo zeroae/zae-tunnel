@@ -22,10 +22,6 @@ _Avoid_: relay, control plane, API
 The broker's signed permission for one session to one tunnel.
 _Avoid_: token, ticket, lease
 
-**Pairing**:
-Approving a tunnel's registration in a browser, using a code the agent shows.
-_Avoid_: device login, activation, enrollment
-
 ### On the box
 
 **Box**:

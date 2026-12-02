@@ -18,11 +18,11 @@ What drove it:
 
 1. **The rule.** Only a tunnel's owner may reach it. The owner is a person, set at registration and never changed.
 2. **A tunnel is what is registered,** not a machine. A tunnel is one registration with AWS serving exactly one local target. An agent can run several.
-3. **Sign-in is a Cognito user pool.** The owner is the Cognito user id. There is no identity pool: nobody exchanges a token for AWS credentials.
+3. **Sign-in is a Cognito user pool, through OAuth 2.0 as published.** The owner is the Cognito user id. There is no identity pool: nobody exchanges a token for AWS credentials. We add no sign-in protocol of our own.
 4. **The broker does every registration, connect and reconnect.** It is a Lambda behind API Gateway, which checks the Cognito token before the Lambda runs. For a registration it returns a one-use registration code. For a connection it starts or resumes the session and returns the session's stream address and token.
 5. **Grants are signed, and the agent checks them.** The broker signs a **grant** for each session with a KMS key that never leaves AWS. The agent refuses a session that does not carry a valid grant.
 6. **One DynamoDB table,** single-table design, is the record of tunnels, owners and grants. Tags on a registration are a copy.
-7. **Registering from a machine is pairing.** The agent shows a code and a link; the person signs in in any browser and approves; the agent receives the one-use registration code. The person's token never reaches the machine.
+7. **A device signs in with the authorization code grant and PKCE when it has a browser, and with the device authorization grant (RFC 8628) when it does not.** That covers a command-line client, a page in a browser, and an agent registering a tunnel on a machine reached only over SSH. Cognito user pools have not offered the device authorization grant, so how it is provided is still open; whatever provides it follows the RFC.
 8. **Removal is immediate.** When a tunnel is deleted or a person removed, the broker ends their live sessions and refuses to renew them.
 9. **In AWS's own permissions, only the broker's role may start a session to a tunnel.** This is the second layer behind the signed grant.
 
@@ -35,6 +35,7 @@ This narrows ADR 0001's wording: where it says the agent serves "ports the box's
 - **A Cognito identity pool, exchanging the token for AWS credentials.** Rejected: it is the web identity federation the owner wanted to avoid, and the broker makes it unnecessary.
 - **IAM Roles Anywhere with certificates from `zae-zcm` or AWS Private CA.** Not in this epic: a `zae-zcm` certificate names a role, not a person, and goes to a caller that already holds AWS credentials. It may return for clients that connect with nobody present.
 - **The broker for registration only, with clients connecting directly.** Rejected by the owner: every connect goes through the broker, so sessions are counted and granted in one place.
+- **A pairing flow of our own for machines without a browser:** the agent shows a code, the person approves it in a browser, and the agent receives a registration code. Rejected by the owner: it reinvents the device authorization grant.
 - **Tags as the only record.** Rejected: a table makes a tunnel's name unique per owner, counts exactly and can cap sessions per person.
 - **No check of the grant by the agent.** Rejected: the rule would then live only in the broker, and anyone in the AWS account who may start sessions could go around it.
 
