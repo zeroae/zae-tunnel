@@ -1,0 +1,54 @@
+{"t": "2026-12-02T03:36:52.501074Z", "tag": "bw trial down", "aws_pid": 280956, "local": 58167}
+{"t": "2026-12-02T03:37:05.593464Z", "tag": "bw trial up", "aws_pid": 282303, "local": 48637}
+{"t": "2026-12-02T03:38:26.480670Z", "tag": "bw single-down-r1 down", "aws_pid": 290216, "local": 42837}
+{"t": "2026-12-02T03:39:39.722182Z", "tag": "bw single-down-r2 down", "aws_pid": 319449, "local": 48647}
+{"t": "2026-12-02T03:40:53.355457Z", "tag": "bw single-down-r3 down", "aws_pid": 432696, "local": 57609}
+{"t": "2026-12-02T03:42:38.030972Z", "tag": "bw single-up-r1 up", "aws_pid": 469380, "local": 40495}
+{"t": "2026-12-02T03:43:47.644591Z", "tag": "bw single-up-r2 up", "aws_pid": 483648, "local": 47831}
+{"t": "2026-12-02T03:45:00.145187Z", "tag": "bw single-up-r3 up", "aws_pid": 511998, "local": 36129}
+{"t": "2026-12-02T03:46:13.459485Z", "tag": "bw multi2-down down", "aws_pid": 531204, "local": 41261}
+{"t": "2026-12-02T03:47:31.718936Z", "tag": "bw multi4-down down", "aws_pid": 554993, "local": 36873}
+{"t": "2026-12-02T03:48:58.289724Z", "tag": "bw multi8-down down", "aws_pid": 564256, "local": 48043}
+{"t": "2026-12-02T03:50:29.740181Z", "tag": "bw multi2-up up", "aws_pid": 566412, "local": 59735}
+{"t": "2026-12-02T03:51:40.152259Z", "tag": "bw multi4-up up", "aws_pid": 568959, "local": 32811}
+{"t": "2026-12-02T03:53:03.995948Z", "tag": "bw multi8-up up", "aws_pid": 579358, "local": 51159}
+{"t": "2026-12-02T03:54:39.720048Z", "tag": "bw 2c-2s-down down", "aws_pid": 592809, "local": 54389}
+{"t": "2026-12-02T03:54:40.770628Z", "tag": "bw 2c-2s-down down", "aws_pid": 593017, "local": 44007}
+{"t": "2026-12-02T03:55:45.501191Z", "tag": "bw 2c-2s-up up", "aws_pid": 600436, "local": 58969}
+{"t": "2026-12-02T03:55:46.437313Z", "tag": "bw 2c-2s-up up", "aws_pid": 600677, "local": 48085}
+{"t": "2026-12-02T03:56:51.454296Z", "tag": "bw 4c-2s-down down", "aws_pid": 605261, "local": 58437}
+{"t": "2026-12-02T03:56:52.423613Z", "tag": "bw 4c-2s-down down", "aws_pid": 605389, "local": 45739}
+{"t": "2026-12-02T03:57:56.856836Z", "tag": "bw 4c-2s-up up", "aws_pid": 609675, "local": 57239}
+{"t": "2026-12-02T03:57:57.782059Z", "tag": "bw 4c-2s-up up", "aws_pid": 609856, "local": 32915}
+{"t": "2026-12-02T03:59:02.011029Z", "tag": "bw 4c-4s-down down", "aws_pid": 613512, "local": 56291}
+{"t": "2026-12-02T03:59:02.944181Z", "tag": "bw 4c-4s-down down", "aws_pid": 613608, "local": 58187}
+{"t": "2026-12-02T03:59:03.854510Z", "tag": "bw 4c-4s-down down", "aws_pid": 613837, "local": 47085}
+{"t": "2026-12-02T03:59:04.802893Z", "tag": "bw 4c-4s-down down", "aws_pid": 613946, "local": 49171}
+{"t": "2026-12-02T03:59:46.080867Z", "tag": "lat idle", "aws_pid": 623979, "local": 58927}
+{"t": "2026-12-02T04:00:49.417963Z", "tag": "lat idle", "aws_pid": 645155, "local": 51347}
+{"t": "2026-12-02T04:01:51.714442Z", "tag": "lat same-down", "aws_pid": 663636, "local": 54239}
+{"t": "2026-12-02T04:03:01.739865Z", "tag": "lat same-up", "aws_pid": 690430, "local": 53111}
+{"t": "2026-12-02T04:04:11.756761Z", "tag": "lat other-down", "aws_pid": 710450, "local": 54469}
+{"t": "2026-12-02T04:04:12.734852Z", "tag": "lat other-down bulk", "aws_pid": 710532, "local": 44913}
+{"t": "2026-12-02T04:05:23.805989Z", "tag": "lat other-up", "aws_pid": 735587, "local": 38277}
+{"t": "2026-12-02T04:05:24.752134Z", "tag": "lat other-up bulk", "aws_pid": 736680, "local": 34903}
+{"t": "2026-12-02T04:06:42.394099Z", "tag": "open", "aws_pid": 753076, "local": 36321}
+{"t": "2026-12-02T04:06:44.398794Z", "tag": "open", "aws_pid": 753307, "local": 38283}
+{"t": "2026-12-02T04:06:46.428067Z", "tag": "open", "aws_pid": 753528, "local": 38115}
+{"t": "2026-12-02T04:06:48.478699Z", "tag": "open", "aws_pid": 753766, "local": 37831}
+{"t": "2026-12-02T04:06:50.550714Z", "tag": "open", "aws_pid": 753946, "local": 53873}
+{"t": "2026-12-02T04:06:52.791408Z", "tag": "open", "aws_pid": 754359, "local": 38737}
+{"t": "2026-12-02T04:06:55.017655Z", "tag": "open", "aws_pid": 755115, "local": 57857}
+{"t": "2026-12-02T04:07:17.272346Z", "tag": "fault idle 5", "aws_pid": 764658, "local": 53703}
+{"t": "2026-12-02T04:07:41.428135Z", "tag": "fault idle 30", "aws_pid": 766569, "local": 47671}
+{"t": "2026-12-02T04:08:35.185103Z", "tag": "fault idle 90", "aws_pid": 787101, "local": 47671}
+{"t": "2026-12-02T04:10:24.942258Z", "tag": "fault down 5", "aws_pid": 813623, "local": 42935}
+{"t": "2026-12-02T04:11:28.237467Z", "tag": "fault down 30", "aws_pid": 834361, "local": 46435}
+{"t": "2026-12-02T04:12:57.332053Z", "tag": "fault up 5", "aws_pid": 855381, "local": 43871}
+{"t": "2026-12-02T04:13:52.911808Z", "tag": "fault up 30", "aws_pid": 887100, "local": 44309}
+{"t": "2026-12-02T04:20:12.864694Z", "tag": "fault up 30", "aws_pid": 1199776, "local": 40173}
+{"t": "2026-12-02T04:25:03.097317Z", "tag": "fault up 30", "aws_pid": 1337638, "local": 43289}
+{"t": "2026-12-02T04:27:44.532263Z", "tag": "fault down 90", "aws_pid": 1496706, "local": 58537}
+{"t": "2026-12-02T04:30:14.193189Z", "tag": "fault up 90", "aws_pid": 1526269, "local": 57023}
+{"t": "2026-12-02T04:36:24.389105Z", "tag": "idle A (conn open)", "aws_pid": 1782459, "local": 48197}
+{"t": "2026-12-02T04:36:25.480582Z", "tag": "idle B (no conn)", "aws_pid": 1782728, "local": 33185}

@@ -1,0 +1,7 @@
+{"run": 0, "get_caller_identity": 0.709, "assume_role": 0.298, "lookup_node": 0.4, "startsession_to_port_accepts": 0.912, "first_byte_after_connect": 0.016, "total_start_to_first_byte": 2.334}
+{"run": 1, "get_caller_identity": 0.279, "assume_role": 0.299, "lookup_node": 0.392, "startsession_to_port_accepts": 0.889, "first_byte_after_connect": 0.013, "total_start_to_first_byte": 1.872}
+{"run": 2, "get_caller_identity": 0.296, "assume_role": 0.291, "lookup_node": 0.407, "startsession_to_port_accepts": 0.89, "first_byte_after_connect": 0.014, "total_start_to_first_byte": 1.898}
+{"run": 3, "get_caller_identity": 0.274, "assume_role": 0.369, "lookup_node": 0.371, "startsession_to_port_accepts": 0.948, "first_byte_after_connect": 0.014, "total_start_to_first_byte": 1.975}
+{"run": 4, "get_caller_identity": 0.282, "assume_role": 0.301, "lookup_node": 0.397, "startsession_to_port_accepts": 0.932, "first_byte_after_connect": 0.014, "total_start_to_first_byte": 1.927}
+{"run": 5, "get_caller_identity": 0.324, "assume_role": 0.394, "lookup_node": 0.45, "startsession_to_port_accepts": 0.914, "first_byte_after_connect": 0.015, "total_start_to_first_byte": 2.096}
+{"run": 6, "get_caller_identity": 0.308, "assume_role": 0.363, "lookup_node": 0.372, "startsession_to_port_accepts": 1.441, "first_byte_after_connect": 0.016, "total_start_to_first_byte": 2.499}

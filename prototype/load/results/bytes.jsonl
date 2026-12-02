@@ -1,0 +1,30 @@
+{"t": "2026-12-02T03:37:04.551523Z", "dir": "box->client", "n": 7999488, "tag": "bw trial"}
+{"t": "2026-12-02T03:37:17.651638Z", "dir": "client->box", "n": 7999488, "tag": "bw trial"}
+{"t": "2026-12-02T03:39:38.436711Z", "dir": "box->client", "n": 49999872, "tag": "bw single-down-r1"}
+{"t": "2026-12-02T03:40:51.927686Z", "dir": "box->client", "n": 49999872, "tag": "bw single-down-r2"}
+{"t": "2026-12-02T03:42:04.720524Z", "dir": "box->client", "n": 49999872, "tag": "bw single-down-r3"}
+{"t": "2026-12-02T03:43:46.503739Z", "dir": "client->box", "n": 49999872, "tag": "bw single-up-r1"}
+{"t": "2026-12-02T03:44:58.588051Z", "dir": "client->box", "n": 49999872, "tag": "bw single-up-r2"}
+{"t": "2026-12-02T03:46:11.601498Z", "dir": "client->box", "n": 49999872, "tag": "bw single-up-r3"}
+{"t": "2026-12-02T03:47:25.779181Z", "dir": "box->client", "n": 49999872, "tag": "bw multi2-down"}
+{"t": "2026-12-02T03:48:57.181914Z", "dir": "box->client", "n": 59998208, "tag": "bw multi4-down"}
+{"t": "2026-12-02T03:50:28.899304Z", "dir": "box->client", "n": 63995904, "tag": "bw multi8-down"}
+{"t": "2026-12-02T03:51:39.098631Z", "dir": "client->box", "n": 49999872, "tag": "bw multi2-up"}
+{"t": "2026-12-02T03:53:03.287036Z", "dir": "client->box", "n": 59998208, "tag": "bw multi4-up"}
+{"t": "2026-12-02T03:54:34.643996Z", "dir": "client->box", "n": 63995904, "tag": "bw multi8-up"}
+{"t": "2026-12-02T03:55:44.549013Z", "dir": "box->client", "n": 89999360, "tag": "bw 2c-2s-down"}
+{"t": "2026-12-02T03:56:50.396478Z", "dir": "client->box", "n": 89999360, "tag": "bw 2c-2s-up"}
+{"t": "2026-12-02T03:57:55.894638Z", "dir": "box->client", "n": 87998464, "tag": "bw 4c-2s-down"}
+{"t": "2026-12-02T03:59:01.027354Z", "dir": "client->box", "n": 87998464, "tag": "bw 4c-2s-up"}
+{"t": "2026-12-02T03:59:34.424018Z", "dir": "box->client", "n": 79998976, "tag": "bw 4c-4s-down"}
+{"t": "2026-12-02T04:03:00.819261Z", "dir": "box->client", "n": 46071808, "tag": "lat same-down"}
+{"t": "2026-12-02T04:04:11.063391Z", "dir": "client->box", "n": 53477376, "tag": "lat same-up"}
+{"t": "2026-12-02T04:05:22.034780Z", "dir": "box->client", "n": 47513388, "tag": "lat other-down"}
+{"t": "2026-12-02T04:06:34.074148Z", "dir": "client->box", "n": 53477376, "tag": "lat other-up"}
+{"t": "2026-12-02T04:11:26.967039Z", "dir": "box->client", "n": 39999488, "tag": "fault down 5"}
+{"t": "2026-12-02T04:12:56.715965Z", "dir": "box->client", "n": 39999488, "tag": "fault down 30"}
+{"t": "2026-12-02T04:13:52.240004Z", "dir": "client->box", "n": 39999488, "tag": "fault up 5"}
+{"t": "2026-12-02T04:24:52.775185Z", "dir": "client->box", "n": 20971520, "tag": "fault up 30"}
+{"t": "2026-12-02T04:27:37.714202Z", "dir": "client->box", "n": 15728640, "tag": "fault up 30"}
+{"t": "2026-12-02T04:30:13.081164Z", "dir": "box->client", "n": 39999488, "tag": "fault down 90"}
+{"t": "2026-12-02T04:33:48.683081Z", "dir": "client->box", "n": 15728640, "tag": "fault up 90"}

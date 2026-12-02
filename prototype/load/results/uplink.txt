@@ -1,0 +1,5 @@
+Uplink baseline (2026-12-02 ~03:38 UTC, from this machine, curl):
+S3 us-east-1 download 2.9 MB object x3: 25.7, 28.2, 25.2 MB/s (small object, TCP slow-start limited)
+Cloudflare speed test download 25 MB: 84 MB/s (not AWS)
+Cloudflare speed test upload 50 MB x4: 27.8, 35.8, 26.8, 15.4 MB/s (not AWS)
+TCP connect to ssmmessages.us-east-1.amazonaws.com:443 x4: 15.8, 8.0, 5.6, 8.2 ms (ICMP ping blocked, 100% loss)
