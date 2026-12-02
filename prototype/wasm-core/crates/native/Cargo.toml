@@ -7,3 +7,4 @@ publish = false
 zt-core = { path = "../core" }
 tungstenite = { version = "0.24", features = ["native-tls"] }
 serde_json = "1"
+sha2 = "0.10"

@@ -1,0 +1,55 @@
+04:51:05 [baseline exp, unsigned, no extras] GOT BINARY FRAME (333 bytes): connected 
+04:51:06 [SIGN] GOT BINARY FRAME (333 bytes): connected 
+04:51:29 [orig zt-native #1] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:51:47 [orig zt-native #2] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:51:48 [exp baseline #1] GOT BINARY FRAME (333 bytes): connected 
+04:51:50 [exp baseline #2] GOT BINARY FRAME (333 bytes): connected 
+04:52:22 [exp full run, now=0] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:52:45 [full, now=0] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:52:46 [full, now=real] event: ws-open ALL ECHOED: true 
+04:53:05 [flip A: now=0 #1] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:53:07 [flip B: now=wall clock #1] event: ws-open ALL ECHOED: true 
+04:53:26 [flip A: now=0 #2] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:53:27 [flip B: now=wall clock #2] event: ws-open ALL ECHOED: true 
+04:53:46 [flip A: now=0 #3] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:53:47 [flip B: now=wall clock #3] event: ws-open ALL ECHOED: true 
+04:53:57 [clock offset -10000ms] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:54:02 [clock offset -300000ms] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:54:03 [clock offset 3600000ms] event: ws-open ALL ECHOED: true 
+04:54:08 [clock offset -1000ms] event: ws-open ALL ECHOED: true 
+04:54:10 [clock offset -3000ms] event: ws-open ALL ECHOED: true 
+04:54:11 [clock offset -6000ms] event: ws-open ALL ECHOED: true 
+04:54:12 [clock offset 86400000ms] event: ws-open ALL ECHOED: true 
+04:54:24 [clock offset -7000ms] event: ws-open ALL ECHOED: true 
+04:54:25 [clock offset -8000ms] event: ws-open ALL ECHOED: true 
+04:54:26 [clock offset -9000ms] event: ws-open ALL ECHOED: true 
+04:54:31 [clock offset -9700ms] event: ws-open ALL ECHOED: true 
+04:54:32 [clock offset -10000ms] event: ws-open ALL ECHOED: true 
+04:54:33 [clock offset -10500ms] event: ws-open ALL ECHOED: true 
+04:54:38 [clock offset -10000ms] event: ws-open ALL ECHOED: true 
+04:54:39 [clock offset -60000ms] event: ws-open ALL ECHOED: true 
+04:54:41 [clock offset -300000ms] event: ws-open ALL ECHOED: true 
+04:54:45 [clock offset -3600000ms] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:54:58 [clock offset -10000ms rep1] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:54:59 [clock offset -300000ms rep1] event: ws-open ALL ECHOED: true 
+04:55:01 [clock offset -3600000ms rep1] event: ws-open ALL ECHOED: true 
+04:55:02 [clock offset -10000ms rep2] event: ws-open ALL ECHOED: true 
+04:55:03 [clock offset -300000ms rep2] event: ws-open ALL ECHOED: true 
+04:55:04 [clock offset -3600000ms rep2] event: ws-open ALL ECHOED: true 
+04:55:05 [clock offset -10000ms rep3] event: ws-open ALL ECHOED: true 
+04:55:06 [clock offset -300000ms rep3] event: ws-open ALL ECHOED: true 
+04:55:07 [clock offset -3600000ms rep3] event: ws-open ALL ECHOED: true 
+04:55:34 [zt-native main.rs fixed (wall clock) #1] event: ws-open ALL ECHOED: true 
+04:55:41 [zt-native main.rs fixed (wall clock) #2] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:55:46 [zt-native main.rs fixed (wall clock) #3] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:55:47 [exp signed + wall clock] event: ws-open ALL ECHOED: true 
+04:56:06 [exp now=0 again #1] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:56:24 [exp now=0 again #2] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:56:42 [exp now=0 again #3] close frame: Some(CloseFrame { code: Unsupported, reason: "Service temporarily unavailable" }) read error: ConnectionClosed 
+04:56:58 [trace wall clock #1] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:57:07 [trace wall clock #2] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:57:16 [trace wall clock #3] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:57:21 [trace wall clock #4] event: ws-open ALL ECHOED: true 
+04:57:29 [trace wall clock #5] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:57:38 [trace wall clock #6] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 
+04:58:43 [zt-native fixed after pause (session 58)] close frame: Some(CloseFrame { code: Normal, reason: "" }) read error: ConnectionClosed 

@@ -756,6 +756,7 @@ name = "zt-native"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+ "sha2",
  "tungstenite",
  "zt-core",
 ]
