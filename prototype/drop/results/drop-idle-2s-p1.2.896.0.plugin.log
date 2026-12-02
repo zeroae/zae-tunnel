@@ -1,0 +1,24 @@
+2026-12-02 05:09:28 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 05:09:28 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 05:09:28 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 05:09:28 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 05:09:28 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 05:09:28 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-lix7uh6vaxrddjdu3tk46hi5b8?role=publish_subscribe&<tok> with auth header
+2026-12-02 05:09:28 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-lix7uh6vaxrddjdu3tk46hi5b8?role=publish_subscribe&<tok>)
+2026-12-02 05:09:28 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-lix7uh6vaxrddjdu3tk46hi5b8?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 05:09:28 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 05:09:29 DEBUG [HandleOutputMessage @ streaming.go.625] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796188168713) %!s(int64=0) %!s(uint64=1) 8266d561-5bd4-450c-91f5-07ec3c9a8410 T�4�0[	��Zv�m��H�{����|Jd�]0 %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"35149","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 05:09:29 DEBUG [handleHandshakeComplete @ streaming.go.510] Handshake Complete. Handshake time to complete is: %!s(float64=0.316474639) seconds
+2026-12-02 05:09:29 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 05:09:29 INFO [handleClientConnections @ muxportforwarding.go.254] Port 35149 opened for sessionId zt-drop-lix7uh6vaxrddjdu3tk46hi5b8.
+2026-12-02 05:09:29 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 05:09:29 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:54398
+ for session [zt-drop-lix7uh6vaxrddjdu3tk46hi5b8]
+2026-12-02 05:09:29 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 05:09:29 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:54408
+ for session [zt-drop-lix7uh6vaxrddjdu3tk46hi5b8]
+2026-12-02 05:09:29 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 05:09:39 DEBUG [transferDataToServer @ muxportforwarding.go.213] Reading from port failed with error: read unix /tmp/2706481817_session_manager_plugin_mux.sock->@: use of closed network connection.

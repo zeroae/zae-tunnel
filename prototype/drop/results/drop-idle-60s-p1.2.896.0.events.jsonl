@@ -1,0 +1,6 @@
+{"ev": "session_start", "aws_pid": 486, "local": 33505, "plugin": "1.2.896.0", "t": 1796188216.3799822, "host_t": 1796188216.3803816}
+{"ev": "ready", "open_s": 1.0128135681152344, "error": null, "session_id": "zt-drop-7v88xxauniixcvpnk4cbt6byqi", "plugin_pids": [496], "t": 1796188217.3940732, "host_t": 1796188217.3944263}
+{"ev": "echo_started", "name": "a", "ready": true, "error": null, "t": 1796188217.4449198, "host_t": 1796188217.445303}
+{"ev": "probe_done", "name": "a", "rtt": 0.017096996307373047, "t": 1796188283.7007356, "host_t": 1796188283.701135}
+{"ev": "status", "aws_rc": null, "plugin_pids": [496], "echo": {"a": {"sent": 2, "received": 2, "max_rtt": 0.017, "slow": [], "unanswered_sent_at": [], "error": null, "error_t": null}}, "bulk": [], "session_id": "zt-drop-7v88xxauniixcvpnk4cbt6byqi", "t": 1796188285.7032115, "host_t": 1796188285.7034264}
+{"ev": "final", "aws_rc": null, "plugin_pids": [496], "echo": {"a": {"sent": 2, "received": 2, "max_rtt": 0.017, "slow": [], "unanswered_sent_at": [], "error": null, "error_t": null}}, "bulk": [], "session_id": "zt-drop-7v88xxauniixcvpnk4cbt6byqi", "aws_alive_at_finish": true, "t": 1796188286.07255, "host_t": 1796188286.0729108}

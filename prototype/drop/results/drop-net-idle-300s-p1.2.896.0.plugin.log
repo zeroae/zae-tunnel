@@ -1,0 +1,54 @@
+2026-12-02 06:40:36 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 06:40:36 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 06:40:36 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 06:40:36 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 06:40:36 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 06:40:36 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-p4s4hvn3nvusloxi8i2vz88g7q?role=publish_subscribe&<tok> with auth header
+2026-12-02 06:40:36 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-p4s4hvn3nvusloxi8i2vz88g7q?role=publish_subscribe&<tok>)
+2026-12-02 06:40:36 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-p4s4hvn3nvusloxi8i2vz88g7q?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 06:40:36 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 06:40:36 DEBUG [HandleOutputMessage @ streaming.go.625] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796193636685) %!s(int64=0) %!s(uint64=1) 9d8c0480-ed88-4578-8382-30f546cd9fa2 ��F">ʵ2cJ*h�x�(��%�X���Jk�� %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"54069","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 06:40:37 DEBUG [handleHandshakeComplete @ streaming.go.510] Handshake Complete. Handshake time to complete is: %!s(float64=0.31607628) seconds
+2026-12-02 06:40:37 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 06:40:37 INFO [handleClientConnections @ muxportforwarding.go.254] Port 54069 opened for sessionId zt-drop-p4s4hvn3nvusloxi8i2vz88g7q.
+2026-12-02 06:40:37 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 06:40:37 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:47608
+ for session [zt-drop-p4s4hvn3nvusloxi8i2vz88g7q]
+2026-12-02 06:40:37 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 06:40:37 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:47614
+ for session [zt-drop-p4s4hvn3nvusloxi8i2vz88g7q]
+2026-12-02 06:40:37 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 06:43:10 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 1, Error: read tcp 10.211.77.10:33146->98.87.172.0:443: read: connection timed out, Messagetype: -1
+2026-12-02 06:43:10 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 2, Error: read tcp 10.211.77.10:33146->98.87.172.0:443: read: connection timed out, Messagetype: -1
+2026-12-02 06:43:10 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 3, Error: read tcp 10.211.77.10:33146->98.87.172.0:443: read: connection timed out, Messagetype: -1
+2026-12-02 06:43:10 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 4, Error: read tcp 10.211.77.10:33146->98.87.172.0:443: read: connection timed out, Messagetype: -1
+2026-12-02 06:43:10 ERROR [func1 @ websocketchannel.go.257] Reach the retry limit 5 for receive messages.
+2026-12-02 06:43:10 ERROR [func3 @ sessionhandler.go.95] Trying to reconnect the session: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-p4s4hvn3nvusloxi8i2vz88g7q?role=publish_subscribe&<tok> with seq num: 3
+2026-12-02 06:43:10 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x398174d02170 {}}
+2026-12-02 06:43:10 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:10 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:10 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x398174d02170 {}}
+2026-12-02 06:43:10 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:10 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:10 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x398174d02170 {}}
+2026-12-02 06:43:10 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:10 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:11 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x398174d02170 {}}
+2026-12-02 06:43:11 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:11 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:12 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x398174d02170 {}}
+2026-12-02 06:43:12 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:12 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:14 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x398174d02170 {}}
+2026-12-02 06:43:14 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:14 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:43:14 ERROR [func3 @ sessionhandler.go.98] operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp: lookup ssm.us-east-1.amazonaws.com on 127.0.0.11:53: server misbehaving
+2026-12-02 06:45:36 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 06:45:36 ERROR [func1 @ websocketchannel.go.124] Error while sending websocket ping: write tcp 10.211.77.10:33146->98.87.172.0:443: write: broken pipe
+2026-12-02 06:45:43 ERROR [SendInputDataMessage @ streaming.go.315] Error sending stream data message write tcp 10.211.77.10:33146->98.87.172.0:443: write: broken pipe
+2026-12-02 06:45:43 ERROR [transferDataToServer @ muxportforwarding.go.219] Failed to send packet on data channel: write tcp 10.211.77.10:33146->98.87.172.0:443: write: broken pipe
+2026-12-02 06:49:45 ERROR [SendInputDataMessage @ streaming.go.315] Error sending stream data message write tcp 10.211.77.10:33146->98.87.172.0:443: write: broken pipe
+2026-12-02 06:49:45 ERROR [func1 @ muxportforwarding.go.196] Failed to send TerminateSession flag: write tcp 10.211.77.10:33146->98.87.172.0:443: write: broken pipe

@@ -1,0 +1,70 @@
+2026-12-02 08:18:06 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 08:18:06 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 08:18:06 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 08:18:06 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 08:18:06 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 08:18:06 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-4ykhkcf62exxcitjld3o7olq3a?role=publish_subscribe&<tok> with auth header
+2026-12-02 08:18:06 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-4ykhkcf62exxcitjld3o7olq3a?role=publish_subscribe&<tok>)
+2026-12-02 08:18:06 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-4ykhkcf62exxcitjld3o7olq3a?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 08:18:06 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 08:18:07 DEBUG [HandleOutputMessage @ streaming.go.625] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796199486728) %!s(int64=0) %!s(uint64=1) 4bed746d-8a45-45fd-8621-c9e1d5333fcc ��S/�K^@"��ظnlEp$��c̑�}�1�9g� %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"55905","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 08:18:07 DEBUG [handleHandshakeComplete @ streaming.go.510] Handshake Complete. Handshake time to complete is: %!s(float64=0.314032653) seconds
+2026-12-02 08:18:07 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 08:18:07 INFO [handleClientConnections @ muxportforwarding.go.254] Port 55905 opened for sessionId zt-drop-4ykhkcf62exxcitjld3o7olq3a.
+2026-12-02 08:18:07 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 08:18:07 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:34490
+ for session [zt-drop-4ykhkcf62exxcitjld3o7olq3a]
+2026-12-02 08:18:07 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 08:18:07 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:34498
+ for session [zt-drop-4ykhkcf62exxcitjld3o7olq3a]
+2026-12-02 08:18:07 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 08:18:07 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:34506
+ for session [zt-drop-4ykhkcf62exxcitjld3o7olq3a]
+2026-12-02 08:18:07 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 7
+
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 0 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 1 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 2 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 3 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 4 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 5 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 6 attempt.
+2026-12-02 08:18:15 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 7 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 8 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 9 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 10 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 11 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 12 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 13 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 14 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 15 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 16 attempt.
+2026-12-02 08:18:16 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 17 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 18 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 19 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 20 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 21 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 22 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 23 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 24 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 25 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 26 attempt.
+2026-12-02 08:18:17 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 27 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 28 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 29 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 30 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 31 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 32 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 33 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 34 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 35 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 36 attempt.
+2026-12-02 08:18:18 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 37 attempt.
+2026-12-02 08:18:19 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 38 attempt.
+2026-12-02 08:18:19 DEBUG [func1 @ streaming.go.347] Resend stream data message 5570 for the 39 attempt.
+2026-12-02 08:18:19 DEBUG [func1 @ streaming.go.347] Resend stream data message 6332 for the 0 attempt.
+2026-12-02 08:18:19 DEBUG [func1 @ streaming.go.347] Resend stream data message 8350 for the 0 attempt.
+2026-12-02 08:18:50 DEBUG [transferDataToServer @ muxportforwarding.go.213] Reading from port failed with error: read unix /tmp/1045481148_session_manager_plugin_mux.sock->@: use of closed network connection.

@@ -1,0 +1,34 @@
+2026-12-02 07:57:55 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 07:57:55 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 07:57:55 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 07:57:55 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 07:57:55 DEBUG [Initialize @ streaming.go.167] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 07:57:55 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4?role=publish_subscribe&<tok> with auth header
+2026-12-02 07:57:55 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4?role=publish_subscribe&<tok>)
+2026-12-02 07:57:55 INFO [FinalizeDataChannelHandshake @ streaming.go.206] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 07:57:55 DEBUG [func1 @ websocketchannel.go.101] WebsocketChannel: Send ping. Message.
+2026-12-02 07:57:55 DEBUG [HandleOutputMessage @ streaming.go.626] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796198275516) %!s(int64=0) %!s(uint64=1) 271056ad-11aa-48ec-ba3c-cff5e703d38d �RIi�yw���^2(t��(+0��|� ٺl�^ %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"55585","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 07:57:55 DEBUG [handleHandshakeComplete @ streaming.go.511] Handshake Complete. Handshake time to complete is: %!s(float64=0.316687164) seconds
+2026-12-02 07:57:55 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 07:57:55 INFO [handleClientConnections @ muxportforwarding.go.254] Port 55585 opened for sessionId zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4.
+2026-12-02 07:57:55 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 07:57:55 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:43810
+ for session [zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4]
+2026-12-02 07:57:55 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 07:57:55 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:43820
+ for session [zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4]
+2026-12-02 07:57:55 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 07:57:55 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:43830
+ for session [zt-drop-uhyfi4ra2xgi4zh9c2v5t8zsx4]
+2026-12-02 07:57:55 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 7
+
+2026-12-02 07:58:04 DEBUG [func1 @ streaming.go.348] Resend stream data message 5713 for the 0 attempt.
+2026-12-02 07:58:04 DEBUG [func1 @ streaming.go.348] Resend stream data message 5713 for the 1 attempt.
+2026-12-02 07:58:04 DEBUG [func1 @ streaming.go.348] Resend stream data message 5713 for the 2 attempt.
+2026-12-02 07:58:04 DEBUG [func1 @ streaming.go.348] Resend stream data message 5713 for the 3 attempt.
+2026-12-02 07:58:04 DEBUG [func1 @ streaming.go.348] Resend stream data message 5713 for the 4 attempt.
+2026-12-02 07:58:04 DEBUG [func1 @ streaming.go.348] Resend stream data message 5713 for the 5 attempt.
+2026-12-02 07:58:46 DEBUG [transferDataToServer @ muxportforwarding.go.213] Reading from port failed with error: read unix /tmp/3901802248_session_manager_plugin_mux.sock->@: use of closed network connection.

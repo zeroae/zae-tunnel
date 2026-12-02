@@ -1,0 +1,111 @@
+2026-12-02 08:21:17 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 08:21:17 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 08:21:17 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 08:21:17 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 08:21:17 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 08:21:17 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-th9vddf74tbkdcicvuvnh2a3le?role=publish_subscribe&<tok> with auth header
+2026-12-02 08:21:17 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-th9vddf74tbkdcicvuvnh2a3le?role=publish_subscribe&<tok>)
+2026-12-02 08:21:17 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-th9vddf74tbkdcicvuvnh2a3le?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 08:21:17 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 08:21:17 DEBUG [HandleOutputMessage @ streaming.go.625] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796199677231) %!s(int64=0) %!s(uint64=1) 43695bf5-8d04-4370-93b3-68116cc9cc65 �(�x�}T���z��t���s���؋���6iX %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"47993","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 08:21:17 DEBUG [handleHandshakeComplete @ streaming.go.510] Handshake Complete. Handshake time to complete is: %!s(float64=0.31656916) seconds
+2026-12-02 08:21:17 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 08:21:17 INFO [handleClientConnections @ muxportforwarding.go.254] Port 47993 opened for sessionId zt-drop-th9vddf74tbkdcicvuvnh2a3le.
+2026-12-02 08:21:17 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 08:21:17 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:59196
+ for session [zt-drop-th9vddf74tbkdcicvuvnh2a3le]
+2026-12-02 08:21:17 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 08:21:17 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:59208
+ for session [zt-drop-th9vddf74tbkdcicvuvnh2a3le]
+2026-12-02 08:21:17 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 08:21:17 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:59210
+ for session [zt-drop-th9vddf74tbkdcicvuvnh2a3le]
+2026-12-02 08:21:17 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 7
+
+2026-12-02 08:21:25 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 0 attempt.
+2026-12-02 08:21:25 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 1 attempt.
+2026-12-02 08:21:25 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 2 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 3 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 4 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 5 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 6 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 7 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 8 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 9 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 10 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 11 attempt.
+2026-12-02 08:21:26 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 12 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 13 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 14 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 15 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 16 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 17 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 18 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 19 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 20 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 21 attempt.
+2026-12-02 08:21:27 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 22 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 23 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 24 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 25 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 26 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 27 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 28 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 29 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 30 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 31 attempt.
+2026-12-02 08:21:28 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 32 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 33 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 34 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 35 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 36 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 37 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 38 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 39 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 40 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 41 attempt.
+2026-12-02 08:21:29 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 42 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 43 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 44 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 45 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 46 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 47 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 48 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 49 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 50 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 51 attempt.
+2026-12-02 08:21:30 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 52 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 53 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 54 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 55 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 56 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 57 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 58 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 59 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 60 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 61 attempt.
+2026-12-02 08:21:31 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 62 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 63 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 64 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 65 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 66 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 67 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 68 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 69 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 70 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 71 attempt.
+2026-12-02 08:21:32 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 72 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 73 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 74 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 75 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 76 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 77 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 78 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 5808 for the 79 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 6688 for the 0 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 8099 for the 0 attempt.
+2026-12-02 08:21:33 DEBUG [func1 @ streaming.go.347] Resend stream data message 11151 for the 0 attempt.
+2026-12-02 08:21:58 DEBUG [transferDataToServer @ muxportforwarding.go.213] Reading from port failed with error: read unix /tmp/2161818100_session_manager_plugin_mux.sock->@: use of closed network connection.

@@ -1,0 +1,5 @@
+{"ev": "session_start", "aws_pid": 4732, "local": 47111, "plugin": "1.2.896.0", "t": 1796193632.663653, "host_t": 1796193632.6638722}
+{"ev": "ready", "open_s": 0.9345550537109375, "error": null, "session_id": "zt-drop-qv2plrdiqufnt95zei24ua38ua", "plugin_pids": [4742], "t": 1796193633.5996308, "host_t": 1796193633.599968}
+{"ev": "echo_started", "name": "a", "ready": true, "error": null, "t": 1796193633.65078, "host_t": 1796193633.6512723}
+{"ev": "probe_done", "name": "a", "rtt": 0.013983011245727539, "t": 1796193633.6697183, "host_t": 1796193633.6703312}
+{"ev": "final", "aws_rc": null, "plugin_pids": [4742], "echo": {"a": {"sent": 2, "received": 2, "max_rtt": 0.015, "slow": [], "unanswered_sent_at": [], "error": null, "error_t": null}}, "bulk": [], "session_id": "zt-drop-qv2plrdiqufnt95zei24ua38ua", "aws_alive_at_finish": true, "t": 1796193634.0420177, "host_t": 1796193634.0422587}

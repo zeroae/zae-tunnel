@@ -1,0 +1,8 @@
+<seelog type="sync" minlevel="debug">
+    <outputs formatid="fmt">
+        <file path="/var/log/plugin/plugin.log"/>
+    </outputs>
+    <formats>
+        <format id="fmt" format="%UTCDate %UTCTime %LEVEL [%FuncShort @ %File.%Line] %Msg%n"/>
+    </formats>
+</seelog>

@@ -1,0 +1,7 @@
+2026-12-02 07:41:22 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 07:41:22 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 07:41:22 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 07:41:22 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-e8ex9ynz8tpcxo3tjfqknbaopa?role=publish_subscribe&<tok> with auth header
+2026-12-02 07:41:23 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-e8ex9ynz8tpcxo3tjfqknbaopa?role=publish_subscribe&<tok>)
+2026-12-02 07:41:23 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-e8ex9ynz8tpcxo3tjfqknbaopa?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 07:41:23 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.

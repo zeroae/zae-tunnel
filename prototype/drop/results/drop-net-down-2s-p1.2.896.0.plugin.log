@@ -1,0 +1,65 @@
+2026-12-02 05:17:49 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 05:17:49 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 05:17:49 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 05:17:49 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 05:17:49 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 05:17:49 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-v8ph47uqc9t7jhub86yreaio4i?role=publish_subscribe&<tok> with auth header
+2026-12-02 05:17:49 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-v8ph47uqc9t7jhub86yreaio4i?role=publish_subscribe&<tok>)
+2026-12-02 05:17:49 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-v8ph47uqc9t7jhub86yreaio4i?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 05:17:49 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 05:17:49 DEBUG [HandleOutputMessage @ streaming.go.625] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796188669473) %!s(int64=0) %!s(uint64=1) 469cfae2-0a58-4ca1-87f8-<account> ʈ�GІ���n�y�)���9��D�i��G�G� %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"58147","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 05:17:49 DEBUG [handleHandshakeComplete @ streaming.go.510] Handshake Complete. Handshake time to complete is: %!s(float64=0.318484686) seconds
+2026-12-02 05:17:49 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 05:17:49 INFO [handleClientConnections @ muxportforwarding.go.254] Port 58147 opened for sessionId zt-drop-v8ph47uqc9t7jhub86yreaio4i.
+2026-12-02 05:17:49 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 05:17:49 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:36568
+ for session [zt-drop-v8ph47uqc9t7jhub86yreaio4i]
+2026-12-02 05:17:49 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 05:17:49 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:36570
+ for session [zt-drop-v8ph47uqc9t7jhub86yreaio4i]
+2026-12-02 05:17:49 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 05:17:49 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:36578
+ for session [zt-drop-v8ph47uqc9t7jhub86yreaio4i]
+2026-12-02 05:17:49 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 7
+
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 5783
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 5875
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 5963
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6053
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6141
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6231
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6322
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6411
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6500
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6591
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6681
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6770
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6859
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 6949
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7040
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7130
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7221
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7310
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7400
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7488
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7577
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7666
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7756
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7847
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 7938
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8027
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8117
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8206
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8294
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8384
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8472
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8563
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5751. Expected Sequence Number: 8653
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5757. Expected Sequence Number: 8743
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 5938. Expected Sequence Number: 8824
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 6347. Expected Sequence Number: 8903
+2026-12-02 05:18:01 DEBUG [HandleOutputMessage @ streaming.go.691] Unexpected sequence message received. Received Sequence Number: 7192. Expected Sequence Number: 8979
+2026-12-02 05:18:30 DEBUG [transferDataToServer @ muxportforwarding.go.213] Reading from port failed with error: read unix /tmp/2022688891_session_manager_plugin_mux.sock->@: use of closed network connection.

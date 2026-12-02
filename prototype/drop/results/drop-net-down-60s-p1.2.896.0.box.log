@@ -1,0 +1,85 @@
+===== /var/log/amazon/ssm/amazon-ssm-agent.log
+2026-12-02 05:24:16.9124 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] [pluginName=Port] Closing datachannel with channel Id zt-drop-zvq7fltuakg2css4yvksfgi79u
+2026-12-02 05:24:16.9124 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] [pluginName=Port] Closing websocket channel connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-zvq7fltuakg2css4yvksfgi79u?role=publish_subscribe
+2026-12-02 05:24:16.9125 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] [pluginName=Port] Ending the channel listening routine since the channel is closed
+2026-12-02 05:24:16.9125 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] [pluginName=Port] Ending websocket listener
+2026-12-02 05:24:16.9125 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] [pluginName=Port] Successfully closed websocket connection to: 98.87.172.0:443
+2026-12-02 05:24:16.9126 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] [pluginName=Port] Ending websocket pinger
+2026-12-02 05:24:16.9126 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] Sending plugin Port completion message
+2026-12-02 05:24:16.9127 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] document execution complete
+2026-12-02 05:24:16.9127 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] sending document complete response...
+2026-12-02 05:24:16.9128 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] [DataBackend] stopping ipc worker...
+2026-12-02 05:24:16.9128 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] requested shutdown, prepare to stop messaging
+2026-12-02 05:24:16.9128 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] worker listener stopped on path: <tok>
+2026-12-02 05:24:16.9131 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] Session worker closed
+2026-12-02 05:24:16.9130 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [zt-drop-zvq7fltuakg2css4yvksfgi79u] requested terminate messaging worker, destroying the channel
+2026-12-02 05:24:16.9131 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] sending document: zt-drop-zvq7fltuakg2css4yvksfgi79u complete response
+2026-12-02 05:24:16.9131 INFO [ssm-agent-worker] [MessageService] [SessionProcessorWrapper] received plugin: Port result from Processor
+2026-12-02 05:24:16.9131 INFO [ssm-agent-worker] [MessageService] [SessionProcessorWrapper] session: zt-drop-zvq7fltuakg2css4yvksfgi79u complete
+2026-12-02 05:24:16.9131 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [zt-drop-zvq7fltuakg2css4yvksfgi79u] master listener stopped on path: <tok>
+2026-12-02 05:24:16.9133 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] received reply for SessionResult zt-drop-zvq7fltuakg2css4yvksfgi79u with message id f29b6958-b73d-4247-adc7-ddb10f99a7ee
+2026-12-02 05:24:16.9134 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] execution of zt-drop-zvq7fltuakg2css4yvksfgi79u is over. Removing interimState from current folder
+2026-12-02 05:24:16.9136 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] successfully sent reply message id: f29b6958-b73d-4247-adc7-ddb10f99a7ee
+2026-12-02 05:24:16.9280 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - agent_task_acknowledge, Id - 96e29c41-b849-424a-809e-d3d86cf1a1b9
+2026-12-02 05:24:18.0619 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - interactive_shell, Id - 5bb13b54-8f8c-4117-8a94-304b303a85e2
+2026-12-02 05:24:18.0676 INFO ssm-session-worker - v3.3.5828.0
+2026-12-02 05:24:18.0620 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage 5bb13b54-8f8c-4117-8a94-304b303a85e2, Payload: {"schemaVersion":1,"taskId":"<account>:zt-drop-he5zyvaa9sir6zxobr7iu8ekna","topic":"test_topic","content":"{\"RunAsUser\":\"\",\"Parameters\":{\"localPortNumber\":\"45541\",\"portNumber\":\"9000\"},\"DocumentContent\":{\"schemaVersion\":\"1.0\",\"inputs\":{\"cloudWatchEncryptionEnabled\":true,\"s3EncryptionEnabled\":true,\"s3BucketName\":\"\",\"kmsKeyId\":\"\",\"s3KeyPrefix\":\"\",\"cloudWatchLogGroupName\":\"\"},\"description\":\"Document to start port forwarding session over Session Manager\",\"sessionType\":\"Port\",\"parameters\":{\"localPortNumber\":{\"default\":\"0\",\"description\":\"(Optional) Port number on local machine to forward traffic to. An open port is chosen at run-time if not provided\",\"type\":\"String\",\"allowedPattern\":\"^([0-9]|[1-9][0-9]{1,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$\"},\"portNumber\":{\"default\":\"80\",\"description\":\"(Optional) Port number of the server on the instance\",\"type\":\"String\",\"allowedPattern\":\"^([1-9]|[1-9][0-9]{1,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$\"}},\"properties\":{\"localPortNumber\":\"{{ localPortNumber }}\",\"type\":\"LocalPortForwarding\",\"portNumber\":\"{{ portNumber }}\"}},\"SessionOwner\":\"arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-sandbox-client/zt-drop\",\"SessionId\":\"zt-drop-he5zyvaa9sir6zxobr7iu8ekna\",\"DocumentName\":\"AWS-StartPortForwardingSession\"}"}
+2026-12-02 05:24:18.0677 INFO picking up runtime config identity selector
+2026-12-02 05:24:18.0625 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] document zt-drop-he5zyvaa9sir6zxobr7iu8ekna submission started
+2026-12-02 05:24:18.0679 INFO Checking if agent identity type OnPrem can be assumed
+2026-12-02 05:24:18.0627 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] document zt-drop-he5zyvaa9sir6zxobr7iu8ekna submission ended
+2026-12-02 05:24:18.0681 INFO Agent will take identity from OnPrem
+2026-12-02 05:24:18.0681 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] Telemetry initialized
+2026-12-02 05:24:18.0635 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] inter process communication started at <tok>
+2026-12-02 05:24:18.0682 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] Init the cloudwatchlogs publisher
+2026-12-02 05:24:18.0682 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] document: zt-drop-he5zyvaa9sir6zxobr7iu8ekna worker started
+2026-12-02 05:24:18.0683 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] inter process communication started at <tok>
+2026-12-02 05:24:18.0685 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] received plugin config message
+2026-12-02 05:24:18.0685 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] {"DocumentInformation":{"DocumentID":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","CommandID":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","AssociationID":"","InstanceID":"mi-09cd32c5aaffc9cdb","MessageID":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","RunID":"2026-12-02T05-24-18.062Z","CreatedDate":"58888-12-18 05:00:57 +0000 UTC","DocumentName":"AWS-StartPortForwardingSession","DocumentVersion":"","DocumentStatus":"InProgress","RunCount":0,"ProcInfo":{"Pid":3036,"StartTime":"2026-12-02T05:24:18.063363511Z"},"ClientId":"","RunAsUser":"","SessionOwner":"arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-sandbox-client/zt-drop"},"DocumentType":"StartSession","SchemaVersion":"1.0","InstancePluginsInformation":[{"Configuration":{"Settings":null,"Properties":{"localPortNumber":"45541","portNumber":"9000","type":"LocalPortForwarding"},"OutputS3KeyPrefix":"","OutputS3BucketName":"","S3EncryptionEnabled":true,"CloudWatchLogGroup":"","CloudWatchEncryptionEnabled":true,"CloudWatchStreamingEnabled":false,"OrchestrationDirectory":"<tok>","MessageId":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","BookKeepingFileName":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","PluginName":"Port","PluginID":"Port","DefaultWorkingDirectory":"","Preconditions":null,"IsPreconditionEnabled":false,"CurrentAssociations":null,"SessionId":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","ClientId":"","KmsKeyId":"","RunAsEnabled":false,"RunAsUser":"","ShellProfile":{"windows":"","linux":""},"SessionOwner":"arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-sandbox-client/zt-drop","UpstreamServiceName":"","EnvironmentVariables":null},"Name":"Port","Result":{"pluginID":"","pluginName":"","status":"","code":0,"output":null,"startDateTime":"0001-01-01T00:00:00Z","endDateTime":"0001-01-01T00:00:00Z","outputS3BucketName":"","outputS3KeyPrefix":"","stepName":"","error":"","standardOutput":"","standardError":""},"Id":"Port"}],"CancelInformation":{"CancelMessageID":"","CancelCommandID":"","Payload":"","DebugInfo":""},"IOConfig":{"OrchestrationDirectory":"<tok>","OutputS3BucketName":"","OutputS3KeyPrefix":"","CloudWatchConfig":{"LogGroupName":"","LogStreamPrefix":"","LogGroupEncryptionEnabled":false}},"UpstreamServiceName":"MessageGatewayService"}
+2026-12-02 05:24:18.0688 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] Running plugin Port Port
+2026-12-02 05:24:18.0775 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Setting up datachannel for session: zt-drop-he5zyvaa9sir6zxobr7iu8ekna, requestId: 1805384c-42ba-4466-9c6b-b7f2d5d5b3c0, clientId: 
+2026-12-02 05:24:18.1509 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-he5zyvaa9sir6zxobr7iu8ekna?role=publish_subscribe
+2026-12-02 05:24:18.1942 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Successfully opened websocket connection to: 98.87.172.0:443
+2026-12-02 05:24:18.1942 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Starting websocket pinger
+2026-12-02 05:24:18.1942 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Starting websocket listener
+2026-12-02 05:24:18.1943 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Initiating Handshake with HandshakeTimeout: 15s
+2026-12-02 05:24:18.5088 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Client side session manager plugin version is: 1.2.896.0
+2026-12-02 05:24:18.5088 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Handshake successfully completed.
+2026-12-02 05:24:19.9159 INFO [ssm-session-worker] [zt-drop-zvq7fltuakg2css4yvksfgi79u] Stop the cloudwatchlogs publisher
+2026-12-02 05:24:18.5091 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Plugin Port started
+2026-12-02 05:24:44.4657 INFO [CredentialRefresher] Next credential rotation will be in 15.527805826933333 minutes
+2026-12-02 05:25:44.5220 INFO [CredentialRefresher] Next credential rotation will be in 14.526867578066666 minutes
+2026-12-02 05:25:45.5277 INFO [ssm-agent-worker] [LongRunningPluginsManager] There are no long running plugins currently getting executed - skipping their healthcheck
+2026-12-02 05:26:44.4754 INFO [CredentialRefresher] Next credential rotation will be in 13.52764306025 minutes
+2026-12-02 05:26:53.2410 INFO [ssm-agent-worker] [HealthCheck] HealthCheck reporting agent health.
+2026-12-02 05:26:53.2410 INFO [ssm-agent-worker] [HealthCheck] Agent does not have an explicit provider.
+2026-12-02 05:27:44.5192 INFO [CredentialRefresher] Next credential rotation will be in 12.52691441435 minutes
+2026-12-02 05:28:44.4869 INFO [CredentialRefresher] Next credential rotation will be in 11.527452487183334 minutes
+2026-12-02 05:29:44.5170 INFO [CredentialRefresher] Next credential rotation will be in 10.526950853633334 minutes
+2026-12-02 05:30:44.4954 INFO [CredentialRefresher] Next credential rotation will be in 9.52731090735 minutes
+2026-12-02 05:30:49.1560 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] The session was cancelled
+2026-12-02 05:30:49.1560 ERROR [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Unable to read from connection: read unix @->/var/lib/amazon/ssm/session/466479245_mux.sock: use of closed network connection
+2026-12-02 05:30:49.1561 ERROR [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Unable to accept stream: io: read/write on closed pipe
+2026-12-02 05:30:50.6820 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Processing AgentMessage: MessageType - channel_closed, Id - 0f1dc67c-9ede-43db-ab88-7e58b51e7503
+2026-12-02 05:30:50.6830 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] requested cancel the command, setting cancel flag...
+2026-12-02 05:30:50.6820 INFO [ssm-agent-worker] [MessageService] [MGSInteractor] Parsing AgentMessage 0f1dc67c-9ede-43db-ab88-7e58b51e7503, Payload: {"MessageId":"119b7c75-5d29-4aec-9a67-96594c724fda","CreatedDate":"2026-12-02T05:30:50.629187211Z","DestinationId":"f16b4997-a616-4dac-9264-994d7e558e70","SessionId":"zt-drop-he5zyvaa9sir6zxobr7iu8ekna","MessageType":"channel_closed","SchemaVersion":1,"Output":""}
+2026-12-02 05:30:50.6820 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] document zt-drop-he5zyvaa9sir6zxobr7iu8ekna cancellation started
+2026-12-02 05:30:50.6822 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] document zt-drop-he5zyvaa9sir6zxobr7iu8ekna cancellation ended
+2026-12-02 05:30:51.1569 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Closing datachannel with channel Id zt-drop-he5zyvaa9sir6zxobr7iu8ekna
+2026-12-02 05:30:51.1570 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Closing websocket channel connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-he5zyvaa9sir6zxobr7iu8ekna?role=publish_subscribe
+2026-12-02 05:30:51.1571 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Ending websocket pinger
+2026-12-02 05:30:51.1572 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Ending the channel listening routine since the channel is closed
+2026-12-02 05:30:51.1572 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Ending websocket listener
+2026-12-02 05:30:51.1572 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Successfully closed websocket connection to: 98.87.172.0:443
+2026-12-02 05:30:51.1572 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] Sending plugin Port completion message
+2026-12-02 05:30:51.1573 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] document execution complete
+2026-12-02 05:30:51.1573 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] sending document complete response...
+2026-12-02 05:30:51.1575 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] stopping ipc worker...
+2026-12-02 05:30:51.1575 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] requested shutdown, prepare to stop messaging
+2026-12-02 05:30:51.1575 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] worker listener stopped on path: <tok>
+2026-12-02 05:30:51.1576 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] file channel already closed: <tok>
+2026-12-02 05:30:51.1576 INFO [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] Session worker closed
+2026-12-02 05:30:51.1578 INFO [ssm-agent-worker] [MessageService] [EngineProcessor] [BasicExecuter] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] requested terminate messaging worker, destroying the channel
+===== /var/log/amazon/ssm/errors.log
+2026-12-02 05:30:49.1560 ERROR [transferDataToMgs @ port_mux.go.243] [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Unable to read from connection: read unix @->/var/lib/amazon/ssm/session/466479245_mux.sock: use of closed network connection
+2026-12-02 05:30:49.1561 ERROR [handleServerConnections @ port_mux.go.273] [ssm-session-worker] [zt-drop-he5zyvaa9sir6zxobr7iu8ekna] [DataBackend] [pluginName=Port] Unable to accept stream: io: read/write on closed pipe

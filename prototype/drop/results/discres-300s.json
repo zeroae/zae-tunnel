@@ -1,0 +1,1 @@
+{"final": {"ev": "final", "aws_rc": -9, "plugin_pids": [], "echo": {"a": {"sent": 1, "received": 1, "max_rtt": 0.015, "slow": [], "unanswered_sent_at": [], "error": null, "error_t": null}}, "bulk": [], "session_id": "zt-drop-ratl9p9giig94pji4ifofavkgi", "aws_alive_at_finish": false}, "raw": {"echo": {"a": [[0, 1796197221.0756848, 1796197221.0902271]]}, "bulk": []}}

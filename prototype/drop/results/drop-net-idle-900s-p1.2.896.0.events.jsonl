@@ -1,0 +1,6 @@
+{"ev": "session_start", "aws_pid": 4880, "local": 54351, "plugin": "1.2.896.0", "t": 1796194188.2879577, "host_t": 1796194188.288395}
+{"ev": "ready", "open_s": 0.9760165214538574, "error": null, "session_id": "zt-drop-khfodbidy5z8o4yngg9hbuvzii", "plugin_pids": [4890], "t": 1796194189.2662382, "host_t": 1796194189.2667956}
+{"ev": "echo_started", "name": "a", "ready": true, "error": null, "t": 1796194189.3174138, "host_t": 1796194189.3178513}
+{"ev": "status", "aws_rc": null, "plugin_pids": [4890], "echo": {"a": {"sent": 2, "received": 1, "max_rtt": 0.012, "slow": [], "unanswered_sent_at": [1796195095.49], "error": null, "error_t": null}}, "bulk": [], "session_id": "zt-drop-khfodbidy5z8o4yngg9hbuvzii", "t": 1796195337.4780679, "host_t": 1796195337.4784708}
+{"ev": "echo_error", "name": "a", "error": "EOFError('echo connection closed by peer')", "t": 1796195337.784287, "host_t": 1796195337.7845285}
+{"ev": "final", "aws_rc": null, "plugin_pids": [4890], "echo": {"a": {"sent": 2, "received": 1, "max_rtt": 0.012, "slow": [], "unanswered_sent_at": [1796195095.49], "error": null, "error_t": null}}, "bulk": [], "session_id": "zt-drop-khfodbidy5z8o4yngg9hbuvzii", "aws_alive_at_finish": true, "t": 1796195337.8495226, "host_t": 1796195337.8500516}

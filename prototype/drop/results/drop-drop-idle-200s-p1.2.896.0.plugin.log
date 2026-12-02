@@ -1,0 +1,49 @@
+2026-12-02 08:04:34 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 08:04:34 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 08:04:35 DEBUG [Start @ config_watcher.go.48] Start File Watcher On: /usr/local/sessionmanagerplugin/seelog.xml
+2026-12-02 08:04:35 DEBUG [Start @ config_watcher.go.52] Start Watcher on directory: /usr/local/sessionmanagerplugin
+2026-12-02 08:04:35 DEBUG [Initialize @ streaming.go.166] Calling Initialize Datachannel for role: publish_subscribe
+2026-12-02 08:04:35 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok> with auth header
+2026-12-02 08:04:35 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok>)
+2026-12-02 08:04:35 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 08:04:35 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 08:04:35 DEBUG [HandleOutputMessage @ streaming.go.625] Processing HandshakeRequest message {%!s(uint32=116) output_stream_data %!s(uint32=1) %!s(uint64=1796198675107) %!s(int64=0) %!s(uint64=1) acc7cdb4-b0e8-4489-8c36-7574e9903a5e ���f����Nx�&�RG�^�+�L��"7���H� %!s(uint32=5) %!s(uint32=217) {"AgentVersion":"3.3.5828.0","RequestedClientActions":[{"ActionType":"SessionType","ActionParameters":{"SessionType":"Port","Properties":{"localPortNumber":"46795","portNumber":"9000","type":"LocalPortForwarding"}}}]}}
+2026-12-02 08:04:35 DEBUG [handleHandshakeComplete @ streaming.go.510] Handshake Complete. Handshake time to complete is: %!s(float64=0.315023053) seconds
+2026-12-02 08:04:35 INFO [Initialize @ portsession.go.105] Connected to instance[mi-09cd32c5aaffc9cdb] on port: 9000
+2026-12-02 08:04:35 INFO [handleClientConnections @ muxportforwarding.go.254] Port 46795 opened for sessionId zt-drop-5yx8bxsbqq59o2fidckhhykcxe.
+2026-12-02 08:04:35 INFO [handleClientConnections @ muxportforwarding.go.257] Waiting for connections...
+
+2026-12-02 08:04:35 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:43376
+ for session [zt-drop-5yx8bxsbqq59o2fidckhhykcxe]
+2026-12-02 08:04:35 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 3
+
+2026-12-02 08:04:35 INFO [handleClientConnections @ muxportforwarding.go.269] Connection accepted from 127.0.0.1:43392
+ for session [zt-drop-5yx8bxsbqq59o2fidckhhykcxe]
+2026-12-02 08:04:35 DEBUG [handleClientConnections @ muxportforwarding.go.279] Client stream opened 5
+
+2026-12-02 08:07:08 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 1, Error: read tcp 10.211.77.10:54794->98.87.174.192:443: read: connection timed out, Messagetype: -1
+2026-12-02 08:07:08 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 2, Error: read tcp 10.211.77.10:54794->98.87.174.192:443: read: connection timed out, Messagetype: -1
+2026-12-02 08:07:08 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 3, Error: read tcp 10.211.77.10:54794->98.87.174.192:443: read: connection timed out, Messagetype: -1
+2026-12-02 08:07:08 DEBUG [func1 @ websocketchannel.go.261] An error happened when receiving the message. Retried times: 4, Error: read tcp 10.211.77.10:54794->98.87.174.192:443: read: connection timed out, Messagetype: -1
+2026-12-02 08:07:08 ERROR [func1 @ websocketchannel.go.257] Reach the retry limit 5 for receive messages.
+2026-12-02 08:07:08 ERROR [func3 @ sessionhandler.go.95] Trying to reconnect the session: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok> with seq num: 5
+2026-12-02 08:07:08 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x1f9267ed8170 {}}
+2026-12-02 08:07:38 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp 13.220.37.7:443: i/o timeout
+2026-12-02 08:07:38 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp 13.220.37.7:443: i/o timeout
+2026-12-02 08:07:38 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x1f9267ed8170 {}}
+2026-12-02 08:08:01 ERROR [SendInputDataMessage @ streaming.go.315] Error sending stream data message write tcp 10.211.77.10:54794->98.87.174.192:443: write: broken pipe
+2026-12-02 08:08:01 ERROR [transferDataToServer @ muxportforwarding.go.219] Failed to send packet on data channel: write tcp 10.211.77.10:54794->98.87.174.192:443: write: broken pipe
+2026-12-02 08:08:08 ERROR [GetResumeSessionParams @ sessionhandler.go.178] Resume Session failed: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp 44.216.199.76:443: i/o timeout
+2026-12-02 08:08:08 ERROR [ResumeSessionHandler @ sessionhandler.go.209] Failed to get token: operation error SSM: ResumeSession, exceeded maximum number of attempts, 1, https response error StatusCode: 0, RequestID: , request send failed, Post "https://ssm.us-east-1.amazonaws.com/": dial tcp 44.216.199.76:443: i/o timeout
+2026-12-02 08:08:09 DEBUG [GetResumeSessionParams @ sessionhandler.go.176] Resume Session input parameters: {0x1f9267ed8170 {}}
+2026-12-02 08:08:09 INFO [Close @ streaming.go.242] Closing datachannel with url wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok>
+2026-12-02 08:08:09 INFO [Close @ websocketchannel.go.200] Closing websocket channel connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok>
+2026-12-02 08:08:09 DEBUG [CloseConnection @ websocketutil.go.88] Closing websocket connection to:%!(EXTRA string=98.87.174.192:443)
+2026-12-02 08:08:09 ERROR [CloseConnection @ websocketutil.go.92] Failed to close websocket: tls: failed to send closeNotify alert (but connection was closed anyway): write tcp 10.211.77.10:54794->98.87.174.192:443: write: broken pipe
+2026-12-02 08:08:09 DEBUG [Reconnect @ streaming.go.250] Closing datachannel failed with error: tls: failed to send closeNotify alert (but connection was closed anyway): write tcp 10.211.77.10:54794->98.87.174.192:443: write: broken pipe
+2026-12-02 08:08:09 INFO [OpenConnection @ websocketutil.go.61] Opening websocket connection to: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok> with auth header
+2026-12-02 08:08:09 INFO [OpenConnection @ websocketutil.go.76] Successfully opened websocket connection to: %!(EXTRA string=wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok>)
+2026-12-02 08:08:09 INFO [FinalizeDataChannelHandshake @ streaming.go.205] Sending token through data channel wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok> to acknowledge connection
+2026-12-02 08:08:09 INFO [Reconnect @ streaming.go.257] Successfully reconnected to data channel: wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/zt-drop-5yx8bxsbqq59o2fidckhhykcxe?role=publish_subscribe&<tok>
+2026-12-02 08:08:09 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
+2026-12-02 08:09:35 DEBUG [func1 @ websocketchannel.go.119] WebsocketChannel: Send ping. Message.
