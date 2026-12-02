@@ -46,13 +46,14 @@ What the prototypes showed:
 - **smux version 1 in the tunnel layer too.** Rejected: it has no flow-control window per stream, so one large transfer could stall every other stream in the session.
 - **Multiplexing outside the encrypted channel.** Rejected: AWS's service would then see how many connections a session carries and when each opens.
 - **A multiplexing format of our own.** Rejected: a published one does the job.
+- **An existing yamux crate.** Rejected on 2026-12-02: none of the established ones works without doing its own I/O, and the one that does is too young to sit inside the encrypted channel.
 - **One session for each mapping.** Rejected: each session to a box is billed, so a client using three mappings would pay three times. cloudflared also serves all of a tunnel's rules over one connection.
 - **The policy for reconnecting in each driver.** Rejected: it is the part AWS's client gets wrong, so it lives once, in the core.
 - **Messages at the service's limit of 65,000 bytes.** Not the default: we do not sit at the limit of a service we do not want to push.
 
 ## Consequences
 
-- yamux is implemented in the core as a state machine with no I/O. Whether an existing Rust crate fits has not been checked; we assume we write it to the published format. smux version 1 is implemented as well, for plain sessions.
+- We write yamux ourselves, in the core, as a state machine with no I/O, to the published format, and test it against libp2p's `yamux` crate as the reference. A check of crates.io on 2026-12-02 found no established Rust crate that fits a core with no I/O: libp2p's is built on async reads and writes, `tokio-yamux` is tied to tokio, and `minip2p-yamux` has the right shape but was four months old with one author. The multiplexer sits inside the encrypted channel that guards every tunnel, so the owner chose to own it. smux version 1 is implemented as well, for plain sessions.
 - The broker gains a call that issues a further grant for a live session and starts nothing. ADR 0002's decisions 4 and 5 were corrected to say so.
 - The S3 path of a later release becomes one more message type on the reserved stream, which an older end ignores.
 - Every binding must supply good randomness and a real clock. That wiring guards the encryption, and it is part of the security review ADR 0003 asks for.
