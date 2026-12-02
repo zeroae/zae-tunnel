@@ -1,0 +1,6 @@
+conditional put #1: Ok("ok")
+conditional put #2: ConditionalCheckFailedException(ConditionalCheckFailedExcept
+transact write: Ok("ok")
+query begins_with: count=2
+kms sign + p256 verify: Ok("ok")
+start_session on an unregistered mi- target: TargetNotConnected(TargetNotConnected { message: Some("mi-0123456789abcdef0 is not connect

@@ -1,0 +1,24 @@
+[package]
+name = "emu-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Server-mode probe: the AWS SDK for Rust against the installed emulator program.
+# (The embedded-mode attempt's manifest is kept in results/Cargo.embedded-attempt.toml.)
+[workspace]
+
+[dependencies]
+aws-config = { version = "1", default-features = false, features = ["behavior-version-latest", "rustls", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-ssm = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+sha2 = "0.10"
+base64 = "0.22"
+p256 = { version = "0.13", features = ["ecdsa", "pem"] }
+pkcs8 = { version = "0.10", features = ["std"] }
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"

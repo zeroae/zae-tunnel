@@ -1,0 +1,1488 @@
+   Compiling memchr v2.8.3
+   Compiling equivalent v1.0.3
+   Compiling itoa v1.0.19
+   Compiling foldhash v0.2.0
+   Compiling zmij v1.0.23
+   Compiling hashbrown v0.17.2
+   Compiling serde_core v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling libc v0.2.191
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.16
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling allocator-api2 v0.2.22
+   Compiling subtle v2.6.1
+   Compiling smallvec v1.16.6
+   Compiling rand_core v0.10.1
+   Compiling indexmap v2.14.2
+   Compiling log v0.4.35
+   Compiling getrandom v0.4.3
+   Compiling rustversion v1.0.23
+   Compiling once_cell v1.21.4
+   Compiling autocfg v1.5.1
+   Compiling bytes v1.12.2
+   Compiling fnv v1.0.7
+   Compiling either v1.19.0
+   Compiling generic-array v0.14.7
+   Compiling pin-project-lite v0.2.18
+   Compiling parking_lot_core v0.9.12
+   Compiling scopeguard v1.2.0
+   Compiling ryu v1.0.23
+   Compiling futures-core v0.3.34
+   Compiling tracing-core v0.1.36
+   Compiling futures-sink v0.3.34
+   Compiling libm v0.2.16
+   Compiling futures-io v0.3.34
+   Compiling const-oid v0.9.6
+   Compiling time-core v0.1.9
+   Compiling num-conv v0.2.2
+   Compiling lock_api v0.4.14
+   Compiling slab v0.4.12
+   Compiling deranged v0.5.9
+   Compiling powerfmt v0.2.1
+   Compiling futures-channel v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling http v1.5.0
+   Compiling cmov v0.5.4
+   Compiling pkg-config v0.3.34
+   Compiling const-oid v0.10.3
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling num-traits v0.2.19
+   Compiling time-macros v0.2.32
+   Compiling jobserver v0.1.35
+   Compiling crc32fast v1.5.6
+   Compiling ctutils v0.4.8
+   Compiling dunce v1.0.5
+   Compiling fs_extra v1.3.0
+   Compiling http v0.2.12
+   Compiling aws-lc-rs v1.19.0
+   Compiling percent-encoding v2.3.2
+   Compiling cc v1.12.0
+   Compiling socket2 v0.6.5
+   Compiling errno v0.3.15
+   Compiling mio v1.2.5
+   Compiling getrandom v0.2.17
+   Compiling http-body v1.1.0
+   Compiling vsimd v0.8.0
+   Compiling outref v0.5.2
+   Compiling bytes-utils v0.1.4
+   Compiling parking_lot v0.12.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling http-body-util v0.1.5
+   Compiling http-body v0.4.6
+   Compiling form_urlencoded v1.2.3
+   Compiling chacha20 v0.10.2
+   Compiling aws-emulator-build-support v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling httparse v1.10.1
+   Compiling rand v0.10.4
+   Compiling base64-simd v0.8.0
+   Compiling cpufeatures v0.3.1
+   Compiling untrusted v0.9.0
+   Compiling tower-service v0.3.3
+   Compiling base64 v0.23.1
+   Compiling try-lock v0.2.5
+   Compiling sha1_smol v1.0.1
+   Compiling httpdate v1.0.3
+   Compiling cmake v0.1.58
+   Compiling want v0.3.2
+   Compiling aho-corasick v1.1.5
+   Compiling regex-syntax v0.8.12
+   Compiling atomic-waker v1.1.2
+   Compiling sync_wrapper v1.0.2
+   Compiling untrusted v0.7.1
+   Compiling tower-layer v0.3.3
+   Compiling ipnet v2.12.3
+   Compiling rustls v0.23.46
+   Compiling openssl-probe v0.2.2
+   Compiling hex v0.4.3
+   Compiling serde v1.0.229
+   Compiling arc-swap v1.9.5
+   Compiling stable_deref_trait v1.2.1
+   Compiling zerocopy v0.8.66
+   Compiling writeable v0.6.4
+   Compiling utf_types v1.0.0
+   Compiling time v0.3.55
+   Compiling litemap v0.8.3
+   Compiling bitflags v2.13.2
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling num-integer v0.1.47
+   Compiling write16 v1.0.0
+   Compiling ring v0.17.14
+   Compiling aws-lc-sys v0.47.0
+   Compiling synstructure v0.14.0
+   Compiling utf8_iter v1.1.0
+   Compiling utf16_iter v1.1.0
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling zlib-rs v0.6.8
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling base64 v0.22.1
+   Compiling bigdecimal v0.4.11
+   Compiling mime v0.3.18
+   Compiling vcpkg v0.2.15
+   Compiling fs-err v3.3.2
+   Compiling regex-automata v0.4.19
+   Compiling miniz_oxide v0.9.1
+   Compiling darling_core v0.20.11
+   Compiling winnow v1.0.5
+   Compiling toml_datetime v0.7.5+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling serde_path_to_error v0.1.20
+   Compiling hashlink v0.12.2
+   Compiling winnow v0.7.15
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling libsqlite3-sys v0.39.1
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling fallible-iterator v0.3.0
+   Compiling yasna v0.5.2
+   Compiling pem v3.0.6
+   Compiling quick-xml v0.41.0
+   Compiling tokio-macros v2.7.2
+   Compiling futures-macro v0.3.34
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling async-trait v0.1.92
+   Compiling zeroize_derive v1.5.0
+   Compiling tracing-attributes v0.1.31
+   Compiling aws-smithy-runtime-api-macros v1.2.0
+   Compiling zerocopy-derive v0.8.66
+   Compiling futures-util v0.3.34
+   Compiling toml v0.9.12+spec-1.1.0
+   Compiling tokio v1.54.1
+   Compiling zeroize v1.9.2
+   Compiling regex v1.13.2
+   Compiling hybrid-array v0.4.15
+   Compiling rustls-pki-types v1.16.0
+   Compiling zerofrom v0.1.8
+   Compiling darling_macro v0.20.11
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling flate2 v1.1.11
+   Compiling rustls-native-certs v0.8.5
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling webpki-roots v1.0.12
+   Compiling yoke v0.8.4
+   Compiling digest v0.10.7
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling tracing v0.1.44
+   Compiling rustls-pemfile v2.2.0
+   Compiling aws-emulator-emulator-paths v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling matchit v0.8.4
+   Compiling md-5 v0.10.6
+   Compiling toml_edit v0.25.21+spec-1.1.0
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling matchit v0.7.3
+   Compiling uuid v1.29.3
+   Compiling semver v1.0.28
+   Compiling darling v0.20.11
+   Compiling axum-core v0.5.6
+   Compiling rustls v0.21.12
+   Compiling digest v0.11.3
+   Compiling fastrand v2.5.0
+   Compiling rustc_version v0.4.1
+   Compiling axum-core v0.4.5
+   Compiling socket2 v0.5.10
+   Compiling hmac v0.13.0
+   Compiling sha2 v0.11.3
+   Compiling rcgen v0.13.2
+   Compiling proc-macro-crate v3.5.0
+   Compiling sct v0.7.1
+   Compiling num-bigint v0.4.8
+   Compiling serde_urlencoded v0.7.1
+   Compiling rustls-webpki v0.101.7
+   Compiling aws-types v1.7.0
+   Compiling regex-lite v0.1.9
+   Compiling siphasher v1.0.4
+   Compiling cpufeatures v0.2.17
+   Compiling thiserror v2.0.21
+   Compiling thiserror-impl v2.0.21
+   Compiling aws-emulator-smithy-macros v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling sha2 v0.10.9
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling heck v0.5.0
+   Compiling object v0.39.1
+   Compiling stacker v0.1.25
+   Compiling block-padding v0.3.3
+   Compiling iana-time-zone v0.1.65
+   Compiling ahash v0.8.15
+   Compiling arrayvec v0.7.9
+   Compiling inout v0.1.4
+   Compiling chrono v0.4.45
+   Compiling glob v0.3.4
+   Compiling tokio-util v0.7.20
+   Compiling aws-smithy-async v1.3.1
+   Compiling tower v0.5.3
+   Compiling cipher v0.4.4
+   Compiling icu_provider v2.4.0
+   Compiling hashbrown v0.16.1
+   Compiling base64ct v1.8.3
+   Compiling rand_core v0.6.4
+   Compiling xmlparser v0.13.6
+   Compiling byteorder v1.5.0
+   Compiling hmac v0.12.1
+   Compiling pem-rfc7468 v0.7.0
+   Compiling aws-smithy-types v1.9.5
+   Compiling h2 v0.4.21
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling half v2.7.1
+   Compiling h2 v0.3.27
+   Compiling tokio-rustls v0.24.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling rustix v1.1.6
+   Compiling urlencoding v2.1.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling aes v0.8.4
+   Compiling der_derive v0.7.3
+   Compiling flagset v0.4.7
+   Compiling aws-smithy-runtime-api v1.22.1
+   Compiling aws-smithy-eventstream v0.61.6
+   Compiling minicbor v2.3.1
+   Compiling aws-smithy-eventstream v0.60.21
+   Compiling cbc v0.1.2
+   Compiling getrandom v0.3.4
+   Compiling pbkdf2 v0.12.2
+   Compiling salsa20 v0.10.2
+   Compiling pest_stack_guard v1.0.1
+   Compiling sha1 v0.11.0
+   Compiling idna_adapter v1.2.2
+   Compiling darling_core v0.24.1
+   Compiling rusqlite v0.41.1
+   Compiling idna v1.1.0
+   Compiling scrypt v0.11.0
+   Compiling utf8parse v0.2.2
+   Compiling constant_time_eq v0.6.2
+   Compiling url v2.5.9
+   Compiling thiserror v1.0.69
+   Compiling rand_core v0.9.5
+   Compiling aws-smithy-http v0.64.3
+   Compiling aws-credential-types v1.3.1
+   Compiling aws-smithy-schema v0.2.1
+   Compiling aws-smithy-schema v1.2.0
+   Compiling tower-http v0.6.11
+   Compiling aws-smithy-observability v0.3.1
+   Compiling ar_archive_writer v0.5.5
+   Compiling der v0.7.10
+   Compiling aws-sigv4 v1.6.6
+   Compiling rand_chacha v0.9.0
+   Compiling md-5 v0.11.0
+   Compiling thiserror-impl v1.0.69
+   Compiling foldhash v0.1.5
+   Compiling ucd-trie v0.1.8
+   Compiling aws-smithy-json v0.63.1
+   Compiling aws-smithy-cbor v0.62.2
+   Compiling aws-smithy-json v0.65.1
+   Compiling aws-smithy-xml v0.64.1
+   Compiling rand v0.9.5
+   Compiling bumpalo v3.20.3
+   Compiling spki v0.7.3
+   Compiling hashbrown v0.15.5
+   Compiling hyper v0.14.32
+   Compiling aws-emulator-smithy-schema-server v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling hyper v1.13.0
+   Compiling psm v0.1.32
+   Compiling pkcs5 v0.7.1
+   Compiling aws-smithy-query v0.64.0
+   Compiling rand_chacha v0.3.1
+   Compiling web-time v1.1.0
+   Compiling base16ct v0.2.0
+   Compiling aws-smithy-cbor v0.64.2
+   Compiling darling_macro v0.24.1
+   Compiling pkcs8 v0.10.2
+   Compiling rand v0.8.8
+   Compiling no_std_io2 v0.9.4
+   Compiling minimal-lexical v0.2.1
+   Compiling opaque-debug v0.3.1
+   Compiling prettyplease v0.3.0
+   Compiling bit-vec v0.8.0
+   Compiling spin v0.10.1
+   Compiling sec1 v0.7.3
+   Compiling deunicode v1.6.2
+   Compiling zopfli v0.8.4
+   Compiling nom v7.1.3
+   Compiling anstyle-parse v1.0.0
+   Compiling crc-fast v1.10.0
+   Compiling bit-set v0.8.0
+   Compiling signature v2.2.0
+   Compiling hyper-util v0.1.21
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling typed-path v0.13.0
+   Compiling cached_proc_macro_types v0.1.1
+   Compiling anstyle v1.0.14
+   Compiling unicase v2.10.0
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling adler32 v1.2.0
+   Compiling colorchoice v1.0.5
+   Compiling anstyle-query v1.1.5
+   Compiling darling v0.24.1
+   Compiling anstream v1.0.0
+   Compiling slug v0.1.6
+   Compiling phf_shared v0.12.1
+   Compiling digest v0.9.0
+   Compiling lru v0.18.5
+   Compiling rle-decode-fast v1.0.3
+   Compiling inventory v0.3.25
+   Compiling peg-runtime v0.8.6
+   Compiling pest v2.9.7
+   Compiling clap_lex v1.1.2
+   Compiling zip v9.9.0
+   Compiling chrono-tz v0.10.4
+   Compiling serde_json_path_core v0.2.2
+   Compiling libflate_lz77 v2.3.0
+   Compiling phf v0.12.1
+   Compiling jmespath v0.5.0
+   Compiling mime_guess v2.0.5
+   Compiling peg-macros v0.8.6
+   Compiling png v0.18.1
+   Compiling clap_builder v4.6.10
+   Compiling tempfile v3.27.0
+   Compiling ssh-encoding v0.2.0
+   Compiling jsonata-rs v0.3.4
+   Compiling hyper-rustls v0.24.2
+   Compiling bon-macros v3.10.3
+   Compiling axum v0.8.9
+   Compiling axum v0.7.9
+   Compiling num-rational v0.4.2
+   Compiling clap_derive v4.6.9
+   Compiling cached_proc_macro v0.27.0
+   Compiling pest_meta v2.9.7
+   Compiling crypto-mac v0.10.0
+   Compiling block-buffer v0.9.0
+   Compiling recursive-proc-macro-impl v0.1.1
+   Compiling typed-builder-macro v0.19.1
+   Compiling serde_json_path_macros_internal v0.1.2
+   Compiling aws-smithy-checksums v0.65.1
+   Compiling console v0.16.6
+   Compiling serde_bytes v0.11.19
+   Compiling winnow v0.6.26
+   Compiling csv-core v0.1.13
+   Compiling oxiri v0.2.11
+   Compiling oxilangtag v0.1.6
+   Compiling dary_heap v0.3.9
+   Compiling similar v2.7.0
+   Compiling oxrdf v0.3.5
+   Compiling libflate v2.3.2
+   Compiling peg v0.8.6
+   Compiling pest_generator v2.9.7
+   Compiling serde_json_path_macros v0.1.6
+   Compiling recursive v0.1.1
+   Compiling csv v1.4.0
+   Compiling sha2 v0.9.9
+   Compiling hmac v0.10.1
+   Compiling ssh-cipher v0.2.0
+   Compiling cached v0.59.0
+   Compiling rml_amf0 v0.3.0
+   Compiling fancy-regex v0.16.2
+   Compiling pkcs1 v0.7.5
+   Compiling aws-smithy-compression v0.2.0
+   Compiling regress v0.10.5
+   Compiling utf8-chars v3.0.7
+   Compiling num-format v0.4.4
+   Compiling strum_macros v0.26.4
+   Compiling sha1 v0.10.7
+   Compiling sqlparser_derive v0.3.0
+   Compiling clap v4.6.10
+   Compiling dtoa v1.0.11
+   Compiling strum v0.26.3
+   Compiling typed-builder v0.19.1
+   Compiling indenter v0.3.4
+   Compiling rml_rtmp v0.8.0
+   Compiling ssh-key v0.6.7
+   Compiling oxttl v0.2.5
+   Compiling cron v0.15.0
+   Compiling serde_json_path v0.7.2
+   Compiling mp4 v0.14.0
+   Compiling pest_derive v2.9.7
+   Compiling iso8601-duration v0.2.0
+   Compiling sqlparser v0.59.0
+   Compiling simple-dns v0.13.1
+   Compiling mqttbytes v0.6.0
+   Compiling anyhow v1.0.105
+   Compiling itertools v0.15.0
+   Compiling spin v0.9.9
+   Compiling data-encoding v2.11.1
+   Compiling service-com-amazonaws-iamtoolbox-authrequestservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling x509-cert v0.2.5
+   Compiling service-com-amazonaws-iam-awsidentitymanagementv20100508 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling bitflags v1.3.2
+   Compiling lazy_static v1.5.1
+   Compiling totp-lite v2.0.1
+   Compiling insta v1.49.0
+   Compiling qrcode v0.14.1
+   Compiling apache-avro v0.17.0
+   Compiling jsonc-parser v0.26.3
+   Compiling roxmltree v0.20.0
+   Compiling png v0.17.16
+   Compiling universal-hash v0.5.1
+   Compiling plotters-backend v0.3.7
+   Compiling polyval v0.6.2
+   Compiling service-com-amazonaws-cloudwatch-graniteserviceversion20100801 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling font8x8 v0.3.1
+   Compiling plotters-bitmap v0.3.7
+   Compiling ghash v0.5.1
+   Compiling ctr v0.9.2
+   Compiling aead v0.5.2
+   Compiling html-escape v0.2.15
+   Compiling service-com-amazonaws-wafv2-awswaf-20190729 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling plotters v0.3.7
+   Compiling psl-types v2.0.11
+   Compiling service-com-amazonaws-cognitoidentityprovider-awscognitoidentityproviderservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling aes-gcm v0.10.3
+   Compiling bon v3.10.3
+   Compiling srp v0.6.0
+   Compiling hkdf v0.12.4
+   Compiling service-com-amazonaws-sts-awssecuritytokenservicev20110615 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling psl v2.1.268
+   Compiling der v0.8.3
+   Compiling prost-derive v0.14.6
+   Compiling brush-parser v0.4.0
+   Compiling signature v3.0.0
+   Compiling curve25519-dalek v5.1.0
+   Compiling hashlink v0.10.0
+   Compiling arraydeque v0.5.1
+   Compiling ff v0.14.0
+   Compiling cpubits v0.1.1
+   Compiling encoding_rs v0.8.44
+   Compiling crypto-bigint v0.7.11
+   Compiling yaml-rust2 v0.10.4
+   Compiling simdutf8 v0.1.5
+   Compiling multiversion_no_op v1.0.0
+   Compiling base16ct v1.0.0
+   Compiling group v0.14.0
+   Compiling hkdf v0.13.0
+   Compiling service-com-amazonaws-cloudhsmv2-baldrapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kms-trentservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling fiat-crypto v0.3.0
+   Compiling service-com-amazonaws-ebs-ebs v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rbin-amazonrecyclebin v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ec2-amazonec2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling jpeg-encoder v0.6.1
+   Compiling quoted_printable v0.5.2
+   Compiling spki v0.8.1
+   Compiling pkcs8 v0.11.0
+   Compiling sec1 v0.8.1
+   Compiling ed25519 v3.0.0
+   Compiling shell-words v1.1.1
+   Compiling phf_shared v0.11.3
+   Compiling service-com-amazonaws-observabilityadmin-observabilityadmin v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudwatchlogs-logs-20140328 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-organizations-awsorganizationsv20161128 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-support-awssupport-20130415 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling ed25519-dalek v3.0.0
+   Compiling charset v0.1.5
+   Compiling prost v0.14.6
+   Compiling phf_shared v0.14.0
+   Compiling mailparse v0.16.1
+   Compiling service-com-amazonaws-route53-awsdnsv20130401 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-partnercentralbenefits-partnercentralbenefitsservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ram-amazonresourcesharing v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-billingconductor-awsbillingconductor v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling proc-macro-utils v0.10.0
+   Compiling service-com-amazonaws-billing-awsbilling v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling rquickjs-sys v0.14.0
+   Compiling service-com-amazonaws-acmpca-acmprivateca v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53domains-route53domains-v20140515 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling elliptic-curve v0.14.3
+   Compiling primefield v0.14.0
+   Compiling phf_generator v0.14.0
+   Compiling wnaf v0.14.1
+   Compiling phf_macros v0.14.0
+   Compiling rustc-hash v2.1.3
+   Compiling unicode-width v0.2.3
+   Compiling service-com-amazonaws-acm-certificatemanager v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling castaway v0.2.4
+   Compiling static_assertions v1.1.0
+   Compiling quote-use-macros v0.8.4
+   Compiling manyhow-macros v0.11.4
+   Compiling relative-path v2.0.4
+   Compiling collection_literals v1.0.3
+   Compiling bytemuck v1.25.2
+   Compiling primeorder v0.14.0
+   Compiling ecdsa v0.17.0
+   Compiling interpolator v0.5.0
+   Compiling derive-where v1.7.0
+   Compiling ref-cast v1.0.27
+   Compiling alloc-no-stdlib v3.0.0
+   Compiling ref-cast-impl v1.0.27
+   Compiling service-com-amazonaws-pricingplanmanager-awspricingplanmanager v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudfrontkeyvaluestore-cloudfrontkeyvaluestore v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling alloc-stdlib v0.3.0
+   Compiling service-com-amazonaws-s3tables-s3tablebuckets v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-servicequotas-servicequotasv20190624 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling manyhow v0.11.4
+   Compiling p256 v0.14.0
+   Compiling p384 v0.14.0
+   Compiling p521 v0.14.0
+   Compiling quote-use v0.8.4
+   Compiling tinyvec v1.13.3
+   Compiling attribute-derive-macro v0.10.5
+   Compiling brotli-decompressor v6.4.1
+   Compiling compact_str v0.10.0
+   Compiling phf v0.14.0
+   Compiling bstr v1.14.0
+   Compiling service-com-amazonaws-cloudfront-cloudfront2020-05-31 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling rust_iso3166 v0.2.0
+   Compiling multer v3.1.0
+   Compiling thin-vec v0.2.21
+   Compiling itertools v0.14.0
+   Compiling brotli v9.1.3
+   Compiling unicode-normalization v0.1.26
+   Compiling service-com-amazonaws-s3-amazons3 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling wide v1.7.1
+   Compiling xxhash-rust v0.8.21
+   Compiling sm2 v0.14.0
+   Compiling crossbeam-utils v0.8.23
+   Compiling paste v1.0.15
+   Compiling filetime v0.2.30
+   Compiling ascii v1.1.0
+   Compiling attribute-derive v0.10.5
+   Compiling getopts v0.2.24
+   Compiling phf v0.11.3
+   Compiling is-macro v0.3.8
+   Compiling phf_generator v0.11.3
+   Compiling malachite-nz v0.12.0
+   Compiling twox-hash v2.1.5
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling phf_codegen v0.11.3
+   Compiling icu_casemap_data v2.4.0
+   Compiling phf_macros v0.11.3
+   Compiling icu_locale_data v2.4.0
+   Compiling get-size-derive2 v0.10.3
+   Compiling unicode_names2_generator v3.1.0
+   Compiling ordermap v1.2.2
+   Compiling radium v1.1.1
+   Compiling icu_locale_fallback v2.4.0
+   Compiling nom v8.0.0
+   Compiling icu_casemap v2.4.0
+   Compiling lexical-util v1.0.7
+   Compiling unicode_names2_generator v1.3.0
+   Compiling malachite-base v0.12.0
+   Compiling icu_locale v2.4.0
+   Compiling rustpython-wtf8 v0.6.0
+   Compiling unicode_names2 v3.1.0
+   Compiling get-size2 v0.10.3
+   Compiling lexical-parse-integer v1.0.6
+   Compiling rustpython-ruff_text_size v0.16.5
+   Compiling unicode_names2 v1.3.0
+   Compiling lexical-parse-float v1.0.6
+   Compiling hexf-parse v0.2.1
+   Compiling rustpython-ruff_source_file v0.16.5
+   Compiling num-complex v0.4.6
+   Compiling unicode-segmentation v1.13.3
+   Compiling drop_bomb v0.1.5
+   Compiling xattr v1.7.0
+   Compiling inout v0.2.6
+   Compiling xz-core v0.1.0-rc.0
+   Compiling jiff-core v0.1.8
+   Compiling cipher v0.5.2
+   Compiling rustpython-ruff_python_trivia v0.16.5
+   Compiling bitflagset v0.0.4
+   Compiling lz4_flex v0.14.2
+   Compiling tar v0.4.46
+   Compiling char_str v0.0.2
+   Compiling rapidhash v4.5.1
+   Compiling memoffset v0.9.1
+   Compiling snap v1.1.2
+   Compiling cfg_aliases v0.2.2
+   Compiling rustpython-ruff_python_ast v0.16.5
+   Compiling nix v0.31.4
+   Compiling jiff v0.2.46
+   Compiling xz v0.4.6-rc.0
+   Compiling service-com-amazonaws-secretsmanager-secretsmanager v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling textwrap v0.16.4
+   Compiling cookie-factory v0.3.2
+   Compiling pbkdf2 v0.13.0
+   Compiling syn-ext v0.5.1+deprecated
+   Compiling keccak v0.2.2
+   Compiling nibble_vec v0.1.0
+   Compiling constant_time_eq v0.4.2
+   Compiling endian-type v0.2.0
+   Compiling sponge-cursor v0.1.0
+   Compiling salsa20 v0.11.0
+   Compiling num_enum_derive v0.7.6
+   Compiling rustpython-doc v0.6.0
+   Compiling radix_trie v0.3.0
+   Compiling pmutil v0.6.1
+   Compiling rustpython-host_env v0.6.0
+   Compiling service-com-amazonaws-signer-wallabyservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling rustpython-unicode v0.6.0
+   Compiling unicode-width v0.1.14
+   Compiling libbz2-rs-sys v0.2.7
+   Compiling home v0.5.12
+   Compiling result-like-derive v0.5.1
+   Compiling sha3 v0.12.0
+   Compiling shake v0.1.0
+   Compiling scrypt v0.12.0
+   Compiling blake2b_simd v1.0.5
+   Compiling bzip2 v0.6.1
+   Compiling blake2s_simd v1.0.5
+   Compiling gethostname v1.1.0
+   Compiling rustpython-ruff_python_parser v0.16.5
+   Compiling libz-rs-sys v0.6.8
+   Compiling dns-lookup v4.0.2
+   Compiling num_enum v0.7.6
+   Compiling num_cpus v1.17.0
+   Compiling which v8.0.6
+   Compiling memmap2 v0.9.12
+   Compiling termios v0.3.3
+   Compiling rustyline v18.0.1
+   Compiling mac_address v1.2.1
+   Compiling optional v0.5.0
+   Compiling widestring v1.2.1
+   Compiling amq-protocol-types v10.9.0
+   Compiling ruzstd v0.9.1
+   Compiling rustpython-pylib v0.6.0
+   Compiling xz-sys v0.4.6-rc.0
+   Compiling result-like v0.5.1
+   Compiling strum_macros v0.28.0
+   Compiling crc32c v0.6.9
+   Compiling async-rs v0.8.14
+   Compiling service-com-amazonaws-kinesis-kinesis-20131202 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling rustpython-vm v0.6.0
+   Compiling service-com-amazonaws-ecr-amazonec2containerregistry-v20150921 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sqs-amazonsqs v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling rustpython-stdlib v0.6.0
+   Compiling strum v0.28.0
+   Compiling tcp-stream v0.34.19
+   Compiling amq-protocol-uri v10.9.0
+   Compiling compact_str v0.8.2
+   Compiling delegate v0.12.0
+   Compiling liblzma-sys v0.4.9
+   Compiling service-com-amazonaws-dynamodbstreams-dynamodbstreams-20120810 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-account-account v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling mt19937 v3.3.0
+   Compiling rquickjs-core v0.14.0
+   Compiling amq-protocol v10.9.0
+   Compiling crc-catalog v2.5.0
+   Compiling xml v1.4.0
+   Compiling wasmparser v0.228.0
+   Compiling base64 v0.12.3
+   Compiling ice_code v0.1.4
+   Compiling wasmi_ir v2.0.4
+   Compiling crc v3.4.0
+   Compiling amq-protocol-tcp v10.9.0
+   Compiling service-com-amazonaws-mq-mq v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-dynamodb-dynamodb-20120810 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kafka-kafka v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-efs-magnolioapiservice-v20150201 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling wasmi_core v2.0.4
+   Compiling wasmi v2.0.4
+   Compiling kafka-protocol v0.18.0
+   Compiling ion-rs v1.0.0-rc.11
+   Compiling service-com-amazonaws-lambda-awsgirapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling java-properties v2.0.0
+   Compiling service-com-amazonaws-ssoadmin-swbexternalservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling wasmi_collections v2.0.4
+   Compiling logos-codegen v0.16.1
+   Compiling borrow-or-share v0.2.4
+   Compiling miette-derive v7.6.0
+   Compiling rquickjs v0.14.0
+   Compiling appendlist v1.4.0
+   Compiling fluent-uri v0.3.2
+   Compiling seq-macro v0.3.6
+   Compiling globset v0.4.22
+   Compiling prost-types v0.14.6
+   Compiling service-com-amazonaws-glue-awsglue v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling stop-words v0.8.1
+   Compiling rust-stemmers v1.2.0
+   Compiling num-bigint v0.5.1
+   Compiling boon v0.6.1
+   Compiling rustpython-literal v0.6.0
+   Compiling rustpython-sre_engine v0.6.0
+   Compiling derive_builder_core v0.20.2
+   Compiling typed-arena v2.0.2
+   Compiling hashbrown v0.14.5
+   Compiling parquet v60.2.0
+   Compiling service-com-amazonaws-opensearchserverless-opensearchserverless v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling num-modular v0.6.5
+   Compiling logos-derive v0.16.1
+   Compiling miette v7.6.0
+   Compiling tungstenite v0.30.0
+   Compiling jsonptr v0.7.1
+   Compiling service-com-amazonaws-opensearch-amazonopensearchservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling dyn-clone v1.0.20
+   Compiling num-order v1.2.0
+   Compiling same-file v1.0.6
+   Compiling tokio-tungstenite v0.30.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling murmur3 v0.5.2
+   Compiling walkdir v2.5.1
+   Compiling derive_builder_macro v0.20.2
+   Compiling json-patch v4.2.0
+   Compiling jaq-core v2.2.1
+   Compiling service-com-amazonaws-outposts-outpostsolafservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53profiles-route53profiles v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-firehose-firehose-20150804 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling hifijson v0.2.3
+   Compiling service-com-amazonaws-s3files-s3files v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53resolver-route53resolver v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling malachite-bigint v0.12.0
+   Compiling virtue v0.0.18
+   Compiling nom-language v0.1.0
+   Compiling logos v0.16.1
+   Compiling iso8601 v0.6.6
+   Compiling service-com-amazonaws-ssm-amazonssm v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling derive_builder v0.20.2
+   Compiling malachite-q v0.12.0
+   Compiling protox-parse v0.10.0
+   Compiling handlebars v6.4.4
+   Compiling jaq-std v2.1.2
+   Compiling include_dir_macros v0.7.4
+   Compiling rustc-hash v1.1.0
+   Compiling crossbeam-epoch v0.9.21
+   Compiling unty v0.0.4
+   Compiling rustpython-compiler-core v0.6.0
+   Compiling bincode_derive v2.0.1
+   Compiling jaq-json v1.1.3
+   Compiling include_dir v0.7.4
+   Compiling icalendar v0.17.17
+   Compiling rrule v0.14.0
+   Compiling service-com-amazonaws-elasticloadbalancingv2-elasticloadbalancing-v10 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling crossbeam-deque v0.8.8
+   Compiling rustpython-codegen v0.6.0
+   Compiling rustpython-derive-impl v0.6.0
+   Compiling liblzma v0.4.9
+   Compiling bincode v2.0.1
+   Compiling pymath v0.2.0
+   Compiling rayon-core v1.13.0
+   Compiling rustpython-common v0.6.0
+   Compiling swc_macros_common v1.0.2
+   Compiling nasm-rs v0.3.2
+   Compiling triomphe v0.1.17
+   Compiling openh264-sys2 v0.9.10
+   Compiling service-com-amazonaws-elasticloadbalancing-elasticloadbalancing-v7 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling rayon v1.12.0
+   Compiling hstr v4.0.3
+   Compiling service-com-amazonaws-ecrpublic-spencerfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling vergen v8.3.2
+   Compiling num_threads v0.1.8
+   Compiling rustpython-compiler v0.6.0
+   Compiling scoped-tls v1.0.1
+   Compiling better_scoped_tls v1.0.1
+   Compiling swc_atoms v10.0.1
+   Compiling from_variant v3.0.0
+   Compiling ast_node v7.0.0
+   Compiling bytes-str v0.2.9
+   Compiling swc_eq_ignore_macros v1.0.1
+   Compiling swc_visit v2.0.2
+   Compiling imagesize v0.15.0
+   Compiling weezl v0.1.12
+   Compiling prettyplease v0.2.37
+   Compiling string_enum v1.0.2
+   Compiling service-com-amazonaws-autoscaling-autoscaling-2011-01-01 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-servicediscovery-route53autonaming-v20170314 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling zune-core v0.5.4
+   Compiling unicode-id-start v1.5.0
+   Compiling doc-comment v0.3.4
+   Compiling countme v3.0.1
+   Compiling text-size v1.1.1
+   Compiling swc_common v27.0.0
+   Compiling rowan v0.16.1
+   Compiling zune-jpeg v0.5.15
+   Compiling service-com-amazonaws-ecs-amazonec2containerservicev20141113 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling syn v1.0.109
+   Compiling fax v0.2.7
+   Compiling encoding_index_tests v0.1.4
+   Compiling pxfm v0.1.30
+   Compiling quick-error v2.0.1
+   Compiling service-com-amazonaws-appsync-awsdeepdishcontrolplaneservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling byteorder-lite v0.1.0
+   Compiling lrpar v0.14.2
+   Compiling vob v3.0.6
+   Compiling apollo-parser v0.8.7
+   Compiling tiff v0.11.3
+   Compiling service-com-amazonaws-identitystore-awsidentitystore v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sns-amazonsimplenotificationservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling fst v0.4.7
+   Compiling radium v0.7.0
+   Compiling keccak v0.1.6
+   Compiling packedvec v1.2.5
+   Compiling fancy-regex v0.19.2
+   Compiling rustpython-derive v0.6.0
+   Compiling swc_ecma_ast v30.0.2
+   Compiling snafu-derive v0.9.2
+   Compiling substring v1.4.5
+   Compiling unicode-properties v0.1.5
+   Compiling precomputed-hash v0.1.1
+   Compiling cactus v1.0.7
+   Compiling fixedbitset v0.5.9
+   Compiling maplit v1.0.2
+   Compiling tap v1.0.1
+   Compiling term v1.2.1
+   Compiling string_cache v0.8.9
+   Compiling wyz v0.5.1
+   Compiling petgraph v0.7.1
+   Compiling ascii-canvas v4.0.0
+   Compiling moxcms v0.8.1
+   Compiling tiktoken-rs v0.12.1
+   Compiling sha3 v0.10.9
+   Compiling sparsevec v0.2.2
+   Compiling cfgrammar v0.14.2
+   Compiling lrlex v0.14.2
+   Compiling lingua-japanese-language-model v1.3.0
+   Compiling lingua-italian-language-model v1.3.0
+   Compiling lingua-hindi-language-model v1.3.0
+   Compiling lingua-german-language-model v1.3.0
+   Compiling lingua-french-language-model v1.3.0
+   Compiling lingua-english-language-model v1.3.0
+   Compiling lingua-chinese-language-model v1.3.0
+   Compiling lingua-arabic-language-model v1.3.0
+   Compiling lingua-spanish-language-model v1.3.0
+   Compiling lingua-portuguese-language-model v1.3.0
+   Compiling lingua-korean-language-model v1.3.0
+   Compiling dashmap v6.2.1
+   Compiling lalrpop-util v0.22.2
+   Compiling ena v0.14.4
+   Compiling strum_macros v0.27.2
+   Compiling service-com-amazonaws-comprehend-comprehend-20171127 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-eventbridge-awsevents v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling counter v0.7.1
+   Compiling itertools v0.10.5
+   Compiling unicode-xid v0.2.6
+   Compiling strum v0.27.2
+   Compiling funty v2.0.0
+   Compiling finl_unicode v1.5.1
+   Compiling rustls-webpki v0.103.17
+   Compiling pico-args v0.5.0
+   Compiling strsim v0.10.0
+   Compiling safe-transmute v0.11.3
+   Compiling lalrpop v0.22.2
+   Compiling lrtable v0.14.2
+   Compiling swc_ecma_parser v47.1.0
+   Compiling swc_ecma_visit v30.0.0
+   Compiling bitvec v1.1.1
+   Compiling snafu v0.9.2
+   Compiling dicom-core v0.10.1
+   Compiling rustrict v0.7.39
+   Compiling image v0.25.10
+   Compiling vader_sentiment v0.1.1
+   Compiling encoding-index-simpchinese v1.20141219.5
+   Compiling encoding-index-korean v1.20141219.5
+   Compiling encoding-index-japanese v1.20141219.5
+   Compiling encoding-index-tradchinese v1.20141219.5
+   Compiling encoding-index-singlebyte v1.20141219.5
+   Compiling enum-ordinalize-derive v4.4.2
+   Compiling pdf-writer v0.13.0
+   Compiling ogg_next_sys v0.1.5
+   Compiling service-com-amazonaws-apigateway-backplanecontrolservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisvideosignaling-awsacuitysignalingservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-docdb-amazonrdsv19 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockruntime-amazonbedrockfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockdataautomation-amazonbedrockkeystonebuildtimeservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sfn-awsstepfunctions v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling stop-words v0.9.0
+   Compiling lingua v1.8.0
+   Compiling core_maths v0.1.1
+   Compiling beef v0.5.2
+   Compiling bson v2.15.0
+   Compiling enum-ordinalize v4.4.2
+   Compiling logos-codegen v0.14.4
+   Compiling ttf-parser v0.25.1
+   Compiling dicom-dictionary-std v0.10.1
+   Compiling encoding v0.2.33
+   Compiling sdp v0.17.3
+   Compiling prost-derive v0.13.5
+   Compiling tokio-rustls v0.26.6
+   Compiling serde_with_macros v3.25.0
+   Compiling byteordered v0.6.0
+   Compiling linked-hash-map v0.5.6
+   Compiling hyper-rustls v0.27.10
+   Compiling axum-server v0.7.3
+   Compiling futures-executor v0.3.34
+   Compiling cached_proc_macro v0.25.0
+   Compiling reqwest v0.12.28
+   Compiling aws-smithy-http-client v1.5.3
+   Compiling service-com-amazonaws-ssooidc-awsssooidcservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rdsdata-rdsdataservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-applicationautoscaling-anyscalefrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connectparticipant-amazonconnectparticipantservicelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cognitoidentity-awscognitoidentityservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workmail-workmailservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling crc16 v0.4.0
+   Compiling pom v1.1.0
+   Compiling unicode-bidi v0.3.18
+   Compiling unicode-script v0.5.9
+   Compiling four-cc v0.4.0
+   Compiling ebml-iterable-specification v0.4.0
+   Compiling az v1.2.1
+   Compiling unicode-security v0.1.3
+   Compiling ebml-iterable-specification-derive v0.4.0
+   Compiling stringprep v0.1.5
+   Compiling cached v0.56.0
+   Compiling mp4ra-rust v0.6.0
+   Compiling serde_with v3.25.0
+   Compiling aws-emulator-emulator-telemetry v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling prost v0.13.5
+   Compiling futures v0.3.34
+   Compiling linked_hash_set v0.1.6
+   Compiling logos-derive v0.14.4
+   Compiling dicom-encoding v0.10.1
+   Compiling educe v0.8.2
+   Compiling fxhash v0.2.1
+   Compiling aws-emulator-server v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling pem-rfc7468 v1.0.0
+   Compiling ecb v0.1.2
+   Compiling nonempty v0.12.0
+   Compiling aotuv_lancer_vorbis_sys v0.1.6
+   Compiling service-com-amazonaws-sagemaker-sagemaker v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iot-awsiotservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-s3vectors-s3vectors v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisvideo-kinesisvideo-20170930 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pcaconnectorad-pcaconnectorad v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling cedar-policy-core v4.15.0
+   Compiling service-com-amazonaws-redshiftdata-redshiftdata v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sso-swbportalservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connect-amazonconnectservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connecthealth-connecthealth v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling aws-emulator-smithy-server-runtime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling aws-emulator-engine v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mpa-awsfluffycoreservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrock-amazonbedrockcontrolplaneservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workmailmessageflow-giraffemessageintransitservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rds-amazonrdsv19 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudformation-cloudformation v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-personalizeevents-amazonpersonalizeevents v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling smol_str v0.3.7
+   Compiling aws-smithy-runtime v1.16.4
+   Compiling mpeg4-audio-const v0.3.0
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling rangemap v1.9.0
+   Compiling heck v0.4.1
+   Compiling arrayvec v0.5.2
+   Compiling snafu-derive v0.7.5
+   Compiling lopdf v0.42.0
+   Compiling pretty v0.12.5
+   Compiling rfc6381-codec v0.3.0
+   Compiling logos v0.14.4
+   Compiling promql-parser v0.11.1
+   Compiling ssh-encoding v0.3.0
+   Compiling bm25 v2.3.2
+   Compiling ebml-iterable v0.7.1
+   Compiling adobe-cmap-parser v0.4.1
+   Compiling aws-runtime v1.10.4
+   Compiling type1-encoding-parser v0.1.1
+   Compiling bitstream-io v4.10.0
+   Compiling cfb v0.14.0
+   Compiling ff v0.13.1
+   Compiling dbl v0.3.2
+   Compiling service-com-amazonaws-iotdataplane-iotmoonrakerservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pinpointsmsvoicev2-pinpointsmsvoicev2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-eksauth-eksauthfrontend v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplacediscovery-awsmarketplacediscovery v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling aws-sdk-s3 v1.163.0
+   Compiling aws-sdk-sts v1.129.0
+   Compiling aws-sdk-kms v1.134.0
+   Compiling aws-sdk-eventbridge v1.131.0
+   Compiling aws-sdk-iam v1.140.0
+   Compiling aws-sdk-cloudwatchlogs v1.167.0
+   Compiling aws-sdk-sns v1.125.0
+   Compiling aws-sdk-xray v1.125.0
+   Compiling aws-sdk-sqs v1.123.0
+   Compiling aws-sdk-organizations v1.142.0
+   Compiling aws-sdk-kinesis v1.134.0
+   Compiling aws-sdk-ssm v1.140.0
+   Compiling aws-sdk-firehose v1.126.0
+   Compiling aws-sdk-cloudwatch v1.146.0
+   Compiling aws-sdk-dynamodbstreams v1.127.0
+   Compiling aws-sdk-ec2 v1.285.0
+   Compiling aws-sdk-lambda v1.163.0
+   Compiling aws-sdk-cloudfront v1.148.0
+   Compiling aws-sdk-elasticloadbalancingv2 v1.139.0
+   Compiling aws-sdk-amplify v1.135.0
+   Compiling aws-sdk-cognitoidentityprovider v1.153.0
+   Compiling aws-sdk-apprunner v1.124.0
+   Compiling aws-sdk-bedrockagentcorecontrol v1.107.0
+   Compiling aws-sdk-apigateway v1.129.0
+   Compiling aws-sdk-appsync v1.137.0
+   Compiling aws-sdk-acm v1.132.0
+   Compiling aws-sdk-resourcegroups v1.127.0
+   Compiling aws-sdk-cloudtrail v1.134.0
+   Compiling aws-sdk-secretsmanager v1.130.0
+   Compiling aws-sdk-cloudformation v1.144.0
+   Compiling aws-sdk-rds v1.166.0
+   Compiling aws-sdk-ses v1.127.0
+   Compiling aws-sdk-dynamodb v1.141.0
+   Compiling aws-sdk-lakeformation v1.131.0
+   Compiling service-common v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling aws-sdk-route53 v1.139.0
+   Compiling openh264 v0.9.10
+   Compiling aws-sdk-rdsdata v1.126.0
+   Compiling aws-sdk-sfn v1.129.0
+   Compiling aws-sdk-ecs v1.162.0
+   Compiling aws-sdk-codepipeline v1.136.0
+   Compiling python-guest-substrate v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling aws-sdk-redshiftserverless v1.134.0
+   Compiling aws-sdk-redshift v1.133.0
+   Compiling service-com-amazonaws-backup-cryocontrollerusermanager v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplaceentitlementservice-awsmpentitlementservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudtraildata-cloudtraildataservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53recoverycontrolconfig-route53recoverycontrolconfig v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-elasticache-amazonelasticachev9 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-notifications-notifications v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-keyspacesstreams-keyspacesstreams v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-computeoptimizer-computeoptimizerservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockagent-amazonbedrockagentbuildtimelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-agentregistrycontrol-agentregistrycontrol v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-amplify-amplify v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lambdacore-lambdacoreapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisvideoarchivedmedia-awsacuityreader v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-personalizeruntime-amazonpersonalizeruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-directoryservice-directoryservice-20150416 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-athena-amazonathena v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-apigatewaymanagementapi-apigatewaymanagementapi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-neptunedata-amazonneptunedataplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-snowball-awsiesnowballjobmanagementservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ses-simpleemailservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-licensemanager-awslicensemanager v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-resourcegroupstaggingapi-resourcegroupstaggingapi-20170126 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-forecastquery-amazonforecastruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotsitewise-awsiotsitewise v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-networkfirewall-networkfirewall-20201112 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-paymentcryptography-paymentcryptographycontrolplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cleanrooms-awsbastioncontrolplaneservicelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appconfig-amazonappconfig v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockagentcorecontrol-amazonbedrockagentcorecontrol v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-emr-elasticmapreduce v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lexmodelsv2-lexmodelbuildingservicev2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling euclid v0.20.14
+   Compiling postscript v0.14.1
+   Compiling nu-ansi-term v0.50.3
+   Compiling cedar-policy v4.15.0
+   Compiling cff-parser v0.2.0
+   Compiling hex-slice v0.1.4
+   Compiling oq3_lexer v0.7.0
+   Compiling h264-reader v0.9.0
+   Compiling pdf-extract v0.12.1
+   Compiling aws-sdk-acmpca v1.131.0
+   Compiling aws-sdk-ecr v1.144.0
+   Compiling aws-sdk-eks v1.164.0
+   Compiling aws-sdk-mpa v1.52.0
+   Compiling cedar-policy-formatter v4.15.0
+   Compiling infer v0.22.0
+   Compiling group v0.13.0
+   Compiling cmac v0.7.2
+   Compiling embedded-graphics-core v0.4.1
+   Compiling webm-iterable v0.7.1
+   Compiling redis-protocol v6.0.0
+   Compiling snafu v0.7.5
+   Compiling ssh-cipher v0.3.0
+   Compiling opencypher v0.1.4
+   Compiling dicom-parser v0.10.1
+   Compiling dicom-transfer-syntax-registry v0.10.1
+   Compiling vector-tile v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling qip-iterators v1.5.0
+   Compiling suricatax-rule-parser v0.2.0-alpha.1
+   Compiling crypto-bigint v0.5.5
+   Compiling ogg_pager v0.8.0
+   Compiling des v0.8.1
+   Compiling lofty_attr v0.13.0
+   Compiling service-com-amazonaws-partnercentralmarketing-awspartnerdemandgenerator v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-apprunner-apprunner v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-networkmonitor-networkmonitor v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-drs-elasticdisasterrecoveryservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakerjobruntime-agenticrftruntimeservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-grafana-awsgrafanacontrolplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisanalyticsv2-kinesisanalytics-20180523 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codeartifact-codeartifactcontrolplaneservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-supportauthz-supportauthz v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appflow-sandstoneconfigurationservicelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediaconnect-mediaconnect v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-translate-awsshinefrontendservice-20170701 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pricing-awspricelistservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codecommit-codecommit-20150413 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-gameliftstreams-gameliftstreams v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-gamelift-gamelift v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-fms-awsfms-20180101 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotdeviceadvisor-iotsenateservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-devopsguru-capstonecontrolplaneservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-clouddirectory-amazonclouddirectory-20170111 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-agentdiscovery-belfryglobaldp v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakerfeaturestoreruntime-amazonsagemakerfeaturestoreruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pi-performanceinsightsv20180227 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-medialive-medialive v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-macie2-macie2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-taxsettings-taxsettings v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-inspector2-inspector2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotfleetwise-iotautobahncontrolplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-migrationhuborchestrator-awsmigrationhuborchestrator v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-directconnect-overtureservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bcmpricingcalculator-awsbcmpricingcalculator v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-transcribestreaming-transcribe v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-accountaccessruntime-awsaccountaccessruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotsecuretunneling-iotsecuredtunneling v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-abusesignal-abusereportapi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakergeospatial-sagemakergeospatial v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-dataexchange-dataexchange v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53globalresolver-ec2dnsglobalresolvercustomerapi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-migrationhubconfig-awsmigrationhubmultiaccountservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakerruntime-amazonsagemakerruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediapackagev2-mediapackagev2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lightsail-lightsail-20161128 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-braket-braket v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-supportapp-supportapp v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-timestreamwrite-timestream-20181101 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mwaaserverless-amazonmwaaserverless v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-applicationinsights-ec2windowsbarleyservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sesv2-simpleemailservice-v2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-imagebuilder-imagebuilder v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workspacesweb-awserminecontrolplaneservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-partnercentralrevenuemeasurement-partnercentralrevenuemeasurement v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-resourcegroups-ardi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ivs-amazoninteractivevideoservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appintegrations-amazonappintegrationservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codepipeline-codepipeline-20150709 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-devopsagent-devopsagent v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-datasync-fmrsservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-securityagent-securityagent v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-emrcontainers-awschicagowebservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-synthetics-synthetics v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-freetier-awsfreetierservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-timestreaminfluxdb-amazontimestreaminfluxdb v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connectcontactlens-amazonconnectcontactlens v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudsearch-a9searchcloudconfigservice2013 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-health-awshealth-20160804 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codebuild-codebuild-20161006 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ssmcontacts-ssmcontacts v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-voiceid-voiceid v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotmanagedintegrations-iotmanagedintegrations v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connectcampaigns-amazonconnectcampaignservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-invoicing-invoicing v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-novaact-amazonnovaagentsdataplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-elementalinference-elementalinference v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-glacier-glacier v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediapackagevod-mediapackagevod v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-customerprofiles-customerprofiles-20200815 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lexruntimeservice-awsdeepsenseruntimeservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-odb-odb v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediastore-mediastore-20170901 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-elasticsearchservice-amazonelasticsearchservice2015 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lookoutequipment-awslookoutequipmentfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-networksecuritymanager-piccolocustomerapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-apiportal-apiportalcontrolservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kendraranking-awskendrarerankingfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudsearchdomain-amazoncloudsearch2013 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-polly-parrot-v1 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ssmsap-ssmsap v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-personalize-amazonpersonalize v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-verifiedpermissions-verifiedpermissions v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-payments-awspayments v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ivsrealtime-amazoninteractivevideoservicerealtime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-agentregistry-agentregistry v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-managedblockchain-taigawebservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-aiops-aiops v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisvideowebrtcstorage-awsacuityroutingservicelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-oam-oamservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakerruntimehttp2-amazonsagemakerruntimehttp2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mailmanager-mailmanagersvc v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-credentialbroker-awstesseradataplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-qbusiness-expertq v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-resiliencehubv2-ngrhservicecore v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-comprehendmedical-comprehendmedical-20181030 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rekognition-rekognitionservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-medicalimaging-ahigatewayservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-artifact-artifact v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-osis-amazonopensearchingestionservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-repostspace-repostspace v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-credentialbrokercontrol-awstesseracontrolplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-s3outposts-s3outposts v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pinpoint-pinpoint v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakergatewayruntime-globalinferencegatewayruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-socialmessaging-socialmessaging v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplacecatalog-awsmpseymour v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-servicecatalog-aws242servicecatalogservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-context-context v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-elbproxy-elbproxy v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codecatalyst-codecatalyst v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-amp-amazonprometheusservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-healthlake-healthlake v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-georoutes-routesservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-amplifygen3-omega v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-backupsearch-cryobackupsearchservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-neptunegraph-amazonneptunegraph v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sustainability-awssustainabilityapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-databasemigrationservice-amazondmsv20160101 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-budgets-awsbudgetservicegateway v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-backupgateway-backuponpremises-v20210101 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chimesdkmediapipelines-chimesdkmediapipelinesservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakerinferencerouterruntime-sagemakerinferencerouterruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-fis-faultinjectionsimulator v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-serverlessapplicationrepository-serverlessapplicationrepository v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-globalaccelerator-globalaccelerator-v20180706 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lambdaweb-lambdaweb v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-securityir-securityincidentresponse v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rum-rum v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iottwinmaker-awsiottwinmaker v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-simpledbv2-simpledbv2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-migrationhubrefactorspaces-refactorspaces v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudcontrol-cloudapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-forecast-amazonforecast v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-signerdata-signerdataplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockdataautomationruntime-amazonbedrockkeystoneruntimeservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-configservice-starlingdoveservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-accessanalyzer-accessanalyzer v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-auditmanager-bedrockassessmentmanagerlambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-frauddetector-awshawksnestservicefacade v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appfabric-fabricfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-securityhub-securityhubapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-networkflowmonitor-networkflowmonitor v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-deadline-deadline v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudextensions-controlplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workspaces-workspacesservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appstream-photonadminproxyservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-textract-textract v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-qapps-qappsservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ssmguiconnect-ssmguiconnect v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-xray-awsxray v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-redshift-redshiftserviceversion20121201 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-launchwizard-launchwizard v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudwatchomni-cloudwatchomnifrontend v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ssmincidents-ssmincidents v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appconfigdata-appconfigdata v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-controlcatalog-controlcatalog v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-partnercentralselling-awspartnercentralselling v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-licensemanagerusersubscriptions-licensemanagerusersubscriptions v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codestarconnections-codestar-connections-20191201 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ivschat-amazoninteractivevideoservicechat v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-arcregionswitch-arcregionswitch v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-computeoptimizerautomation-computeoptimizerautomationservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lakeformation-awslakeformation v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chimesdkmeetings-chimemeetingssdkservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-networkmanager-networkmanager v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotjobsdataplane-iotlaserthingjobmanagerexternalservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-opensearchmemory-opensearchmemory v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-keyspaces-keyspacesservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplacecommerceanalytics-marketplacecommerceanalytics20150701 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-devicefarm-devicefarm-20150623 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-notificationscontacts-notificationscontacts v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-databrew-awsgluedatabrew v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-amplifyuibuilder-amplifyuibuilder v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lexruntimev2-awsdeepsenseruntimeserviceapi2-0 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-amplifybackend-amplifybackend v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-shield-awsshield-20160616 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-b2bi-b2bi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-paymentcryptographydata-paymentcryptographydataplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockagentruntime-amazonbedrockagentruntimeservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-applicationcostprofiler-awsapplicationcostprofiler v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudhsm-cloudhsmfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-securitylake-securitylake v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53recoverycluster-togglecustomerapi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-wellarchitected-wellarchitectedapiservicelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-datazone-datazone v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-migrationhubstrategy-awsmigrationhubstrategyrecommendation v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediapackage-mediapackage v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ec2instanceconnect-awsec2instanceconnectservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-location-locationservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-transfer-transferservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakeredge-amazonsagemakeredge v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-apigatewayv2-apigatewayv2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisanalytics-kinesisanalytics-20150814 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-costoptimizationhub-costoptimizationhubservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-dax-amazondaxv3 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplacemetering-awsmpmeteringservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-applicationsignals-applicationsignals v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-managedblockchainquery-tietonchainqueryservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-groundstation-groundstation v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-route53recoveryreadiness-route53recoveryreadiness v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediastoredata-mediastoreobject-20170901 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appmesh-appmesh v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakera2iruntime-amazonsagemakera2iruntime v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-directoryservicedata-directoryservicedata v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chime-ucbuzzconsoleservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appconfigcloudextension-appconfig v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotwireless-iotwireless v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-guardduty-guarddutyapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codeconnections-codeconnections-20231201 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-memorydb-amazonmemorydb v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-wickr-wickradminapi v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-autoscalingplans-anyscalescalingplannerfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pcaconnectorscep-pcaconnectorscep v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-applicationdiscoveryservice-awsposeidonservice-v2015-11-01 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bcmdataexports-awsbillingandcostmanagementdataexports v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-dsql-dsql v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-wisdom-wisdomservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-evs-amazonelasticvmwareservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-geomaps-mapsservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codegurusecurity-awscodegurusecurity v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-interconnect-interconnect v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connectcampaignsv2-amazonconnectcampaignservicev2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-greengrass-greengrass v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-continuum-continuumcontrolplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lexmodelbuildingservice-awsdeepsensemodelbuildingservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-internetmonitor-internetmonitor20210603 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-dlm-dlm-20180112 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-qconnect-wisdomservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplaceagreement-awsmpcommerceservice-v20200301 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-costandusagereportservice-awsorigamiservicegatewayservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-proton-awsproton20200720 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kendra-awskendrafrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-inspectorscan-inspectorscan v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codestarnotifications-codestarnotifications-20191015 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mwaa-amazonmwaa v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-elasticbeanstalk-awselasticbeanstalkservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-waf-awswaf-20150824 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mturk-mturkrequesterservicev20170117 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kinesisvideomedia-awsacuityinletservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloud9-awscloud9workspacemanagementservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudwatchevents-awsevents v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-fsx-awssimbaapiservice-v20180301 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-inspector-inspectorservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pinpointemail-amazonpinpointemailservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pcs-awsparallelcomputingservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connectscheduling-amazonconnectscheduling v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cloudtrail-cloudtrail-20131101 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pipes-pipes v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-connectcases-amazonconnectcases v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-controltower-awscontroltowerapis v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-quicksight-quicksight-20180401 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-trustedadvisor-trustedadvisor v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bcmrecommendedactions-awsbillingandcostmanagementrecommendedactions v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bcmdashboards-awsbcmdashboardsservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-arczonalshift-percdataplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chatbot-wheatleyorchestration-20171011 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chimesdkmessaging-chimemessagingservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rolesanywhere-rolesanywhere v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-greengrassv2-greengrassv2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-servicecatalogappregistry-aws242appregistry v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-m2-awssupernovacontrolplaneservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-geoplaces-placesservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-iotthingsgraph-iotthingsgraphfrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-signin-signin v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workspacesthinclient-thinclient v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediaconvert-mediaconvert v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-machinelearning-amazonml-20141212 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-snowdevicemanagement-snowdevicemanagement v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-rtbfabric-rtbfabric v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workdocs-awsgorillaboyservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mediatailor-mediatailor v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-s3control-awss3controlservicev20180820 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-swf-simpleworkflowservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-wafregional-awswaf-regional-20161128 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-omics-omics v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-datapipeline-datapipeline v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-partnercentralaccount-partnercentralaccount v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakertrainingsessionruntime-legorouterservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-workspacesinstances-eucmifrontendapiservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cleanroomsml-awsstarkcontrolservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-cognitosync-awscognitosyncservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-partnercentralchannel-partnercentralchannel v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-transcribe-transcribe v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-redshiftserverless-redshiftserverless v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-entityresolution-awsveniceservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-costexplorer-awsinsightsindexservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-scheduler-awschronosservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-migrationhub-awsmigrationhub v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-sagemakermetrics-sagemakermetricsservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-detective-amazondetective v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-assurance-assurance v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-savingsplans-awssavingsplan v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-lambdamicrovms-lambdamicrovms v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-eventbridgev2-awseventsv2 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-schemas-schemas v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-kafkaconnect-kafkaconnect v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplacedeployment-awsmpdeploymentparametersservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-vpclattice-mercurycontrolplane v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-supplychain-galaxypublicapigateway v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-mgn-applicationmigrationservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-accountaccess-awsaccountaccess v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-pinpointsmsvoice-pinpointsmsvoice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-licensemanagerlinuxsubscriptions-licensemanagerlinuxsubscriptions v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codeguruprofiler-codeguruprofiler v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-neptune-amazonrdsv19 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-endusermessaging-endusermessaging v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-bedrockagentcore-amazonbedrockagentcore v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-marketplacereporting-awsmarketplacereporting v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-emrserverless-awstoledowebservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-uxc-awsaccountuxsetting v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-timestreamquery-timestream-20181101 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codegurureviewer-awsgurufrontendservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-batch-awsbatchv20160810 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-resourceexplorer2-resourceexplorer v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-ssmquicksetup-quicksetup v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-codedeploy-codedeploy-20141006 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chimesdkvoice-chimesdktelephonyservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-resiliencehub-awsresiliencehub v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-eks-awswesleyfrontend v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-appmonetization-awsmonetizationaifrontend v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-backupexternal-backupexternal v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-docdbelastic-chimeradblionfishservicelambda v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-storagegateway-storagegateway-20130630 v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling service-com-amazonaws-chimesdkidentity-chimeidentityservice v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling static_aabb2d_index v2.1.0
+   Compiling float-cmp v0.9.0
+   Compiling mpeg2ts v0.6.1
+   Compiling micromath v2.2.0
+   Compiling ra_ap_limit v0.0.188
+   Compiling openjp2-ctypes v0.7.2
+   Compiling evalexpr v11.3.1
+   Compiling oq3_parser v0.7.0
+   Compiling embedded-graphics v0.8.2
+   Compiling openjp2 v0.7.2
+   Compiling cavalier_contours v0.9.0
+   Compiling lofty v0.25.5
+   Compiling elliptic-curve v0.13.8
+   Compiling dicom-object v0.10.1
+   Compiling qip v1.5.0
+   Compiling influxdb-line-protocol v2.0.0
+   Compiling ssh-key v0.7.0-rc.12
+   Compiling vorbis_rs v0.5.6
+   Compiling diffy v0.4.2
+   Compiling aws-sdk-apigatewayv2 v1.127.0
+   Compiling aws-sdk-kafka v1.139.0
+   Compiling aws-sdk-codebuild v1.150.0
+   Compiling aws-sdk-appconfig v1.129.0
+   Compiling aws-sdk-billing v1.84.0
+   Compiling aws-sdk-efs v1.128.0
+   Compiling aws-sdk-autoscaling v1.146.0
+   Compiling aws-sdk-elasticloadbalancing v1.125.0
+   Compiling aws-sdk-globalaccelerator v1.126.0
+   Compiling aws-sdk-codecommit v1.127.0
+   Compiling aws-sdk-directconnect v1.132.0
+   Compiling aws-sdk-mediatailor v1.143.0
+   Compiling fontdue v0.9.5
+   Compiling noodles-fastq v0.24.0
+   Compiling k8s-pb v0.9.0
+   Compiling sharded-slab v0.1.7
+   Compiling rust_xlsxwriter v0.102.0
+   Compiling json_dotpath v1.1.0
+   Compiling whatlang v0.18.0
+   Compiling ulid v1.2.1
+   Compiling ogg v0.9.2
+   Compiling tracing-serde v0.2.0
+   Compiling serde-transcode v1.2.0
+   Compiling matchers v0.2.0
+   Compiling aws-emulator-router v0.1.0 (https://github.com/aws/aws-emulator?tag=v1.0.1020#7898aa9c)
+   Compiling tracing-log v0.2.0
+   Compiling http-auth v0.1.10
+   Compiling thread_local v1.1.10
+   Compiling hound v3.5.1
+   Compiling country-boundaries v1.2.0
+   Compiling num-bigint-dig v0.8.6
+   Compiling ttf-noto-sans v0.1.2
+   Compiling cypher-parser v0.8.1
+   Compiling noto-sans-mono-bitmap v0.4.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling rfc6979 v0.4.0
+   Compiling num-iter v0.1.46
+   Compiling ecdsa v0.16.9
+   Compiling primeorder v0.13.6
+   Compiling aws-config v1.13.4
+   Compiling p256 v0.13.2
+   Compiling rsa v0.9.10

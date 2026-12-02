@@ -1,0 +1,20 @@
+use aws_emulator_embedded::{AwsEmulatorEmbedded, EmbeddedOptions, Telemetry};
+
+fn main() {
+    // the router is big: build it on a thread with a large stack, as the crate's own test does
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        let emu = AwsEmulatorEmbedded::new(EmbeddedOptions::default().telemetry(Telemetry::Off));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let cfg = aws_config::defaults(aws_config::BehaviorVersion::latest())
+                .region("us-east-1")
+                .http_client(emu.http_client())
+                .credentials_provider(emu.aws_credentials_provider())
+                .load().await;
+            let ddb = aws_sdk_dynamodb::Client::new(&cfg);
+            println!("ListTables: {:?}", ddb.list_tables().send().await.map(|o| o.table_names().to_vec()));
+            let ssm = aws_sdk_ssm::Client::new(&cfg);
+            println!("DescribeActivations: {:?}", ssm.describe_activations().send().await.map(|o| o.activation_list().len()));
+        });
+    }).unwrap().join().unwrap();
+}

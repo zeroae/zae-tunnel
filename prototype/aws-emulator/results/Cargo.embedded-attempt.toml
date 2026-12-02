@@ -1,0 +1,37 @@
+[package]
+name = "emu-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[features]
+embedded = ["dep:aws-emulator-embedded"]
+
+[dependencies]
+aws-config = { version = "1", default-features = false, features = ["behavior-version-latest", "rustls", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-ssm = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-iam = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-cognitoidentityprovider = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-apigatewayv2 = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+aws-sdk-lambda = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
+tokio = { version = "1", features = ["full"] }
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.10"
+p256 = { version = "0.13", features = ["ecdsa", "pem", "pkcs8"] }
+rsa = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+aws-emulator-embedded = { git = "https://github.com/aws/aws-emulator", tag = "v1.0.1020", optional = true }
+
+[[bin]]
+name = "embedded_smoke"
+path = "src/bin/embedded_smoke.rs"
+required-features = ["embedded"]
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"

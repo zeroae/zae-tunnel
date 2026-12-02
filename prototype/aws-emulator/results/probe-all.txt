@@ -1,0 +1,194 @@
+
+##### DYNAMODB
+"CREATING"
+{
+    "TimeToLiveSpecification": {
+        "Enabled": true,
+        "AttributeName": "ttl"
+    }
+}
+{
+    "TimeToLiveStatus": "ENABLING",
+    "AttributeName": "ttl"
+}
+-- conditional put, first
+ok
+-- conditional put, second (must fail)
+
+aws: [ERROR]: An error occurred (ConditionalCheckFailedException) when calling the PutItem operation: The conditional request failed
+-- TransactWriteItems
+ok
+-- TransactWriteItems with a failing condition (must cancel, nothing written)
+{
+    "Message": "Transaction cancelled, please refer cancellation reasons for specific reasons [None, ConditionalCheckFailed]",
+    "Code": "TransactionCanceledException",
+    "CancellationReasons": [
+        {
+            "Code": "None"
+        },
+        {
+            "Code": "ConditionalCheckFailed",
+            "Message": "The conditional request failed"
+        }
+    ]
+}
+-- Query begins_with
+[2,["MAP#a","MAP#b"]]
+-- item with ttl=1 (1970) is still there after TTL enabled (no sweeper)?
+{
+    "N": "1"
+}
+
+##### KMS
+["ECC_NIST_P256","SIGN_VERIFY",["ECDSA_SHA_256"]]
+PyJWT verify: {'iss': 'zt-broker', 'sub': 't1', 'scope': 'connect', 'exp': 4102444800}
+cryptography verify of the DER signature over the digest: ok
+tampered token rejected: InvalidSignatureError
+
+##### SYSTEMS MANAGER: activation
+arn:aws:iam::000000000000:role/zt-ssm-role
+ActivationId=a660090d-5c5b-44b7-b920-76bee567f14c (code withheld)
+{
+    "ActivationList": [
+        {
+            "ActivationId": "a660090d-5c5b-44b7-b920-76bee567f14c",
+            "DefaultInstanceName": "zt-box",
+            "IamRole": "zt-ssm-role",
+            "RegistrationLimit": 1,
+            "RegistrationsCount": 0,
+            "ExpirationDate": "2026-12-02T11:07:08-05:00",
+            "Expired": false,
+            "CreatedDate": "2026-12-02T10:07:08.511000-05:00",
+            "Tags": [
+                {
+                    "Key": "zt:owner",
+                    "Value": "u1"
+                },
+                {
+                    "Key": "zt:tunnel",
+                    "Value": "t1"
+                }
+            ]
+        }
+    ]
+}
+-- nonexistent role
+aws: [ERROR]: An error occurred (ValidationException) when calling the CreateActivation operation: Nonexistent role or missing ssm service principal in trust policy: arn:aws:iam::000000000000:role/nosuchrole
+-- RegistrationLimit 0 (the CLI refuses client-side; raw call):
+{"__type":"ValidationException","message":"1 validation error detected: Value '0' at 'registrationLimit' failed to satisfy constraint: Member must have value greater than or equal to 1"}
+HTTP 400
+
+##### SYSTEMS MANAGER: the private agent calls
+{"__type":"NotImplemented","message":"operation RegisterManagedInstance is not implemented in this emulator"}
+HTTP 501
+{"__type":"NotImplemented","message":"operation RequestManagedInstanceRoleToken is not implemented in this emulator"}
+HTTP 501
+{"__type":"NotImplemented","message":"operation UpdateInstanceInformation is not implemented in this emulator"}
+HTTP 501
+-- does the activation now show a registration? (it cannot)
+[
+    0
+]
+-- DescribeInstanceInformation with only the activation made: (no managed node)
+0
+
+##### SYSTEMS MANAGER: the one way a managed node exists - an EC2 instance whose profile role allows ssm:UpdateInstanceInformation
+zt-ec2-role
+instance=i-01502322568b2dbea
+i-01502322568b2dbea	Online	zt-ec2-role	EC2Instance
+
+##### SYSTEMS MANAGER: Port session document, StartSession, Resume, Terminate
+"Creating"
+["Session","Active"]
+-- StartSession (raw JSON 1.1: the CLI's start-session would exec session-manager-plugin)
+{"SessionId":"emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540","TokenValue":"<redacted>","StreamUrl":"wss://127.0.0.1:40105/v1/data-channel/emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540?stream=input"}
+HTTP 200
+-- WebSocket upgrade at the StreamUrl
+HTTP/1.1 404 Not Found
+content-type: application/x-amz-json-1.1
+x-amzn-errortype: UnknownService
+content-length: 149
+date: Wed, 02 Dec 2026 15:07:12 GMT
+
+{"__type":"UnknownService","message":"could not resolve a target service from the request (no SigV4 credential scope, X-Amz-Target, or Host header)"}-- ResumeSession
+{"SessionId":"emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540","TokenValue":"<redacted>","StreamUrl":"wss://127.0.0.1:40105/v1/data-channel/emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540?stream=input"}
+HTTP 200
+-- DescribeSessions Active
+{"Sessions":[{"SessionId":"emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540","Target":"i-01502322568b2dbea","Status":"Connected","StartDate":1796224032.567,"DocumentName":"ZtPort","Owner":"arn:aws:iam::000000000000:user/emulator","Reason":"probe","AccessType":"Standard"}]}
+HTTP 200
+-- TerminateSession
+{"SessionId":"emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540"}
+HTTP 200
+-- TerminateSession again
+{"__type":"ValidationException","message":"Session is not in a valid state"}
+HTTP 400
+-- ResumeSession on the terminated one
+{"__type":"ValidationException","message":"Session is not in a valid state"}
+HTTP 400
+-- DescribeSessions History
+{"Sessions":[{"SessionId":"emulator-2e8f283a-6be1-4a0e-8aa4-85b1d7fe8540","Target":"i-01502322568b2dbea","Status":"Terminated","StartDate":1796224032.567,"EndDate":1796224032.598,"DocumentName":"ZtPort","Owner":"arn:aws:iam::000000000000:user/emulator","Reason":"probe","AccessType":"Standard"}]}
+HTTP 200
+-- target never registered
+{"__type":"TargetNotConnected","Message":"mi-0123456789abcdef0 is not connected."}
+HTTP 400
+-- unknown document
+{"__type":"InvalidDocument","Message":"Document with name Nope does not exist."}
+HTTP 400
+-- portNumber that the document's allowedPattern forbids
+{"SessionId":"emulator-8368150b-d396-4b95-8d20-7cd7308dc406","TokenValue":"<redacted>","StreamUrl":"wss://127.0.0.1:40105/v1/data-channel/emulator-8368150b-d396-4b95-8d20-7cd7308dc406?stream=input"}
+HTTP 200
+
+##### COGNITO
+pool=us-east-1_22c7b8759
+[{"ScopeName":"connect","ScopeDescription":"connect"}]
+public PKCE client=3ba3c25d0c4744cb8f9bd51e60
+{
+    "ManagedLoginVersion": 1
+}
+"FORCE_CHANGE_PASSWORD"
+AdminInitiateAuth: tokens issued (kept in out/, not printed)
+Bearer
+-- hosted /oauth2/authorize with PKCE, path-style and Host-style
+path-style /zt-test-dom/oauth2/authorize -> HTTP 404
+Host: zt-test-dom.auth.us-east-1.amazoncognito.com /oauth2/authorize -> HTTP 404
+-- hosted /oauth2/token, authorization_code (any code)
+{"error":"invalid_grant"}  HTTP 400
+-- openid-configuration
+{'issuer': 'https://127.0.0.1:40105/us-east-1_22c7b8759', 'jwks_uri': 'https://127.0.0.1:40105/us-east-1_22c7b8759/.well-known/jwks.json', 'authorization_endpoint': 'https://127.0.0.1:40105/zt-test-dom/oauth2/authorize', 'token_endpoint': 'https://127.0.0.1:40105/zt-test-dom/oauth2/token'}
+-- confidential client with client_credentials + zt/connect
+client_credentials: token issued (kept in out/)
+client_credentials access token: header alg=RS256 typ=JWT; verifies against the served JWKS; claims: {'token_use': 'access', 'scope': 'zt/connect'}
+AdminInitiateAuth access token: header alg=RS256 typ=JWT; verifies against the served JWKS; claims: {'token_use': 'access', 'scope': 'aws.cognito.signin.user.admin'}
+
+##### LAMBDA + API GATEWAY v2
+Pending	python3.12
+200	None
+{"statusCode": 200, "headers": {"content-type": "application/json"}, "body": "{\"hello\": \"broker\", \"authorizer\": null}"}
+-- provided.al2023 (what a Rust function uses)
+Pending	provided.al2023
+{
+    "Message": "The runtime provided.al2023 is not supported by this emulator, which runs the Python and node runtimes.",
+    "Code": "InvalidRuntimeException",
+    "Type": "Service"
+}
+cargo-lambda: not installed (not installed on purpose)
+GET /open
+$default
+invoke URL: https://127.0.0.1:38489/_aws/execute-api/mp67t4dbd4
+-- valid token, but the Lambda has no resource policy for API Gateway yet
+HTTP 500  {"message":"Internal Server Error"}
+-- route with no authorizer, no token
+HTTP 200  {"hello": "broker", "authorizer": null}
+-- protected, no token
+HTTP 401  {"message":"Unauthorized"}
+-- protected, garbage token
+HTTP 401  {"message":"Unauthorized"}
+-- protected, user token from AdminInitiateAuth (wrong audience, no zt/connect scope)
+HTTP 401  {"message":"Unauthorized"}
+-- protected, valid token with zt/connect (audience = its client_id)
+HTTP 200  {"hello": "broker", "authorizer": {"jwt": {"claims": {"client_id": "369f6ff128b64b0599a225d99c", "exp": "1796227635", "iat": "1796224035", "iss": "https://127.0.0.1:40105/us-east-1_22c7b8759", "jti": "8d085b61-e1ae-4cfe-8cba-a2d216dbeb0f", "scope": "zt/connect", "sub": "369f6ff128b64b0599a225d99c", "token_use": "access"}, "scope
+["zt/other"]
+-- protected, route now requires zt/other
+HTTP 403  {"message":"Forbidden"}
+-- protected, authorizer issuer changed to another issuer
+HTTP 401  {"message":"Unauthorized"}

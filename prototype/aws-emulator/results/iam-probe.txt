@@ -1,0 +1,17 @@
+=== role zt-deny
+dynamodb DescribeTable: aws: [ERROR]: An error occurred (AccessDeniedException) when calling the DescribeTable operation: User: arn:aws:sts::000000000000:assumed-role/zt-deny/probe is not authorized to perform: dynamodb:DescribeTable on resource: arn:aw
+kms Sign: aws: [ERROR]: An error occurred (AccessDeniedException) when calling the Sign operation: User: arn:aws:sts::000000000000:assumed-role/zt-deny/probe is not authorized to perform: kms:Sign on resource: arn:aws:kms:us-east-1:0000000
+ssm CreateActivation: f9f526ad-538c-489a-91e8-eb9c4f09a270
+ssm StartSession: {"SessionId":"probe-a8be5559-9030-4e8f-8a38-780e212fbf1a","TokenValue":"<redacted>","StreamUrl":"wss://127.0.0.1:40105/v1/data-channel/probe-a8be5559-9030-4e8f-8a38-780e212fbf1a?stream=input"}
+=== role zt-nothing
+dynamodb DescribeTable: aws: [ERROR]: An error occurred (AccessDeniedException) when calling the DescribeTable operation: User: arn:aws:sts::000000000000:assumed-role/zt-nothing/probe is not authorized to perform: dynamodb:DescribeTable on resource: arn
+kms Sign: aws: [ERROR]: An error occurred (AccessDeniedException) when calling the Sign operation: User: arn:aws:sts::000000000000:assumed-role/zt-nothing/probe is not authorized to perform: kms:Sign on resource: arn:aws:kms:us-east-1:0000
+ssm CreateActivation: 5db35d8f-00d3-4088-8af9-ba72de0b4c56
+ssm StartSession: {"SessionId":"probe-8bff9a3b-cddc-4c50-af08-1c43b2517e78","TokenValue":"<redacted>","StreamUrl":"wss://127.0.0.1:40105/v1/data-channel/probe-8bff9a3b-cddc-4c50-af08-1c43b2517e78?stream=input"}
+=== role zt-tagcond
+dynamodb DescribeTable: aws: [ERROR]: An error occurred (AccessDeniedException) when calling the DescribeTable operation: User: arn:aws:sts::000000000000:assumed-role/zt-tagcond/probe is not authorized to perform: dynamodb:DescribeTable on resource: arn
+kms Sign: aws: [ERROR]: An error occurred (AccessDeniedException) when calling the Sign operation: User: arn:aws:sts::000000000000:assumed-role/zt-tagcond/probe is not authorized to perform: kms:Sign on resource: arn:aws:kms:us-east-1:0000
+ssm CreateActivation: 6bb4dfee-b8ce-47fe-ad7d-9abdb09f27b1
+ssm StartSession: {"SessionId":"probe-fccf28ee-e24e-403c-b488-7874ce7a9766","TokenValue":"<redacted>","StreamUrl":"wss://127.0.0.1:40105/v1/data-channel/probe-fccf28ee-e24e-403c-b488-7874ce7a9766?stream=input"}
+=== throttling: 300 back-to-back DescribeTable calls
+200s=300 other=0
