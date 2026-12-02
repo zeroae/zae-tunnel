@@ -7,8 +7,12 @@ A tunnel that runs in your own AWS account: a client reaches a tunnel to a local
 ### Tunnels and access
 
 **Tunnel**:
-A named route to one local target on a box, registered by its owner.
-_Avoid_: forward, mapping, endpoint
+A named route to a box, carrying one or more mappings, registered by its owner.
+_Avoid_: connection, endpoint
+
+**Mapping**:
+One named local target that a tunnel leads to.
+_Avoid_: forward, port forward, ingress rule, route
 
 **Owner**:
 The person who registered a tunnel.
@@ -18,8 +22,12 @@ _Avoid_: user, account, principal
 zae-tunnel's service in an AWS account that registers tunnels and grants sessions.
 _Avoid_: relay, control plane, API
 
+**Registration code**:
+The one-use code the broker issues for registering one tunnel.
+_Avoid_: token, activation, authtoken
+
 **Grant**:
-The broker's signed permission for one session to one tunnel.
+The broker's signed permission for one session to one mapping of a tunnel.
 _Avoid_: token, ticket, lease
 
 ### On the box
