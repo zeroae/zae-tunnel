@@ -1,0 +1,70 @@
+{
+ "prices": {
+  "s3_put_per_request": 5e-06,
+  "s3_get_per_request": 4e-07,
+  "s3_storage_per_gb_month": 0.023,
+  "internet_out_per_gb_first_10tb": 0.09,
+  "cloudfront_out_per_gb_first_10tb_us": 0.085,
+  "cloudfront_to_origin_per_gb": 0.02,
+  "cloudfront_https_request": 1e-06,
+  "s3_delete_per_request": 0.0
+ },
+ "rows": [
+  {
+   "case": "pipeline 4 MiB chunks, objects live ~1 s",
+   "objects_per_gb": 238.4,
+   "requests": 0.0012874603271484375,
+   "storage": 8.751902587519026e-09,
+   "internet_out": 0.09,
+   "total_direct": 0.09128746907905103,
+   "total_via_cloudfront_download": 0.0865258876581526,
+   "total_via_cloudfront_upload_leg": 0.11128746907905103,
+   "cf_dl_only": 0.08523841857910157
+  },
+  {
+   "case": "pipeline 8 MiB chunks, objects live ~1 s",
+   "objects_per_gb": 119.2,
+   "requests": 0.0006437301635742188,
+   "storage": 8.751902587519026e-09,
+   "internet_out": 0.09,
+   "total_direct": 0.09064373891547681,
+   "total_via_cloudfront_download": 0.0857629482050276,
+   "total_via_cloudfront_upload_leg": 0.11064373891547681,
+   "cf_dl_only": 0.08511920928955079
+  },
+  {
+   "case": "pipeline 16 MiB chunks, objects live ~1 s",
+   "objects_per_gb": 59.6,
+   "requests": 0.0003218650817871094,
+   "storage": 8.751902587519026e-09,
+   "internet_out": 0.09,
+   "total_direct": 0.0903218738336897,
+   "total_via_cloudfront_download": 0.0853814784784651,
+   "total_via_cloudfront_upload_leg": 0.1103218738336897,
+   "cf_dl_only": 0.0850596046447754
+  },
+  {
+   "case": "whole object, 8 MiB parts, lives 10 min",
+   "objects_per_gb": 119.2,
+   "requests": 0.0006537301635742188,
+   "storage": 5.251141552511415e-06,
+   "internet_out": 0.09,
+   "total_direct": 0.09065898130512673,
+   "total_via_cloudfront_download": 0.08577819059467752,
+   "total_via_cloudfront_upload_leg": 0.11065898130512673,
+   "cf_dl_only": 0.08511920928955079
+  },
+  {
+   "case": "whole object, 16 MiB parts, lives 10 min",
+   "objects_per_gb": 59.6,
+   "requests": 0.0003318650817871094,
+   "storage": 5.251141552511415e-06,
+   "internet_out": 0.09,
+   "total_direct": 0.09033711622333962,
+   "total_via_cloudfront_download": 0.08539672086811502,
+   "total_via_cloudfront_upload_leg": 0.11033711622333962,
+   "cf_dl_only": 0.0850596046447754
+  }
+ ],
+ "leftover_1gb_2days": 0.0015131578947368421
+}

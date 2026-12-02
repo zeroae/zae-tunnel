@@ -1,0 +1,7 @@
+{"baseline":"raw multipart, no encryption","down_bytes":100000000,"down_mbps":77.00866779223254,"down_s":1.298555122,"mb":100,"par":1,"part_mib":8,"up_bytes":100000000,"up_mbps":42.6557625888634,"up_s":2.344349132}
+{"baseline":"raw multipart, no encryption","down_bytes":100000000,"down_mbps":54.98955167449088,"down_s":1.8185272829999999,"mb":100,"par":4,"part_mib":8,"up_bytes":100000000,"up_mbps":76.55592448485024,"up_s":1.306234634}
+{"baseline":"raw multipart, no encryption","down_bytes":100000000,"down_mbps":69.25140888338362,"down_s":1.444013943,"mb":100,"par":8,"part_mib":8,"up_bytes":100000000,"up_mbps":67.03815835302734,"up_s":1.491687756}
+{"baseline":"raw multipart, no encryption","down_bytes":100000000,"down_mbps":95.56093000206695,"down_s":1.046452771,"mb":100,"par":16,"part_mib":8,"up_bytes":100000000,"up_mbps":72.42194900612256,"up_s":1.380796863}
+{"baseline":"raw multipart, no encryption","down_bytes":100000000,"down_mbps":95.49417487299918,"down_s":1.047184293,"mb":100,"par":8,"part_mib":8,"up_bytes":100000000,"up_mbps":57.76119589389938,"up_s":1.731266094}
+{"baseline":"raw multipart, no encryption","down_bytes":100000000,"down_mbps":79.37958730765297,"down_s":1.259769714,"mb":100,"par":8,"part_mib":8,"up_bytes":100000000,"up_mbps":73.57175317420767,"up_s":1.359217304}
+{"baseline":"raw multipart, no encryption","down_bytes":1000000000,"down_mbps":98.93133643240394,"down_s":10.108020735,"mb":1000,"par":8,"part_mib":8,"up_bytes":1000000000,"up_mbps":81.8705439800685,"up_s":12.214405223}

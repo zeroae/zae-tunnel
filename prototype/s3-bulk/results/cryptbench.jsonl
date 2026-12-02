@@ -1,0 +1,2 @@
+{"cpus":20,"cryptbench_mb":512,"decrypt_1thread_mbps":620.026540211834,"encrypt_1thread_mbps":620.3346006809611,"encrypt_8threads_mbps":4108.752515968924,"pattern_gen_mbps":1399.0068920052531,"sha256_mbps":573.1541748908321}
+{"cpus":20,"cryptbench_mb":512,"decrypt_1thread_mbps":624.4465225260417,"encrypt_1thread_mbps":624.1211921066325,"encrypt_8threads_mbps":4223.705736533188,"pattern_gen_mbps":1232.735081701275,"sha256_mbps":573.5464775729336}

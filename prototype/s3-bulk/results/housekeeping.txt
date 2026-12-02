@@ -1,0 +1,18 @@
+Interrupted transfers, 2026-12-02 08:44-08:50 UTC. Listings are of the bucket with the setup profile (list-objects-v2, list-multipart-uploads, list-parts);
+the one object that is always there is the seeded object under a foreign prefix (6 bytes, for the refusal test).
+
+before:                                          objects 1 (6 bytes), incomplete uploads 0
+A  receiver (client) killed 1.2 s into pipe_down 192 MB (4 MiB chunks, 4 in flight; the box did not notice and went on uploading)
+                                                 objects 39 (158,484,870 bytes: 38 chunks of the node, 4 MiB each), incomplete uploads 0
+B  sender (client) killed ~1.0 s into whole_up 300 MB, before any part arrived
+                                                 objects 39, incomplete uploads 1 (0 parts)
+C  receiver (the box) killed 0.9 s into pipe_up 192 MB (the client did not notice and uploaded all 46 chunks)
+                                                 objects 85 (350,532,486 bytes: the seed + 38 + 46 chunks), incomplete uploads 1
+   `box list` with the node's credentials:       200, 84 keys under the node's own prefix
+   `box sweep` (node credentials, list own prefix + DELETE each): swept 84 objects -> objects 1 (6 bytes)
+B2 sender (client) killed 1.4 s into whole_up 100 MB, while parts were going up
+                                                 objects 1 (list-objects shows none of it), incomplete uploads 1, list-parts: 9 parts, 75,515,920 bytes stored (and billed)
+   abort-multipart-upload (setup profile; the node's policy cannot list uploads, it could abort only with the upload id it had been given)
+                                                 incomplete uploads 0
+Lifecycle rule: see bucket_config.txt (expire 1 day; abort incomplete multipart after 1 day). A fresh object's PUT response said
+  x-amz-expiration: expiry-date="Fri, 04 Dec 2026 00:00:00 GMT", rule-id="expire-1d"   (object created Wed 02 Dec ~08:40 UTC: about 39 h)

@@ -1,0 +1,21 @@
+-> RequestManagedInstanceRoleToken (RSA signed), user-agent zae-tunnel-agent/0.0.1
+  <- RequestManagedInstanceRoleToken HTTP 200 OK: (credentials, masked)
+  credentials: expires in 3600s, UpdateKeyPair=false
+{"probe":"identity","v":{"arn":"arn:aws:sts::<account>:assumed-role/PowerUserPB-zae-tunnel-bulk-node/mi-0ca109e4fe5f8f0ce","cred_secs_left":3600.0,"userid":"AROA2VM2TQYMJCU3EV4VM:mi-0ca109e4fe5f8f0ce"}}
+{"probe":"own prefix PUT (presigned)","v":200}
+{"probe":"GET with X-Amz-Expires=604800 (7 days), right now","v":{"cred_secs_left":3600.0,"status":200}}
+{"probe":"URL expiry cap","v":{"credentials_expire_in_s":3600.0,"note":"S3 stops honouring a presigned URL when the credentials that signed it expire; probe-old tests that later","requested_s":604800}}
+{"probe":"second PUT","v":200}
+{"probe":"GET of a multipart object before CompleteMultipartUpload","v":404}
+{"probe":"ListMultipartUploads own prefix","v":{"status":403,"uploads":0}}
+{"probe":"GET after complete","v":200}
+{"probe":"AbortMultipartUpload (own prefix)","v":204}
+{"probe":"GET other node's prefix","v":{"code":"AccessDenied","status":403}}
+{"probe":"PUT other node's prefix","v":{"code":"AccessDenied","status":403}}
+{"probe":"DELETE other node's prefix","v":{"code":"AccessDenied","status":403}}
+{"probe":"PUT bucket root key","v":{"code":"AccessDenied","status":403}}
+{"probe":"GET a real object under a foreign prefix","v":{"code":"AccessDenied","status":403}}
+{"probe":"List whole bucket (no prefix)","v":{"code":"AccessDenied","keys":0,"status":403}}
+{"probe":"List a foreign prefix","v":{"code":"AccessDenied","keys":0,"status":403}}
+{"probe":"List own prefix","v":{"code":"","keys":3,"status":200}}
+{"probe":"x-amz-expiration on a fresh object","v":"expiry-date=\"Fri, 04 Dec 2026 00:00:00 GMT\", rule-id=\"expire-1d\""}
