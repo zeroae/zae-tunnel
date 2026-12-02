@@ -1,0 +1,9 @@
+  <- UpdateInstanceInformation HTTP 200 OK: {}
+  <- CreateControlChannel HTTP 201 Created (XML with TokenValue, masked)
+-> OpenControlChannel sent (AgentVersion 3.3.5828.0)
+<- control message type=interactive_shell seq=0 flags=0 payload=1494 bytes
+   start-session payload (outer without Content): TaskId= Topic= SchemaVersion=null
+   start-session Content: null
+   decision input: document=null sessionType="" host="" port=None type=""
+   REFUSING session : only Port sessions are served, got ""
+-> agent_task_complete sent: {"AwsAccountId":"","CwlGroup":"","CwlStream":"","FinalTaskStatus":"Failed","InstanceId":"mi-0c264af0a64804f75","IsRoutingFailure":false,"Output":"only Port sessions are served, got \"\"","RetryNumber":0,"S3Bucket":"","S3UrlSuffix":"","SchemaVersion":1,"TaskId":"","Topic":"agent_task_complete"}

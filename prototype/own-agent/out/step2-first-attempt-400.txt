@@ -1,0 +1,7 @@
+(first run of step 2, SSMConnectionChannel="MGS"; copied from the terminal, redacted)
+-> RequestManagedInstanceRoleToken (RSA signed), user-agent zae-tunnel-agent/0.0.1
+  <- RequestManagedInstanceRoleToken HTTP 200 OK: (credentials, masked)
+  credentials: expires in 3600s, UpdateKeyPair=false
+-> UpdateInstanceInformation AgentName=zae-tunnel-agent AgentVersion=0.0.1
+  <- UpdateInstanceInformation HTTP 400 Bad Request: {"__type":"InvalidInstanceInformationValue","message":"SSMConnectionChannel can only be service endpoint name"}
+describe-instance-information afterwards: PingStatus ConnectionLost, AgentVersion null, ResourceType ManagedInstance

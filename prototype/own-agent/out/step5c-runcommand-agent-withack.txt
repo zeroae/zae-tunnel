@@ -1,0 +1,6 @@
+<- control message type=agent_job seq=0 flags=0 payload=1508 bytes
+   agent_job topic="aws.ssm.sendCommand" jobId="aws.ssm.af636a88-6a00-41a3-8b97-d29cff6baf2d.mi-0c264af0a64804f75" (Run Command)
+-> agent_job_ack sent: {"acknowledgedMessageId":"3c867cd0-2476-46aa-855e-09a52ed6721d","createdDate":"2026-12-02T04:49:19.230Z","errorMessage":"UnexpectedDocumentType","jobId":"aws.ssm.af636a88-6a00-41a3-8b97-d29cff6baf2d.mi-0c264af0a64804f75","statusCode":"51403"}
+<- control message type=agent_job seq=0 flags=0 payload=238 bytes
+   agent_job topic="aws.ssm.cancelCommand" jobId="aws.ssm.cancel.af636a88-6a00-41a3-8b97-d29cff6baf2d.mi-0c264af0a64804f75" (Run Command)
+-> agent_job_ack sent: {"acknowledgedMessageId":"23c090f5-6c83-4f6f-b845-7e5220fb7c00","createdDate":"2026-12-02T04:49:39.253Z","errorMessage":"UnexpectedDocumentType","jobId":"aws.ssm.cancel.af636a88-6a00-41a3-8b97-d29cff6baf2d.mi-0c264af0a64804f75","statusCode":"51403"}

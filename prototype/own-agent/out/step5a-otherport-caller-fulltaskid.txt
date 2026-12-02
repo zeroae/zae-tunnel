@@ -1,0 +1,15 @@
+date: 2026-12-02T04:46:22Z
+session id: <user>-lllz75t7r8asz3japqjhbh2lte
+--- t=6 s: client alive: yes; status:
+Connecting	AWS-StartPortForwardingSession
+--- t=12 s: client alive: yes; status:
+Connecting	AWS-StartPortForwardingSession
+--- t=20 s: client alive: yes; status:
+Connecting	AWS-StartPortForwardingSession
+--- history record
+--- client output so far
+
+Starting session with SessionId: <user>-lllz75t7r8asz3japqjhbh2lte
+terminated <user>-lllz75t7r8asz3japqjhbh2lte
+--- history record after terminate
+Terminated	AWS-StartPortForwardingSession	None

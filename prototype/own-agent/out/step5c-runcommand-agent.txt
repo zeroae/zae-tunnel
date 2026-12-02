@@ -1,0 +1,4 @@
+<- control message type=agent_job seq=0 flags=0 payload=1508 bytes
+   (ignored) agent_job: {"schemaVersion":1,"jobId":"aws.ssm.23b31179-4dd6-4686-a740-653466cc9bc3.mi-0c264af0a64804f75","topic":"aws.ssm.sendCommand","content":"{\"OutputS3KeyPrefix\":\"\",\"CloudWatchOutputEnabled\":\"false\",\"Parameters\":{\"commands\":[\"echo SHOULD-NOT-RUN \u003e /tmp/own-agent-runcommand-marker\"]},\"
+<- control message type=agent_job seq=0 flags=0 payload=1508 bytes
+   (ignored) agent_job: {"schemaVersion":1,"jobId":"aws.ssm.23b31179-4dd6-4686-a740-653466cc9bc3.mi-0c264af0a64804f75","topic":"aws.ssm.sendCommand","content":"{\"OutputS3KeyPrefix\":\"\",\"CloudWatchOutputEnabled\":\"false\",\"Parameters\":{\"commands\":[\"echo SHOULD-NOT-RUN \u003e /tmp/own-agent-runcommand-marker\"]},\"

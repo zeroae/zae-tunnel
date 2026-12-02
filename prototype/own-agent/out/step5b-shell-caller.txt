@@ -1,0 +1,17 @@
+date: 2026-12-02T04:47:51Z
+session id: <user>-dj9zqj3oinykb2vfi6xnni6eu8
+--- t=6 s: client alive: no; status:
+--- t=12 s: client alive: no; status:
+--- t=20 s: client alive: no; status:
+--- history record
+Terminating	None	None	2026-12-01T23:47:53.114000-05:00
+--- client output so far
+
+Starting session with SessionId: <user>-dj9zqj3oinykb2vfi6xnni6eu8
+
+
+Exiting session with sessionId: <user>-dj9zqj3oinykb2vfi6xnni6eu8.
+
+terminated <user>-dj9zqj3oinykb2vfi6xnni6eu8
+--- history record after terminate
+Terminated	None	None

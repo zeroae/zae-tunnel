@@ -1,0 +1,17 @@
+date: 2026-12-02T04:50:54Z
+session id: <user>-6pufxe4e8nxcbfthftc2ntfvde
+--- t=6 s: client alive: no; status:
+--- t=12 s: client alive: no; status:
+--- t=20 s: client alive: no; status:
+--- history record
+Terminating	AWS-StartPortForwardingSessionToRemoteHost	None	2026-12-01T23:50:55.845000-05:00
+--- client output so far
+
+Starting session with SessionId: <user>-6pufxe4e8nxcbfthftc2ntfvde
+
+
+Exiting session with sessionId: <user>-6pufxe4e8nxcbfthftc2ntfvde.
+
+terminated <user>-6pufxe4e8nxcbfthftc2ntfvde
+--- history record after terminate
+Terminated	AWS-StartPortForwardingSessionToRemoteHost	None

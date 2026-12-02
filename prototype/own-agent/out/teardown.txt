@@ -1,0 +1,10 @@
+2026-12-02T04:52:56Z
+nodes tagged ownagent before: mi-0c264af0a64804f75
+deregistered mi-0c264af0a64804f75
+deleted activation
+--- listing after
+nodes with tag zae-tunnel=ownagent:
+activations named zae-tunnel-ownagent:
+(end of listing)
+0
+2

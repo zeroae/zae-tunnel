@@ -1,0 +1,3 @@
+  <- UpdateInstanceInformation HTTP 200 OK: {}
+  <- CreateControlChannel HTTP 201 Created (XML with TokenValue, masked)
+-> OpenControlChannel sent (AgentVersion 0.0.1)

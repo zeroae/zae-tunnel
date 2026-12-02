@@ -1,0 +1,7 @@
+2026-12-02T04:49:18Z
+command af636a88-6a00-41a3-8b97-d29cff6baf2d
+InProgress	InProgress
+InProgress	InProgress
+InProgress	InProgress
+InProgress	InProgress	1	0	0
+ls: cannot access '/tmp/own-agent-runcommand-marker': No such file or directory

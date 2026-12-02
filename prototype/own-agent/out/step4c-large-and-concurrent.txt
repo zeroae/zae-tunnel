@@ -1,0 +1,8 @@
+date: 2026-12-02T04:52:28Z
+local sha256: 0f0ca610d520d54c
+download took 0.16s
+tunnel sha256: 0f0ca610d520d54c
+hello from the own-agent test app
+hello from the own-agent test app
+hello from the own-agent test app
+terminated <user>-jlisnia36fsgx5javi8ab8u7z4

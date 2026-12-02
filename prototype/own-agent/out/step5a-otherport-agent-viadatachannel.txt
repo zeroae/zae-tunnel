@@ -1,0 +1,9 @@
+<- control message type=interactive_shell seq=0 flags=0 payload=1494 bytes
+   REFUSING session <user>-4eht2hyghev9fdkezl6t2ud8sq: port Some("19238") not allowed
+-> agent_task_complete sent: {"AwsAccountId":"","CwlGroup":"","CwlStream":"","FinalTaskStatus":"Failed","InstanceId":"mi-0c264af0a64804f75","IsRoutingFailure":false,"Output":"port Some(\"19238\") not allowed","RetryNumber":0,"S3Bucket":"","S3UrlSuffix":"","SchemaVersion":1,"TaskId":"<user>
+  <- CreateDataChannel HTTP 201 Created (XML with TokenValue, masked)
+  <- websocket /v1/data-channel/<user>-4eht2hyghev9fdkezl6t2ud8sq upgraded: HTTP 101 Switching Protocols
+[<user>-4eht2hyghev9fdkezl6t2ud8sq] -> agent_session_state Connected
+[<user>-4eht2hyghev9fdkezl6t2ud8sq] -> agent_session_state Terminating
+<- control message type=channel_closed seq=0 flags=0 payload=274 bytes
+   (ignored) channel_closed: {"MessageId":"f88ac4b3-ff74-4ede-a586-6632c695b784","CreatedDate":"2026-12-02T04:47:44.027989717Z","DestinationId":"25f03395-224e-4eba-83ca-be924a1e91b6","SessionId":"<user>-4eht2hyghev9fdkezl6t2ud8sq","MessageType":"channel_closed","SchemaVersion":1,"Output":

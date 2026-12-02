@@ -1,0 +1,12 @@
+date: 2026-12-02T04:44:09Z
+--- curl http://127.0.0.1:19301/
+curl: (7) Failed to connect to 127.0.0.1 port 19301 after 0 ms: Couldn't connect to server
+--- curl again (second connection)
+curl: (7) Failed to connect to 127.0.0.1 port 19301 after 0 ms: Couldn't connect to server
+--- client output
+
+Starting session with SessionId: <user>-cvj98judxu62qcchj9eopi8ixu
+Port 42141 opened for sessionId <user>-cvj98judxu62qcchj9eopi8ixu.
+Waiting for connections...
+--- sessions still active for the node
+<user>-cvj98judxu62qcchj9eopi8ixu	Connected	AWS-StartPortForwardingSession

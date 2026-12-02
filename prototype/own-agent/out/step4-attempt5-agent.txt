@@ -1,0 +1,7 @@
+[<user>-cvj98judxu62qcchj9eopi8ixu] -> OpenDataChannel sent
+[<user>-cvj98judxu62qcchj9eopi8ixu] -> agent_session_state Connected; handshake request AgentVersion=3.3.5828.0 type="LocalPortForwarding" => smux
+[<user>-cvj98judxu62qcchj9eopi8ixu] <- start_publication: resending 1 unacked
+[<user>-cvj98judxu62qcchj9eopi8ixu] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"fddbf116-5c82-49ab-9a65-c557fd54a9f5","AcknowledgedMessageSequenceNumber":0,"IsSequentialMessage":true}
+[<user>-cvj98judxu62qcchj9eopi8ixu] <- HandshakeResponse {"ClientVersion":"1.2.779.0","ProcessedClientActions":[{"ActionType":"SessionType","ActionStatus":1,"ActionResult":null,"Error":""}],"Errors":null}
+[<user>-cvj98judxu62qcchj9eopi8ixu] -> HandshakeComplete
+[<user>-cvj98judxu62qcchj9eopi8ixu] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"7583dc85-d3e6-475e-89da-d02c2da36c92","AcknowledgedMessageSequenceNumber":1,"IsSequentialMessage":true}

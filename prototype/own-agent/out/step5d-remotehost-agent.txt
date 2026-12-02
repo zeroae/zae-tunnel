@@ -1,0 +1,3 @@
+   decision input: document="AWS-StartPortForwardingSessionToRemoteHost" sessionType="Port" host="10.1.2.3" port=Some("19237") type="LocalPortForwarding"
+   REFUSING session <user>-6pufxe4e8nxcbfthftc2ntfvde: host 10.1.2.3 not allowed
+   (ignored) channel_closed: {"MessageId":"57774c01-e0a9-44bc-82c0-c1fc797b0d55","CreatedDate":"2026-12-02T04:51:16.561232815Z","DestinationId":"eaff4e8c-bc9b-4e36-b6e9-7b22fe7c886c","SessionId":"<user>-6pufxe4e8nxcbfthftc2ntfvde","MessageType":"channel_closed","SchemaVersion":1,"Output":

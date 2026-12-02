@@ -1,0 +1,3 @@
+-> RegisterManagedInstance (anonymous), user-agent zae-tunnel-agent/0.0.1, fingerprint a51191d0-e46d-4606-8b08-2776b2c1cabb
+  <- RegisterManagedInstance HTTP 200 OK: {"InstanceId":"mi-0c264af0a64804f75"}
+registered as mi-0c264af0a64804f75; state saved to state/registration.json

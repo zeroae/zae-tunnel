@@ -1,0 +1,13 @@
+date: 2026-12-02T04:41:12Z
+--- curl http://127.0.0.1:19301/
+curl: (7) Failed to connect to 127.0.0.1 port 19301 after 0 ms: Couldn't connect to server
+--- curl again (second connection)
+curl: (7) Failed to connect to 127.0.0.1 port 19301 after 0 ms: Couldn't connect to server
+--- client output
+
+aws: [ERROR]: An error occurred (BadRequest) when calling the StartSession operation: The version of SSM Agent on this instance doesn't support Port Forwarding. Update to latest SSM Agent before continuing.
+--- sessions still active for the node
+
+aws: [ERROR]: An error occurred (ParamValidation): Bad value for --query Sessions[].[SessionId,Status,Document=DocumentName]: Bad jmespath expression: Unknown token '=':
+Sessions[].[SessionId,Status,Document=DocumentName]
+                                     ^

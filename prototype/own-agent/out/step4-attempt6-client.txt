@@ -1,0 +1,21 @@
+date: 2026-12-02T04:44:44Z
+--- curl http://127.0.0.1:19301/
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3.13.2
+Date: Wed, 02 Dec 2026 04:44:56 GMT
+Content-type: text/html
+Content-Length: 34
+Last-Modified: Wed, 02 Dec 2026 04:40:34 GMT
+
+hello from the own-agent test app
+--- curl again (second connection)
+hello from the own-agent test app
+terminated <user>-76t7874vo7n8bd3auid4rurkaq
+--- client output
+
+Starting session with SessionId: <user>-76t7874vo7n8bd3auid4rurkaq
+Port 19301 opened for sessionId <user>-76t7874vo7n8bd3auid4rurkaq.
+Waiting for connections...
+
+Connection accepted for session [<user>-76t7874vo7n8bd3auid4rurkaq]
+--- sessions still active for the node

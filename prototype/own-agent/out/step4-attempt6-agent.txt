@@ -1,0 +1,17 @@
+[<user>-76t7874vo7n8bd3auid4rurkaq] -> OpenDataChannel sent
+[<user>-76t7874vo7n8bd3auid4rurkaq] -> agent_session_state Connected; handshake request AgentVersion=3.3.5828.0 type="LocalPortForwarding" => smux
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- start_publication: resending 1 unacked
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"1001c64f-bc34-4418-8402-92849b3ac957","AcknowledgedMessageSequenceNumber":0,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- HandshakeResponse {"ClientVersion":"1.2.779.0","ProcessedClientActions":[{"ActionType":"SessionType","ActionStatus":1,"ActionResult":null,"Error":""}],"Errors":null}
+[<user>-76t7874vo7n8bd3auid4rurkaq] -> HandshakeComplete
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"ffcac81b-4818-4fd5-9db1-004fd76c3ca0","AcknowledgedMessageSequenceNumber":1,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] smux SYN stream 3: dialing 127.0.0.1:19237
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"82eef0e1-cefb-48c0-a748-73cc8b87b775","AcknowledgedMessageSequenceNumber":2,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"2dafdeb5-3a15-47e8-b271-feadc669ae50","AcknowledgedMessageSequenceNumber":3,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"02513750-1666-44b5-aa07-4a286d2f21ef","AcknowledgedMessageSequenceNumber":4,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] smux SYN stream 5: dialing 127.0.0.1:19237
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"5d1948cb-41fb-4bdc-a734-87b3e5e6c14e","AcknowledgedMessageSequenceNumber":5,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"0a347b49-376d-4eb0-8879-e6f83a196655","AcknowledgedMessageSequenceNumber":6,"IsSequentialMessage":true}
+[<user>-76t7874vo7n8bd3auid4rurkaq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"d30199c1-132a-4375-aa4b-0bdf46cd574a","AcknowledgedMessageSequenceNumber":7,"IsSequentialMessage":true}
+<- control message type=channel_closed seq=0 flags=0 payload=274 bytes
+   (ignored) channel_closed: {"MessageId":"0ddb18ba-a8b6-44ed-9295-544ceeabb7c3","CreatedDate":"2026-12-02T04:44:58.151997010Z","DestinationId":"3b2ef41f-a74e-4e65-be37-5a8d088ac577","SessionId":"<user>-76t7874vo7n8bd3auid4rurkaq","MessageType":"channel_closed","SchemaVersion":1,"Output":""}

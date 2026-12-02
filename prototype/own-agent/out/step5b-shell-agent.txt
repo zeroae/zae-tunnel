@@ -1,0 +1,10 @@
+<- control message type=interactive_shell seq=0 flags=0 payload=701 bytes
+   RAW start-session payload: {"schemaVersion":1,"taskId":"<account>:<user>-dj9zqj3oinykb2vfi6xnni6eu8","topic":"test_topic","content":"{\"RunAsUser\":\"\",\"Parameters\":{},\"DocumentContent\":{\"schemaVersion\":\"1.0\",\"inputs\":{\"cloudWatchEncryptionEnabled\":true,\"s3EncryptionEnabled\":true,\"s3BucketName\":\"\",\"kmsKeyId\":\"\",\"s3KeyPrefix\":\"\",\"cloudWatchLogGroupName\":\"\"},\"description\":\"Document to hold regional settings for Session Manager\",\"sessionType\":\"Standard_Stream\",\"parameters\":{}},\"SessionOwner\":\"arn:aws:sts::<account>:assumed-role/AWSReservedSSO_ZAEPowerUserAccess_905718bee5c5b1e7/<user>\",\"SessionId\":\"<user>-dj9zqj3oinykb2vfi6xnni6eu8\"}"}
+   decision input: document=null sessionType="Standard_Stream" host="" port=None type=""
+   REFUSING session <user>-dj9zqj3oinykb2vfi6xnni6eu8: only Port sessions are served, got "Standard_Stream"
+-> agent_task_complete sent: {"AwsAccountId":"","CwlGroup":"","CwlStream":"","FinalTaskStatus":"Failed","InstanceId":"mi-0c264af0a64804f75","IsRoutingFailure":false,"Output":"only Port sessions are served, got \"Standard_Stream\"","RetryNumber":0,"S3Bucket":"","S3UrlSuffix":"","SchemaVersion":1,"TaskId":"<user>-dj9zqj3oinykb2vfi6xnni6eu8","Topic":"agent_task_complete"}
+  <- CreateDataChannel HTTP 201 Created (XML with TokenValue, masked)
+  <- websocket /v1/data-channel/<user>-dj9zqj3oinykb2vfi6xnni6eu8 upgraded: HTTP 101 Switching Protocols
+[<user>-dj9zqj3oinykb2vfi6xnni6eu8] -> agent_session_state Connected
+[<user>-dj9zqj3oinykb2vfi6xnni6eu8] -> agent_session_state Terminating
+<- control message type=channel_closed seq=0 flags=0 payload=274 bytes

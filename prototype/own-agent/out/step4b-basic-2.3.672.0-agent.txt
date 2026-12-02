@@ -1,0 +1,26 @@
+<- control message type=interactive_shell seq=0 flags=0 payload=1494 bytes
+   start-session payload (outer without Content): TaskId=<account>:<user>-x2vt6h6ges48p3yrba9h68z2qq Topic=test_topic SchemaVersion=1
+   decision input: document="AWS-StartPortForwardingSession" sessionType="Port" host="" port=Some("19237") type="LocalPortForwarding"
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] == data channel
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] -> CreateDataChannel
+  <- CreateDataChannel HTTP 201 Created (XML with TokenValue, masked)
+  <- websocket /v1/data-channel/<user>-x2vt6h6ges48p3yrba9h68z2qq upgraded: HTTP 101 Switching Protocols
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] -> OpenDataChannel sent
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] -> agent_session_state Connected; handshake request AgentVersion=2.3.672.0 type="LocalPortForwarding" => basic (no smux)
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- start_publication: resending 1 unacked
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"03217342-1962-438c-92c2-9f59578712b8","AcknowledgedMessageSequenceNumber":0,"IsSequentialMessage":true}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- HandshakeResponse {"ClientVersion":"1.2.779.0","ProcessedClientActions":[{"ActionType":"SessionType","ActionStatus":1,"ActionResult":null,"Error":""}],"Errors":null}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] -> HandshakeComplete
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"8621fd70-9d70-4a12-8753-adec0c6be174","AcknowledgedMessageSequenceNumber":1,"IsSequentialMessage":true}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] basic mode: dialing 127.0.0.1:19237
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] local connection closed
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"e5d9f1bc-fc31-4372-8508-a270998eea12","AcknowledgedMessageSequenceNumber":2,"IsSequentialMessage":true}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"3a401655-9889-4a1a-a0dd-512fd8fbaf70","AcknowledgedMessageSequenceNumber":3,"IsSequentialMessage":true}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- flag 1
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] basic mode: dialing 127.0.0.1:19237
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] local connection closed
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"0fa650a3-3419-43a6-9b3d-ea9bd6f0ff21","AcknowledgedMessageSequenceNumber":4,"IsSequentialMessage":true}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- acknowledge {"AcknowledgedMessageType":"output_stream_data","AcknowledgedMessageId":"b7993d2d-ef1a-4cab-8223-8d88707d824f","AcknowledgedMessageSequenceNumber":5,"IsSequentialMessage":true}
+[<user>-x2vt6h6ges48p3yrba9h68z2qq] <- flag 1
+<- control message type=channel_closed seq=0 flags=0 payload=274 bytes
+   (ignored) channel_closed: {"MessageId":"d638f191-c289-44b1-96ae-ead7d320d7b3","CreatedDate":"2026-12-02T04:50:16.210672518Z","DestinationId":"a33893df-ac9f-4dca-8681-18f0207648ef","SessionId":"<user>-x2vt6h6ges48p3yrba9h68z2qq","Message

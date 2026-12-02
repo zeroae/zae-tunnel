@@ -1,0 +1,4 @@
+--- client output
+
+aws: [ERROR]: An error occurred (BadRequest) when calling the StartSession operation: The version of SSM Agent on this instance doesn't support Port Forwarding. Update to latest SSM Agent before continuing.
+--- sessions still active for the node

@@ -1,0 +1,19 @@
+-> RequestManagedInstanceRoleToken (RSA signed), user-agent zae-tunnel-agent/0.0.1
+  <- RequestManagedInstanceRoleToken HTTP 200 OK: (credentials, masked)
+  credentials: , expires in 3600s, UpdateKeyPair=false
+-> UpdateInstanceInformation AgentName=zae-tunnel-agent AgentVersion=0.0.1
+  <- UpdateInstanceInformation HTTP 200 OK: {}
+--- aws ssm describe-instance-information
+{
+    "Id": "mi-0c264af0a64804f75",
+    "Ping": "Online",
+    "Agent": "0.0.1",
+    "Name": "spark-f2ff",
+    "Platform": "Linux",
+    "Type": "ManagedInstance",
+    "Last": "2026-12-01T23:39:06.710000-05:00",
+    "Latest": false,
+    "Assoc": null,
+    "Activation": "<activation-id>",
+    "IP": "127.0.0.1"
+}

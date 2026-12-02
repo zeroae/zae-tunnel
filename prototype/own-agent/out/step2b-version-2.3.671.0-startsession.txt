@@ -1,0 +1,4 @@
+--- client output
+
+Starting session with SessionId: <user>-zo26y2ryvd2dojrstclbyajs4y
+Port 19305 opened for sessionId <user>-zo26y2ryvd2dojrstclbyajs4y.
