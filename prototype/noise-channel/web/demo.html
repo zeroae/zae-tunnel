@@ -1,0 +1,64 @@
+<!doctype html><meta charset=utf-8><title>noise-channel PROTOTYPE</title><body>PROTOTYPE (throwaway). Driven by run_demo.mjs through window.run(kind, cfg).
+<script type=module>
+import init, { Chan, Sha, Bench, keypair, verify_grant } from "./pkg/zt_nwasm.js";
+await init();
+const seed = () => crypto.getRandomValues(new Uint8Array(32));   // randomness: host-supplied bytes
+const hex = s => Uint8Array.from(s.match(/../g).map(h => parseInt(h, 16)));
+const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const enc = new TextEncoder();
+const ms = () => performance.now();
+function rec(t, p, out, o) { out[o] = t; new DataView(out.buffer).setUint32(o + 1, p.length); out.set(p, o + 5); return o + 5 + p.length; }
+function queue(ws) {
+  const q = [], w = []; const push = x => w.length ? w.shift()(x) : q.push(x);
+  ws.onmessage = e => push({ data: new Uint8Array(e.data) }); ws.onclose = e => push({ close: { code: e.code, reason: e.reason } }); ws.onerror = () => {};
+  return { next: () => q.length ? Promise.resolve(q.shift()) : new Promise(r => w.push(r)) };
+}
+const sleep = n => new Promise(r => setTimeout(r, n));
+function parse(buf, f) { let p = 0; const dv = new DataView(buf.buffer, buf.byteOffset); while (p < buf.length) { const l = dv.getUint32(p + 1); f(buf[p], buf.subarray(p + 5, p + 5 + l)); p += 5 + l; } if (p !== buf.length) throw new Error("misaligned records"); }
+const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+window.run = async (kind, cfg) => {
+  const R = { kind, log: [] }; const log = s => R.log.push(s);
+  const kp = keypair(seed()), sk = kp.slice(0, 32), pk = kp.slice(32);
+  const grant = await window.signGrant(kind, b64u(pk));
+  const agentPk = kind === "wrongagent" ? keypair(seed()).slice(32) : hex(cfg.agentPk);
+  const t0 = ms();
+  const ws = new WebSocket(cfg.url); ws.binaryType = "arraybuffer"; const q = queue(ws);
+  await new Promise(r => { ws.onopen = r; });
+  const tc = ms(); const chan = Chan.client(seed(), sk, agentPk, enc.encode(grant)); const hello = chan.hello(); const tcc = ms() - tc;
+  R.helloBytes = hello.length; R.grantBytes = grant.length; ws.send(hello);
+  const m2 = await q.next();
+  if (m2.close) { R.refused = m2.close; return R; }
+  const tf = ms(); chan.finish(m2.data); R.handshakeMs = ms() - t0; R.handshakeModuleMs = tcc + (ms() - tf);
+  R.grantVerifiedInBrowser = verify_grant(enc.encode(grant), hex(cfg.brokerPk), Date.now() / 1000, pk);
+  const send = o => ws.send(chan.encrypt(o));
+  const recv = async () => { const e = await q.next(); if (e.close) throw new Error("closed " + e.close.code); return chan.decrypt(e.data); };
+  // echo RTT
+  const rtts = [];
+  for (let i = 0; i < 1000; i++) { const o = new Uint8Array(69); rec(1, new Uint8Array(64).fill(7), o, 0); const t = ms(); send(o); const r = await recv(); rtts.push(ms() - t); if (r.length !== 69) throw new Error("echo"); }
+  rtts.sort((a, b) => a - b); R.echoMedianMs = rtts[500]; R.echoP95Ms = rtts[950];
+  // upload
+  const blockRnd = crypto.getRandomValues(new Uint8Array(65536)); const MB = cfg.mb, size = MB * 1e6; const REC = 65536;
+  const buf = new Uint8Array(16 * (REC + 5)); const sha = new Sha(); let sent = 0, i = 0; const tu = ms();
+  while (sent < size) {
+    let o = 0;
+    for (let k = 0; k < 16 && sent < size; k++) { const n = Math.min(REC, size - sent); const p = buf.subarray(o + 5, o + 5 + n); p.set(blockRnd.subarray(0, n)); new DataView(buf.buffer).setBigUint64(o + 5, BigInt(i++)); sha.update(p); o = rec(2, p, buf, o) ; sent += n; }
+    send(buf.subarray(0, o)); while (ws.bufferedAmount > 8e6) await sleep(0);
+  }
+  const mine = sha.finish(); const e3 = new Uint8Array(5); rec(3, new Uint8Array(0), e3, 0); send(e3);
+  let rep; parse(await recv(), (t, b) => { if (t === 4) rep = b.slice(); });
+  R.uploadMBps = MB / ((ms() - tu) / 1000); R.uploadShaMatch = eq(rep.subarray(0, 32), mine);
+  // download
+  const rq = new Uint8Array(13); const sz = new Uint8Array(8); new DataView(sz.buffer).setBigUint64(0, BigInt(size)); rec(5, sz, rq, 0);
+  const dsha = new Sha(); let got = 0, endRep; const td = ms(); send(rq);
+  while (!endRep) { parse(await recv(), (t, b) => { if (t === 2) { dsha.update(b); got += b.length; } else if (t === 6) endRep = b.slice(); }); }
+  R.downloadMBps = MB / ((ms() - td) / 1000); R.downloadShaMatch = eq(endRep.subarray(0, 32), dsha.finish()); R.downloadBytes = got;
+  ws.close();
+  // crypto only, both ends inside wasm, no socket
+  const b = new Bench(seed()); let te = 0, tdd = 0, tot = 0;
+  for (let r = 0; r < 10; r++) { let t = ms(); b.encrypt_batch(Math.ceil(MB * 1e6 / 65519 / 10)); te += ms() - t; t = ms(); tot += b.decrypt_batch(); tdd += ms() - t; }
+  R.wasmCryptoEncMBps = tot / 1e6 / (te / 1000); R.wasmCryptoDecMBps = tot / 1e6 / (tdd / 1000);
+  return R;
+};
+window.ready = true;
+</script>

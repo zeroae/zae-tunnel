@@ -1,0 +1,16 @@
+[package]
+name = "zt-nwasm"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[lib]
+crate-type = ["cdylib"]
+[features]
+default = ["noise", "jwt"]
+noise = ["dep:zt-chan", "dep:sha2"]
+jwt = ["noise"]
+[dependencies]
+zt-core = { path = "../../../wasm-core/crates/core" }
+zt-chan = { path = "../chan", optional = true }
+sha2 = { version = "0.11", optional = true }
+wasm-bindgen = "=0.2.130"

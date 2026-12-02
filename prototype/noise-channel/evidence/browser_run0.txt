@@ -1,0 +1,30 @@
+agent pid 2396132
+firefox: no Playwright Firefox in ~/.cache/ms-playwright, skipped
+== chromium 159.0.8154.6
+-- wrongagent: {"refused":{"code":4403,"reason":"refused: handshake failed (decrypt error)"},"helloBytes":468,"grantBytes":370}
+-- wrongkey: {"refused":{"code":4403,"reason":"refused: WrongKey"},"helloBytes":468,"grantBytes":370}
+-- tampered: {"refused":{"code":4403,"reason":"refused: BadSignature"},"helloBytes":468,"grantBytes":370}
+-- expired: {"refused":{"code":4403,"reason":"refused: Expired"},"helloBytes":468,"grantBytes":370}
+-- unknownproto: {"refused":{"code":4403,"reason":"refused: UnknownProtocol"},"helloBytes":461,"grantBytes":363}
+-- ok: {"kind":"ok","log":[],"helloBytes":468,"grantBytes":370,"handshakeMs":12.6,"handshakeModuleMs":2.3,"grantVerifiedInBrowser":"ok:tun-1","echoMedianMs":0.2,"echoP95Ms":0.5,"uploadMBps":82.332,"uploadShaMatch":true,"downloadMBps":80.16,"downloadShaMatch":true,"downloadBytes":100000000,"wasmCryptoEncMBps":473.073,"wasmCryptoDecMBps":475.767}
+agent stopped
+--- agent.log
+agent listening on 127.0.0.1:19500
+hello: 468 bytes (first Noise message, framed)
+REFUSED handshake failed (decrypt error)
+conn ended: refused: handshake failed (decrypt error)
+hello: 468 bytes (first Noise message, framed)
+REFUSED WrongKey
+conn ended: refused: WrongKey
+hello: 468 bytes (first Noise message, framed)
+REFUSED BadSignature
+conn ended: refused: BadSignature
+hello: 468 bytes (first Noise message, framed)
+REFUSED Expired
+conn ended: refused: Expired
+hello: 461 bytes (first Noise message, framed)
+REFUSED UnknownProtocol
+conn ended: refused: UnknownProtocol
+hello: 468 bytes (first Noise message, framed)
+ACCEPTED tun=tun-1 own=owner-1 grant=370 bytes
+

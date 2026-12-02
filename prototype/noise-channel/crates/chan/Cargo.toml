@@ -1,0 +1,12 @@
+[package]
+name = "zt-chan"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[dependencies]
+snow = { version = "0.10.3", default-features = false, features = ["default-resolver", "use-curve25519", "use-chacha20poly1305", "use-sha2"] }
+rand_chacha = { version = "0.9", default-features = false }
+ed25519-dalek = { version = "3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

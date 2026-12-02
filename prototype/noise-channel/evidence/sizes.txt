@@ -1,0 +1,4 @@
+existing core (wasm-core shim)     raw  140995  gzip   51557   | -Os raw  104054 gzip   46299
+ours: none                         raw  141257  gzip   51617   | -Os raw  104311 gzip   46359
+ours: noise                        raw  249357  gzip   89106   | -Os raw  190427 gzip   79840
+ours: noise+jwt                    raw  277050  gzip   98667   | -Os raw  212915 gzip   88857

@@ -1,0 +1,6 @@
+native: handshake (connect + 2 messages) 11.58 ms; hello 468 bytes, grant 370 bytes
+native: echo RTT (64 B, n=1000) median 0.024 ms, p95 0.025 ms
+native: upload 100 MB: 313.4 MB/s; sha256 match = true
+native: download 100 MB: 422.2 MB/s; sha256 match = true (100000000 bytes)
+native crypto-only: encrypt 492 MB/s
+native crypto-only: decrypt 631 MB/s
