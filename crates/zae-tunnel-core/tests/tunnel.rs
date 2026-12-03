@@ -394,9 +394,13 @@ fn a_channel_that_is_not_open_in_15_seconds_ends() {
     for end in [End::Client, End::Agent] {
         let now = cores.now;
         let core = cores.core(end);
-        assert_eq!(core.next_call, Some(now + 15_000));
+        if end == End::Agent {
+            // The client has its first message to send again before that.
+            assert_eq!(core.next_call, Some(now + 15_000));
+        }
         core.poll(now + 14_999);
         assert_eq!(core.events, []);
+        core.outgoing.clear();
         core.poll(now + 15_000);
         assert_eq!(core.events, [Event::Ended(Error::TimedOut)]);
         assert_eq!(core.next_call, None);
