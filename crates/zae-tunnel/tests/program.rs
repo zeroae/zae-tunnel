@@ -194,6 +194,22 @@ async fn signing_out_removes_what_is_kept() {
     }
     let run = run(home.path(), &["status", &deployment.url]).await;
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+    assert_eq!(deployment.state().revocations.len(), 1);
+}
+
+#[tokio::test]
+async fn a_sign_out_that_could_not_revoke_says_so_and_removes_what_is_kept() {
+    let (deployment, home) = signed_in().await;
+    deployment.stop();
+
+    let run = run(home.path(), &["sign-out", &deployment.url]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.starts_with("sign-out incomplete: "), "{run:?}");
+    let reason = "the refresh token may still hold: broker unreachable: ";
+    assert!(run.stderr.contains(reason), "{run:?}");
+    assert_eq!(files(home.path()), []);
 }
 
 #[cfg(unix)]
