@@ -22,6 +22,14 @@ _Avoid_: user, account, principal
 zae-tunnel's service in an AWS account that registers tunnels and grants sessions.
 _Avoid_: relay, control plane, API
 
+**Deployment**:
+One broker with everything it runs on, in one AWS account and region, under an id of its own.
+_Avoid_: stack, installation, environment, instance
+
+**Sign-in**:
+A person proving to a broker who they are, and what their device keeps of it.
+_Avoid_: login, authentication, session
+
 **Registration code**:
 The one-use code the broker issues for registering one tunnel.
 _Avoid_: token, activation, authtoken
