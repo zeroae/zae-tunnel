@@ -165,3 +165,12 @@ pub(crate) struct ReceivedResult {
 pub(crate) struct ReceivedClose {
     pub(crate) output: String,
 }
+
+/// What is read of an `acknowledge` message.
+#[derive(Deserialize)]
+pub(crate) struct ReceivedAcknowledge {
+    #[serde(rename = "AcknowledgedMessageType")]
+    pub(crate) kind: String,
+    #[serde(rename = "AcknowledgedMessageSequenceNumber")]
+    pub(crate) sequence: i64,
+}

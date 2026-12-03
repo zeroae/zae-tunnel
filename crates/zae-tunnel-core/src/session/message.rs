@@ -13,6 +13,8 @@ pub(crate) const AGENT_SESSION_STATE: &str = "agent_session_state";
 pub(crate) const CHANNEL_CLOSED: &str = "channel_closed";
 pub(crate) const INPUT_STREAM_DATA: &str = "input_stream_data";
 pub(crate) const OUTPUT_STREAM_DATA: &str = "output_stream_data";
+pub(crate) const PAUSE_PUBLICATION: &str = "pause_publication";
+pub(crate) const START_PUBLICATION: &str = "start_publication";
 
 /// The flags of a message that is the first of its stream, and of one that is in
 /// no stream.
@@ -84,6 +86,11 @@ impl Received {
         let length = u32::from_be_bytes(received.field(116));
         let whole = usize::try_from(length) == Ok(received.payload.len());
         (date != 0 && whole).then_some(received)
+    }
+
+    /// The bytes it keeps.
+    pub(crate) fn len(&self) -> usize {
+        self.header.len() + self.payload.len()
     }
 
     pub(crate) fn kind(&self) -> &str {
