@@ -22,6 +22,7 @@ pub fn event(person: &str, method: &str, path: &str, body: &str) -> Value {
             "authorizer": {
                 "jwt": {
                     "claims": {
+                        "aud": "https://broker.example",
                         "client_id": "the-client",
                         "iss": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool",
                         "scope": "zae-tunnel-test/broker",

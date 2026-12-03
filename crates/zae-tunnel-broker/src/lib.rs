@@ -17,11 +17,13 @@
 //!     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example",
 //!     "authorization_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/authorize",
 //!     "token_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/token",
+//!     "revocation_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/revoke",
 //!     "jwks_uri": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example/.well-known/jwks.json",
 //!     "scopes_supported": ["zae-tunnel-test/broker"],
 //!     "response_types_supported": ["code"],
 //!     "grant_types_supported": ["authorization_code", "refresh_token"],
 //!     "token_endpoint_auth_methods_supported": ["none"],
+//!     "revocation_endpoint_auth_methods_supported": ["none"],
 //!     "code_challenge_methods_supported": ["S256"]
 //!   }
 //! }
@@ -33,7 +35,14 @@
 //!   PKCE. A command line's redirect is `http://127.0.0.1:<any port>/callback`.
 //! - `scope` is the scope to ask for. The broker takes only an access token that
 //!   carries it.
-//! - `authorization_server` is RFC 8414 metadata for the user pool.
+//! - `authorization_server` is RFC 8414 metadata for the user pool. At its
+//!   `revocation_endpoint` a client that signs out revokes its refresh token
+//!   (RFC 7009).
+//!
+//! A sign-in says which broker it is for: the client asks with the broker's URL as it
+//! was given, an origin with no slash at the end, as RFC 8707's `resource`. The access
+//! token then names it as its audience, and the broker takes only a token whose
+//! audience is one of its own addresses.
 //!
 //! The path is ours, as RFC 8414 section 3 allows an application, and not
 //! `/.well-known/oauth-authorization-server`: at that path section 3.3 wants
@@ -110,8 +119,8 @@
 //! | `unavailable`     | 503    | AWS did not do its part, or not in time: try again |
 //!
 //! API Gateway refuses a call before the broker sees it with a body of its own, which
-//! has a `message` and no `error`: 401 for a token that does not hold, 403 for one
-//! that does not carry the scope.
+//! has a `message` and no `error`: 401 for a token that does not hold or is for
+//! another broker, 403 for one that does not carry the scope.
 //!
 //! [`RegistrationCode`]: zae_tunnel_types::RegistrationCode
 
@@ -216,11 +225,13 @@ impl Broker {
                 "issuer": issuer,
                 "authorization_endpoint": format!("{address}/oauth2/authorize"),
                 "token_endpoint": format!("{address}/oauth2/token"),
+                "revocation_endpoint": format!("{address}/oauth2/revoke"),
                 "jwks_uri": format!("{issuer}/.well-known/jwks.json"),
                 "scopes_supported": [scope],
                 "response_types_supported": ["code"],
                 "grant_types_supported": ["authorization_code", "refresh_token"],
                 "token_endpoint_auth_methods_supported": ["none"],
+                "revocation_endpoint_auth_methods_supported": ["none"],
                 "code_challenge_methods_supported": ["S256"],
             },
         });

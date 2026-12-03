@@ -10,6 +10,9 @@ pub enum Error {
     /// The broker, or the authorization server it names, cannot be reached or
     /// answers something else than it should.
     BrokerUnreachable(String),
+    /// The sign-out on this machine is not all of it: the refresh token may still hold,
+    /// or the file is still there.
+    SignOutIncomplete(String),
     /// The person already uses the name for a tunnel.
     NameTaken(String),
     /// The name is not one a tunnel can have.
@@ -22,6 +25,7 @@ impl Error {
         match self {
             Error::SignInNeeded(_) => "sign-in needed",
             Error::BrokerUnreachable(_) => "broker unreachable",
+            Error::SignOutIncomplete(_) => "sign-out incomplete",
             Error::NameTaken(_) => "name taken",
             Error::InvalidName(_) => "invalid name",
         }
@@ -32,6 +36,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (Error::SignInNeeded(reason)
         | Error::BrokerUnreachable(reason)
+        | Error::SignOutIncomplete(reason)
         | Error::NameTaken(reason)
         | Error::InvalidName(reason)) = self;
         write!(f, "{}: {reason}", self.name())

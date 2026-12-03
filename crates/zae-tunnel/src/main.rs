@@ -6,7 +6,9 @@
 //!   the address it opens, so a browser that does not open can be given it by hand.
 //! - `zae-tunnel status <BROKER>` says whether the sign-in still holds. It renews the
 //!   access token, and asks nothing.
-//! - `zae-tunnel sign-out <BROKER>` removes the sign-in from this machine.
+//! - `zae-tunnel sign-out <BROKER>` removes the sign-in from this machine, and revokes
+//!   its refresh token. When that fails, as with no network, it says so and the
+//!   sign-in is removed all the same.
 //! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
 //!   a tunnel of that name on a box. It prints the code alone on its standard output,
 //!   and how long it holds on its standard error. The code is a secret while it holds.
@@ -123,8 +125,8 @@ async fn run(command: Commands) -> Result<String, String> {
             Ok(format!("Signed in to {broker}."))
         }
         Commands::SignOut(Deployment { broker }) => {
-            let sign_out = sign_in(&broker)?.sign_out();
-            sign_out.map_err(|error| format!("the sign-in cannot be removed: {error}"))?;
+            let sign_out = sign_in(&broker)?.sign_out().await;
+            sign_out.map_err(|error| error.to_string())?;
             Ok(format!("Signed out of {broker}."))
         }
         Commands::RegistrationCode { deployment, name } => {
