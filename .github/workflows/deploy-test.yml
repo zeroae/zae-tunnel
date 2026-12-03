@@ -1,0 +1,53 @@
+name: Deploy the test deployment
+
+on:
+  push:
+    branches: [main]
+
+# One at a time. A deploy under way is never cancelled; of those that wait, only the
+# newest is kept, and it holds what the others would have deployed.
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+# The run signs in to AWS with GitHub's own token, and no key is stored.
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  # It names no environment: that would change the subject of its token, and the
+  # role (infra/github-actions.ts) lets in main's alone.
+  deploy:
+    # As in checks.yml: a runner of ours is launched for this one job and has no AWS
+    # role of its own. It is not a Spot one, which AWS may take back mid-deploy.
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-deploy-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - name: The role to deploy with is set
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [[ -z "$ROLE" ]]; then
+            echo "::error::The repository variable AWS_DEPLOY_ROLE_ARN is not set. infra/README.md says how to set it."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git curl cc
+      - run: scripts/install-rust.sh
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # After the build, which needs no AWS.
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: pnpm --filter ./infra run cdk deploy zae-tunnel-test --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
+      - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-test packages/zae-tunnel-cdk/dist/broker.zip

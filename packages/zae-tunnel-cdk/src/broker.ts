@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Aws, Fn, RemovalPolicy, Stack, Tags, Token } from "aws-cdk-lib";
 import * as apigateway from "aws-cdk-lib/aws-apigatewayv2";
@@ -234,15 +236,20 @@ export class Broker extends Construct {
       ],
     });
 
+    const program = join(__dirname, "broker.zip");
     const broker = new lambda.Function(this, "Function", {
       functionName,
       runtime: lambda.Runtime.PROVIDED_AL2023,
       architecture: lambda.Architecture.ARM_64,
       handler: "bootstrap",
-      code: lambda.Code.fromAsset(join(__dirname, "broker.zip")),
+      code: lambda.Code.fromAsset(program),
       role: brokerRole,
       logGroup,
       environment: {
+        // The program's own hash, so that only a new program is a new build.
+        ZAE_TUNNEL_BUILD: createHash("sha256")
+          .update(readFileSync(program))
+          .digest("hex"),
         ZAE_TUNNEL_ISSUER: signIn.issuer,
         ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,

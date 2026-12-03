@@ -1,6 +1,6 @@
 // What holds for every crate and package, and for every check on a pull request.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -25,6 +25,7 @@ const run = (command, ...args) =>
   });
 const read = (path) => readFileSync(join(root, path), "utf8");
 
+const workflows = readdirSync(join(root, ".github/workflows"));
 const declaredVersion = /^version = "(.+)"$/m.exec(read("Cargo.toml"))[1];
 
 test("every crate takes its version, licence and author from the workspace", () => {
@@ -346,7 +347,6 @@ for (const [allowed, name, text] of [
 }
 
 test("no check on a pull request can hold a credential", () => {
-  const workflows = readdirSync(join(root, ".github/workflows"));
   assert.notEqual(workflows.length, 0);
   for (const name of workflows) {
     assert.deepEqual(
@@ -355,4 +355,94 @@ test("no check on a pull request can hold a credential", () => {
       name,
     );
   }
+});
+
+const uses = (job) => job.steps.flatMap(({ uses }) => uses ?? []);
+
+test("every action a workflow uses is pinned by its commit", () => {
+  for (const name of workflows) {
+    const { jobs } = parse(read(`.github/workflows/${name}`));
+    for (const action of Object.values(jobs).flatMap(uses)) {
+      assert.match(action, /^[\w./-]+@[0-9a-f]{40}$/, name);
+    }
+  }
+});
+
+const deployTest = () => parse(read(".github/workflows/deploy-test.yml"));
+const runs = () =>
+  deployTest().jobs.deploy.steps.flatMap(({ run }) => run ?? []);
+
+test("the test deployment is deployed by a push to main and nothing else", () => {
+  const { on, jobs } = deployTest();
+
+  assert.deepEqual(on, { push: { branches: ["main"] } });
+  assert.deepEqual(Object.keys(jobs), ["deploy"]);
+});
+
+test("the deploy holds what signing in to AWS needs and no more, and no stored key", () => {
+  const { permissions, jobs } = deployTest();
+
+  assert.deepEqual(permissions, { contents: "read", "id-token": "write" });
+  assert.equal(jobs.deploy.permissions, undefined);
+  // With an environment the job's token is not the one the role lets in.
+  assert.equal(jobs.deploy.environment, undefined);
+  const text = JSON.stringify(deployTest());
+  assert.doesNotMatch(text, /\bsecrets\b|aws-(access|secret)/i);
+  // The account's id is in the role's ARN.
+  assert.doesNotMatch(text, /\d{12}:|arn:aws/);
+});
+
+test("one deploy runs at a time, and none is cancelled or cut off", () => {
+  const { concurrency, jobs } = deployTest();
+
+  assert.equal(concurrency["cancel-in-progress"], false);
+  // One group, whatever the run.
+  assert.match(concurrency.group, /^[a-z-]+$/);
+  // Never Spot, which AWS takes back.
+  assert.doesNotMatch(jobs.deploy["runs-on"], /spot/);
+});
+
+test("the deploy is of the test deployment only, by the CDK app's own CLI", () => {
+  const deploys = runs().filter((run) => /\bcdk\b.*\bdeploy\b/.test(run));
+
+  assert.equal(deploys.length, 1);
+  assert.match(
+    deploys[0],
+    /^pnpm --filter \.\/infra run cdk deploy zae-tunnel-test --require-approval never --outputs-file \S+$/,
+  );
+});
+
+test("the run fails when a step fails, and when the live broker does not show the build", () => {
+  const { jobs } = deployTest();
+
+  for (const step of [jobs.deploy, ...jobs.deploy.steps]) {
+    assert.equal(step["continue-on-error"], undefined);
+    assert.equal(step.if, undefined);
+    assert.doesNotMatch(step.run ?? "", /\|/, step.run);
+  }
+  assert.match(
+    runs().at(-1),
+    /^node infra\/check-build\.ts \S+ zae-tunnel-test packages\/zae-tunnel-cdk\/dist\/broker\.zip$/,
+  );
+});
+
+test("with the role's variable unset the deploy fails before it builds", () => {
+  const { jobs } = deployTest();
+  const [first] = jobs.deploy.steps;
+  const role = "${{ vars.AWS_DEPLOY_ROLE_ARN }}";
+  const signIn = jobs.deploy.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  );
+
+  assert.deepEqual(first.env, { ROLE: role });
+  assert.equal(signIn.with["role-to-assume"], role);
+  const bash = (ROLE) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", first.run], {
+      env: { PATH: process.env.PATH, ROLE },
+      encoding: "utf8",
+    });
+  const unset = bash("");
+  assert.equal(unset.status, 1);
+  assert.match(unset.stdout, /^::error::.*AWS_DEPLOY_ROLE_ARN/);
+  assert.equal(bash("a role").status, 0);
 });

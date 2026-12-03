@@ -1,17 +1,20 @@
 # Infrastructure
 
-The CDK app for zae-tunnel's own two deployments, test and real, and for what only its own tests need. The published construct is a package of its own, in `packages/zae-tunnel-cdk`.
+The CDK app for zae-tunnel's own two deployments, test and real, and for what GitHub Actions and our own tests need. The published construct is a package of its own, in `packages/zae-tunnel-cdk`.
 
-| Stack             | What it is                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------ |
-| `zae-tunnel-test` | The test deployment, on AWS's own addresses. It is disposable                                    |
-| `zae-tunnel-real` | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address |
+| Stack                       | What it is                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable                                    |
+| `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address |
+| `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                        |
 
-Both are in us-east-1. They share no name and no tag, and neither broker can start a session to the other's tunnels. The account is the one you are signed in to. It is bootstrapped for CDK and holds the permissions boundary `ZAEPowerUserBoundary`.
+All are in us-east-1. The two deployments share no name and no tag, and neither broker can start a session to the other's tunnels. The account is the one you are signed in to. It is bootstrapped for CDK and holds the permissions boundary `ZAEPowerUserBoundary`.
 
 ## Deploying
 
-From the repository's root, with Rust and pnpm installed:
+Every merge to `main` deploys `zae-tunnel-test` ([`deploy-test.yml`](../.github/workflows/deploy-test.yml)). The run fails when the deploy does, or when the broker's metadata document does not show the `build` the run deployed.
+
+To deploy by hand, from the repository's root, with Rust and pnpm installed:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -22,7 +25,8 @@ pnpm --filter ./infra run cdk deploy zae-tunnel-test --profile <your profile>
 It prints the broker's URL. To check it:
 
 ```sh
-curl -fsS "$URL/.well-known/zae-tunnel"                      # how to sign in
+curl -fsS "$URL/.well-known/zae-tunnel"                      # how to sign in, and the build:
+sha256sum packages/zae-tunnel-cdk/dist/broker.zip            # the same, when you deployed it from here
 curl -s -o /dev/null -w '%{http_code}\n' "$URL/tunnels"      # 401: no token
 ```
 
@@ -36,6 +40,27 @@ preflight() {
 }
 preflight http://localhost:8080     # 204, access-control-allow-origin: http://localhost:8080
 preflight https://evil.example      # no access-control- header
+```
+
+## The role GitHub Actions deploys with
+
+GitHub Actions signs in with a token of its own, and no AWS key is stored. Only a push to `main` and a `v*` tag of this repository may assume the role `PowerUserPB-zae-tunnel-github-actions-deploy`. A pull request, another branch and a job that names a GitHub environment may not.
+
+**Whoever may push to `main` or push a `v*` tag may change any stack in the account.** A `v*` tag may be on any commit, reviewed or not. The role may only assume two of the roles that `cdk bootstrap` made, but through them CloudFormation does what it is told. Only the owner may push today. Protect `main` and `v*` tags with rulesets when the repository's plan has them, and before anyone else gets write access.
+
+Deploy it by hand once, and again when `github-actions.ts` changes. Then put its ARN where the workflow reads it, the repository variable `AWS_DEPLOY_ROLE_ARN`, since it holds the account's id:
+
+```sh
+pnpm --filter ./infra run cdk deploy zae-tunnel-github-actions --profile <your profile>
+gh variable set AWS_DEPLOY_ROLE_ARN --repo zeroae/zae-tunnel --body "<DeployRoleArn, as the deploy printed it>"
+```
+
+While the variable is unset, every deploy fails and says so. The boundary has to allow `sts:AssumeRole` on the two roles.
+
+The role knows this repository by the ids in its token's subject, so one that is made again or moved to another owner needs a new subject in `github-actions.ts`:
+
+```sh
+gh api repos/zeroae/zae-tunnel/actions/oidc/customization/sub --jq .sub_claim_prefix
 ```
 
 ## The real deployment

@@ -9,12 +9,13 @@ use zae_tunnel_broker::{Broker, SignIn};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
-    let broker = Arc::new(Broker::new(SignIn {
+    let sign_in = SignIn {
         issuer: setting("ZAE_TUNNEL_ISSUER")?,
         address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
         client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
         scope: setting("ZAE_TUNNEL_SCOPE")?,
-    }));
+    };
+    let broker = Arc::new(Broker::new(sign_in, setting("ZAE_TUNNEL_BUILD")?));
     run(service_fn(move |request: Request| {
         let broker = Arc::clone(&broker);
         async move { Ok::<_, Error>(broker.handle(request).await) }
