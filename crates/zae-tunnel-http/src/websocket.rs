@@ -145,7 +145,8 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
 
     /// The bytes to write to the stream.
     pub fn to_send(&self) -> &[u8] {
-        &self.out
+        // What is left stays here, since a write of it may be under way.
+        if self.is_cut_off() { &[] } else { &self.out }
     }
 
     /// The stream took this many of the bytes to send.
@@ -239,7 +240,11 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
     /// closed.
     pub fn is_finished(&self) -> bool {
         let closed = matches!(self.incoming, Incoming::Closed) && self.closing == Closing::Sent;
-        (closed || self.failed.is_some()) && self.out.is_empty()
+        (closed || self.failed.is_some()) && self.to_send().is_empty()
+    }
+
+    fn is_cut_off(&self) -> bool {
+        self.failed == Some(Error::Ended)
     }
 
     fn is_open(&self) -> bool {
@@ -322,10 +327,9 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
         if let Err(error) = &event {
             self.failed = Some(error.clone());
             if *error == Error::Ended {
-                // The peer is gone, and nothing it would read is left.
+                // The peer is gone, and nothing it would read is left to send.
                 self.drop_waiting();
                 self.closing = Closing::Sent;
-                self.out.clear();
             } else if !matches!(self.incoming, Incoming::Handshake(_)) {
                 // Before it opens, the peer does not read frames.
                 self.close_now(frame::close_code(error).to_be_bytes().into());

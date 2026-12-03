@@ -545,3 +545,17 @@ fn the_key_and_each_mask_come_from_the_callers_randomness() {
         ],
     );
 }
+
+#[test]
+fn a_write_under_way_when_the_stream_ends_may_still_be_counted() {
+    let mut socket = opened();
+    socket.send(Message::Binary(vec![7; 1000])).unwrap();
+    let under_way = socket.to_send().len();
+    socket.receive_end();
+    assert_eq!(socket.next_event(), Err(Error::Ended));
+    assert_eq!(socket.to_send(), b"");
+
+    socket.sent(under_way);
+
+    assert!(socket.is_finished());
+}
