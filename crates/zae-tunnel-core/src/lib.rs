@@ -1,6 +1,11 @@
 //! The core: the protocol library with no I/O that every client and the agent
 //! are built on (ADR 0004).
 
+mod clock;
+pub mod session;
+
+pub use clock::UnixMillis;
+
 /// The version of zae-tunnel this core was built as. One version covers every
 /// crate and package.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
