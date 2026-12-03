@@ -37,7 +37,7 @@ serde_json = "1"
 tempfile = { version = "3.27.0", optional = true }
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
 url = "2.5.9"
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["http"] }
+zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "http"] }
 zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]

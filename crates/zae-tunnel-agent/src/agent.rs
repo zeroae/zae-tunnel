@@ -14,7 +14,10 @@ use tokio::{sync::watch, task::JoinHandle, time::timeout};
 use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::TunnelId;
 
-use crate::{Error, Registration, Service, Tunnels, clock::wait, node::Node, tunnel::Tunnel};
+use crate::{
+    Error, Registration, Service, Tunnels, clock::wait, node::Node, tunnel::Tunnel,
+    version::VERSION,
+};
 
 /// How long a stopped tunnel may take to say so to AWS's service.
 const GOODBYE: Duration = Duration::from_secs(3);
@@ -86,6 +89,16 @@ pub enum Event {
     Ignored(String),
     /// AWS asks for another key of the node, which this agent does not make.
     KeyRotationAsked,
+    /// Its broker does not have what the tunnel reports, and why. The agent keeps
+    /// trying, and the tunnel is online or not as before.
+    NotReported(Error),
+    /// Its broker has it now.
+    Reported,
+    /// Its broker accepts no agent as old as this one, which runs on.
+    UpdateNeeded {
+        /// The lowest version that it accepts.
+        lowest: String,
+    },
 }
 
 /// What is told of each event, with the tunnel's name, or its id where its name cannot
@@ -212,8 +225,7 @@ impl Agent<'_> {
         {
             return Ok(());
         }
-        let node = Node::new(self.service.clone(), registration.clone());
-        let node = node.map_err(|error| error.to_string())?;
+        let node = Node::new(self.service.clone(), registration.clone())?;
         let tunnel = Arc::new(Tunnel::new(
             registration.name.clone(),
             node,
@@ -257,6 +269,15 @@ impl fmt::Display for Event {
             Event::KeyRotationAsked => {
                 f.write_str("AWS asks for a new key of the node; this agent makes none")
             }
+            Event::NotReported(error) => {
+                write!(f, "not reported to its broker: {}", error.by("the broker"))
+            }
+            Event::Reported => f.write_str("reported to its broker"),
+            Event::UpdateNeeded { lowest } => write!(
+                f,
+                "a newer zae-tunnel is needed: this one is {VERSION}, and its broker accepts \
+                 {lowest} or newer"
+            ),
         }
     }
 }

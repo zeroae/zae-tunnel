@@ -174,7 +174,7 @@ async fn a_code_is_no_argument_and_a_text_that_is_no_code_is_not_repeated() {
 
 #[tokio::test]
 async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), "id-of-first", "first").await;
     let mut agent = Agent::start(&aws, home.path());
@@ -216,8 +216,32 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
 }
 
 #[tokio::test]
+async fn an_agent_that_is_too_old_says_that_a_newer_version_is_needed_and_runs_on() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    aws.accept_from("99.0.0");
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+
+    let own = env!("CARGO_PKG_VERSION");
+    let line = format!(
+        "home: a newer zae-tunnel is needed: this one is {own}, and its broker accepts 99.0.0 \
+         or newer"
+    );
+    let first = agent.until(&line).await;
+    // It runs on, and takes up another tunnel.
+    register(&aws, home.path(), "id-of-second", "second").await;
+    let rest = agent.until("second: online").await;
+    agent.program.kill().await.unwrap();
+
+    let told = [first, rest].concat();
+    assert_eq!(told.iter().filter(|it| **it == line).count(), 1);
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
 async fn a_session_is_closed_and_a_recording_holds_no_secret() {
-    let aws = Aws::replay(&["register", "session"]).await;
+    let aws = Aws::replay(&["register", "session", "report"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), TUNNEL, "home").await;
     let file = home.path().join("recording.jsonl");

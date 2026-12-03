@@ -1,7 +1,7 @@
-//! AWS's services, replayed on loopback from the recordings in `tests/recordings`. What
-//! is asked of it is compared with what was recorded, and its signature is checked as
-//! AWS checks it. In place of each secret that a recording leaves out, it gives one it
-//! made.
+//! AWS's services and the broker, replayed on loopback from the recordings in
+//! `tests/recordings`. What is asked of it is compared with what was recorded, and its
+//! signature is checked as AWS checks it. In place of each secret that a recording
+//! leaves out, it gives one it made.
 
 // Each file of tests uses some of this.
 #![allow(dead_code)]
@@ -105,6 +105,8 @@ pub struct Inner {
     /// How long credentials hold, if not for an hour.
     lifetime: Option<u64>,
     rotate: bool,
+    /// The lowest version of the agent, if not its own.
+    lowest: Option<String>,
     replayed: HashSet<usize>,
     /// The public key and the fingerprint of each node.
     nodes: HashMap<String, (String, String)>,
@@ -179,6 +181,11 @@ impl Aws {
 
     pub fn ask_for_another_key(&self) {
         self.state().rotate = true;
+    }
+
+    /// Accepts no agent of a lower version.
+    pub fn accept_from(&self, version: &str) {
+        self.state().lowest = Some(version.to_owned());
     }
 
     /// Breaks every WebSocket.
@@ -273,7 +280,11 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
     let what = match target.and_then(|it| it.to_str().ok()?.split_once('.')) {
         Some((_, operation)) => operation.to_owned(),
         None => {
-            let path = parts.uri.path().split('/').nth(2).unwrap_or_default();
+            let mut path = parts.uri.path().split('/');
+            let path = match parts.uri.path() {
+                "/report" => "report",
+                _ => path.nth(2).unwrap_or_default(),
+            };
             format!("{} {path}", parts.method)
         }
     };
@@ -485,6 +496,7 @@ impl Inner {
         }
         let expected = match parts.uri.path() {
             "/" => "ssm",
+            "/report" => "execute-api",
             _ => "ssmmessages",
         };
         if service != expected {
@@ -584,6 +596,11 @@ impl Inner {
                 if text("InstanceId") != node {
                     return Err("the node is another".into());
                 }
+            }
+            "POST report" => {
+                let lowest = self.lowest.as_deref();
+                let lowest = lowest.unwrap_or(env!("CARGO_PKG_VERSION"));
+                names.insert("lowest_agent_version", json!(lowest));
             }
             "POST control-channel" | "POST data-channel" => {
                 let token = self.make("token");

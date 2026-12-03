@@ -29,6 +29,8 @@ async fn main() -> Result<(), Error> {
         deployment: setting("ZAE_TUNNEL_DEPLOYMENT")?,
         table: setting("ZAE_TUNNEL_TABLE")?,
         node_role: setting("ZAE_TUNNEL_NODE_ROLE")?,
+        node_identity: setting("ZAE_TUNNEL_NODE_IDENTITY")?,
+        lowest_agent_version: setting("ZAE_TUNNEL_LOWEST_AGENT_VERSION")?,
         code_life: Duration::from_mins(number("ZAE_TUNNEL_CODE_MINUTES")?.get().into()),
         code_limit: number("ZAE_TUNNEL_CODE_LIMIT")?,
         grant_key: grant_keys.next().ok_or("ZAE_TUNNEL_GRANT_KEYS: no key")?,

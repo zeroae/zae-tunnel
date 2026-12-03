@@ -1,8 +1,8 @@
 # Recordings
 
-What crosses between the agent and AWS's services, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
+What crosses between the agent and AWS's services, and between it and the broker, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
 
-These four are of a live run on 2026-12-03, reporting the version 3.3.5828.0. To replace them, run it again as below.
+The first four are of a live run on 2026-12-03, reporting the version 3.3.5828.0. `report.jsonl` is written as the agent records it, against the tests' stand-in, and is of no live run. To replace them, run it again as below.
 
 | File              | What crossed                                         |
 | ----------------- | ---------------------------------------------------- |
@@ -10,6 +10,7 @@ These four are of a live run on 2026-12-03, reporting the version 3.3.5828.0. To
 | `code-used.jsonl` | A registration with a code that was used             |
 | `online.jsonl`    | A run of the agent with one tunnel                   |
 | `session.jsonl`   | Such a run, in which somebody starts a shell session |
+| `report.jsonl`    | A tunnel's report to the broker                      |
 
 ## A live run
 
@@ -27,11 +28,21 @@ other=$(mktemp -d)
 ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/register.jsonl zae-tunnel register
 ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel register
 
-# Ctrl+C after it prints that the tunnel is online.
+# Ctrl+C after it prints that the tunnel is online and `zae-tunnel tunnels` no longer
+# says that it is not registered yet.
 ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/online.jsonl zae-tunnel run
 
 # Ctrl+C after it prints that it closed a session.
 ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/session.jsonl zae-tunnel run
+
+# Each run reports too, and more than once if AWS does not list the node yet. The last
+# report is kept, in a file of its own.
+reports='map(select(.request.path == "/report").exchange) as $reports | .[]'
+jq -sc "$reports | select(.exchange == \$reports[-1])" $out/online.jsonl > $out/report.jsonl
+for run in online session; do
+  jq -sc "$reports | select(.exchange | IN(\$reports[]) | not)" $out/$run.jsonl > $out/part
+  mv $out/part $out/$run.jsonl
+done
 ```
 
 Meanwhile, with AWS credentials of the deployment's account in another terminal:

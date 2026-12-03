@@ -28,6 +28,8 @@ pub struct Registration {
     pub fingerprint: String,
     /// The node's key, as [`NodeKey::private`](crate::NodeKey::private) has it.
     pub private_key: String,
+    /// The private half of the tunnel's encryption key, an X25519 one, in base64.
+    pub encryption_key: String,
 }
 
 impl fmt::Debug for Registration {
@@ -84,7 +86,10 @@ impl Tunnels {
             Ok(text) => match serde_json::from_slice(&text) {
                 Ok(registration) => Ok(Some(registration)),
                 // The parser's own words can quote the file.
-                Err(_) => Err(format!("{}: not a registration", file.display())),
+                Err(_) => Err(format!(
+                    "{}: not a registration of this release of zae-tunnel; register the tunnel again",
+                    file.display()
+                )),
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             // A file that is beside the folders, as some systems leave.

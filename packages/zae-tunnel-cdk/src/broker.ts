@@ -12,7 +12,10 @@ import {
   Token,
 } from "aws-cdk-lib";
 import * as apigateway from "aws-cdk-lib/aws-apigatewayv2";
-import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
+import {
+  HttpIamAuthorizer,
+  HttpJwtAuthorizer,
+} from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import type * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cognito from "aws-cdk-lib/aws-cognito";
@@ -101,6 +104,14 @@ export interface BrokerProps {
   readonly registrationCodeLimit?: number;
 
   /**
+   * The lowest version of the agent that the deployment accepts, as `0.1.0`: a version
+   * of zae-tunnel. An older agent says that a newer one is needed, and runs on.
+   *
+   * @default - the one that this release of zae-tunnel needs
+   */
+  readonly lowestAgentVersion?: string;
+
+  /**
    * Whether the deployment is meant to be thrown away.
    *
    * By default the table, the signing key and the user pool stay when the stack is
@@ -116,6 +127,15 @@ export interface BrokerProps {
 
 /** The tag that says which deployment a thing belongs to, with its id as the value. */
 const DEPLOYMENT_TAG = "zae-tunnel-deployment";
+
+/**
+ * The lowest version of the agent that this release's broker needs. It is raised
+ * when the broker stops serving an older agent.
+ */
+const LOWEST_AGENT_VERSION = "0.1.0";
+
+/** The path of an agent's report. */
+const REPORT = "/report";
 
 /** API Gateway takes 10 scopes for a route, and AWS's own address has one. */
 const MOST_DOMAINS = 9;
@@ -172,6 +192,15 @@ export class Broker extends Construct {
       deletionProtection: keep,
       removalPolicy,
     });
+    // An agent knows its tunnel's id and not whose it is. The index has every
+    // tunnel's keys, and nothing else of it.
+    const ids = "ids";
+    table.addGlobalSecondaryIndex({
+      indexName: ids,
+      partitionKey: { name: "id", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.KEYS_ONLY,
+    });
     // Signs grants, as ES256.
     const signingKey = new kms.Key(this, "SigningKey", {
       alias: name,
@@ -197,6 +226,15 @@ export class Broker extends Construct {
             "ssmmessages:OpenDataChannel",
           ],
           resources: ["*"],
+        }),
+        // The report, and no other call. The API is made below.
+        new iam.PolicyStatement({
+          actions: ["execute-api:Invoke"],
+          resources: [
+            Lazy.string({
+              produce: () => api.arnForExecuteApi("POST", REPORT, "$default"),
+            }),
+          ],
         }),
       ],
     });
@@ -241,6 +279,10 @@ export class Broker extends Construct {
           ],
           resources: [table.tableArn],
         }),
+        new iam.PolicyStatement({
+          actions: ["dynamodb:Query"],
+          resources: [`${table.tableArn}/index/${ids}`],
+        }),
         // Only to this deployment's nodes. With the access check on, a session
         // that names no document needs the default document allowed too.
         new iam.PolicyStatement({
@@ -272,7 +314,7 @@ export class Broker extends Construct {
           resources: [signingKey.keyArn],
         }),
         // Only activations that carry this deployment's tag. This call and the next
-        // two have no resource to name.
+        // three have no resource to name.
         new iam.PolicyStatement({
           actions: ["ssm:CreateActivation"],
           resources: ["*"],
@@ -281,7 +323,12 @@ export class Broker extends Construct {
           },
         }),
         new iam.PolicyStatement({
-          actions: ["ssm:DeleteActivation", "ssm:DescribeActivations"],
+          actions: [
+            "ssm:DeleteActivation",
+            "ssm:DescribeActivations",
+            // With which activation a node was registered.
+            "ssm:DescribeInstanceInformation",
+          ],
           resources: ["*"],
         }),
         // Creating an activation that carries tags needs this too, on the role it
@@ -328,6 +375,14 @@ export class Broker extends Construct {
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
+        // What the ARN of one of the role's nodes begins with, where it signs.
+        ZAE_TUNNEL_NODE_IDENTITY: Stack.of(this).formatArn({
+          service: "sts",
+          region: "",
+          resource: "assumed-role",
+          resourceName: `${nodeRole.roleName}/`,
+        }),
+        ZAE_TUNNEL_LOWEST_AGENT_VERSION: agentVersion(props.lowestAgentVersion),
         ZAE_TUNNEL_CODE_MINUTES: codeMinutes(props.registrationCodeLife),
         ZAE_TUNNEL_CODE_LIMIT: codeLimit(props.registrationCodeLimit),
         // The first signs, and all are in the key set.
@@ -342,7 +397,7 @@ export class Broker extends Construct {
       scopePermissionToRoute: false,
     });
     const origins = (props.pageOrigins ?? []).map(origin);
-    // Every path needs a token except the ones added below.
+    // Every path needs a person's token except the ones added below.
     const api: apigateway.HttpApi = new apigateway.HttpApi(this, "Api", {
       apiName: name,
       defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
@@ -387,6 +442,16 @@ export class Broker extends Construct {
         authorizationScopes: [],
       });
     }
+    // An agent has its node's AWS identity, and no person's token. API Gateway takes
+    // the signature of any identity of the account that may invoke the route, so the
+    // broker itself refuses each that is no node.
+    api.addRoutes({
+      path: REPORT,
+      methods: [apigateway.HttpMethod.POST],
+      integration,
+      authorizer: new HttpIamAuthorizer(),
+      authorizationScopes: [],
+    });
     // AWS's own address stays open beside them: it checks the same token, and
     // whoever was given it before a domain was added still has only that.
     this.domainNames = domains.map(({ domainName, certificate }) => {
@@ -563,6 +628,16 @@ function codeLimit(limit = 10): string {
     );
   }
   return String(limit);
+}
+
+function agentVersion(version = LOWEST_AGENT_VERSION): string {
+  // As Semantic Versioning has it, which is how an agent reads it.
+  if (!/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(version)) {
+    throw new Error(
+      `lowestAgentVersion takes a version of zae-tunnel, such as 0.1.0, not "${version}"`,
+    );
+  }
+  return version;
 }
 
 function formatted(

@@ -1,109 +1,18 @@
 //! The agent, against recorded exchanges.
 
+mod boxes;
 mod replay;
 
-use std::{
-    fs,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{fs, time::Duration};
 
+use boxes::{Box, impatient, settings};
 use replay::{Aws, Inner, code};
 use serde_json::json;
-use tempfile::TempDir;
-use tokio::{sync::oneshot, task::JoinHandle, time::timeout};
-use zae_tunnel_agent::{Error, Event, Lock, Settings, Tunnels, recording::Recorder, register, run};
-
-/// The agent's own, but for how long it waits.
-fn settings() -> Settings {
-    Settings {
-        look: Duration::from_millis(50),
-        heartbeat: Duration::from_millis(300),
-        quiet: Duration::from_secs(20),
-        patience: Duration::from_secs(20),
-        retry: Duration::from_millis(20),
-        unreachable: Duration::from_millis(200),
-        refused: Duration::from_millis(400),
-        settle: Duration::from_millis(50),
-    }
-}
-
-/// One that soon asks whether a silent channel is there.
-fn impatient() -> Settings {
-    Settings {
-        quiet: Duration::from_millis(300),
-        patience: Duration::from_millis(1500),
-        ..settings()
-    }
-}
-
-/// A box, and the agent that runs on it.
-struct Box {
-    home: TempDir,
-    tunnels: Tunnels,
-    events: Arc<Mutex<Vec<(String, Event)>>>,
-    running: Option<(oneshot::Sender<()>, JoinHandle<()>)>,
-}
-
-impl Box {
-    fn new() -> Box {
-        let home = tempfile::tempdir().unwrap();
-        Box {
-            tunnels: Tunnels::new(home.path().join("tunnels")),
-            home,
-            events: Arc::default(),
-            running: None,
-        }
-    }
-
-    /// Registers a tunnel, and gives its node's id.
-    async fn register(&self, aws: &Aws, name: &str) -> String {
-        let code = code(&format!("id-of-{name}"), name);
-        let registration = register(&code, &self.tunnels, &aws.service()).await;
-        registration.unwrap().instance_id
-    }
-
-    fn start(&mut self, aws: &Aws) {
-        self.start_on(aws.service(), settings());
-    }
-
-    fn start_on(&mut self, service: zae_tunnel_agent::Service, settings: Settings) {
-        let events = self.events.clone();
-        let report = Arc::new(move |name: &str, event: &Event| {
-            events
-                .lock()
-                .unwrap()
-                .push((name.to_owned(), event.clone()));
-        });
-        let (stop, stopped) = oneshot::channel();
-        let tunnels = self.tunnels.clone();
-        let running = tokio::spawn(async move {
-            let stopped = async { drop(stopped.await) };
-            run(&tunnels, &service, &settings, report, stopped).await;
-        });
-        self.running = Some((stop, running));
-    }
-
-    /// Stops the agent, which ends by itself.
-    async fn stop(&mut self) {
-        let (stop, running) = self.running.take().unwrap();
-        stop.send(()).unwrap();
-        let ended = timeout(Duration::from_secs(5), running).await;
-        ended.expect("the agent does not end").unwrap();
-    }
-
-    fn events(&self, name: &str) -> Vec<Event> {
-        let events = self.events.lock().unwrap();
-        let of = events.iter().filter(|(of, _)| of == name);
-        of.map(|(_, event)| event.clone()).collect()
-    }
-
-    async fn until(&self, aws: &Aws, name: &str, event: impl Fn(&Event) -> bool) {
-        let events = || self.events(name);
-        aws.until(&format!("{name}'s event"), |_| events().iter().any(&event))
-            .await;
-    }
-}
+use zae_tunnel_agent::{
+    Error, Event, Lock,
+    recording::{self, Recorder},
+    register,
+};
 
 fn is_online(node: &str) -> impl Fn(&Inner) -> bool {
     move |state| state.online.contains(node)
@@ -111,7 +20,7 @@ fn is_online(node: &str) -> impl Fn(&Inner) -> bool {
 
 #[tokio::test]
 async fn a_node_is_online_while_the_agent_runs_and_offline_after_it_stops() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let node = a_box.register(&aws, "home").await;
 
@@ -144,7 +53,7 @@ async fn a_node_is_online_while_the_agent_runs_and_offline_after_it_stops() {
 
 #[tokio::test]
 async fn one_process_runs_every_tunnel_and_takes_up_one_that_is_registered_meanwhile() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let first = a_box.register(&aws, "first").await;
     a_box.start(&aws);
@@ -171,7 +80,7 @@ async fn one_process_runs_every_tunnel_and_takes_up_one_that_is_registered_meanw
 
 #[tokio::test]
 async fn a_tunnel_whose_registration_is_removed_goes_offline() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let first = a_box.register(&aws, "first").await;
     a_box.register(&aws, "second").await;
@@ -190,7 +99,7 @@ async fn a_tunnel_whose_registration_is_removed_goes_offline() {
 
 #[tokio::test]
 async fn a_session_is_closed() {
-    let aws = Aws::replay(&["register", "session"]).await;
+    let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
 
@@ -213,7 +122,7 @@ async fn a_session_is_closed() {
 
 #[tokio::test]
 async fn every_kind_of_session_is_closed_once_each() {
-    let aws = Aws::replay(&["register", "session"]).await;
+    let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     a_box.start(&aws);
@@ -247,7 +156,7 @@ async fn every_kind_of_session_is_closed_once_each() {
 
 #[tokio::test]
 async fn a_session_is_closed_after_a_call_that_fails_and_one_that_cannot_be_is_told_of() {
-    let aws = Aws::replay(&["register", "session"]).await;
+    let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     aws.refuse("POST data-channel", 500, json!({}));
@@ -278,7 +187,7 @@ async fn a_session_is_closed_after_a_call_that_fails_and_one_that_cannot_be_is_t
 
 #[tokio::test]
 async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     aws.ask_for_another_key();
@@ -308,7 +217,7 @@ async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
 
 #[tokio::test]
 async fn a_lost_control_channel_comes_back() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let node = a_box.register(&aws, "home").await;
     a_box.start_on(aws.service(), impatient());
@@ -343,7 +252,7 @@ async fn a_lost_control_channel_comes_back() {
 
 #[tokio::test]
 async fn a_channel_that_is_there_stays_open_though_nothing_is_said() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     a_box.start_on(aws.service(), impatient());
@@ -371,7 +280,7 @@ async fn a_service_that_fails_is_asked_again_until_it_answers() {
         ("GET control-channel", 403, json!({})),
         ("POST control-channel", 502, json!({})),
     ] {
-        let aws = Aws::replay(&["register", "online"]).await;
+        let aws = Aws::replay(&["register", "online", "report"]).await;
         let mut a_box = Box::new();
         let node = a_box.register(&aws, "home").await;
         aws.refuse(what, status, body);
@@ -394,7 +303,7 @@ async fn a_service_that_fails_is_asked_again_until_it_answers() {
 
 #[tokio::test]
 async fn one_tunnel_that_fails_stops_no_other() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let elsewhere = Aws::replay(&["register"]).await;
     let mut a_box = Box::new();
     // Nodes that AWS does not know here, as ones that their owner removed.
@@ -409,8 +318,21 @@ async fn one_tunnel_that_fails_stops_no_other() {
         folder.join("registration.json")
     };
     let kept = fs::read_to_string(registration("b-unknown")).unwrap();
+    // As it was before a tunnel had an encryption key.
+    let mut older: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    let removed = older.as_object_mut().unwrap().remove("encryption_key");
+    assert!(removed.is_some());
     for (name, text) in [
         ("a-corrupt", "{".to_owned()),
+        ("a-older", older.to_string()),
+        (
+            "a-other-key",
+            kept.replace("\"encryption_key\":\"", "\"encryption_key\":\"!"),
+        ),
+        (
+            "a-other-broker",
+            kept.replace("https://broker.example", "http://broker.example"),
+        ),
         (
             "c-keyless",
             kept.replace("\"private_key\":\"", "\"private_key\":\"!"),
@@ -443,7 +365,13 @@ async fn one_tunnel_that_fails_stops_no_other() {
     assert_eq!(a_box.events("e-good"), [Event::Online]);
     aws.until("the node is online", is_online(&node)).await;
     // What cannot be read is told of once, and by what it is kept as.
-    for name in ["id-of-a-corrupt", "id-of-c-keyless"] {
+    for name in [
+        "id-of-a-corrupt",
+        "id-of-a-older",
+        "id-of-a-other-key",
+        "id-of-a-other-broker",
+        "id-of-c-keyless",
+    ] {
         let events = a_box.events(name);
         assert!(
             matches!(&events[..], [Event::Unreadable(_)]),
@@ -452,12 +380,16 @@ async fn one_tunnel_that_fails_stops_no_other() {
         let said = format!("{events:?}");
         assert!(!said.contains("MII"), "{said}");
     }
+    let [Event::Unreadable(why)] = &a_box.events("id-of-a-older")[..] else {
+        unreachable!();
+    };
+    assert!(why.contains("register the tunnel again"), "{why}");
     a_box.stop().await;
 }
 
 #[tokio::test]
 async fn credentials_are_renewed_at_half_of_their_time() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     aws.credentials_hold(8);
@@ -488,7 +420,7 @@ async fn credentials_are_renewed_at_half_of_their_time() {
 
 #[tokio::test]
 async fn credentials_that_are_refused_are_not_used_again() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     a_box.start(&aws);
@@ -526,7 +458,7 @@ fn one_process_runs_the_tunnels() {
 
 #[tokio::test]
 async fn no_secret_is_in_what_is_told_or_recorded() {
-    let aws = Aws::replay(&["register", "session"]).await;
+    let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     let file = a_box.home.path().join("recording.jsonl");
     let service = aws.service().recorded(Recorder::create(&file).unwrap());
@@ -535,6 +467,9 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
     a_box.start_on(service, settings());
     let closed = Event::SessionClosed("Standard_Stream".into());
     a_box.until(&aws, "home", |event| *event == closed).await;
+    aws.until("it reports", |state| !state.asked("POST report").is_empty())
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
     a_box.stop().await;
 
     let recording = fs::read_to_string(&file).unwrap();
@@ -542,11 +477,13 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
     let mut secrets = aws.state().secrets.clone();
     secrets.extend([
         registration.private_key,
+        registration.encryption_key,
+        registration.tunnel.as_str().into(),
         registration.fingerprint,
         registration.instance_id,
         "someone@example.com".into(),
         gethostname::gethostname().to_string_lossy().into_owned(),
-        aws.url.trim_start_matches("http://127").into(),
+        "127.0.0.1".into(),
     ]);
     assert!(secrets.len() > 15, "{secrets:?}");
     for secret in secrets {
@@ -575,7 +512,7 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
         lines.collect()
     };
     let recorded = lines(&recording);
-    for name in ["register", "session"] {
+    for name in ["register", "session", "report"] {
         let text = fs::read_to_string(format!("tests/recordings/{name}.jsonl")).unwrap();
         for line in lines(&text) {
             assert!(recorded.contains(&line), "{line} is not in {recording}");
@@ -585,7 +522,7 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
 
 #[tokio::test]
 async fn a_refusal_is_recorded_without_what_it_names() {
-    let aws = Aws::replay(&["register", "online"]).await;
+    let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let file = a_box.home.path().join("recording.jsonl");
     let service = aws.service().recorded(Recorder::create(&file).unwrap());
@@ -636,5 +573,25 @@ async fn a_refusal_is_recorded_without_what_it_names() {
         r#""Later":{"Field":["<Field>"]}"#,
     ] {
         assert!(recording.contains(kept), "{kept} is not in {recording}");
+    }
+}
+
+#[test]
+fn a_recording_names_no_host_but_awss() {
+    for (host, kept) in [
+        ("ssm.us-east-1.amazonaws.com", "ssm.us-east-1.amazonaws.com"),
+        (
+            "ssmmessages.us-east-1.amazonaws.com",
+            "ssmmessages.us-east-1.amazonaws.com",
+        ),
+        // A broker's, with the id of its API in it, or a person's domain.
+        ("a1b2c3d4e5.execute-api.us-east-1.amazonaws.com", "<host>"),
+        ("tunnel.example.com", "<host>"),
+        ("ssm.example.com", "<host>"),
+        ("ssm.a.b.amazonaws.com", "<host>"),
+        ("a.ssm.us-east-1.amazonaws.com", "<host>"),
+        ("127.0.0.1", "<host>"),
+    ] {
+        assert_eq!(recording::host(host), kept);
     }
 }

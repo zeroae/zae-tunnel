@@ -23,11 +23,16 @@ use crate::{
     error::words,
     node::{Node, platform},
     service::{Channel, Incoming, WebSocket},
+    version::needed,
 };
 
 /// How many sessions of a tunnel are closed at once, and how often each is tried.
 const CLOSING: usize = 32;
 const ATTEMPTS: u32 = 4;
+
+/// How many reports in a row fail before it is told, where the broker refuses none.
+/// AWS can take a while to list a new node.
+const LASTS: u32 = 3;
 
 /// How many sessions a tunnel remembers, so that it closes each once.
 const REMEMBERED: usize = 256;
@@ -42,6 +47,8 @@ pub(crate) struct Tunnel {
     settings: Settings,
     report: Report,
     state: Mutex<State>,
+    /// Whether AWS has had a heartbeat.
+    beaten: watch::Sender<bool>,
     closing: Semaphore,
 }
 
@@ -61,6 +68,7 @@ impl Tunnel {
             settings,
             report,
             state: Mutex::default(),
+            beaten: watch::channel(false).0,
             closing: Semaphore::new(CLOSING),
         }
     }
@@ -71,6 +79,7 @@ impl Tunnel {
         tokio::select! {
             () = self.beat() => {}
             () = self.listen(&mut sessions, &mut stop) => {}
+            () = self.tell() => {}
         }
     }
 
@@ -87,6 +96,7 @@ impl Tunnel {
                     }
                     asked = *rotate;
                     backoff.reset();
+                    self.beaten.send_replace(true);
                     self.settings.heartbeat
                 }
                 Err(error) => backoff.next(self.settings.longest(error)),
@@ -94,6 +104,43 @@ impl Tunnel {
             self.know(|state| state.heartbeat = Some(beat.map(drop)));
             wait(time).await;
         }
+    }
+
+    /// Tells the broker what the tunnel has, once AWS knows its node, as the broker asks
+    /// AWS about it. Nothing the broker does ends it.
+    async fn tell(&self) {
+        let mut beaten = self.beaten.subscribe();
+        // Its other end is this tunnel's, and stays.
+        let _ = beaten.wait_for(|beaten| *beaten).await;
+        let mut backoff = Backoff::new(self.settings.retry);
+        let mut failed = 0;
+        let mut told = None;
+        let answer = loop {
+            let error = match self.node.credentials().await {
+                Ok(credentials) => match self.node.report(&credentials).await {
+                    Ok(answer) => break answer,
+                    Err(error) => {
+                        failed += 1;
+                        let lasts = failed >= LASTS || matches!(error, Error::Refused { .. });
+                        if lasts && told.as_ref() != Some(&error) {
+                            self.say(Event::NotReported(error.clone()));
+                            told = Some(error.clone());
+                        }
+                        error
+                    }
+                },
+                // Its heartbeats tell of this.
+                Err(error) => error,
+            };
+            wait(backoff.next(self.settings.longest(&error))).await;
+        };
+        if told.is_some() {
+            self.say(Event::Reported);
+        }
+        if let Some(lowest) = needed(&answer.lowest_agent_version) {
+            self.say(Event::UpdateNeeded { lowest });
+        }
+        std::future::pending().await
     }
 
     /// Keeps the control channel open, until `stop` says so.

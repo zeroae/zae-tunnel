@@ -4,8 +4,8 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use zae_tunnel_types::{
     CountedCode, Kept, Mapping, NotACode, NotAName, Owner, Protocol, PublicKey, RegistrationCode,
-    SessionId, SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId, TunnelName,
-    TunnelRecord,
+    Reported, SessionId, SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId,
+    TunnelName, TunnelRecord, TunnelReport,
 };
 
 #[test]
@@ -104,6 +104,29 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
             "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );
+}
+
+#[test]
+fn a_report_and_its_answer_are_json_that_grows() {
+    let json = json!({
+        "tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "public_key": {
+            "kty": "OKP",
+            "crv": "X25519",
+            "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08",
+        },
+        "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256", "of-a-later-release"],
+    });
+    let mut later = json.clone();
+    later["a_member_of_a_later_release"] = json!(true);
+    let report: TunnelReport = serde_json::from_value(later).unwrap();
+    assert_eq!(report.protocols[0], Protocol::NoiseIk);
+    assert_eq!(serde_json::to_value(&report).unwrap(), json);
+
+    let json = json!({"lowest_agent_version": "0.1.0"});
+    let answer = json!({"lowest_agent_version": "0.1.0", "more": 1});
+    let answer: Reported = serde_json::from_value(answer).unwrap();
+    assert_eq!(serde_json::to_value(&answer).unwrap(), json);
 }
 
 /// A change here strands what a table holds.

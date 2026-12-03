@@ -9,7 +9,7 @@ const broker = new Broker(stack, "home");
 new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 ```
 
-The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call does.
+The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call needs a person's token, but one: an agent's report of its tunnel, `POST <url>/report`, is signed with the AWS identity of the tunnel's managed node (Signature Version 4, for `execute-api`).
 
 ## The deployment's id
 
@@ -22,12 +22,18 @@ CloudFormation names the roles and policies, after the stack and the construct's
 - A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda behind it with its log group. Logs are kept for a month.
 - A DynamoDB table, and the KMS key that signs grants (about $1 a month, the only fixed cost).
-- The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may end only the sessions it started itself, and sign with the one key. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations when it lists or deletes them, so it may list and delete any of the region's; the broker deletes only those with its deployment's tag.
-- The node role, which a box's registration is given.
+- The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may end only the sessions it started itself, and sign with the one key. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations or nodes when it lists them or deletes the former, so it may list and delete any of the region's activations and list its managed nodes; the broker deletes only activations with its deployment's tag.
+- The node role, which a box's registration is given. It may send heartbeats, open the session service's channels, and invoke the one route `POST /report` of this deployment's API.
 
 It creates no bucket and no network.
 
 For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name.
+
+Once its box is online, a tunnel's agent reports the tunnel's public key and the protocols it can encrypt a session with. API Gateway takes the signature of anybody in the account who may invoke the route, so the broker checks who it is. It takes a report only from a node of its own node role, and only for the tunnel which that node registered: the node's activation, as Systems Manager lists it, is the one that the broker made for the tunnel. From then on the record holds the node. The tags prove nothing, since an earlier tunnel of the same name has the same ones and people of the account can change them. Systems Manager lists a new node after its first heartbeat, and some time later, so an agent tries again.
+
+The answer to a report carries the lowest version of the agent that the deployment accepts. An older agent says that a newer one is needed and runs on; it does not update itself. An agent that runs reads the answer when it reports, so it sees a higher one after it next starts.
+
+The table's index `ids` has the key of every tunnel and session by its id, and nothing else of them. With it the broker finds a tunnel that an agent reports.
 
 An owner gets at most `registrationCodeLimit` codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A box keeps its managed node when its activation goes.
 
@@ -44,6 +50,7 @@ All are optional.
 | `pageOrigins`           | The origins whose pages may call the broker                                       |
 | `registrationCodeLife`  | How long a registration code can be used: 10 minutes, or up to an hour            |
 | `registrationCodeLimit` | How many codes an owner gets within one code's life: 10, or up to 1000            |
+| `lowestAgentVersion`    | The lowest version of the agent it accepts, as `0.1.0`: what this release needs   |
 | `disposable`            | `true` for a deployment meant to be thrown away                                   |
 | `roleNameFormat`        | The format of role names, such as `PowerUserPB-{name}`                            |
 | `policyNameFormat`      | The format of policy names. Every policy is a managed policy; no role has another |

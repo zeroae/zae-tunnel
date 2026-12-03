@@ -24,7 +24,7 @@ const ALICE: &str = "11111111-2222-3333-4444-555555555555";
 
 /// Whatever level the Lambda's owner sets for its logs.
 #[tokio::test]
-async fn no_registration_code_and_nothing_that_opens_a_session_is_logged() {
+async fn no_registration_code_no_signature_and_nothing_that_opens_a_session_is_logged() {
     let logged = Logged::default();
     let writer = logged.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -55,6 +55,22 @@ async fn no_registration_code_and_nothing_that_opens_a_session_is_logged() {
     deployment.faults.set("TerminateSession", Fault::Refused);
     let refused = deployment.call(ALICE, "POST", "/sessions", &request).await;
     assert_eq!(refused.status, 503, "{refused:?}");
+    deployment.faults.clear();
+
+    let report = json!({
+        "tunnel": code.tunnel,
+        "public_key": jwk(TUNNEL_X),
+        "protocols": [NOISE],
+    });
+    let node = "mi-0123456789abcdef0";
+    deployment.faults.list_node(node, Some(&code.activation_id));
+    for (fault, status) in [(None, 200), (Some("UpdateItem SET"), 503)] {
+        if let Some(call) = fault {
+            deployment.faults.set(call, Fault::Refused);
+        }
+        let answer = deployment.report(node, &report).await;
+        assert_eq!(answer.status, status, "{answer:?}");
+    }
     drop(subscriber);
 
     let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
@@ -67,7 +83,9 @@ async fn no_registration_code_and_nothing_that_opens_a_session_is_logged() {
     let opens = |member: &str| started.body[member].as_str().unwrap().to_owned();
     let opens = ["token", "grant", "stream_url"].map(opens);
     let codes = [code.activation_code.clone(), code.secret()];
-    for secret in codes.iter().chain(&opens) {
+    // What a node's call is signed with, which API Gateway passes on.
+    let signed = ["a-credential", "a-session-token"].map(str::to_owned);
+    for secret in codes.iter().chain(&opens).chain(&signed) {
         assert!(!logged.contains(secret), "{secret} is logged");
     }
 }

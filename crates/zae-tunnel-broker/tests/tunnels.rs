@@ -3,6 +3,7 @@
 #![cfg(target_os = "linux")]
 
 mod emulator;
+#[allow(dead_code)]
 mod faults;
 mod gateway;
 
