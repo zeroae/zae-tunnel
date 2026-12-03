@@ -287,7 +287,9 @@ fn hostile_bytes_are_taken_or_end_the_connection() {
             }
             for stream in streams {
                 match pick(5) {
-                    0 => server.reset(stream),
+                    0 => {
+                        server.reset(stream);
+                    }
                     1 => drop(server.finish(stream)),
                     2 => drop(server.write(stream, &[0; 100])),
                     _ => drop(server.read(stream, &mut [0; 100])),
