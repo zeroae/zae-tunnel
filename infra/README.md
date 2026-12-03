@@ -43,6 +43,53 @@ preflight http://localhost:8080     # 204, access-control-allow-origin: http://l
 preflight https://evil.example      # no access-control- header
 ```
 
+### An agent's report
+
+It takes a registered tunnel, as in [the agent's live run](../crates/zae-tunnel-agent/tests/recordings/README.md), where `$box` is its folder. With the AWS credentials of a person of the account, and `$URL` the broker's:
+
+```bash
+tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
+body=$(jq -nc --arg tunnel "$tunnel" '{$tunnel, protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
+  public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
+
+# 403 and {"message":"Forbidden"}, API Gateway's own: no signature.
+curl -s -w '\n%{http_code}\n' -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
+
+# 403 and not_a_node, the broker's: a person's signature.
+eval "$(aws configure export-credentials --format env)"
+curl -s -w '\n%{http_code}\n' --aws-sigv4 aws:amz:us-east-1:execute-api \
+  --config <(printf 'user = "%s:%s"\nheader = "x-amz-security-token: %s"\n' \
+    "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" "$AWS_SESSION_TOKEN") \
+  -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
+```
+
+The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key and its protocols, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
+
+```bash
+key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
+  --key-condition-expression 'id = :id' \
+  --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
+  --query 'Items[0].{pk: pk, sk: sk}' --output json)
+aws dynamodb get-item --region us-east-1 --table-name zae-tunnel-test --key "$key" \
+  --projection-expression kept,public_key,protocols
+```
+
+To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:
+
+```bash
+lowest() {
+  aws lambda get-function-configuration --region us-east-1 --function-name zae-tunnel-test-broker \
+    --query Environment |
+    jq -c --arg lowest "$1" '.Variables.ZAE_TUNNEL_LOWEST_AGENT_VERSION = $lowest' |
+    xargs -0 aws lambda update-function-configuration --region us-east-1 \
+      --function-name zae-tunnel-test-broker --query LastUpdateStatus --environment
+  aws lambda wait function-updated --region us-east-1 --function-name zae-tunnel-test-broker
+}
+lowest 99.0.0
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run   # a newer zae-tunnel is needed: ...
+lowest 0.1.0
+```
+
 ## The role GitHub Actions deploys with
 
 GitHub Actions signs in with a token of its own, and no AWS key is stored. Only a push to `main` and a `v*` tag of this repository may assume the role `PowerUserPB-zae-tunnel-github-actions-deploy`. A pull request, another branch and a job that names a GitHub environment may not.

@@ -48,6 +48,18 @@ test("every crate takes its version, licence and author from the workspace", () 
   }
 });
 
+test("a deployment accepts the agent of its own release", () => {
+  const construct = read("packages/zae-tunnel-cdk/src/broker.ts");
+  const [, lowest] = /^const LOWEST_AGENT_VERSION = "(.+)";$/m.exec(construct);
+
+  const higher = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
+  assert.ok(higher("0.10.0", "0.9.0"));
+  assert.ok(
+    !higher(lowest, declaredVersion),
+    `${lowest} is higher than ${declaredVersion}`,
+  );
+});
+
 test("the program and the client hold nothing that reads AWS credentials", () => {
   for (const crate of ["zae-tunnel", "zae-tunnel-client"]) {
     const tree = run(
