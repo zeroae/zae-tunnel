@@ -2,7 +2,8 @@
 //!
 //! A [`Client`] takes the broker's URL and a function that returns a current access
 //! token. The function is the app's own when the app already signs its users in to
-//! the deployment's user pool.
+//! the deployment's user pool. Otherwise it is `SignIn`'s, our own sign-in, which is
+//! an optional part: the feature `sign-in`, on by default.
 
 mod broker;
 mod error;
