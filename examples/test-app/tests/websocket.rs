@@ -4,13 +4,19 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, connect_async_with_config,
+    tungstenite::{Message, protocol::WebSocketConfig},
+};
 use zae_tunnel_test_app::{Ports, TestApp};
 
 async fn socket() -> WebSocketStream<MaybeTlsStream<TcpStream>> {
     let app = TestApp::start(Ports::default()).await.unwrap();
     let url = format!("ws://{}/websocket", app.http);
-    connect_async(url).await.unwrap().0
+    // A browser has no limit on a frame it receives.
+    let config = WebSocketConfig::default().max_frame_size(None);
+    let connected = connect_async_with_config(url, Some(config), false).await;
+    connected.unwrap().0
 }
 
 #[tokio::test]
@@ -22,6 +28,8 @@ async fn a_websocket_echoes_text_and_binary_messages() {
         Message::text(""),
         Message::binary(vec![0, 255, 128]),
         Message::binary(vec![7; 1_000_000]),
+        // One frame, longer than the framing library allows unless told.
+        Message::binary(vec![7; 20_000_000]),
     ] {
         socket.send(message.clone()).await.unwrap();
         assert_eq!(socket.next().await.unwrap().unwrap(), message);

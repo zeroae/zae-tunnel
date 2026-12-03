@@ -65,6 +65,7 @@ pub use head::Response;
 pub use http;
 pub use websocket::{Message, SendError, WebSocket, WebSocketEvent};
 
-/// The most bytes a buffer of this crate holds: what came in and was not read
-/// yet, and what waits to go out.
+/// The bytes at which a buffer of this crate takes no more: what came in and was
+/// not read yet, and what waits to go out. What waits to go out may pass it by
+/// one frame or one chunk's framing.
 const BUFFER: usize = 64 * 1024;

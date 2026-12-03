@@ -85,22 +85,30 @@ fn it_prints_the_loopback_ports_the_system_picked_and_each_is_its_service() {
 
 #[test]
 fn it_takes_the_ports_its_caller_names() {
-    // Held together, so that the four differ.
-    let free = [(); 4].map(|()| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap());
-    let free = free.map(|listener| listener.local_addr().unwrap());
-    let [echo, source, sink, http] = free.map(|address| address.port().to_string());
+    // Another process may take a port between its release and the program's
+    // start, so try again with fresh ones.
+    for _ in 0..10 {
+        // Held together, so that the four differ.
+        let free = [(); 4].map(|()| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap());
+        let free = free.map(|listener| listener.local_addr().unwrap());
+        let [echo, source, sink, http] = free.map(|address| address.port().to_string());
 
-    let program = Program::start(&[
-        "--http", &http, "--sink", &sink, "--source", &source, "--echo", &echo,
-    ]);
+        let program = Program::start(&[
+            "--http", &http, "--sink", &sink, "--source", &source, "--echo", &echo,
+        ]);
 
-    assert_eq!(program.services(), ["echo", "source", "sink", "http"]);
-    let taken: Vec<_> = program
-        .printed
-        .iter()
-        .map(|(_, address)| *address)
-        .collect();
-    assert_eq!(taken, free);
+        if program.printed.len() == 4 {
+            assert_eq!(program.services(), ["echo", "source", "sink", "http"]);
+            let taken: Vec<_> = program
+                .printed
+                .iter()
+                .map(|(_, address)| *address)
+                .collect();
+            assert_eq!(taken, free);
+            return;
+        }
+    }
+    panic!("it never took the ports it was given");
 }
 
 #[test]

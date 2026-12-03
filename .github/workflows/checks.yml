@@ -29,7 +29,7 @@ jobs:
       - run: scripts/check-toolset.sh git curl cc
       - run: scripts/install-rust.sh
       - run: cargo build --workspace --locked
-      # What the npm package runs (#83).
+      # The npm package runs this crate as WebAssembly.
       - run: cargo build -p zae-tunnel-http --target wasm32-unknown-unknown --locked
       - run: cargo test --workspace --locked
 

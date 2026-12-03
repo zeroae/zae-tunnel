@@ -61,6 +61,8 @@ pub struct WebSocket<R> {
     unsent: VecDeque<(u64, usize)>,
     /// The message that is going out.
     sending: Option<Sending>,
+    /// How many bytes of messages will never go out.
+    dropped: usize,
     /// The payload of a ping that has not gone out.
     ping: Option<Vec<u8>>,
     /// The payload of a pong that has not gone out.
@@ -127,6 +129,7 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
             sent: 0,
             unsent: VecDeque::new(),
             sending: None,
+            dropped: 0,
             ping: None,
             pong: None,
             closing: Closing::No,
@@ -158,9 +161,10 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
     }
 
     /// Takes what fits of the bytes read from the stream and says how much that
-    /// was.
+    /// was. Once the WebSocket has closed or failed it takes all of them, so that
+    /// a peer that waits to be read does not hold up what this end still sends.
     pub fn receive(&mut self, bytes: &[u8]) -> usize {
-        if matches!(self.incoming, Incoming::Closed) {
+        if matches!(self.incoming, Incoming::Closed) || self.failed.is_some() {
             return bytes.len();
         }
         self.input.receive(bytes)
@@ -183,11 +187,16 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
     }
 
     /// How many bytes of messages were taken and have not all gone out, as a
-    /// browser's `bufferedAmount` counts them.
+    /// browser's `bufferedAmount` counts them: an end drops bytes, and they still
+    /// count.
     pub fn buffered_amount(&self) -> usize {
         let framed: usize = self.unsent.iter().map(|(_, payload)| payload).sum();
+        framed + self.dropped + self.unframed()
+    }
+
+    fn unframed(&self) -> usize {
         let sending = self.sending.as_ref();
-        framed + sending.map_or(0, |sending| sending.payload.len() - sending.sent)
+        sending.map_or(0, |sending| sending.payload.len() - sending.sent)
     }
 
     /// Asks the peer for a pong with this payload, of at most 125 bytes. It takes
@@ -241,12 +250,17 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
     /// Sends a close as soon as there is room, and nothing before it.
     fn close_now(&mut self, payload: Vec<u8>) {
         if self.closing != Closing::Sent {
-            self.sending = None;
-            self.ping = None;
-            self.pong = None;
+            self.drop_waiting();
             self.closing = Closing::Waits(payload);
             self.fill();
         }
+    }
+
+    fn drop_waiting(&mut self) {
+        self.dropped += self.unframed();
+        self.sending = None;
+        self.ping = None;
+        self.pong = None;
     }
 
     /// Frames what waits, as far as there is room. A ping or a pong goes out
@@ -307,8 +321,13 @@ impl<R: FnMut(&mut [u8])> WebSocket<R> {
         };
         if let Err(error) = &event {
             self.failed = Some(error.clone());
-            // Before it opens, the peer does not read frames.
-            if !matches!(self.incoming, Incoming::Handshake(_)) && *error != Error::Ended {
+            if *error == Error::Ended {
+                // The peer is gone, and nothing it would read is left.
+                self.drop_waiting();
+                self.closing = Closing::Sent;
+                self.out.clear();
+            } else if !matches!(self.incoming, Incoming::Handshake(_)) {
+                // Before it opens, the peer does not read frames.
                 self.close_now(frame::close_code(error).to_be_bytes().into());
             }
         }

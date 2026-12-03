@@ -458,8 +458,53 @@ fn the_buffered_amount_counts_the_messages_that_have_not_gone_out() {
     socket.send(Message::Binary(vec![7; 100_000])).unwrap();
     socket.receive(b"\x88\x00");
     socket.next_event().unwrap();
-    socket.sent(socket.to_send().len());
-    assert_eq!(socket.buffered_amount(), 0, "the peer's close ended it");
+    while !socket.to_send().is_empty() {
+        socket.sent(socket.to_send().len());
+    }
+    // A browser's count does not fall when the close drops what had not gone.
+    assert_eq!(socket.buffered_amount(), 100_000 - 64 * 1024);
+}
+
+/// Every way a WebSocket is over, each while a long message is going out.
+#[test]
+fn an_ended_websocket_takes_what_still_comes_and_finishes() {
+    let big = b"\x82\x7f\x00\x00\x00\x00\x10\x00\x00\x00";
+    let rows: [(&str, &[u8], bool, bool); 5] = [
+        ("the stream ends", b"", true, false),
+        ("a malformed frame", b"\x82\x81", false, true),
+        ("a message too large", big, false, true),
+        (
+            "a malformed frame, and the stream ends",
+            b"\x82\x81",
+            true,
+            true,
+        ),
+        ("the peer closes", b"\x88\x00", false, true),
+    ];
+    let mut wrong = Vec::new();
+    for (name, bytes, ends, tells_the_peer) in rows {
+        let mut socket = opened();
+        socket.send(Message::Binary(vec![7; 1_000_000])).unwrap();
+        socket.receive(bytes);
+        if ends {
+            socket.receive_end();
+        }
+        let _ = socket.next_event();
+
+        // The peer does not read what is sent until what it sends is read.
+        let piece = [0; 64 * 1024];
+        let takes = (0..3).all(|_| socket.receive(&piece) == piece.len());
+        let frames = sent_frames(&mut socket);
+        let told = frames.iter().any(|frame| frame.opcode == 8);
+        let sent_on = frames.iter().filter(|frame| frame.opcode < 8).count() > 1;
+        if !takes || told != tells_the_peer || sent_on || !socket.is_finished() {
+            wrong.push((name, takes, told, sent_on, socket.is_finished()));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "name, takes, told, sent on, finished: {wrong:#?}"
+    );
 }
 
 #[test]

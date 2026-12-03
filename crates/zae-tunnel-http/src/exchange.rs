@@ -133,8 +133,12 @@ impl Exchange {
     }
 
     /// Takes what fits of the bytes read from the stream and says how much that
-    /// was.
+    /// was. Once the response has ended or failed it takes all of them, so that a
+    /// peer that waits to be read does not hold up what this end still sends.
     pub fn receive(&mut self, bytes: &[u8]) -> usize {
+        if matches!(self.incoming, Incoming::Ended) || self.failed.is_some() {
+            return bytes.len();
+        }
         self.input.receive(bytes)
     }
 

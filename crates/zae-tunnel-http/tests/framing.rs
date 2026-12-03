@@ -238,3 +238,29 @@ fn an_upgrade_is_refused_whatever_was_asked() {
         assert!(matches!(answered, Err(Error::Malformed(_))), "{answered:?}");
     }
 }
+
+#[test]
+fn an_ended_exchange_takes_what_still_comes() {
+    let mut wrong = Vec::new();
+    for (name, response) in [
+        (
+            "a length",
+            &b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"[..],
+        ),
+        (
+            "chunked",
+            b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n",
+        ),
+        ("no body", b"HTTP/1.1 204 No Content\r\n\r\n"),
+        ("a malformed head", b"nonsense\r\n\r\n"),
+    ] {
+        let mut exchange = Exchange::new(&request("GET", "/"), RequestBody::None).unwrap();
+        exchange.receive(response);
+        while let Ok(Some(_)) = exchange.next_event() {}
+        let piece = [0; 64 * 1024];
+        if !(0..3).all(|_| exchange.receive(&piece) == piece.len()) {
+            wrong.push(name);
+        }
+    }
+    assert!(wrong.is_empty(), "more was not taken after: {wrong:?}");
+}

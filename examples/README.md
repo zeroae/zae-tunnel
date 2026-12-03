@@ -21,7 +21,7 @@ http 127.0.0.1:40125
 | `sink`   | A count, as a line, then that many bytes | A report, as a line, then the end; a sender that ends early gets a report of what it did send |
 | `http`   | `GET /source/1000`                       | That many bytes of the content, chunked and streamed                                          |
 |          | `POST /sink` with a body                 | A report on the body, with a content length                                                   |
-|          | A WebSocket at `/websocket`              | Each text or binary message back; the app never closes a quiet one                            |
+|          | A WebSocket at `/websocket`              | Each text or binary message of up to 64 MiB back; the app never closes a quiet one             |
 
 The **content** is the numbers 0, 1, 2 and so on, each as eight bytes, least significant first, cut off at the count. A receiver makes the same bytes and compares checksums; in Rust, `zae_tunnel_test_app::content` makes them. A **report** is the count of bytes received and their SHA-256 in hexadecimal: `3 ba7816bf…15ad\n`.
 

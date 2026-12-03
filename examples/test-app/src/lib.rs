@@ -156,7 +156,12 @@ async fn http_sink(body: Body) -> Result<String, StatusCode> {
     Ok(received.report())
 }
 
+/// A frame may be as long as a message, which the framing library limits to 64
+/// MiB.
+const MAX_FRAME: usize = 64 * 1024 * 1024;
+
 async fn websocket(upgrade: WebSocketUpgrade) -> Response {
+    let upgrade = upgrade.max_frame_size(MAX_FRAME);
     upgrade.on_upgrade(async |mut socket| {
         while let Some(Ok(message)) = socket.recv().await {
             if matches!(message, Message::Text(_) | Message::Binary(_))
