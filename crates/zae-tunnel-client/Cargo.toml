@@ -20,7 +20,6 @@ sign-in = [
   "dep:jsonwebtoken",
   "dep:oauth2",
   "dep:tempfile",
-  "dep:tokio",
   "zae-tunnel-native/files",
 ]
 
@@ -35,9 +34,10 @@ oauth2 = { version = "5.0.0", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = { version = "3.27.0", optional = true }
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 url = "2.5.9"
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "http"] }
+zae-tunnel-core = { path = "../zae-tunnel-core" }
+zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "driver"] }
 zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]

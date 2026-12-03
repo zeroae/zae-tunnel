@@ -1,5 +1,7 @@
 use std::{fmt, time::Duration};
 
+use zae_tunnel_core::grant::Refusal;
+
 /// The errors of every client, under the same names in every language. Each holds
 /// its reason, in words for a person; none holds a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +25,14 @@ pub enum Error {
         /// How long to wait before asking again, as the broker said it.
         retry_after: Duration,
     },
+    /// The tunnel's agent is not running, or does not answer.
+    TunnelOffline(String),
+    /// The person has no such mapping of such a tunnel, as far as the broker knows.
+    NoSuchMapping(String),
+    /// The tunnel's agent refuses the client, or a stream of its, for this reason.
+    Refused(Refusal),
+    /// The session that carried the stream is over, or was before there was one.
+    SessionLost(String),
 }
 
 impl Error {
@@ -35,18 +45,28 @@ impl Error {
             Error::NameTaken(_) => "name taken",
             Error::InvalidName(_) => "invalid name",
             Error::CapReached { .. } => "cap reached",
+            Error::TunnelOffline(_) => "tunnel offline",
+            Error::NoSuchMapping(_) => "no such mapping",
+            Error::Refused(_) => "refused",
+            Error::SessionLost(_) => "session lost",
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Error::SignInNeeded(reason)
-        | Error::BrokerUnreachable(reason)
-        | Error::SignOutIncomplete(reason)
-        | Error::NameTaken(reason)
-        | Error::InvalidName(reason)
-        | Error::CapReached { reason, .. }) = self;
+        let reason: &dyn fmt::Display = match self {
+            Error::SignInNeeded(reason)
+            | Error::BrokerUnreachable(reason)
+            | Error::SignOutIncomplete(reason)
+            | Error::NameTaken(reason)
+            | Error::InvalidName(reason)
+            | Error::CapReached { reason, .. }
+            | Error::TunnelOffline(reason)
+            | Error::NoSuchMapping(reason)
+            | Error::SessionLost(reason) => reason,
+            Error::Refused(reason) => reason,
+        };
         write!(f, "{}: {reason}", self.name())
     }
 }

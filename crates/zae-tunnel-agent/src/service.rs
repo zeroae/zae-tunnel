@@ -2,23 +2,12 @@
 //! none of them, and its agent's source says what they are. The one to the broker is
 //! signed for API Gateway, as AWS documents it.
 
-use std::{
-    net::IpAddr,
-    time::{Duration, SystemTime},
-};
+use std::{net::IpAddr, time::SystemTime};
 
-use base64::{Engine, prelude::BASE64_STANDARD};
-use bytes::Bytes;
-use futures_util::{SinkExt, StreamExt};
 use http::{Request, Response, StatusCode, header};
 use serde_json::{Value, json};
-use tokio::time::timeout;
-use tokio_tungstenite::{
-    WebSocketStream,
-    tungstenite::{Message, handshake::derive_accept_key, protocol::Role},
-};
-use zae_tunnel_core::session::Frame;
-use zae_tunnel_native::{Broker, Http};
+use zae_tunnel_core::{grant::Keys, session::Frame};
+use zae_tunnel_native::{Broker, Http, Watch, WebSocket, ask_for_websocket};
 use zae_tunnel_types::{Reported, TunnelReport};
 
 use crate::{
@@ -28,12 +17,9 @@ use crate::{
     sign::{Identity, Scope, sign},
 };
 
-/// How long a WebSocket may take to open, and a frame to be sent.
-const PATIENCE: Duration = Duration::from_secs(30);
-const SENDING: Duration = Duration::from_secs(10);
-
-/// The path of the broker's call that a report is.
+/// The paths of the broker's calls: what a report is, and what its key set is.
 const REPORT: &str = "/report";
+const KEYS: &str = "/.well-known/jwks.json";
 
 /// AWS's services and the brokers, or what stands in for them on this machine.
 #[derive(Clone)]
@@ -131,10 +117,7 @@ impl Service {
         identity: &Identity<'_>,
         report: &TunnelReport,
     ) -> Result<Reported, Error> {
-        let url = match &self.address {
-            Some(address) => format!("{address}{REPORT}"),
-            None => broker.join(REPORT),
-        };
+        let url = self.broker(broker, REPORT);
         let body = serde_json::to_vec(report).expect("a report is JSON");
         let request = Request::post(url).header(header::CONTENT_TYPE, "application/json");
         let mut request = whole(request, body)?;
@@ -149,6 +132,17 @@ impl Service {
         }
         serde_json::from_slice(answer.body())
             .map_err(|_| Error::Unexpected("a report is not answered in JSON".into()))
+    }
+
+    /// The keys that a broker signs grants with now, which are no secret.
+    pub(crate) async fn grant_keys(&self, broker: &Broker) -> Result<Keys, Error> {
+        let request = Request::get(self.broker(broker, KEYS));
+        let answer = self.exchange(whole(request, Vec::new())?).await?;
+        if answer.status() != StatusCode::OK {
+            return Err(refusal(&answer));
+        }
+        let keys = Keys::read(answer.body());
+        keys.ok_or_else(|| Error::Unexpected("a broker's keys are none".into()))
     }
 
     /// Asks for the token that a channel's first frame carries.
@@ -194,42 +188,18 @@ impl Service {
         let request = Request::get(self.url("ssmmessages", region, &path));
         let mut request = whole(request, Vec::new())?;
         sign_for_channel(&mut request, region, identity);
-        let key = BASE64_STANDARD.encode(uuid::Uuid::new_v4().as_bytes());
-        for (name, value) in [
-            ("connection", "Upgrade"),
-            ("upgrade", "websocket"),
-            ("sec-websocket-version", "13"),
-            ("sec-websocket-key", &key),
-        ] {
-            let value = value.parse().expect("ASCII is a header's value");
-            request.headers_mut().insert(name, value);
-        }
-        let opened = timeout(PATIENCE, self.upgraded(request, &key)).await;
-        opened.unwrap_or_else(|_| Err(Error::Unreachable("a channel takes too long".into())))
-    }
-
-    async fn upgraded(&self, request: Request<Vec<u8>>, key: &str) -> Result<WebSocket, Error> {
+        ask_for_websocket(&mut request);
         let exchange = self.request(&request);
-        let mut answer = self.http.upgrade(request).await?;
-        let mut response = Response::new(Vec::new());
-        *response.status_mut() = answer.status();
-        *response.headers_mut() = answer.headers().clone();
-        if response.status() != StatusCode::SWITCHING_PROTOCOLS {
-            // Enough of it to say why.
-            let body = answer.chunk().await.ok().flatten().unwrap_or_default();
-            *response.body_mut() = body.to_vec();
-            self.answered(&exchange, &response);
-            return Err(refusal(&response));
+        let (answer, socket) = self.http.websocket(request).await?;
+        self.answered(&exchange, &answer);
+        match (socket, exchange) {
+            (Some(socket), Some(exchange)) => Ok(socket.watched(Box::new(exchange))),
+            (Some(socket), None) => Ok(socket),
+            (None, _) if answer.status() == StatusCode::SWITCHING_PROTOCOLS => {
+                Err(Error::Unexpected("a channel is no WebSocket".into()))
+            }
+            (None, _) => Err(refusal(&answer)),
         }
-        self.answered(&exchange, &response);
-        let accept = response.headers().get("sec-websocket-accept");
-        if accept.is_none_or(|accept| accept != derive_accept_key(key.as_bytes()).as_str()) {
-            return Err(Error::Unexpected("a channel is no WebSocket".into()));
-        }
-        let failed = |_| Error::Unreachable("a channel did not open".into());
-        let upgraded = answer.upgrade().await.map_err(failed)?;
-        let socket = WebSocketStream::from_raw_socket(upgraded, Role::Client, None).await;
-        Ok(WebSocket { socket, exchange })
     }
 
     async fn exchange(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, Error> {
@@ -246,6 +216,13 @@ impl Service {
     fn answered(&self, exchange: &Option<Exchange>, answer: &Response<Vec<u8>>) {
         if let Some(exchange) = exchange {
             exchange.answer(answer);
+        }
+    }
+
+    fn broker(&self, broker: &Broker, path: &str) -> String {
+        match &self.address {
+            Some(address) => format!("{address}{path}"),
+            None => broker.join(path),
         }
     }
 
@@ -272,79 +249,24 @@ impl Channel<'_> {
     }
 }
 
-/// A channel's WebSocket.
-pub(crate) struct WebSocket {
-    socket: WebSocketStream<reqwest::Upgraded>,
-    exchange: Option<Exchange>,
-}
-
-/// What came in over a WebSocket.
-pub(crate) enum Incoming {
-    /// A message of AWS's.
-    Message(Bytes),
-    /// A frame of the WebSocket's own, which says that the service is there.
-    Alive,
-    /// The WebSocket is closed.
-    Closed,
-}
-
-impl WebSocket {
-    /// Sends a frame. The socket is of no use after an error.
-    pub(crate) async fn send(&mut self, frame: Frame) -> Result<(), Error> {
-        if let Some(exchange) = &self.exchange {
-            exchange.frame(End::Agent, &frame);
-        }
-        self.put(match frame {
-            Frame::Text(text) => Message::Text(text.into()),
-            Frame::Binary(bytes) => Message::Binary(bytes),
-        })
-        .await
+impl Watch for Exchange {
+    fn sent(&self, frame: &Frame) {
+        self.frame(End::Agent, frame);
     }
 
-    pub(crate) async fn ping(&mut self) -> Result<(), Error> {
-        self.put(Message::Ping(Bytes::from_static(b"keepalive")))
-            .await
+    fn received(&self, frame: &Frame) {
+        self.frame(End::Service, frame);
     }
 
-    async fn put(&mut self, message: Message) -> Result<(), Error> {
-        match timeout(SENDING, self.socket.send(message)).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) => Err(Error::Unreachable(words(&error.to_string()))),
-            Err(_) => Err(Error::Unreachable("a channel takes nothing".into())),
-        }
-    }
-
-    /// The next of what comes in. Nothing is lost when it is dropped before it is
-    /// there.
-    pub(crate) async fn next(&mut self) -> Incoming {
-        let frame = match self.socket.next().await {
-            Some(Ok(Message::Text(text))) => Frame::Text(text.to_string()),
-            Some(Ok(Message::Binary(bytes))) => Frame::Binary(bytes),
-            Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => {
-                return Incoming::Alive;
-            }
-            Some(Ok(Message::Close(_)) | Err(_)) | None => {
-                if let Some(exchange) = &self.exchange {
-                    exchange.closed(End::Service);
-                }
-                return Incoming::Closed;
-            }
-        };
-        if let Some(exchange) = &self.exchange {
-            exchange.frame(End::Service, &frame);
-        }
-        Incoming::Message(match frame {
-            Frame::Text(text) => text.into(),
-            Frame::Binary(bytes) => bytes,
-        })
-    }
-
-    pub(crate) async fn close(mut self) {
-        if let Some(exchange) = &self.exchange {
-            exchange.closed(End::Agent);
-        }
-        // Whoever is not there needs no goodbye.
-        let _ = timeout(Duration::from_secs(2), self.socket.close(None)).await;
+    fn closed(&self, by_this_end: bool) {
+        Exchange::closed(
+            self,
+            if by_this_end {
+                End::Agent
+            } else {
+                End::Service
+            },
+        );
     }
 }
 

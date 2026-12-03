@@ -102,6 +102,11 @@ impl Streams {
         }
     }
 
+    /// Whether all that there is to put into the channel went out.
+    pub(super) fn is_sent(&self) -> bool {
+        self.reserved.is_sent() && self.mux.is_sent()
+    }
+
     /// Whether any stream is open, beside the reserved one.
     pub(super) fn in_use(&self) -> bool {
         self.mux.streams().nth(1).is_some()

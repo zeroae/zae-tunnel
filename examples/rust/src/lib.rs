@@ -1,0 +1,111 @@
+//! What the example does: it connects to an app on a box that sends back what it gets,
+//! and shows what crossed the network meanwhile.
+//!
+//! So that it can, its client calls a [relay](Relay) on this machine, which calls the
+//! broker and opens the session's stream address in the client's place, and keeps a copy
+//! of all that the client's WebSocket carries. A program of your own needs none of that:
+//! it gives [`Client::new`] the broker's URL, and [`Client::connect`] is all there is.
+
+mod relay;
+
+use std::{fmt, io};
+
+use relay::Relay;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
+use zae_tunnel_client::{AccessToken, Client, Error};
+
+/// How many lines the known payload has.
+const LINES: usize = 2000;
+
+/// What the example saw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    /// How many sessions the broker was asked for before `connect` was called.
+    pub before: usize,
+    /// And after the stream was done.
+    pub after: usize,
+    /// How many bytes were sent, all of which came back.
+    pub echoed: usize,
+    /// How many bytes the client's WebSocket carried, both ways.
+    pub crossed: usize,
+    /// Whether the session's token, which is in the clear there, was among them.
+    pub token_crossed: bool,
+    /// Whether a line of the payload was.
+    pub payload_crossed: bool,
+}
+
+/// Connects to a mapping to an app that sends back what it gets.
+pub async fn show<F, T>(
+    broker: &str,
+    access_token: F,
+    tunnel: &str,
+    mapping: &str,
+) -> Result<Shown, Error>
+where
+    F: Fn() -> T + Send + Sync + 'static,
+    T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
+{
+    let relay = Relay::start(broker).await?;
+    let client = Client::new(relay.url(), access_token)?;
+    let before = relay.sessions();
+
+    let stream = client.connect(tunnel, mapping).await?;
+
+    let lines = (0..LINES).map(|line| format!("line {line} of the known payload\n"));
+    let payload: String = lines.collect();
+    let mut answer = vec![0; payload.len()];
+    let (mut reader, mut writer) = split(stream);
+    let send = async {
+        writer.write_all(payload.as_bytes()).await?;
+        writer.shutdown().await
+    };
+    let receive = reader.read_exact(&mut answer);
+    tokio::try_join!(send, receive).map_err(named)?;
+    if answer != payload.as_bytes() {
+        return Err(Error::SessionLost("the app sent something else".into()));
+    }
+    // Both ways are done, and nothing more crosses.
+    let mut rest = Vec::new();
+    reader.read_to_end(&mut rest).await.map_err(named)?;
+
+    let crossed = relay.crossed();
+    Ok(Shown {
+        before,
+        after: relay.sessions(),
+        echoed: answer.len(),
+        crossed: crossed.iter().map(Vec::len).sum(),
+        token_crossed: has(&crossed, relay.token().as_bytes()),
+        payload_crossed: payload.lines().any(|line| has(&crossed, line.as_bytes())),
+    })
+}
+
+/// The error of the client's inside a stream's, where there is one.
+fn named(error: io::Error) -> Error {
+    match Error::of(&error) {
+        Some(named) => named.clone(),
+        None => Error::SessionLost(error.to_string()),
+    }
+}
+
+fn has(crossed: &[Vec<u8>], part: &[u8]) -> bool {
+    let has = |message: &Vec<u8>| message.windows(part.len()).any(|window| window == part);
+    !part.is_empty() && crossed.iter().any(has)
+}
+
+impl fmt::Display for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let is_in = |it| if it { "yes" } else { "no" };
+        writeln!(f, "sessions started before connect: {}", self.before)?;
+        writeln!(f, "sessions started after it: {}", self.after)?;
+        writeln!(f, "bytes sent, and received back: {}", self.echoed)?;
+        writeln!(
+            f,
+            "bytes that crossed the client's socket: {}",
+            self.crossed
+        )?;
+        let token = is_in(self.token_crossed);
+        writeln!(f, "the session's token is among them: {token}")?;
+        let payload = is_in(self.payload_crossed);
+        write!(f, "the payload is among them: {payload}")
+    }
+}

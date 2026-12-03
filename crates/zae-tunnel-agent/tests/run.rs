@@ -6,13 +6,14 @@ mod replay;
 use std::{fs, time::Duration};
 
 use boxes::{Box, impatient, settings};
-use replay::{Aws, Inner, code};
+use replay::{Aws, Inner, carrying, code};
 use serde_json::json;
 use zae_tunnel_agent::{
     Error, Event, Lock,
     recording::{self, Recorder},
     register,
 };
+use zae_tunnel_core::session::Frame;
 
 fn is_online(node: &str) -> impl Fn(&Inner) -> bool {
     move |state| state.online.contains(node)
@@ -121,7 +122,7 @@ async fn a_session_is_closed() {
 }
 
 #[tokio::test]
-async fn every_kind_of_session_is_closed_once_each_and_answered_each_time() {
+async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each_time() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
@@ -132,32 +133,78 @@ async fn every_kind_of_session_is_closed_once_each_and_answered_each_time() {
 
     // Some are said again, as when the first went unnoticed.
     for id in ["a@example.com-1", "a@example.com-2", "a@example.com-1"] {
-        aws.start_session(id, "Port");
+        aws.start_session(id, "Standard_Stream");
     }
-    aws.start_session("a@example.com-3", "InteractiveCommands");
+    for id in 3..=5 {
+        // Nothing but the one name is a port's.
+        let kinds = ["InteractiveCommands", "port", "NonInteractiveCommands"];
+        aws.start_session(&format!("a@example.com-{id}"), kinds[id - 3]);
+    }
 
-    for id in 1..=3 {
+    for id in 1..=5 {
         let id = format!("a@example.com-{id}");
         aws.until(&id, |state| {
             state.sessions.get(&id).is_some_and(|said| said.len() == 3)
         })
         .await;
     }
-    let ports = |event: &&Event| **event == Event::SessionClosed("Port".into());
-    aws.until("both are told of", |_| {
-        a_box.events("home").iter().filter(ports).count() == 2
+    // The recording's own is one more.
+    let shells = |event: &&Event| **event == Event::SessionClosed("Standard_Stream".into());
+    aws.until("each is told of", |_| {
+        a_box.events("home").iter().filter(shells).count() == 3
     })
     .await;
-    // The recording's own is one more.
-    aws.until("each start is answered", |state| state.failed == 5)
+    aws.until("each start is answered", |state| state.failed == 7)
         .await;
     a_box.stop().await;
     let opened = aws.state().asked("GET data-channel").len();
-    assert_eq!(opened, 4);
+    assert_eq!(opened, 6);
 }
 
 #[tokio::test]
-async fn a_session_is_closed_after_a_call_that_fails_and_one_that_cannot_be_is_told_of() {
+async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    let mut settings = settings();
+    settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
+    a_box.start_on(aws.service(), settings);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+
+    // It is said again, as when the first went unnoticed.
+    for _ in 0..2 {
+        aws.start_session("a@example.com-1", "Port");
+    }
+
+    let refused = Event::SessionRefused("the handshake took too long".into());
+    a_box.until(&aws, "home", |event| *event == refused).await;
+    let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
+    aws.until("it ends", |state| {
+        state.sessions.get("a@example.com-1").is_some_and(ended)
+    })
+    .await;
+    let told = a_box.events("home");
+    assert_eq!(told.iter().filter(|event| **event == refused).count(), 1);
+    a_box.stop().await;
+    let state = aws.state();
+    let opened = state.asked("GET data-channel");
+    // The recording's own is one more.
+    assert_eq!(opened.len(), 2);
+    assert_eq!(state.failed, 1);
+    // It is asked what it wants, which no session that is turned away is.
+    let said = &state.sessions["a@example.com-1"];
+    let asked = ["open", "Connected", "open"];
+    assert_eq!(said[..3], asked);
+    assert!(
+        said[3..said.len() - 1].iter().all(|it| it == "open"),
+        "{said:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_session_is_taken_up_after_a_call_that_fails_and_one_that_cannot_be_is_told_of() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
@@ -172,24 +219,29 @@ async fn a_session_is_closed_after_a_call_that_fails_and_one_that_cannot_be_is_t
     a_box.until(&aws, "home", |event| *event == closed).await;
 
     aws.refuse("POST data-channel", 400, json!({"message": "no"}));
-    aws.start_session("a@example.com-1", "Port");
+    aws.start_session("a@example.com-1", "Standard_Stream");
+    aws.start_session("a@example.com-2", "Port");
     let refused = Error::Refused {
         kind: "400".into(),
         message: "no".into(),
     };
-    let not_closed = Event::SessionNotClosed(refused);
-    a_box
-        .until(&aws, "home", |event| *event == not_closed)
-        .await;
+    for event in [
+        Event::SessionNotClosed(refused.clone()),
+        Event::SessionNotOpened(refused),
+    ] {
+        a_box.until(&aws, "home", |told| *told == event).await;
+    }
     // The tunnel is none the worse for it.
     aws.until("it is online", |state| state.online.len() == 1)
         .await;
 
-    // Nor is the session, whose start is said again.
+    // Nor are the sessions, whose starts are said again.
     aws.recover();
-    aws.start_session("a@example.com-1", "Port");
-    let closed = Event::SessionClosed("Port".into());
-    a_box.until(&aws, "home", |event| *event == closed).await;
+    aws.start_session("a@example.com-1", "Standard_Stream");
+    aws.start_session("a@example.com-2", "Port");
+    for id in ["a@example.com-1", "a@example.com-2"] {
+        aws.until(id, |state| state.sessions.contains_key(id)).await;
+    }
     a_box.stop().await;
 }
 
@@ -605,5 +657,26 @@ fn a_recording_names_no_host_but_awss() {
         ("127.0.0.1", "<host>"),
     ] {
         assert_eq!(recording::host(host), kept);
+    }
+}
+
+#[test]
+fn a_recording_has_nothing_of_what_a_sessions_streams_carry() {
+    let written = [
+        "<b>a page</b>".as_bytes(),
+        br#"{"error":"of an app"}"#,
+        "\u{fffd}plain".as_bytes(),
+    ];
+    for written in written {
+        // As AWS's own ends carry it, with nothing of ours above it.
+        let message = carrying("input_stream_data", 0, 1, written);
+        let kept = recording::frame(&Frame::Binary(message.into())).to_string();
+        assert!(
+            kept.contains(&format!("<{} bytes>", written.len())),
+            "{kept}"
+        );
+        for part in ["page", "app", "plain", "<b>"] {
+            assert!(!kept.contains(part), "{kept}");
+        }
     }
 }

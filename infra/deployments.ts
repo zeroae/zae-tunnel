@@ -1,11 +1,24 @@
 import { Broker, type BrokerProps } from "@zeroae/zae-tunnel-cdk";
-import { type App, CfnOutput, CfnParameter, type Stack } from "aws-cdk-lib";
+import {
+  type App,
+  CfnOutput,
+  CfnParameter,
+  type Stack,
+  Token,
+} from "aws-cdk-lib";
 import {
   Certificate,
   CertificateValidation,
 } from "aws-cdk-lib/aws-certificatemanager";
+import {
+  AccountRootPrincipal,
+  ManagedPolicy,
+  PolicyStatement,
+  Role,
+} from "aws-cdk-lib/aws-iam";
 import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
+import { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
 
 /** Where the page that the tests open in a browser is served. */
@@ -13,11 +26,13 @@ const TEST_PAGE = "http://localhost:8080";
 
 /** Our own deployments of zae-tunnel, each a stack of its own. */
 export function deployments(app: App): void {
-  deployment(ourStack(app, "test"), "test", {
+  const stack = ourStack(app, "test");
+  const broker = deployment(stack, "test", {
     disposable: true,
     pageRedirects: [`${TEST_PAGE}/`],
     pageOrigins: [TEST_PAGE],
   });
+  sessionCheck(stack, broker);
   real(app);
 }
 
@@ -52,6 +67,44 @@ function real(app: App): void {
       ),
     ),
   });
+}
+
+/**
+ * A role with what the broker's role says of starting sessions, and nothing else, for
+ * the check that AWS refuses all the others. It is the broker's own words, so that the
+ * check is of them.
+ */
+function sessionCheck(stack: Stack, broker: Broker): void {
+  const policy = broker.node.findChild("BrokerPolicy") as ManagedPolicy;
+  const { Statement } = stack.resolve(policy.document) as {
+    Statement: { Action: string | string[]; Resource: unknown }[];
+  };
+  const name = NAME_FORMAT.replace(
+    "{name}",
+    `${stack.stackName}-session-check-${stack.region}`,
+  );
+  const scope = new Construct(stack, "SessionCheck");
+  const role = new Role(scope, "Role", {
+    roleName: name,
+    // Whoever of the account may assume roles.
+    assumedBy: new AccountRootPrincipal(),
+    permissionsBoundary: boundary(scope),
+    managedPolicies: [
+      new ManagedPolicy(scope, "Policy", {
+        managedPolicyName: name,
+        statements: Statement.filter(
+          ({ Action }) => Action === "ssm:StartSession",
+        ).map((statement) =>
+          PolicyStatement.fromJson({
+            ...statement,
+            // It names the partition and the account, which CloudFormation fills in.
+            Resource: Token.asString(statement.Resource),
+          }),
+        ),
+      }),
+    ],
+  });
+  new CfnOutput(stack, "SessionCheckRoleArn", { value: role.roleArn });
 }
 
 function deployment(stack: Stack, id: string, settings?: BrokerProps): Broker {

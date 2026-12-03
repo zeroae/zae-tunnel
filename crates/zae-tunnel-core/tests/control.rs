@@ -1,11 +1,13 @@
 //! What crosses a control channel, and what closes a session that is not served.
 
+use std::collections::BTreeMap;
+
 use bytes::Bytes;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zae_tunnel_core::{
     UnixMillis, control,
-    session::{Frame, Received, Refusal},
+    session::{Frame, Received, Refusal, terminating},
 };
 
 const NOW: UnixMillis = UnixMillis::new(1_764_650_698_151).unwrap();
@@ -65,6 +67,7 @@ fn an_agent_is_told_of_a_session_that_is_started_and_one_that_is_closed() {
         Some(control::Event::Started {
             session_id: "someone@example.com-dj9zqj3oinykb2vfi6xnni6eu8".into(),
             session_type: "Standard_Stream".into(),
+            properties: BTreeMap::new(),
         })
     );
     assert_eq!(
@@ -84,6 +87,30 @@ fn an_agent_is_told_of_a_session_that_is_started_and_one_that_is_closed() {
     assert_eq!(control::Event::read(Bytes::from_static(b"short")), None);
 }
 
+/// As AWS's service sent it to an agent of ours for a session with AWS's own document
+/// for a port, cut to what is read.
+const PORT: &str = r#"{"schemaVersion":1,"content":"{\"DocumentContent\":{\"sessionType\":\"Port\",\"properties\":{\"type\":\"LocalPortForwarding\",\"portNumber\":\"1\",\"retries\":3}},\"SessionId\":\"a@example.com-1\"}"}"#;
+
+/// The same of a shell, whose document has a document for each platform.
+const NESTED: &str = r#"{"content":"{\"DocumentContent\":{\"sessionType\":\"InteractiveCommands\",\"properties\":{\"linux\":{\"commands\":\"top\"}}},\"SessionId\":\"a@example.com-2\"}"}"#;
+
+/// A document says what it likes here.
+const NO_OBJECT: &str = r#"{"content":"{\"DocumentContent\":{\"sessionType\":\"Port\",\"properties\":[1]},\"SessionId\":\"a@example.com-3\"}"}"#;
+
+#[test]
+fn an_agent_is_told_what_a_sessions_document_says_of_its_port() {
+    let read = |payload| match control::Event::read(framed("interactive_shell", payload)) {
+        Some(control::Event::Started { properties, .. }) => properties,
+        event => panic!("{event:?}"),
+    };
+    let port = [("portNumber", "1"), ("type", "LocalPortForwarding")];
+    let port = port.map(|(name, value)| (name.to_owned(), value.to_owned()));
+
+    assert_eq!(read(PORT), BTreeMap::from(port));
+    assert_eq!(read(NESTED), BTreeMap::new());
+    assert_eq!(read(NO_OBJECT), BTreeMap::new());
+}
+
 #[test]
 fn a_control_channel_opens_with_the_token_and_the_agents_version() {
     let open = control::open("a token", "3.3.5828.0", "Linux", &mut counting());
@@ -98,6 +125,20 @@ fn a_control_channel_opens_with_the_token_and_the_agents_version() {
             "PlatformType": "Linux",
         })
     );
+}
+
+#[test]
+fn an_agent_ends_a_session_it_served_as_one_it_does_not() {
+    let refusal = Refusal::new(&mut counting());
+    let refused = refusal.frames(NOW, "mi-1", "a@example.com-1", "token", &mut counting());
+
+    let frame = terminating(NOW, "a@example.com-1", &mut counting());
+
+    assert_eq!(binary(&frame), binary(&refused.terminating));
+    let (kind, _, payload) = binary(&frame);
+    assert_eq!(kind, "agent_session_state");
+    assert_eq!(payload["SessionState"], "Terminating");
+    assert_eq!(payload["SessionId"], "a@example.com-1");
 }
 
 #[test]

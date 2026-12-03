@@ -5,12 +5,14 @@
 //! the deployment's user pool. Otherwise it is `SignIn`'s, our own sign-in, which is
 //! an optional part: the feature `sign-in`, on by default.
 //!
-//! A client [lists](Client::tunnels) its person's tunnels with their mappings, and
-//! gets a [registration code](Client::registration_code) for a new one. The calls are
-//! made within a Tokio runtime with its I/O and time enabled. Each ends within 30
-//! seconds of getting the token.
+//! A client [connects](Client::connect) to a mapping of a tunnel, which gives one stream
+//! of bytes to the app on the box. It [lists](Client::tunnels) its person's tunnels with
+//! their mappings, and gets a [registration code](Client::registration_code) for a new
+//! one. The calls are made within a Tokio runtime with its I/O and time enabled. Each of
+//! the broker's ends within 30 seconds of getting the token.
 
 mod broker;
+mod connect;
 mod error;
 mod http;
 #[cfg(feature = "sign-in")]
@@ -20,11 +22,13 @@ mod tunnels;
 use std::{fmt, pin::Pin};
 
 use broker::Broker;
+pub use connect::Stream;
 pub use error::Error;
 use http::Http;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
 pub use tunnels::RegistrationCode;
+pub use zae_tunnel_core::grant::Refusal;
 pub use zae_tunnel_types::{Host, LocalTarget, Mapping, MappingName, Mappings, Tunnel, TunnelName};
 
 /// An access token for the broker. It is a secret, and is not in what `Debug` prints.

@@ -108,6 +108,42 @@ ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run   # a newer zae-tunnel is needed: ...
 lowest 0.1.0
 ```
 
+### Which sessions a broker may start
+
+A deployment's broker may start a session to a node that has the deployment's tag, with the deployment's document, and AWS refuses its role any other. Nobody but the Lambda assumes that role, so the test deployment has another, `PowerUserPB-zae-tunnel-test-session-check-us-east-1`, with what the broker's policy says of starting sessions and nothing else. Whoever of the account may assume roles may assume it. To check, with the AWS credentials of such a person and a registered tunnel, whose folder is `$box`:
+
+```bash
+node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+role=$(aws cloudformation describe-stacks --region us-east-1 --stack-name zae-tunnel-test \
+  --query "Stacks[0].Outputs[?OutputKey=='SessionCheckRoleArn'].OutputValue" --output text)
+tag() { aws ssm "$1" --region us-east-1 --resource-type ManagedInstance --resource-id "$node" "${@:2}"; }
+
+# Starts a session as that role, to the node, with a document or with none. It prints the
+# session's id, which is started, or the error's name.
+start() (
+  eval "$(aws sts assume-role --role-arn "$role" --role-session-name check \
+    --query Credentials --output json |
+    jq -r '"key=\(.AccessKeyId) secret=\(.SecretAccessKey) token=\(.SessionToken)"')"
+  curl -s --aws-sigv4 aws:amz:us-east-1:ssm \
+    --config <(printf 'user = "%s:%s"\nheader = "x-amz-security-token: %s"\n' "$key" "$secret" "$token") \
+    -H 'content-type: application/x-amz-json-1.1' -H 'x-amz-target: AmazonSSM.StartSession' \
+    -d "$(jq -nc --arg target "$node" --arg document "${1-}" \
+      '{Target: $target} + if $document == "" then {} else {DocumentName: $document} end')" \
+    https://ssm.us-east-1.amazonaws.com/ | jq -c '{SessionId, error: .__type}'
+)
+
+tag remove-tags-from-resource --tag-keys zae-tunnel-deployment
+sleep 15; start zae-tunnel-test-port               # AccessDeniedException: no tag
+tag add-tags-to-resource --tags Key=zae-tunnel-deployment,Value=test
+sleep 15; start AWS-StartPortForwardingSession     # AccessDeniedException: another document
+start AWS-StartSSHSession                          # AccessDeniedException: another document
+start                                              # AccessDeniedException: no document
+start zae-tunnel-test-port                         # a SessionId
+aws ssm terminate-session --region us-east-1 --session-id <that SessionId>
+```
+
+A check whose first call starts a session, or whose last one is refused, says that the statement is not what the broker needs. A tag can take AWS longer than that to see, so call again before you conclude.
+
 ## The role GitHub Actions deploys with
 
 GitHub Actions signs in with a token of its own, and no AWS key is stored. Only a push to `main` and a `v*` tag of this repository may assume the role `PowerUserPB-zae-tunnel-github-actions-deploy`. A pull request, another branch and a job that names a GitHub environment may not.

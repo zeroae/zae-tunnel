@@ -56,27 +56,40 @@ impl Refusal {
             client_id: self.client_id(),
             client_version: None,
         });
-        let mut state = |session_state| {
-            let state = json::write(&AgentSessionState {
-                schema_version: 1,
-                session_state,
-                session_id,
-            });
-            let message = Message {
-                kind: message::AGENT_SESSION_STATE,
-                date: now.get(),
-                sequence: 0,
-                flags: message::ALONE,
-                id: Id::new(random),
-                payload_type: payload::NONE,
-                payload: state.as_bytes(),
-            };
-            Frame::Binary(message.encode())
-        };
         RefusalFrames {
             open: Frame::Text(open),
-            connected: state("Connected"),
-            terminating: state("Terminating"),
+            connected: state(now, "Connected", session_id, random),
+            terminating: terminating(now, session_id, random),
         }
     }
+}
+
+/// What an agent sends on a session's channel to end a session, whether or not it served
+/// it. The service acts on it in its time, so the driver waits a second before it closes
+/// the WebSocket. It tells no reason.
+pub fn terminating(now: UnixMillis, session_id: &str, random: &mut impl FnMut(&mut [u8])) -> Frame {
+    state(now, "Terminating", session_id, random)
+}
+
+fn state(
+    now: UnixMillis,
+    session_state: &str,
+    session_id: &str,
+    random: &mut impl FnMut(&mut [u8]),
+) -> Frame {
+    let state = json::write(&AgentSessionState {
+        schema_version: 1,
+        session_state,
+        session_id,
+    });
+    let message = Message {
+        kind: message::AGENT_SESSION_STATE,
+        date: now.get(),
+        sequence: 0,
+        flags: message::ALONE,
+        id: Id::new(random),
+        payload_type: payload::NONE,
+        payload: state.as_bytes(),
+    };
+    Frame::Binary(message.encode())
 }

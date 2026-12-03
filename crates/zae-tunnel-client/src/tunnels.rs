@@ -5,6 +5,7 @@ use std::{fmt, time::Duration};
 use ::http::{HeaderValue, Method, Request, StatusCode, header};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use zae_tunnel_core::grant::Refusal as Refused;
 use zae_tunnel_types::{Tunnel, TunnelName};
 
 use crate::{Client, Error, error::words};
@@ -81,7 +82,7 @@ impl Client {
     }
 
     /// Calls the broker as the person.
-    async fn call<A: DeserializeOwned>(
+    pub(crate) async fn call<A: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
@@ -123,6 +124,10 @@ impl Client {
                 reason: message,
                 retry_after: Duration::from_secs(wait),
             },
+            (_, "tunnel_offline") => Error::TunnelOffline(message),
+            (_, "no_such_mapping") => Error::NoSuchMapping(message),
+            // The agent would say the same.
+            (_, "protocol_unsupported") => Error::Refused(Refused::ProtocolUnsupported),
             (status, error) => {
                 let why = if error.is_empty() {
                     message
