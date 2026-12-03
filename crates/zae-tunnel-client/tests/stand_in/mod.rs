@@ -33,7 +33,9 @@ use tokio::{
 use url::{Url, form_urlencoded};
 
 pub const CLIENT_ID: &str = "the-client";
-pub const SCOPE: &str = "zae-tunnel-test/broker";
+
+const INVALID_TARGET: &str =
+    "custom scopes requested for resource-binding must be assigned to the resource being requested";
 
 /// The modulus of the user pool's key, as `openssl` prints it.
 const POOL_KEY: &str = "qv8jyVfWJJuJnATj8a8dqYeOvUjJ4C-U5HLRWNUvD5KTgSModH_REnKXqmOiJheAtOaDw3Vi9PNOtwxLqrldIJ_MOTg-rhZnG8M5nlV8hyyVMPcGHiuhwrCIr6BW30Xmn6r441iKn2XQfPWKvteQympTVrj7DGPY61fBnmJgk4KiEaBck190OfdRiI_FWvHPJzRyXVAmEEAwh4BvZG0Fpg3_MU0YVH_H3L16RlPMv_kzPRY9sHZY8oWVJyh_X6E08xZ6sxceLGQg1ZYXgKT9vgRRCsXpUbkmw_imJCiDkmP6rsZnJq6kTKcDI9Wc20Uh8xM9_X-dyiWd_F_Ze5BrQw";
@@ -50,6 +52,11 @@ pub struct State {
     url: String,
     /// The broker's own addresses, whose audience its tokens carry.
     pub addresses: Vec<String>,
+    /// The identifiers of the user pool's resource servers, each with our scope.
+    pub resource_servers: Vec<String>,
+    /// Whether a sign-in for a resource is refused, as Cognito refuses it, when its
+    /// scope is another resource server's.
+    pub refuses_targets: bool,
     /// The metadata document.
     pub document: Value,
     /// What a path answers in place of what it should.
@@ -86,8 +93,8 @@ pub struct State {
     /// Every registration code given.
     pub registration_codes: Vec<String>,
     codes: HashMap<String, HashMap<String, String>>,
-    /// What each refresh token's access tokens are for, where its sign-in said.
-    audiences: HashMap<String, Option<String>>,
+    /// What the sign-in of each refresh token asked for.
+    sign_ins: HashMap<String, HashMap<String, String>>,
     made: u32,
 }
 
@@ -104,14 +111,14 @@ impl Deployment {
         let state = Arc::new(Mutex::new(State {
             document: json!({
                 "client_id": CLIENT_ID,
-                "scope": SCOPE,
+                "scope": format!("{url}/broker"),
                 "authorization_server": {
                     "issuer": format!("{url}/us-east-1_Pool"),
                     "authorization_endpoint": format!("{url}/oauth2/authorize"),
                     "token_endpoint": format!("{url}/oauth2/token"),
                     "revocation_endpoint": format!("{url}/oauth2/revoke"),
                     "jwks_uri": format!("{url}/us-east-1_Pool/.well-known/jwks.json"),
-                    "scopes_supported": [SCOPE],
+                    "scopes_supported": [format!("{url}/broker")],
                     "response_types_supported": ["code"],
                     "grant_types_supported": ["authorization_code", "refresh_token"],
                     "token_endpoint_auth_methods_supported": ["none"],
@@ -122,6 +129,8 @@ impl Deployment {
             }),
             url: url.clone(),
             addresses: vec![url.clone()],
+            resource_servers: vec![url.clone()],
+            refuses_targets: true,
             answers: HashMap::new(),
             claims: json!({}),
             other_key: false,
@@ -140,7 +149,7 @@ impl Deployment {
             tunnels: Vec::new(),
             registration_codes: Vec::new(),
             codes: HashMap::new(),
-            audiences: HashMap::new(),
+            sign_ins: HashMap::new(),
             made: 0,
         }));
         let shared = Arc::clone(&state);
@@ -288,7 +297,6 @@ impl State {
         if !registered
             || given("client_id") != CLIENT_ID
             || given("response_type") != "code"
-            || given("scope") != SCOPE
             || given("code_challenge_method") != "S256"
             || given("code_challenge").len() != 43
             || given("state").len() < 16
@@ -298,13 +306,28 @@ impl State {
         {
             return oauth_error("invalid_request");
         }
-        self.made += 1;
-        let code = format!("code-{}", self.made);
         let mut to = redirect.unwrap();
-        to.query_pairs_mut()
-            .append_pair("code", &code)
-            .append_pair("state", given("state"));
-        self.codes.insert(code, asked);
+        to.query_pairs_mut().append_pair("state", given("state"));
+        let server = given("scope").strip_suffix("/broker");
+        let server = server.filter(|server| self.resource_servers.iter().any(|it| it == server));
+        let refused = match (server, asked.get("resource")) {
+            (None, _) => Some(("invalid_scope", "")),
+            // As Cognito has it (measured on 2026-12-03).
+            (Some(server), Some(resource)) if self.refuses_targets && server != resource => {
+                Some(("invalid_target", INVALID_TARGET))
+            }
+            _ => None,
+        };
+        if let Some((error, description)) = refused {
+            to.query_pairs_mut()
+                .append_pair("error", error)
+                .append_pair("error_description", description);
+        } else {
+            self.made += 1;
+            let code = format!("code-{}", self.made);
+            to.query_pairs_mut().append_pair("code", &code);
+            self.codes.insert(code, asked);
+        }
         (
             axum::http::StatusCode::FOUND,
             [(header::LOCATION, to.to_string())],
@@ -331,10 +354,9 @@ impl State {
                 {
                     return oauth_error("invalid_grant");
                 }
-                let audience = code.get("resource").cloned();
                 let refresh_token = self.gives_refresh_token;
-                let refresh_token = refresh_token.then(|| self.refresh_token(&audience));
-                self.tokens(refresh_token, audience)
+                let refresh_token = refresh_token.then(|| self.refresh_token(&code));
+                self.tokens(refresh_token, &code)
             }
             "refresh_token" => {
                 let held = self.refresh_tokens.iter();
@@ -343,12 +365,12 @@ impl State {
                     return oauth_error("invalid_grant");
                 };
                 // What the sign-in was for, a renewal is for too.
-                let audience = self.audiences[given("refresh_token")].clone();
+                let sign_in = self.sign_ins[given("refresh_token")].clone();
                 let refresh_token = self.rotates.then(|| {
                     self.refresh_tokens.remove(place);
-                    self.refresh_token(&audience)
+                    self.refresh_token(&sign_in)
                 });
-                self.tokens(refresh_token, audience)
+                self.tokens(refresh_token, &sign_in)
             }
             _ => oauth_error("unsupported_grant_type"),
         }
@@ -417,17 +439,21 @@ impl State {
             })
     }
 
-    fn refresh_token(&mut self, audience: &Option<String>) -> String {
+    fn refresh_token(&mut self, sign_in: &HashMap<String, String>) -> String {
         self.made += 1;
         let token = format!("refresh-token-{}", self.made);
-        self.audiences.insert(token.clone(), audience.clone());
+        self.sign_ins.insert(token.clone(), sign_in.clone());
         self.refresh_tokens.push(token.clone());
         token
     }
 
-    fn tokens(&mut self, refresh_token: Option<String>, audience: Option<String>) -> Response {
+    fn tokens(
+        &mut self,
+        refresh_token: Option<String>,
+        sign_in: &HashMap<String, String>,
+    ) -> Response {
         let mut answer = json!({
-            "access_token": self.access_token(audience),
+            "access_token": self.access_token(sign_in),
             "expires_in": self.expires_in,
             "token_type": "Bearer",
         });
@@ -438,15 +464,15 @@ impl State {
         json_answer(200, &answer)
     }
 
-    /// An access token as the user pool makes one.
-    fn access_token(&mut self, audience: Option<String>) -> String {
+    /// An access token as the user pool makes one for what a sign-in asked for.
+    fn access_token(&mut self, sign_in: &HashMap<String, String>) -> String {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let now = now.as_secs();
         self.made += 1;
         let mut claims = json!({
             "sub": "11111111-2222-3333-4444-555555555555",
             "token_use": "access",
-            "scope": SCOPE,
+            "scope": sign_in["scope"],
             "auth_time": now,
             "iss": format!("{}/us-east-1_Pool", self.url),
             "exp": now + self.expires_in,
@@ -456,8 +482,8 @@ impl State {
             "client_id": CLIENT_ID,
             "username": "a-person",
         });
-        if let Some(audience) = audience {
-            claims["aud"] = audience.into();
+        if let Some(resource) = sign_in.get("resource") {
+            claims["aud"] = json!(resource);
         }
         merge(&mut claims, &self.claims);
         let key = if self.other_key {

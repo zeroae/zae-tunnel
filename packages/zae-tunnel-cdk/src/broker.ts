@@ -59,8 +59,8 @@ export interface BrokerProps {
   readonly permissionsBoundary?: iam.IManagedPolicy;
 
   /**
-   * The domain names the broker answers at. The first is in its URL. Each needs a
-   * DNS record that leads to it, which `domainNames` gives.
+   * The domain names the broker answers at, up to 9. The first is in its URL. Each
+   * needs a DNS record that leads to it, which `domainNames` gives.
    *
    * @default - AWS's own address
    */
@@ -109,6 +109,9 @@ export interface BrokerProps {
 /** The tag that says which deployment a thing belongs to, with its id as the value. */
 const DEPLOYMENT_TAG = "zae-tunnel-deployment";
 
+/** API Gateway takes 10 scopes for a route, and AWS's own address has one. */
+const MOST_DOMAINS = 9;
+
 /** The methods of the broker's calls. */
 const METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
 
@@ -138,7 +141,18 @@ export class Broker extends Construct {
       ? RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE
       : RemovalPolicy.DESTROY;
 
-    const signIn = this.signIn(name, props, keep, removalPolicy);
+    const domains = props.domains ?? [];
+    if (domains.length > MOST_DOMAINS) {
+      throw new Error(
+        `domains takes up to ${MOST_DOMAINS} names, not ${domains.length}`,
+      );
+    }
+    // AWS's own first. The API is made below, and waits for nothing of the pool's.
+    const addresses: string[] = [
+      Lazy.string({ produce: () => api.apiEndpoint }),
+      ...domains.map(({ domainName }) => address(domainName)),
+    ];
+    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -276,6 +290,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_ISSUER: signIn.issuer,
         ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+        ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
         ZAE_TUNNEL_SCOPE: signIn.scope,
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
@@ -289,8 +304,6 @@ export class Broker extends Construct {
       scopePermissionToRoute: false,
     });
     const origins = (props.pageOrigins ?? []).map(origin);
-    const domains = props.domains ?? [];
-    const addresses = domains.map(({ domainName }) => address(domainName));
     // Every path needs a token except the ones added below.
     const api: apigateway.HttpApi = new apigateway.HttpApi(this, "Api", {
       apiName: name,
@@ -298,11 +311,12 @@ export class Broker extends Construct {
         authorizerName: name,
         // Only the broker's own addresses. With a client's id here, API Gateway
         // would take a token that names no audience.
-        jwtAudience: Lazy.list({
-          produce: () => [api.apiEndpoint, ...addresses],
-        }),
+        jwtAudience: addresses,
       }),
-      defaultAuthorizationScopes: [signIn.scope],
+      // One of them will do.
+      defaultAuthorizationScopes: addresses.map(
+        (address) => `${address}/${signIn.scope}`,
+      ),
       corsPreflight: origins.length
         ? {
             allowOrigins: origins,
@@ -342,12 +356,13 @@ export class Broker extends Construct {
       new apigateway.ApiMapping(domain, "Mapping", { api, domainName: domain });
       return domain;
     });
-    this.url = addresses[0] ?? api.apiEndpoint;
+    this.url = addresses[1] ?? api.apiEndpoint;
   }
 
-  /** The user pool, and what a person needs to sign in to it. */
+  /** The user pool, and what a person needs to sign in to it for the addresses. */
   private signIn(
     name: string,
+    addresses: string[],
     props: BrokerProps,
     keep: boolean,
     removalPolicy: RemovalPolicy,
@@ -377,10 +392,21 @@ export class Broker extends Construct {
       scopeName: "broker",
       scopeDescription: "Call the broker",
     });
-    const resourceServer = userPool.addResourceServer("ResourceServer", {
-      identifier: name,
-      userPoolResourceServerName: name,
-      scopes: [brokerScope],
+    // Cognito gives a token for an address only with the scope of the resource server
+    // whose identifier it is. The ids are the addresses' own, so that each one's stays
+    // when another comes or goes.
+    const resourceServers = addresses.map((identifier) => {
+      const host = Token.isUnresolved(identifier)
+        ? undefined
+        : new URL(identifier).hostname;
+      return userPool.addResourceServer(
+        host ? `ResourceServer-${host}` : "ResourceServer",
+        {
+          identifier,
+          userPoolResourceServerName: host ? `${name} ${host}` : name,
+          scopes: [brokerScope],
+        },
+      );
     });
     const client = userPool.addClient("Client", {
       userPoolClientName: name,
@@ -392,9 +418,9 @@ export class Broker extends Construct {
       ],
       oAuth: {
         flows: { authorizationCodeGrant: true },
-        scopes: [
-          cognito.OAuthScope.resourceServer(resourceServer, brokerScope),
-        ],
+        scopes: resourceServers.map((server) =>
+          cognito.OAuthScope.resourceServer(server, brokerScope),
+        ),
         // Cognito accepts any port on a loopback address.
         callbackUrls: [
           "http://127.0.0.1/callback",
@@ -417,7 +443,7 @@ export class Broker extends Construct {
       issuer: userPool.userPoolProviderUrl,
       address: domain.baseUrl(),
       clientId: client.userPoolClientId,
-      scope: `${name}/${brokerScope.scopeName}`,
+      scope: brokerScope.scopeName,
     };
   }
 }

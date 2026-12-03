@@ -20,12 +20,16 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 9] = [
+const SETTINGS: [(&str, &str); 10] = [
     ("ZAE_TUNNEL_BUILD", "the-build"),
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
     ("ZAE_TUNNEL_CLIENT_ID", "the-client"),
-    ("ZAE_TUNNEL_SCOPE", "zae-tunnel-test/broker"),
+    (
+        "ZAE_TUNNEL_ADDRESSES",
+        "https://abcde12345.execute-api.us-east-1.amazonaws.com https://broker.example",
+    ),
+    ("ZAE_TUNNEL_SCOPE", "broker"),
     ("ZAE_TUNNEL_DEPLOYMENT", "test"),
     ("ZAE_TUNNEL_TABLE", "zae-tunnel-test"),
     ("ZAE_TUNNEL_NODE_ROLE", "zae-tunnel-test-node"),
@@ -156,7 +160,10 @@ async fn the_lambda_serves_the_metadata_document_from_its_settings() {
     let document: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
     assert_eq!(document["build"], "the-build");
     assert_eq!(document["client_id"], "the-client");
-    assert_eq!(document["scope"], "zae-tunnel-test/broker");
+    assert_eq!(
+        document["scope"],
+        "https://abcde12345.execute-api.us-east-1.amazonaws.com/broker"
+    );
     let server = &document["authorization_server"];
     assert_eq!(server["issuer"], "https://pool.example/us-east-1_Pool");
     assert_eq!(

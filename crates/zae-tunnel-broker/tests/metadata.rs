@@ -1,23 +1,26 @@
 //! The metadata document, and what the handler answers elsewhere.
 
 mod alone;
+mod gateway;
 
-use lambda_http::{Body, Request, Response, http::StatusCode};
+use lambda_http::{Body, Response, http::StatusCode, request};
 use serde_json::{Value, json};
-use zae_tunnel_broker::SignIn;
 
+/// Asks with no token, which API Gateway passes on at the document's path.
 async fn ask(method: &str, path: &str) -> Response<Body> {
-    let broker = alone::broker(SignIn {
-        issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
-        address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
-        client_id: "the-client".into(),
-        scope: "zae-tunnel-test/broker".into(),
-    });
-    let request = Request::new(Body::Empty);
-    let (mut head, body) = request.into_parts();
-    head.method = method.parse().unwrap();
-    head.uri = format!("https://broker.example{path}").parse().unwrap();
-    broker.handle(Request::from_parts(head, body)).await
+    ask_at(json!("broker.example"), method, path, json!({})).await
+}
+
+/// Asks at a domain name, with headers of the caller's.
+async fn ask_at(domain: Value, method: &str, path: &str, headers: Value) -> Response<Body> {
+    let mut event = gateway::event("a-person", method, path, "");
+    let context = event["requestContext"].as_object_mut().unwrap();
+    context.remove("authorizer");
+    context.insert("domainName".into(), domain);
+    let given = event["headers"].as_object_mut().unwrap();
+    given.extend(headers.as_object().unwrap().clone());
+    let request = request::from_str(&event.to_string()).unwrap();
+    alone::broker(gateway::sign_in()).handle(request).await
 }
 
 #[tokio::test]
@@ -32,14 +35,14 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
         json!({
             "build": "the-build",
             "client_id": "the-client",
-            "scope": "zae-tunnel-test/broker",
+            "scope": "https://broker.example/broker",
             "authorization_server": {
                 "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool",
                 "authorization_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/authorize",
                 "token_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/token",
                 "revocation_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/revoke",
                 "jwks_uri": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool/.well-known/jwks.json",
-                "scopes_supported": ["zae-tunnel-test/broker"],
+                "scopes_supported": ["https://broker.example/broker"],
                 "response_types_supported": ["code"],
                 "grant_types_supported": ["authorization_code", "refresh_token"],
                 "token_endpoint_auth_methods_supported": ["none"],
@@ -48,6 +51,53 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
             },
         })
     );
+}
+
+#[tokio::test]
+async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
+    for (domain, address) in [
+        ("broker.example", "https://broker.example"),
+        // As a caller may write it.
+        ("Broker.EXAMPLE", "https://broker.example"),
+        (
+            "abcde12345.execute-api.us-east-1.amazonaws.com",
+            "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+        ),
+    ] {
+        // What the caller says of itself changes nothing.
+        let headers = json!({
+            "host": "another.example",
+            "x-forwarded-host": "another.example",
+            "forwarded": "host=another.example",
+        });
+        let answer = ask_at(json!(domain), "GET", "/.well-known/zae-tunnel", headers).await;
+
+        assert_eq!(answer.status(), StatusCode::OK, "{domain}");
+        let document: Value = serde_json::from_slice(answer.body()).unwrap();
+        let scope = format!("{address}/broker");
+        assert_eq!(document["scope"], scope);
+        let server = &document["authorization_server"];
+        assert_eq!(server["scopes_supported"], json!([scope]));
+    }
+}
+
+#[tokio::test]
+async fn an_address_that_is_not_the_brokers_own_has_no_document() {
+    for domain in [
+        json!("another.example"),
+        json!("broker.example.another.example"),
+        json!("broker.example/broker"),
+        json!(""),
+        json!(null),
+    ] {
+        let headers = json!({"host": "broker.example"});
+        let path = "/.well-known/zae-tunnel";
+        let answer = ask_at(domain.clone(), "GET", path, headers).await;
+
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{domain}");
+        let body: Value = serde_json::from_slice(answer.body()).unwrap();
+        assert_eq!(body["error"], "not_found");
+    }
 }
 
 #[tokio::test]
