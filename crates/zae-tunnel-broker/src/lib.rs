@@ -12,14 +12,14 @@
 //! {
 //!   "build": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 //!   "client_id": "1example23456789",
-//!   "scope": "zae-tunnel-test/broker",
+//!   "scope": "https://tunnel.example.com/broker",
 //!   "authorization_server": {
 //!     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example",
 //!     "authorization_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/authorize",
 //!     "token_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/token",
 //!     "revocation_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/revoke",
 //!     "jwks_uri": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example/.well-known/jwks.json",
-//!     "scopes_supported": ["zae-tunnel-test/broker"],
+//!     "scopes_supported": ["https://tunnel.example.com/broker"],
 //!     "response_types_supported": ["code"],
 //!     "grant_types_supported": ["authorization_code", "refresh_token"],
 //!     "token_endpoint_auth_methods_supported": ["none"],
@@ -33,8 +33,9 @@
 //!   zip, in hexadecimal, as the construct deployed it.
 //! - `client_id` is the public app client, for the authorization code grant with
 //!   PKCE. A command line's redirect is `http://127.0.0.1:<any port>/callback`.
-//! - `scope` is the scope to ask for. The broker takes only an access token that
-//!   carries it.
+//! - `scope` is the scope to ask for: the one of the address the document was asked
+//!   for at. The broker takes only an access token that carries the scope of one of
+//!   its own addresses.
 //! - `authorization_server` is RFC 8414 metadata for the user pool. At its
 //!   `revocation_endpoint` a client that signs out revokes its refresh token
 //!   (RFC 7009).
@@ -43,6 +44,12 @@
 //! was given, an origin with no slash at the end, as RFC 8707's `resource`. The access
 //! token then names it as its audience, and the broker takes only a token whose
 //! audience is one of its own addresses.
+//!
+//! Each address is a resource server of the user pool, with the URL as its identifier.
+//! Cognito gives the scope of one only to a sign-in for that one, and refuses another
+//! with `invalid_target`. So the document is served at the broker's own addresses
+//! alone, as API Gateway says it was asked at them. Asked at any other that leads here,
+//! it is `not_found`.
 //!
 //! The path is ours, as RFC 8414 section 3 allows an application, and not
 //! `/.well-known/oauth-authorization-server`: at that path section 3.3 wants
@@ -115,7 +122,7 @@
 //! | `invalid_request` | 400    | The body is not what the call takes                |
 //! | `invalid_name`    | 400    | The name is not one a tunnel can have              |
 //! | `name_taken`      | 409    | The caller already uses the name                   |
-//! | `not_found`       | 404    | There is no such call                              |
+//! | `not_found`       | 404    | There is no such call, or no such address          |
 //! | `unavailable`     | 503    | AWS did not do its part, or not in time: try again |
 //!
 //! API Gateway refuses a call before the broker sees it with a body of its own, which
@@ -150,7 +157,11 @@ pub struct SignIn {
     pub address: String,
     /// The public app client.
     pub client_id: String,
-    /// The scope an access token needs to call the broker.
+    /// The broker's own URLs, each as a client writes it. Each is a resource server of
+    /// the user pool.
+    pub addresses: Vec<String>,
+    /// The name of the scope that an access token needs to call the broker, in each of
+    /// those.
     pub scope: String,
 }
 
@@ -184,7 +195,7 @@ impl Broker {
 
     async fn answer(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         match (request.method(), request.uri().path()) {
-            (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata()),
+            (&Method::GET, "/.well-known/zae-tunnel") => self.metadata(request),
             (&Method::GET, "/tunnels") => self.list(request).await,
             (&Method::POST, "/tunnels") => self.register(request).await,
             _ => Err(Refusal::NotFound),
@@ -210,13 +221,21 @@ impl Broker {
         Ok(json(StatusCode::CREATED, &issued))
     }
 
-    fn metadata(&self) -> Response<Body> {
+    fn metadata(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let SignIn {
             issuer,
             address,
             client_id,
+            addresses,
             scope,
         } = &self.sign_in;
+        // The user pool gives a token for no other address, so one that is not the
+        // broker's own has no sign-in to describe.
+        let asked = caller::address(request).ok_or(Refusal::NotFound)?;
+        if !addresses.contains(&asked) {
+            return Err(Refusal::NotFound);
+        }
+        let scope = format!("{asked}/{scope}");
         let document = json!({
             "build": self.build,
             "client_id": client_id,
@@ -235,7 +254,7 @@ impl Broker {
                 "code_challenge_methods_supported": ["S256"],
             },
         });
-        json(StatusCode::OK, &document)
+        Ok(json(StatusCode::OK, &document))
     }
 }
 

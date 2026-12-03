@@ -105,6 +105,7 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::Cognito::UserPool": 1,
     "AWS::Cognito::UserPoolDomain": 1,
     "AWS::Cognito::UserPoolClient": 1,
+    // AWS's own address.
     "AWS::Cognito::UserPoolResourceServer": 1,
     // The look of the sign-in pages, which do not load without one.
     "AWS::Cognito::ManagedLoginBranding": 1,
@@ -195,16 +196,80 @@ test("only people the owner adds can sign in, with PKCE and a loopback redirect"
   assert.deepEqual(client.AllowedOAuthFlows, ["code"]);
   assert.deepEqual(client.CallbackURLs, ["http://127.0.0.1/callback"]);
   assert.deepEqual(client.ExplicitAuthFlows, ["ALLOW_REFRESH_TOKEN_AUTH"]);
-  assert.equal(server.Identifier, "zae-tunnel-test");
-  assert.deepEqual(
-    server.Scopes.map(({ ScopeName }) => ScopeName),
-    ["broker"],
-  );
-  assert.deepEqual(client.AllowedOAuthScopes.map(text), [
-    "{UserPoolResourceServer}/broker",
-  ]);
   for (const { UserPoolId } of [client, server, domain]) {
     assert.equal(text(UserPoolId), "{UserPool}");
+  }
+});
+
+/** The resource servers, with the scope of each. */
+const resourceServers = (resources) =>
+  all(resources, "AWS::Cognito::UserPoolResourceServer").map(
+    ({ Identifier, Scopes }) => [
+      text(Identifier),
+      ...Scopes.map(({ ScopeName }) => ScopeName),
+    ],
+  );
+
+/** A client's scope, with the identifier in place of the reference to its server. */
+const scopeOf = (resources) => (scope) => {
+  const [server, rest] = scope["Fn::Join"][1];
+  return text(resources[server.Ref].Properties.Identifier) + rest;
+};
+
+/** What each route but the metadata document's takes, one of which will do. */
+const routeScopes = (resources) => {
+  const scopes = all(resources, "AWS::ApiGatewayV2::Route")
+    .filter(({ AuthorizationType }) => AuthorizationType === "JWT")
+    .map(({ AuthorizationScopes }) => AuthorizationScopes.map(text));
+  assert.ok(scopes.length > 0);
+  for (const others of scopes) assert.deepEqual(others, scopes[0]);
+  return scopes[0];
+};
+
+// Cognito gives a token for a resource only with scopes of the resource server whose
+// identifier it is.
+test("each address of the broker is a resource server with the broker's scope", () => {
+  for (const [given, addresses] of [
+    [undefined, ["{Api.ApiEndpoint}"]],
+    [
+      [
+        ...domains,
+        { domainName: "C.Example.COM", certificate: certificate("c") },
+      ],
+      [
+        "{Api.ApiEndpoint}",
+        "https://tunnel.example.com",
+        "https://b.example.com",
+        "https://c.example.com",
+      ],
+    ],
+  ]) {
+    const { resources } = deployment({ props: { domains: given } });
+    const client = only(resources, "AWS::Cognito::UserPoolClient");
+    const scopes = addresses.map((address) => `${address}/broker`);
+
+    assert.deepEqual(
+      resourceServers(resources).sort(),
+      addresses.map((address) => [address, "broker"]).sort(),
+    );
+    assert.deepEqual(
+      client.AllowedOAuthScopes.map(scopeOf(resources)).sort(),
+      [...scopes].sort(),
+    );
+    assert.deepEqual(routeScopes(resources), scopes);
+    assert.deepEqual(audiences(resources), addresses);
+    const { Variables } = only(resources, "AWS::Lambda::Function").Environment;
+    assert.equal(text(Variables.ZAE_TUNNEL_ADDRESSES), addresses.join(" "));
+    assert.equal(Variables.ZAE_TUNNEL_SCOPE, "broker");
+    const names = all(resources, "AWS::Cognito::UserPoolResourceServer").map(
+      ({ Name }) => Name,
+    );
+    assert.equal(new Set(names).size, addresses.length);
+    for (const name of names) {
+      assert.match(name, /^zae-tunnel-test( |$)/);
+      // What Cognito takes as one.
+      assert.match(name, /^[\w\s+=,.@-]{1,256}$/);
+    }
   }
 });
 
@@ -388,6 +453,7 @@ test("every route but the metadata document's needs a token of ours", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
+  const [endpoint] = authorizer.JwtConfiguration.Audience;
 
   assert.deepEqual(
     routes.map((route) => [
@@ -401,7 +467,7 @@ test("every route but the metadata document's needs a token of ours", () => {
       ...["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"].map((method) => [
         `${method} /{proxy+}`,
         "JWT",
-        ["zae-tunnel-test/broker"],
+        [{ "Fn::Join": ["", [endpoint, "/broker"]] }],
         "{ApiAuthorizer}",
       ]),
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
@@ -526,6 +592,8 @@ test("the broker answers at each domain, with its certificate, and reports the f
     ...count(Object.values(before).map(({ Type }) => Type)),
     "AWS::ApiGatewayV2::DomainName": 2,
     "AWS::ApiGatewayV2::ApiMapping": 2,
+    // AWS's own address, and each domain.
+    "AWS::Cognito::UserPoolResourceServer": 3,
   });
 });
 
@@ -581,6 +649,44 @@ test("a domain that is no one address is refused", () => {
   }
 });
 
+test("adding, reordering or removing a domain replaces no other's resource server", () => {
+  const servers = (domains) =>
+    Object.entries(deployment({ props: { domains } }).resources)
+      .filter(([, { Type }]) => Type === "AWS::Cognito::UserPoolResourceServer")
+      .map(([id, { Properties }]) => `${id} ${JSON.stringify(Properties)}`)
+      .sort();
+
+  const both = servers(domains);
+  assert.equal(both.length, 3);
+  assert.deepEqual(servers([...domains].reverse()), both);
+  const [first, second] = domains;
+  for (const fewer of [[first], [second], []]) {
+    const left = servers(fewer);
+    assert.equal(left.length, fewer.length + 1);
+    for (const server of left) assert.ok(both.includes(server), server);
+  }
+  // The name in other letters is the same address.
+  const upper = { ...first, domainName: first.domainName.toUpperCase() };
+  assert.deepEqual(servers([upper, second]), both);
+});
+
+// API Gateway takes 10 scopes for a route, and AWS's own address has one.
+test("more domains than API Gateway takes scopes for are refused", () => {
+  const some = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      domainName: `${i}.example.com`,
+      certificate: certificate(`${i}`),
+    }));
+  assert.equal(
+    routeScopes(deployment({ props: { domains: some(9) } }).resources).length,
+    10,
+  );
+  assert.throws(
+    () => deployment({ props: { domains: some(10) } }),
+    /^Error: domains .* 9 /,
+  );
+});
+
 test("adding, reordering or removing a domain replaces no other", () => {
   const names = (domains) =>
     Object.entries(deployment({ props: { domains } }).resources)
@@ -609,7 +715,8 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     ZAE_TUNNEL_SIGN_IN_ADDRESS:
       "https://{UserPoolSignIn}.auth.{AWS::Region}.amazoncognito.com",
     ZAE_TUNNEL_CLIENT_ID: "{UserPoolClient}",
-    ZAE_TUNNEL_SCOPE: "zae-tunnel-test/broker",
+    ZAE_TUNNEL_ADDRESSES: "{Api.ApiEndpoint}",
+    ZAE_TUNNEL_SCOPE: "broker",
     ZAE_TUNNEL_DEPLOYMENT: "test",
     ZAE_TUNNEL_TABLE: "{Table}",
     ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",

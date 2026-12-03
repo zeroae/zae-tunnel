@@ -19,7 +19,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 ## What it creates
 
-- A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client and the scope `zae-tunnel-<id>/broker`. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
+- A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda behind it with its log group. Logs are kept for a month.
 - A DynamoDB table, and the KMS key that signs grants (about $1 a month, the only fixed cost).
 - The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates.
@@ -48,7 +48,7 @@ In a format, `{name}` is the construct's own name for the role or policy: `zae-t
 
 ### Domain names
 
-The first of `domains` is in the broker's URL. Each is one name, with no wildcard. The construct makes neither the certificates, which have to be in the broker's region, nor the DNS records:
+The first of `domains` is in the broker's URL. Each is one name, with no wildcard, and there are up to 9: API Gateway takes 10 scopes for a route, and AWS's own address has one. The construct makes neither the certificates, which have to be in the broker's region, nor the DNS records:
 
 ```ts
 const broker = new Broker(stack, "home", {
@@ -73,7 +73,7 @@ AWS's own address for the broker stays open too, so a domain added later strands
 
 A page signs in with one of the `pageRedirects` and calls the broker from one of the `pageOrigins`, with the headers `authorization` and `content-type`. Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`. Neither takes a wildcard. An origin is written as a browser sends it, with no path and no slash at the end. At a loopback address Cognito accepts any port; an origin names its port.
 
-A page asks for a token for this broker: in its request to the `authorization_endpoint` it sends the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience. To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`.
+A page asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL, and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience. To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`.
 
 ### Deleting a deployment
 

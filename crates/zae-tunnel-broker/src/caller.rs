@@ -1,12 +1,25 @@
 //! Who calls, as API Gateway verified it.
 
 use lambda_http::{
-    Request, RequestExt,
-    request::{RequestContext, RequestContext::ApiGatewayV2},
+    Request, RequestExt, aws_lambda_events::apigw::ApiGatewayV2httpRequestContext,
+    request::RequestContext::ApiGatewayV2,
 };
 use zae_tunnel_types::Owner;
 
 use crate::answer::Refusal;
+
+/// The URL the broker was asked at, as API Gateway says and no header does.
+pub(crate) fn address(request: &Request) -> Option<String> {
+    let domain = gateway(request)?.domain_name.as_ref()?;
+    Some(format!("https://{}", domain.to_ascii_lowercase()))
+}
+
+fn gateway(request: &Request) -> Option<&ApiGatewayV2httpRequestContext> {
+    match request.request_context_ref() {
+        Some(ApiGatewayV2(context)) => Some(context),
+        _ => None,
+    }
+}
 
 /// A person whose access token API Gateway has verified, and where they called.
 pub(crate) struct Caller {
@@ -18,16 +31,13 @@ pub(crate) struct Caller {
 impl Caller {
     /// The caller, from nothing that the caller sends.
     pub(crate) fn of(request: &Request) -> Result<Caller, Refusal> {
-        let context: Option<&RequestContext> = request.request_context_ref();
-        let Some(ApiGatewayV2(context)) = context else {
-            return Err(Refusal::SignInNeeded);
-        };
+        let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
         let id = token.and_then(|token| token.claims.get("sub"));
-        match (id, &context.domain_name) {
-            (Some(id), Some(domain)) if !id.is_empty() => Ok(Caller {
+        match (id, address(request)) {
+            (Some(id), Some(broker)) if !id.is_empty() => Ok(Caller {
                 owner: Owner::user(id),
-                broker: format!("https://{domain}"),
+                broker,
             }),
             _ => Err(Refusal::SignInNeeded),
         }

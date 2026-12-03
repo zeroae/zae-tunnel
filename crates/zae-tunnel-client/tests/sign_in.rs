@@ -141,6 +141,8 @@ async fn a_token_from_another_deployments_sign_in_is_of_no_use_there() {
     // It names the other deployment's real sign-in, client and scope.
     let document = deployment.state().document.clone();
     hostile.state().document = document;
+    // A server that gives a token for whatever resource it is asked for.
+    deployment.state().refuses_targets = false;
     let machine = Machine::new(&hostile);
 
     machine.sign_in().await.unwrap();
@@ -170,6 +172,28 @@ async fn a_token_from_another_deployments_sign_in_is_of_no_use_there() {
         async move { Ok(token) }
     });
     own.unwrap().tunnels().await.unwrap();
+}
+
+#[tokio::test]
+async fn another_deployments_sign_in_gives_a_hostile_broker_nothing() {
+    let deployment = Deployment::start().await;
+    let hostile = Deployment::start().await;
+    let document = deployment.state().document.clone();
+    let its_own = json!({"scope": format!("{}/broker", hostile.url)});
+    for (scope, named) in [(json!({}), "invalid_target: "), (its_own, "invalid_scope")] {
+        let mut document = document.clone();
+        merge(&mut document, &scope);
+        hostile.state().document = document;
+        let machine = Machine::new(&hostile);
+
+        let error = machine.sign_in().await.unwrap_err();
+
+        assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+        assert!(error.to_string().contains(named), "{error}");
+        machine.sign_in.access_token().await.unwrap_err();
+    }
+    assert_eq!(deployment.state().access_tokens, [""; 0]);
+    assert_eq!(hostile.state().brought, [""; 0]);
 }
 
 #[tokio::test]
@@ -533,7 +557,7 @@ type Change = fn(&mut stand_in::State);
 
 /// What makes the access token one that the broker would not take, each with a word
 /// of the reason.
-const NOT_TAKEN: [(&str, Change); 20] = [
+const NOT_TAKEN: [(&str, Change); 22] = [
     ("no audience", |state| state.claims = json!({"aud": null})),
     ("another audience", |state| {
         state.claims = json!({"aud": ""})
@@ -561,8 +585,15 @@ const NOT_TAKEN: [(&str, Change); 20] = [
     }),
     ("scope", |state| state.claims = json!({"scope": null})),
     ("scope", |state| state.claims = json!({"scope": "openid"})),
+    (
+        "scope",
+        |state| state.claims = json!({"scope": format!("{}/broker-2", state.addresses[0])}),
+    ),
     ("scope", |state| {
-        state.claims = json!({"scope": "zae-tunnel-test/broker-2"})
+        state.claims = json!({"scope": "https://another.example/broker"})
+    }),
+    ("scope", |state| {
+        state.claims = json!({"scope": state.addresses[0]})
     }),
     ("scope", |state| {
         state.token_answer = json!({"scope": "openid"})
