@@ -3,9 +3,11 @@
 
 mod clock;
 pub mod session;
+pub mod tunnel;
 pub mod yamux;
 
 pub use clock::UnixMillis;
+pub use zae_tunnel_grant as grant;
 
 /// The version of zae-tunnel this core was built as. One version covers every
 /// crate and package.

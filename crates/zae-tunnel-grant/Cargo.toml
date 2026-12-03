@@ -1,0 +1,17 @@
+[package]
+name = "zae-tunnel-grant"
+description = "A grant: what the broker signs and the agent's core checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+data-encoding = { version = "2", default-features = false, features = ["alloc"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
