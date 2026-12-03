@@ -2,7 +2,7 @@
 
 What crosses between the agent and AWS's services, and between it and the broker, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
 
-The first four are of a live run on 2026-12-03, reporting the version 3.3.5828.0. `report.jsonl` is written as the agent records it, against the tests' stand-in, and is of no live run. To replace them, run it again as below.
+These are of a live run on 2026-12-03, reporting the version 3.3.5828.0. To replace them, run it again as below.
 
 | File              | What crossed                                         |
 | ----------------- | ---------------------------------------------------- |
