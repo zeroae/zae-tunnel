@@ -2,8 +2,7 @@
 
 use std::{fmt, sync::Arc, time::Duration};
 
-use futures_util::{FutureExt, future::BoxFuture};
-use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
+use http::{Request, Response};
 use reqwest::redirect;
 use rustls::ClientConfig;
 use rustls_platform_verifier::BuilderVerifierExt;
@@ -13,11 +12,11 @@ use crate::Error;
 /// More than any answer we ask for.
 const LARGEST_ANSWER: usize = 1 << 20;
 
-pub(super) struct Http(reqwest::Client);
+pub(crate) struct Http(reqwest::Client);
 
 /// Why there is no answer. It says nothing of what was sent.
 #[derive(Debug)]
-pub(super) struct Unreachable(String);
+pub(crate) struct Unreachable(String);
 
 impl fmt::Display for Unreachable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -34,7 +33,7 @@ impl From<Unreachable> for Error {
 }
 
 impl Http {
-    pub(super) fn new() -> Result<Http, Error> {
+    pub(crate) fn new() -> Result<Http, Error> {
         let no_tls = |error: String| Error::BrokerUnreachable(format!("no TLS: {error}"));
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let tls = ClientConfig::builder_with_provider(provider)
@@ -54,7 +53,8 @@ impl Http {
     }
 
     /// Asks for a JSON document.
-    pub(super) async fn get(&self, url: &str) -> Result<Vec<u8>, Unreachable> {
+    #[cfg(feature = "sign-in")]
+    pub(crate) async fn get(&self, url: &str) -> Result<Vec<u8>, Unreachable> {
         let request = http::Request::get(url).body(Vec::new());
         let request = request.map_err(|error| Unreachable(format!("{url}: {error}")))?;
         let answer = self.send(request).await?;
@@ -67,7 +67,10 @@ impl Http {
         Ok(answer.into_body())
     }
 
-    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, Unreachable> {
+    pub(crate) async fn send(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> Result<Response<Vec<u8>>, Unreachable> {
         let host = request.uri().authority().map(ToString::to_string);
         let host = host.unwrap_or_default();
         let failed = |error: reqwest::Error| {
@@ -91,18 +94,9 @@ impl Http {
             }
             body.extend_from_slice(&part);
         }
-        let mut whole = HttpResponse::new(body);
+        let mut whole = Response::new(body);
         *whole.status_mut() = status;
         *whole.headers_mut() = std::mem::take(answer.headers_mut());
         Ok(whole)
-    }
-}
-
-impl<'c> AsyncHttpClient<'c> for Http {
-    type Error = Unreachable;
-    type Future = BoxFuture<'c, Result<HttpResponse, Unreachable>>;
-
-    fn call(&'c self, request: HttpRequest) -> Self::Future {
-        self.send(request).boxed()
     }
 }

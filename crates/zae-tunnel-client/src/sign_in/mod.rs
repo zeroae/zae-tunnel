@@ -13,13 +13,16 @@ use futures_util::{
 };
 
 mod callback;
-mod http;
 mod server;
 mod store;
 
-use crate::{AccessToken, Error, broker::Broker};
+use crate::{
+    AccessToken, Error,
+    broker::Broker,
+    http::{Http, Unreachable},
+};
 use callback::Callback;
-use http::Http;
+use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
 use server::{Server, Tokens};
 use store::Store;
 
@@ -232,23 +235,19 @@ impl From<Tokens> for Token {
     }
 }
 
+impl<'c> AsyncHttpClient<'c> for Http {
+    type Error = Unreachable;
+    type Future = BoxFuture<'c, Result<HttpResponse, Unreachable>>;
+
+    fn call(&'c self, request: HttpRequest) -> Self::Future {
+        self.send(request).boxed()
+    }
+}
+
 impl fmt::Debug for SignIn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SignIn")
             .field("broker", &self.0.broker.as_str())
             .finish_non_exhaustive()
-    }
-}
-
-/// The words of an OAuth error, for a person to read. What RFC 6749 does not allow
-/// in them is left out.
-fn words(error: &str, description: Option<&str>) -> String {
-    let allowed = |text: &str| -> String {
-        let allowed = |c: &char| matches!(c, ' '..='~') && !matches!(c, '"' | '\\');
-        text.chars().filter(allowed).take(200).collect()
-    };
-    match description {
-        Some(description) => format!("{}: {}", allowed(error), allowed(description)),
-        None => allowed(error),
     }
 }

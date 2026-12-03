@@ -41,12 +41,96 @@
 //! user pool.
 //!
 //! A client ignores a member it does not know, so the document can grow.
+//!
+//! # An owner's calls
+//!
+//! Each carries the person's access token as `Authorization: Bearer <token>`, and
+//! the person is the one the token names. Every body is JSON, and both sides ignore
+//! a member they do not know.
+//!
+//! ## `POST /tunnels`
+//!
+//! Issues a registration code for a named tunnel. It is asked for with the tunnel's
+//! name, up to 63 lower case letters and digits with single hyphens between them:
+//!
+//! ```json
+//! {"name": "home"}
+//! ```
+//!
+//! and answered with status 201 and the code, which is a secret, and the seconds it
+//! holds:
+//!
+//! ```json
+//! {"name": "home", "code": "zt1_eyJicm9rZXIi...", "expires_in": 600}
+//! ```
+//!
+//! What the code holds is said at [`RegistrationCode`]. It registers one machine,
+//! once. A name is unique among its owner's tunnels: while a code holds, or once a
+//! box has used it, another for the same name is refused. A code that ran out unused
+//! leaves its name free, and so does a call that failed, at the latest when the code
+//! would have run out.
+//!
+//! ## `GET /tunnels`
+//!
+//! Lists the caller's tunnels, by name, with each one's mappings as its box last
+//! reported them:
+//!
+//! ```json
+//! {
+//!   "tunnels": [
+//!     {
+//!       "name": "desk",
+//!       "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}]
+//!     },
+//!     {"name": "home", "code_expires_in": 540, "mappings": []}
+//!   ]
+//! }
+//! ```
+//!
+//! `code_expires_in` is the seconds left to use the tunnel's registration code, while
+//! no box has. A tunnel whose code ran out unused is not listed: no box has it, and
+//! its name is free.
+//!
+//! # Errors
+//!
+//! A call that is refused is answered with a name to act on, which does not change,
+//! and a reason to read:
+//!
+//! ```json
+//! {"error": "name_taken", "message": "you already have a tunnel named home"}
+//! ```
+//!
+//! | `error`           | Status | Why                                                |
+//! | ----------------- | ------ | -------------------------------------------------- |
+//! | `sign_in_needed`  | 401    | The call carries no person's access token          |
+//! | `invalid_request` | 400    | The body is not what the call takes                |
+//! | `invalid_name`    | 400    | The name is not one a tunnel can have              |
+//! | `name_taken`      | 409    | The caller already uses the name                   |
+//! | `not_found`       | 404    | There is no such call                              |
+//! | `unavailable`     | 503    | AWS did not do its part, or not in time: try again |
+//!
+//! API Gateway refuses a call before the broker sees it with a body of its own, which
+//! has a `message` and no `error`: 401 for a token that does not hold, 403 for one
+//! that does not carry the scope.
+//!
+//! [`RegistrationCode`]: zae_tunnel_types::RegistrationCode
 
+mod answer;
+mod caller;
+mod tunnels;
+
+use std::time::Duration;
+
+use answer::{Refusal, json};
+use caller::Caller;
 use lambda_http::{
     Body, Request, Response,
-    http::{HeaderValue, Method, StatusCode, header},
+    http::{Method, StatusCode},
 };
+use serde::Deserialize;
 use serde_json::json;
+use tokio::time::timeout;
+pub use tunnels::{Settings, Tunnels};
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -66,20 +150,55 @@ pub struct SignIn {
 pub struct Broker {
     sign_in: SignIn,
     build: String,
+    tunnels: Tunnels,
 }
 
 impl Broker {
     /// `build` is what the metadata document says of the program itself.
-    pub fn new(sign_in: SignIn, build: String) -> Broker {
-        Broker { sign_in, build }
+    pub fn new(sign_in: SignIn, build: String, tunnels: Tunnels) -> Broker {
+        Broker {
+            sign_in,
+            build,
+            tunnels,
+        }
     }
 
     /// Answers one call. It never fails: what it cannot answer is a status.
     pub async fn handle(&self, request: Request) -> Response<Body> {
+        let answer = timeout(LONGEST, self.answer(&request)).await;
+        let answer = answer.unwrap_or_else(|_| {
+            tracing::error!("stopped after {LONGEST:?}");
+            Err(Refusal::Unavailable)
+        });
+        answer.unwrap_or_else(|refusal| refusal.answer())
+    }
+
+    async fn answer(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         match (request.method(), request.uri().path()) {
-            (&Method::GET, "/.well-known/zae-tunnel") => self.metadata(),
-            _ => status(StatusCode::NOT_FOUND),
+            (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata()),
+            (&Method::GET, "/tunnels") => self.list(request).await,
+            (&Method::POST, "/tunnels") => self.register(request).await,
+            _ => Err(Refusal::NotFound),
         }
+    }
+
+    async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request)?;
+        let tunnels = self.tunnels.list(&caller.owner).await?;
+        Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
+    }
+
+    async fn register(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request)?;
+        let body = Some(request.body()).filter(|body| body.len() <= LARGEST_BODY);
+        let body = body.and_then(|body| serde_json::from_slice(body).ok());
+        let Registration { name } = body.ok_or(Refusal::InvalidRequest)?;
+        let name = name.parse().map_err(Refusal::InvalidName)?;
+        let issued = self
+            .tunnels
+            .register(&caller.owner, name, caller.broker)
+            .await?;
+        Ok(json(StatusCode::CREATED, &issued))
     }
 
     fn metadata(&self) -> Response<Body> {
@@ -105,17 +224,18 @@ impl Broker {
                 "code_challenge_methods_supported": ["S256"],
             },
         });
-        let mut response = Response::new(document.to_string().into());
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-        response
+        json(StatusCode::OK, &document)
     }
 }
 
-fn status(status: StatusCode) -> Response<Body> {
-    let mut response = Response::new(Body::Empty);
-    *response.status_mut() = status;
-    response
+/// How long a call may take. The Lambda has longer, so that the caller is told.
+const LONGEST: Duration = Duration::from_secs(14);
+
+/// More than any call needs.
+const LARGEST_BODY: usize = 4096;
+
+/// What a person sends for a registration code.
+#[derive(Deserialize)]
+struct Registration {
+    name: String,
 }

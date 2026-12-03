@@ -1,17 +1,18 @@
 //! The metadata document, and what the handler answers elsewhere.
 
+mod alone;
+
 use lambda_http::{Body, Request, Response, http::StatusCode};
 use serde_json::{Value, json};
-use zae_tunnel_broker::{Broker, SignIn};
+use zae_tunnel_broker::SignIn;
 
 async fn ask(method: &str, path: &str) -> Response<Body> {
-    let sign_in = SignIn {
+    let broker = alone::broker(SignIn {
         issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
         address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
         client_id: "the-client".into(),
         scope: "zae-tunnel-test/broker".into(),
-    };
-    let broker = Broker::new(sign_in, "the-build".into());
+    });
     let request = Request::new(Body::Empty);
     let (mut head, body) = request.into_parts();
     head.method = method.parse().unwrap();
@@ -51,7 +52,8 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
 async fn any_other_call_is_not_found() {
     for (method, path) in [
         ("GET", "/"),
-        ("GET", "/tunnels"),
+        ("GET", "/tunnels/"),
+        ("DELETE", "/tunnels"),
         ("GET", "/.well-known/zae-tunnel/more"),
         ("GET", "/prod/.well-known/zae-tunnel"),
         ("POST", "/.well-known/zae-tunnel"),

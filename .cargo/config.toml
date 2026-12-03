@@ -1,4 +1,5 @@
 # The broker's Lambda: a static program for arm64, linked by the linker that comes
-# with Rust, so any machine builds it with no cross toolchain.
+# with Rust. Its TLS is compiled by the C compiler that
+# packages/zae-tunnel-cdk/build-lambda.mjs names.
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"

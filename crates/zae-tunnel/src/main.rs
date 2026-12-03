@@ -1,12 +1,17 @@
-//! The one program of zae-tunnel. Its commands for signing in to a deployment are
-//! here; each takes one value, the broker's URL, and reads everything else from the
-//! broker:
+//! The one program of zae-tunnel. Its commands for signing in to a deployment and for
+//! an owner's tunnels are here; each takes the broker's URL, and reads everything else
+//! of the deployment from the broker:
 //!
 //! - `zae-tunnel sign-in <BROKER>` signs a person in through their browser. It prints
 //!   the address it opens, so a browser that does not open can be given it by hand.
 //! - `zae-tunnel status <BROKER>` says whether the sign-in still holds. It renews the
 //!   access token, and asks nothing.
 //! - `zae-tunnel sign-out <BROKER>` removes the sign-in from this machine.
+//! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
+//!   a tunnel of that name on a box. It prints the code alone on its standard output,
+//!   and how long it holds on its standard error. The code is a secret while it holds.
+//! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its mappings.
+//!   One that no box has registered yet is listed while its code holds.
 //!
 //! A command that fails prints an error of `zae_tunnel_client::Error` by its name, as
 //! in `sign-in needed: not signed in to https://broker.example`, and exits with 1.
@@ -33,7 +38,7 @@ use std::{
 };
 
 use clap::{Args, Parser, Subcommand};
-use zae_tunnel_client::{Client, Error, SignIn};
+use zae_tunnel_client::{Client, Error, Mapping, SignIn, Tunnel};
 
 const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
@@ -61,6 +66,16 @@ enum Commands {
     Status(Deployment),
     /// Sign out of a deployment on this machine
     SignOut(Deployment),
+    /// Get a one-use code that registers a tunnel on a box
+    RegistrationCode {
+        #[command(flatten)]
+        deployment: Deployment,
+        /// The tunnel's name: up to 63 lower case letters and digits, with single
+        /// hyphens between them
+        name: String,
+    },
+    /// List your tunnels and their mappings
+    Tunnels(Deployment),
 }
 
 #[derive(Args)]
@@ -99,12 +114,7 @@ async fn run(command: Commands) -> Result<String, String> {
             Ok(format!("Signed in to {broker}."))
         }
         Commands::Status(Deployment { broker }) => {
-            let sign_in = sign_in(&broker)?;
-            let client = Client::new(&broker, move || {
-                let sign_in = sign_in.clone();
-                async move { sign_in.access_token().await }
-            });
-            let token = client.map_err(|e| e.to_string())?.access_token().await;
+            let token = client(&broker)?.access_token().await;
             token.map_err(|error| advice(&error, &broker))?;
             Ok(format!("Signed in to {broker}."))
         }
@@ -113,7 +123,62 @@ async fn run(command: Commands) -> Result<String, String> {
             sign_out.map_err(|error| format!("the sign-in cannot be removed: {error}"))?;
             Ok(format!("Signed out of {broker}."))
         }
+        Commands::RegistrationCode { deployment, name } => {
+            let broker = deployment.broker;
+            let code = client(&broker)?.registration_code(&name).await;
+            let code = code.map_err(|error| advice(&error, &broker))?;
+            eprintln!(
+                "Paste this code on the box within {} to register {name}. It works once:",
+                minutes(code.expires_in().as_secs()),
+            );
+            Ok(code.secret().to_owned())
+        }
+        Commands::Tunnels(Deployment { broker }) => {
+            let tunnels = client(&broker)?.tunnels().await;
+            let tunnels = tunnels.map_err(|error| advice(&error, &broker))?;
+            if tunnels.is_empty() {
+                return Ok("You have no tunnels.".into());
+            }
+            let lines = tunnels.iter().flat_map(lines);
+            Ok(lines.collect::<Vec<_>>().join("\n"))
+        }
     }
+}
+
+/// What is said of a tunnel.
+fn lines(tunnel: &Tunnel) -> Vec<String> {
+    let mut lines = vec![tunnel.name.to_string()];
+    if let Some(seconds) = tunnel.code_expires_in {
+        let left = minutes(seconds);
+        lines.push(format!(
+            "  not registered yet: its code holds for {left} more"
+        ));
+    }
+    for Mapping { name, host, port } in &tunnel.mappings {
+        lines.push(format!("  {name}  {host}:{port}"));
+    }
+    if tunnel.mappings.is_empty() {
+        lines.push("  no mappings".into());
+    }
+    lines
+}
+
+/// The time in minutes, the last one begun.
+fn minutes(seconds: u64) -> String {
+    match seconds.div_ceil(60) {
+        1 => "1 minute".into(),
+        minutes => format!("{minutes} minutes"),
+    }
+}
+
+/// The client of whoever is signed in.
+fn client(broker: &str) -> Result<Client, String> {
+    let sign_in = sign_in(broker)?;
+    let client = Client::new(broker, move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    });
+    client.map_err(|error| error.to_string())
 }
 
 /// The error, and what to do about it where that is known.

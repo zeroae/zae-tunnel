@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { App, Aws, Stack, Stage } from "aws-cdk-lib";
+import { App, Aws, Duration, Stack, Stage } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
@@ -502,7 +502,7 @@ test("adding, reordering or removing a domain replaces no other", () => {
   assert.ok(both.includes(names(domains.slice(1))[0]));
 });
 
-test("the Lambda is told where and how to sign in", () => {
+test("the Lambda is told how to sign in and what the deployment is", () => {
   const { resources } = deployment();
   const { Environment, Architectures, Runtime, Role } = only(
     resources,
@@ -512,14 +512,46 @@ test("the Lambda is told where and how to sign in", () => {
   assert.deepEqual(Architectures, ["arm64"]);
   assert.equal(Runtime, "provided.al2023");
   assert.equal(text(Role), "{BrokerRole.Arn}");
-  const { ZAE_TUNNEL_BUILD, ...signIn } = Environment.Variables;
-  assert.deepEqual(mapValues(signIn, text), {
+  const { ZAE_TUNNEL_BUILD, ...told } = Environment.Variables;
+  assert.deepEqual(mapValues(told, text), {
     ZAE_TUNNEL_ISSUER: "{UserPool.ProviderURL}",
     ZAE_TUNNEL_SIGN_IN_ADDRESS:
       "https://{UserPoolSignIn}.auth.{AWS::Region}.amazoncognito.com",
     ZAE_TUNNEL_CLIENT_ID: "{UserPoolClient}",
     ZAE_TUNNEL_SCOPE: "zae-tunnel-test/broker",
+    ZAE_TUNNEL_DEPLOYMENT: "test",
+    ZAE_TUNNEL_TABLE: "{Table}",
+    ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
+    ZAE_TUNNEL_CODE_MINUTES: "10",
   });
+});
+
+// The broker stops a call itself after 14 seconds, and API Gateway after 30.
+test("the Lambda has the time to answer what the broker stops", () => {
+  const { Timeout } = only(deployment().resources, "AWS::Lambda::Function");
+
+  assert.equal(Timeout, 20);
+});
+
+test("a registration code holds for as many minutes as are given", () => {
+  const minutes = (registrationCodeLife) =>
+    only(
+      deployment({ props: { registrationCodeLife } }).resources,
+      "AWS::Lambda::Function",
+    ).Environment.Variables.ZAE_TUNNEL_CODE_MINUTES;
+
+  assert.equal(minutes(Duration.minutes(1)), "1");
+  assert.equal(minutes(Duration.seconds(300)), "5");
+  assert.equal(minutes(Duration.hours(1)), "60");
+  for (const refused of [
+    Duration.seconds(0),
+    Duration.seconds(59),
+    Duration.seconds(90),
+    Duration.minutes(61),
+    Duration.days(1),
+  ]) {
+    assert.throws(() => minutes(refused), /^Error: registrationCodeLife /);
+  }
 });
 
 test("the Lambda is told which build it is, and one program is one build", () => {

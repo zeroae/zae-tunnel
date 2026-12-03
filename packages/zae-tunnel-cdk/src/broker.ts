@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Aws, Fn, RemovalPolicy, Stack, Tags, Token } from "aws-cdk-lib";
+import {
+  Aws,
+  Duration,
+  Fn,
+  RemovalPolicy,
+  Stack,
+  Tags,
+  Token,
+} from "aws-cdk-lib";
 import * as apigateway from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -74,6 +82,14 @@ export interface BrokerProps {
    * @default - none: no page may call the broker
    */
   readonly pageOrigins?: string[];
+
+  /**
+   * How long a registration code can be used, in whole minutes: up to an hour. The
+   * code holds its tunnel's name as long.
+   *
+   * @default Duration.minutes(10)
+   */
+  readonly registrationCodeLife?: Duration;
 
   /**
    * Whether the deployment is meant to be thrown away.
@@ -245,6 +261,8 @@ export class Broker extends Construct {
       code: lambda.Code.fromAsset(program),
       role: brokerRole,
       logGroup,
+      // The broker answers within 14 seconds, whatever AWS does.
+      timeout: Duration.seconds(20),
       environment: {
         // The program's own hash, so that only a new program is a new build.
         ZAE_TUNNEL_BUILD: createHash("sha256")
@@ -254,6 +272,10 @@ export class Broker extends Construct {
         ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
         ZAE_TUNNEL_SCOPE: signIn.scope,
+        ZAE_TUNNEL_DEPLOYMENT: deployment,
+        ZAE_TUNNEL_TABLE: table.tableName,
+        ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
+        ZAE_TUNNEL_CODE_MINUTES: codeMinutes(props.registrationCodeLife),
       },
     });
 
@@ -428,6 +450,16 @@ function deploymentId(id: string): string {
     );
   }
   return deployment;
+}
+
+function codeMinutes(life = Duration.minutes(10)): string {
+  const seconds = life.toSeconds();
+  if (seconds < 60 || seconds > 3600 || seconds % 60 !== 0) {
+    throw new Error(
+      `registrationCodeLife takes whole minutes, from 1 to 60, not ${life.toHumanString()}`,
+    );
+  }
+  return String(seconds / 60);
 }
 
 function formatted(

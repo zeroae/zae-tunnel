@@ -4,18 +4,28 @@
 //! token. The function is the app's own when the app already signs its users in to
 //! the deployment's user pool. Otherwise it is `SignIn`'s, our own sign-in, which is
 //! an optional part: the feature `sign-in`, on by default.
+//!
+//! A client [lists](Client::tunnels) its person's tunnels with their mappings, and
+//! gets a [registration code](Client::registration_code) for a new one. The calls are
+//! made within a Tokio runtime with its I/O and time enabled. Each ends within 30
+//! seconds of getting the token.
 
 mod broker;
 mod error;
+mod http;
 #[cfg(feature = "sign-in")]
 mod sign_in;
+mod tunnels;
 
 use std::{fmt, pin::Pin};
 
 use broker::Broker;
 pub use error::Error;
+use http::Http;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
+pub use tunnels::RegistrationCode;
+pub use zae_tunnel_types::{Mapping, Tunnel, TunnelName};
 
 /// An access token for the broker. It is a secret, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq)]
@@ -43,6 +53,7 @@ type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Sen
 /// A person's client of one broker. It holds no AWS credentials.
 pub struct Client {
     broker: Broker,
+    http: Http,
     access_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
 }
 
@@ -59,6 +70,7 @@ impl Client {
     {
         Ok(Client {
             broker: Broker::parse(broker)?,
+            http: Http::new()?,
             access_token: Box::new(move || Box::pin(access_token())),
         })
     }

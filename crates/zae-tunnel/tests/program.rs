@@ -6,6 +6,7 @@ mod stand_in;
 
 use std::{path::Path, process::Stdio, time::Duration};
 
+use serde_json::json;
 use stand_in::{Deployment, files, get, sign_in_at};
 use tempfile::TempDir;
 use tokio::{
@@ -222,6 +223,68 @@ async fn a_sign_in_is_kept_in_the_users_own_configuration_folder() {
 }
 
 #[tokio::test]
+async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+
+    let none = run(home.path(), &["tunnels", url]).await;
+    assert!(none.succeeded, "{none:?}");
+    assert_eq!(none.stdout, "You have no tunnels.\n");
+
+    let code = run(home.path(), &["registration-code", url, "home"]).await;
+    assert!(code.succeeded, "{code:?}");
+    // Alone, so that it can be copied or piped whole.
+    let given = deployment.state().registration_codes[0].clone();
+    assert_eq!(code.stdout, format!("{given}\n"));
+    assert!(!code.stderr.contains(&given), "{code:?}");
+    assert!(code.stderr.contains("home"), "{code:?}");
+    assert!(code.stderr.contains("10 minutes"), "{code:?}");
+
+    let mapping = |name: &str, port| json!({"name": name, "host": "127.0.0.1", "port": port});
+    deployment.state().tunnels.push(json!({
+        "name": "desk",
+        "mappings": [mapping("web", 8080), mapping("ssh", 22)],
+    }));
+    let listed = run(home.path(), &["tunnels", url]).await;
+    assert!(listed.succeeded, "{listed:?}");
+    assert_eq!(
+        listed.stdout,
+        "home\n  not registered yet: its code holds for 10 minutes more\n  no mappings\n\
+         desk\n  web  127.0.0.1:8080\n  ssh  127.0.0.1:22\n",
+    );
+    assert_eq!(listed.stderr, "");
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+    let ask = async |name| run(home.path(), &["registration-code", url, name]).await;
+    assert!(ask("home").await.succeeded);
+
+    let taken = ask("home").await;
+    assert!(!taken.succeeded);
+    assert_eq!(taken.stdout, "");
+    assert!(taken.stderr.starts_with("name taken: "), "{taken:?}");
+
+    let invalid = ask("Home").await;
+    assert!(!invalid.succeeded);
+    assert!(invalid.stderr.starts_with("invalid name: "), "{invalid:?}");
+
+    // The token the sign-in gives is one the broker takes no more.
+    let refused = r#"{"message":"Unauthorized"}"#.to_owned();
+    let refused = (401, "application/json", refused);
+    deployment.state().answers.insert("/tunnels", refused);
+    for arguments in [&["tunnels", url][..], &["registration-code", url, "desk"]] {
+        let run = run(home.path(), arguments).await;
+        assert!(!run.succeeded);
+        assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+        let next = format!("zae-tunnel sign-in {url}");
+        assert!(run.stderr.contains(&next), "{run:?}");
+    }
+}
+
+#[tokio::test]
 async fn the_help_says_what_the_commands_do() {
     let home = tempfile::tempdir().unwrap();
 
@@ -231,12 +294,20 @@ async fn the_help_says_what_the_commands_do() {
         "sign-in",
         "sign-out",
         "status",
+        "registration-code",
+        "tunnels",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
     ] {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
-    for command in ["sign-in", "sign-out", "status"] {
+    for command in [
+        "sign-in",
+        "sign-out",
+        "status",
+        "registration-code",
+        "tunnels",
+    ] {
         let help = run(home.path(), &[command, "--help"]).await;
         assert!(help.stdout.contains("<BROKER>"), "{help:?}");
     }

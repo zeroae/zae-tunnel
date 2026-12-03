@@ -24,8 +24,7 @@ use tokio::{
 };
 use url::{Url, form_urlencoded};
 
-use super::words;
-use crate::Error;
+use crate::{Error, error::words};
 
 /// How long a browser has to ask and to take its page.
 const PATIENCE: Duration = Duration::from_secs(5);

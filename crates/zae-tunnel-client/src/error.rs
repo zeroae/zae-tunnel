@@ -10,6 +10,10 @@ pub enum Error {
     /// The broker, or the authorization server it names, cannot be reached or
     /// answers something else than it should.
     BrokerUnreachable(String),
+    /// The person already uses the name for a tunnel.
+    NameTaken(String),
+    /// The name is not one a tunnel can have.
+    InvalidName(String),
 }
 
 impl Error {
@@ -18,15 +22,33 @@ impl Error {
         match self {
             Error::SignInNeeded(_) => "sign-in needed",
             Error::BrokerUnreachable(_) => "broker unreachable",
+            Error::NameTaken(_) => "name taken",
+            Error::InvalidName(_) => "invalid name",
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Error::SignInNeeded(reason) | Error::BrokerUnreachable(reason)) = self;
+        let (Error::SignInNeeded(reason)
+        | Error::BrokerUnreachable(reason)
+        | Error::NameTaken(reason)
+        | Error::InvalidName(reason)) = self;
         write!(f, "{}: {reason}", self.name())
     }
 }
 
 impl std::error::Error for Error {}
+
+/// The words of another server's error, for a person to read. What RFC 6749 does not
+/// allow in them is left out.
+pub(crate) fn words(error: &str, description: Option<&str>) -> String {
+    let allowed = |text: &str| -> String {
+        let allowed = |c: &char| matches!(c, ' '..='~') && !matches!(c, '"' | '\\');
+        text.chars().filter(allowed).take(200).collect()
+    };
+    match description {
+        Some(description) => format!("{}: {}", allowed(error), allowed(description)),
+        None => allowed(error),
+    }
+}
