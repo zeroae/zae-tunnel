@@ -10,8 +10,10 @@ const HEADER_LENGTH: u32 = 116;
 
 pub(crate) const ACKNOWLEDGE: &str = "acknowledge";
 pub(crate) const AGENT_SESSION_STATE: &str = "agent_session_state";
+pub(crate) const AGENT_TASK_COMPLETE: &str = "agent_task_complete";
 pub(crate) const CHANNEL_CLOSED: &str = "channel_closed";
 pub(crate) const INPUT_STREAM_DATA: &str = "input_stream_data";
+pub(crate) const INTERACTIVE_SHELL: &str = "interactive_shell";
 pub(crate) const OUTPUT_STREAM_DATA: &str = "output_stream_data";
 pub(crate) const PAUSE_PUBLICATION: &str = "pause_publication";
 pub(crate) const START_PUBLICATION: &str = "start_publication";
@@ -63,17 +65,17 @@ impl Message<'_> {
     }
 }
 
-/// What is read of a message that came in.
-pub(crate) struct Received {
+/// What is read of a message of AWS's, of a session's channel or of a control channel.
+pub struct Received {
     header: Bytes,
-    pub(crate) payload: Bytes,
+    pub payload: Bytes,
 }
 
 impl Received {
     /// Reads a message as AWS's agent does, which checks no digest. `None` for
     /// one that has no date, as AWS's client and agent have it, and for one that
     /// is cut short, which they do not check.
-    pub(crate) fn decode(bytes: Bytes) -> Option<Received> {
+    pub fn decode(bytes: Bytes) -> Option<Received> {
         let header_length = u32::from_be_bytes(*bytes.first_chunk()?);
         let start = usize::try_from(header_length).ok()?.checked_add(4)?;
         if header_length < HEADER_LENGTH || bytes.len() < start {
@@ -94,13 +96,17 @@ impl Received {
         self.header.len() + self.payload.len()
     }
 
-    pub(crate) fn kind(&self) -> &str {
+    pub fn kind(&self) -> &str {
         let kind = str::from_utf8(&self.header[4..36]).unwrap_or_default();
         kind.trim_matches(['\0', ' '])
     }
 
-    pub(crate) fn sequence(&self) -> i64 {
+    pub fn sequence(&self) -> i64 {
         i64::from_be_bytes(self.field(48))
+    }
+
+    pub fn flags(&self) -> u64 {
+        u64::from_be_bytes(self.field(56))
     }
 
     pub(crate) fn id(&self) -> Id {
@@ -110,7 +116,7 @@ impl Received {
         Id(id)
     }
 
-    pub(crate) fn payload_type(&self) -> u32 {
+    pub fn payload_type(&self) -> u32 {
         u32::from_be_bytes(self.field(112))
     }
 

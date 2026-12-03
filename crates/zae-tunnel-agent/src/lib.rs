@@ -1,0 +1,27 @@
+//! The agent: what makes a box the managed node of each of its tunnels, with AWS's
+//! session service, and keeps it there. It is the driver around a core in the agent's
+//! role (ADR 0004).
+//!
+//! [`register`] registers a tunnel with a registration code, and keeps it among the
+//! person's [`Tunnels`]. [`run`] runs all of those, in one process. A [`Service`] is AWS's, or what stands in for it in a test.
+
+mod agent;
+mod clock;
+mod error;
+mod key;
+mod node;
+pub mod recording;
+mod register;
+mod service;
+pub mod sign;
+mod tunnel;
+mod tunnels;
+mod version;
+
+pub use agent::{Event, Lock, Report, Settings, run};
+pub use error::Error;
+pub use key::{NodeKey, NotAKey};
+pub use register::{RegisterError, register};
+pub use service::{NotThisMachine, Service};
+pub use tunnels::{Registration, Tunnels};
+pub use version::{AGENT_NAME, AGENT_VERSION};

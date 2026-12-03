@@ -70,12 +70,13 @@
 //! is no room for is not acknowledged, and the other end sends it again.
 
 mod error;
-mod id;
-mod json;
+pub(crate) mod id;
+pub(crate) mod json;
 mod link;
-mod message;
+pub(crate) mod message;
 pub mod plain;
 mod receiving;
+mod refusal;
 mod sending;
 
 use std::{
@@ -96,8 +97,10 @@ use json::{
     ReceivedResponse, RequestedClientAction, SessionType,
 };
 use link::Link;
-use message::{Message, Received, payload};
+pub use message::Received;
+use message::{Message, payload};
 use receiving::{EARLY, Receiving, Unread};
+pub use refusal::{Refusal, RefusalFrames};
 use sending::Sending;
 
 /// The bytes at which a handshake's message that is not whole is too long.

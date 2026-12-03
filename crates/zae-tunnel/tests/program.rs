@@ -383,6 +383,8 @@ async fn the_help_says_what_the_commands_do() {
     let help = run(home.path(), &["--help"]).await;
     assert!(help.succeeded);
     for said in [
+        "register",
+        "run",
         "sign-in",
         "sign-out",
         "status",
