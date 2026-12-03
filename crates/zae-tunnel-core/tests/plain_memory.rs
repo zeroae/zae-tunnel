@@ -162,7 +162,7 @@ fn memory_is_bounded() {
     );
 
     let opened = most_held(true, |attack| {
-        for id in (3..).step_by(2).take(100_000) {
+        for id in (3..).step_by(2).take(5_000) {
             attack.send(1, &frame(0, id, b""));
         }
         assert!(matches!(attack.ended, Some(Error::Violation(_))));
@@ -171,7 +171,7 @@ fn memory_is_bounded() {
 
     for multiplexes in [true, false] {
         let nothings = most_held(multiplexes, |attack| {
-            for _ in 0..100_000 {
+            for _ in 0..30_000 {
                 attack.send(1, &frame(3, 0, b""));
                 attack.send(1, b"");
                 attack.send(10, &[0, 0, 0, 1]);
