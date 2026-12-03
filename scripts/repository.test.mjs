@@ -131,7 +131,9 @@ function credentialProblems(text) {
     ["schedule", "workflow_dispatch"].includes(event) ||
     (event === "push" &&
       Object.keys(filter ?? {}).length > 0 &&
-      Object.keys(filter).every((key) => ["branches", "tags"].includes(key)) &&
+      Object.keys(filter).every(
+        (key) => ["branches", "tags"].includes(key) && filter[key]?.length > 0,
+      ) &&
       (filter.branches ?? []).every((branch) => branch === "main"));
   if (Object.entries(events).every(safe)) return [];
 
@@ -208,6 +210,34 @@ for (const [allowed, name, text] of [
     "a push to branches left out by name",
     checks(
       { on: { push: { "branches-ignore": ["x"] } } },
+      { environment: "test" },
+    ),
+  ],
+  [
+    false,
+    "a push with empty branches",
+    checks({ on: { push: { branches: null } } }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a push with empty tags",
+    checks({ on: { push: { tags: null } } }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a push with no branch listed",
+    checks({ on: { push: { branches: [] } } }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a push with no tag listed",
+    checks({ on: { push: { tags: [] } } }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a push with main and empty tags",
+    checks(
+      { on: { push: { branches: ["main"], tags: null } } },
       { environment: "test" },
     ),
   ],
