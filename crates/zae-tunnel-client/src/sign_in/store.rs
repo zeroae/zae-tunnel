@@ -53,7 +53,7 @@ impl Store {
     }
 
     /// What is kept in a file that had the sign-in's name, if it is there.
-    fn read_at(&self, file: &Path) -> Result<Option<Kept>, Error> {
+    pub(super) fn read_at(&self, file: &Path) -> Result<Option<Kept>, Error> {
         let unreadable =
             |why: String| Error::SignInNeeded(format!("{}: {why}", self.file.display()));
         match fs::read(file) {
@@ -114,19 +114,30 @@ impl Store {
         }
     }
 
-    /// Takes away each sign-in that a process took and stopped before it removed it.
-    pub(super) fn abandoned(&self) -> Vec<Taken> {
+    /// The file of each sign-in that a process took and stopped before it removed it.
+    pub(super) fn abandoned(&self) -> io::Result<Vec<PathBuf>> {
         let prefix = self.prefix();
-        let entries = fs::read_dir(&self.folder).into_iter().flatten().flatten();
-        let abandoned = entries.filter(|entry| {
+        let entries = match fs::read_dir(&self.folder) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let mut abandoned = Vec::new();
+        for entry in entries {
+            let entry = entry?;
             let name = entry.file_name();
-            name.to_str().is_some_and(|name| name.starts_with(&prefix))
-        });
-        let taken = abandoned.map(|entry| Taken {
-            kept: self.read_at(&entry.path()),
-            removed: remove(&entry.path()),
-        });
-        taken.collect()
+            if name.to_str().is_some_and(|name| name.starts_with(&prefix)) {
+                abandoned.push(entry.path());
+            }
+        }
+        Ok(abandoned)
+    }
+
+    /// Takes away what is kept in a file that was taken before, and says what it was.
+    pub(super) fn take_at(&self, file: &Path) -> Taken {
+        Taken {
+            kept: self.read_at(file),
+            removed: remove(file),
+        }
     }
 
     /// What the name of a file that was taken begins with.
@@ -152,7 +163,7 @@ impl Store {
     }
 }
 
-fn remove(file: &Path) -> io::Result<()> {
+pub(super) fn remove(file: &Path) -> io::Result<()> {
     match fs::remove_file(file) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
         _ => Ok(()),

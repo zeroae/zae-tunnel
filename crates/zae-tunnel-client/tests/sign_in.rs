@@ -1303,6 +1303,78 @@ async fn what_a_sign_out_that_was_cut_off_left_is_revoked_and_removed_by_the_nex
     }
 }
 
+/// What a sign-out that was cut off left is kept until its refresh token is revoked, or
+/// until a sign-out says that it was not.
+#[tokio::test]
+async fn what_a_sign_out_that_was_cut_off_left_stays_until_it_is_revoked() {
+    for run in ["sign in", "renew"] {
+        for answer in [Some((503, "")), Some((200, "unreadable")), None] {
+            let (deployment, machine) = signed_in().await;
+            let (file, text) = files(machine.folder.path()).pop().unwrap();
+            let token = deployment.state().refresh_tokens[0].clone();
+            let mut taken = file.clone().into_os_string();
+            taken.push(".out-0123456789abcdef");
+            std::fs::rename(&file, &taken).unwrap();
+            match answer {
+                Some((503, _)) => {
+                    let refused = (503, "application/json", String::new());
+                    deployment.state().answers.insert(REVOKE, refused);
+                }
+                // It cannot be read, for now.
+                Some(_) => std::fs::write(&taken, "unreadable").unwrap(),
+                None => {
+                    let server = &mut deployment.state().document["authorization_server"];
+                    merge(server, &json!({"revocation_endpoint": null}));
+                }
+            }
+
+            let later = machine.another_run(&deployment);
+            if run == "sign in" {
+                machine.sign_in().await.unwrap();
+            } else {
+                let error = later.access_token().await.unwrap_err();
+                assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+            }
+
+            let case = format!("{run} {answer:?}");
+            assert!(std::path::Path::new(&taken).exists(), "{case}");
+            // Once it can be, it is.
+            std::fs::write(&taken, &text).unwrap();
+            deployment.state().answers.clear();
+            let endpoint = format!("{}{REVOKE}", deployment.url);
+            merge(
+                &mut deployment.state().document["authorization_server"],
+                &json!({"revocation_endpoint": endpoint}),
+            );
+            later.sign_out().await.unwrap();
+            assert!(
+                !deployment.state().refresh_tokens.contains(&token),
+                "{case}"
+            );
+            assert_eq!(files(machine.folder.path()), [], "{case}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sign_out_that_cannot_look_for_one_that_was_cut_off_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let (deployment, machine) = signed_in().await;
+    let folder = machine.folder.path().join("sign-in");
+    let mode = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    mode(0o300).unwrap();
+
+    let error = machine.sign_in.sign_out().await.unwrap_err();
+
+    mode(0o700).unwrap();
+    assert!(matches!(error, Error::SignOutIncomplete(_)), "{error}");
+    assert!(error.to_string().contains("cannot be listed"), "{error}");
+    // What it can do it has done.
+    assert_eq!(files(machine.folder.path()), []);
+    assert_eq!(deployment.state().revocations.len(), 1);
+}
+
 #[tokio::test]
 async fn what_a_sign_out_that_was_cut_off_left_is_one_brokers_alone() {
     let (one, other) = (Deployment::start().await, Deployment::start().await);
@@ -1336,6 +1408,8 @@ async fn nobody_signed_in_is_a_sign_in_needed() {
     let error = machine.sign_in.access_token().await.unwrap_err();
     assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
     assert!(deployment.state().asked.is_empty());
+    // There is no folder yet, and nothing to sign out of.
+    Machine::new(&deployment).sign_in.sign_out().await.unwrap();
 }
 
 #[tokio::test]

@@ -24,7 +24,7 @@ use crate::{
 use callback::Callback;
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
 use server::{Server, Tokens};
-use store::{Kept, Store, Taken};
+use store::{Kept, Store, Taken, remove};
 
 /// How long before it expires an access token is renewed.
 const EARLY: Duration = Duration::from_secs(60);
@@ -62,7 +62,8 @@ const EARLY: Duration = Duration::from_secs(60);
 /// A sign-out that is cut off in the instant between taking the file and removing it
 /// leaves it in the folder under another name, its user's alone as it was. The next
 /// sign-out, sign-in or call for a token while nobody is signed in to that broker
-/// revokes its refresh token and removes it.
+/// revokes its refresh token and removes it. One whose refresh token cannot be revoked
+/// stays, until a sign-out removes it and says so.
 ///
 /// # What is checked
 ///
@@ -201,16 +202,20 @@ impl SignIn {
     /// Another program's renewal says it to whoever asked that program for a token.
     pub async fn sign_out(&self) -> Result<(), Error> {
         let inner = &*self.0;
-        let taken = {
+        let (taken, unlisted) = {
             let mut held = inner.held();
             *held = Held::None;
-            let mut taken = inner.store.abandoned();
+            let abandoned = inner.store.abandoned();
+            let unlisted = abandoned.as_ref().err().map(ToString::to_string);
+            let abandoned = abandoned.unwrap_or_default();
+            let mut taken: Vec<_> = abandoned.iter().map(|it| inner.store.take_at(it)).collect();
             taken.push(inner.store.take());
-            taken
+            (taken, unlisted)
         };
         let late = async { inner.renewing.lock().await.take() };
         let (reasons, late) = tokio::join!(inner.revoke_all(taken), late);
         let mut reasons = reasons;
+        reasons.extend(unlisted.map(|why| format!("the sign-ins cannot be listed: {why}")));
         reasons.extend(late.map(|error| may_still_hold(&error)));
         if reasons.is_empty() {
             return Ok(());
@@ -263,13 +268,16 @@ impl Inner {
         Ok(old)
     }
 
-    /// Finishes each sign-out that was cut off, as far as it can be.
+    /// Finishes each sign-out that was cut off. One that cannot be finished stays, for a
+    /// later run or for a sign-out, which says it.
     async fn clear(&self) {
-        let abandoned = {
-            let _held = self.held();
-            self.store.abandoned()
-        };
-        self.revoke_all(abandoned).await;
+        for file in self.store.abandoned().unwrap_or_default() {
+            if let Ok(Some(kept)) = self.store.read_at(&file)
+                && self.revoke(&kept).await.is_ok()
+            {
+                let _ = remove(&file);
+            }
+        }
     }
 
     /// Revokes the refresh token of each sign-in that was taken away, and says what
