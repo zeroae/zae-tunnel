@@ -8,7 +8,7 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
+    Router,
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -51,7 +51,7 @@ async fn next(State((event, _)): State<(Arc<Mutex<Option<Value>>>, Answers)>) ->
                     "arn:aws:lambda:us-east-1:111122223333:function:broker",
                 ),
             ];
-            (headers, Json(event)).into_response()
+            (headers, event.to_string()).into_response()
         }
         None => std::future::pending().await,
     }

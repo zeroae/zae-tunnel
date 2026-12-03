@@ -31,10 +31,10 @@ It creates no bucket and no network. Deleting the stack leaves the table, the ke
 
 All are optional, for an account that restricts what may be created:
 
-| Setting               | What it is                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `roleNameFormat`      | The format of role names, such as `PowerUserPB-{name}`                             |
-| `policyNameFormat`    | The format of policy names. Every policy is a managed policy; no role has another  |
-| `permissionsBoundary` | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too  |
+| Setting               | What it is                                                                        |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `roleNameFormat`      | The format of role names, such as `PowerUserPB-{name}`                            |
+| `policyNameFormat`    | The format of policy names. Every policy is a managed policy; no role has another |
+| `permissionsBoundary` | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
 
 `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
