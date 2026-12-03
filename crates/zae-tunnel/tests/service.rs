@@ -26,7 +26,9 @@ case "$*" in
     if [ -e active ]; then echo ActiveState=active; else echo ActiveState=inactive; fi
     if [ -e fragment ]; then read -r path < fragment; echo "FragmentPath=$path"; fi ;;
   "--user start "*|"--user restart "*) : > active ;;
-  "--user stop "*) /bin/rm -f active ;;
+  "--user stop "*)
+    if [ ! -e active ]; then echo "Unit zae-tunnel.service not loaded." >&2; exit 5; fi
+    /bin/rm -f active ;;
   "--user disable --quiet --now "*) /bin/rm -f active ;;
   "show-user "*) if [ -e linger ]; then echo yes; else echo no; fi ;;
   "enable-linger "*) : > linger ;;

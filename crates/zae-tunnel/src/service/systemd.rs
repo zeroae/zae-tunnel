@@ -86,11 +86,15 @@ pub fn uninstall() -> Result<Option<Vec<String>>, String> {
     let link = file.with_file_name("default.target.wants").join(UNIT);
     let starts =
         fs::read_link(&link).is_ok_and(|to| to == file || to == Path::new("..").join(UNIT));
-    if !starts && !runs_without(&file) {
+    let runs = runs_without(&file);
+    if !starts && !runs {
         return Ok(None);
     }
     manager("the agent cannot be stopped", "")?;
-    systemctl(&["stop", UNIT])?;
+    // systemd refuses to stop what it does not have.
+    if runs {
+        systemctl(&["stop", UNIT])?;
+    }
     let mut undone = Vec::new();
     if starts {
         remove(&link)?;
