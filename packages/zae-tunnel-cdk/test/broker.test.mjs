@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { App, Stack, Stage } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
+import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { unzipSync } from "fflate";
 import { Broker } from "../dist/index.js";
@@ -135,6 +136,49 @@ test("nothing runs between uses", () => {
   assert.equal(VpcConfig, undefined);
 });
 
+/** What happens to the table, the key and the pool when the stack loses them. */
+const kept = (resources) =>
+  ["DynamoDB::Table", "KMS::Key", "Cognito::UserPool"].map((type) => {
+    const found = Object.values(resources).filter(
+      ({ Type }) => Type === `AWS::${type}`,
+    );
+    assert.equal(found.length, 1, type);
+    return [found[0].DeletionPolicy, found[0].UpdateReplacePolicy];
+  });
+
+const protection = (resources) => {
+  const table = only(resources, "AWS::DynamoDB::Table");
+  return [
+    table.DeletionProtectionEnabled,
+    table.PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled,
+    only(resources, "AWS::Cognito::UserPool").DeletionProtection,
+  ];
+};
+
+test("by default the table, the key and the user pool are kept and protected", () => {
+  const { resources } = deployment();
+
+  // Kept but for a create that fails.
+  const keep = ["RetainExceptOnCreate", "Retain"];
+  assert.deepEqual(kept(resources), [keep, keep, keep]);
+  assert.deepEqual(protection(resources), [true, true, "ACTIVE"]);
+});
+
+test("a disposable deployment leaves nothing behind", () => {
+  const { resources } = deployment({ props: { disposable: true } });
+
+  // Said, not left out: a deployment that becomes disposable is still protected.
+  assert.deepEqual(protection(resources), [false, false, "INACTIVE"]);
+  for (const [id, resource] of Object.entries(resources)) {
+    for (const policy of ["DeletionPolicy", "UpdateReplacePolicy"]) {
+      assert.ok(
+        [undefined, "Delete"].includes(resource[policy]),
+        `${id}: ${policy} ${resource[policy]}`,
+      );
+    }
+  }
+});
+
 test("only people the owner adds can sign in, with PKCE and a loopback redirect", () => {
   const { resources } = deployment();
   const pool = only(resources, "AWS::Cognito::UserPool");
@@ -239,6 +283,103 @@ test("API Gateway may call the Lambda for both routes", () => {
       `arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/*/*${path}`,
     ]),
   );
+});
+
+const certificate = (name) =>
+  Certificate.fromCertificateArn(
+    new Stack(),
+    "Certificate",
+    `arn:aws:acm:us-east-1:111122223333:certificate/${name}`,
+  );
+
+const domains = ["tunnel.example.com", "b.example.com"].map((domainName) => ({
+  domainName,
+  certificate: certificate(domainName),
+}));
+
+test("with no domain the broker's URL is AWS's own address", () => {
+  const { stack, broker } = deployment();
+
+  assert.equal(text(stack.resolve(broker.url)), "{Api.ApiEndpoint}");
+  assert.deepEqual(broker.domainNames, []);
+});
+
+test("the broker answers at each domain, with its certificate, and reports the first as its URL", () => {
+  const { resources, stack, broker } = deployment({ props: { domains } });
+
+  assert.equal(broker.url, "https://tunnel.example.com");
+  const found = all(resources, "AWS::ApiGatewayV2::DomainName");
+  assert.deepEqual(
+    found.map(({ DomainName, DomainNameConfigurations, Tags }) => [
+      DomainName,
+      DomainNameConfigurations,
+      Tags,
+    ]),
+    domains.map(({ domainName, certificate }) => [
+      domainName,
+      [
+        {
+          CertificateArn: certificate.certificateArn,
+          EndpointType: "REGIONAL",
+        },
+      ],
+      { "zae-tunnel-deployment": "test" },
+    ]),
+  );
+  // The root of each leads to the API.
+  assert.deepEqual(
+    all(resources, "AWS::ApiGatewayV2::ApiMapping").map((mapping) => [
+      resources[mapping.DomainName.Ref].Properties.DomainName,
+      text(mapping.ApiId),
+      resources[mapping.Stage.Ref].Properties.StageName,
+      mapping.ApiMappingKey,
+    ]),
+    domains.map(({ domainName }) => [domainName, "{Api}", "$default", undefined]),
+  );
+  // What a DNS record for each needs.
+  assert.deepEqual(
+    broker.domainNames.map((domain) => {
+      const { "Fn::GetAtt": target } = stack.resolve(domain.regionalDomainName);
+      const { "Fn::GetAtt": zone } = stack.resolve(domain.regionalHostedZoneId);
+      return [target[1], zone[1], resources[target[0]].Properties.DomainName];
+    }),
+    domains.map(({ domainName }) => [
+      "RegionalDomainName",
+      "RegionalHostedZoneId",
+      domainName,
+    ]),
+  );
+  // Nothing else is new, and no record: the zone is the caller's.
+  const before = deployment().resources;
+  assert.deepEqual(
+    count(Object.values(resources).map(({ Type }) => Type)),
+    {
+      ...count(Object.values(before).map(({ Type }) => Type)),
+      "AWS::ApiGatewayV2::DomainName": 2,
+      "AWS::ApiGatewayV2::ApiMapping": 2,
+    },
+  );
+});
+
+test("a broker with a domain still answers at AWS's own address", () => {
+  const { resources } = deployment({ props: { domains } });
+
+  assert.notEqual(
+    only(resources, "AWS::ApiGatewayV2::Api").DisableExecuteApiEndpoint,
+    true,
+  );
+});
+
+test("adding, reordering or removing a domain replaces no other", () => {
+  const names = (domains) =>
+    Object.entries(deployment({ props: { domains } }).resources)
+      .filter(([, { Type }]) => Type === "AWS::ApiGatewayV2::DomainName")
+      .map(([id, { Properties }]) => `${id} ${Properties.DomainName}`)
+      .sort();
+
+  const both = names(domains);
+  assert.deepEqual(names([...domains].reverse()), both);
+  assert.ok(both.includes(names(domains.slice(1))[0]));
 });
 
 test("the Lambda is told where and how to sign in", () => {
@@ -453,6 +594,101 @@ test("everything that takes tags carries the deployment's id in one", () => {
       { "zae-tunnel-deployment": "test" },
       Type,
     );
+  }
+});
+
+/** Two brokers in one stack, the closest that two deployments come. */
+function sideBySide(ids, props) {
+  const stack = new Stack(new App(), "Stack", {
+    env: { account: "111122223333", region: "us-east-1" },
+  });
+  for (const id of ids) new Broker(stack, id, props);
+  const resources = resourcesOf(stack);
+  return ids.map((id) =>
+    Object.fromEntries(
+      // Between the construct's id and the resource's own.
+      Object.entries(resources).filter(([key]) =>
+        new RegExp(`^${id.replaceAll("-", "")}[A-Z]`).test(key),
+      ),
+    ),
+  );
+}
+
+test("two deployments in one account and region share no name and no tag", () => {
+  const settings = { roleNameFormat: "A-{name}", policyNameFormat: "A-{name}" };
+  for (const props of [undefined, settings]) {
+    const marks = sideBySide(["test", "test-2"], props).map((resources) =>
+      Object.values(resources).flatMap(({ Type, Properties }) => [
+        ...Object.entries(Properties)
+          .filter(([key]) => /^(.*Name|Identifier|Domain)$/.test(key))
+          .filter(([key]) => key !== "StageName")
+          .map(([, name]) => `${Type} ${JSON.stringify(name)}`),
+        ...[Properties.Tags ?? Properties.UserPoolTags ?? []]
+          .flat()
+          .map((tags) => `tag ${JSON.stringify(tags)}`),
+      ]),
+    );
+
+    assert.equal(marks[0].length, marks[1].length);
+    assert.ok(marks[0].length > 20, marks[0].join("\n"));
+    assert.deepEqual(
+      marks[0].filter((mark) => marks[1].includes(mark)),
+      [],
+    );
+  }
+});
+
+/** Whether the broker's role may start a session to a node with the tag. */
+function mayStart(resources, { tag, document }) {
+  const arn = (kind) => `arn:{AWS::Partition}:ssm:us-east-1:111122223333:${kind}`;
+  const allowed = (resource) =>
+    policies(resources, only(resources, "AWS::IAM::Role", /BrokerRole/))
+      .filter(({ Action }) =>
+        [Action].flat().some((action) => /^(ssm:(Start.*|\*)|\*)$/.test(action)),
+      )
+      .some(({ Resource, Condition = {} }) => {
+        const { StringEquals = {}, BoolIfExists, ...others } = Condition;
+        assert.deepEqual(others, {});
+        const pattern = Resource.split("*").map(RegExp.escape).join(".*");
+        return (
+          new RegExp(`^${pattern}$`).test(resource) &&
+          Object.entries(StringEquals).every(
+            ([key, value]) =>
+              key === "ssm:resourceTag/zae-tunnel-deployment" && value === tag,
+          )
+        );
+      });
+  return (
+    allowed(arn("managed-instance/mi-0123456789abcdef0")) &&
+    allowed(arn(`document/${document}`))
+  );
+}
+
+test("a broker's role reaches only its own deployment's tunnels", () => {
+  const ids = ["test", "test-2"];
+  const deployments = sideBySide(ids);
+
+  for (const [i, own] of ids.entries()) {
+    const resources = deployments[i];
+    // The session document's reference is to its name, which the template holds.
+    const documents = Object.fromEntries(
+      deployments.map((other, j) => {
+        const isDocument = (key) => other[key].Type === "AWS::SSM::Document";
+        return [ids[j], text({ Ref: Object.keys(other).find(isDocument) })];
+      }),
+    );
+    for (const tag of [...ids, undefined, "tes", "test-"]) {
+      for (const document of [...ids, undefined]) {
+        assert.equal(
+          mayStart(resources, {
+            tag,
+            document: documents[document] ?? "AWS-StartPortForwardingSession",
+          }),
+          tag === own && document === own,
+          `${own} to a node of ${tag} with the document of ${document}`,
+        );
+      }
+    }
   }
 });
 
