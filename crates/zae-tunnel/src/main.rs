@@ -10,9 +10,21 @@
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each.
+//! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
+//!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
+//!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
+//!   lists this box's tunnels and their mappings, or those of the one it is given.
 //! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
+//!
+//! A mapping's name is up to 63 lower case letters and digits, with single hyphens between
+//! them. Its target is a port of this box, as in `8080`, or a host and a port, as in
+//! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
+//! takes up a change within seconds and reports it to the broker, or does when it starts.
+//! Where two tunnels of one name are registered here, each is called by its id, which
+//! `mapping list` shows. A list that cannot be read, as after an edit by hand, is not
+//! written over; the agent says so, and serves the last one it could read.
 //!
 //! `service install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
@@ -61,7 +73,8 @@
 //! profile folder (`%LOCALAPPDATA%`) on Windows. A sign-in is a refresh token, in a
 //! file for each broker in the `sign-in` folder there. A tunnel that is registered on
 //! this box is a file in a folder of its own in `tunnels`, with the key that proves to
-//! AWS that this box is the tunnel's and with the tunnel's encryption key. Nothing here
+//! AWS that this box is the tunnel's and with the tunnel's encryption key. Its mappings
+//! are `mappings.json` there, beside `mappings.lock`, which a command holds. Nothing here
 //! reads, asks for or stores the AWS credentials of a person.
 //!
 //! Two environment variables change where things are:

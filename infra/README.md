@@ -50,7 +50,7 @@ It takes a registered tunnel, as in [the agent's live run](../crates/zae-tunnel-
 ```bash
 tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
 body=$(jq -nc --arg tunnel "$tunnel" '{$tunnel, protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
-  public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
+  mappings: [], sent: (now * 1000 | floor), public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
 
 # 403 and {"message":"Forbidden"}, API Gateway's own: no signature.
 curl -s -w '\n%{http_code}\n' -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
@@ -63,7 +63,7 @@ curl -s -w '\n%{http_code}\n' --aws-sigv4 aws:amz:us-east-1:execute-api \
   -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
 ```
 
-The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key and its protocols, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
+The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its mappings, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
 
 ```bash
 key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
@@ -71,7 +71,25 @@ key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index
   --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
   --query 'Items[0].{pk: pk, sk: sk}' --output json)
 aws dynamodb get-item --region us-east-1 --table-name zae-tunnel-test --key "$key" \
-  --projection-expression kept,public_key,protocols
+  --projection-expression kept,public_key,protocols,mappings,reported
+```
+
+A change on the box is listed from any machine, here from a folder `$me` that somebody signed in with. `home` is the tunnel's name on the box:
+
+```bash
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run    # in another terminal, until it is online
+
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home web 8080
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  127.0.0.1:8080
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping change home web localhost:3000
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  localhost:3000
+
+# Stop the agent (Ctrl+C) and start it again: the same.
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping list
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"
+
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping remove home web
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, no mappings
 ```
 
 To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:

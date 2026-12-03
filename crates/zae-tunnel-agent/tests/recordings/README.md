@@ -10,7 +10,7 @@ The first four are of a live run on 2026-12-03, reporting the version 3.3.5828.0
 | `code-used.jsonl` | A registration with a code that was used             |
 | `online.jsonl`    | A run of the agent with one tunnel                   |
 | `session.jsonl`   | Such a run, in which somebody starts a shell session |
-| `report.jsonl`    | A tunnel's report to the broker                      |
+| `report.jsonl`    | A report to the broker of a tunnel with one mapping  |
 
 ## A live run
 
@@ -27,6 +27,10 @@ other=$(mktemp -d)
 # in its folder, and it is to fail.
 ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/register.jsonl zae-tunnel register
 ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel register
+
+# The tunnel's name is the one its code was for. The port is in the recording, and in the
+# tests that read it.
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home web 8080
 
 # Ctrl+C after it prints that the tunnel is online and `zae-tunnel tunnels` no longer
 # says that it is not registered yet.
