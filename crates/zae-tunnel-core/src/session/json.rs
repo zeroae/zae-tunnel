@@ -125,11 +125,20 @@ pub(crate) struct ReceivedParameters {
     /// Only the action `SessionType` has it.
     #[serde(default)]
     pub(crate) session_type: String,
+    /// Of any form: what is not as it should be is as good as not there.
+    #[serde(default)]
+    pub(crate) properties: serde_json::Value,
 }
 
 impl ReceivedAction {
     pub(crate) fn is_session_type(&self) -> bool {
         self.action_type == "SessionType"
+    }
+
+    /// What the session's document says the port is for.
+    pub(crate) fn port_type(&self) -> Option<&str> {
+        let parameters = self.action_parameters.as_ref()?;
+        parameters.properties.get("type")?.as_str()
     }
 
     /// Why a client does not do it, in the words of AWS's client.

@@ -17,6 +17,12 @@ const KEPT: usize = 16 << 20;
 /// The bytes at which what waits to be read is too much for more to come.
 const UNREAD: usize = 1 << 20;
 
+/// What a message carries, once it is its turn.
+pub(super) enum Unread {
+    Bytes(Bytes),
+    Flag(u32),
+}
+
 #[derive(Default)]
 pub(super) struct Receiving {
     /// The number of the next message.
@@ -24,7 +30,7 @@ pub(super) struct Receiving {
     /// What came in before its turn.
     early: BTreeMap<i64, Received>,
     /// What waits to be read, and the bytes that each keeps.
-    unread: VecDeque<(Bytes, usize)>,
+    unread: VecDeque<(Unread, usize)>,
     early_bytes: usize,
     unread_bytes: usize,
 }
@@ -60,14 +66,18 @@ impl Receiving {
     /// What a message carries waits to be read.
     pub(super) fn keep(&mut self, message: Received) {
         let length = message.len();
+        let unread = match message.flag() {
+            Some(flag) => Unread::Flag(flag),
+            None => Unread::Bytes(message.payload),
+        };
         self.unread_bytes += length;
-        self.unread.push_back((message.payload, length));
+        self.unread.push_back((unread, length));
     }
 
-    pub(super) fn read(&mut self) -> Option<Bytes> {
-        let (bytes, length) = self.unread.pop_front()?;
+    pub(super) fn read(&mut self) -> Option<Unread> {
+        let (unread, length) = self.unread.pop_front()?;
         self.unread_bytes -= length;
-        Some(bytes)
+        Some(unread)
     }
 
     /// Nothing but what waits to be read is wanted any more.
