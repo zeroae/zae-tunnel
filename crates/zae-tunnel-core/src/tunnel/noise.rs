@@ -15,8 +15,8 @@ use zae_tunnel_grant::PublicKey;
 
 const PATTERN: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 
-/// The most that one message encrypts.
-pub(super) const PLAINTEXT: usize = 65_535 - TAG;
+/// What a message of the channel takes up beside what it encrypts.
+pub(super) const OVERHEAD: usize = LENGTH + TAG;
 
 /// What a message holds beside its payload: a tag, and before that in a
 /// handshake's first the two keys, one encrypted.
@@ -155,7 +155,8 @@ fn builder(ephemeral: Ephemeral) -> Builder<'static> {
 pub(super) struct Channel(Box<TransportState>);
 
 impl Channel {
-    /// A message of no more than [`PLAINTEXT`] bytes, with its length before it.
+    /// The next message, with its length before it. It has no more than 65,535
+    /// bytes, the tag's among them.
     pub(super) fn write(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, snow::Error> {
         let most = plaintext.len() + TAG;
         framed(most, |message| self.0.write_message(plaintext, message))

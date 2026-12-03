@@ -1,7 +1,10 @@
 //! Two cores with the tunnel layer, joined in memory, and a broker that signs
 //! grants with a key of the test's own.
 
-use std::mem;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem,
+};
 
 use bytes::Bytes;
 use data_encoding::BASE64URL_NOPAD;
@@ -11,10 +14,11 @@ use zae_tunnel_core::{
     UnixMillis,
     grant::{self, Grant, Keys, Protocol, PublicKey},
     session::{self, Frame},
-    tunnel::{Event, Input, Output, Role, SecretKey, Settings, Tunnel},
+    tunnel::{CallError, Event, Input, Output, Read, Role, SecretKey, Settings, StreamId, Tunnel},
+    yamux::{Limits, Multiplexer},
 };
 
-use super::{End, Random, random, time};
+use super::{End, Random, random, stream, time};
 
 /// The tunnel the agent's core serves.
 pub const TUNNEL: &str = "tunnel-1";
@@ -105,7 +109,12 @@ pub fn agent_role() -> Role {
         tunnel: TUNNEL.into(),
         key: tunnel_key(),
         grant_keys: broker().keys(),
+        mappings: mappings(&["web", "db"]),
     }
+}
+
+pub fn mappings(names: &[&str]) -> BTreeSet<String> {
+    names.iter().copied().map(String::from).collect()
 }
 
 /// A core and what came out of it.
@@ -113,10 +122,14 @@ pub struct Core {
     pub tunnel: Tunnel<Random>,
     /// The messages it sent and that were not moved yet.
     pub outgoing: Vec<Bytes>,
-    /// Its events, but for the bytes.
+    /// Its events, but for those that say a stream can be read.
     pub events: Vec<Event>,
-    /// The bytes it got from the other end.
-    pub bytes: Vec<u8>,
+    /// What it read of each stream.
+    pub read: BTreeMap<StreamId, Vec<u8>>,
+    /// The streams it read to their end.
+    pub ended: BTreeSet<StreamId>,
+    /// The streams that it does not read.
+    pub held: BTreeSet<StreamId>,
     /// The time at which it wants to be called.
     pub next_call: Option<u64>,
 }
@@ -127,16 +140,70 @@ impl Core {
             tunnel: Tunnel::new(role, settings, random),
             outgoing: Vec::new(),
             events: Vec::new(),
-            bytes: Vec::new(),
+            read: BTreeMap::new(),
+            ended: BTreeSet::new(),
+            held: BTreeSet::new(),
             next_call: None,
         }
     }
 
+    /// All that it read, of any stream.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.read.values().flatten().copied().collect()
+    }
+
     /// Gives a core some input, and takes all that comes out.
-    pub fn handle(&mut self, now: u64, input: Input<'_>) -> usize {
-        let count = self.tunnel.handle(time(now), input);
+    pub fn handle(&mut self, now: u64, input: Input<'_>) {
+        self.tunnel.handle(time(now), input);
+        self.poll(now);
+    }
+
+    pub fn open(&mut self, now: u64, mapping: &str) -> Result<StreamId, CallError> {
+        let stream = self.tunnel.open(time(now), mapping);
+        self.poll(now);
+        stream
+    }
+
+    pub fn further_grant(&mut self, now: u64, grant: &str) -> Result<(), CallError> {
+        let sent = self.tunnel.further_grant(time(now), grant);
+        self.poll(now);
+        sent
+    }
+
+    pub fn write(&mut self, now: u64, stream: StreamId, bytes: &[u8]) -> Result<usize, CallError> {
+        let count = self.tunnel.write(time(now), stream, bytes);
         self.poll(now);
         count
+    }
+
+    pub fn finish(&mut self, now: u64, stream: StreamId) -> Result<(), CallError> {
+        let finished = self.tunnel.finish(time(now), stream);
+        self.poll(now);
+        finished
+    }
+
+    pub fn reset(&mut self, now: u64, stream: StreamId) {
+        self.tunnel.reset(time(now), stream);
+        self.poll(now);
+    }
+
+    /// Reads what there is of a stream.
+    pub fn read(&mut self, now: u64, stream: StreamId) {
+        let mut buffer = [0; 4096];
+        for _ in 0..1_000_000 {
+            match self.tunnel.read(time(now), stream, &mut buffer) {
+                Ok(Read::Bytes(count)) => {
+                    let read = self.read.entry(stream).or_default();
+                    read.extend_from_slice(&buffer[..count]);
+                }
+                Ok(Read::Ended) => {
+                    self.ended.insert(stream);
+                    return;
+                }
+                Ok(Read::Waiting) | Err(_) => return,
+            }
+        }
+        panic!("more and more can be read");
     }
 
     /// Takes all that comes out.
@@ -145,7 +212,11 @@ impl Core {
             match self.tunnel.poll(time(now)) {
                 Output::Send(Frame::Text(_)) => {}
                 Output::Send(Frame::Binary(message)) => self.outgoing.push(message),
-                Output::Event(Event::Bytes(bytes)) => self.bytes.extend_from_slice(&bytes),
+                Output::Event(Event::Readable(stream)) => {
+                    if !self.held.contains(&stream) {
+                        self.read(now, stream);
+                    }
+                }
                 Output::Event(event) => self.events.push(event),
                 Output::Wait(next_call) => {
                     self.next_call = next_call.map(UnixMillis::get);
@@ -163,6 +234,8 @@ pub struct TwoTunnels {
     pub now: u64,
     /// Every message an end sent, with the end.
     pub sent: Vec<(End, Bytes)>,
+    /// A stream for tests that need one, and no more than one.
+    stream: Option<StreamId>,
 }
 
 impl TwoTunnels {
@@ -172,6 +245,7 @@ impl TwoTunnels {
             agent: Core::new(agent_role(), settings, random(2)),
             now: START,
             sent: Vec::new(),
+            stream: None,
         }
     }
 
@@ -210,6 +284,26 @@ impl TwoTunnels {
         self.agent.handle(self.now, Input::GrantKeys(keys));
     }
 
+    /// The client gets a further grant from its driver.
+    pub fn further_grant(&mut self, grant: &str) -> Result<(), CallError> {
+        self.client.further_grant(self.now, grant)
+    }
+
+    /// What a grant for a mapping says that the broker gives this client.
+    pub fn grant_for(&self, mapping: &str) -> Grant {
+        let mapping = mapping.into();
+        Grant {
+            mapping,
+            ..grant(self.client.tunnel.client_key().unwrap())
+        }
+    }
+
+    /// The mappings the agent's tunnel has now.
+    pub fn mappings(&mut self, names: &[&str]) {
+        let input = Input::Mappings(mappings(names));
+        self.agent.handle(self.now, input);
+    }
+
     /// Both WebSockets open.
     pub fn connect(&mut self) {
         let token = "token";
@@ -224,9 +318,54 @@ impl TwoTunnels {
         }
     }
 
+    /// Writes to the one stream, which is opened when it is first needed, and says
+    /// how many of the bytes were taken.
     pub fn write(&mut self, end: End, bytes: &[u8]) -> usize {
+        if self.stream.is_none() {
+            self.stream = self.client.open(self.now, "web").ok();
+            self.run();
+        }
+        let (now, Some(stream)) = (self.now, self.stream) else {
+            return 0;
+        };
+        let count = self.core(end).write(now, stream, bytes);
+        count.unwrap_or_default()
+    }
+
+    /// Writes to the one stream and moves messages, until all is written.
+    pub fn write_all(&mut self, end: End, mut bytes: &[u8]) {
+        for _ in 0..1_000_000 {
+            if bytes.is_empty() {
+                return;
+            }
+            bytes = &bytes[self.write(end, bytes)..];
+            self.run();
+        }
+        panic!("it takes no more");
+    }
+
+    /// Writes to a stream what it has to have room for.
+    #[track_caller]
+    pub fn write_to(&mut self, end: End, stream: StreamId, bytes: &[u8]) {
         let now = self.now;
-        self.core(end).handle(now, Input::Write(bytes))
+        let count = self.core(end).write(now, stream, bytes);
+        assert_eq!(count, Ok(bytes.len()));
+    }
+
+    #[track_caller]
+    pub fn finish(&mut self, end: End, stream: StreamId) {
+        let now = self.now;
+        assert_eq!(self.core(end).finish(now, stream), Ok(()));
+    }
+
+    /// Whether some bytes appear in what the session layer carried.
+    pub fn appears(&self, bytes: &[u8]) -> bool {
+        let sent = self.sent.iter().map(|(_, message)| message.clone());
+        let carried: Vec<u8> = stream(&sent.collect::<Vec<_>>())
+            .into_iter()
+            .flat_map(|it| it.payload)
+            .collect();
+        carried.windows(bytes.len()).any(|window| window == bytes)
     }
 
     /// Moves messages until neither core sends more.
@@ -324,15 +463,11 @@ pub const RAW_KEY: [u8; 32] = [5; 32];
 
 /// A client's first message to a tunnel, as snow makes it, and the handshake.
 pub fn first_message(tunnel: PublicKey, payload: &[u8]) -> (Vec<u8>, snow::HandshakeState) {
-    let pattern = "Noise_IK_25519_ChaChaPoly_SHA256".parse().unwrap();
-    let resolver = Box::new(snow::resolvers::DefaultResolver);
-    let resolver = snow::resolvers::FallbackResolver::new(resolver, Box::new(NoRandom));
-    let mut handshake = snow::Builder::with_resolver(pattern, Box::new(resolver))
+    let mut handshake = builder()
         .local_private_key(&RAW_KEY)
         .unwrap()
         .remote_public_key(&tunnel.0)
         .unwrap()
-        .fixed_ephemeral_key_for_testing_only(&[6; 32])
         .build_initiator()
         .unwrap();
     let mut message = [0; 65_535];
@@ -374,4 +509,187 @@ impl snow::resolvers::CryptoResolver for NoRandom {
     ) -> Option<Box<dyn snow::types::Cipher>> {
         None
     }
+}
+
+/// One end of a channel that speaks it by hand, and a core at the other end, so a
+/// test puts what it likes into the channel.
+pub struct RawChannel {
+    pub session: super::Core,
+    pub core: Core,
+    pub now: u64,
+    noise: snow::TransportState,
+    /// The streams, for a test that sends whole frames.
+    pub mux: Multiplexer,
+}
+
+impl RawChannel {
+    /// A client, with a grant of its driver's. Nothing is sent but the handshake.
+    pub fn client(grant: &str) -> RawChannel {
+        let core = Core::new(agent_role(), Settings::default(), random(4));
+        RawChannel::client_of(core, grant)
+    }
+
+    pub fn client_of(core: Core, grant: &str) -> RawChannel {
+        let session = Settings::default().session;
+        let session = super::Core::new(super::client_role(), session, random(3));
+        let (first, mut handshake) = first_message(tunnel_key().public(), grant.as_bytes());
+        let (mut session, mut core, now) = (session, core, START);
+        connect(&mut session, &mut core, now);
+        session.handle(now, session::Input::Write(&first));
+        exchange(&mut session, &mut core, now);
+        let mut payload = [0; 100];
+        let answer = &session.bytes[2..];
+        assert_eq!(handshake.read_message(answer, &mut payload), Ok(0));
+        let noise = handshake.into_transport_mode().unwrap();
+        session.bytes.clear();
+        let mut raw = RawChannel {
+            session,
+            core,
+            now,
+            noise,
+            mux: Multiplexer::client(Limits::default()),
+        };
+        raw.put(&[]);
+        raw
+    }
+
+    /// An agent. Nothing is sent but the handshake.
+    pub fn agent() -> RawChannel {
+        let mut core = Core::new(client_role(), Settings::default(), random(1));
+        let session = Settings::default().session;
+        let mut session = super::Core::new(super::agent_role(), session, random(3));
+        let now = START;
+        let grant = &broker().sign(&grant(core.tunnel.client_key().unwrap()));
+        let tunnel_key = tunnel_key().public();
+        core.handle(now, Input::Grant { grant, tunnel_key });
+        connect(&mut session, &mut core, now);
+
+        let mut handshake = builder()
+            .local_private_key(&[9; 32])
+            .unwrap()
+            .build_responder()
+            .unwrap();
+        let mut buffer = [0; 65_535];
+        let first = &session.bytes[2..];
+        handshake.read_message(first, &mut buffer).unwrap();
+        session.bytes.clear();
+        let count = handshake.write_message(&[], &mut buffer).unwrap();
+        let answer = framed(&buffer[..count]);
+        session.handle(now, session::Input::Write(&answer));
+        exchange(&mut session, &mut core, now);
+        RawChannel {
+            session,
+            core,
+            now,
+            noise: handshake.into_transport_mode().unwrap(),
+            mux: Multiplexer::server(Limits::default()),
+        }
+    }
+
+    /// Encrypts bytes and puts them into the channel.
+    pub fn put(&mut self, bytes: &[u8]) {
+        let framed = self.seal(bytes);
+        let write = session::Input::Write(&framed);
+        let taken = self.session.handle(self.now, write);
+        assert_eq!(taken, framed.len());
+        self.exchange();
+    }
+
+    /// Encrypts bytes as the next message of the channel.
+    pub fn seal(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let mut message = [0; 65_535];
+        let count = self.noise.write_message(bytes, &mut message).unwrap();
+        framed(&message[..count])
+    }
+
+    /// Moves messages until neither end sends more.
+    pub fn exchange(&mut self) {
+        exchange(&mut self.session, &mut self.core, self.now);
+    }
+
+    /// What came out of the channel since it was last asked for.
+    pub fn take(&mut self) -> Vec<u8> {
+        self.exchange();
+        let mut taken = Vec::new();
+        let mut plain = [0; 65_535];
+        while let Some(&length) = self.session.bytes.first_chunk() {
+            let end = 2 + usize::from(u16::from_be_bytes(length));
+            let message = &self.session.bytes[2..end];
+            let count = self.noise.read_message(message, &mut plain).unwrap();
+            taken.extend_from_slice(&plain[..count]);
+            self.session.bytes.drain(..end);
+        }
+        taken
+    }
+
+    /// Moves what the streams hold, until they hold no more.
+    pub fn run(&mut self) {
+        for _ in 0..100_000 {
+            let mut buffer = [0; 16 * 1024];
+            let count = self.mux.transmit(&mut buffer);
+            if count > 0 {
+                self.put(&buffer[..count]);
+            }
+            let taken = self.take();
+            self.mux.receive(&taken);
+            if count == 0 && taken.is_empty() {
+                return;
+            }
+        }
+        panic!("the ends never stop");
+    }
+
+    /// Writes to a stream, and moves it.
+    #[track_caller]
+    pub fn write(&mut self, stream: StreamId, bytes: &[u8]) {
+        assert_eq!(self.mux.write(stream, bytes), Ok(bytes.len()));
+        self.run();
+    }
+
+    /// What came in of a stream.
+    pub fn read(&mut self, stream: StreamId) -> Vec<u8> {
+        let (mut read, mut buffer) = (Vec::new(), [0; 4096]);
+        while let Ok(Read::Bytes(count)) = self.mux.read(stream, &mut buffer) {
+            read.extend_from_slice(&buffer[..count]);
+        }
+        read
+    }
+}
+
+fn connect(session: &mut super::Core, core: &mut Core, now: u64) {
+    let token = "token";
+    core.handle(now, Input::Connected { token });
+    session.handle(now, session::Input::Connected { token });
+    exchange(session, core, now);
+}
+
+fn exchange(session: &mut super::Core, core: &mut Core, now: u64) {
+    for _ in 0..100_000 {
+        let from_core = mem::take(&mut core.outgoing);
+        let from_session = mem::take(&mut session.outgoing);
+        if from_core.is_empty() && from_session.is_empty() {
+            return;
+        }
+        for message in from_core {
+            session.handle(now, session::Input::Message(message));
+        }
+        for message in from_session {
+            core.handle(now, Input::Message(message));
+        }
+    }
+    panic!("the ends never stop");
+}
+
+/// What snow makes one end of a handshake with.
+fn builder() -> snow::Builder<'static> {
+    let pattern = "Noise_IK_25519_ChaChaPoly_SHA256".parse().unwrap();
+    let resolver = Box::new(snow::resolvers::DefaultResolver);
+    let resolver = snow::resolvers::FallbackResolver::new(resolver, Box::new(NoRandom));
+    snow::Builder::with_resolver(pattern, Box::new(resolver))
+        .fixed_ephemeral_key_for_testing_only(&[6; 32])
+}
+
+/// The grant of the client whose key is the test's, as the broker gives it.
+pub fn raw_grant() -> Grant {
+    grant(SecretKey::new(RAW_KEY).public())
 }

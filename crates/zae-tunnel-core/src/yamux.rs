@@ -80,7 +80,7 @@ impl Default for Limits {
 
 /// A stream's name, the same at both ends.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct StreamId(u32);
+pub struct StreamId(pub(crate) u32);
 
 /// What happened.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -254,20 +254,22 @@ impl Multiplexer {
         Ok(())
     }
 
-    /// Ends a stream at once at both ends, with what it holds.
-    pub fn reset(&mut self, stream: StreamId) {
+    /// Ends a stream at once at both ends, with what it holds. Says whether it was
+    /// not over already.
+    pub fn reset(&mut self, stream: StreamId) -> bool {
         let id = stream;
         let Ok(stream) = self.live(id) else {
-            return;
+            return false;
         };
         if stream.opening == frame::SYN || (stream.fin_sent && stream.peer_finished) {
             // The peer does not know it, or has no more to do with it.
             self.forget(id);
-            return;
+            return true;
         }
         stream.reset(Phase::ResetHere);
         stream.opened = false;
         self.wants_control(id);
+        true
     }
 
     /// Asks the peer for a pong of this value. It takes the place of a ping that
