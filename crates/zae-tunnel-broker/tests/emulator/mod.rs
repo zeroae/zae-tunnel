@@ -330,8 +330,7 @@ impl Deployment {
         items.collect()
     }
 
-    /// The sessions that AWS has, to anything of any deployment's. Each test looks for
-    /// its own.
+    /// The live sessions that AWS has with this deployment's document.
     pub async fn active_sessions(&self) -> Vec<Session> {
         let listed = self.ssm.describe_sessions().state(SessionState::Active);
         let listed: Result<Vec<_>, _> = listed.into_paginator().items().send().collect().await;
