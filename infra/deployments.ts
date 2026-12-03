@@ -1,19 +1,19 @@
 import { Broker, type BrokerProps } from "@zeroae/zae-tunnel-cdk";
-import { type App, CfnOutput, CfnParameter, Stack } from "aws-cdk-lib";
+import { type App, CfnOutput, CfnParameter, type Stack } from "aws-cdk-lib";
 import {
   Certificate,
   CertificateValidation,
 } from "aws-cdk-lib/aws-certificatemanager";
-import { ManagedPolicy } from "aws-cdk-lib/aws-iam";
 import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
+import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
 
 /** Where the page that the tests open in a browser is served. */
 const TEST_PAGE = "http://localhost:8080";
 
 /** Our own deployments of zae-tunnel, each a stack of its own. */
 export function deployments(app: App): void {
-  deployment(deploymentStack(app, "test"), "test", {
+  deployment(ourStack(app, "test"), "test", {
     disposable: true,
     pageRedirects: [`${TEST_PAGE}/`],
     pageOrigins: [TEST_PAGE],
@@ -22,7 +22,7 @@ export function deployments(app: App): void {
 }
 
 function real(app: App): void {
-  const stack = deploymentStack(app, "real");
+  const stack = ourStack(app, "real");
   const zone = HostedZone.fromHostedZoneAttributes(stack, "Zone", {
     zoneName: "dev.zeroae.com",
     // A lookup would ask the account at synth, and keep its id in the repository.
@@ -54,24 +54,12 @@ function real(app: App): void {
   });
 }
 
-function deploymentStack(app: App, id: string): Stack {
-  return new Stack(app, `zae-tunnel-${id}`, {
-    // The account is whichever one the CDK CLI is signed in to.
-    env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: "us-east-1" },
-  });
-}
-
 function deployment(stack: Stack, id: string, settings?: BrokerProps): Broker {
   const broker = new Broker(stack, id, {
     ...settings,
-    // What the account requires of a role and a policy.
-    roleNameFormat: "PowerUserPB-{name}",
-    policyNameFormat: "PowerUserPB-{name}",
-    permissionsBoundary: ManagedPolicy.fromManagedPolicyName(
-      stack,
-      "Boundary",
-      "ZAEPowerUserBoundary",
-    ),
+    roleNameFormat: NAME_FORMAT,
+    policyNameFormat: NAME_FORMAT,
+    permissionsBoundary: boundary(stack),
   });
   new CfnOutput(stack, "BrokerUrl", { value: broker.url });
   return broker;
