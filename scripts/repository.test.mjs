@@ -1,6 +1,6 @@
 // What holds for every crate and package, and for every check on a pull request.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -18,9 +18,14 @@ import { parse, stringify } from "yaml";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
-  execFileSync(command, args, { cwd: root, encoding: "utf8" });
+  execFileSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 2 ** 26,
+  });
 const read = (path) => readFileSync(join(root, path), "utf8");
 
+const workflows = readdirSync(join(root, ".github/workflows"));
 const declaredVersion = /^version = "(.+)"$/m.exec(read("Cargo.toml"))[1];
 
 test("every crate takes its version, licence and author from the workspace", () => {
@@ -40,6 +45,22 @@ test("every crate takes its version, licence and author from the workspace", () 
     assert.equal(crate.version, declaredVersion, crate.name);
     assert.equal(crate.license, "MIT", crate.name);
     assert.deepEqual(crate.authors, ["Zero A.E., LLC"], crate.name);
+  }
+});
+
+test("the program and the client hold nothing that reads AWS credentials", () => {
+  for (const crate of ["zae-tunnel", "zae-tunnel-client"]) {
+    const tree = run(
+      ...["cargo", "tree", "--locked", "--package", crate, "--all-features"],
+      ...["--edges", "normal,build", "--target", "all", "--prefix", "none"],
+    );
+    const names = tree.split("\n").map((line) => line.split(" ")[0]);
+    assert.ok(names.includes("zae-tunnel-types"), crate);
+    assert.deepEqual(
+      names.filter((name) => /^(aws|rusoto)/.test(name)),
+      [],
+      crate,
+    );
   }
 });
 
@@ -65,7 +86,12 @@ test("every package is packed with the declared version, the licence and its hol
     assert.equal(manifest.license, "MIT", tarball);
     assert.equal(manifest.author, "Zero A.E., LLC", tarball);
     assert.equal(file("LICENSE"), read("LICENSE"), tarball);
-    for (const target of Object.values(manifest.exports?.["."] ?? {})) {
+    const targets = [manifest.exports?.["."] ?? {}].flatMap(Object.values);
+    if (manifest.name === "@zeroae/zae-tunnel-cdk") {
+      // What jsii reads, and the broker's Lambda ready to deploy.
+      targets.push("./.jsii", "./dist/broker.zip");
+    }
+    for (const target of targets) {
       assert.notEqual(
         file(target.replace("./", "")),
         "",
@@ -337,7 +363,6 @@ for (const [allowed, name, text] of [
 }
 
 test("no check on a pull request can hold a credential", () => {
-  const workflows = readdirSync(join(root, ".github/workflows"));
   assert.notEqual(workflows.length, 0);
   for (const name of workflows) {
     assert.deepEqual(
@@ -346,4 +371,155 @@ test("no check on a pull request can hold a credential", () => {
       name,
     );
   }
+});
+
+const uses = (job) => job.steps.flatMap(({ uses }) => uses ?? []);
+
+test("every action a workflow uses is pinned by its commit", () => {
+  for (const name of workflows) {
+    const { jobs } = parse(read(`.github/workflows/${name}`));
+    for (const action of Object.values(jobs).flatMap(uses)) {
+      assert.match(action, /^[\w./-]+@[0-9a-f]{40}$/, name);
+    }
+  }
+});
+
+const deployTest = () => parse(read(".github/workflows/deploy-test.yml"));
+const runs = () =>
+  deployTest().jobs.deploy.steps.flatMap(({ run }) => run ?? []);
+
+test("the test deployment is deployed by a push to main and nothing else", () => {
+  const { on, jobs } = deployTest();
+
+  assert.deepEqual(on, { push: { branches: ["main"] } });
+  assert.deepEqual(Object.keys(jobs), ["build", "deploy"]);
+  assert.equal(jobs.deploy.needs, "build");
+});
+
+test("the deploy holds what signing in to AWS needs and no more, and no stored key", () => {
+  const { permissions, jobs } = deployTest();
+
+  assert.deepEqual(permissions, { contents: "read" });
+  // Only the job that signs in may ask for GitHub's token.
+  assert.equal(jobs.build.permissions, undefined);
+  assert.deepEqual(jobs.deploy.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
+  // With an environment the job's token is not the one the role lets in.
+  assert.equal(jobs.deploy.environment, undefined);
+  const text = JSON.stringify(deployTest());
+  assert.doesNotMatch(text, /aws-(access|secret)/i);
+  // The role's ARN holds the account's id, and only a secret is masked in the log.
+  // A variable shows there before the sign-in masks anything.
+  const allowed = /\bsecrets\.AWS_DEPLOY_ROLE_ARN\b|\bvars\.ZAE_CI_RUNNER\b/g;
+  assert.deepEqual(
+    new Set(text.match(allowed)),
+    new Set(["secrets.AWS_DEPLOY_ROLE_ARN", "vars.ZAE_CI_RUNNER"]),
+  );
+  // However else one is written: in brackets, with spaces or inherited.
+  assert.doesNotMatch(text.replace(allowed, ""), /\b(secrets|vars)\b/i);
+  // The account's id is in the role's ARN.
+  assert.doesNotMatch(text, /\d{12}:|arn:aws/);
+});
+
+test("the job that signs in to AWS builds nothing and runs no dependency's install script", () => {
+  const { jobs } = deployTest();
+
+  // The whole list, so that a step more is a decision.
+  assert.deepEqual(
+    jobs.deploy.steps
+      .map(({ run, uses }) => run ?? uses.split("@")[0])
+      .slice(1),
+    [
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node",
+      "pnpm install --frozen-lockfile --ignore-scripts --filter ./infra",
+      "actions/download-artifact",
+      // Before it has AWS to lose.
+      'node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"',
+      "aws-actions/configure-aws-credentials",
+      ...runs().slice(3),
+    ],
+  );
+  assert.equal(runs().length, 5);
+  assert.doesNotMatch(
+    JSON.stringify(jobs.build),
+    /\bsecrets\b|configure-aws-credentials|id-token/i,
+  );
+});
+
+test("what the build hands to the deploy stays out of the checkout", () => {
+  const { jobs } = deployTest();
+  const step = (job, action) =>
+    job.steps.find(({ uses }) =>
+      uses?.startsWith(`actions/${action}-artifact@`),
+    ).with;
+  const up = step(jobs.build, "upload");
+  const down = step(jobs.deploy, "download");
+
+  assert.equal(down.name, up.name);
+  assert.equal(up["if-no-files-found"], "error");
+  // In the checkout it could take the place of the programs that run there.
+  assert.equal(down.path, "${{ runner.temp }}/build");
+});
+
+test("one deploy runs at a time, and none is cancelled or cut off", () => {
+  const { concurrency, jobs } = deployTest();
+
+  assert.equal(concurrency["cancel-in-progress"], false);
+  // One group, whatever the run.
+  assert.match(concurrency.group, /^[a-z-]+$/);
+  // Never Spot, which AWS takes back.
+  assert.doesNotMatch(jobs.deploy["runs-on"], /spot/);
+});
+
+test("the deploy is of the test deployment only, by the CDK app's own CLI, from what was built", () => {
+  const deploys = runs().filter((run) => /\bcdk\b.*\bdeploy\b/.test(run));
+
+  assert.equal(deploys.length, 1);
+  // Not `pnpm run`, which installs what is missing with its scripts.
+  assert.match(
+    deploys[0],
+    /^infra\/node_modules\/\.bin\/cdk deploy zae-tunnel-test --app "\$RUNNER_TEMP\/build\/infra\/cdk\.out" --require-approval never --outputs-file \S+$/,
+  );
+});
+
+test("the run fails when a step fails, and when the live broker does not show the build", () => {
+  const { jobs } = deployTest();
+
+  for (const step of Object.values(jobs).flatMap((job) => [
+    job,
+    ...job.steps,
+  ])) {
+    assert.equal(step["continue-on-error"], undefined);
+    assert.equal(step.if, undefined);
+    assert.doesNotMatch(step.run ?? "", /\|/, step.run);
+  }
+  assert.match(
+    runs().at(-1),
+    /^node infra\/check-build\.ts \S+ zae-tunnel-test "\$RUNNER_TEMP\/build\/packages\/zae-tunnel-cdk\/dist\/broker\.zip"$/,
+  );
+});
+
+test("with the role's secret unset the deploy fails before it signs in", () => {
+  const { jobs } = deployTest();
+  const [first] = jobs.deploy.steps;
+  const role = "${{ secrets.AWS_DEPLOY_ROLE_ARN }}";
+  const signIn = jobs.deploy.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  );
+
+  assert.deepEqual(first.env, { ROLE: role });
+  assert.equal(signIn.with["role-to-assume"], role);
+  const bash = (ROLE) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", first.run], {
+      env: { PATH: process.env.PATH, ROLE },
+      encoding: "utf8",
+    });
+  const unset = bash("");
+  assert.equal(unset.status, 1);
+  assert.match(unset.stdout, /^::error::.*AWS_DEPLOY_ROLE_ARN/);
+  assert.equal(bash("a role").status, 0);
 });

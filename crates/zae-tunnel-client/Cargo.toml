@@ -1,0 +1,55 @@
+[package]
+name = "zae-tunnel-client"
+description = "The native client library, which reaches a tunnel from a program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["sign-in"]
+# Our own sign-in, for a program whose people are not signed in already.
+sign-in = [
+  "dep:futures-util",
+  "dep:http-body-util",
+  "dep:hyper",
+  "dep:hyper-util",
+  "dep:jsonwebtoken",
+  "dep:oauth2",
+  "dep:tempfile",
+  "dep:tokio",
+]
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
+http = "1"
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"], optional = true }
+oauth2 = { version = "5.0.0", default-features = false, optional = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = { version = "3.27.0", optional = true }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+url = "2.5.9"
+zae-tunnel-types = { path = "../zae-tunnel-types" }
+
+[dev-dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3.27.0"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
+
+[[test]]
+name = "sign_in"
+required-features = ["sign-in"]

@@ -1,0 +1,148 @@
+//! Where the browser comes back to: the loopback redirect of RFC 8252.
+
+use std::{
+    io,
+    net::Ipv4Addr,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use http::{Method, StatusCode, header};
+use http_body_util::Full;
+use hyper::{
+    Request, Response,
+    body::{Bytes, Incoming},
+    server::conn::http1,
+    service::service_fn,
+};
+use hyper_util::rt::TokioIo;
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+    task::JoinSet,
+    time::{sleep, timeout},
+};
+use url::{Url, form_urlencoded};
+
+use crate::{Error, error::words};
+
+/// How long a browser has to ask and to take its page.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The code, or why there is none.
+type Answer = Result<String, Error>;
+
+/// The state the answer has to carry, until an answer has.
+type Awaited = Arc<Mutex<Option<String>>>;
+
+pub(super) struct Callback {
+    listener: TcpListener,
+    redirect: Url,
+}
+
+impl Callback {
+    /// Listens on a port the system picks.
+    pub(super) async fn listen() -> io::Result<Callback> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let redirect = format!("http://{}/callback", listener.local_addr()?);
+        let redirect = Url::parse(&redirect).map_err(io::Error::other)?;
+        Ok(Callback { listener, redirect })
+    }
+
+    pub(super) fn redirect(&self) -> &Url {
+        &self.redirect
+    }
+
+    /// Waits for the answer that carries the state. Anything else that comes is told
+    /// so and changes nothing, because any program and any page on the machine can
+    /// ask for this address.
+    pub(super) async fn answer(self, state: &str) -> Answer {
+        let awaited = Arc::new(Mutex::new(Some(state.to_owned())));
+        let (answers, mut answered) = mpsc::channel(1);
+        let mut connections = JoinSet::new();
+        loop {
+            tokio::select! {
+                accepted = self.listener.accept() => match accepted {
+                    Ok((stream, _)) => {
+                        connections.spawn(serve(stream, Arc::clone(&awaited), answers.clone()));
+                    }
+                    // The system has no room for a connection now.
+                    Err(_) => sleep(Duration::from_millis(100)).await,
+                },
+                Some(_) = connections.join_next() => {}
+                Some(answer) = answered.recv() => return answer,
+            }
+        }
+    }
+}
+
+/// Serves one request. An answer is passed on after the browser has its page.
+async fn serve(stream: TcpStream, awaited: Awaited, answers: mpsc::Sender<Answer>) {
+    let found = Mutex::new(None);
+    let service = service_fn(|request| {
+        let (status, page) = match accept(&request, &awaited) {
+            Ok(answer) => {
+                let page = match &answer {
+                    Ok(_) => "zae-tunnel has what it needs. You can close this page.",
+                    Err(_) => "You are not signed in. Go back to zae-tunnel to read why.",
+                };
+                *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
+                (StatusCode::OK, page)
+            }
+            Err(refusal) => refusal,
+        };
+        let response = Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::REFERRER_POLICY, "no-referrer")
+            .body(Full::new(Bytes::from_static(page.as_bytes())));
+        async { response }
+    });
+    let connection = http1::Builder::new()
+        .keep_alive(false)
+        .serve_connection(TokioIo::new(stream), service);
+    let _ = timeout(PATIENCE, connection).await;
+    if let Some(answer) = found.into_inner().unwrap_or_else(PoisonError::into_inner) {
+        let _ = answers.send(answer).await;
+    }
+}
+
+/// The answer a request brings, or what to tell whoever asked.
+fn accept(
+    request: &Request<Incoming>,
+    awaited: &Awaited,
+) -> Result<Answer, (StatusCode, &'static str)> {
+    if request.method() != Method::GET || request.uri().path() != "/callback" {
+        return Err((StatusCode::NOT_FOUND, "Nothing is here."));
+    }
+    let not_it = (
+        StatusCode::BAD_REQUEST,
+        "This is not the sign-in zae-tunnel waits for.",
+    );
+    let query = request.uri().query().unwrap_or_default();
+    let one = |wanted: &str| {
+        let mut given = form_urlencoded::parse(query.as_bytes())
+            .filter(|(name, _)| name == wanted)
+            .map(|(_, value)| value.into_owned());
+        // A parameter given twice is no answer (RFC 6749, section 3.1).
+        match (given.next(), given.next()) {
+            (None, _) => Ok(None),
+            (Some(value), None) => Ok(Some(value)),
+            (Some(_), Some(_)) => Err(not_it),
+        }
+    };
+    let (code, error) = (one("code")?, one("error")?);
+    let (description, state) = (one("error_description")?, one("state")?);
+    let answer = match (code, error) {
+        (Some(code), None) if !code.is_empty() => Ok(code),
+        (None, Some(error)) => Err(Error::SignInNeeded(words(&error, description.as_deref()))),
+        _ => return Err(not_it),
+    };
+    let mut awaited = awaited.lock().unwrap_or_else(PoisonError::into_inner);
+    if awaited.is_none() || *awaited != state {
+        return Err(not_it);
+    }
+    *awaited = None;
+    Ok(answer)
+}

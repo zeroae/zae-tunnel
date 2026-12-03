@@ -32,13 +32,19 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc
+        run: scripts/check-toolset.sh git curl cc gpg dpkg-deb
       - run: scripts/install-rust.sh
+      # The broker's tests run it, on Linux only, and fail without it.
+      - if: matrix.os == 'linux'
+        run: scripts/install-aws-emulator.sh
       - run: cargo build --workspace --locked
       # The npm package runs these crates as WebAssembly.
       - if: matrix.os == 'linux'
         run: cargo build -p zae-tunnel-core -p zae-tunnel-http --target wasm32-unknown-unknown --locked
       - run: cargo test --workspace --locked
+      # An app whose people are signed in already leaves our sign-in out.
+      - if: matrix.os == 'linux'
+        run: cargo test -p zae-tunnel-client --no-default-features --locked
 
   lint-and-packages:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}

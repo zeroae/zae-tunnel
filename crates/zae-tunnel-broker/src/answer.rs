@@ -1,0 +1,111 @@
+//! What the broker answers a caller.
+
+use std::{fmt, time::Duration};
+
+use lambda_http::{
+    Body, Response,
+    http::{HeaderValue, StatusCode, header},
+};
+use serde::Serialize;
+use serde_json::json;
+use zae_tunnel_types::{NotAName, TunnelName};
+
+/// Why a call is refused. Nothing of what AWS answered is in it.
+#[derive(Debug)]
+pub(crate) enum Refusal {
+    SignInNeeded,
+    NotFound,
+    InvalidRequest,
+    InvalidName(NotAName),
+    NameTaken {
+        name: TunnelName,
+        /// The minutes left to a registration code that nobody has used.
+        minutes: Option<u64>,
+    },
+    /// The caller was given as many registration codes as one code's life allows.
+    CapReached {
+        limit: u32,
+        life: Duration,
+        /// The seconds until another can be given.
+        wait: u64,
+    },
+    Unavailable,
+}
+
+impl Refusal {
+    /// The status, and the name that a client acts on.
+    fn code(&self) -> (StatusCode, &'static str) {
+        match self {
+            Refusal::SignInNeeded => (StatusCode::UNAUTHORIZED, "sign_in_needed"),
+            Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            Refusal::InvalidRequest => (StatusCode::BAD_REQUEST, "invalid_request"),
+            Refusal::InvalidName(_) => (StatusCode::BAD_REQUEST, "invalid_name"),
+            Refusal::NameTaken { .. } => (StatusCode::CONFLICT, "name_taken"),
+            Refusal::CapReached { .. } => (StatusCode::TOO_MANY_REQUESTS, "cap_reached"),
+            Refusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+        }
+    }
+
+    pub(crate) fn answer(&self) -> Response<Body> {
+        let (status, code) = self.code();
+        let mut body = json!({"error": code, "message": self.to_string()});
+        let Refusal::CapReached { wait, .. } = self else {
+            return json(status, &body);
+        };
+        body["retry_after"] = (*wait).into();
+        let mut response = json(status, &body);
+        let wait = HeaderValue::from(*wait);
+        response.headers_mut().insert(header::RETRY_AFTER, wait);
+        response
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::SignInNeeded => f.write_str("the call carries no person's access token"),
+            Refusal::NotFound => f.write_str("the broker has no such call"),
+            Refusal::InvalidRequest => f.write_str("the call's body is not what it takes"),
+            Refusal::InvalidName(why) => why.fmt(f),
+            Refusal::NameTaken {
+                name,
+                minutes: None,
+            } => write!(f, "you already have a tunnel named {name}"),
+            Refusal::NameTaken {
+                name,
+                minutes: Some(minutes),
+            } => {
+                let minutes = count(*minutes, "more minute");
+                write!(
+                    f,
+                    "a registration code for your tunnel {name} still holds, for {minutes}",
+                )
+            }
+            Refusal::CapReached { limit, life, wait } => write!(
+                f,
+                "you can get {} within {}: ask again in {}",
+                count((*limit).into(), "registration code"),
+                count(life.as_secs().div_ceil(60), "minute"),
+                count(wait.div_ceil(60), "minute"),
+            ),
+            Refusal::Unavailable => f.write_str("the broker cannot do it now: try again"),
+        }
+    }
+}
+
+/// So many of them, in words.
+fn count(many: u64, what: &str) -> String {
+    let s = if many == 1 { "" } else { "s" };
+    format!("{many} {what}{s}")
+}
+
+pub(crate) fn json(status: StatusCode, body: &impl Serialize) -> Response<Body> {
+    let body = serde_json::to_string(body).expect("what the broker answers is JSON");
+    let mut response = Response::new(body.into());
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
