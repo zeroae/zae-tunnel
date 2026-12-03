@@ -1,0 +1,243 @@
+//! The program, run as a process of its own against the client crate's stand-in for
+//! a deployment.
+
+#[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
+mod stand_in;
+
+use std::{path::Path, process::Stdio, time::Duration};
+
+use stand_in::{Deployment, files, get, sign_in_at};
+use tempfile::TempDir;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    process::Command,
+    time::timeout,
+};
+
+/// The program with nothing of this process's environment, so with no AWS
+/// credentials to find, and with a browser that does not exist.
+fn program(home: &Path, arguments: &[&str]) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_zae-tunnel"));
+    program
+        .args(arguments)
+        .env_clear()
+        .env("ZAE_TUNNEL_CONFIG_DIR", home)
+        .env("ZAE_TUNNEL_BROWSER", home.join("no-such-browser"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    // Windows opens no socket without it.
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        program.env("SystemRoot", root);
+    }
+    program
+}
+
+/// What a run printed, and whether it succeeded.
+#[derive(Debug)]
+struct Run {
+    succeeded: bool,
+    stdout: String,
+    stderr: String,
+}
+
+async fn run(home: &Path, arguments: &[&str]) -> Run {
+    let output = program(home, arguments).output();
+    let output = timeout(Duration::from_secs(20), output).await;
+    let output = output.expect("the program does not end").unwrap();
+    Run {
+        succeeded: output.status.success(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// Runs `sign-in`, and signs in at the address it prints.
+async fn sign_in(home: &Path, broker: &str) -> Run {
+    sign_in_with(program(home, &["sign-in", broker])).await
+}
+
+async fn sign_in_with(mut program: Command) -> Run {
+    let signed_in = async {
+        let mut program = program.spawn().unwrap();
+        let mut lines = BufReader::new(program.stderr.take().unwrap()).lines();
+        let mut stderr = String::new();
+        let address = loop {
+            let line = lines.next_line().await.unwrap();
+            let line = line.unwrap_or_else(|| panic!("no address in {stderr:?}"));
+            stderr.extend([&line, "\n"]);
+            if line.starts_with("http") {
+                break line;
+            }
+        };
+        let page = get(&sign_in_at(&address).await).await;
+        assert_eq!(page.status, 200, "{page:?}");
+        lines
+            .into_inner()
+            .read_to_string(&mut stderr)
+            .await
+            .unwrap();
+        let output = program.wait_with_output().await.unwrap();
+        Run {
+            succeeded: output.status.success(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr,
+        }
+    };
+    let signed_in = timeout(Duration::from_secs(20), signed_in).await;
+    signed_in.expect("the program does not end")
+}
+
+async fn signed_in() -> (Deployment, TempDir) {
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+    let run = sign_in(home.path(), &deployment.url).await;
+    assert!(run.succeeded, "{run:?}");
+    (deployment, home)
+}
+
+#[tokio::test]
+async fn a_person_signs_in_and_a_later_run_asks_nothing() {
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+
+    let run = sign_in(home.path(), &deployment.url).await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(run.stdout, format!("Signed in to {}.\n", deployment.url));
+    // The browser did not open, and the address was enough.
+    assert!(run.stderr.contains("could not be opened"), "{run:?}");
+
+    let later = self::run(home.path(), &["status", &deployment.url]).await;
+    assert!(later.succeeded, "{later:?}");
+    assert_eq!(later.stdout, format!("Signed in to {}.\n", deployment.url));
+    assert_eq!(later.stderr, "");
+    assert_eq!(
+        deployment.state().token_requests[1]["grant_type"],
+        "refresh_token"
+    );
+}
+
+#[tokio::test]
+async fn no_token_and_no_code_is_printed() {
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+
+    let first = sign_in(home.path(), &deployment.url).await;
+    let second = run(home.path(), &["status", &deployment.url]).await;
+
+    let printed = [first.stdout, first.stderr, second.stdout, second.stderr].concat();
+    let state = deployment.state();
+    let mut secrets = state.access_tokens.clone();
+    for request in &state.token_requests {
+        for name in ["code", "code_verifier", "refresh_token"] {
+            secrets.extend(request.get(name).cloned());
+        }
+    }
+    assert_eq!(secrets.len(), 5);
+    for secret in secrets {
+        assert!(!printed.contains(&secret), "{secret} in {printed}");
+    }
+}
+
+#[tokio::test]
+async fn an_error_is_printed_by_its_name() {
+    let home = tempfile::tempdir().unwrap();
+    let deployment = Deployment::start().await;
+    let url = deployment.url.clone();
+
+    let run = run(home.path(), &["status", &url]).await;
+    assert!(!run.succeeded);
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+    let next = format!("zae-tunnel sign-in {url}");
+    assert!(run.stderr.contains(&next), "{run:?}");
+
+    deployment.stop();
+    let run = self::run(home.path(), &["sign-in", &url]).await;
+    assert!(!run.succeeded);
+    assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
+
+    let run = self::run(home.path(), &["sign-in", "not-a-url"]).await;
+    assert!(!run.succeeded);
+    assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
+}
+
+#[tokio::test]
+async fn a_renewal_that_fails_is_printed_by_its_name() {
+    let (deployment, home) = signed_in().await;
+    let url = deployment.url.clone();
+    deployment.state().refresh_tokens.clear();
+
+    let run = run(home.path(), &["status", &url]).await;
+    assert!(!run.succeeded);
+    assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+
+    deployment.stop();
+    let run = self::run(home.path(), &["status", &url]).await;
+    assert!(!run.succeeded);
+    assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
+}
+
+#[tokio::test]
+async fn signing_out_removes_what_is_kept() {
+    let (deployment, home) = signed_in().await;
+    assert_eq!(files(home.path()).len(), 1);
+
+    for _ in 0..2 {
+        let run = run(home.path(), &["sign-out", &deployment.url]).await;
+        assert!(run.succeeded, "{run:?}");
+        assert_eq!(run.stdout, format!("Signed out of {}.\n", deployment.url));
+        assert_eq!(files(home.path()), []);
+    }
+    let run = run(home.path(), &["status", &deployment.url]).await;
+    assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+}
+
+/// On Windows the folder is the local profile folder, which no variable moves.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sign_in_is_kept_in_the_users_own_configuration_folder() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+    let mut program = program(home.path(), &["sign-in", &deployment.url]);
+    program
+        .env_remove("ZAE_TUNNEL_CONFIG_DIR")
+        .env("HOME", home.path());
+    let run = sign_in_with(program).await;
+    assert!(run.succeeded, "{run:?}");
+
+    let (file, _) = files(home.path()).pop().unwrap();
+    let folder = if cfg!(target_os = "macos") {
+        "Library/Application Support/zae-tunnel/sign-in"
+    } else {
+        ".config/zae-tunnel/sign-in"
+    };
+    assert_eq!(file.parent().unwrap(), home.path().join(folder));
+    let mode = file.metadata().unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[tokio::test]
+async fn the_help_says_what_the_commands_do() {
+    let home = tempfile::tempdir().unwrap();
+
+    let help = run(home.path(), &["--help"]).await;
+    assert!(help.succeeded);
+    for said in [
+        "sign-in",
+        "sign-out",
+        "status",
+        "ZAE_TUNNEL_CONFIG_DIR",
+        "ZAE_TUNNEL_BROWSER",
+    ] {
+        assert!(help.stdout.contains(said), "{said} in {help:?}");
+    }
+    for command in ["sign-in", "sign-out", "status"] {
+        let help = run(home.path(), &[command, "--help"]).await;
+        assert!(help.stdout.contains("<BROKER>"), "{help:?}");
+    }
+}
