@@ -137,7 +137,7 @@ async fn a_node_is_online_while_the_agent_runs_and_offline_after_it_stops() {
     let beat = aws.state().asked("UpdateInstanceInformation")[0]
         .body
         .clone();
-    let pinned = fs::read_to_string("aws-agent-version.txt").unwrap();
+    let pinned = fs::read_to_string("../../upstream/aws-agent/version.txt").unwrap();
     assert_eq!(beat["AgentName"], "zae-tunnel-agent");
     assert_eq!(beat["AgentVersion"], pinned.trim());
 }
