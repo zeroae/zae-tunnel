@@ -20,6 +20,7 @@ echo "${0##*/} $*" >> calls
 for word in "$@"; do
   if [ -e "refuse-$word" ]; then read -r reason < "refuse-$word"; echo "$reason" >&2; exit 1; fi
 done
+if [ -e gone ] && [ "$1" = --user ]; then echo "Failed to connect to bus" >&2; exit 1; fi
 case "$*" in
   "--user is-active "*) [ -e active ] ;;
   "--user show zae-tunnel.service "*)
@@ -32,7 +33,9 @@ case "$*" in
   "--user disable --quiet --now "*) /bin/rm -f active ;;
   "show-user "*) if [ -e linger ]; then echo yes; else echo no; fi ;;
   "enable-linger "*) : > linger ;;
-  "disable-linger "*) /bin/rm -f linger ;;
+  "disable-linger "*)
+    /bin/rm -f linger
+    if [ -e logged-out ]; then : > gone; fi ;;
 esac
 "#;
 
@@ -335,6 +338,23 @@ fn a_second_command_removes_all_that_the_first_installed() {
         asked.iter().all(|call| call.contains(" show ")),
         "{asked:?}"
     );
+}
+
+/// The manager of a person who is not logged in ends as their lingering does.
+#[test]
+fn a_manager_that_ends_with_the_lingering_is_no_failure() {
+    let person = Person::new();
+    assert!(person.service("install").succeeded);
+    fs::write(person.tools().join("logged-out"), "").unwrap();
+
+    let run = person.service("uninstall");
+
+    assert!(run.succeeded, "{run:?}");
+    assert!(run.stdout.contains("  lingering: turned off"), "{run:?}");
+    assert!(!person.unit().exists());
+    let again = person.service("uninstall");
+    let nothing = again.stdout.starts_with("Nothing is installed");
+    assert!(nothing, "{again:?}");
 }
 
 /// The file of one that runs, or that is to start, may be gone.

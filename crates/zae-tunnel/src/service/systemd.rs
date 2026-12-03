@@ -124,7 +124,8 @@ fn runs_without(file: &Path) -> bool {
 fn undo(unit: &str) -> Result<Vec<String>, String> {
     let file = file()?;
     let stopped = systemctl(&["disable", "--quiet", "--now", UNIT]);
-    let lingering = if unit.ends_with(LINGERING) {
+    let ours = unit.ends_with(LINGERING);
+    let lingering = if ours {
         disable_linger().map(|_| "turned off, as it was before")
     } else {
         Ok("left as it is")
@@ -133,7 +134,12 @@ fn undo(unit: &str) -> Result<Vec<String>, String> {
     stopped?;
     let lingering = lingering?;
     remove(&file)?;
-    systemctl(&["daemon-reload"])?;
+    let reloaded = systemctl(&["daemon-reload"]);
+    // The manager of a person who is not logged in ended with their lingering, and
+    // holds nothing.
+    if !ours {
+        reloaded?;
+    }
     // It is refused where there is nothing to forget.
     let _ = systemctl(&["reset-failed", "--quiet", UNIT]);
     Ok(vec![

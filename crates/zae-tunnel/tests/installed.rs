@@ -137,6 +137,9 @@ fn the_system_starts_the_agent_and_removes_it() {
     let said = person.service("uninstall");
     assert!(said.starts_with("Nothing is installed"), "{said}");
 
+    if !system::stays_installable(before) {
+        return;
+    }
     person.service("install");
     until("the system starts the agent", system::agent);
     system::lose_the_file();
@@ -146,7 +149,7 @@ fn the_system_starts_the_agent_and_removes_it() {
         system::agent().is_none().then_some(())
     });
     assert!(!system::installed());
-    system::put_back(before);
+    system::assert_as_before(before);
 }
 
 #[cfg(target_os = "linux")]
@@ -160,10 +163,12 @@ mod system {
         folder.join(UNIT)
     }
 
-    fn property(name: &str) -> String {
+    /// `None` without a manager, which ends with the lingering of a person who is not
+    /// logged in.
+    fn property(name: &str) -> Option<String> {
         let property = format!("--property={name}");
         let shown = printed("systemctl", &["--user", "show", UNIT, &property, "--value"]);
-        shown.expect("there is a systemd manager").trim().to_owned()
+        shown.map(|shown| shown.trim().to_owned())
     }
 
     fn uid() -> String {
@@ -190,14 +195,20 @@ mod system {
         }
     }
 
+    /// The manager may have ended with the lingering.
+    pub fn stays_installable(lingered: bool) -> bool {
+        lingered
+    }
+
     pub fn installed() -> bool {
         let wanted = unit().with_file_name("default.target.wants").join(UNIT);
-        unit().exists() || wanted.is_symlink() || property("LoadState") != "not-found"
+        let loaded = property("LoadState").is_some_and(|state| state != "not-found");
+        unit().exists() || wanted.is_symlink() || loaded
     }
 
     pub fn agent() -> Option<u32> {
-        let id = property("MainPID").parse().unwrap();
-        (id != 0 && property("ActiveState") == "active").then_some(id)
+        let id = property("MainPID")?.parse().unwrap();
+        (id != 0 && property("ActiveState")? == "active").then_some(id)
     }
 
     pub fn assert_runs(agent: u32, program: &Path) {
@@ -208,7 +219,7 @@ mod system {
     }
 
     pub fn assert_installed(lingered: bool, said: &str) {
-        assert_eq!(property("UnitFileState"), "enabled");
+        assert_eq!(property("UnitFileState").as_deref(), Some("enabled"));
         let says = if lingered {
             "  lingering: on already,"
         } else if lingers() {
@@ -237,18 +248,11 @@ mod system {
     }
 
     pub fn is_off() -> bool {
-        property("UnitFileState") == "disabled"
+        property("UnitFileState").as_deref() == Some("disabled")
     }
 
     pub fn lose_the_file() {
         fs::remove_file(unit()).unwrap();
-    }
-
-    /// What is left as it is where the file that says it is lost.
-    pub fn put_back(lingered: bool) {
-        if !lingered && lingers() {
-            printed("loginctl", &["disable-linger", &uid()]).unwrap();
-        }
     }
 }
 
@@ -280,6 +284,10 @@ mod system {
 
     pub fn name(_: bool) -> &'static str {
         "a 'b' \"c\" %n&é<$x>\\y"
+    }
+
+    pub fn stays_installable(_: bool) -> bool {
+        true
     }
 
     pub fn installed() -> bool {
@@ -351,8 +359,6 @@ mod system {
     pub fn lose_the_file() {
         fs::remove_file(library().join(format!("LaunchAgents/{LABEL}.plist"))).unwrap();
     }
-
-    pub fn put_back(_: bool) {}
 }
 
 #[cfg(windows)]
@@ -382,6 +388,10 @@ mod system {
 
     pub fn name(_: bool) -> &'static str {
         "a 'b' %n&é"
+    }
+
+    pub fn stays_installable(_: bool) -> bool {
+        true
     }
 
     pub fn installed() -> bool {
@@ -455,6 +465,4 @@ mod system {
         let key = options.read().write().open(RUN).unwrap();
         key.remove_value("zae-tunnel").unwrap();
     }
-
-    pub fn put_back(_: bool) {}
 }
