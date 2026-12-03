@@ -12,20 +12,33 @@ publish.workspace = true
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 dirs = "7.0.0"
-tokio = { version = "1", features = ["rt"] }
+rpassword = "7.5.5"
+tokio = { version = "1", features = ["macros", "rt", "signal"] }
 webbrowser = { version = "1.2.8", features = ["hardened"] }
+zae-tunnel-agent = { path = "../zae-tunnel-agent" }
 zae-tunnel-client = { path = "../zae-tunnel-client" }
+zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]
-# What the client crate's stand-in for a deployment is made of.
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# What the client crate's stand-in for a deployment is made of, and the agent crate's
+# for AWS's services.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 base64 = "0.22"
+http = "1"
+http-body-util = "0.1"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+ring = "0.17"
+rsa = { version = "0.10.0", default-features = false, features = ["encoding"] }
 serde_json = "1"
 sha2 = "0.11"
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 url = "2.5.9"
+zae-tunnel-core = { path = "../zae-tunnel-core" }
+
+# The terminal that a test types at.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1", features = ["process", "pty", "termios"] }
 
 # The program is also what a test opens as the browser.
 [[test]]

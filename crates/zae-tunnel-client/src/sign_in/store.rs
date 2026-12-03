@@ -1,13 +1,13 @@
 //! The file a sign-in is kept in.
 
 use std::{
-    fs::{self, DirBuilder},
-    io::{self, ErrorKind, Write},
+    fs,
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
+use zae_tunnel_native::files::Draft;
 
 use crate::{Error, broker::Broker};
 
@@ -148,16 +148,9 @@ impl Store {
     /// Keeps a sign-in in place of any other.
     pub(super) fn write(&self, kept: &Kept) -> Result<(), Error> {
         let write = || -> io::Result<()> {
-            private_folder(&self.folder)?;
-            // A file that is its user's alone from its creation takes the old one's
-            // name, so there is no time at which another can read the token and no
-            // time at which half of it is there.
-            let mut file = NamedTempFile::new_in(&self.folder)?;
-            serde_json::to_writer(&mut file, kept)?;
-            file.flush()?;
-            file.as_file().sync_all()?;
-            file.persist(&self.file)?;
-            Ok(())
+            let mut draft = Draft::new(&self.folder)?;
+            draft.write(&serde_json::to_vec(kept)?)?;
+            draft.keep(&self.file)
         };
         write().map_err(|error| Error::SignInNeeded(format!("{}: {error}", self.file.display())))
     }
@@ -168,20 +161,4 @@ pub(super) fn remove(file: &Path) -> io::Result<()> {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
-}
-
-/// Makes the folder, or makes the one that is there its user's alone. On Windows a
-/// folder has the permissions of the one it is in, which for the local profile
-/// folder are its user's alone.
-fn private_folder(folder: &Path) -> io::Result<()> {
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        builder.mode(0o700).create(folder)?;
-        fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
-    }
-    #[cfg(not(unix))]
-    builder.create(folder)
 }

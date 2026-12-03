@@ -1,0 +1,2 @@
+{"exchange":1,"host":"ssm.us-east-1.amazonaws.com","request":{"method":"POST","path":"/","headers":{"content-type":"application/x-amz-json-1.1","x-amz-target":"AmazonSSM.RegisterManagedInstance"},"body":{"ActivationCode":"<ActivationCode>","ActivationId":"<ActivationId>","Fingerprint":"<Fingerprint>","PublicKey":"<PublicKey>","PublicKeyType":"Rsa"}}}
+{"exchange":1,"answer":{"status":200,"content-type":"application/x-amz-json-1.1","body":{"InstanceId":"<InstanceId>"}}}

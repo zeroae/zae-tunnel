@@ -3,6 +3,7 @@
 
 mod backoff;
 mod clock;
+pub mod control;
 pub mod session;
 pub mod tunnel;
 pub mod yamux;
