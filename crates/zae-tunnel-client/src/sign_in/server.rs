@@ -1,0 +1,298 @@
+//! The authorization server, as the broker's metadata document describes it.
+
+use std::time::SystemTime;
+
+use jsonwebtoken::{
+    Algorithm, DecodingKey, Validation, decode, decode_header,
+    errors::{Error as JwtError, ErrorKind},
+    jwk::JwkSet,
+};
+use oauth2::{
+    AuthUrl, AuthorizationCode, ClientId, CsrfToken, EndpointNotSet, EndpointSet,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, RequestTokenError, Scope,
+    TokenResponse, TokenUrl,
+    basic::{BasicClient, BasicRequestTokenError, BasicTokenResponse, BasicTokenType},
+};
+use serde::Deserialize;
+use url::Url;
+
+use super::{
+    http::{Http, Unreachable},
+    store::Kept,
+    words,
+};
+use crate::{
+    AccessToken, Error,
+    broker::{Broker, is_this_machine},
+};
+
+/// What the metadata document says of signing in. A member not named here is
+/// ignored.
+#[derive(Deserialize)]
+struct Document {
+    client_id: String,
+    scope: String,
+    authorization_server: Metadata,
+}
+
+/// RFC 8414 metadata.
+#[derive(Deserialize)]
+#[serde(expecting = "authorization_server to be RFC 8414 metadata")]
+struct Metadata {
+    issuer: String,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    jwks_uri: String,
+    response_types_supported: Vec<String>,
+    #[serde(default)]
+    token_endpoint_auth_methods_supported: Vec<String>,
+    #[serde(default)]
+    code_challenge_methods_supported: Vec<String>,
+}
+
+type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
+
+/// An authorization server that can be used safely.
+pub(super) struct Server {
+    client_id: String,
+    scope: String,
+    issuer: String,
+    authorization_endpoint: Url,
+    token_endpoint: Url,
+    jwks_uri: Url,
+}
+
+/// What the token endpoint gives.
+pub(super) struct Tokens {
+    pub(super) access: AccessToken,
+    pub(super) refresh: Option<String>,
+    /// When the access token expires.
+    pub(super) expires: SystemTime,
+}
+
+impl Server {
+    /// Reads the broker's metadata document and checks that the server it describes
+    /// can be used safely:
+    ///
+    /// - The issuer is as RFC 8414 wants one, and every address is `https`. Only a
+    ///   broker on this machine may name addresses of this machine without it.
+    /// - The two endpoints are of one origin, as a user pool's are. Otherwise a broker
+    ///   could send a person to another server's sign-in and have the code, with its
+    ///   verifier, brought to itself.
+    /// - It takes the code grant of a public client with the S256 challenge.
+    pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
+        let url = broker.join("/.well-known/zae-tunnel");
+        let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
+        let document = http.get(&url).await?;
+        let Document {
+            client_id,
+            scope,
+            authorization_server: metadata,
+        } = serde_json::from_slice(&document)
+            .map_err(|error| wrong(words(&error.to_string(), None)))?;
+
+        for (name, value) in [("client_id", &client_id), ("scope", &scope)] {
+            if value.is_empty() || value.contains(char::is_whitespace) {
+                return Err(wrong(format!("{name} is not one word")));
+            }
+        }
+        let address = |name: &str, text: &str| match Url::parse(text) {
+            Ok(url)
+                if url.scheme() == "https"
+                    || (broker.is_this_machine() && is_this_machine(&url)) =>
+            {
+                Ok(url)
+            }
+            _ => Err(wrong(format!("{name} is not an https URL"))),
+        };
+        let issuer = address("issuer", &metadata.issuer)?;
+        if issuer.query().is_some() || issuer.fragment().is_some() {
+            return Err(wrong("issuer has more than a path".into()));
+        }
+        let authorization_endpoint =
+            address("authorization_endpoint", &metadata.authorization_endpoint)?;
+        let token_endpoint = address("token_endpoint", &metadata.token_endpoint)?;
+        if authorization_endpoint.origin() != token_endpoint.origin() {
+            return Err(wrong(
+                "authorization_endpoint and token_endpoint are not of one server".into(),
+            ));
+        }
+        for (name, supported, needed) in [
+            (
+                "response_types_supported",
+                &metadata.response_types_supported,
+                "code",
+            ),
+            (
+                "token_endpoint_auth_methods_supported",
+                &metadata.token_endpoint_auth_methods_supported,
+                "none",
+            ),
+            (
+                "code_challenge_methods_supported",
+                &metadata.code_challenge_methods_supported,
+                "S256",
+            ),
+        ] {
+            if !supported.iter().any(|supported| supported == needed) {
+                return Err(wrong(format!("{name} has no {needed}")));
+            }
+        }
+        Ok(Server {
+            client_id,
+            scope,
+            authorization_endpoint,
+            token_endpoint,
+            jwks_uri: address("jwks_uri", &metadata.jwks_uri)?,
+            issuer: metadata.issuer,
+        })
+    }
+
+    fn client(&self) -> Client {
+        BasicClient::new(ClientId::new(self.client_id.clone()))
+            .set_auth_uri(AuthUrl::from_url(self.authorization_endpoint.clone()))
+            .set_token_uri(TokenUrl::from_url(self.token_endpoint.clone()))
+    }
+
+    /// The address to send the person to, the state the answer has to carry, and the
+    /// verifier its code is exchanged with.
+    pub(super) fn authorize(&self, redirect: &Url) -> (Url, CsrfToken, PkceCodeVerifier) {
+        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        let (address, state) = self
+            .client()
+            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
+            .authorize_url(CsrfToken::new_random)
+            .add_scope(Scope::new(self.scope.clone()))
+            .set_pkce_challenge(challenge)
+            .url();
+        (address, state, verifier)
+    }
+
+    /// Exchanges the code for tokens.
+    pub(super) async fn exchange(
+        &self,
+        http: &Http,
+        code: String,
+        redirect: &Url,
+        verifier: PkceCodeVerifier,
+    ) -> Result<Tokens, Error> {
+        let client = self
+            .client()
+            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()));
+        let request = client
+            .exchange_code(AuthorizationCode::new(code))
+            .set_pkce_verifier(verifier)
+            .request_async(http);
+        self.tokens(request).await
+    }
+
+    /// Gets a new access token, and it may be a new refresh token.
+    pub(super) async fn refresh(&self, http: &Http, token: String) -> Result<Tokens, Error> {
+        let client = self.client();
+        let token = RefreshToken::new(token);
+        let request = client.exchange_refresh_token(&token).request_async(http);
+        self.tokens(request).await
+    }
+
+    /// A refresh token of this server's as it is kept.
+    pub(super) fn kept(&self, refresh_token: String) -> Kept {
+        Kept {
+            issuer: self.issuer.clone(),
+            token_endpoint: self.token_endpoint.to_string(),
+            client_id: self.client_id.clone(),
+            refresh_token,
+        }
+    }
+
+    async fn tokens(
+        &self,
+        request: impl Future<Output = Result<BasicTokenResponse, BasicRequestTokenError<Unreachable>>>,
+    ) -> Result<Tokens, Error> {
+        let asked = SystemTime::now();
+        let answer = request.await.map_err(|error| match error {
+            RequestTokenError::ServerResponse(answer) => Error::SignInNeeded(words(
+                answer.error().as_ref(),
+                answer.error_description().map(String::as_str),
+            )),
+            RequestTokenError::Request(unreachable) => unreachable.into(),
+            // What these hold can be a token.
+            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
+                Error::BrokerUnreachable(format!("{}: not an OAuth answer", self.token_endpoint))
+            }
+        })?;
+        let wrong = |why| Err(Error::SignInNeeded(format!("the access token {why}")));
+        if !matches!(answer.token_type(), BasicTokenType::Bearer) {
+            return wrong("is not of the type Bearer".to_owned());
+        }
+        // Left out, it is the scope asked for (RFC 6749, section 5.1).
+        let scopes = answer.scopes();
+        if scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope)) {
+            return wrong(format!("lacks the scope {}", self.scope));
+        }
+        Ok(Tokens {
+            access: AccessToken::new(answer.access_token().secret()),
+            refresh: answer.refresh_token().map(|token| token.secret().clone()),
+            // Left out or absurd, the token is renewed at each call.
+            expires: asked
+                .checked_add(answer.expires_in().unwrap_or_default())
+                .unwrap_or(asked),
+        })
+    }
+
+    /// Checks that the broker takes the access token: the user pool signed it, as an
+    /// access token for our client that carries our scope.
+    pub(super) async fn check(&self, http: &Http, token: &AccessToken) -> Result<(), Error> {
+        let keys = http.get(self.jwks_uri.as_str()).await?;
+        let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
+            Error::BrokerUnreachable(format!("{}: not a set of keys", self.jwks_uri))
+        })?;
+        self.claims(&keys, token)
+            .and_then(|claims| {
+                if claims.token_use != "access" {
+                    Err("is not an access token".to_owned())
+                } else if claims.client_id != self.client_id {
+                    Err("is another client's".to_owned())
+                } else if !claims.scope.split(' ').any(|scope| scope == self.scope) {
+                    Err(format!("lacks the scope {}", self.scope))
+                } else {
+                    Ok(())
+                }
+            })
+            .map_err(|why| Error::SignInNeeded(format!("the access token {why}")))
+    }
+
+    /// The claims of a token that one of the keys signed.
+    fn claims(&self, keys: &JwkSet, token: &AccessToken) -> Result<Claims, String> {
+        let why = |error: JwtError| match error.kind() {
+            ErrorKind::InvalidIssuer => "is another issuer's".to_owned(),
+            ErrorKind::ExpiredSignature => "is expired".to_owned(),
+            ErrorKind::MissingRequiredClaim(claim) if claim == "exp" => "has no expiry".to_owned(),
+            ErrorKind::MissingRequiredClaim(claim) if claim == "iss" => "has no issuer".to_owned(),
+            ErrorKind::InvalidSignature => "has a signature of no key of the issuer's".to_owned(),
+            // A message of these can quote the token.
+            _ => "cannot be read".to_owned(),
+        };
+        let header = decode_header(token.secret()).map_err(why)?;
+        let key = header.kid.and_then(|kid| keys.find(&kid));
+        let key = key.ok_or("has a signature of no key of the issuer's")?;
+        let key = DecodingKey::from_jwk(key).map_err(why)?;
+        let mut validation = Validation::new(Algorithm::RS256);
+        validation.set_required_spec_claims(&["exp", "iss"]);
+        validation.set_issuer(&[&self.issuer]);
+        // A user pool's access token has no audience.
+        validation.validate_aud = false;
+        let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
+        Ok(token.claims)
+    }
+}
+
+/// The claims of a user pool's access token that the check reads.
+#[derive(Deserialize)]
+struct Claims {
+    #[serde(default)]
+    client_id: String,
+    #[serde(default)]
+    scope: String,
+    #[serde(default)]
+    token_use: String,
+}

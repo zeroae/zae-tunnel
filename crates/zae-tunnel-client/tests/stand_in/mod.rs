@@ -1,0 +1,388 @@
+//! A stand-in for a deployment, in this process on loopback: the broker's metadata
+//! document, and an authorization server that checks what the user pool checks.
+
+// Each test program uses a part of it.
+#![allow(dead_code)]
+
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    Router,
+    http::{Method, Uri, header},
+    response::{IntoResponse, Response},
+};
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    task::JoinHandle,
+};
+use url::{Url, form_urlencoded};
+
+pub const CLIENT_ID: &str = "the-client";
+pub const SCOPE: &str = "zae-tunnel-test/broker";
+
+/// The modulus of the user pool's key, as `openssl` prints it.
+const POOL_KEY: &str = "qv8jyVfWJJuJnATj8a8dqYeOvUjJ4C-U5HLRWNUvD5KTgSModH_REnKXqmOiJheAtOaDw3Vi9PNOtwxLqrldIJ_MOTg-rhZnG8M5nlV8hyyVMPcGHiuhwrCIr6BW30Xmn6r441iKn2XQfPWKvteQympTVrj7DGPY61fBnmJgk4KiEaBck190OfdRiI_FWvHPJzRyXVAmEEAwh4BvZG0Fpg3_MU0YVH_H3L16RlPMv_kzPRY9sHZY8oWVJyh_X6E08xZ6sxceLGQg1ZYXgKT9vgRRCsXpUbkmw_imJCiDkmP6rsZnJq6kTKcDI9Wc20Uh8xM9_X-dyiWd_F_Ze5BrQw";
+
+/// A deployment. Dropped, it is gone from the network.
+pub struct Deployment {
+    pub url: String,
+    state: Arc<Mutex<State>>,
+    server: JoinHandle<()>,
+}
+
+/// What the deployment knows, and what a test changes about it.
+pub struct State {
+    url: String,
+    /// The metadata document.
+    pub document: Value,
+    /// What a path answers in place of what it should.
+    pub answers: HashMap<&'static str, (u16, &'static str, String)>,
+    /// What is changed in the claims of the next access tokens.
+    pub claims: Value,
+    /// Whether the next access tokens are signed with a key that is not the pool's.
+    pub other_key: bool,
+    pub expires_in: u64,
+    /// Whether a refresh gives a new refresh token and revokes the one it was
+    /// given.
+    pub rotates: bool,
+    pub gives_refresh_token: bool,
+    /// What is added to what the token endpoint answers.
+    pub token_answer: Value,
+    /// How long the token endpoint takes.
+    pub delay: Duration,
+    /// Every path asked for, in order.
+    pub asked: Vec<String>,
+    /// Every request to the token endpoint, in order.
+    pub token_requests: Vec<HashMap<String, String>>,
+    /// The refresh tokens that hold.
+    pub refresh_tokens: Vec<String>,
+    codes: HashMap<String, HashMap<String, String>>,
+    made: u32,
+}
+
+impl Drop for Deployment {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+impl Deployment {
+    pub async fn start() -> Deployment {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(State {
+            document: json!({
+                "client_id": CLIENT_ID,
+                "scope": SCOPE,
+                "authorization_server": {
+                    "issuer": format!("{url}/us-east-1_Pool"),
+                    "authorization_endpoint": format!("{url}/oauth2/authorize"),
+                    "token_endpoint": format!("{url}/oauth2/token"),
+                    "jwks_uri": format!("{url}/us-east-1_Pool/.well-known/jwks.json"),
+                    "scopes_supported": [SCOPE],
+                    "response_types_supported": ["code"],
+                    "grant_types_supported": ["authorization_code", "refresh_token"],
+                    "token_endpoint_auth_methods_supported": ["none"],
+                    "code_challenge_methods_supported": ["S256"],
+                    "a_member_of_a_later_release": true,
+                },
+                "a_member_of_a_later_release": {},
+            }),
+            url: url.clone(),
+            answers: HashMap::new(),
+            claims: json!({}),
+            other_key: false,
+            expires_in: 3600,
+            rotates: false,
+            gives_refresh_token: true,
+            token_answer: json!({}),
+            delay: Duration::ZERO,
+            asked: Vec::new(),
+            token_requests: Vec::new(),
+            refresh_tokens: Vec::new(),
+            codes: HashMap::new(),
+            made: 0,
+        }));
+        let shared = Arc::clone(&state);
+        let routes = Router::new().fallback(move |method: Method, uri: Uri, body: String| {
+            answer(Arc::clone(&shared), method, uri, body)
+        });
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, routes).await;
+        });
+        Deployment { url, state, server }
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    /// Takes the deployment off the network.
+    pub async fn stop(&mut self) {
+        self.server.abort();
+        let _ = (&mut self.server).await;
+    }
+}
+
+async fn answer(state: Arc<Mutex<State>>, method: Method, uri: Uri, body: String) -> Response {
+    let delay = {
+        let mut state = state.lock().unwrap();
+        state.asked.push(uri.path().to_owned());
+        if let Some((status, kind, text)) = state.answers.get(uri.path()) {
+            let status = axum::http::StatusCode::from_u16(*status).unwrap();
+            let body = text.clone();
+            return if status.is_redirection() {
+                (status, [(header::LOCATION, text)], body).into_response()
+            } else {
+                (status, [(header::CONTENT_TYPE, *kind)], body).into_response()
+            };
+        }
+        state.delay
+    };
+    if uri.path() == "/oauth2/token" {
+        tokio::time::sleep(delay).await;
+    }
+    let mut state = state.lock().unwrap();
+    match (method, uri.path()) {
+        (Method::GET, "/.well-known/zae-tunnel") => json_answer(200, &state.document),
+        (Method::GET, "/us-east-1_Pool/.well-known/jwks.json") => json_answer(
+            200,
+            &json!({"keys": [
+                {"alg": "RS256", "e": "AQAB", "kid": "an-id-tokens", "kty": "RSA", "n": "AQAB", "use": "sig"},
+                {"alg": "RS256", "e": "AQAB", "kid": "an-access-tokens", "kty": "RSA", "n": POOL_KEY, "use": "sig"},
+            ]}),
+        ),
+        (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
+        (Method::POST, "/oauth2/token") => state.token(&body),
+        _ => json_answer(404, &json!({"message": "Not Found"})),
+    }
+}
+
+fn json_answer(status: u16, body: &Value) -> Response {
+    let status = axum::http::StatusCode::from_u16(status).unwrap();
+    let kind = [(header::CONTENT_TYPE, "application/json")];
+    (status, kind, body.to_string()).into_response()
+}
+
+fn oauth_error(error: &str) -> Response {
+    json_answer(400, &json!({"error": error}))
+}
+
+/// The parameters, each given once.
+fn parameters(text: &str) -> HashMap<String, String> {
+    let mut parameters = HashMap::new();
+    for (name, value) in form_urlencoded::parse(text.as_bytes()) {
+        let before = parameters.insert(name.to_string(), value.into_owned());
+        assert!(before.is_none(), "{name} is given twice");
+    }
+    parameters
+}
+
+impl State {
+    /// The authorization endpoint, where the person has just signed in.
+    fn authorize(&mut self, query: &str) -> Response {
+        let asked = parameters(query);
+        let given = |name: &str| asked.get(name).map(String::as_str).unwrap_or_default();
+        let redirect = Url::parse(given("redirect_uri")).ok();
+        // What is registered is `http://127.0.0.1/callback`, with any port.
+        let registered = redirect.as_ref().is_some_and(|redirect| {
+            redirect.port().is_some_and(|port| {
+                redirect.as_str() == format!("http://127.0.0.1:{port}/callback")
+            })
+        });
+        if !registered
+            || given("client_id") != CLIENT_ID
+            || given("response_type") != "code"
+            || given("scope") != SCOPE
+            || given("code_challenge_method") != "S256"
+            || given("code_challenge").len() != 43
+            || given("state").len() < 16
+        {
+            return oauth_error("invalid_request");
+        }
+        self.made += 1;
+        let code = format!("code-{}", self.made);
+        let mut to = redirect.unwrap();
+        to.query_pairs_mut()
+            .append_pair("code", &code)
+            .append_pair("state", given("state"));
+        self.codes.insert(code, asked);
+        (
+            axum::http::StatusCode::FOUND,
+            [(header::LOCATION, to.to_string())],
+        )
+            .into_response()
+    }
+
+    fn token(&mut self, body: &str) -> Response {
+        let asked = parameters(body);
+        self.token_requests.push(asked.clone());
+        let given = |name: &str| asked.get(name).map(String::as_str).unwrap_or_default();
+        if given("client_id") != CLIENT_ID {
+            return oauth_error("invalid_client");
+        }
+        match given("grant_type") {
+            "authorization_code" => {
+                let Some(code) = self.codes.remove(given("code")) else {
+                    return oauth_error("invalid_grant");
+                };
+                let challenge =
+                    BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(given("code_verifier")));
+                if challenge != code["code_challenge"]
+                    || given("redirect_uri") != code["redirect_uri"]
+                {
+                    return oauth_error("invalid_grant");
+                }
+                let refresh_token = self.gives_refresh_token.then(|| self.refresh_token());
+                self.tokens(refresh_token)
+            }
+            "refresh_token" => {
+                let held = self.refresh_tokens.iter();
+                let Some(place) = held.clone().position(|held| held == given("refresh_token"))
+                else {
+                    return oauth_error("invalid_grant");
+                };
+                let refresh_token = self.rotates.then(|| {
+                    self.refresh_tokens.remove(place);
+                    self.refresh_token()
+                });
+                self.tokens(refresh_token)
+            }
+            _ => oauth_error("unsupported_grant_type"),
+        }
+    }
+
+    fn refresh_token(&mut self) -> String {
+        self.made += 1;
+        let token = format!("refresh-token-{}", self.made);
+        self.refresh_tokens.push(token.clone());
+        token
+    }
+
+    fn tokens(&mut self, refresh_token: Option<String>) -> Response {
+        let mut answer = json!({
+            "access_token": self.access_token(),
+            "expires_in": self.expires_in,
+            "token_type": "Bearer",
+        });
+        if let Some(token) = refresh_token {
+            answer["refresh_token"] = token.into();
+        }
+        merge(&mut answer, &self.token_answer);
+        json_answer(200, &answer)
+    }
+
+    /// An access token as the user pool makes one.
+    fn access_token(&mut self) -> String {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let now = now.as_secs();
+        self.made += 1;
+        let mut claims = json!({
+            "sub": "11111111-2222-3333-4444-555555555555",
+            "token_use": "access",
+            "scope": SCOPE,
+            "auth_time": now,
+            "iss": format!("{}/us-east-1_Pool", self.url),
+            "exp": now + self.expires_in,
+            "iat": now,
+            "version": 2,
+            "jti": format!("token-{}", self.made),
+            "client_id": CLIENT_ID,
+            "username": "a-person",
+        });
+        merge(&mut claims, &self.claims);
+        let key = if self.other_key {
+            OTHER_KEY_FILE
+        } else {
+            POOL_KEY_FILE
+        };
+        let header = Header {
+            kid: Some("an-access-tokens".into()),
+            ..Header::new(Algorithm::RS256)
+        };
+        jsonwebtoken::encode(&header, &claims, &EncodingKey::from_rsa_der(key)).unwrap()
+    }
+}
+
+const POOL_KEY_FILE: &[u8] = include_bytes!("pool-key.der");
+const OTHER_KEY_FILE: &[u8] = include_bytes!("other-key.der");
+
+/// Sets each member of `changes`, and takes out those that are null.
+pub fn merge(object: &mut Value, changes: &Value) {
+    let object = object.as_object_mut().unwrap();
+    for (name, value) in changes.as_object().unwrap() {
+        match value {
+            Value::Null => object.remove(name),
+            value => object.insert(name.clone(), value.clone()),
+        };
+    }
+}
+
+/// What a page answered.
+#[derive(Debug)]
+pub struct Page {
+    pub status: u16,
+    pub location: Option<String>,
+    pub text: String,
+}
+
+/// Asks for a page as a browser does, with no cache and no cookies.
+pub async fn get(url: &str) -> Page {
+    try_get(url).await.unwrap()
+}
+
+pub async fn try_get(url: &str) -> std::io::Result<Page> {
+    let url = Url::parse(url).unwrap();
+    let (host, port) = (url.host_str().unwrap(), url.port().unwrap());
+    let mut stream = TcpStream::connect((host, port)).await?;
+    let path = &url[url::Position::BeforePath..];
+    let request =
+        format!("GET {path} HTTP/1.1\r\nhost: {host}:{port}\r\nconnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await?;
+    let cut_off = std::io::ErrorKind::UnexpectedEof;
+    let (head, text) = answer.split_once("\r\n\r\n").ok_or(cut_off)?;
+    let location = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(": ")?;
+        name.eq_ignore_ascii_case("location")
+            .then(|| value.to_owned())
+    });
+    Ok(Page {
+        status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+        location,
+        text: text.to_owned(),
+    })
+}
+
+/// Signs in at the address as a person at a browser does, and returns where the
+/// browser is sent.
+pub async fn sign_in_at(address: &str) -> String {
+    let page = get(address).await;
+    page.location.clone().unwrap_or_else(|| panic!("{page:?}"))
+}
+
+/// Every file under the folder, with what it holds.
+pub fn files(folder: &Path) -> Vec<(std::path::PathBuf, String)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            let text = std::fs::read_to_string(&path).unwrap();
+            found.push((path, text));
+        }
+    }
+    found
+}
