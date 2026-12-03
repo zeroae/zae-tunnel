@@ -7,11 +7,11 @@ use std::{collections::BTreeMap, mem, time::Duration};
 
 use bytes::Bytes;
 use two_cores::{
-    End, forge, stream,
+    End, forge, stream, time,
     tunnel::{Core, START, TwoTunnels},
 };
 use zae_tunnel_core::{
-    session,
+    Backoff, session,
     tunnel::{CallError, Error, Event, Input, Settings, StreamId},
 };
 
@@ -607,4 +607,37 @@ fn an_agent_that_connects_again_does_not_ping() {
         .handle(cores.now, Input::Connected { token: "token" });
     assert_eq!(sent(&cores.agent), 0);
     assert_eq!(cores.agent.next_call, Some(cores.now + 15_000));
+}
+
+/// A driver that starts a session as soon as it may, while each is gone again a
+/// second after its channel opened.
+#[test]
+fn a_driver_is_made_to_wait_twice_as_long_after_each_session_that_is_short_lived() {
+    let mut backoff = Backoff::default();
+    let mut now = START;
+    let mut waits = Vec::new();
+    for _ in 0..9 {
+        let mut cores = TwoTunnels::new(Settings::default());
+        cores.now = now;
+        cores.grant();
+        cores.connect();
+        cores.run();
+        let event = &cores.client.events[..];
+        assert!(matches!(event, [Event::Open { .. }]), "{event:?}");
+        backoff.opened(time(now));
+
+        now += 1000;
+        cores.client.handle(now, Input::Lost);
+        let event = cores.client.events.last();
+        assert_eq!(
+            event,
+            Some(&Event::Ended(Error::Session(session::Error::Lost)))
+        );
+        backoff.ended(time(now));
+
+        let next = backoff.next(time(now)).map_or(now, |next| next.get());
+        waits.push((next - now) / 1000);
+        now = next;
+    }
+    assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
 }
