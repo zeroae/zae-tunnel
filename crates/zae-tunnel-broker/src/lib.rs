@@ -152,21 +152,26 @@
 //! [`RegistrationCode`]: zae_tunnel_types::RegistrationCode
 
 mod answer;
+mod aws;
 mod caller;
+mod grant_keys;
 mod tunnels;
 
-use std::time::Duration;
+use std::{num::NonZeroU32, time::Duration};
 
 use answer::{Refusal, json};
+use aws_types::SdkConfig;
 use caller::Caller;
+use grant_keys::GrantKeys;
 use lambda_http::{
     Body, Request, Response,
-    http::{Method, StatusCode},
+    http::{HeaderValue, Method, StatusCode, header},
 };
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
 use tokio::time::timeout;
-pub use tunnels::{Settings, Tunnels};
+use tunnels::Tunnels;
+use zae_tunnel_types::Target;
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -185,21 +190,45 @@ pub struct SignIn {
     pub scope: String,
 }
 
+/// What the broker knows of its own deployment.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// The deployment's id.
+    pub deployment: String,
+    /// The name of the table.
+    pub table: String,
+    /// The name of the node role.
+    pub node_role: String,
+    /// How long a registration code holds.
+    pub code_life: Duration,
+    /// How many registration codes an owner gets within one code's life.
+    pub code_limit: NonZeroU32,
+    /// The KMS keys that grants are signed with, by their ids. The first signs. The
+    /// others signed, or will.
+    pub grant_keys: Vec<String>,
+    /// The name of the session document.
+    pub document: String,
+}
+
 /// The broker's handler.
 #[derive(Debug)]
 pub struct Broker {
     sign_in: SignIn,
     build: String,
     tunnels: Tunnels,
+    grant_keys: GrantKeys,
 }
 
 impl Broker {
-    /// `build` is what the metadata document says of the program itself.
-    pub fn new(sign_in: SignIn, build: String, tunnels: Tunnels) -> Broker {
+    /// `build` is what the metadata document says of the program itself. The account
+    /// and region are those of `config`, which also gives the time.
+    pub fn new(sign_in: SignIn, build: String, config: &SdkConfig, settings: Settings) -> Broker {
+        let config = aws::timed(config);
         Broker {
             sign_in,
             build,
-            tunnels,
+            grant_keys: GrantKeys::new(&config, settings.grant_keys.clone()),
+            tunnels: Tunnels::new(&config, settings),
         }
     }
 
@@ -220,8 +249,10 @@ impl Broker {
         let asked = asked.ok_or(Refusal::NotFound)?;
         match (request.method(), request.uri().path()) {
             (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
+            (&Method::GET, "/.well-known/jwks.json") => self.key_set().await,
             (&Method::GET, "/tunnels") => self.list(request).await,
             (&Method::POST, "/tunnels") => self.register(request, asked).await,
+            (&Method::POST, "/check") => self.check(request).await,
             _ => Err(Refusal::NotFound),
         }
     }
@@ -234,12 +265,35 @@ impl Broker {
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let body = Some(request.body()).filter(|body| body.len() <= LARGEST_BODY);
-        let body = body.and_then(|body| serde_json::from_slice(body).ok());
-        let Registration { name } = body.ok_or(Refusal::InvalidRequest)?;
+        let Registration { name } = body(request)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let issued = self.tunnels.register(&caller.owner, name, asked).await?;
         Ok(json(StatusCode::CREATED, &issued))
+    }
+
+    async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let target: Target = body(request)?;
+        let tunnel = self.tunnels.registered(&caller.owner, &target.tunnel).await?;
+        let has = tunnel.is_some_and(|tunnel| tunnel.has(&target.mapping));
+        match has {
+            true => Ok(json(StatusCode::OK, &target)),
+            false => Err(Refusal::NoSuchMapping),
+        }
+    }
+
+    /// The keys that grants are signed with.
+    async fn key_set(&self) -> Result<Response<Body>, Refusal> {
+        let mut response = json(StatusCode::OK, &self.grant_keys.set().await?);
+        let headers = [
+            (header::CONTENT_TYPE, "application/jwk-set+json"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ];
+        for (name, value) in headers {
+            let value = HeaderValue::from_static(value);
+            response.headers_mut().insert(name, value);
+        }
+        Ok(response)
     }
 
     /// The document at one of the broker's addresses, whose scope it names.
@@ -281,6 +335,18 @@ const LONGEST: Duration = Duration::from_secs(26);
 
 /// More than any call needs.
 const LARGEST_BODY: usize = 4096;
+
+/// What the caller sends, which is a JSON object.
+fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Refusal> {
+    let body: &[u8] = request.body();
+    if body.len() > LARGEST_BODY {
+        let why = format!("it is longer than {LARGEST_BODY} bytes");
+        return Err(Refusal::InvalidRequest(why));
+    }
+    let object: Result<Map<_, _>, _> = serde_json::from_slice(body);
+    let read = object.and_then(|object| serde_json::from_value(Value::Object(object)));
+    read.map_err(|error| Refusal::InvalidRequest(error.to_string()))
+}
 
 /// What a person sends for a registration code.
 #[derive(Deserialize)]

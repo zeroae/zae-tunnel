@@ -186,6 +186,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-kms"
+version = "1.134.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5715759a5e5c323213f1889dc7f7e4347d6aca039146260d7376a05e1f1811fb"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-ssm"
 version = "1.140.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3577,6 +3600,7 @@ version = "0.1.0"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-dynamodb",
+ "aws-sdk-kms",
  "aws-sdk-ssm",
  "aws-smithy-async",
  "aws-smithy-http-client",
@@ -3586,16 +3610,19 @@ dependencies = [
  "axum",
  "futures-util",
  "lambda_http",
+ "p256",
  "reqwest",
  "rustls",
  "serde",
  "serde_dynamo",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zae-tunnel-grant",
  "zae-tunnel-types",
 ]
 

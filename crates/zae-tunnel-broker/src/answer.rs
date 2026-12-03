@@ -15,7 +15,10 @@ use zae_tunnel_types::{NotAName, TunnelName};
 pub(crate) enum Refusal {
     SignInNeeded,
     NotFound,
-    InvalidRequest,
+    /// Whatever it is that the caller does not have, and whoever does.
+    NoSuchMapping,
+    /// The body is not what the call takes, for this reason.
+    InvalidRequest(String),
     InvalidName(NotAName),
     NameTaken {
         name: TunnelName,
@@ -38,7 +41,8 @@ impl Refusal {
         match self {
             Refusal::SignInNeeded => (StatusCode::UNAUTHORIZED, "sign_in_needed"),
             Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Refusal::InvalidRequest => (StatusCode::BAD_REQUEST, "invalid_request"),
+            Refusal::NoSuchMapping => (StatusCode::NOT_FOUND, "no_such_mapping"),
+            Refusal::InvalidRequest(_) => (StatusCode::BAD_REQUEST, "invalid_request"),
             Refusal::InvalidName(_) => (StatusCode::BAD_REQUEST, "invalid_name"),
             Refusal::NameTaken { .. } => (StatusCode::CONFLICT, "name_taken"),
             Refusal::CapReached { .. } => (StatusCode::TOO_MANY_REQUESTS, "cap_reached"),
@@ -65,7 +69,12 @@ impl fmt::Display for Refusal {
         match self {
             Refusal::SignInNeeded => f.write_str("the call carries no person's access token"),
             Refusal::NotFound => f.write_str("the broker has no such call"),
-            Refusal::InvalidRequest => f.write_str("the call's body is not what it takes"),
+            Refusal::NoSuchMapping => {
+                f.write_str("you have no tunnel of this name with this mapping")
+            }
+            Refusal::InvalidRequest(why) => {
+                write!(f, "the call's body is not what it takes: {why}")
+            }
             Refusal::InvalidName(why) => why.fmt(f),
             Refusal::NameTaken {
                 name,

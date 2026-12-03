@@ -11,7 +11,7 @@ use aws_smithy_http_client::{
 use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
 use aws_types::{SdkConfig, region::Region};
 use lambda_http::{Error, Request, run, service_fn, tracing};
-use zae_tunnel_broker::{Broker, Settings, SignIn, Tunnels};
+use zae_tunnel_broker::{Broker, Settings, SignIn};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
@@ -20,10 +20,7 @@ async fn main() -> Result<(), Error> {
         issuer: setting("ZAE_TUNNEL_ISSUER")?,
         address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
         client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
-        addresses: setting("ZAE_TUNNEL_ADDRESSES")?
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect(),
+        addresses: words(&setting("ZAE_TUNNEL_ADDRESSES")?),
         scope: setting("ZAE_TUNNEL_SCOPE")?,
     };
     let build = setting("ZAE_TUNNEL_BUILD")?;
@@ -33,8 +30,10 @@ async fn main() -> Result<(), Error> {
         node_role: setting("ZAE_TUNNEL_NODE_ROLE")?,
         code_life: Duration::from_mins(number("ZAE_TUNNEL_CODE_MINUTES")?.get().into()),
         code_limit: number("ZAE_TUNNEL_CODE_LIMIT")?,
+        grant_keys: words(&setting("ZAE_TUNNEL_GRANT_KEYS")?),
+        document: setting("ZAE_TUNNEL_DOCUMENT")?,
     };
-    let broker = Arc::new(Broker::new(sign_in, build, Tunnels::new(&aws()?, settings)));
+    let broker = Arc::new(Broker::new(sign_in, build, &aws()?, settings));
     run(service_fn(move |request: Request| {
         let broker = Arc::clone(&broker);
         async move { Ok::<_, Error>(broker.handle(request).await) }
@@ -44,6 +43,10 @@ async fn main() -> Result<(), Error> {
 
 fn setting(name: &str) -> Result<String, Error> {
     std::env::var(name).map_err(|error| format!("{name}: {error}").into())
+}
+
+fn words(setting: &str) -> Vec<String> {
+    setting.split_whitespace().map(str::to_owned).collect()
 }
 
 fn number(name: &str) -> Result<NonZeroU32, Error> {

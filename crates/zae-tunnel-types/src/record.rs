@@ -108,6 +108,11 @@ impl TunnelRecord {
             Kept::Until(_) => None,
         }
     }
+
+    /// Whether its box reported a mapping of this name.
+    pub fn has(&self, mapping: &str) -> bool {
+        self.mappings.iter().any(|it| it.name == mapping)
+    }
 }
 
 /// One of the registration codes an owner was given. They are counted in an item of

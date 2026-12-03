@@ -3,7 +3,7 @@
 //! that is trusted is the emulator's own.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::{BufRead, BufReader},
     num::NonZeroU32,
     path::{Path, PathBuf},
@@ -23,9 +23,10 @@ use aws_sdk_dynamodb::{
         ScalarAttributeType, TableStatus, TimeToLiveSpecification,
     },
 };
+use aws_sdk_kms::types::{KeySpec, KeyUsageType};
 use aws_sdk_ssm::{
     primitives::DateTime,
-    types::{Activation, Tag},
+    types::{Activation, DocumentType, Session, SessionState, Tag},
 };
 use aws_smithy_async::time::TimeSource;
 use aws_smithy_http_client::{
@@ -34,12 +35,12 @@ use aws_smithy_http_client::{
 };
 use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
 use aws_types::{SdkConfig, region::Region};
-use lambda_http::{Body, Response};
+use lambda_http::{Body, Response, http::HeaderValue};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
-use zae_tunnel_broker::{Broker, Settings, Tunnels};
-use zae_tunnel_types::RegistrationCode;
+use zae_tunnel_broker::{Broker, Settings};
+use zae_tunnel_types::{RegistrationCode, SessionRecord};
 
 use crate::{
     faults::Faults,
@@ -164,7 +165,7 @@ impl TimeSource for Clock {
     }
 }
 
-/// A deployment of its own: a table, a node role and a broker.
+/// A deployment of its own: a table, a node role, a key for grants and a broker.
 pub struct Deployment {
     pub broker: Broker,
     pub clock: Clock,
@@ -174,7 +175,8 @@ pub struct Deployment {
     pub node_role: String,
     pub dynamodb: aws_sdk_dynamodb::Client,
     pub ssm: aws_sdk_ssm::Client,
-    settings: Settings,
+    pub kms: aws_sdk_kms::Client,
+    pub settings: Settings,
     config: SdkConfig,
     _emulator: Arc<Emulator>,
 }
@@ -190,17 +192,22 @@ impl Deployment {
         create_table(&dynamodb, &table).await;
         let node_role = format!("zae-tunnel-{id}-node");
         create_node_role(&emulator, &node_role).await;
+        let kms = aws_sdk_kms::Client::new(&config);
+        let ssm = aws_sdk_ssm::Client::new(&config);
         let settings = Settings {
             deployment: id.clone(),
             table: table.clone(),
             node_role: node_role.clone(),
             code_life: crate::LIFE,
             code_limit: NonZeroU32::new(10).unwrap(),
+            grant_keys: vec![create_grant_key(&kms).await],
+            document: create_document(&ssm, &id).await,
         };
         Deployment {
             broker: broker(&config, settings.clone()),
             settings,
-            ssm: aws_sdk_ssm::Client::new(&config),
+            ssm,
+            kms,
             config,
             clock,
             faults,
@@ -224,6 +231,13 @@ impl Deployment {
         self.broker = broker(&self.config, self.settings.clone());
     }
 
+    /// Deploys the broker again with another key for grants, in front of the ones it has.
+    pub async fn add_grant_key(&mut self) {
+        let key = create_grant_key(&self.kms).await;
+        self.settings.grant_keys.insert(0, key);
+        self.broker = broker(&self.config, self.settings.clone());
+    }
+
     /// Makes an activation that no record names, for this deployment's node role.
     pub async fn activation(&self, tag: Option<&str>, life: Duration) -> String {
         let tag = tag.map(|tag| Tag::builder().key("zae-tunnel-deployment").value(tag));
@@ -238,6 +252,14 @@ impl Deployment {
     pub async fn event(&self, event: &Value) -> Answer {
         let request = lambda_http::request::from_str(&event.to_string()).unwrap();
         self.broker.handle(request).await.into()
+    }
+
+    /// A call with no token, as API Gateway passes on at a path that takes none.
+    pub async fn open(&self, method: &str, path: &str) -> Answer {
+        let mut event = event("nobody", method, path, "");
+        let context = event["requestContext"].as_object_mut().unwrap();
+        context.remove("authorizer");
+        self.event(&event).await
     }
 
     /// A call of a person, whose token API Gateway has verified.
@@ -284,6 +306,27 @@ impl Deployment {
             (name, kept.expect("an item without what keeps it"))
         });
         items.collect()
+    }
+
+    /// The sessions that AWS has, to anything of any deployment's. Each test looks for
+    /// its own.
+    pub async fn active_sessions(&self) -> Vec<Session> {
+        let listed = self.ssm.describe_sessions().state(SessionState::Active);
+        let listed: Result<Vec<_>, _> = listed.into_paginator().items().send().collect().await;
+        let mut sessions = listed.unwrap();
+        sessions.retain(|session| session.document_name() == Some(&self.settings.document));
+        sessions
+    }
+
+    /// The items of a person's sessions.
+    pub async fn session_records(&self, person: &str) -> Vec<SessionRecord> {
+        let items = self.query(person).await.items.unwrap_or_default();
+        let sessions = items.into_iter().filter(|item| {
+            let key = item["sk"].as_s().unwrap();
+            key.starts_with(SessionRecord::PREFIX)
+        });
+        let sessions = sessions.map(|item| serde_dynamo::from_item(item).unwrap());
+        sessions.collect()
     }
 
     /// Lets the time of a person's item pass, as DynamoDB sees it.
@@ -351,9 +394,11 @@ impl Deployment {
 }
 
 /// What the broker answered.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Answer {
     pub status: u16,
+    /// Every header, by its name.
+    pub headers: BTreeMap<String, String>,
     pub kind: Option<String>,
     /// The header of that name.
     pub retry_after: Option<String>,
@@ -366,8 +411,11 @@ impl From<Response<Body>> for Answer {
             let value = response.headers().get(name)?;
             Some(value.to_str().unwrap().to_owned())
         };
+        let text = |value: &HeaderValue| value.to_str().unwrap().to_owned();
+        let headers = response.headers().iter();
         Answer {
             status: response.status().as_u16(),
+            headers: headers.map(|(name, value)| (name.to_string(), text(value))).collect(),
             kind: header("content-type"),
             retry_after: header("retry-after"),
             body: serde_json::from_slice(response.body()).unwrap_or(Value::Null),
@@ -376,8 +424,7 @@ impl From<Response<Body>> for Answer {
 }
 
 fn broker(config: &SdkConfig, settings: Settings) -> Broker {
-    let tunnels = Tunnels::new(config, settings);
-    Broker::new(sign_in(), "the-build".into(), tunnels)
+    Broker::new(sign_in(), "the-build".into(), config, settings)
 }
 
 /// The table as the construct makes it.
@@ -413,6 +460,33 @@ async fn create_table(dynamodb: &aws_sdk_dynamodb::Client, table: &str) {
         .table_name(table)
         .time_to_live_specification(expiry.build().unwrap());
     expiry.send().await.unwrap();
+}
+
+/// The session document, as the construct makes it.
+async fn create_document(ssm: &aws_sdk_ssm::Client, id: &str) -> String {
+    let name = format!("zae-tunnel-{id}-port");
+    let content = json!({
+        "schemaVersion": "1.0",
+        "description": "A zae-tunnel session",
+        "sessionType": "Port",
+        "properties": {"type": "LocalPortForwarding", "portNumber": "1"},
+    });
+    let document = ssm
+        .create_document()
+        .name(&name)
+        .document_type(DocumentType::Session)
+        .content(content.to_string());
+    document.send().await.unwrap();
+    name
+}
+
+async fn create_grant_key(kms: &aws_sdk_kms::Client) -> String {
+    let key = kms
+        .create_key()
+        .key_spec(KeySpec::EccNistP256)
+        .key_usage(KeyUsageType::SignVerify);
+    let created = key.send().await.unwrap();
+    created.key_metadata.unwrap().key_id
 }
 
 /// The node role, which AWS wants to be there. The emulator checks no signature, so
