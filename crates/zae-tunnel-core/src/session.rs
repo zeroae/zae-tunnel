@@ -384,6 +384,14 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         Some(self.clock.elapsed().saturating_sub(self.link.quiet()?))
     }
 
+    /// Says again that the last message came in, so that an agent which has stopped
+    /// sending hears that the client is there.
+    pub(crate) fn acknowledge_again(&mut self) {
+        if let Some(last) = self.acknowledged_last.clone() {
+            self.acknowledge(&last);
+        }
+    }
+
     /// Nothing that was written is to be sent any more.
     pub(crate) fn abandon(&mut self) {
         self.sending.clear();
@@ -410,10 +418,10 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             return None;
         }
         let timeout = millis(self.settings.answer_timeout?);
-        // A connection that was not heard on is kept until its time to be replaced:
-        // it may be the other end that is away.
+        // One that follows a dead one is kept until its time to be replaced: it may be
+        // the other end that is away.
         let wait = match self.role {
-            Role::Client { .. } => self.link.wait(),
+            Role::Client { .. } => self.link.wait().unwrap_or(0),
             Role::Agent { .. } => 0,
         };
         Some(
@@ -430,7 +438,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             // A second connection is as quiet as the one before it, so it is the client
             // that is away. What would be sent to it only keeps AWS from ending the
             // session.
-            Role::Agent { .. } if self.link.wait() > 0 => self.pause(),
+            Role::Agent { .. } if self.link.wait().is_some() => self.pause(),
             _ => {
                 self.drop_sends();
                 self.link.died(now);
@@ -562,8 +570,8 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             // It is sent again, when there may be room for it. An end that does not
             // read says that it is there: it answers as if what it took last had
             // come again.
-            if let (false, Some(last)) = (self.reading, self.acknowledged_last.clone()) {
-                self.acknowledge(&last);
+            if !self.reading {
+                self.acknowledge_again();
             }
             return;
         }

@@ -5,7 +5,7 @@ mod two_cores;
 use std::{num::NonZeroU16, time::Duration};
 
 use bytes::Bytes;
-use two_cores::{End, TwoCores, forge, read, stream};
+use two_cores::{End, TwoCores, forge, payload, read, stream};
 use zae_tunnel_core::{
     UnixMillis,
     session::{Error, Event, Input, Settings},
@@ -30,11 +30,6 @@ fn two_cores_complete_the_handshake_and_carry_bytes_both_ways_in_order() {
     assert_eq!(cores.agent.events, [open("1.2.896.0")]);
     assert_eq!(cores.agent.bytes, b"one, two, three");
     assert_eq!(cores.client.bytes, b"ONE, TWO, THREE");
-}
-
-/// Bytes that differ from place to place.
-fn payload(length: usize) -> Vec<u8> {
-    (0..length).map(|at| (at / 7 + at) as u8).collect()
 }
 
 /// The lengths of the messages that carry a write of 3,000 bytes.

@@ -7,7 +7,7 @@ use std::{cell::RefCell, mem, num::NonZeroU16, rc::Rc};
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use two_cores::{
-    End, Random, random, read, stream,
+    End, Random, payload, random, read, stream,
     tunnel::{
         Broker, Core, EXPIRES, RawClient, TwoTunnels, broker, client_role, first_message, framed,
         grant, raw_grant, tunnel_key,
@@ -51,11 +51,6 @@ fn message_size(size: u16) -> Settings {
         },
         ..Settings::default()
     }
-}
-
-/// Bytes that differ from place to place.
-fn payload(length: usize) -> Vec<u8> {
-    (0..length).map(|at| (at / 7 + at) as u8).collect()
 }
 
 #[test]

@@ -112,7 +112,8 @@ pub enum Read {
 /// The payload of the data frame that is coming in.
 #[derive(Clone, Copy)]
 struct Payload {
-    stream: StreamId,
+    /// The stream it is for, if that was there at the header.
+    stream: Option<StreamId>,
     left: u32,
     /// The peer sends no more after it.
     fin: bool,
@@ -397,7 +398,7 @@ impl Multiplexer {
         }
         // A stream that is not there may be one that this end is done with, for
         // which the peer sent this before it knew.
-        if let Ok(stream) = self.live(id) {
+        let is_live = if let Ok(stream) = self.live(id) {
             if !is_data {
                 let window = stream.send_window.checked_add(header.length);
                 stream.send_window = window.ok_or("a window that is too large")?;
@@ -407,11 +408,14 @@ impl Multiplexer {
             } else if header.length > stream.receive_window {
                 return Err("bytes over a stream's window");
             }
-        }
+            true
+        } else {
+            false
+        };
         let fin = header.has(frame::FIN);
         if is_data && header.length > 0 {
             self.payload = Some(Payload {
-                stream: id,
+                stream: is_live.then_some(id),
                 left: header.length,
                 fin,
             });
@@ -442,15 +446,17 @@ impl Multiplexer {
     fn receive_payload(&mut self, mut payload: Payload, bytes: &[u8]) -> usize {
         let count = bytes.len().min(payload.left as usize);
         payload.left -= count as u32;
-        if let Ok(stream) = self.live(payload.stream) {
+        if let Some(id) = payload.stream
+            && let Ok(stream) = self.live(id)
+        {
             stream.unread.extend(&bytes[..count]);
             stream.receive_window -= count as u32;
             stream.readable = true;
-            self.has_event(payload.stream);
+            self.has_event(id);
         }
         self.payload = Some(payload).filter(|payload| payload.left > 0);
-        if payload.left == 0 && payload.fin {
-            self.receive_fin(payload.stream);
+        if let (Some(id), 0, true) = (payload.stream, payload.left, payload.fin) {
+            self.receive_fin(id);
         }
         count
     }
@@ -577,8 +583,9 @@ impl Multiplexer {
     }
 
     /// The streams that are not over.
-    pub(crate) fn streams(&self) -> impl ExactSizeIterator<Item = StreamId> {
-        self.streams.keys().copied()
+    pub(crate) fn streams(&self) -> impl Iterator<Item = StreamId> {
+        let live = |(_, stream): &(&StreamId, &Stream)| stream.phase == Phase::Live;
+        self.streams.iter().filter(live).map(|(id, _)| *id)
     }
 
     pub(crate) fn check(&self) -> Result<(), Error> {

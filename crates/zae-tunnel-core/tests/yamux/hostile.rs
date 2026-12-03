@@ -309,3 +309,16 @@ fn hostile_bytes_are_taken_or_end_the_connection() {
         "{violations}, {goes_on}"
     );
 }
+
+/// The bytes of a frame go to the stream that was there at its header, or nowhere.
+#[test]
+fn bytes_for_a_stream_that_this_end_has_not_opened_never_reach_it() {
+    let mut client = Multiplexer::client(Limits::default());
+    client.receive(&frame(0, 0, 1, u32::MAX, b""));
+    let stream = client.open().unwrap();
+    for _ in 0..32 {
+        client.receive(&[b'a'; 16 * 1024]);
+    }
+    assert_eq!(client.read(stream, &mut [0; 16]), Ok(Read::Waiting));
+    assert_eq!(events(&mut client), []);
+}

@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, mem, time::Duration};
 
 use bytes::Bytes;
 use two_cores::{
-    End, forge, stream, time,
+    End, forge, payload, read, stream, time,
     tunnel::{Core, START, TwoTunnels},
 };
 use zae_tunnel_core::{
@@ -240,13 +240,6 @@ impl Network {
     fn mend(&mut self, end: End) {
         self.cut[end as usize] = false;
     }
-}
-
-/// Bytes that differ from place to place.
-fn payload(length: usize) -> Vec<u8> {
-    (0..length)
-        .map(|at| (at / 251 * 31 + at / 7 + at) as u8)
-        .collect()
 }
 
 #[test]
@@ -640,4 +633,96 @@ fn a_driver_is_made_to_wait_twice_as_long_after_each_session_that_is_short_lived
         now = next;
     }
     assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+}
+
+/// A connection that closes says nothing of the client, so the first one that is
+/// quiet after it may be dead, and is not the second in a row.
+#[test]
+fn an_agent_whose_connection_closed_tries_two_that_are_quiet_before_it_stops() {
+    let (mut cores, stream) = without_client();
+    let now = cores.now;
+    cores.agent.handle(now, Input::Disconnected);
+
+    let (_, asked) = an_hour_alone(&mut cores);
+    assert_eq!(asked, 2);
+    assert_eq!(an_hour_alone(&mut cores), (0, 0));
+    client_comes_back(&mut cores, stream);
+}
+
+/// A connection after one that closed, on which the agent was heard, has 5 seconds too.
+#[test]
+fn a_connection_after_one_that_closed_is_dead_when_5_seconds_go_by() {
+    for end in ENDS {
+        let (mut cores, stream) = with_stream(Settings::default());
+        let now = cores.now;
+        let core = cores.core(end);
+        core.handle(now, Input::Disconnected);
+        assert_eq!(core.events, [Event::Reconnect]);
+        core.events.clear();
+        core.handle(now, Input::Connected { token: "token" });
+        core.write(now, stream, b"anyone?").unwrap();
+        core.poll(now + 4_999);
+        assert_eq!(core.events, []);
+        core.poll(now + 5_000);
+        assert_eq!(core.events, [Event::Reconnect]);
+    }
+}
+
+#[test]
+fn a_stream_that_was_reset_is_not_lost_with_the_session() {
+    let (mut cores, first) = with_stream(Settings::default());
+    let others = [(); 8].map(|()| cores.client.open(cores.now, "web").unwrap());
+    cores.run();
+    let now = cores.now;
+    cores.client.handle(now, Input::Disconnected);
+    // More than the session has room for, so that a reset does not go out.
+    for stream in others {
+        for _ in 0..8 {
+            let bytes = [0; 64 * 1024];
+            cores.client.write(now, stream, &bytes).unwrap();
+        }
+    }
+    cores.client.reset(now, first);
+    cores.client.events.clear();
+
+    cores.client.handle(now, Input::Lost);
+    let ended = Event::Ended(Error::Session(session::Error::Lost));
+    let lost = others.map(Event::SessionLost).into_iter();
+    let expected: Vec<_> = lost.chain([ended]).collect();
+    assert_eq!(cores.client.events, expected);
+}
+
+/// The agent was told to send nothing as the client's connection closed, with its
+/// answer to the client's first message on the way.
+#[test]
+fn a_client_that_connects_again_before_its_channel_is_open_wakes_an_agent_that_stopped() {
+    let mut cores = TwoTunnels::new(Settings::default());
+    cores.grant();
+    cores.connect();
+    let mut lost = false;
+    cores.run_over(|end, messages| {
+        let answer = |message: &Bytes| read(message).payload_type == 1 && end == End::Agent;
+        lost |= messages.iter().any(answer);
+        messages.into_iter().filter(|it| !answer(it)).collect()
+    });
+    assert!(lost);
+    assert_eq!(cores.client.events, []);
+    let now = cores.now;
+    cores.client.handle(now, Input::Disconnected);
+    let pause = service(&cores.sent.last().unwrap().1, "pause_publication");
+    cores.agent.handle(now, Input::Message(pause));
+    cores.agent.outgoing.clear();
+
+    let token = "token";
+    cores.client.handle(now, Input::Connected { token });
+    cores.run();
+    wait(&mut cores, 500);
+    cores.run();
+    for end in ENDS {
+        let events = &cores.core(end).events;
+        assert!(
+            matches!(events.last(), Some(Event::Open { .. })),
+            "{events:?}"
+        );
+    }
 }

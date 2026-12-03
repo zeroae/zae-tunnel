@@ -6,7 +6,7 @@ mod two_cores;
 use std::collections::BTreeMap;
 
 use two_cores::{
-    End,
+    End, payload,
     plain::{TwoPlain, agent_role},
     stream, time,
 };
@@ -14,13 +14,6 @@ use zae_tunnel_core::session::{
     self, Role,
     plain::{Error, Event, Input, StreamId},
 };
-
-/// Bytes that differ from place to place.
-fn payload(length: usize) -> Vec<u8> {
-    (0..length)
-        .map(|at| (at / 251 * 31 + at / 7 + at) as u8)
-        .collect()
-}
 
 #[test]
 fn two_cores_open_use_and_close_several_streams_over_one_session() {

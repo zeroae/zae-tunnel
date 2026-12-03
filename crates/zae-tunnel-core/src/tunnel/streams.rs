@@ -104,7 +104,7 @@ impl Streams {
 
     /// Whether any stream is open, beside the reserved one.
     pub(super) fn in_use(&self) -> bool {
-        self.mux.streams().len() > 1
+        self.mux.streams().nth(1).is_some()
     }
 
     /// Whether the other end can be asked to say that it is there.

@@ -16,6 +16,8 @@ pub(super) struct Link {
     owed: Option<u64>,
     /// When the other end was last heard, or the connection began.
     quiet: u64,
+    /// A connection was dead, and the other end was not heard since.
+    silent: bool,
 }
 
 impl Link {
@@ -44,14 +46,15 @@ impl Link {
         self.owed
     }
 
-    /// How long to wait between two connections, which is not at all where the other
-    /// end was heard since the driver was last asked for one.
-    pub(super) fn wait(&self) -> u64 {
-        self.wait
+    /// How long to wait before a connection that is as quiet as the dead one before it
+    /// is replaced, if it is.
+    pub(super) fn wait(&self) -> Option<u64> {
+        self.silent.then_some(self.wait)
     }
 
     /// The connection is dead, so another is to be asked for.
     pub(super) fn died(&mut self, now: u64) {
+        self.silent = true;
         self.ask_at(now);
     }
 
@@ -69,6 +72,7 @@ impl Link {
     /// The other end was heard, and owes more answers or none.
     pub(super) fn heard(&mut self, now: u64, owes: bool) {
         self.wait = 0;
+        self.silent = false;
         self.quiet = now;
         self.owed = (owes && self.up).then_some(now);
     }

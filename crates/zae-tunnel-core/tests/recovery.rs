@@ -6,7 +6,7 @@ mod two_cores;
 use std::{fmt::Display, num::NonZeroU16};
 
 use bytes::Bytes;
-use two_cores::{End, Random, TwoCores, forge, random, read, stream, time};
+use two_cores::{End, Random, TwoCores, forge, payload, random, read, stream, time};
 use zae_tunnel_core::{
     UnixMillis,
     session::{Error, Event, Frame, Input, Output, Session, Settings},
@@ -34,12 +34,6 @@ fn lose(cores: &mut TwoCores, end: End) -> Vec<i64> {
     lost
 }
 
-/// How long it is until a core wants to be called.
-fn next_call(cores: &mut TwoCores, end: End) -> Option<u64> {
-    let now = cores.now;
-    cores.core(end).next_call.map(|time| time - now)
-}
-
 #[test]
 fn a_message_is_sent_again_when_it_was_not_acknowledged_for_500_ms_and_not_sooner() {
     for end in ENDS {
@@ -48,10 +42,10 @@ fn a_message_is_sent_again_when_it_was_not_acknowledged_for_500_ms_and_not_soone
         let lost = lose(&mut cores, end);
 
         for _ in 0..2 {
-            assert_eq!(next_call(&mut cores, end), Some(500));
+            assert_eq!(cores.until_call(end), Some(500));
             cores.wait(499);
             assert!(sent(&mut cores, end).is_empty());
-            assert_eq!(next_call(&mut cores, end), Some(1));
+            assert_eq!(cores.until_call(end), Some(1));
             cores.wait(1);
             assert_eq!(lose(&mut cores, end), lost);
         }
@@ -61,15 +55,8 @@ fn a_message_is_sent_again_when_it_was_not_acknowledged_for_500_ms_and_not_soone
         assert_eq!(cores.core(other(end)).bytes, b"lost twice");
         cores.wait(10_000);
         assert!(sent(&mut cores, end).is_empty());
-        assert_eq!(next_call(&mut cores, end), None);
+        assert_eq!(cores.until_call(end), None);
     }
-}
-
-/// Bytes that differ from place to place.
-fn payload(length: usize) -> Vec<u8> {
-    (0..length)
-        .map(|at| (at / 251 * 31 + at / 7 + at) as u8)
-        .collect()
 }
 
 #[test]
@@ -261,7 +248,7 @@ fn paused(end: End) -> (TwoCores, Bytes) {
 fn an_end_that_is_paused_sends_nothing_until_publication_starts() {
     for end in ENDS {
         let (mut cores, lost) = paused(end);
-        assert_eq!(next_call(&mut cores, end), None);
+        assert_eq!(cores.until_call(end), None);
 
         // What is written is kept.
         assert_eq!(cores.write(end, b"meanwhile"), 9);
@@ -521,7 +508,7 @@ fn no_more_than_256_messages_are_sent_again_in_100_ms() {
             cores.wait(1);
         }
         // The first was sent again 400 ms ago.
-        assert_eq!(next_call(&mut cores, end), Some(100));
+        assert_eq!(cores.until_call(end), Some(100));
     }
 }
 
@@ -535,7 +522,7 @@ fn an_end_that_hears_nothing_sends_one_message_again_until_it_does() {
         assert_eq!(lose(&mut cores, end), lost);
 
         for _ in 0..5 {
-            assert_eq!(next_call(&mut cores, end), Some(500));
+            assert_eq!(cores.until_call(end), Some(500));
             cores.wait(500);
             assert_eq!(lose(&mut cores, end), lost[..1]);
         }
@@ -556,7 +543,7 @@ fn an_end_that_hears_nothing_sends_one_message_again_until_it_does() {
         cores.wait(500);
         cores.run();
         assert_eq!(cores.core(other(end)).bytes.len(), 100 * 1024 + 7);
-        assert_eq!(next_call(&mut cores, end), None);
+        assert_eq!(cores.until_call(end), None);
     }
 }
 

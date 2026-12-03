@@ -14,12 +14,6 @@ use zae_tunnel_core::session::{
 
 const ENDS: [End; 2] = [End::Client, End::Agent];
 
-/// How long it is until a session wants to be called.
-fn next_call(cores: &mut TwoCores, end: End) -> Option<u64> {
-    let now = cores.now;
-    cores.core(end).next_call.map(|time| time - now)
-}
-
 #[test]
 fn a_driver_is_asked_to_reconnect_at_once_and_then_after_waits_that_double_to_a_minute() {
     for end in ENDS {
@@ -27,13 +21,13 @@ fn a_driver_is_asked_to_reconnect_at_once_and_then_after_waits_that_double_to_a_
         let now = cores.now;
         cores.core(end).handle(now, Input::Disconnected);
         assert_eq!(cores.core(end).events, [Event::Reconnect]);
-        assert_eq!(next_call(&mut cores, end), None);
+        assert_eq!(cores.until_call(end), None);
 
         for seconds in [1, 2, 4, 8, 16, 32, 60, 60] {
             cores.core(end).events.clear();
             let now = cores.now;
             cores.core(end).handle(now, Input::Disconnected);
-            assert_eq!(next_call(&mut cores, end), Some(seconds * 1000));
+            assert_eq!(cores.until_call(end), Some(seconds * 1000));
             cores.wait(seconds * 1000 - 1);
             assert_eq!(cores.core(end).events, []);
             cores.wait(1);
@@ -60,7 +54,7 @@ fn a_driver_is_asked_at_once_after_a_connection_that_worked_and_once_a_second_at
 
         let now = cores.now;
         cores.core(end).handle(now, Input::Disconnected);
-        assert_eq!(next_call(&mut cores, end), Some(1000));
+        assert_eq!(cores.until_call(end), Some(1000));
         cores.wait(1000);
         assert_eq!(cores.core(end).events, [Event::Reconnect]);
 
@@ -136,12 +130,12 @@ fn a_connection_is_dead_when_what_was_sent_is_not_answered_in_time() {
             cores.write(end, b"lost");
             wait_cut_off(&mut cores, seconds * 1000 - 1);
             assert_eq!(cores.core(end).events, []);
-            assert_eq!(next_call(&mut cores, end), Some(1));
+            assert_eq!(cores.until_call(end), Some(1));
             wait_cut_off(&mut cores, 1);
             assert_eq!(cores.core(end).events, [Event::Reconnect]);
             // It is asked once, and nothing goes out on a connection that is dead.
             assert_eq!(cores.core(end).outgoing.len(), 0);
-            assert_eq!(next_call(&mut cores, end), None);
+            assert_eq!(cores.until_call(end), None);
             wait_cut_off(&mut cores, 3_600_000);
             assert_eq!(cores.core(end).events, [Event::Reconnect]);
         }
@@ -189,7 +183,7 @@ fn an_answer_that_is_handed_over_late_is_an_answer() {
         let now = cores.now;
         cores.core(end).handle(now, Input::Message(answer));
         assert_eq!(cores.core(end).events, []);
-        assert_eq!(next_call(&mut cores, end), None);
+        assert_eq!(cores.until_call(end), None);
     }
 }
 

@@ -12,6 +12,8 @@ pub enum Error {
     Session(session::Error),
     /// The channel was not open in time.
     TimedOut,
+    /// The key that a further grant names did not come in time.
+    KeysTimedOut,
     /// The client's grant cannot be read, or is for a protocol that it does not
     /// support.
     UnusableGrant,
@@ -32,6 +34,7 @@ impl fmt::Display for Error {
         match self {
             Error::Session(error) => write!(formatter, "{error}"),
             Error::TimedOut => write!(formatter, "the channel took too long to open"),
+            Error::KeysTimedOut => write!(formatter, "the key of a grant did not come in time"),
             Error::UnusableGrant => write!(formatter, "a grant that cannot be used"),
             Error::Refused(reason) => write!(formatter, "refused: {reason}"),
             Error::Stranger(why) => write!(formatter, "not a client the broker vouched for: {why}"),
@@ -96,7 +99,8 @@ pub enum CallError {
     UnusableGrant,
     /// The agent said that it takes no further grants.
     Unsupported,
-    /// Too many further grants wait to go out, or to be answered.
+    /// Too many further grants wait to go out, or to be answered, or the session
+    /// holds grants for as many mappings as it may.
     TooManyGrants,
 }
 
@@ -124,7 +128,7 @@ impl fmt::Display for CallError {
             CallError::MappingName => "the name of a mapping is too long",
             CallError::UnusableGrant => "a grant that cannot be used",
             CallError::Unsupported => "the agent takes no further grants",
-            CallError::TooManyGrants => "too many further grants wait",
+            CallError::TooManyGrants => "too many further grants",
         };
         formatter.write_str(why)
     }

@@ -10,7 +10,7 @@ use std::{
 use bytes::Bytes;
 use serde_json::json;
 use two_cores::{
-    End, random, read, stream, time,
+    End, payload, random, read, stream, time,
     tunnel::{Broker, EXPIRES, RawChannel, START, TwoTunnels, broker, grant, raw_grant},
 };
 use zae_tunnel_core::{
@@ -395,7 +395,7 @@ fn keys_for_a_further_grant_that_do_not_come_in_15_seconds_are_a_silent_close() 
     assert_eq!(cores.agent.events, [Event::GrantKeysNeeded]);
     cores.agent.poll(cores.now + 15_000);
 
-    let closed = [Event::GrantKeysNeeded, Event::Ended(Error::TimedOut)];
+    let closed = [Event::GrantKeysNeeded, Event::Ended(Error::KeysTimedOut)];
     assert_eq!(cores.agent.events, closed);
     assert_eq!(cores.agent.outgoing.len(), 0);
     assert_eq!(cores.agent.next_call, None);
@@ -736,11 +736,6 @@ fn close(cores: &TwoTunnels) -> Bytes {
     message.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 2]);
     message.extend_from_slice(b"{}");
     message.into()
-}
-
-/// Bytes that differ from place to place.
-fn payload(length: usize) -> Vec<u8> {
-    (0..length).map(|at| (at / 7 + at) as u8).collect()
 }
 
 /// The lengths of the messages of the session's that carry a transfer.
@@ -1236,4 +1231,35 @@ fn a_hostile_peer_inside_the_channel_does_not_break_a_core() {
     assert!(ended > 50, "{ended} ended");
     assert!(opened > 50, "{opened} opened");
     assert!(refused > 10, "{refused} refused");
+}
+
+/// The agent would end the session, and the streams of all the other mappings.
+#[test]
+fn a_client_asks_for_no_more_mappings_than_a_session_holds_grants_for() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    for count in 1..256 {
+        let grant = broker().sign(&cores.grant_for(&format!("m{count}")));
+        assert_eq!(cores.further_grant(&grant), Ok(()), "{count}");
+        cores.run();
+    }
+    let one_more = broker().sign(&cores.grant_for("m256"));
+    assert_eq!(
+        cores.further_grant(&one_more),
+        Err(CallError::TooManyGrants)
+    );
+    // For a mapping that it has a grant for, it is not one more.
+    let again = broker().sign(&cores.grant_for("m1"));
+    assert_eq!(cores.further_grant(&again), Ok(()));
+    cores.run();
+    assert_eq!(cores.agent.events, []);
+
+    // Those that ran out leave their places.
+    cores.now = EXPIRES * 1000;
+    let grant = Grant {
+        expires: EXPIRES + 1,
+        ..cores.grant_for("m256")
+    };
+    assert_eq!(cores.further_grant(&broker().sign(&grant)), Ok(()));
+    cores.run();
+    assert_eq!(cores.agent.events, []);
 }

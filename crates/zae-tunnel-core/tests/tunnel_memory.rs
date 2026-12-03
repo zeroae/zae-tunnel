@@ -2,13 +2,12 @@
 //! likes, counted by the allocator of this test's own process, so what the test
 //! holds counts too. One test only: another would count in the same process.
 
+mod counting;
 mod two_cores;
 
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    sync::atomic::{AtomicUsize, Ordering::SeqCst},
-};
+use std::sync::atomic::Ordering::SeqCst;
 
+use counting::{HELD, MOST};
 use two_cores::{
     time,
     tunnel::{Broker, RawChannel, broker, raw_grant},
@@ -18,27 +17,6 @@ use zae_tunnel_core::{
     tunnel::{Error, Event, Input},
     yamux,
 };
-
-struct Counting;
-
-static HELD: AtomicUsize = AtomicUsize::new(0);
-static MOST: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let held = HELD.fetch_add(layout.size(), SeqCst) + layout.size();
-        MOST.fetch_max(held, SeqCst);
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        HELD.fetch_sub(layout.size(), SeqCst);
-        unsafe { System.dealloc(pointer, layout) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
 
 /// The most that was held at once while a client sent what it likes, over what was
 /// held before. Its reserved stream, which has the id 1, is open.

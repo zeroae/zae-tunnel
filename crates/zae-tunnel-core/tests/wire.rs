@@ -396,7 +396,7 @@ fn a_message_that_cannot_be_read_is_passed_over() {
         // The message's type.
         with(4, &[b' '; 32]),
         with(4, &[0xff; 32]),
-        // The date, which 1970 is not (issue #19).
+        // The date, which a message has.
         with(40, &[0; 8]),
         // The payload's length.
         with(116, &[0xff; 4]),
@@ -412,8 +412,7 @@ fn a_message_that_cannot_be_read_is_passed_over() {
 
 #[test]
 fn a_session_ends_when_the_service_closes_its_channel() {
-    // What the service sent the agent of the own-agent prototype
-    // (`out/step4-attempt6-agent.txt` on `prototype/own-agent`), with words.
+    // What AWS's service sent an agent of ours on 2026-12-02, with words put in.
     let payload = r#"{"MessageId":"0ddb18ba-a8b6-44ed-9295-544ceeabb7c3",
         "CreatedDate":"2026-12-02T04:44:58.151997010Z",
         "DestinationId":"3b2ef41f-a74e-4e65-be37-5a8d088ac577",

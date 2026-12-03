@@ -105,7 +105,7 @@ use crate::{
     grant::{Fault, Grant, Keys, Protocol, PublicKey, Refusal},
     session::{self, Frame, Session},
 };
-use agent::Agent;
+use agent::{Agent, GRANTS, ran_out};
 pub use error::{CallError, Error, Stranger};
 pub use noise::SecretKey;
 use noise::{Channel, Ephemeral, Handshake};
@@ -113,9 +113,6 @@ use streams::{Happened, Streams};
 
 /// What a core supports, in either role.
 pub const PROTOCOLS: [Protocol; 1] = [Protocol::NoiseIk];
-
-/// The most further grants of a client's that wait for an answer.
-const GRANTS: usize = 256;
 
 /// The least that a message of the channel encrypts where there is as much.
 const PIECE: usize = 64;
@@ -262,6 +259,9 @@ pub struct Tunnel<R> {
     /// The further grant that waits for the key it names, in the agent's role, and
     /// since when by the time that has passed. The messages that follow it wait.
     checking: Option<(Vec<u8>, u64)>,
+    /// The mappings that the client had a grant for, and when each grant runs out, in
+    /// Unix seconds. The agent holds no more than the client asks for.
+    grants: BTreeMap<String, u64>,
     /// The mappings of the further grants that the agent has not answered, in the
     /// client's role.
     asked: VecDeque<String>,
@@ -363,6 +363,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             client_key,
             agent,
             checking: None,
+            grants: BTreeMap::new(),
             asked: VecDeque::new(),
             peer_version: None,
             began: None,
@@ -393,6 +394,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 self.resumed = self.agent.is_none();
                 self.session
                     .handle(now, session::Input::Connected { token });
+                // Nothing pings before the channel is open.
+                if self.resumed && !matches!(self.phase, Phase::Open(_)) {
+                    self.session.acknowledge_again();
+                }
             }
             Input::Disconnected => {
                 self.session.handle(now, session::Input::Disconnected);
@@ -405,9 +410,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             }
             Input::Grant { grant, tunnel_key } => {
                 if let Phase::Ready { granted, .. } = &mut self.phase {
-                    if usable(grant).is_none() {
+                    let Some(read) = usable(grant) else {
                         return self.end(Error::UnusableGrant);
-                    }
+                    };
+                    self.grants = BTreeMap::from([(read.mapping, read.expires)]);
                     *granted = Some((grant.into(), tunnel_key));
                     self.ask(now);
                 }
@@ -426,20 +432,26 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// answers each, in their order.
     pub fn further_grant(&mut self, now: UnixMillis, grant: &str) -> Result<(), CallError> {
         let asked = self.asked.len();
-        let streams = self.client_streams(now)?;
+        self.client_streams(now)?;
         let Some(read) = usable(grant) else {
             return Err(CallError::UnusableGrant);
         };
-        if asked >= GRANTS {
+        let date = self.clock.date();
+        self.grants.retain(|_, expires| !ran_out(*expires, date));
+        let one_more = !self.grants.contains_key(&read.mapping);
+        if asked >= GRANTS || one_more && self.grants.len() >= GRANTS {
             return Err(CallError::TooManyGrants);
         }
-        streams.further_grant(grant)?;
+        self.client_streams(now)?.further_grant(grant)?;
+        let expires = self.grants.entry(read.mapping.clone()).or_default();
+        *expires = read.expires.max(*expires);
         self.asked.push_back(read.mapping);
         Ok(())
     }
 
     /// Opens a stream to a mapping, which can be written to at once. The agent may
-    /// refuse it, as [`Event::Refused`] then says.
+    /// refuse it, as [`Event::Refused`] then says, and does where it has not yet taken
+    /// the further grant for the mapping, as [`Event::Granted`] says that it did.
     pub fn open(&mut self, now: UnixMillis, mapping: &str) -> Result<StreamId, CallError> {
         self.client_streams(now)?.open(mapping)
     }
@@ -673,6 +685,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             match self.phase {
                 // The client did not take its refusal.
                 Phase::Ended => self.abandon(),
+                Phase::Open(_) => self.end(Error::KeysTimedOut),
                 _ => self.end(Error::TimedOut),
             }
         }

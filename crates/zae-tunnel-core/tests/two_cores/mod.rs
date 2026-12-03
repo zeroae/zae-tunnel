@@ -104,6 +104,13 @@ impl Core {
     }
 }
 
+/// Bytes that differ from place to place.
+pub fn payload(length: usize) -> Vec<u8> {
+    (0..length)
+        .map(|at| (at / 251 * 31 + at / 7 + at) as u8)
+        .collect()
+}
+
 pub fn time(millis: u64) -> UnixMillis {
     UnixMillis::new(millis).unwrap()
 }
@@ -183,6 +190,12 @@ impl TwoCores {
         let token = "token";
         self.agent.handle(self.now, Input::Connected { token });
         self.client.handle(self.now, Input::Connected { token });
+    }
+
+    /// How long it is until a core wants to be called.
+    pub fn until_call(&mut self, end: End) -> Option<u64> {
+        let now = self.now;
+        self.core(end).next_call.map(|time| time - now)
     }
 
     pub fn core(&mut self, end: End) -> &mut Core {

@@ -6,7 +6,7 @@ use super::{Error, PROTOCOLS, Stranger};
 use crate::grant::{Grant, Keys, PublicKey, Refusal};
 
 /// The most mappings that a session holds a grant for.
-const GRANTS: usize = 256;
+pub(super) const GRANTS: usize = 256;
 
 pub(super) struct Agent {
     pub(super) tunnel: String,
@@ -83,6 +83,6 @@ impl Agent {
     }
 }
 
-fn ran_out(expires: u64, date: u64) -> bool {
+pub(super) fn ran_out(expires: u64, date: u64) -> bool {
     expires.saturating_mul(1000) <= date
 }
