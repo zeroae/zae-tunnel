@@ -78,6 +78,7 @@
 //! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
 
+mod mapping;
 mod service;
 
 use std::{
@@ -94,7 +95,7 @@ use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
     Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
 };
-use zae_tunnel_client::{Client, Error, Mapping, SignIn, Tunnel};
+use zae_tunnel_client::{Client, Error, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
 
 const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
@@ -133,6 +134,9 @@ enum Commands {
     },
     /// Run the tunnels that are registered on this box, until stopped
     Run,
+    /// Decide what the tunnels of this box lead to
+    #[command(subcommand)]
+    Mapping(mapping::Commands),
     /// Start the agent when you log in, or undo that
     #[command(subcommand)]
     Service(service::Commands),
@@ -198,6 +202,11 @@ async fn run(command: Commands) -> Result<String, String> {
             register().await
         }
         Commands::Run => run_in_foreground().await,
+        Commands::Mapping(command) => {
+            let folder = folder()?;
+            let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
+            mapping::run(command, &tunnels(&folder), runs)
+        }
         Commands::Service(command) => service::run(&command).await,
         Commands::SignIn(Deployment { broker }) => {
             let sign_in = sign_in(&broker)?;
@@ -362,31 +371,20 @@ fn lines(tunnel: &Tunnel) -> Vec<String> {
             "  not registered yet: its code holds for {left} more"
         ));
     }
-    for Mapping { name, host, port } in &tunnel.mappings {
-        let (name, host) = (plain(name), plain(host));
-        // As in an address: the brackets of IPv6 keep the port apart.
-        if host.contains(':') {
-            lines.push(format!("  {name}  [{host}]:{port}"));
-        } else {
-            lines.push(format!("  {name}  {host}:{port}"));
-        }
-    }
-    if tunnel.mappings.is_empty() {
-        lines.push("  no mappings".into());
-    }
+    lines.extend(mapping::lines(&tunnel.mappings));
     lines
 }
 
-/// What a box reported, with nothing in it that controls the terminal or begins
+/// What another program said, with nothing in it that controls the terminal or begins
 /// another line.
-fn plain(reported: &str) -> String {
+fn plain(said: &str) -> String {
     let shown = |c: char| -> String {
         match c {
             '\'' | '"' | '\\' => c.into(),
             _ => c.escape_debug().collect(),
         }
     };
-    reported.chars().map(shown).collect()
+    said.chars().map(shown).collect()
 }
 
 /// The time in minutes, the last one begun.

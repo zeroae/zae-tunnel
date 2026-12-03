@@ -25,7 +25,7 @@ use http::Http;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
 pub use tunnels::RegistrationCode;
-pub use zae_tunnel_types::{Mapping, Tunnel, TunnelName};
+pub use zae_tunnel_types::{Host, LocalTarget, Mapping, MappingName, Mappings, Tunnel, TunnelName};
 
 /// An access token for the broker. It is a secret, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq)]

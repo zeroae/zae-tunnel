@@ -20,20 +20,25 @@ impl TunnelName {
     }
 }
 
+/// Whether a text is up to 63 lower case letters and digits, with single hyphens between
+/// them.
+pub(crate) fn is_name(text: &str) -> bool {
+    let word = |word: &str| {
+        !word.is_empty()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    };
+    text.len() <= 63 && text.split('-').all(word)
+}
+
 impl TryFrom<String> for TunnelName {
     type Error = NotAName;
 
     fn try_from(name: String) -> Result<TunnelName, NotAName> {
-        let word = |word: &str| {
-            !word.is_empty()
-                && word
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-        };
-        if name.len() <= 63 && name.split('-').all(word) {
-            Ok(TunnelName(name))
-        } else {
-            Err(NotAName)
+        match is_name(&name) {
+            true => Ok(TunnelName(name)),
+            false => Err(NotAName),
         }
     }
 }

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::Broker;
-use zae_tunnel_types::{Reported, TunnelReport};
+use zae_tunnel_types::{Mappings, PublicKey, Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, NodeKey, NotAKey, Registration,
@@ -21,8 +21,8 @@ pub(crate) struct Node {
     registration: Registration,
     key: NodeKey,
     broker: Broker,
-    /// What the tunnel's agent has.
-    report: TunnelReport,
+    /// The public half of the tunnel's encryption key.
+    public_key: PublicKey,
     credentials: Mutex<Option<Credentials>>,
 }
 
@@ -48,11 +48,7 @@ impl Node {
             service,
             key: NodeKey::parse(&registration.private_key).map_err(not_a_key)?,
             broker,
-            report: TunnelReport {
-                tunnel: registration.tunnel.clone(),
-                public_key: encryption_key.map_err(not_a_key)?.public(),
-                protocols: PROTOCOLS.to_vec(),
-            },
+            public_key: encryption_key.map_err(not_a_key)?.public(),
             registration,
             credentials: Mutex::new(None),
         })
@@ -100,13 +96,25 @@ impl Node {
 
     /// Reports to the tunnel's broker. Whatever it answers, it is not AWS's word on the
     /// credentials, which are used on.
-    pub(crate) async fn report(&self, credentials: &Credentials) -> Result<Reported, Error> {
+    pub(crate) async fn report(
+        &self,
+        credentials: &Credentials,
+        mappings: Mappings,
+        sent: u64,
+    ) -> Result<Reported, Error> {
+        let report = TunnelReport {
+            tunnel: self.registration.tunnel.clone(),
+            public_key: self.public_key,
+            protocols: PROTOCOLS.to_vec(),
+            mappings,
+            sent,
+        };
         let region = &self.registration.region;
         let identity = credentials.identity();
-        let report = self
+        let reported = self
             .service
-            .report(&self.broker, region, &identity, &self.report);
-        report.await
+            .report(&self.broker, region, &identity, &report);
+        reported.await
     }
 
     async fn call(

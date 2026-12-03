@@ -472,3 +472,229 @@ async fn a_code_is_not_shown_at_a_terminal() {
     // Not a piece of it.
     assert!(!screen.contains(&code[..8]), "{screen:?}");
 }
+
+/// Runs `zae-tunnel mapping`.
+async fn mapping(aws: &Aws, home: &Path, arguments: &[&str]) -> Run {
+    let arguments = [&["mapping"], arguments].concat();
+    with_input(program(aws, home, &arguments), "").await
+}
+
+/// What such a run says when it succeeds.
+async fn said(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
+    let run = mapping(aws, home, arguments).await;
+    assert!(run.succeeded && run.stderr.is_empty(), "{run:?}");
+    run.stdout
+}
+
+/// What such a run says when it fails.
+async fn refused(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
+    let run = mapping(aws, home, arguments).await;
+    assert!(!run.succeeded && run.stdout.is_empty(), "{run:?}");
+    run.stderr
+}
+
+#[tokio::test]
+async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "No tunnel is registered on this box.\n"
+    );
+    register(&aws, home, TUNNEL, "home").await;
+    register(&aws, home, "id-of-desk", "desk").await;
+    let asked = aws.state().asked.len();
+
+    let next = "To serve it: zae-tunnel run\n";
+    assert_eq!(
+        said(&aws, home, &["add", "home", "web", "8080"]).await,
+        format!("Added web to home, to 127.0.0.1:8080.\n{next}")
+    );
+    assert_eq!(
+        said(&aws, home, &["add", "home", "six", "[::1]:80"]).await,
+        format!("Added six to home, to [::1]:80.\n{next}")
+    );
+    assert_eq!(
+        said(&aws, home, &["change", "home", "web", "NAS:9090"]).await,
+        format!("Changed web of home from 127.0.0.1:8080 to nas:9090.\n{next}")
+    );
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "desk\n  no mappings\nhome\n  six  [::1]:80\n  web  nas:9090\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list", "home"]).await,
+        "home\n  six  [::1]:80\n  web  nas:9090\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["remove", "home", "web"]).await,
+        "Removed web from home, which led to nas:9090.\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list", "home"]).await,
+        "home\n  six  [::1]:80\n"
+    );
+
+    // What cannot be done changes nothing, and says what can.
+    assert_eq!(
+        refused(&aws, home, &["add", "home", "six", "81"]).await,
+        "home has a mapping six already, to [::1]:80\n\
+         To change it: zae-tunnel mapping change home six 127.0.0.1:81\n"
+    );
+    assert_eq!(
+        refused(&aws, home, &["change", "home", "web", "81"]).await,
+        "home has no mapping web\nTo add it: zae-tunnel mapping add home web 127.0.0.1:81\n"
+    );
+    assert_eq!(
+        refused(&aws, home, &["remove", "home", "web"]).await,
+        "home has no mapping web\n"
+    );
+    for arguments in [
+        &["add", "shed", "web", "8080"][..],
+        &["change", "shed", "web", "8080"],
+        &["remove", "shed", "web"],
+        &["list", "shed"],
+    ] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "no tunnel named shed is registered on this box\n\
+             To see those that are: zae-tunnel mapping list\n"
+        );
+    }
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "desk\n  no mappings\nhome\n  six  [::1]:80\n"
+    );
+    // Nothing of it is asked of anybody.
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+
+    for name in ["Web", "my_app", "", "a b"] {
+        let why = refused(&aws, home, &["add", "home", name, "8080"]).await;
+        assert!(why.contains("up to 63 lower case letters"), "{why}");
+    }
+    for target in ["0", "nas", "http://localhost:8080", "::1:80", "127.1:80"] {
+        let why = refused(&aws, home, &["add", "home", "web", target]).await;
+        assert!(why.contains("as in 8080, localhost:3000"), "{why}");
+        let why = refused(&aws, home, &["change", "home", "web", target]).await;
+        assert!(why.contains("as in 8080, localhost:3000"), "{why}");
+    }
+    // Many at once, as from as many terminals.
+    for at in (0..64).step_by(8) {
+        let names: Vec<_> = (at..at + 8).map(|at| format!("m{at}")).collect();
+        let runs = names.iter().map(|name| {
+            let arguments = ["mapping", "add", "home", name, "8080"];
+            program(&aws, home, &arguments).spawn().unwrap()
+        });
+        for run in runs.collect::<Vec<_>>() {
+            let run = run.wait_with_output().await.unwrap();
+            assert!(run.status.success(), "{run:?}");
+        }
+    }
+    assert_eq!(
+        refused(&aws, home, &["add", "home", "one-more", "8080"]).await,
+        "a tunnel has at most 64 mappings\n"
+    );
+    // None of those at the same time was lost.
+    let listed = said(&aws, home, &["list"]).await;
+    assert_eq!(listed.lines().count(), 65, "{listed}");
+}
+
+#[tokio::test]
+async fn two_tunnels_of_one_name_on_a_box_are_told_apart_by_their_ids() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-mine", "home").await;
+    register(&aws, home, "id-of-yours", "home").await;
+
+    for arguments in [&["add", "home", "web", "8080"][..], &["list", "home"]] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "more than one tunnel named home is registered on this box\n\
+             Say which by its id in place of its name:\n  \
+             id-of-mine  registered with https://broker.example\n  \
+             id-of-yours  registered with https://broker.example\n"
+        );
+    }
+    said(&aws, home, &["add", "id-of-yours", "web", "8080"]).await;
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "home (id-of-mine)\n  no mappings\nhome (id-of-yours)\n  web  127.0.0.1:8080\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list", "id-of-mine"]).await,
+        "home (id-of-mine)\n  no mappings\n"
+    );
+}
+
+#[tokio::test]
+async fn a_mapping_that_is_added_while_the_agent_runs_is_reported_with_no_restart() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent.until("home: online").await;
+
+    let added = said(&aws, home.path(), &["add", "home", "web", "8080"]).await;
+
+    assert_eq!(
+        added,
+        "Added web to home, to 127.0.0.1:8080.\n\
+         The agent that runs on this box takes it up within seconds.\n"
+    );
+    aws.until("it is reported", |state| {
+        let web = serde_json::json!([{"name": "web", "host": "127.0.0.1", "port": 8080}]);
+        let reports = state.asked("POST report");
+        reports.iter().any(|it| it.body["mappings"] == web)
+    })
+    .await;
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_list_that_is_broken_by_hand_is_not_written_over() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    register(&aws, home, "id-of-desk", "desk").await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    let file = home.join("tunnels").join(TUNNEL).join("mappings.json");
+    let broken = fs::read_to_string(&file)
+        .unwrap()
+        .replace("web", "We\\u001bb");
+    fs::write(&file, &broken).unwrap();
+
+    for arguments in [
+        &["add", "home", "ssh", "22"][..],
+        &["change", "home", "web", "22"],
+        &["remove", "home", "web"],
+    ] {
+        let why = refused(&aws, home, arguments).await;
+
+        assert!(why.starts_with("nothing is changed: "), "{why}");
+        assert!(why.contains("mappings.json"), "{why}");
+        assert!(why.contains("a mapping's name is"), "{why}");
+        assert!(
+            why.ends_with("\nMend the file, or remove it to start with no mappings.\n"),
+            "{why}"
+        );
+        assert!(!why.contains('\u{1b}'), "{why}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+    }
+    let listed = said(&aws, home, &["list"]).await;
+    assert!(
+        listed.starts_with("desk\n  no mappings\nhome\n  not readable: "),
+        "{listed}"
+    );
+}

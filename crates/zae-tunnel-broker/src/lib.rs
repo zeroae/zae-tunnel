@@ -427,7 +427,7 @@ impl Broker {
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let Registration { name } = body(request)?;
+        let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let issued = self.tunnels.register(&caller.owner, name, asked).await?;
         Ok(json(StatusCode::CREATED, &issued))
@@ -435,7 +435,7 @@ impl Broker {
 
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let target: Target = body(request)?;
+        let target: Target = body(request, LARGEST_BODY)?;
         let tunnel = self
             .tunnels
             .registered(&caller.owner, &target.tunnel)
@@ -449,7 +449,7 @@ impl Broker {
 
     async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let request: SessionRequest = body(request)?;
+        let request: SessionRequest = body(request, LARGEST_BODY)?;
         sessions::offered(&request.protocols)?;
         let (tunnel, ready) = tokio::join!(
             self.tunnels
@@ -467,7 +467,7 @@ impl Broker {
     /// Records what a tunnel's agent reports.
     async fn report(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let node = Node::of(request, &self.node_identity)?;
-        let report: TunnelReport = body(request)?;
+        let report: TunnelReport = body(request, LARGEST_REPORT)?;
         sessions::offered(&report.protocols)?;
         let record = self.tunnels.by_id(&report.tunnel).await?;
         let record = record.ok_or(Refusal::NotYourTunnel)?;
@@ -527,14 +527,18 @@ impl Broker {
 /// so that the caller is told.
 const LONGEST: Duration = Duration::from_secs(26);
 
-/// More than any call needs.
+/// More than any call needs but a report.
 const LARGEST_BODY: usize = 4096;
 
+/// More than a report needs that has the most mappings, each of about 350 bytes at the
+/// longest, and the most protocols.
+const LARGEST_REPORT: usize = 32 * 1024;
+
 /// What the caller sends, which is a JSON object.
-fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Refusal> {
+fn body<T: DeserializeOwned>(request: &Request, largest: usize) -> Result<T, Refusal> {
     let body: &[u8] = request.body();
-    if body.len() > LARGEST_BODY {
-        let why = format!("it is longer than {LARGEST_BODY} bytes");
+    if body.len() > largest {
+        let why = format!("it is longer than {largest} bytes");
         return Err(Refusal::InvalidRequest(why));
     }
     let object: Result<Map<_, _>, _> = serde_json::from_slice(body);

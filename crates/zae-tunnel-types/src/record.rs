@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{Mapping, SessionId, TunnelId, TunnelName};
+use crate::{MappingName, Mappings, SessionId, TunnelId, TunnelName, mapping::copy};
 
 /// Who owns a tunnel. A person is the only kind so far, and its kind is in what is
 /// written of it, so another can come beside it.
@@ -74,7 +74,8 @@ pub struct TunnelRecord {
     /// node has no time at which DynamoDB removes it.
     pub kept: Kept,
     /// A copy: the box's own list is the one that counts.
-    pub mappings: Vec<Mapping>,
+    #[serde(deserialize_with = "copy")]
+    pub mappings: Mappings,
     /// The tunnel's public encryption key, once its agent has reported it. Until then
     /// no session to the tunnel starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,6 +84,10 @@ pub struct TunnelRecord {
     /// reported. Empty until then.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protocols: Vec<Protocol>,
+    /// When the agent sent the report that its mappings, its key and its protocols are of,
+    /// as [`TunnelReport`](crate::TunnelReport) has it. None is taken that it sent before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported: Option<u64>,
 }
 
 impl TunnelRecord {
@@ -115,8 +120,8 @@ impl TunnelRecord {
     }
 
     /// Whether its box reported a mapping of this name.
-    pub fn has(&self, mapping: &str) -> bool {
-        self.mappings.iter().any(|it| it.name == mapping)
+    pub fn has(&self, mapping: &MappingName) -> bool {
+        self.mappings.target(mapping.as_str()).is_some()
     }
 }
 

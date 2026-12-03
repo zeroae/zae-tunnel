@@ -8,7 +8,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs,
+    fs, mem,
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -64,6 +64,8 @@ struct Shared {
     state: Mutex<Inner>,
     /// What is done to each WebSocket that is open.
     open: broadcast::Sender<Act>,
+    /// The calls that were not answered are, when it says so.
+    answer: broadcast::Sender<()>,
 }
 
 /// A request of a recording, and what came of it.
@@ -136,6 +138,7 @@ impl Aws {
             recorded: recordings.iter().flat_map(|name| read(name)).collect(),
             state: Mutex::default(),
             open: broadcast::channel(1000).0,
+            answer: broadcast::channel(1).0,
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -166,6 +169,11 @@ impl Aws {
     /// Does not answer them.
     pub fn ignore(&self, what: &str) {
         self.state().silent.insert(what.to_owned());
+    }
+
+    /// Answers those that it did not.
+    pub fn answer(&self) {
+        let _ = self.shared.answer.send(());
     }
 
     /// Answers all as recorded again.
@@ -289,9 +297,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
         }
     };
 
-    if shared.state.lock().unwrap().silent.contains(&what) {
-        sleep(Duration::from_secs(3600)).await;
-    }
+    let silent = shared.state.lock().unwrap().silent.contains(&what);
     let (exchange, names) = {
         let mut state = shared.state.lock().unwrap();
         let signer = state.signer(&parts, &body);
@@ -334,6 +340,10 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
         }
     };
 
+    if silent {
+        let mut answer = shared.answer.subscribe();
+        let _ = answer.recv().await;
+    }
     let answer = &shared.recorded[exchange].answer;
     if answer["status"] == 101 {
         let upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
@@ -381,7 +391,7 @@ impl Shared {
                 .push("the agent does not say who it is".into());
         }
         let request = recording::request(&request);
-        let same = |exchange: &usize| self.recorded[*exchange].request == request;
+        let same = |exchange: &usize| same(&self.recorded[*exchange].request, &request);
         let same: Vec<_> = (0..self.recorded.len()).filter(same).collect();
         let mut fresh = same.iter().copied();
         let fresh = fresh.find(|exchange| !state.replayed.contains(exchange));
@@ -459,6 +469,27 @@ impl Shared {
             self.state.lock().unwrap().online.remove(&id);
         }
     }
+}
+
+/// Whether a request is one that was recorded. A report has the mappings of the box it is
+/// of, however many, and each is as one that was recorded, to whichever port.
+fn same(recorded: &Value, request: &Value) -> bool {
+    let without_mappings = |request: &Value| {
+        let mut request = request.clone();
+        let mut mappings = match request.pointer_mut("/body/mappings") {
+            Some(Value::Array(mappings)) => mem::take(mappings),
+            _ => Vec::new(),
+        };
+        for mapping in &mut mappings {
+            if mapping["port"].is_u64() {
+                mapping["port"] = json!("<port>");
+            }
+        }
+        (request, mappings)
+    };
+    let (recorded, recorded_mappings) = without_mappings(recorded);
+    let (request, mappings) = without_mappings(request);
+    recorded == request && mappings.iter().all(|it| recorded_mappings.contains(it))
 }
 
 impl Inner {

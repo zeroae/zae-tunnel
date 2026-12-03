@@ -3,7 +3,10 @@
 mod boxes;
 mod replay;
 
-use std::{fs, time::Duration};
+use std::{
+    fs,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use boxes::{Box, settings};
 use replay::Aws;
@@ -50,12 +53,20 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
         panic!("{:?}", state.asked("POST report"));
     };
     assert_eq!(report.node, node);
+    let mut body = report.body.clone();
+    // When it was sent, by this machine's clock.
+    let sent = body["sent"].take().as_u64().unwrap();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let age = u64::try_from(now.as_millis()).unwrap().checked_sub(sent);
+    assert!(age.is_some_and(|age| age < 60_000), "{sent}");
     assert_eq!(
-        report.body,
+        body,
         json!({
             "tunnel": "id-of-home",
             "public_key": {"kty": "OKP", "crv": "X25519", "x": PUBLIC},
             "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+            "mappings": [],
+            "sent": null,
         })
     );
 }

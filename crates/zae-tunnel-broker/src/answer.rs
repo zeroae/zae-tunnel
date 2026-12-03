@@ -18,6 +18,8 @@ pub(crate) enum Refusal {
     NotANode,
     /// The node is of no such tunnel, whoever's it is.
     NotYourTunnel,
+    /// The tunnel has reported since the report was sent.
+    ReportOutdated,
     /// AWS does not list the node, which it does once the node has sent a heartbeat.
     NodeUnknown,
     NotFound,
@@ -60,6 +62,7 @@ impl Refusal {
             Refusal::SignInNeeded => (StatusCode::UNAUTHORIZED, "sign_in_needed"),
             Refusal::NotANode => (StatusCode::FORBIDDEN, "not_a_node"),
             Refusal::NotYourTunnel => (StatusCode::FORBIDDEN, "not_your_tunnel"),
+            Refusal::ReportOutdated => (StatusCode::CONFLICT, "report_outdated"),
             Refusal::NodeUnknown => (StatusCode::SERVICE_UNAVAILABLE, "node_unknown"),
             Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Refusal::NoSuchMapping => (StatusCode::NOT_FOUND, "no_such_mapping"),
@@ -98,6 +101,9 @@ impl fmt::Display for Refusal {
             Refusal::NotYourTunnel => f.write_str(
                 "the broker has no such tunnel that this node registered: register it again",
             ),
+            Refusal::ReportOutdated => {
+                f.write_str("the broker has a newer report of this tunnel, by the box's own clock")
+            }
             Refusal::NodeUnknown => f.write_str("AWS does not list this node yet: try again"),
             Refusal::NotFound => f.write_str("the broker has no such call"),
             Refusal::NoSuchMapping => {

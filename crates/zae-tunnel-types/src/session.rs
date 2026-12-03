@@ -3,14 +3,14 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::TunnelName;
+use crate::{MappingName, TunnelName};
 
 /// A mapping of one of the caller's tunnels.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
     pub tunnel: TunnelName,
     /// The mapping's name.
-    pub mapping: String,
+    pub mapping: MappingName,
 }
 
 /// What a client asks the broker for a session with.
