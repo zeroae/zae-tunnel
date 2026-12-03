@@ -22,7 +22,11 @@ for word in "$@"; do
 done
 case "$*" in
   "--user is-active "*) [ -e active ] ;;
+  "--user show zae-tunnel.service "*)
+    if [ -e active ]; then echo ActiveState=active; else echo ActiveState=inactive; fi
+    if [ -e fragment ]; then read -r path < fragment; echo "FragmentPath=$path"; fi ;;
   "--user start "*|"--user restart "*) : > active ;;
+  "--user stop "*) /bin/rm -f active ;;
   "--user disable --quiet --now "*) /bin/rm -f active ;;
   "show-user "*) if [ -e linger ]; then echo yes; else echo no; fi ;;
   "enable-linger "*) : > linger ;;
@@ -324,7 +328,57 @@ fn a_second_command_removes_all_that_the_first_installed() {
         again.stdout,
         "Nothing is installed: the agent does not start when you log in.\n"
     );
-    assert_eq!(person.calls(), [""; 0]);
+    let asked = person.calls();
+    assert!(
+        asked.iter().all(|call| call.contains(" show ")),
+        "{asked:?}"
+    );
+}
+
+/// The file of one that runs, or that is to start, may be gone.
+#[test]
+fn an_agent_without_its_file_is_removed_whole() {
+    let wanted = |person: &Person| {
+        let wanted = person.unit().with_file_name("default.target.wants");
+        fs::create_dir_all(&wanted).unwrap();
+        wanted.join("zae-tunnel.service")
+    };
+    for (runs, starts) in [(true, true), (true, false), (false, true)] {
+        let person = Person::new();
+        assert!(person.service("install").succeeded);
+        let link = wanted(&person);
+        if starts {
+            std::os::unix::fs::symlink(person.unit(), &link).unwrap();
+        }
+        if !runs {
+            fs::remove_file(person.tools().join("active")).unwrap();
+        }
+        fs::remove_file(person.unit()).unwrap();
+        person.calls();
+
+        let run = person.service("uninstall");
+
+        assert!(run.succeeded, "{run:?}");
+        // Whether it was turned on by us, the file said.
+        let left = "  lingering: left as it is";
+        assert!(run.stdout.contains(left), "{run:?}");
+        assert!(!person.tools().join("active").exists());
+        assert!(!link.is_symlink());
+        let asked = person.calls().join("\n");
+        assert!(asked.contains("--user daemon-reload"), "{asked}");
+    }
+
+    // One that systemd has from elsewhere is none of ours, nor is a link to it.
+    let person = Person::new();
+    let theirs = "/usr/lib/systemd/user/zae-tunnel.service";
+    fs::write(person.tools().join("active"), "").unwrap();
+    fs::write(person.tools().join("fragment"), format!("{theirs}\n")).unwrap();
+    let link = wanted(&person);
+    std::os::unix::fs::symlink(theirs, &link).unwrap();
+    let run = person.service("uninstall");
+    assert!(run.stdout.starts_with("Nothing is installed"), "{run:?}");
+    assert!(person.tools().join("active").exists());
+    assert!(link.is_symlink());
 }
 
 #[test]
@@ -466,4 +520,20 @@ fn a_unit_that_cannot_be_written_leaves_nothing_set() {
     assert!(run.stderr.contains("zae-tunnel.service: "), "{run:?}");
     assert!(!person.tools().join("linger").exists());
     assert!(!person.unit().exists());
+}
+
+#[test]
+fn lingering_is_off_again_where_the_unit_of_a_second_install_cannot_be_written() {
+    let person = Person::new();
+    let linger = person.tools().join("linger");
+    fs::write(&linger, "").unwrap();
+    assert!(person.service("install").succeeded);
+    fs::remove_file(&linger).unwrap();
+    fs::create_dir_all(person.unit().with_extension("service.new")).unwrap();
+
+    let run = person.service("install");
+
+    assert!(!run.succeeded, "{run:?}");
+    assert!(!linger.exists());
+    assert!(person.unit().exists());
 }

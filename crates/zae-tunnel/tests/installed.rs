@@ -109,8 +109,10 @@ fn the_system_starts_the_agent_and_removes_it() {
     assert!(refused.starts_with("an agent runs already"), "{refused}");
     system::assert_installed(before, &said);
 
+    system::turn_off();
     person.service("install");
     assert_eq!(system::agent(), Some(first), "it goes on");
+    assert!(!system::is_off());
 
     // As after a crash, or after a logout on Windows.
     system::kill(first);
@@ -134,6 +136,17 @@ fn the_system_starts_the_agent_and_removes_it() {
 
     let said = person.service("uninstall");
     assert!(said.starts_with("Nothing is installed"), "{said}");
+
+    person.service("install");
+    until("the system starts the agent", system::agent);
+    system::lose_the_file();
+    let said = person.service("uninstall");
+    assert!(said.starts_with("The agent is stopped,"), "{said}");
+    until("the agent is gone", || {
+        system::agent().is_none().then_some(())
+    });
+    assert!(!system::installed());
+    system::put_back(before);
 }
 
 #[cfg(target_os = "linux")]
@@ -216,6 +229,27 @@ mod system {
     pub fn assert_as_before(lingered: bool) {
         assert_eq!(lingers(), lingered);
     }
+
+    /// Has it start no more when the person logs in.
+    pub fn turn_off() {
+        printed("systemctl", &["--user", "disable", "--quiet", UNIT]).unwrap();
+        assert!(is_off());
+    }
+
+    pub fn is_off() -> bool {
+        property("UnitFileState") == "disabled"
+    }
+
+    pub fn lose_the_file() {
+        fs::remove_file(unit()).unwrap();
+    }
+
+    /// What is left as it is where the file that says it is lost.
+    pub fn put_back(lingered: bool) {
+        if !lingered && lingers() {
+            printed("loginctl", &["disable-linger", &uid()]).unwrap();
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -291,6 +325,34 @@ mod system {
     pub fn log_in() {}
 
     pub fn assert_as_before(_: bool) {}
+
+    fn target() -> String {
+        let uid = rustix::process::getuid().as_raw();
+        format!("gui/{uid}/{LABEL}")
+    }
+
+    /// Has it start no more when the person logs in.
+    pub fn turn_off() {
+        printed("launchctl", &["disable", &target()]).unwrap();
+        assert!(is_off());
+    }
+
+    pub fn is_off() -> bool {
+        let uid = rustix::process::getuid().as_raw();
+        let said = printed("launchctl", &["print-disabled", &format!("gui/{uid}")]).unwrap();
+        println!("{said}");
+        let mut lines = said.lines().map(str::trim);
+        lines.any(|line| {
+            line.strip_prefix(&format!("\"{LABEL}\" => "))
+                .is_some_and(|said| matches!(said, "disabled" | "true"))
+        })
+    }
+
+    pub fn lose_the_file() {
+        fs::remove_file(library().join(format!("LaunchAgents/{LABEL}.plist"))).unwrap();
+    }
+
+    pub fn put_back(_: bool) {}
 }
 
 #[cfg(windows)]
@@ -299,9 +361,12 @@ mod system {
 
     use super::*;
 
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const APPROVED: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
     fn value() -> Option<String> {
-        let run = r"Software\Microsoft\Windows\CurrentVersion\Run";
-        let key = windows_registry::CURRENT_USER.open(run).ok()?;
+        let key = windows_registry::CURRENT_USER.open(RUN).ok()?;
         key.get_string("zae-tunnel").ok()
     }
 
@@ -369,4 +434,27 @@ mod system {
     }
 
     pub fn assert_as_before(_: bool) {}
+
+    /// Has it start no more when the person logs in, as Task Manager does.
+    pub fn turn_off() {
+        let key = windows_registry::CURRENT_USER.create(APPROVED).unwrap();
+        let off = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        key.set_bytes("zae-tunnel", windows_registry::Type::Bytes, &off)
+            .unwrap();
+        assert!(is_off());
+    }
+
+    pub fn is_off() -> bool {
+        let key = windows_registry::CURRENT_USER.open(APPROVED);
+        key.is_ok_and(|key| key.get_value("zae-tunnel").is_ok())
+    }
+
+    /// The value of the Run key, which is what it has for a file.
+    pub fn lose_the_file() {
+        let mut options = windows_registry::CURRENT_USER.options();
+        let key = options.read().write().open(RUN).unwrap();
+        key.remove_value("zae-tunnel").unwrap();
+    }
+
+    pub fn put_back(_: bool) {}
 }

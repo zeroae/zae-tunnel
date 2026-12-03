@@ -64,17 +64,14 @@ jobs:
       - run: scripts/install-rust.sh
       - run: cargo test -p zae-tunnel --test installed --locked --no-run
       # Nobody is logged in here, so nothing else starts the user's systemd manager.
+      # First with lingering off, and then with it on, which it leaves on.
       - run: |
-          sudo loginctl disable-linger "$USER"
-          sudo systemctl start "user@$UID.service"
           export XDG_RUNTIME_DIR="/run/user/$UID"
-          cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
-      # Again with lingering on, which it leaves on.
-      - run: |
-          sudo loginctl enable-linger "$USER"
-          sudo systemctl start "user@$UID.service"
-          export XDG_RUNTIME_DIR="/run/user/$UID"
-          cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
+          for verb in disable-linger enable-linger; do
+            sudo loginctl "$verb" "$USER"
+            sudo systemctl start "user@$UID.service"
+            cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
+          done
 
   lint-and-packages:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}

@@ -98,6 +98,8 @@ pub struct Inner {
     pub goodbyes: usize,
     /// What was sent over each data channel, by the session's id.
     pub sessions: HashMap<String, Vec<String>>,
+    /// How many sessions the agent said are not served, over control channels.
+    pub failed: usize,
     /// Every secret that it was told, or that it made.
     pub secrets: Vec<String>,
     /// The calls that are refused, each with a status and a body.
@@ -456,6 +458,7 @@ impl Shared {
                     }
                     let recorded = frames.peek().and_then(|frame| frame.get("agent"));
                     let frame = recording::frame(&frame);
+                    state.failed += usize::from(frame["type"] == "agent_task_complete");
                     if recorded == Some(&frame) {
                         frames.next();
                     } else if !self.recorded.iter().any(|it| it.frames.iter().any(|it| it["agent"] == frame)) {

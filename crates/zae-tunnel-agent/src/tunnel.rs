@@ -34,7 +34,7 @@ const ATTEMPTS: u32 = 4;
 /// AWS can take a while to list a new node.
 const LASTS: u32 = 3;
 
-/// How many sessions a tunnel remembers, so that it closes each once.
+/// How many sessions a tunnel remembers, so that it closes each once, if it can.
 const REMEMBERED: usize = 256;
 
 /// What a caller is told of a session that is not served.
@@ -46,8 +46,8 @@ pub(crate) struct Tunnel {
     node: Node,
     settings: Settings,
     report: Report,
-    /// The mappings that it has now.
-    mappings: watch::Receiver<Mappings>,
+    /// The mappings that it has now, once the box's list was looked at.
+    mappings: watch::Receiver<Option<Mappings>>,
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
     beaten: watch::Sender<bool>,
@@ -68,7 +68,7 @@ impl Tunnel {
         node: Node,
         settings: Settings,
         report: Report,
-        mappings: watch::Receiver<Mappings>,
+        mappings: watch::Receiver<Option<Mappings>>,
     ) -> Tunnel {
         Tunnel {
             name,
@@ -130,7 +130,11 @@ impl Tunnel {
         let mut lowest = None;
         let mut sent = None;
         loop {
-            let current = mappings.borrow_and_update().clone();
+            // Who says what they are is gone, and the tunnel is about to stop.
+            let current = mappings.wait_for(Option::is_some).await;
+            let Ok(current) = current.map(|current| current.clone().unwrap_or_default()) else {
+                return std::future::pending().await;
+            };
             let reported = match self.node.credentials().await {
                 Ok(credentials) => {
                     let date = TunnelReport::date(sent, now().get());
@@ -170,7 +174,6 @@ impl Tunnel {
                     changed = mappings.changed() => changed,
                 },
             };
-            // Who says what they are is gone, and the tunnel is about to stop.
             if changed.is_err() {
                 return std::future::pending().await;
             }
@@ -282,10 +285,6 @@ impl Tunnel {
                 session_id,
                 session_type,
             } => {
-                // What is not acknowledged is said again.
-                if !sessions.remember(&session_id) {
-                    return None;
-                }
                 let failed = control::failed(
                     now(),
                     self.node.instance_id(),
@@ -293,15 +292,24 @@ impl Tunnel {
                     NOT_SERVED,
                     &mut random,
                 );
-                let tunnel = self.clone();
-                sessions.closing.spawn(async move {
-                    let closed = tunnel.close(&session_id).await;
-                    tunnel.say(match closed {
-                        Ok(()) => Event::SessionClosed(words(&session_type)),
-                        Err(error) => Event::SessionNotClosed(error),
+                // What is not acknowledged is said again. One that is open still is
+                // closed then.
+                sessions.forget_those_not_closed();
+                if sessions.remember(&session_id) {
+                    let tunnel = self.clone();
+                    sessions.closing.spawn(async move {
+                        match tunnel.close(&session_id).await {
+                            Ok(()) => {
+                                tunnel.say(Event::SessionClosed(words(&session_type)));
+                                None
+                            }
+                            Err(error) => {
+                                tunnel.say(Event::SessionNotClosed(error));
+                                Some(session_id)
+                            }
+                        }
                     });
-                });
-                while sessions.closing.try_join_next().is_some() {}
+                }
                 Some(failed)
             }
             control::Event::Closed { .. } => None,
@@ -376,10 +384,19 @@ impl Tunnel {
 #[derive(Default)]
 struct Sessions {
     known: VecDeque<String>,
-    closing: JoinSet<()>,
+    /// Each ends with the session, where that could not be closed.
+    closing: JoinSet<Option<String>>,
 }
 
 impl Sessions {
+    fn forget_those_not_closed(&mut self) {
+        while let Some(closed) = self.closing.try_join_next() {
+            if let Ok(Some(not_closed)) = closed {
+                self.known.retain(|known| *known != not_closed);
+            }
+        }
+    }
+
     /// Whether the session is a new one.
     fn remember(&mut self, session_id: &str) -> bool {
         if self.known.iter().any(|known| known == session_id) {

@@ -12,11 +12,13 @@ use std::{
 };
 
 use replay::{Aws, code};
+use serde_json::json;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdout, Command},
     time::timeout,
 };
+use zae_tunnel_agent::Lock;
 
 const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
 
@@ -80,7 +82,11 @@ struct Agent {
 
 impl Agent {
     fn start(aws: &Aws, home: &Path) -> Agent {
-        let mut program = program(aws, home, &["run"]).spawn().unwrap();
+        Agent::of(&mut program(aws, home, &["run"]))
+    }
+
+    fn of(program: &mut Command) -> Agent {
+        let mut program = program.spawn().unwrap();
         let printed = BufReader::new(program.stdout.take().unwrap()).lines();
         Agent { program, printed }
     }
@@ -151,6 +157,39 @@ async fn a_code_that_was_used_says_so_and_what_to_do() {
 }
 
 #[tokio::test]
+async fn where_no_answer_says_whether_a_code_is_used_that_is_said_and_what_to_do() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let internal = json!({"__type": "InternalServerError", "message": "no"});
+    for (status, body, why) in [
+        (
+            500,
+            internal,
+            "AWS cannot be reached: answered 500 InternalServerError",
+        ),
+        (
+            200,
+            json!({}),
+            "AWS answers as it should not: the registration has no node's id",
+        ),
+    ] {
+        aws.refuse("RegisterManagedInstance", status, body);
+
+        let run = register(&aws, home.path(), TUNNEL, "home").await;
+
+        assert!(!run.succeeded);
+        assert_eq!(
+            run.stderr,
+            format!(
+                "{why}\n\
+                 The registration code may be used now. If it is, get another, where you \
+                 are signed in: zae-tunnel registration-code https://broker.example home\n"
+            )
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_code_is_no_argument_and_a_text_that_is_no_code_is_not_repeated() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
@@ -213,6 +252,53 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
     aws.until("both are offline", |state| state.online.is_empty())
         .await;
     aws.assert_as_recorded();
+}
+
+/// As one does that looks whether an agent runs.
+#[tokio::test]
+async fn an_agent_starts_though_another_process_has_its_lock_for_a_moment() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
+    assert!(lock.is_some());
+
+    let mut agent = Agent::start(&aws, home.path());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    drop(lock);
+
+    agent.until("home: online").await;
+    agent.program.kill().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_that_is_started_with_nohup_outlives_its_terminal() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let run = program(&aws, home.path(), &["run"]);
+    let mut nohup = Command::new("nohup");
+    nohup.arg(run.as_std().get_program()).arg("run").env_clear();
+    for (name, value) in run.as_std().get_envs() {
+        nohup.env(name, value.unwrap());
+    }
+    nohup.stdin(Stdio::null()).stdout(Stdio::piped());
+    let mut agent = Agent::of(nohup.stderr(Stdio::null()).kill_on_drop(true));
+    agent.until("home: online").await;
+
+    let id = agent.program.id().unwrap().to_string();
+    let signal = async |kind: &str| {
+        let sent = Command::new("kill").args([kind, &id]).status().await;
+        assert!(sent.unwrap().success());
+    };
+    signal("-HUP").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert_eq!(agent.program.try_wait().unwrap(), None);
+    assert_eq!(aws.state().goodbyes, 0);
+    signal("-TERM").await;
+    agent.until("Stopped.").await;
 }
 
 #[tokio::test]

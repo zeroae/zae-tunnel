@@ -1,7 +1,10 @@
 //! Linux: a unit of the person's own systemd manager, with lingering where the system
 //! lets them turn it on. Without it, the manager and the agent stop when they log out.
 
-use std::path::PathBuf;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use rustix::process::getuid;
 
@@ -23,6 +26,7 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
     let runs = systemctl(&["is-active", "--quiet", UNIT]).is_ok();
     let uid = getuid().to_string();
     let always = "so the agent starts when the box does, and runs on when you log out";
+    let mut turned_on = false;
     let lingering = if lingers(&uid) {
         if before.as_ref().is_some_and(|it| it.ends_with(LINGERING)) {
             unit += LINGERING;
@@ -31,6 +35,7 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
     } else {
         match loginctl(&["enable-linger", "--no-ask-password", &uid]) {
             Ok(_) => {
+                turned_on = true;
                 unit += LINGERING;
                 format!("turned on, {always}")
             }
@@ -43,7 +48,13 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
     // One that runs goes on, unless it is another now.
     let same = before.as_ref() == Some(&unit);
     let start = if same { "start" } else { "restart" };
-    let installed = make(&file, &unit)
+    let written = make(&file, &unit).inspect_err(|_| {
+        // No unit says that it was us.
+        if turned_on {
+            let _ = disable_linger();
+        }
+    });
+    let installed = written
         .and_then(|()| systemctl(&["daemon-reload"]))
         .and_then(|_| systemctl(&["enable", "--quiet", UNIT]))
         .and_then(|_| systemctl(&[if runs { start } else { "start" }, UNIT]));
@@ -66,11 +77,43 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
 }
 
 pub fn uninstall() -> Result<Option<Vec<String>>, String> {
-    let Some(unit) = made(&file()?)? else {
+    let file = file()?;
+    if let Some(unit) = made(&file)? {
+        manager("the agent cannot be stopped", "")?;
+        return undo(&unit).map(Some);
+    }
+    // Whoever removed the unit's file removed no more than that.
+    let link = file.with_file_name("default.target.wants").join(UNIT);
+    let starts =
+        fs::read_link(&link).is_ok_and(|to| to == file || to == Path::new("..").join(UNIT));
+    if !starts && !runs_without(&file) {
         return Ok(None);
-    };
+    }
     manager("the agent cannot be stopped", "")?;
-    undo(&unit).map(Some)
+    systemctl(&["stop", UNIT])?;
+    let mut undone = Vec::new();
+    if starts {
+        remove(&link)?;
+        undone.push(format!("removed: {}", shown(&link)));
+    }
+    systemctl(&["daemon-reload"])?;
+    let _ = systemctl(&["reset-failed", "--quiet", UNIT]);
+    undone.push("lingering: left as it is".into());
+    Ok(Some(undone))
+}
+
+/// Whether the agent runs, or is about to, though its unit's file is gone.
+fn runs_without(file: &Path) -> bool {
+    let properties = ["--property=ActiveState", "--property=FragmentPath"];
+    let said = systemctl(&[&["show", UNIT], &properties[..]].concat()).unwrap_or_default();
+    let value = |name| {
+        let mut values = said.lines().filter_map(|line| line.strip_prefix(name));
+        values.next().unwrap_or_default()
+    };
+    // systemd may have forgotten where it was from.
+    let from = value("FragmentPath=");
+    let ours = from.is_empty() || Path::new(from) == file;
+    ours && !matches!(value("ActiveState="), "" | "inactive")
 }
 
 /// Removes what an `install` of this unit set.
@@ -78,8 +121,7 @@ fn undo(unit: &str) -> Result<Vec<String>, String> {
     let file = file()?;
     let stopped = systemctl(&["disable", "--quiet", "--now", UNIT]);
     let lingering = if unit.ends_with(LINGERING) {
-        loginctl(&["disable-linger", "--no-ask-password", &getuid().to_string()])
-            .map(|_| "turned off, as it was before")
+        disable_linger().map(|_| "turned off, as it was before")
     } else {
         Ok("left as it is")
     };
@@ -159,6 +201,11 @@ fn file() -> Result<PathBuf, String> {
 fn lingers(uid: &str) -> bool {
     let said = loginctl(&["show-user", uid, "--property=Linger", "--value"]);
     said.is_ok_and(|said| said.trim() == "yes")
+}
+
+fn disable_linger() -> Result<String, String> {
+    let uid = getuid().to_string();
+    loginctl(&["disable-linger", "--no-ask-password", &uid])
 }
 
 fn systemctl(arguments: &[&str]) -> Result<String, String> {

@@ -57,6 +57,29 @@ async fn what_was_added_before_the_agent_starts_is_in_its_first_report() {
 }
 
 #[tokio::test]
+async fn a_list_that_is_being_changed_when_the_agent_starts_is_not_reported_as_empty() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "web", "8080");
+    let held = file(&a_box, "home").with_file_name("mappings.lock");
+    let held = fs::File::open(held).unwrap();
+    held.lock().unwrap();
+
+    a_box.start(&aws);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+    // As long as several looks and reports take.
+    sleep(Duration::from_millis(500)).await;
+    held.unlock().unwrap();
+
+    until_reported(&aws, json!([web(8080)])).await;
+    a_box.stop().await;
+    assert_eq!(reported(&aws), [json!([web(8080)])]);
+}
+
+#[tokio::test]
 async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();

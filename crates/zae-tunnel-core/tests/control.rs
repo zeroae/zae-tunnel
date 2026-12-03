@@ -10,12 +10,12 @@ use zae_tunnel_core::{
 
 const NOW: UnixMillis = UnixMillis::new(1_764_650_698_151).unwrap();
 
-/// As AWS's service sent it to the prototype of #18 for a shell session, with the
-/// person, the account and the session's id replaced. The session is a document
-/// inside the message, as text.
+/// As AWS's service sent it to an agent of ours for a shell session, with the person,
+/// the account and the session's id replaced. The session is a document inside the
+/// message, as text.
 const SHELL: &str = r#"{"schemaVersion":1,"taskId":"123456789012:someone@example.com-dj9zqj3oinykb2vfi6xnni6eu8","topic":"test_topic","content":"{\"RunAsUser\":\"\",\"Parameters\":{},\"DocumentContent\":{\"schemaVersion\":\"1.0\",\"inputs\":{\"cloudWatchEncryptionEnabled\":true,\"s3EncryptionEnabled\":true,\"s3BucketName\":\"\",\"kmsKeyId\":\"\",\"s3KeyPrefix\":\"\",\"cloudWatchLogGroupName\":\"\"},\"description\":\"Document to hold regional settings for Session Manager\",\"sessionType\":\"Standard_Stream\",\"parameters\":{}},\"SessionOwner\":\"arn:aws:sts::123456789012:assumed-role/Someone/someone@example.com\",\"SessionId\":\"someone@example.com-dj9zqj3oinykb2vfi6xnni6eu8\"}"}"#;
 
-/// As AWS's service sent it to the prototype of #18 when a session ended, likewise.
+/// As AWS's service sent it when a session ended, likewise.
 const CLOSED: &str = r#"{"MessageId":"0ddb18ba-a8b6-44ed-9295-544ceeabb7c3","CreatedDate":"2026-12-02T04:44:58.151997010Z","DestinationId":"3b2ef41f-a74e-4e65-be37-5a8d088ac577","SessionId":"someone@example.com-76t7874vo7n8bd3auid4rurkaq","MessageType":"channel_closed","SchemaVersion":1,"Output":""}"#;
 
 /// A message as AWS frames it: all numbers big-endian.
@@ -153,7 +153,7 @@ fn the_control_channel_says_that_the_session_failed() {
 
     let (kind, flags, payload) = binary(&failed);
     assert_eq!((&*kind, flags), ("agent_task_complete", 0));
-    // As the prototype of #18 sent it.
+    // As AWS's service took it from an agent of ours.
     assert_eq!(
         payload,
         json!({

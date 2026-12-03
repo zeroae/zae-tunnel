@@ -48,6 +48,7 @@ impl Launchd {
         let before = made(&plist)?;
         let loaded = self.loaded();
         let runs = loaded == Some(Loaded::Running);
+        self.enable()?;
         let started = if loaded.is_some() && before.as_ref() == Some(&text) {
             private(&log).map_err(failed(&log)).and_then(|()| {
                 if !runs {
@@ -75,6 +76,26 @@ impl Launchd {
                 format!("logs: {}", shown(&log)),
             ],
         })
+    }
+
+    /// Turns the agent on, where a person turned it off: it would start no more than
+    /// before.
+    fn enable(&self) -> Result<(), String> {
+        // With no domain to ask, what cannot be known is left.
+        let said = self.launchctl(&["print-disabled", &screen()]);
+        let off = [
+            format!("\"{LABEL}\" => disabled"),
+            // As older releases say it.
+            format!("\"{LABEL}\" => true"),
+        ];
+        let said = said.unwrap_or_default();
+        if said
+            .lines()
+            .any(|line| off.iter().any(|off| line.trim() == off))
+        {
+            self.launchctl(&["enable", &target()])?;
+        }
+        Ok(())
     }
 
     /// Has launchd start this job, in place of one that is loaded. `false` where it is
@@ -269,6 +290,8 @@ case "$1 $2" in
     : > loaded ;;
   "bootout "*) /bin/rm -f loaded ;;
   "kickstart "*) /bin/rm -f stopped ;;
+  "print-disabled "*) if [ -e disabled ]; then read -r line < disabled; echo "$line"; fi ;;
+  "enable "*) /bin/rm -f disabled ;;
 esac
 "#;
 
@@ -351,6 +374,7 @@ esac
             person.calls(),
             [
                 format!("print gui/{uid}/com.zeroae.zae-tunnel"),
+                format!("print-disabled gui/{uid}"),
                 format!("bootstrap gui/{uid} {}", plist.display()),
             ]
         );
@@ -422,12 +446,13 @@ esac
         let person = Person::new();
         let uid = person.uid();
         let print = format!("print gui/{uid}/com.zeroae.zae-tunnel");
+        let disabled = format!("print-disabled gui/{uid}");
         person.install("/zae-tunnel").unwrap();
         person.calls();
 
         let again = person.install("/zae-tunnel").unwrap();
         assert!(again.state == State::Running);
-        assert_eq!(person.calls(), std::slice::from_ref(&print));
+        assert_eq!(person.calls(), [print.clone(), disabled.clone()]);
 
         // Somebody stopped it meanwhile.
         fs::write(person.file("stopped"), "").unwrap();
@@ -437,6 +462,7 @@ esac
             person.calls(),
             [
                 print.clone(),
+                disabled.clone(),
                 format!("kickstart gui/{uid}/com.zeroae.zae-tunnel"),
             ]
         );
@@ -447,6 +473,7 @@ esac
             person.calls(),
             [
                 print.clone(),
+                disabled,
                 format!("bootout gui/{uid}/com.zeroae.zae-tunnel"),
                 print,
                 format!("bootstrap gui/{uid} {}", person.plist().display()),
@@ -457,6 +484,35 @@ esac
             text.contains("<string>/moved/zae-tunnel</string>"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn an_agent_that_was_turned_off_is_turned_on_by_each_install_and_no_other_is() {
+        let uid = Person::new().uid();
+        let enable = format!("enable gui/{uid}/com.zeroae.zae-tunnel");
+        for (line, off) in [
+            ("\"com.zeroae.zae-tunnel\" => disabled", true),
+            // As older releases say it.
+            ("\"com.zeroae.zae-tunnel\" => true", true),
+            ("\"com.zeroae.zae-tunnel\" => enabled", false),
+            ("\"com.zeroae.zae-tunnel\" => false", false),
+            ("\"com.zeroae.zae-tunnel.other\" => disabled", false),
+        ] {
+            let person = Person::new();
+            fs::write(person.file("disabled"), format!("{line}\n")).unwrap();
+            person.install("/zae-tunnel").unwrap();
+            let asked = person.calls();
+            assert_eq!(asked.contains(&enable), off, "{line}: {asked:?}");
+            let at = |verb| asked.iter().position(|call| call.starts_with(verb));
+            assert!(at("enable ") < at("bootstrap "), "{asked:?}");
+
+            // While it runs, too.
+            fs::write(person.file("disabled"), format!("{line}\n")).unwrap();
+            let again = person.install("/zae-tunnel").unwrap();
+            assert!(again.state == State::Running);
+            let asked = person.calls();
+            assert_eq!(asked.contains(&enable), off, "{line}: {asked:?}");
+        }
     }
 
     #[test]

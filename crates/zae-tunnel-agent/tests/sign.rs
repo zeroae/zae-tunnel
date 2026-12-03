@@ -102,7 +102,8 @@ fn a_session_token_is_signed_too() {
 }
 
 /// A key of `openssl genrsa -traditional 2048`, in PKCS #1's DER and base64, and its
-/// public half as `openssl rsa -pubout` has it.
+/// public half as `openssl rsa -pubout` has it. It was made for these tests, and proves
+/// nothing anywhere.
 const KEY: &str = include_str!("key/private.txt");
 const PUBLIC_KEY: &str = include_str!("key/public.txt");
 

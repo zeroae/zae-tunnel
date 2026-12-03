@@ -46,6 +46,8 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
     let before = entry()?;
     let same = before.as_ref() == Some(&command) && kept.folder()?.as_deref() == Some(folder);
     let runs = kept.runs();
+    // Where a person turned it off, it would start no more than before.
+    forget(APPROVED)?;
     if !(same && runs) {
         let started = kept
             .stop(PATIENCE)
@@ -53,8 +55,6 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
             .and_then(|()| {
                 let key = CURRENT_USER.create(RUN).map_err(refused)?;
                 key.set_string(NAME, &command).map_err(refused)?;
-                // It would start no more than before.
-                forget(APPROVED)?;
                 start_at(&agent.program, &kept)
             });
         if let Err(error) = started {

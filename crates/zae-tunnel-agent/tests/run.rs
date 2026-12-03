@@ -121,7 +121,7 @@ async fn a_session_is_closed() {
 }
 
 #[tokio::test]
-async fn every_kind_of_session_is_closed_once_each() {
+async fn every_kind_of_session_is_closed_once_each_and_answered_each_time() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
@@ -148,9 +148,11 @@ async fn every_kind_of_session_is_closed_once_each() {
         a_box.events("home").iter().filter(ports).count() == 2
     })
     .await;
+    // The recording's own is one more.
+    aws.until("each start is answered", |state| state.failed == 5)
+        .await;
     a_box.stop().await;
     let opened = aws.state().asked("GET data-channel").len();
-    // The recording's own is one more.
     assert_eq!(opened, 4);
 }
 
@@ -182,6 +184,12 @@ async fn a_session_is_closed_after_a_call_that_fails_and_one_that_cannot_be_is_t
     // The tunnel is none the worse for it.
     aws.until("it is online", |state| state.online.len() == 1)
         .await;
+
+    // Nor is the session, whose start is said again.
+    aws.recover();
+    aws.start_session("a@example.com-1", "Port");
+    let closed = Event::SessionClosed("Port".into());
+    a_box.until(&aws, "home", |event| *event == closed).await;
     a_box.stop().await;
 }
 

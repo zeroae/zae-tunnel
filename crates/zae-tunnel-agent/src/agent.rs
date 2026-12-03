@@ -176,9 +176,10 @@ struct Agent<'a> {
 
 struct Running {
     registration: Registration,
-    /// The box's list of its mappings, and what it is told of it.
+    /// The box's list of its mappings, and what it is told of it: nothing before the
+    /// first look at that.
     list: OwnList,
-    mappings: watch::Sender<Mappings>,
+    mappings: watch::Sender<Option<Mappings>>,
     /// What was said of a list that cannot be read, so that it is said once.
     unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
@@ -188,7 +189,7 @@ struct Running {
 
 impl Running {
     /// Takes up the mappings that are there now. While they cannot be read, the ones
-    /// before them stay.
+    /// before them stay, of which there are none at first.
     fn look(&mut self, report: &Report) {
         let now = match self.list.look() {
             None => return,
@@ -202,6 +203,11 @@ impl Running {
                     report(name, &Event::MappingsUnreadable(why.clone()));
                     self.unreadable = Some(why);
                 }
+                self.mappings.send_if_modified(|mappings| {
+                    let first = mappings.is_none();
+                    mappings.get_or_insert_default();
+                    first
+                });
                 return;
             }
         };
@@ -209,6 +215,7 @@ impl Running {
             report(name, &Event::MappingsRead);
         }
         self.mappings.send_if_modified(|mappings| {
+            let now = Some(now);
             let changed = *mappings != now;
             *mappings = now;
             changed
@@ -274,7 +281,7 @@ impl Agent<'_> {
                 let current = before.mappings.borrow().clone();
                 (before.list, before.unreadable, current)
             }
-            None => (self.tunnels.mappings(id), None, Mappings::default()),
+            None => (self.tunnels.mappings(id), None, None),
         };
         let (mappings, changed) = watch::channel(current);
         let tunnel = Arc::new(Tunnel::new(

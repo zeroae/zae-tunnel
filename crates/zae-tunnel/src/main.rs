@@ -102,11 +102,12 @@ use std::{
     process::{Command, ExitCode, Stdio},
     sync::Arc,
     thread,
+    time::{Duration, Instant},
 };
 
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
-    Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
+    Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
 };
 use zae_tunnel_client::{Client, Error, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
@@ -115,6 +116,10 @@ const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
+
+/// How long the agent waits for its lock, and between two attempts.
+const PATIENCE: Duration = Duration::from_secs(2);
+const PAUSE: Duration = Duration::from_millis(100);
 
 /// More than any registration code.
 const LONGEST_CODE: u64 = 64 * 1024;
@@ -265,14 +270,25 @@ async fn register() -> Result<String, String> {
     let code: RegistrationCode = code.parse().map_err(|error| format!("{error}"))?;
     let tunnels = tunnels(&folder);
     let registered = zae_tunnel_agent::register(&code, &tunnels, &service).await;
-    let registration = registered.map_err(|error| match error {
-        RegisterError::Used | RegisterError::Expired | RegisterError::Unknown => format!(
-            "{error}\nTo get another, where you are signed in: \
-             zae-tunnel registration-code {} {}",
+    let registration = registered.map_err(|error| {
+        let another = format!(
+            "where you are signed in: zae-tunnel registration-code {} {}",
             plain(&code.broker),
             code.name
-        ),
-        _ => error.to_string(),
+        );
+        match error {
+            RegisterError::Used | RegisterError::Expired | RegisterError::Unknown => {
+                format!("{error}\nTo get another, {another}")
+            }
+            // AWS may have registered the box all the same.
+            RegisterError::Service(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
+                format!(
+                    "{error}\nThe registration code may be used now. If it is, get \
+                     another, {another}"
+                )
+            }
+            _ => error.to_string(),
+        }
     })?;
     let next = match Lock::take(&lock(&folder)) {
         Ok(None) => "The agent that runs on this box brings it online.",
@@ -294,10 +310,20 @@ fn read_code() -> io::Result<String> {
 
 async fn run_in_foreground() -> Result<String, String> {
     let folder = folder()?;
-    let lock = Lock::take(&lock(&folder));
-    let lock = lock.map_err(|error| format!("{}: {error}", folder.display()))?;
-    let Some(lock) = lock else {
-        return Err("an agent runs already: it runs every tunnel of yours on this box".into());
+    let file = lock(&folder);
+    let until = Instant::now() + PATIENCE;
+    // Whoever looks whether an agent runs has the lock for a moment.
+    let lock = loop {
+        let lock = Lock::take(&file);
+        let lock = lock.map_err(|error| format!("{}: {error}", folder.display()))?;
+        match lock {
+            Some(lock) => break lock,
+            None if Instant::now() < until => tokio::time::sleep(PAUSE).await,
+            None => {
+                let why = "an agent runs already: it runs every tunnel of yours on this box";
+                return Err(why.into());
+            }
+        }
     };
     run_tunnels(&folder, lock, stopped()).await
 }
@@ -337,10 +363,10 @@ async fn stopped() {
         // Then it ends the program as it does any other.
         Err(_) => std::future::pending().await,
     };
+    // Not at a hangup, which `nohup` keeps from its program.
     tokio::select! {
         () = asked(SignalKind::interrupt()) => {}
         () = asked(SignalKind::terminate()) => {}
-        () = asked(SignalKind::hangup()) => {}
     }
 }
 
