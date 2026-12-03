@@ -1,0 +1,51 @@
+name: Checks
+
+on: pull_request
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# No check on a pull request holds a credential.
+permissions:
+  contents: read
+
+# Each job runs on zeroae/ci-runner's Fargate Spot runners while the repository
+# variable ZAE_CI_RUNNER is set, and on GitHub-hosted runners while it is unset.
+# Fargate has no Docker daemon; these jobs need none. The last label pins the
+# runner to its one job, and names the job by hand because `github.job` is empty
+# inside `runs-on`.
+jobs:
+  # Windows and macOS wait while the repository is private (the owner,
+  # 2026-12-02). Bring them back with a matrix over windows-latest and
+  # macos-latest, on GitHub-hosted runners.
+  rust:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git curl cc
+      - run: scripts/install-rust.sh
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+
+  lint-and-packages:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git curl cc tar
+      - run: scripts/install-rust.sh
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test

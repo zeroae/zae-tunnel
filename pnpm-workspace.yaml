@@ -1,0 +1,5 @@
+packages:
+  - packages/*
+  - examples/*
+# `pnpm test` on a fresh clone installs first.
+verifyDepsBeforeRun: install

@@ -1,6 +1,20 @@
 # zae-tunnel
 
-A self-hosted tunnel that runs in your own AWS account: a public `https://<name>.<domain>/` reaches `127.0.0.1:<port>` on a box behind NAT, WebSockets included, carried over SSM Session Manager port forwarding. Nothing is built yet. The plan is a Cargo workspace (`crates/`), a pnpm workspace for the npm packages (`packages/`) and AWS CDK for the infrastructure. `docs/research/2026-12-01-self-hosting-t3-connect-thread.md` records the conversation the project came from: the owner's decisions, the proposals nobody confirmed and the open questions.
+A self-hosted tunnel that runs in your own AWS account: a public `https://<name>.<domain>/` reaches `127.0.0.1:<port>` on a box behind NAT, WebSockets included, carried over SSM Session Manager port forwarding. The repository is a Cargo workspace (`crates/`), a pnpm workspace for the npm packages and examples (`packages/`, `examples/`) and a CDK app for our own deployments (`infra/`). `docs/research/2026-12-01-self-hosting-t3-connect-thread.md` records the conversation the project came from: the owner's decisions, the proposals nobody confirmed and the open questions.
+
+## Building and testing
+
+`rustup` and `pnpm` take the toolchains' versions from `rust-toolchain.toml` and the root `package.json`. Without `pnpm` installed, run `npx pnpm@<the packageManager version>` in its place.
+
+|       | Rust                                                                                  | npm packages                            |
+| ----- | ------------------------------------------------------------------------------------- | --------------------------------------- |
+| Build | `cargo build --workspace`                                                             | `pnpm build`                            |
+| Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) |
+| Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       |
+
+`pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; it needs `cargo`. A pull request runs all of the above (`.github/workflows/checks.yml`), with no AWS and no credentials.
+
+The version is declared once, in the root `Cargo.toml`. A crate inherits it with `version.workspace = true`. A `package.json` holds `0.0.0`, and `.pnpmfile.cjs` puts the version in when pnpm packs or publishes it.
 
 ## Agent skills
 

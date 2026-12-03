@@ -1,0 +1,16 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+# The one declaration of the version, the licence and the author. A crate
+# inherits each with `<key>.workspace = true`; .pnpmfile.cjs stamps the version
+# into an npm package when it is packed.
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["Zero A.E., LLC"]
+repository = "https://github.com/zeroae/zae-tunnel"
+# Nothing goes to a public registry before the open-source release.
+publish = false
