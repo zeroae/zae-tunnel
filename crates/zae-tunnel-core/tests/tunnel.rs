@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 use two_cores::{
     End, Random, random, read, stream,
     tunnel::{
-        Broker, EXPIRES, RAW_KEY, RawClient, TwoTunnels, broker, client_role, first_message,
-        framed, grant, tunnel_key,
+        Broker, EXPIRES, RawClient, TwoTunnels, broker, client_role, first_message, framed, grant,
+        raw_grant, tunnel_key,
     },
 };
 use zae_tunnel_core::{
@@ -18,20 +18,6 @@ use zae_tunnel_core::{
     session,
     tunnel::{Error, Event, Input, SecretKey, Settings, Stranger, Tunnel},
 };
-
-/// Whether some bytes appear in what the session layer carried.
-fn appears(cores: &TwoTunnels, bytes: &[u8]) -> bool {
-    let messages: Vec<_> = cores
-        .sent
-        .iter()
-        .map(|(_, message)| message.clone())
-        .collect();
-    let carried: Vec<u8> = stream(&messages)
-        .into_iter()
-        .flat_map(|it| it.payload)
-        .collect();
-    carried.windows(bytes.len()).any(|window| window == bytes)
-}
 
 #[test]
 fn two_cores_carry_bytes_that_the_session_layer_holds_only_as_ciphertext() {
@@ -50,11 +36,11 @@ fn two_cores_carry_bytes_that_the_session_layer_holds_only_as_ciphertext() {
     assert_eq!(cores.write(End::Agent, response), response.len());
     cores.run();
 
-    assert_eq!(cores.agent.bytes, request);
-    assert_eq!(cores.client.bytes, response);
-    assert!(!appears(&cores, request));
-    assert!(!appears(&cores, response));
-    assert!(!appears(&cores, b"eyJ"), "the grant itself");
+    assert_eq!(cores.agent.bytes(), request);
+    assert_eq!(cores.client.bytes(), response);
+    assert!(!cores.appears(request));
+    assert!(!cores.appears(response));
+    assert!(!cores.appears(b"eyJ"), "the grant itself");
 }
 
 fn message_size(size: u16) -> Settings {
@@ -74,13 +60,13 @@ fn payload(length: usize) -> Vec<u8> {
 
 #[test]
 fn the_handshake_completes_when_its_messages_are_split() {
-    for size in [1, 2, 3, 100] {
+    for size in [1, 2, 3, 100, 1024] {
         let mut cores = TwoTunnels::open(message_size(size));
         cores.write(End::Client, &payload(300));
         cores.write(End::Agent, &payload(300));
         cores.run();
-        assert_eq!(cores.agent.bytes, payload(300));
-        assert_eq!(cores.client.bytes, payload(300));
+        assert_eq!(cores.agent.bytes(), payload(300));
+        assert_eq!(cores.client.bytes(), payload(300));
     }
 }
 
@@ -88,11 +74,10 @@ fn the_handshake_completes_when_its_messages_are_split() {
 fn a_write_longer_than_one_message_of_the_channel_is_carried() {
     let mut cores = TwoTunnels::open(message_size(16 * 1024));
     for end in [End::Client, End::Agent] {
-        assert_eq!(cores.write(end, &payload(300_000)), 300_000);
+        cores.write_all(end, &payload(300_000));
     }
-    cores.run();
-    assert!(cores.agent.bytes == payload(300_000));
-    assert!(cores.client.bytes == payload(300_000));
+    assert!(cores.agent.bytes() == payload(300_000));
+    assert!(cores.client.bytes() == payload(300_000));
 }
 
 /// A message of a stream, with another payload.
@@ -124,7 +109,7 @@ fn messages_of_the_channel_that_arrive_together_are_taken_apart() {
         ]
     });
 
-    assert_eq!(cores.agent.bytes, b"one, two, three");
+    assert_eq!(cores.agent.bytes(), b"one, two, three");
 }
 
 /// What came of a client that shows a grant, which is made from the one that the
@@ -193,7 +178,7 @@ fn assert_refused(cores: &TwoTunnels, reason: Refusal, name: &str) {
     assert_eq!(cores.client.events, refused);
     assert_eq!(cores.agent.events, refused);
     assert_eq!(answers(cores).len(), 1);
-    assert!(!appears(cores, name.as_bytes()));
+    assert!(!cores.appears(name.as_bytes()));
 }
 
 /// What came of a client that shows a good grant at a time in milliseconds.
@@ -316,7 +301,7 @@ fn the_agent_asks_for_fresh_keys_when_a_grant_names_one_it_does_not_know() {
     assert_eq!(cores.agent.events, open);
     cores.write(End::Client, b"hello");
     cores.run();
-    assert_eq!(cores.agent.bytes, b"hello");
+    assert_eq!(cores.agent.bytes(), b"hello");
 }
 
 #[test]
@@ -391,12 +376,14 @@ fn a_channel_that_is_not_open_in_15_seconds_ends() {
         }
     });
 
-    for end in [End::Client, End::Agent] {
+    // The client sends its first message again before that.
+    for (end, next) in [(End::Client, 500), (End::Agent, 15_000)] {
         let now = cores.now;
         let core = cores.core(end);
-        assert_eq!(core.next_call, Some(now + 15_000));
+        assert_eq!(core.next_call, Some(now + next));
         core.poll(now + 14_999);
         assert_eq!(core.events, []);
+        core.outgoing.clear();
         core.poll(now + 15_000);
         assert_eq!(core.events, [Event::Ended(Error::TimedOut)]);
         assert_eq!(core.next_call, None);
@@ -421,7 +408,7 @@ fn a_first_message_that_is_played_again_is_not_admitted() {
     let mut cores = show(|grant| broker().sign(&grant));
     cores.write(End::Client, b"pay the bill");
     cores.run();
-    assert_eq!(cores.agent.bytes, b"pay the bill");
+    assert_eq!(cores.agent.bytes(), b"pay the bill");
     let all = carried(&cores, End::Client);
     let first = 2 + usize::from(u16::from_be_bytes([all[0], all[1]]));
 
@@ -430,7 +417,7 @@ fn a_first_message_that_is_played_again_is_not_admitted() {
     raw.write(&all[..first]);
     assert_eq!(raw.agent.events, []);
     raw.write(&all[first..]);
-    assert_eq!(raw.agent.bytes, b"");
+    assert_eq!(raw.agent.bytes(), b"");
     assert_eq!(
         raw.agent.events,
         [Event::Ended(Error::Stranger(Stranger::Unconfirmed))]
@@ -461,11 +448,6 @@ fn a_client_that_was_admitted_shows_that_it_holds_the_key_before_the_agent_write
     assert!(matches!(cores.client.events[..], [Event::Open { .. }]));
     assert_eq!(cores.agent.events, []);
     assert_eq!(cores.write(End::Agent, b"too soon"), 0);
-}
-
-/// The grant of the client whose key is the test's.
-fn raw_grant() -> Grant {
-    grant(SecretKey::new(RAW_KEY).public())
 }
 
 /// The first message of that client, with a payload.
@@ -602,7 +584,7 @@ fn a_plain_session_gets_a_silent_close() {
     raw.agent.poll(raw.now + 15_000);
 
     assert_eq!(raw.agent.events, [Event::Ended(Error::TimedOut)]);
-    assert_eq!(raw.agent.bytes, b"");
+    assert_eq!(raw.agent.bytes(), b"");
     assert_eq!(stream(&raw.sent), []);
 }
 
@@ -653,8 +635,8 @@ fn bytes_that_were_altered_or_put_in_end_the_channel_and_are_not_delivered() {
                 End::Client => cores.core(End::Agent),
                 End::Agent => cores.core(End::Client),
             };
-            assert_eq!(other.bytes, b"");
-            assert_eq!(other.events, [Event::Ended(Error::Unreadable)]);
+            assert_eq!(other.bytes(), b"");
+            assert_eq!(other.events.last(), Some(&Event::Ended(Error::Unreadable)));
         }
     }
 }
@@ -698,13 +680,13 @@ fn no_setting_sends_bytes_unencrypted() {
         assert_eq!(cores.write(end, b"too soon"), 0);
     }
     cores.run();
-    assert!(!appears(&cores, b"too soon"));
+    assert!(!cores.appears(b"too soon"));
     cores.grant();
     cores.run();
     assert_eq!(cores.write(End::Client, b"in time"), 7);
     cores.run();
-    assert_eq!(cores.agent.bytes, b"in time");
-    assert!(!appears(&cores, b"in time"));
+    assert_eq!(cores.agent.bytes(), b"in time");
+    assert!(!cores.appears(b"in time"));
 }
 
 #[test]

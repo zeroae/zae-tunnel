@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::{
     grant::{Fault, Refusal},
-    session,
+    session, yamux,
 };
 
 /// Why a channel ended.
@@ -21,6 +21,10 @@ pub enum Error {
     Stranger(Stranger),
     /// The other end sent what this channel cannot read.
     Unreadable,
+    /// The other end sent something the tunnel layer does not allow.
+    Violation(&'static str),
+    /// The streams of the channel are over.
+    Streams(yamux::Error),
 }
 
 impl fmt::Display for Error {
@@ -32,6 +36,8 @@ impl fmt::Display for Error {
             Error::Refused(reason) => write!(formatter, "refused: {reason}"),
             Error::Stranger(why) => write!(formatter, "not a client the broker vouched for: {why}"),
             Error::Unreadable => write!(formatter, "a message that cannot be read"),
+            Error::Violation(what) => write!(formatter, "the other end sent {what}"),
+            Error::Streams(error) => write!(formatter, "{error}"),
         }
     }
 }
@@ -69,3 +75,59 @@ impl fmt::Display for Stranger {
         }
     }
 }
+
+/// Why a call failed, which changed nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CallError {
+    /// The channel is not open, or has ended.
+    NoChannel,
+    /// The stream is over, or was never open.
+    NoStream,
+    /// This end finished the stream, so it takes no more to send.
+    Finished,
+    /// This end has as many streams open as it may.
+    TooManyStreams,
+    /// Only the client's core does this.
+    NotTheClient,
+    /// A mapping's name is 255 bytes at most.
+    MappingName,
+    /// The grant cannot be read or sent, or is for a protocol that the client does
+    /// not support.
+    UnusableGrant,
+    /// The agent said that it takes no further grants.
+    Unsupported,
+    /// Too many further grants wait to go out, or to be answered.
+    TooManyGrants,
+}
+
+impl From<yamux::Error> for CallError {
+    fn from(error: yamux::Error) -> CallError {
+        match error {
+            yamux::Error::NoStream => CallError::NoStream,
+            yamux::Error::Finished => CallError::Finished,
+            yamux::Error::TooManyStreams => CallError::TooManyStreams,
+            yamux::Error::Closed | yamux::Error::GoAway(_) | yamux::Error::Violation(_) => {
+                CallError::NoChannel
+            }
+        }
+    }
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let why = match self {
+            CallError::NoChannel => "the channel is not open",
+            CallError::NoStream => "the stream is not open",
+            CallError::Finished => "the stream was finished",
+            CallError::TooManyStreams => "too many streams are open",
+            CallError::NotTheClient => "only a client does this",
+            CallError::MappingName => "the name of a mapping is too long",
+            CallError::UnusableGrant => "a grant that cannot be used",
+            CallError::Unsupported => "the agent takes no further grants",
+            CallError::TooManyGrants => "too many further grants wait",
+        };
+        formatter.write_str(why)
+    }
+}
+
+impl std::error::Error for CallError {}
