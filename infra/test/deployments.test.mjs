@@ -22,6 +22,12 @@ const only = (resources, type) => {
 
 const ids = ["test", "real"];
 
+/** The roles of a deployment's stack, which a managed policy each is for. */
+const roles = {
+  test: ["node", "broker", "session-check"],
+  real: ["node", "broker"],
+};
+
 for (const id of ids) {
   test(`the ${id} deployment's roles and policies are named as the account requires, with its boundary`, () => {
     const resources = Object.values(template(`zae-tunnel-${id}`).Resources);
@@ -35,7 +41,7 @@ for (const id of ids) {
         RoleName,
         JSON.stringify(PermissionsBoundary),
       ]),
-      ["node", "broker"].map((role) => [
+      roles[id].map((role) => [
         `PowerUserPB-zae-tunnel-${id}-${role}-us-east-1`,
         '{"Fn::Join":["",["arn:",{"Ref":"AWS::Partition"},":iam::",{"Ref":"AWS::AccountId"},":policy/ZAEPowerUserBoundary"]]}',
       ]),
@@ -44,7 +50,7 @@ for (const id of ids) {
       properties("AWS::IAM::ManagedPolicy").map(
         ({ ManagedPolicyName }) => ManagedPolicyName,
       ),
-      ["node", "broker"].map(
+      roles[id].map(
         (policy) => `PowerUserPB-zae-tunnel-${id}-${policy}-us-east-1`,
       ),
     );
@@ -177,6 +183,9 @@ test("each broker's role may start sessions only to its own deployment's tunnels
     const { Resources } = template(`zae-tunnel-${id}`);
     const start = Object.values(Resources)
       .filter(({ Type }) => Type === "AWS::IAM::ManagedPolicy")
+      .filter(({ Properties }) =>
+        Properties.ManagedPolicyName.includes("-broker-"),
+      )
       .flatMap(({ Properties }) => Properties.PolicyDocument.Statement)
       .filter(({ Action }) =>
         [Action]
@@ -234,4 +243,52 @@ test("a page on this machine may sign in to the test deployment and call its bro
     ["http://127.0.0.1/callback"],
     undefined,
   ]);
+});
+
+test("a role of the test deployment's alone may start the sessions that its broker may, and nothing else", () => {
+  const { Outputs, Resources } = template("zae-tunnel-test");
+  const named = (type, key, name) => {
+    const found = Object.entries(Resources).filter(
+      ([, { Type, Properties }]) =>
+        Type === type && Properties[key].includes(`-${name}-`),
+    );
+    assert.equal(found.length, 1, name);
+    return found[0];
+  };
+  const statements = (role) => {
+    const [, policy] = named(
+      "AWS::IAM::ManagedPolicy",
+      "ManagedPolicyName",
+      role,
+    );
+    return policy.Properties.PolicyDocument.Statement;
+  };
+
+  const check = statements("session-check");
+  assert.equal(check.length, 2);
+  assert.deepEqual(
+    check,
+    statements("broker").filter(({ Action }) => Action === "ssm:StartSession"),
+  );
+
+  const [id, role] = named("AWS::IAM::Role", "RoleName", "session-check");
+  const [policy] = named(
+    "AWS::IAM::ManagedPolicy",
+    "ManagedPolicyName",
+    "session-check",
+  );
+  assert.deepEqual(role.Properties.ManagedPolicyArns, [{ Ref: policy }]);
+  assert.equal(role.Properties.Policies, undefined);
+  // Whoever of the account may assume roles, and nobody elsewhere.
+  const trust = role.Properties.AssumeRolePolicyDocument.Statement;
+  assert.equal(trust.length, 1);
+  assert.equal(trust[0].Action, "sts:AssumeRole");
+  assert.deepEqual(Object.keys(trust[0].Principal), ["AWS"]);
+  assert.match(
+    JSON.stringify(trust[0].Principal.AWS),
+    /"Ref":"AWS::AccountId"\},":root"/,
+  );
+  assert.deepEqual(Outputs.SessionCheckRoleArn.Value, {
+    "Fn::GetAtt": [id, "Arn"],
+  });
 });
