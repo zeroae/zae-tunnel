@@ -1,0 +1,199 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  .wrap { font-family: var(--font-sans); color: var(--foreground); font-size: 13px; line-height: 1.4; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; color: var(--muted-foreground); font-size: 12px; align-items: center; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .step { display: grid; grid-template-columns: 22px 1fr; gap: 0 10px; }
+  .rail { display: flex; flex-direction: column; align-items: center; }
+  .num { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted-foreground); flex: none; }
+  .line { width: 1px; flex: 1; background: var(--border); min-height: 10px; }
+  .body { padding-bottom: 14px; min-width: 0; }
+  .head { font-weight: 600; margin: 2px 0 6px; }
+  .head small { font-weight: 400; color: var(--muted-foreground); margin-left: 6px; }
+  .lanes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lane { flex: 1 1 190px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+  .lane h4 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+  .lane p { margin: 0 0 8px; font-size: 12px; color: var(--muted-foreground); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+  .arrow { color: var(--muted-foreground); font-size: 12px; }
+  .chip { font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .chip.crit { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); font-weight: 600; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--info); display: inline-block; }
+  .own { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid var(--warning); display: inline-block; }
+  .needs { font-size: 12px; color: var(--muted-foreground); margin: 0 0 6px; }
+  .proto { font-size: 12px; color: var(--warning-foreground, var(--foreground)); background: var(--warning-surface, var(--card)); border: 1px solid var(--warning); border-radius: var(--radius); padding: 6px 10px; margin-bottom: 12px; }
+  .act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground, var(--foreground)); cursor: pointer; }
+  button.go { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+  button.armed { background: var(--destructive); color: var(--destructive-foreground, #fff); border-color: var(--destructive); }
+  button:disabled { opacity: .5; cursor: default; }
+  .state { font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; background: var(--code-background, var(--card)); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin-top: 8px; display: none; }
+  .off { font-size: 11px; color: var(--muted-foreground); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="proto">Prototype. Only the Foundation block is wired. "Start this lane" starts real work: a coordinator on Opus that takes ticket #56 to a pull request.</div>
+  <div class="legend">
+    <span><span class="chip crit">#n</span> on the longest chain (15 tickets)</span>
+    <span><span class="chip"><span class="dot"></span>#n</span> a criterion needs the live test deployment</span>
+    <span><span class="chip"><span class="own"></span>#n</span> the owner has a step at merge</span>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">1</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">Foundation <small>everything waits on it</small></div>
+      <div class="lanes"><div class="lane">
+        <h4>Workspaces and pull request checks</h4>
+        <div class="row"><span class="chip crit">#56</span></div>
+        <div class="act">
+          <button class="go" id="start">Start this lane</button>
+          <button id="dry">Dry run</button>
+        </div>
+        <div class="state" id="state"></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">2</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">Three lanes <small>no link between them · not wired</small></div>
+      <div class="lanes">
+        <div class="lane">
+          <h4>Core</h4>
+          <p>7 tickets, Rust with no I/O, no AWS</p>
+          <div class="row"><span class="chip">#58</span><span class="arrow">→</span><span class="chip">#59</span><span class="chip">#60</span><span class="chip">#62</span></div>
+          <div class="row"><span class="chip">#61</span><span class="arrow">+ #62 →</span><span class="chip">#63</span></div>
+          <div class="row"><span class="arrow">#59 + #63 →</span><span class="chip">#64</span></div>
+        </div>
+        <div class="lane">
+          <h4>Broker and construct</h4>
+          <p>5 tickets, CDK and the broker's Lambda</p>
+          <div class="row"><span class="chip crit"><span class="dot"></span><span class="own"></span>#65</span><span class="arrow">→</span><span class="chip"><span class="dot"></span><span class="own"></span>#66</span><span class="chip"><span class="dot"></span><span class="own"></span>#67</span></div>
+          <div class="row"><span class="arrow">#65 →</span><span class="chip crit"><span class="dot"></span><span class="own"></span>#68</span><span class="arrow">→</span><span class="chip crit"><span class="dot"></span>#69</span></div>
+        </div>
+        <div class="lane">
+          <h4>Test app and HTTP</h4>
+          <p>2 tickets, Rust, no AWS</p>
+          <div class="row"><span class="chip">#57</span><span class="arrow">→</span><span class="chip">#83</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">3</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">Agent and grant <small>the first join</small></div>
+      <div class="lanes"><div class="lane">
+        <p class="needs">Needs #58 and #62 from Core, #69 from Broker.</p>
+        <div class="row"><span class="chip crit"><span class="dot"></span>#70</span><span class="arrow">→</span><span class="chip crit"><span class="dot"></span>#71</span><span class="arrow">→</span><span class="chip crit">#72</span></div>
+        <div class="row"><span class="arrow">#70 →</span><span class="chip">#82</span><span class="chip"><span class="own"></span>#89</span><span class="arrow">&nbsp;&nbsp;#62 + #69 →</span><span class="chip">#73</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">4</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">First path through every part <small>one ticket wide: the 16 tickets after it all wait on #74</small></div>
+      <div class="lanes"><div class="lane">
+        <p class="needs">Needs #57, #63, #72 and #73.</p>
+        <div class="row"><span class="chip crit"><span class="dot"></span>#74</span><span class="arrow">→</span><span class="chip crit"><span class="dot"></span>#75</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">5</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">Hardening <small>one deployment shared by all of it</small></div>
+      <div class="lanes"><div class="lane">
+        <p class="needs">#76 also needs #64, and #81 needs #60, both from Core.</p>
+        <div class="row"><span class="chip crit"><span class="dot"></span>#76</span><span class="arrow">→</span><span class="chip">#78</span><span class="chip crit"><span class="dot"></span>#79</span></div>
+        <div class="row"><span class="chip"><span class="dot"></span>#77</span><span class="chip"><span class="dot"></span>#80</span><span class="chip"><span class="dot"></span>#81</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">6</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">The run on every merge <small>one ticket wide again</small></div>
+      <div class="lanes"><div class="lane">
+        <p class="needs">Needs #66, #75 and #79. The owner confirms how the run signs in before it is built.</p>
+        <div class="row"><span class="chip crit"><span class="dot"></span><span class="own"></span>#84</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">7</div><div class="line"></div></div>
+    <div class="body">
+      <div class="head">Four lanes <small>no link between them</small></div>
+      <div class="lanes">
+        <div class="lane"><h4>npm</h4><p>Node, then the browser</p>
+          <div class="row"><span class="chip crit"><span class="dot"></span>#85</span><span class="arrow">→</span><span class="chip crit"><span class="dot"></span>#86</span></div></div>
+        <div class="lane"><h4>Python</h4><p>asyncio wheel</p>
+          <div class="row"><span class="chip"><span class="dot"></span>#87</span></div></div>
+        <div class="lane"><h4>Limits</h4><p>needs #77 and #78</p>
+          <div class="row"><span class="chip"><span class="dot"></span>#88</span></div></div>
+        <div class="lane"><h4>Pairings and canary</h4><p>needs #81 and #89</p>
+          <div class="row"><span class="chip"><span class="dot"></span>#90</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="rail"><div class="num">8</div></div>
+    <div class="body" style="padding-bottom:0">
+      <div class="head">Release</div>
+      <div class="lanes"><div class="lane">
+        <p class="needs">#91 needs #67, #82, #86, #87 and #88. #92 and #93 need #86 and #87.</p>
+        <div class="row"><span class="chip crit"><span class="dot"></span><span class="own"></span>#91</span><span class="chip">#92</span><span class="chip">#93</span></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+<script>
+  // PROTOTYPE. The hook's URL holds its secret: keep this page out of git and out of GitHub.
+  const HOOK = "__HOOK_URL__";
+  const state = document.getElementById("state");
+  const start = document.getElementById("start");
+  const dry = document.getElementById("dry");
+  const show = (text) => { state.style.display = "block"; state.textContent = text; };
+  let sent = [];
+  const send = async (dryRun) => {
+    const ask = { lane: "foundation", dryRun, nonce: String(Date.now()) };
+    show("sending " + JSON.stringify(ask) + " ...");
+    try {
+      // text/plain keeps this a request the browser sends with no preflight.
+      const answer = await fetch(HOOK, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(ask) });
+      const text = await answer.text();
+      sent.push(new Date().toLocaleTimeString() + "  " + (dryRun ? "dry run" : "start") + "  HTTP " + answer.status + "  " + text);
+    } catch (error) {
+      sent.push(new Date().toLocaleTimeString() + "  " + (dryRun ? "dry run" : "start") + "  not sent: " + error);
+    }
+    show(sent.join("\n") + "\n\nSee the run:  t3 workflow list");
+  };
+  dry.onclick = () => send(true);
+  start.onclick = () => {
+    if (!start.classList.contains("armed")) {
+      start.classList.add("armed");
+      start.textContent = "Click again to start: it assigns #56 and opens a pull request";
+      setTimeout(() => { start.classList.remove("armed"); start.textContent = "Start this lane"; }, 6000);
+      return;
+    }
+    start.disabled = true;
+    start.classList.remove("armed");
+    start.textContent = "Started";
+    send(false);
+  };
+</script>
+</body>
+</html>
