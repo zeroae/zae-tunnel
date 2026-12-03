@@ -1,4 +1,5 @@
-//! A managed node's key, which proves to AWS which node it is.
+//! A tunnel's two keys: its managed node's, which proves to AWS which node it is, and
+//! the one that its sessions are encrypted with.
 
 use std::fmt;
 
@@ -14,6 +15,7 @@ use rsa::{
     pkcs8::EncodePublicKey,
     rand_core::UnwrapErr,
 };
+use zae_tunnel_core::tunnel::SecretKey;
 
 /// The bits of the key that AWS's agent makes.
 const BITS: usize = 2048;
@@ -25,7 +27,7 @@ pub struct NodeKey {
     pair: KeyPair,
 }
 
-/// Why a text is not a key. It holds nothing of the text.
+/// Why a text is not a key of a tunnel's. It holds nothing of the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotAKey;
 
@@ -77,9 +79,37 @@ impl fmt::Debug for NodeKey {
     }
 }
 
+/// The private half of a tunnel's encryption key (ADR 0003). It is a secret, and is not
+/// in what `Debug` prints.
+pub(crate) struct EncryptionKey([u8; 32]);
+
+impl EncryptionKey {
+    pub(crate) fn generate() -> EncryptionKey {
+        let mut key = [0; 32];
+        getrandom::fill(&mut key).expect("the system has randomness");
+        EncryptionKey(key)
+    }
+
+    /// The key that [`private`](EncryptionKey::private) gave.
+    pub(crate) fn parse(text: &str) -> Result<EncryptionKey, NotAKey> {
+        let key = BASE64_STANDARD.decode(text).map_err(|_| NotAKey)?;
+        key.try_into().map(EncryptionKey).map_err(|_| NotAKey)
+    }
+
+    /// The key, in base64.
+    pub(crate) fn private(&self) -> String {
+        BASE64_STANDARD.encode(self.0)
+    }
+
+    /// The public half.
+    pub(crate) fn public(&self) -> zae_tunnel_types::PublicKey {
+        SecretKey::new(self.0).public()
+    }
+}
+
 impl fmt::Display for NotAKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("not a node's key")
+        f.write_str("not a tunnel's key")
     }
 }
 

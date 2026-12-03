@@ -2,7 +2,7 @@ use std::fmt;
 
 use zae_tunnel_native::Unreachable;
 
-/// Why a call to AWS's service gave nothing. It is in words for a person, and none of
+/// Why a call to AWS's service, or to a broker, gave nothing. It is in words for a person, and none of
 /// them is a secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -18,13 +18,20 @@ pub enum Error {
     Unexpected(String),
 }
 
+impl Error {
+    /// It in words, where `who` is what was asked.
+    pub(crate) fn by(&self, who: &str) -> String {
+        match self {
+            Error::Unreachable(reason) => format!("{who} cannot be reached: {reason}"),
+            Error::Refused { kind, message } => format!("{who} refuses: {kind}: {message}"),
+            Error::Unexpected(reason) => format!("{who} answers as it should not: {reason}"),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Unreachable(reason) => write!(f, "AWS cannot be reached: {reason}"),
-            Error::Refused { kind, message } => write!(f, "AWS refuses: {kind}: {message}"),
-            Error::Unexpected(reason) => write!(f, "AWS answers as it should not: {reason}"),
-        }
+        f.write_str(&self.by("AWS"))
     }
 }
 

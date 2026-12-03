@@ -1,5 +1,6 @@
-//! The calls that a managed node makes to AWS. They are private ones: AWS documents
-//! none of them, and its agent's source says what they are.
+//! The calls that a managed node makes. Those to AWS are private ones: AWS documents
+//! none of them, and its agent's source says what they are. The one to the broker is
+//! signed for API Gateway, as AWS documents it.
 
 use std::{
     net::IpAddr,
@@ -17,7 +18,8 @@ use tokio_tungstenite::{
     tungstenite::{Message, handshake::derive_accept_key, protocol::Role},
 };
 use zae_tunnel_core::session::Frame;
-use zae_tunnel_native::Http;
+use zae_tunnel_native::{Broker, Http};
+use zae_tunnel_types::{Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error,
@@ -30,11 +32,14 @@ use crate::{
 const PATIENCE: Duration = Duration::from_secs(30);
 const SENDING: Duration = Duration::from_secs(10);
 
-/// AWS's services, or what stands in for them on this machine.
+/// The path of the broker's call that a report is.
+const REPORT: &str = "/report";
+
+/// AWS's services and the brokers, or what stands in for them on this machine.
 #[derive(Clone)]
 pub struct Service {
     http: Http,
-    /// In place of AWS's own addresses.
+    /// In place of AWS's own addresses, and the brokers'.
     address: Option<String>,
     recorder: Option<Recorder>,
 }
@@ -73,8 +78,9 @@ impl Service {
         })
     }
 
-    /// This one on a stand-in, whose address is as `http://127.0.0.1:8080`. It is on
-    /// this machine, since what goes to it is not encrypted.
+    /// This one on a stand-in, in place of the brokers too, whose address is as
+    /// `http://127.0.0.1:8080`. It is on this machine, since what goes to it is not
+    /// encrypted.
     pub fn at(self, address: &str) -> Result<Service, NotThisMachine> {
         let authority = address.strip_prefix("http://").ok_or(NotThisMachine)?;
         let authority: http::uri::Authority = authority.parse().map_err(|_| NotThisMachine)?;
@@ -114,6 +120,35 @@ impl Service {
         }
         serde_json::from_slice(answer.body())
             .map_err(|_| Error::Unexpected(format!("{} is not answered in JSON", call.operation)))
+    }
+
+    /// Reports to a broker, signed for its host. The region is that of its deployment,
+    /// as the tunnel's registration has it.
+    pub(crate) async fn report(
+        &self,
+        broker: &Broker,
+        region: &str,
+        identity: &Identity<'_>,
+        report: &TunnelReport,
+    ) -> Result<Reported, Error> {
+        let url = match &self.address {
+            Some(address) => format!("{address}{REPORT}"),
+            None => broker.join(REPORT),
+        };
+        let body = serde_json::to_vec(report).expect("a report is JSON");
+        let request = Request::post(url).header(header::CONTENT_TYPE, "application/json");
+        let mut request = whole(request, body)?;
+        let scope = Scope {
+            region,
+            service: "execute-api",
+        };
+        sign(&mut request, &scope, SystemTime::now(), identity);
+        let answer = self.exchange(request).await?;
+        if answer.status() != StatusCode::OK {
+            return Err(refusal(&answer));
+        }
+        serde_json::from_slice(answer.body())
+            .map_err(|_| Error::Unexpected("a report is not answered in JSON".into()))
     }
 
     /// Asks for the token that a channel's first frame carries.
@@ -336,7 +371,8 @@ fn refusal(answer: &Response<Vec<u8>>) -> Error {
     #[derive(Default, serde::Deserialize)]
     #[serde(default)]
     struct Refusal {
-        #[serde(rename = "__type")]
+        // The broker's name for it is the other one.
+        #[serde(rename = "__type", alias = "error")]
         kind: String,
         #[serde(alias = "Message")]
         message: String,

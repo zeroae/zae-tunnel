@@ -3,7 +3,8 @@
 //! role (ADR 0004).
 //!
 //! [`register`] registers a tunnel with a registration code, and keeps it among the
-//! person's [`Tunnels`]. [`run`] runs all of those, in one process. A [`Service`] is AWS's, or what stands in for it in a test.
+//! person's [`Tunnels`]. [`run`] runs all of those, in one process, and reports
+//! each to its broker. A [`Service`] is AWS's, or what stands in for it in a test.
 
 mod agent;
 mod clock;

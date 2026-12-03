@@ -1,3 +1,5 @@
+use semver::Version;
+
 /// What `aws-agent-version.txt` pins, which a build reads.
 const PINNED: &str = include_str!("../aws-agent-version.txt").trim_ascii();
 
@@ -14,6 +16,17 @@ pub const AGENT_VERSION: &str = {
 
 /// The name that the agent reports, which is its own.
 pub const AGENT_NAME: &str = "zae-tunnel-agent";
+
+/// The agent's own version, which is the one of the zae-tunnel it is in.
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The version that is needed, where a broker accepts none below `lowest` and this one
+/// is. What is no version asks for nothing.
+pub(crate) fn needed(lowest: &str) -> Option<String> {
+    let lowest = Version::parse(lowest).ok()?;
+    let own = Version::parse(VERSION).expect("a package has a version");
+    (own < lowest).then(|| lowest.to_string())
+}
 
 /// Whether this is four numbers with dots between them.
 const fn is_version(text: &[u8]) -> bool {

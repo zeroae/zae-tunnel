@@ -3,10 +3,12 @@
 use std::{fmt, io};
 
 use serde_json::json;
+use zae_tunnel_native::Broker;
 use zae_tunnel_types::{RegistrationCode, TunnelId};
 
 use crate::{
     Error, NodeKey, Registration, Tunnels,
+    key::EncryptionKey,
     service::{Call, Service},
 };
 
@@ -31,7 +33,7 @@ pub enum RegisterError {
     Service(Error),
 }
 
-/// Registers a code's tunnel on this box, with a key made for it, and keeps it among
+/// Registers a code's tunnel on this box, with the keys made for it, and keeps it among
 /// the person's tunnels.
 pub async fn register(
     code: &RegistrationCode,
@@ -41,6 +43,11 @@ pub async fn register(
     // The one names a folder, and the other a host.
     if !is_label(code.tunnel.as_str()) || !is_label(&code.region) {
         return Err(RegisterError::Malformed);
+    }
+    // What the agent will call is never reached without TLS.
+    match Broker::parse(&code.broker) {
+        Ok(broker) if !broker.is_this_machine() => {}
+        _ => return Err(RegisterError::Malformed),
     }
     match tunnels.read(&code.tunnel) {
         Ok(None) => {}
@@ -56,6 +63,7 @@ pub async fn register(
         instance_id: String::new(),
         fingerprint: uuid::Uuid::new_v4().to_string(),
         private_key: key.private(),
+        encryption_key: EncryptionKey::generate().private(),
     };
     // A code works once, so what can fail here fails before it is used.
     let mut place = tunnels.place(&code.tunnel).map_err(RegisterError::Files)?;
@@ -133,7 +141,7 @@ impl fmt::Display for RegisterError {
             RegisterError::Files(error) => write!(f, "nothing is registered: {error}"),
             RegisterError::Lost(error) => write!(
                 f,
-                "the registration code is used, and the tunnel's key could not be kept: {error}"
+                "the registration code is used, and the tunnel's keys could not be kept: {error}"
             ),
             RegisterError::Service(error) => error.fmt(f),
         }

@@ -1,4 +1,4 @@
-//! Recordings of what crosses between the agent and AWS's services, with every secret
+//! Recordings of what crosses between the agent and AWS's services, and a broker, with every secret
 //! left out before anything is written.
 //!
 //! A recording is a file of JSON, a line for each thing that crossed, in order:
@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 use zae_tunnel_core::session::{Frame, Received};
 
 /// The fields whose texts are the protocol's own words.
-const WORDS: [&str; 13] = [
+const WORDS: [&str; 17] = [
     "__type",
     "AgentName",
     "AgentStatus",
@@ -41,6 +41,10 @@ const WORDS: [&str; 13] = [
     "SSMConnectionChannel",
     "SessionState",
     "Topic",
+    "crv",
+    "error",
+    "kty",
+    "protocols",
     "schemaVersion",
     "sessionType",
 ];
@@ -108,7 +112,7 @@ impl Recorder {
             recorder: self.clone(),
             number,
         };
-        let host = request.uri().host();
+        let host = request.uri().host().map(self::host);
         exchange.line(json!({"host": host, "request": self::request(request)}));
         exchange
     }
@@ -136,6 +140,17 @@ impl Exchange {
             .unwrap_or_else(PoisonError::into_inner);
         // A recording that cannot be written does not stop a tunnel.
         let _ = writeln!(inner.file, "{line}");
+    }
+}
+
+/// What is kept of the name of a host: that of a service of AWS's, and no other. A
+/// broker's is the name of somebody's API, or a domain of theirs.
+pub fn host(host: &str) -> &str {
+    let service = ["ssm.", "ssmmessages."].iter();
+    let mut region = service.filter_map(|it| host.strip_prefix(it)?.strip_suffix(".amazonaws.com"));
+    match region.next() {
+        Some(region) if !region.contains('.') => host,
+        _ => "<host>",
     }
 }
 

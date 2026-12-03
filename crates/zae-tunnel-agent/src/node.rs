@@ -4,10 +4,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
+use zae_tunnel_core::tunnel::PROTOCOLS;
+use zae_tunnel_native::Broker;
+use zae_tunnel_types::{Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, NodeKey, NotAKey, Registration,
     clock::Moment,
+    key::EncryptionKey,
     service::{Call, Channel, Service, WebSocket},
     sign::Identity,
 };
@@ -16,12 +20,15 @@ pub(crate) struct Node {
     service: Service,
     registration: Registration,
     key: NodeKey,
+    broker: Broker,
+    /// What the tunnel's agent has.
+    report: TunnelReport,
     credentials: Mutex<Option<Credentials>>,
 }
 
 /// The node's role's, which AWS gives for an hour.
 #[derive(Clone)]
-struct Credentials {
+pub(crate) struct Credentials {
     access_key_id: String,
     secret_access_key: String,
     session_token: String,
@@ -32,10 +39,20 @@ struct Credentials {
 }
 
 impl Node {
-    pub(crate) fn new(service: Service, registration: Registration) -> Result<Node, NotAKey> {
+    /// `Err` says what of the registration is none.
+    pub(crate) fn new(service: Service, registration: Registration) -> Result<Node, String> {
+        let not_a_key = |error: NotAKey| error.to_string();
+        let encryption_key = EncryptionKey::parse(&registration.encryption_key);
+        let broker = Broker::parse(&registration.broker).map_err(|error| error.to_string())?;
         Ok(Node {
             service,
-            key: NodeKey::parse(&registration.private_key)?,
+            key: NodeKey::parse(&registration.private_key).map_err(not_a_key)?,
+            broker,
+            report: TunnelReport {
+                tunnel: registration.tunnel.clone(),
+                public_key: encryption_key.map_err(not_a_key)?.public(),
+                protocols: PROTOCOLS.to_vec(),
+            },
             registration,
             credentials: Mutex::new(None),
         })
@@ -81,6 +98,17 @@ impl Node {
         self.checked(&credentials, token).await
     }
 
+    /// Reports to the tunnel's broker. Whatever it answers, it is not AWS's word on the
+    /// credentials, which are used on.
+    pub(crate) async fn report(&self, credentials: &Credentials) -> Result<Reported, Error> {
+        let region = &self.registration.region;
+        let identity = credentials.identity();
+        let report = self
+            .service
+            .report(&self.broker, region, &identity, &self.report);
+        report.await
+    }
+
     async fn call(
         &self,
         operation: &str,
@@ -99,7 +127,7 @@ impl Node {
 
     /// The role's credentials. Others are asked for at half of their time, so that
     /// there is time for a service that does not answer.
-    async fn credentials(&self) -> Result<Credentials, Error> {
+    pub(crate) async fn credentials(&self) -> Result<Credentials, Error> {
         let mut kept = self.credentials.lock().await;
         if let Some(credentials) = &*kept
             && credentials.given.elapsed() < credentials.lifetime / 2

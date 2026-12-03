@@ -3650,6 +3650,7 @@ dependencies = [
  "reqwest",
  "ring",
  "rsa",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -3770,6 +3771,7 @@ dependencies = [
  "rustls",
  "rustls-platform-verifier",
  "tempfile",
+ "url",
 ]
 
 [[package]]

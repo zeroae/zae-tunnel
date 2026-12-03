@@ -8,7 +8,8 @@
 //!   shown to every other user of the box.
 //! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
 //!   box, and each that is registered meanwhile, in the foreground until it is
-//!   stopped. It prints a line for what happens to each.
+//!   stopped. It reports each to its broker, and prints a line for what happens to
+//!   each.
 //!
 //! These are for signing in to a deployment and for an owner's tunnels. Each takes the
 //! broker's URL, and reads everything else of the deployment from the broker:
@@ -36,8 +37,8 @@
 //! profile folder (`%LOCALAPPDATA%`) on Windows. A sign-in is a refresh token, in a
 //! file for each broker in the `sign-in` folder there. A tunnel that is registered on
 //! this box is a file in a folder of its own in `tunnels`, with the key that proves to
-//! AWS that this box is the tunnel's. Nothing here reads, asks for or stores the AWS
-//! credentials of a person.
+//! AWS that this box is the tunnel's and with the tunnel's encryption key. Nothing here
+//! reads, asks for or stores the AWS credentials of a person.
 //!
 //! Two environment variables change where things are:
 //!
@@ -49,9 +50,9 @@
 //! Two more are for the agent's own tests, with `register` and `run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
-//!   services, as in `http://127.0.0.1:8080`.
-//! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS is recorded
-//!   without its secrets, as `zae_tunnel_agent::recording` says.
+//!   services and the broker, as in `http://127.0.0.1:8080`.
+//! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
+//!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
 
 use std::{
     env,

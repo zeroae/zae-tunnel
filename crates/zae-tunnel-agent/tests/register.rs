@@ -4,6 +4,7 @@ mod replay;
 
 use std::fs;
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use replay::{Aws, code};
 use serde_json::{Value, json};
 use zae_tunnel_agent::{RegisterError, Tunnels, register};
@@ -44,10 +45,39 @@ async fn a_code_registers_a_tunnel_and_all_it_says_is_kept() {
             "instance_id": "mi-0123456789abcde01",
             "fingerprint": asked["Fingerprint"],
             "private_key": registration.private_key,
+            "encryption_key": registration.encryption_key,
         })
     );
     let shown = format!("{registration:?}");
-    assert!(!shown.contains(&registration.private_key), "{shown}");
+    for secret in [&registration.private_key, &registration.encryption_key] {
+        assert!(!secret.is_empty() && !shown.contains(secret), "{shown}");
+    }
+}
+
+#[tokio::test]
+async fn each_tunnel_has_an_encryption_key_of_its_own() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let tunnels = Tunnels::new(home.path().join("tunnels"));
+
+    let mut keys = Vec::new();
+    for (tunnel, name) in [(TUNNEL, "home"), ("another", "desk")] {
+        let registration = register(&code(tunnel, name), &tunnels, &aws.service()).await;
+        let key = registration.unwrap().encryption_key;
+        let key: [u8; 32] = BASE64_STANDARD.decode(key).unwrap().try_into().unwrap();
+        // It has been made with the system's randomness.
+        assert_ne!(key, [0; 32]);
+        keys.push(key);
+    }
+
+    assert_ne!(keys[0], keys[1]);
+    // AWS is told of neither.
+    for asked in &aws.state().asked {
+        let body = asked.body.to_string();
+        for key in &keys {
+            assert!(!body.contains(&BASE64_STANDARD.encode(key)), "{body}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -154,6 +184,22 @@ async fn a_code_that_no_broker_made_asks_nothing() {
         code.region = region.into();
         let error = register(&code, &tunnels, &aws.service()).await;
         assert!(matches!(error, Err(RegisterError::Malformed)), "{error:?}");
+    }
+    // What a report would go to.
+    for broker in [
+        "",
+        "broker.example",
+        "http://broker.example",
+        "http://127.0.0.1:8080",
+        "https://broker.example/elsewhere",
+        "https://someone@broker.example",
+        "ftp://broker.example",
+    ] {
+        let mut code = code(TUNNEL, "home");
+        code.broker = broker.into();
+        let error = register(&code, &tunnels, &aws.service()).await;
+        let malformed = matches!(error, Err(RegisterError::Malformed));
+        assert!(malformed, "{broker}: {error:?}");
     }
     assert_eq!(aws.state().asked.len(), 0);
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
