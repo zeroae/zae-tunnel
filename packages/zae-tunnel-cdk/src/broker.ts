@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { Aws, Fn, RemovalPolicy, Stack, Tags } from "aws-cdk-lib";
+import { Aws, Fn, RemovalPolicy, Stack, Tags, Token } from "aws-cdk-lib";
 import * as apigateway from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import type * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -11,6 +12,15 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
+
+/** A domain name of the broker's own. */
+export interface BrokerDomain {
+  /** The domain name, such as `tunnel.example.com`. */
+  readonly domainName: string;
+
+  /** A certificate for the domain name, in the broker's region. */
+  readonly certificate: acm.ICertificate;
+}
 
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
@@ -36,10 +46,52 @@ export interface BrokerProps {
    * @default - no boundary
    */
   readonly permissionsBoundary?: iam.IManagedPolicy;
+
+  /**
+   * The domain names the broker answers at. The first is in its URL. Each needs a
+   * DNS record that leads to it, which `domainNames` gives.
+   *
+   * @default - AWS's own address
+   */
+  readonly domains?: BrokerDomain[];
+
+  /**
+   * The addresses a page may be sent back to once its person has signed in:
+   * `https://app.example.com/signed-in`. A page on the machine's own loopback
+   * address may use `http`, and any port.
+   *
+   * @default - the command line's loopback redirect only
+   */
+  readonly pageRedirects?: string[];
+
+  /**
+   * The origins whose pages may call the broker, each as a browser sends it:
+   * `https://app.example.com`. A page on the machine's own loopback address may use
+   * `http`, with its port.
+   *
+   * @default - none: no page may call the broker
+   */
+  readonly pageOrigins?: string[];
+
+  /**
+   * Whether the deployment is meant to be thrown away.
+   *
+   * By default the table, the signing key and the user pool stay when the stack is
+   * deleted, the table and the pool are protected from deletion, and the table has
+   * point-in-time recovery. A table that stays keeps its name, so the same
+   * deployment id cannot be deployed again until the table is imported or removed.
+   * This switches all of that off.
+   *
+   * @default false
+   */
+  readonly disposable?: boolean;
 }
 
 /** The tag that says which deployment a thing belongs to, with its id as the value. */
 const DEPLOYMENT_TAG = "zae-tunnel-deployment";
+
+/** The methods of the broker's calls. */
+const METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
 
 /**
  * A broker and everything it needs: one deployment of zae-tunnel.
@@ -52,6 +104,9 @@ export class Broker extends Construct {
   /** The broker's URL, the one value a client is given. */
   public readonly url: string;
 
+  /** The broker's domain names in API Gateway, in the order of `domains`. */
+  public readonly domainNames: apigateway.DomainName[];
+
   constructor(scope: Construct, id: string, props: BrokerProps = {}) {
     super(scope, id);
 
@@ -59,20 +114,27 @@ export class Broker extends Construct {
     const name = `zae-tunnel-${deployment}`;
     Tags.of(this).add(DEPLOYMENT_TAG, deployment);
 
-    const signIn = this.signIn(name);
+    const keep = !(props.disposable ?? false);
+    const removalPolicy = keep
+      ? RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE
+      : RemovalPolicy.DESTROY;
+
+    const signIn = this.signIn(name, props, keep, removalPolicy);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: keep },
+      deletionProtection: keep,
+      removalPolicy,
     });
     // Signs grants, as ES256.
     const signingKey = new kms.Key(this, "SigningKey", {
       alias: name,
       keySpec: kms.KeySpec.ECC_NIST_P256,
       keyUsage: kms.KeyUsage.SIGN_VERIFY,
-      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+      removalPolicy,
     });
 
     const roles = new Roles(this, name, props);
@@ -188,16 +250,35 @@ export class Broker extends Construct {
       },
     });
 
-    const integration = new HttpLambdaIntegration("Integration", broker);
+    const integration = new HttpLambdaIntegration("Integration", broker, {
+      // One permission for the API, and not one for each route.
+      scopePermissionToRoute: false,
+    });
+    const origins = (props.pageOrigins ?? []).map(origin);
     // Every path needs a token except the ones added below.
     const api = new apigateway.HttpApi(this, "Api", {
       apiName: name,
-      defaultIntegration: integration,
       defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
         authorizerName: name,
         jwtAudience: [signIn.clientId],
       }),
       defaultAuthorizationScopes: [signIn.scope],
+      corsPreflight: origins.length
+        ? {
+            allowOrigins: origins,
+            allowMethods: METHODS.map(
+              (method) => apigateway.CorsHttpMethod[method],
+            ),
+            allowHeaders: ["authorization", "content-type"],
+          }
+        : undefined,
+    });
+    // By their methods, because API Gateway answers only a preflight that fits no
+    // route. One that fitted `$default` would be refused for its missing token.
+    api.addRoutes({
+      path: "/{proxy+}",
+      methods: METHODS.map((method) => apigateway.HttpMethod[method]),
+      integration,
     });
     api.addRoutes({
       path: "/.well-known/zae-tunnel",
@@ -206,18 +287,37 @@ export class Broker extends Construct {
       authorizer: new apigateway.HttpNoneAuthorizer(),
       authorizationScopes: [],
     });
-    this.url = api.apiEndpoint;
+    // AWS's own address stays open beside them: it checks the same token, and
+    // whoever was given it before a domain was added still has only that.
+    const domains = props.domains ?? [];
+    this.domainNames = domains.map(({ domainName, certificate }) => {
+      const domain = new apigateway.DomainName(this, `Domain-${domainName}`, {
+        domainName,
+        certificate,
+      });
+      new apigateway.ApiMapping(domain, "Mapping", { api, domainName: domain });
+      return domain;
+    });
+    this.url = domains[0]
+      ? `https://${domains[0].domainName}`
+      : api.apiEndpoint;
   }
 
   /** The user pool, and what a person needs to sign in to it. */
-  private signIn(name: string) {
+  private signIn(
+    name: string,
+    props: BrokerProps,
+    keep: boolean,
+    removalPolicy: RemovalPolicy,
+  ) {
     const userPool = new cognito.UserPool(this, "UserPool", {
       userPoolName: name,
       selfSignUpEnabled: false,
       signInAliases: { email: true },
       signInCaseSensitive: false,
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+      deletionProtection: keep,
+      removalPolicy,
     });
     // The prefix is unique in the region across all accounts, so it ends in a
     // piece of the stack's own id. The account's id would be in public.
@@ -249,7 +349,10 @@ export class Broker extends Construct {
           cognito.OAuthScope.resourceServer(resourceServer, brokerScope),
         ],
         // Cognito accepts any port on a loopback address.
-        callbackUrls: ["http://127.0.0.1/callback"],
+        callbackUrls: [
+          "http://127.0.0.1/callback",
+          ...(props.pageRedirects ?? []).map(redirect),
+        ],
       },
     });
     // Left out, Cognito also lets a client send a person's password.
@@ -329,4 +432,38 @@ function formatted(
     throw new Error(`${setting} holds no {name}: "${format}"`);
   }
   return format?.replaceAll("{name}", name);
+}
+
+/**
+ * The address of a page, when browsers keep others from reading or changing it: on
+ * `https`, or on the machine itself. These are also the only ones Cognito takes
+ * from a page. It names one host, so no wildcard.
+ */
+function pageAddress(address: string): URL | undefined {
+  if (!URL.canParse(address)) return undefined;
+  const url = new URL(address);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const safe =
+    url.protocol === "https:" || (url.protocol === "http:" && loopback);
+  return safe && !url.hostname.includes("*") ? url : undefined;
+}
+
+function redirect(address: string): string {
+  if (Token.isUnresolved(address)) return address;
+  if (!pageAddress(address) || address.includes("#")) {
+    throw new Error(
+      `pageRedirects takes https addresses, or http ones on localhost, with no "#" or wildcard, not "${address}"`,
+    );
+  }
+  return address;
+}
+
+function origin(address: string): string {
+  if (Token.isUnresolved(address)) return address;
+  if (pageAddress(address)?.origin !== address) {
+    throw new Error(
+      `pageOrigins takes origins as a browser sends them, such as https://app.example.com, or an http one on localhost, with no wildcard, not "${address}"`,
+    );
+  }
+  return address;
 }
