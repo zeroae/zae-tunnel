@@ -93,6 +93,21 @@ impl Sending {
         self.next - 1 - self.highest < self.window && self.bytes < KEPT
     }
 
+    /// Whether there is anything that was sent and is not acknowledged.
+    pub(super) fn is_waiting(&self) -> bool {
+        !self.sent.is_empty()
+    }
+
+    /// Whether there is nothing that is not acknowledged.
+    pub(super) fn is_empty(&self) -> bool {
+        self.kept.is_empty()
+    }
+
+    /// Whether nothing is to be sent for now.
+    pub(super) fn is_paused(&self) -> bool {
+        self.paused
+    }
+
     /// The number of the next message.
     pub(super) fn next(&self) -> i64 {
         self.next

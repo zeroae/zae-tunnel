@@ -147,4 +147,49 @@ fn memory_is_bounded() {
         not_taken < 4096 * KIBIBYTE,
         "a driver's delay held {not_taken}"
     );
+
+    // A client that lets the agent send as much as it likes, and goes away.
+    let gone = most_held(|raw| {
+        for id in (3..).step_by(2).take(255) {
+            let opened = [&frame(1, 1, id, 0)[..], &data(id, b"\x03web")].concat();
+            let window = frame(1, 0, id, 0x4000_0000);
+            raw.put(&[&opened[..], &window].concat());
+        }
+        let opened = raw.core.events.iter().filter_map(|event| match event {
+            Event::Opened { stream, .. } => Some(*stream),
+            _ => None,
+        });
+        let streams: Vec<_> = opened.collect();
+        assert_eq!(streams.len(), 255);
+        raw.core.events.clear();
+
+        let bytes = [0; 16 * KIBIBYTE];
+        for hour in 0..10 {
+            for stream in &streams {
+                for _ in 0..20 {
+                    let written = raw.core.write(raw.now, *stream, &bytes);
+                    assert!(written.is_ok(), "{hour}: {written:?}");
+                }
+            }
+            // What was sent went out, and the driver reconnects when it is asked to.
+            for _ in 0..40 {
+                raw.core.outgoing.clear();
+                if raw.core.events.contains(&Event::Reconnect) {
+                    let token = "token";
+                    raw.core.handle(raw.now, Input::Connected { token });
+                }
+                raw.core.events.clear();
+                raw.now += 500;
+                raw.core.poll(raw.now);
+            }
+        }
+        assert_eq!(raw.core.next_call, None);
+        assert_eq!(raw.core.outgoing.len(), 0);
+    });
+    // Of each stream what waits to go out, and of the session what is on its way.
+    assert!(
+        gone < 20 * 1024 * KIBIBYTE,
+        "a client that went held {gone}"
+    );
+    println!("a client that went held {gone}");
 }

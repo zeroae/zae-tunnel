@@ -716,7 +716,8 @@ fn what_came_in_is_put_out_and_can_be_read_though_the_session_ended() {
     let closed = close(&cores);
     cores.agent.events.clear();
     cores.agent.handle(cores.now, Input::Message(closed));
-    assert!(matches!(cores.agent.events[..], [Event::Ended(_)]));
+    let events = &cores.agent.events[..];
+    assert!(matches!(events, [Event::SessionLost(lost), Event::Ended(_)] if *lost == stream));
 
     cores.agent.read(cores.now, stream);
     assert_eq!(cores.agent.read[&stream], b"the last words");
@@ -1087,6 +1088,34 @@ fn refusals_that_a_client_does_not_read_wait_and_come_when_it_does() {
     let stream = raw.mux.open().unwrap();
     raw.write(stream, &name("web"));
     assert!(matches!(raw.core.events[..], [Event::Opened { .. }]));
+}
+
+/// Refusals that a client does not read keep its going away from being seen, and
+/// nothing can be sent on streams that are over.
+#[test]
+fn a_client_that_reads_no_refusals_and_goes_away_is_not_pinged() {
+    let (mut raw, _) = raw_client_open();
+    let mut open = VecDeque::new();
+    for count in 0..20_000 {
+        if open.len() == 100 {
+            raw.mux.reset(open.pop_front().unwrap());
+        }
+        let Ok(stream) = raw.mux.open() else {
+            break;
+        };
+        raw.mux.write(stream, &name("db")).unwrap();
+        open.push_back(stream);
+        if count % 50 == 0 {
+            raw.run();
+        }
+    }
+    raw.mux.go_away();
+    raw.run();
+    assert_eq!(raw.core.events, []);
+
+    raw.now += 60_000;
+    raw.core.poll(raw.now);
+    assert_eq!(raw.core.next_call, None);
 }
 
 #[test]

@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 use two_cores::{
     End, Random, random, read, stream,
     tunnel::{
-        Broker, EXPIRES, RawClient, TwoTunnels, broker, client_role, first_message, framed, grant,
-        raw_grant, tunnel_key,
+        Broker, Core, EXPIRES, RawClient, TwoTunnels, broker, client_role, first_message, framed,
+        grant, raw_grant, tunnel_key,
     },
 };
 use zae_tunnel_core::{
@@ -364,7 +364,10 @@ fn only_a_key_the_agent_does_not_know_makes_it_ask() {
 
 #[test]
 fn a_channel_that_is_not_open_in_15_seconds_ends() {
-    let mut cores = TwoTunnels::new(Settings::default());
+    // The connection is not given up meanwhile.
+    let mut settings = Settings::default();
+    settings.session.answer_timeout = None;
+    let mut cores = TwoTunnels::new(settings);
     cores.grant();
     cores.connect();
     // The client's first message never arrives.
@@ -376,20 +379,140 @@ fn a_channel_that_is_not_open_in_15_seconds_ends() {
         }
     });
 
-    // The client sends its first message again before that.
-    for (end, next) in [(End::Client, 500), (End::Agent, 15_000)] {
+    // The client sends its first message again before that, and not after.
+    for (end, next, again) in [(End::Client, 500, 1), (End::Agent, 15_000, 0)] {
         let now = cores.now;
         let core = cores.core(end);
         assert_eq!(core.next_call, Some(now + next));
-        core.poll(now + 14_999);
+        core.poll(now + 14_400);
         assert_eq!(core.events, []);
-        core.outgoing.clear();
-        core.poll(now + 15_000);
+        assert_eq!(mem::take(&mut core.outgoing).len(), again);
+        core.poll(now + 14_999);
+        assert_eq!(mem::take(&mut core.outgoing).len(), again);
+        core.poll(now + 15_499);
         assert_eq!(core.events, [Event::Ended(Error::TimedOut)]);
-        assert_eq!(core.next_call, None);
-        assert_eq!(core.outgoing.len(), 0);
+        assert_over(core, now + 15_499);
         assert_eq!(cores.write(end, b"too late"), 0);
     }
+}
+
+/// Fails unless nothing more comes out of a core.
+#[track_caller]
+fn assert_over(core: &mut Core, now: u64) {
+    core.events.clear();
+    assert_eq!((core.outgoing.len(), core.next_call), (0, None));
+    // When it would send again what is not acknowledged, and long after.
+    core.poll(now + 500);
+    core.poll(now + 60_000);
+    core.handle(now, Input::Disconnected);
+    core.handle(now, Input::Connected { token: "token" });
+    core.poll(now + 120_000);
+    assert_eq!((core.outgoing.len(), core.next_call), (0, None));
+    assert_eq!(core.events, []);
+}
+
+/// What came of a client that shows a good grant as it runs out, where the agent's
+/// refusal of it is lost.
+fn refusal_lost() -> TwoTunnels {
+    let mut cores = TwoTunnels::new(Settings::default());
+    cores.now = EXPIRES * 1000;
+    cores.grant();
+    cores.connect();
+    cores.run_over(|end, messages| match end {
+        End::Client => messages,
+        End::Agent => {
+            let refusal = |message: &Bytes| read(message).payload_type == 1;
+            messages.into_iter().filter(|it| !refusal(it)).collect()
+        }
+    });
+    assert_eq!(cores.client.events, []);
+    cores
+}
+
+/// The end of an agent's core comes when the client has the refusal, for the driver
+/// closes the session then.
+#[test]
+fn a_refusal_that_is_lost_is_sent_again_before_the_end() {
+    let refused = [Event::Ended(Error::Refused(Refusal::GrantExpired))];
+    let mut cores = refusal_lost();
+    assert_eq!(cores.agent.events, []);
+    assert_eq!(cores.agent.next_call, Some(cores.now + 500));
+
+    cores.now += 500;
+    cores.agent.poll(cores.now);
+    cores.run();
+    assert_eq!(cores.client.events, refused);
+    assert_eq!(cores.agent.events, refused);
+    let now = cores.now;
+    assert_over(&mut cores.agent, now);
+    assert_over(&mut cores.client, now);
+}
+
+#[test]
+fn a_refusal_outlives_its_connection() {
+    let refused = [Event::Ended(Error::Refused(Refusal::GrantExpired))];
+    let mut cores = refusal_lost();
+    cores.agent.handle(cores.now, Input::Disconnected);
+    assert_eq!(cores.agent.events, [Event::Reconnect]);
+    cores.agent.events.clear();
+
+    cores.now += 1_000;
+    cores.connect();
+    cores.run();
+    assert_eq!(cores.client.events, refused);
+    assert_eq!(cores.agent.events, refused);
+}
+
+#[test]
+fn a_client_that_does_not_take_its_refusal_holds_the_end_up_for_15_seconds_at_most() {
+    let mut cores = refusal_lost();
+    let began = cores.now;
+    for _ in 0..100 {
+        if cores.agent.events.contains(&Event::Reconnect) {
+            cores.agent.events.clear();
+            let token = "token";
+            cores.agent.handle(cores.now, Input::Connected { token });
+        }
+        match cores.agent.next_call {
+            Some(next) => cores.now = next,
+            None => break,
+        }
+        assert_eq!(cores.agent.events, []);
+        cores.agent.poll(cores.now);
+    }
+    let refused = [Event::Ended(Error::Refused(Refusal::GrantExpired))];
+    assert_eq!(cores.agent.events, refused);
+    assert_eq!(cores.now, began + 15_000);
+    cores.agent.outgoing.clear();
+    let now = cores.now;
+    assert_over(&mut cores.agent, now);
+}
+
+/// A stranger that acknowledges nothing holds nothing up, and is sent nothing more.
+#[test]
+fn a_silent_close_is_at_once() {
+    let mut cores = TwoTunnels::new(Settings::default());
+    let grant = grant(cores.client.tunnel.client_key().unwrap());
+    cores.grant_with(&new_broker().sign(&Grant {
+        tunnel: "tunnel-2".into(),
+        ..grant
+    }));
+    cores.grant_keys(new_broker().keys());
+    cores.connect();
+    cores.run_over(|end, messages| match end {
+        End::Agent => messages,
+        End::Client => {
+            let acknowledges = |message: &Bytes| read(message).kind == "acknowledge";
+            messages
+                .into_iter()
+                .filter(|it| !acknowledges(it))
+                .collect()
+        }
+    });
+
+    assert_silent_close(&cores, Stranger::AnotherTunnel);
+    let now = cores.now;
+    assert_over(&mut cores.agent, now);
 }
 
 /// What the client's app wrote, as the session layer carried it.
@@ -667,6 +790,8 @@ fn no_setting_sends_bytes_unencrypted() {
     let Settings {
         session: _,
         handshake_timeout: _,
+        ping_in_use: _,
+        ping_idle: _,
     } = Settings::default();
 
     let mut cores = TwoTunnels::new(Settings::default());

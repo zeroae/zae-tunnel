@@ -1,11 +1,13 @@
 //! The core: the protocol library with no I/O that every client and the agent
 //! are built on (ADR 0004).
 
+mod backoff;
 mod clock;
 pub mod session;
 pub mod tunnel;
 pub mod yamux;
 
+pub use backoff::Backoff;
 pub use clock::UnixMillis;
 pub use zae_tunnel_grant as grant;
 

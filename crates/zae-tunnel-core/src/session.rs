@@ -26,6 +26,7 @@
 //!             Output::Event(Event::Open { .. }) => println!("it takes writes now"),
 //!             Output::Event(Event::Writable) => println!("it takes more of a write"),
 //!             Output::Event(Event::Bytes(bytes)) => app.extend_from_slice(&bytes),
+//!             Output::Event(Event::Reconnect) => println!("it needs a connection"),
 //!             Output::Event(Event::Ended(error)) => println!("{error}"),
 //!             Output::Wait(until) => return until,
 //!         }
@@ -52,7 +53,15 @@
 //! Nothing is lost or repeated, whatever becomes of a connection: a message is
 //! kept until it is acknowledged, so a driver may drop what it failed to send. All
 //! that a session needs to go on is another [`Input::Connected`], however late it
-//! comes, with no handshake to make again.
+//! comes, with no handshake to make again. The session says when it needs one
+//! ([`Event::Reconnect`]): at once when a connection is lost, and then after waits
+//! that double from a second to a minute, until the other end is heard. It puts
+//! nothing out to send meanwhile.
+//!
+//! A session that the service pauses sends nothing. An agent that is
+//! not answered on two connections, one after the other, takes it that no client is
+//! attached and does the same. It keeps what it has until it hears from a client, or
+//! that the session ended.
 //!
 //! Every buffer is bounded. A write takes what fits. An end that says with
 //! [`Input::Reading`] that it does not read makes the other end stop: what there
@@ -61,6 +70,7 @@
 mod error;
 mod id;
 mod json;
+mod link;
 mod message;
 mod receiving;
 mod sending;
@@ -82,6 +92,7 @@ use json::{
     OpenDataChannel, ProcessedClientAction, ReceivedAcknowledge, ReceivedClose, ReceivedRequest,
     ReceivedResponse, RequestedClientAction, SessionType,
 };
+use link::Link;
 use message::{Message, Received, payload};
 use receiving::{EARLY, Receiving};
 use sending::Sending;
@@ -126,14 +137,19 @@ pub struct Settings {
     pub message_size: NonZeroU16,
     /// How long a handshake may take, from the time the WebSocket is open.
     pub handshake_timeout: Duration,
+    /// How long what was sent may go unanswered, with nothing heard from the other
+    /// end, before the connection is dead. With none, only the driver says so.
+    pub answer_timeout: Option<Duration>,
 }
 
 impl Default for Settings {
-    /// What AWS's client and agent do, which is what suits a plain session.
+    /// What AWS's client and agent do, which is what suits a plain session. AWS's client
+    /// never acknowledges some of what it got, so its silence says nothing.
     fn default() -> Settings {
         Settings {
             message_size: const { NonZeroU16::new(1024).unwrap() },
             handshake_timeout: Duration::from_secs(15),
+            answer_timeout: None,
         }
     }
 }
@@ -142,6 +158,12 @@ impl Default for Settings {
 pub enum Input<'a> {
     /// A WebSocket to the session's stream address is open.
     Connected { token: &'a str },
+    /// The WebSocket closed, or the driver could not open one. It is the driver that
+    /// hears the service's side of a WebSocket, so a ping of the WebSocket's own that
+    /// the service does not answer is this too.
+    Disconnected,
+    /// The session is gone, as the broker says, or AWS's service outside the session.
+    Lost,
     /// A message came in over the WebSocket, as text or as binary.
     Message(Bytes),
     /// Bytes to carry to the other end.
@@ -174,6 +196,12 @@ pub enum Event {
     Bytes(Bytes),
     /// A session that did not take all of a write can take more.
     Writable,
+    /// The connection closed or is dead, and another is wanted now. The driver closes
+    /// the WebSocket it has, if it has one, and says nothing of that. It gets a new
+    /// stream address and token for the same session and opens a WebSocket to it, and
+    /// says what came of it: [`Input::Connected`], [`Input::Disconnected`], after which
+    /// this comes again when it is time, or [`Input::Lost`].
+    Reconnect,
     /// The session has ended. Nothing follows.
     Ended(Error),
 }
@@ -195,6 +223,7 @@ pub struct Session<R> {
     /// When the handshake began, by the time that has passed.
     began: Option<u64>,
     phase: Phase,
+    link: Link,
     /// What came in of a handshake's message that is not whole.
     partial: Vec<u8>,
     /// The version the agent said it has, in the client's role.
@@ -203,6 +232,8 @@ pub struct Session<R> {
     /// A write was not taken whole, and nothing said since that more can be.
     cut_short: bool,
     receiving: Receiving,
+    /// What acknowledges the message that was taken last.
+    acknowledged_last: Option<String>,
     /// Whether the bytes that came in are put out.
     reading: bool,
     out: VecDeque<Output>,
@@ -232,12 +263,14 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             clock: Clock::default(),
             began: None,
             phase: Phase::Handshake,
+            link: Link::default(),
             partial: Vec::new(),
             peer_version: None,
             sending: Sending::new(settings.message_size, early),
             cut_short: false,
             settings,
             receiving: Receiving::default(),
+            acknowledged_last: None,
             reading: true,
             out: VecDeque::new(),
             ended: None,
@@ -261,6 +294,8 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         }
         match input {
             Input::Connected { token } => self.connected(token),
+            Input::Disconnected => self.disconnected(),
+            Input::Lost => self.end(Error::Lost),
             Input::Message(bytes) => self.received(bytes),
             Input::Write(bytes) => return self.write(bytes),
             Input::Reading(reading) => self.reading = reading,
@@ -283,12 +318,42 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         if let Some(error) = self.ended.take() {
             return Output::Event(Event::Ended(error));
         }
-        if let Some(message) = self.sending.transmit(self.clock.elapsed()) {
+        let now = self.clock.elapsed();
+        if self.silent_at().is_some_and(|at| at <= now) {
+            self.silent(now);
+        }
+        if self.link.ask(now) {
+            return Output::Event(Event::Reconnect);
+        }
+        if self.link.is_up()
+            && let Some(message) = self.sending.transmit(now)
+        {
+            self.link.sent(now);
             return Output::Send(Frame::Binary(message));
         }
-        let next = [self.deadline(), self.sending.due()];
+        let resend = self.sending.due().filter(|_| self.link.is_up());
+        let next = [self.deadline(), self.silent_at(), self.link.due(), resend];
         let next = next.into_iter().flatten().min();
         Output::Wait(next.map(|at| self.clock.when(at)))
+    }
+
+    /// For how many milliseconds the other end has been quiet, where it was sent
+    /// nothing that it has to answer, and can be sent something.
+    pub(crate) fn quiet(&self) -> Option<u64> {
+        if self.phase != Phase::Open || self.sending.is_paused() {
+            return None;
+        }
+        Some(self.clock.elapsed().saturating_sub(self.link.quiet()?))
+    }
+
+    /// Nothing that was written is to be sent any more.
+    pub(crate) fn abandon(&mut self) {
+        self.sending.clear();
+    }
+
+    /// Whether the other end has all that it was sent.
+    pub(crate) fn is_answered(&self) -> bool {
+        self.sending.is_empty()
     }
 
     /// When the handshake has to be complete, by the time that has passed.
@@ -296,8 +361,43 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         if self.phase != Phase::Handshake {
             return None;
         }
-        let timeout = u64::try_from(self.settings.handshake_timeout.as_millis());
-        Some(self.began?.saturating_add(timeout.unwrap_or(u64::MAX)))
+        let timeout = millis(self.settings.handshake_timeout);
+        Some(self.began?.saturating_add(timeout))
+    }
+
+    /// When the other end has been silent for too long, unless it is heard before.
+    /// While the handshake lasts, it may not be there yet.
+    fn silent_at(&self) -> Option<u64> {
+        if self.phase != Phase::Open {
+            return None;
+        }
+        let timeout = millis(self.settings.answer_timeout?);
+        // A connection that was not heard on is kept until its time to be replaced:
+        // it may be the other end that is away.
+        let wait = match self.role {
+            Role::Client { .. } => self.link.wait(),
+            Role::Agent { .. } => 0,
+        };
+        Some(
+            self.link
+                .owed()?
+                .saturating_add(timeout)
+                .saturating_add(wait),
+        )
+    }
+
+    /// The other end has been silent for too long.
+    fn silent(&mut self, now: u64) {
+        match self.role {
+            // A second connection is as quiet as the one before it, so it is the client
+            // that is away. What would be sent to it only keeps AWS from ending the
+            // session.
+            Role::Agent { .. } if self.link.wait() > 0 => self.pause(),
+            _ => {
+                self.drop_sends();
+                self.link.died(now);
+            }
+        }
     }
 
     /// Does what is due at a time.
@@ -338,9 +438,9 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             client_id: self.client_id.to_string(),
             client_version,
         });
-        // What was for the last connection is not for this one, whose first frame
-        // has to be this. A message whose acknowledgement goes here comes again.
-        self.out.retain(|output| !matches!(output, Output::Send(_)));
+        // The first frame of a connection has to be this.
+        self.drop_sends();
+        self.link.connected(self.clock.elapsed());
         self.out.push_back(Output::Send(Frame::Text(open)));
         self.sending.pause(false);
         self.sending.heard(self.clock.elapsed());
@@ -348,6 +448,17 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             self.began = Some(self.clock.elapsed());
             self.begin();
         }
+    }
+
+    fn disconnected(&mut self) {
+        self.drop_sends();
+        self.link.lost(self.clock.elapsed());
+    }
+
+    /// What was for the last connection is not for the next. A message whose
+    /// acknowledgement goes here comes again.
+    fn drop_sends(&mut self) {
+        self.out.retain(|output| !matches!(output, Output::Send(_)));
     }
 
     /// Begins the handshake, which is the agent's to begin.
@@ -393,26 +504,56 @@ impl<R: FnMut(&mut [u8])> Session<R> {
                     serde_json::from_slice(&message.payload).unwrap_or_default();
                 return self.end(Error::ChannelClosed(close.output));
             }
-            message::PAUSE_PUBLICATION => return self.sending.pause(true),
+            message::PAUSE_PUBLICATION => return self.pause(),
             message::START_PUBLICATION => {
                 self.sending.heard(self.clock.elapsed());
                 return self.sending.pause(false);
             }
             message::ACKNOWLEDGE => {
-                self.sending.pause(false);
-                return self.acknowledged(&message.payload);
+                self.acknowledged(&message.payload);
+                return self.heard();
             }
-            kind if kind == self.receives() => self.sending.pause(false),
+            kind if kind == self.receives() => self.heard(),
             _ => return,
         }
-        let acknowledge = self.acknowledge(&message);
-        // What is not acknowledged is sent again, when there may be room for it.
-        if self.out.len() >= WAITING || !self.receiving.push(message) {
+        let acknowledge = self.acknowledgement(&message);
+        if self.out.len() >= WAITING {
             return;
         }
-        self.send_alone(message::ACKNOWLEDGE, &acknowledge);
+        if !self.receiving.push(message) {
+            // It is sent again, when there may be room for it. An end that does not
+            // read says that it is there: it answers as if what it took last had
+            // come again.
+            if let (false, Some(last)) = (self.reading, self.acknowledged_last.clone()) {
+                self.acknowledge(&last);
+            }
+            return;
+        }
+        self.acknowledge(&acknowledge);
+        self.acknowledged_last = Some(acknowledge);
         while let Some(message) = self.receiving.next() {
             self.take(message);
+        }
+    }
+
+    /// Nothing is to be sent for now.
+    fn pause(&mut self) {
+        self.link.paused();
+        self.sending.pause(true);
+    }
+
+    /// The other end is there.
+    fn heard(&mut self) {
+        self.sending.pause(false);
+        let now = self.clock.elapsed();
+        self.link.heard(now, self.sending.is_waiting());
+    }
+
+    /// Sends what acknowledges a message.
+    fn acknowledge(&mut self, acknowledge: &str) {
+        // The message comes again, where there is a connection for the answer.
+        if self.link.is_up() {
+            self.send_alone(message::ACKNOWLEDGE, acknowledge);
         }
     }
 
@@ -548,13 +689,14 @@ impl<R: FnMut(&mut [u8])> Session<R> {
 
     fn end(&mut self, error: Error) {
         self.phase = Phase::Ended;
+        self.link = Link::default();
         self.receiving.close();
         self.sending.clear();
         self.ended = Some(error);
     }
 
     /// What acknowledges a message.
-    fn acknowledge(&self, message: &Received) -> String {
+    fn acknowledgement(&self, message: &Received) -> String {
         json::write(&Acknowledge {
             kind: message.kind(),
             id: message.id().to_string(),
@@ -612,4 +754,9 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         };
         self.sending.push(message.encode());
     }
+}
+
+/// How many milliseconds a time is.
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
