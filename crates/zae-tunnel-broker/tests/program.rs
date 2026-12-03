@@ -20,7 +20,8 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 4] = [
+const SETTINGS: [(&str, &str); 5] = [
+    ("ZAE_TUNNEL_BUILD", "the-build"),
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
     ("ZAE_TUNNEL_CLIENT_ID", "the-client"),
@@ -139,6 +140,7 @@ async fn the_lambda_serves_the_metadata_document_from_its_settings() {
     assert_eq!(answer["headers"]["content-type"], "application/json");
     assert_eq!(answer["isBase64Encoded"], false);
     let document: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(document["build"], "the-build");
     assert_eq!(document["client_id"], "the-client");
     assert_eq!(document["scope"], "zae-tunnel-test/broker");
     let server = &document["authorization_server"];

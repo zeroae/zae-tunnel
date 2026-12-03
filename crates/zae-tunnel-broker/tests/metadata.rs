@@ -5,12 +5,13 @@ use serde_json::{Value, json};
 use zae_tunnel_broker::{Broker, SignIn};
 
 async fn ask(method: &str, path: &str) -> Response<Body> {
-    let broker = Broker::new(SignIn {
+    let sign_in = SignIn {
         issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
         address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
         client_id: "the-client".into(),
         scope: "zae-tunnel-test/broker".into(),
-    });
+    };
+    let broker = Broker::new(sign_in, "the-build".into());
     let request = Request::new(Body::Empty);
     let (mut head, body) = request.into_parts();
     head.method = method.parse().unwrap();
@@ -19,7 +20,7 @@ async fn ask(method: &str, path: &str) -> Response<Body> {
 }
 
 #[tokio::test]
-async fn the_metadata_document_says_how_to_sign_in() {
+async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
     let answer = ask("GET", "/.well-known/zae-tunnel").await;
 
     assert_eq!(answer.status(), StatusCode::OK);
@@ -28,6 +29,7 @@ async fn the_metadata_document_says_how_to_sign_in() {
     assert_eq!(
         document,
         json!({
+            "build": "the-build",
             "client_id": "the-client",
             "scope": "zae-tunnel-test/broker",
             "authorization_server": {

@@ -10,6 +10,7 @@
 //!
 //! ```json
 //! {
+//!   "build": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 //!   "client_id": "1example23456789",
 //!   "scope": "zae-tunnel-test/broker",
 //!   "authorization_server": {
@@ -26,6 +27,8 @@
 //! }
 //! ```
 //!
+//! - `build` says which build of the broker answers: the SHA-256 of the Lambda's
+//!   zip, in hexadecimal, as the construct deployed it.
 //! - `client_id` is the public app client, for the authorization code grant with
 //!   PKCE. A command line's redirect is `http://127.0.0.1:<any port>/callback`.
 //! - `scope` is the scope to ask for. The broker takes only an access token that
@@ -62,11 +65,13 @@ pub struct SignIn {
 #[derive(Debug)]
 pub struct Broker {
     sign_in: SignIn,
+    build: String,
 }
 
 impl Broker {
-    pub fn new(sign_in: SignIn) -> Broker {
-        Broker { sign_in }
+    /// `build` is what the metadata document says of the program itself.
+    pub fn new(sign_in: SignIn, build: String) -> Broker {
+        Broker { sign_in, build }
     }
 
     /// Answers one call. It never fails: what it cannot answer is a status.
@@ -85,6 +90,7 @@ impl Broker {
             scope,
         } = &self.sign_in;
         let document = json!({
+            "build": self.build,
             "client_id": client_id,
             "scope": scope,
             "authorization_server": {
