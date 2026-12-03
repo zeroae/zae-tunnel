@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { App, Stack, Stage } from "aws-cdk-lib";
+import { App, Aws, Stack, Stage } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
@@ -109,10 +109,10 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, and everything else.
-    "AWS::ApiGatewayV2::Route": 2,
+    // The metadata document, and the methods of everything else.
+    "AWS::ApiGatewayV2::Route": 5,
     "AWS::Lambda::Function": 1,
-    "AWS::Lambda::Permission": 2,
+    "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
     "AWS::Logs::LogGroup": 1,
     "AWS::DynamoDB::Table": 1,
@@ -236,6 +236,116 @@ test("the sign-in address is unique to the stack and does not show the account",
   });
 });
 
+const pages = {
+  pageRedirects: [
+    "https://app.example.com/signed-in",
+    "http://localhost:8080/",
+  ],
+  pageOrigins: ["https://app.example.com", "http://localhost:8080"],
+};
+
+test("a page signs in with a listed redirect, beside the command line's", () => {
+  const { resources } = deployment({ props: pages });
+  const client = only(resources, "AWS::Cognito::UserPoolClient");
+
+  assert.deepEqual(client.CallbackURLs, [
+    "http://127.0.0.1/callback",
+    "https://app.example.com/signed-in",
+    "http://localhost:8080/",
+  ]);
+});
+
+test("a redirect that is not a page's is refused", () => {
+  const refused = [
+    // What a page on the network is sent there, anyone on the way reads.
+    "http://app.example.com/signed-in",
+    "http://localhost.example.com/",
+    "http://127.0.0.2/",
+    "https://app.example.com/#signed-in",
+    "https://*.example.com/",
+    "app.example.com/signed-in",
+    "javascript:alert(1)",
+    "",
+  ];
+  for (const redirect of refused) {
+    assert.throws(
+      () => deployment({ props: { pageRedirects: [redirect] } }),
+      (error) =>
+        error.message.startsWith("pageRedirects") &&
+        error.message.endsWith(`"${redirect}"`),
+      redirect,
+    );
+  }
+  const pageRedirects = [
+    "https://app.example.com",
+    "http://127.0.0.1:3000/a?b=c",
+    "http://[::1]/",
+    // Not known before the deploy.
+    `https://${Aws.URL_SUFFIX}/`,
+  ];
+  deployment({ props: { pageRedirects } });
+});
+
+test("with no page's origin the API allows none", () => {
+  const { resources } = deployment({
+    props: { pageRedirects: pages.pageRedirects },
+  });
+
+  const api = only(resources, "AWS::ApiGatewayV2::Api");
+  assert.equal(api.CorsConfiguration, undefined);
+});
+
+test("a page at a listed origin may call the broker with its token and JSON, and no other", () => {
+  const { resources } = deployment({ props: pages });
+
+  const api = only(resources, "AWS::ApiGatewayV2::Api");
+  assert.deepEqual(api.CorsConfiguration, {
+    AllowOrigins: ["https://app.example.com", "http://localhost:8080"],
+    AllowMethods: ["GET", "POST", "PUT", "DELETE"],
+    AllowHeaders: ["authorization", "content-type"],
+  });
+});
+
+test("API Gateway answers a preflight itself: it fits no route, so none asks it for a token", () => {
+  const { resources } = deployment({ props: pages });
+
+  for (const { RouteKey } of all(resources, "AWS::ApiGatewayV2::Route")) {
+    assert.match(RouteKey, /^(GET|POST|PUT|DELETE) /);
+  }
+});
+
+test("an origin no browser would send, or that names more than one page's, is refused", () => {
+  const refused = [
+    "*",
+    "https://*",
+    "https://*.example.com",
+    "http://app.example.com",
+    "https://app.example.com/",
+    "https://app.example.com/page",
+    "https://App.example.com",
+    "https://app.example.com:443",
+    "app.example.com",
+    "null",
+  ];
+  for (const origin of refused) {
+    assert.throws(
+      () => deployment({ props: { pageOrigins: [origin] } }),
+      (error) =>
+        error.message.startsWith("pageOrigins") &&
+        error.message.endsWith(`"${origin}"`),
+      origin,
+    );
+  }
+  const pageOrigins = [
+    "https://app.example.com:8443",
+    "http://127.0.0.1:3000",
+    "http://[::1]",
+    // Not known before the deploy.
+    `https://${Aws.URL_SUFFIX}`,
+  ];
+  deployment({ props: { pageOrigins } });
+});
+
 test("every route but the metadata document's needs a token of ours", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
@@ -249,7 +359,12 @@ test("every route but the metadata document's needs a token of ours", () => {
       route.AuthorizerId && text(route.AuthorizerId),
     ]),
     [
-      ["$default", "JWT", ["zae-tunnel-test/broker"], "{ApiAuthorizer}"],
+      ...["GET", "POST", "PUT", "DELETE"].map((method) => [
+        `${method} /{proxy+}`,
+        "JWT",
+        ["zae-tunnel-test/broker"],
+        "{ApiAuthorizer}",
+      ]),
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
     ],
   );
@@ -266,7 +381,7 @@ test("every route but the metadata document's needs a token of ours", () => {
   );
 });
 
-test("API Gateway may call the Lambda for both routes", () => {
+test("API Gateway may call the Lambda for every route of the API, and of no other", () => {
   const { resources } = deployment();
 
   assert.deepEqual(
@@ -276,12 +391,14 @@ test("API Gateway may call the Lambda for both routes", () => {
       text(permission.FunctionName),
       text(permission.SourceArn),
     ]),
-    ["", "/.well-known/zae-tunnel"].map((path) => [
-      "apigateway.amazonaws.com",
-      "lambda:InvokeFunction",
-      "{Function.Arn}",
-      `arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/*/*${path}`,
-    ]),
+    [
+      [
+        "apigateway.amazonaws.com",
+        "lambda:InvokeFunction",
+        "{Function.Arn}",
+        "arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/*/*/*",
+      ],
+    ],
   );
 });
 
@@ -331,10 +448,15 @@ test("the broker answers at each domain, with its certificate, and reports the f
     all(resources, "AWS::ApiGatewayV2::ApiMapping").map((mapping) => [
       resources[mapping.DomainName.Ref].Properties.DomainName,
       text(mapping.ApiId),
-      resources[mapping.Stage.Ref].Properties.StageName,
+      mapping.Stage,
       mapping.ApiMappingKey,
     ]),
-    domains.map(({ domainName }) => [domainName, "{Api}", "$default", undefined]),
+    domains.map(({ domainName }) => [
+      domainName,
+      "{Api}",
+      "$default",
+      undefined,
+    ]),
   );
   // What a DNS record for each needs.
   assert.deepEqual(
@@ -351,14 +473,11 @@ test("the broker answers at each domain, with its certificate, and reports the f
   );
   // Nothing else is new, and no record: the zone is the caller's.
   const before = deployment().resources;
-  assert.deepEqual(
-    count(Object.values(resources).map(({ Type }) => Type)),
-    {
-      ...count(Object.values(before).map(({ Type }) => Type)),
-      "AWS::ApiGatewayV2::DomainName": 2,
-      "AWS::ApiGatewayV2::ApiMapping": 2,
-    },
-  );
+  assert.deepEqual(count(Object.values(resources).map(({ Type }) => Type)), {
+    ...count(Object.values(before).map(({ Type }) => Type)),
+    "AWS::ApiGatewayV2::DomainName": 2,
+    "AWS::ApiGatewayV2::ApiMapping": 2,
+  });
 });
 
 test("a broker with a domain still answers at AWS's own address", () => {
@@ -640,11 +759,14 @@ test("two deployments in one account and region share no name and no tag", () =>
 
 /** Whether the broker's role may start a session to a node with the tag. */
 function mayStart(resources, { tag, document }) {
-  const arn = (kind) => `arn:{AWS::Partition}:ssm:us-east-1:111122223333:${kind}`;
+  const arn = (kind) =>
+    `arn:{AWS::Partition}:ssm:us-east-1:111122223333:${kind}`;
   const allowed = (resource) =>
     policies(resources, only(resources, "AWS::IAM::Role", /BrokerRole/))
       .filter(({ Action }) =>
-        [Action].flat().some((action) => /^(ssm:(Start.*|\*)|\*)$/.test(action)),
+        [Action]
+          .flat()
+          .some((action) => /^(ssm:(Start.*|\*)|\*)$/.test(action)),
       )
       .some(({ Resource, Condition = {} }) => {
         const { StringEquals = {}, BoolIfExists, ...others } = Condition;
