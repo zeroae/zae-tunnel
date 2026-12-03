@@ -38,9 +38,9 @@ jobs:
       - if: matrix.os == 'linux'
         run: scripts/install-aws-emulator.sh
       - run: cargo build --workspace --locked
-      # The npm package runs this crate as WebAssembly.
+      # The npm package runs these crates as WebAssembly.
       - if: matrix.os == 'linux'
-        run: cargo build -p zae-tunnel-http --target wasm32-unknown-unknown --locked
+        run: cargo build -p zae-tunnel-core -p zae-tunnel-http --target wasm32-unknown-unknown --locked
       - run: cargo test --workspace --locked
       # An app whose people are signed in already leaves our sign-in out.
       - if: matrix.os == 'linux'
