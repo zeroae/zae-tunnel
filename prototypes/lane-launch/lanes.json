@@ -1,0 +1,37 @@
+{
+  "spec": 51,
+  "repository": "zeroae/zae-tunnel",
+  "project": "/home/sodre/ghq/github.com/zeroae/zae-tunnel",
+  "port": 47651,
+  "steps": [
+    { "title": "Foundation", "note": "everything waits on it", "lanes": [
+      { "id": "foundation", "title": "Foundation", "note": "Workspaces and pull request checks", "tickets": [56] }
+    ] },
+    { "title": "Three lanes", "note": "no link between them", "lanes": [
+      { "id": "core", "title": "Core", "note": "Rust with no I/O, no AWS", "tickets": [58, 59, 60, 61, 62, 63, 64] },
+      { "id": "broker", "title": "Broker and construct", "note": "CDK and the broker's Lambda", "tickets": [65, 66, 67, 68, 69] },
+      { "id": "test-app", "title": "Test app and HTTP", "note": "Rust, no AWS", "tickets": [57, 83] }
+    ] },
+    { "title": "Agent and grant", "note": "the first join", "lanes": [
+      { "id": "agent", "title": "Agent and grant", "note": "", "tickets": [70, 71, 72, 73, 82, 89] }
+    ] },
+    { "title": "First path through every part", "note": "one ticket wide", "lanes": [
+      { "id": "first-path", "title": "First path", "note": "", "tickets": [74, 75] }
+    ] },
+    { "title": "Hardening", "note": "one deployment shared by all of it", "lanes": [
+      { "id": "hardening", "title": "Hardening", "note": "", "tickets": [76, 77, 78, 79, 80, 81] }
+    ] },
+    { "title": "The run on every merge", "note": "one ticket wide again", "lanes": [
+      { "id": "merge-run", "title": "The run on every merge", "note": "", "tickets": [84] }
+    ] },
+    { "title": "Four lanes", "note": "no link between them", "lanes": [
+      { "id": "npm", "title": "npm", "note": "Node, then the browser", "tickets": [85, 86] },
+      { "id": "python", "title": "Python", "note": "asyncio wheel", "tickets": [87] },
+      { "id": "limits", "title": "Limits", "note": "", "tickets": [88] },
+      { "id": "pairings", "title": "Pairings and canary", "note": "", "tickets": [90] }
+    ] },
+    { "title": "Release", "note": "", "lanes": [
+      { "id": "release", "title": "Release", "note": "", "tickets": [91, 92, 93] }
+    ] }
+  ]
+}
