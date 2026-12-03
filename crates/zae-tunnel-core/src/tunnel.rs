@@ -1,0 +1,932 @@
+//! The tunnel layer: zae-tunnel's own protocol, inside a session, in the client's
+//! role and the agent's.
+//!
+//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR 0003),
+//! and its driver drives it as it does a session. The client's core makes a key;
+//! its driver gets a grant that names the key from the broker, and hands it over:
+//!
+//! ```
+//! use zae_tunnel_core::{
+//!     UnixMillis,
+//!     grant::{Grant, Protocol},
+//!     tunnel::{Input, Output, Role, SecretKey, Settings, Tunnel},
+//! };
+//!
+//! # let random = |bytes: &mut [u8]| bytes.fill(4);
+//! # let now = UnixMillis::new(1_764_633_600_000).unwrap();
+//! # let tunnel_key = SecretKey::new([9; 32]).public();
+//! # let broker = |client_key| {
+//! #     let grant = Grant {
+//! #         tunnel: "tunnel-1".into(),
+//! #         mapping: "web".into(),
+//! #         owner: "owner-1".into(),
+//! #         client_key,
+//! #         protocol: Protocol::NoiseIk,
+//! #         expires: 1_764_637_200,
+//! #     };
+//! #     zae_tunnel_core::grant::signed(&grant.signing_input("key-1"), &[0; 64])
+//! # };
+//! let version = "1.2.896.0".into();
+//! let role = Role::Client { version };
+//! let mut tunnel = Tunnel::new(role, Settings::default(), random);
+//!
+//! let grant = &broker(tunnel.client_key().unwrap());
+//! tunnel.handle(now, Input::Grant { grant, tunnel_key });
+//! tunnel.handle(now, Input::Connected { token: "token" });
+//! assert!(matches!(tunnel.poll(now), Output::Send(_)));
+//! ```
+//!
+//! The client's first message carries the grant. The agent's core admits a client
+//! whose grant the broker signed, for the tunnel and for the key that the client
+//! holds, and that has not expired. It tells a client why it is refused only if
+//! the broker vouched for it. To anyone else it says nothing: the driver closes
+//! the session when it has [`Event::Ended`], and logs the reason on the box.
+//!
+//! An open channel carries streams, each to a mapping of the tunnel that the client
+//! names. The agent's core has the client's grants and the mappings the tunnel has
+//! now, and tells its driver of the streams it lets through:
+//!
+//! ```no_run
+//! # use zae_tunnel_core::{UnixMillis, tunnel::{CallError, Event, Output, Read, Tunnel}};
+//! # fn client(
+//! #     now: UnixMillis,
+//! #     mut tunnel: Tunnel<impl FnMut(&mut [u8])>,
+//! # ) -> Result<(), CallError> {
+//! let stream = tunnel.open(now, "web")?;
+//! let taken = tunnel.write(now, stream, b"a request")?;
+//! assert_eq!(taken, 9);
+//! tunnel.finish(now, stream)?;
+//!
+//! let mut buffer = [0; 16 * 1024];
+//! loop {
+//!     match tunnel.poll(now) {
+//!         Output::Event(Event::Readable(stream)) => {
+//!             while let Read::Bytes(count) = tunnel.read(now, stream, &mut buffer)? {
+//!                 println!("{:?}", &buffer[..count]);
+//!             }
+//!         }
+//!         Output::Event(Event::Refused { reason, .. }) => println!("{reason}"),
+//!         Output::Event(_) | Output::Send(_) => {}
+//!         Output::Wait(_) => return Ok(()),
+//!     }
+//! }
+//! # }
+//! ```
+//!
+//! The channel and its streams outlive a connection. The core pings an other end
+//! that is quiet, says when the connection is dead ([`Event::Reconnect`]), and goes on
+//! where it was on the next ([`Input::Connected`]). Only with the session itself do the
+//! streams end ([`Event::SessionLost`]). How soon a driver may start another session is
+//! for a [`Backoff`](crate::Backoff) to say.
+//!
+//! A stream to another mapping needs a further grant first
+//! ([`Tunnel::further_grant`]). Every buffer is bounded, and a stream that is not
+//! read holds up no other.
+
+mod agent;
+mod error;
+mod noise;
+mod reserved;
+mod streams;
+
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    mem,
+    num::NonZeroU16,
+    time::Duration,
+};
+
+use bytes::{Buf, Bytes, BytesMut};
+
+pub use crate::yamux::{Read, StreamId};
+use crate::{
+    UnixMillis,
+    clock::Clock,
+    grant::{Fault, Grant, Keys, Protocol, PublicKey, Refusal},
+    session::{self, Frame, Session},
+};
+use agent::{Agent, GRANTS, ran_out};
+pub use error::{CallError, Error, Stranger};
+pub use noise::SecretKey;
+use noise::{Channel, Ephemeral, Handshake};
+use streams::{Happened, Streams};
+
+/// What a core supports, in either role.
+pub const PROTOCOLS: [Protocol; 1] = [Protocol::NoiseIk];
+
+/// The least that a message of the channel encrypts where there is as much.
+const PIECE: usize = 64;
+
+/// Which end of a session a core is.
+#[derive(Clone, Debug)]
+pub enum Role {
+    Client {
+        /// The version it reports, in AWS's numbering.
+        version: String,
+    },
+    Agent {
+        /// The version it reports, in AWS's numbering.
+        version: String,
+        /// The id AWS gave the box.
+        instance_id: String,
+        session_id: String,
+        /// What the session's document says of the port.
+        properties: BTreeMap<String, String>,
+        /// The tunnel the session is to.
+        tunnel: String,
+        /// The tunnel's key.
+        key: SecretKey,
+        /// The keys the broker signs grants with, as far as they are known.
+        grant_keys: Keys,
+        /// The mappings the tunnel has, by their names.
+        mappings: BTreeSet<String>,
+    },
+}
+
+/// What a tunnel's session does that its driver may change. There is no setting
+/// that sends anything unencrypted.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub session: session::Settings,
+    /// How long the channel may take to open, from the time the session is open, and
+    /// how long a further grant's key may take to be known.
+    pub handshake_timeout: Duration,
+    /// How long the other end is not heard, while streams are open, before it is
+    /// pinged.
+    pub ping_in_use: Duration,
+    /// The same while no stream is open.
+    pub ping_idle: Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            session: session::Settings {
+                message_size: const { NonZeroU16::new(16 * 1024).unwrap() },
+                answer_timeout: Some(Duration::from_secs(5)),
+                ..session::Settings::default()
+            },
+            handshake_timeout: Duration::from_secs(15),
+            ping_in_use: Duration::from_secs(15),
+            ping_idle: Duration::from_secs(60),
+        }
+    }
+}
+
+/// What goes in, beside the time.
+pub enum Input<'a> {
+    /// A WebSocket to the session's stream address is open.
+    Connected { token: &'a str },
+    /// The WebSocket closed, or the driver could not open one. It is the driver that
+    /// hears the service's side of a WebSocket, so a ping of the WebSocket's own that
+    /// the service does not answer is this too.
+    Disconnected,
+    /// The session is gone, as the broker says, or AWS's service outside the session.
+    Lost,
+    /// A message came in over the WebSocket, as text or as binary.
+    Message(Bytes),
+    /// What the broker gave the client for its key: the grant, and the key of the
+    /// tunnel.
+    Grant {
+        grant: &'a str,
+        tunnel_key: PublicKey,
+    },
+    /// The broker's keys, as its key set has them now.
+    GrantKeys(Keys),
+    /// The mappings the agent's tunnel has now. A stream that is open stays so.
+    Mappings(BTreeSet<String>),
+}
+
+/// What comes out.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Output {
+    /// Send this over the WebSocket.
+    Send(Frame),
+    Event(Event),
+    /// Nothing more until there is input, or until this time.
+    Wait(Option<UnixMillis>),
+}
+
+/// What became of the channel between the two ends, and of its streams.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Event {
+    /// The channel is open. It comes once, and first.
+    Open {
+        /// The version the other end reports, in AWS's numbering.
+        peer_version: String,
+    },
+    /// An agent's core needs the broker's key set as it is now: a client's grant
+    /// names a key it does not know. It does not come again before the keys did.
+    GrantKeysNeeded,
+    /// A client opened a stream to a mapping, for the agent's driver to connect.
+    Opened { stream: StreamId, mapping: String },
+    /// The agent took a further grant, so a stream to its mapping can be opened.
+    Granted { mapping: String },
+    /// The agent refused a further grant, which changes nothing else.
+    GrantRefused { mapping: String, reason: Refusal },
+    /// More of a stream can be read, or its end. It comes again only when more
+    /// came in, so a driver reads until [`Read::Waiting`] or [`Read::Ended`].
+    Readable(StreamId),
+    /// A stream that did not take all of a write can take more.
+    Writable(StreamId),
+    /// The other end reset a stream, which is over.
+    Reset(StreamId),
+    /// The agent refused a stream that this client opened, and that is over.
+    Refused { stream: StreamId, reason: Refusal },
+    /// The session is gone, and the stream with it. What came in can still be read.
+    SessionLost(StreamId),
+    /// The connection closed or is dead, and another is wanted now, as
+    /// [`session::Event::Reconnect`] says.
+    Reconnect,
+    /// The channel has ended. Nothing follows, so a client that is refused has the
+    /// reason before its agent says this, unless it does not take it in the time that
+    /// the channel has to open.
+    Ended(Error),
+}
+
+/// One session, encrypted end to end.
+pub struct Tunnel<R> {
+    session: Session<R>,
+    handshake_timeout: Duration,
+    ping_in_use: Duration,
+    ping_idle: Duration,
+    clock: Clock,
+    phase: Phase,
+    /// The client's only.
+    client_key: Option<PublicKey>,
+    /// The agent's only.
+    agent: Option<Agent>,
+    /// The further grant that waits for the key it names, in the agent's role, and
+    /// since when by the time that has passed. The messages that follow it wait.
+    checking: Option<(Vec<u8>, u64)>,
+    /// The mappings that the agent holds a grant for, and when each grant runs out, in
+    /// Unix seconds. The client's only, as the next is.
+    grants: BTreeMap<String, u64>,
+    /// The same of the further grants that the agent has not answered.
+    asked: VecDeque<(String, u64)>,
+    /// The version the other end said it has, once the session is open.
+    peer_version: Option<String>,
+    /// When the session was open, by the time that has passed.
+    began: Option<u64>,
+    /// The client has another connection, and says so to an agent that has stopped
+    /// sending, whether or not it has anything to send.
+    resumed: bool,
+    /// What came in and is not a whole message.
+    incoming: BytesMut,
+    /// What is encrypted, and the session had no room for. While there is some, no
+    /// more is.
+    unsent: BytesMut,
+    /// What is to be encrypted next.
+    buffer: Vec<u8>,
+    /// Once the channel is open, and after it has ended.
+    streams: Option<Streams>,
+    events: VecDeque<Event>,
+    /// Why the channel ended, to be put out after all else. The client has the
+    /// agent's refusal first, if it comes by its answer in time.
+    ended: Option<Error>,
+}
+
+enum Phase {
+    /// The client's, until the session is open and it has a grant.
+    Ready {
+        key: SecretKey,
+        ephemeral: Ephemeral,
+        /// The grant, and the key of the tunnel.
+        granted: Option<(String, PublicKey)>,
+    },
+    /// The client's, until the agent answers.
+    Asked(Handshake),
+    /// The agent's, until the client's first message.
+    Listening(Handshake),
+    /// The agent's, until it has the key that the client's grant names.
+    Checking {
+        handshake: Handshake,
+        grant: Vec<u8>,
+    },
+    /// The agent's, until the client shows that it holds the key its grant names.
+    /// Whoever saw a client's first message can play it again, and cannot read the
+    /// answer.
+    Confirming(Channel),
+    Open(Channel),
+    Ended,
+}
+
+impl<R: FnMut(&mut [u8])> Tunnel<R> {
+    /// `random` is the source of randomness for as long as the session lives.
+    pub fn new(role: Role, settings: Settings, mut random: R) -> Tunnel<R> {
+        let ephemeral = Ephemeral::random(&mut random);
+        let mut client_key = None;
+        let mut agent = None;
+        let (role, phase) = match role {
+            Role::Client { version } => {
+                let key = SecretKey::random(&mut random);
+                client_key = Some(key.public());
+                let phase = Phase::Ready {
+                    key,
+                    ephemeral,
+                    granted: None,
+                };
+                (session::Role::Client { version }, phase)
+            }
+            Role::Agent {
+                version,
+                instance_id,
+                session_id,
+                properties,
+                tunnel,
+                key,
+                grant_keys,
+                mappings,
+            } => {
+                let role = session::Role::Agent {
+                    version,
+                    instance_id,
+                    session_id,
+                    properties,
+                };
+                agent = Some(Agent::new(tunnel, grant_keys, mappings));
+                let handshake = Handshake::agent(&key, ephemeral);
+                (role, Phase::Listening(handshake))
+            }
+        };
+        // So much that a message of the channel fills one of the session's.
+        let message_size: usize = settings.session.message_size.get().into();
+        let piece = message_size.saturating_sub(noise::OVERHEAD).max(PIECE);
+        Tunnel {
+            session: Session::new(role, settings.session, random),
+            handshake_timeout: settings.handshake_timeout,
+            ping_in_use: settings.ping_in_use,
+            ping_idle: settings.ping_idle,
+            clock: Clock::default(),
+            phase,
+            client_key,
+            agent,
+            checking: None,
+            grants: BTreeMap::new(),
+            asked: VecDeque::new(),
+            peer_version: None,
+            began: None,
+            resumed: false,
+            incoming: BytesMut::new(),
+            unsent: BytesMut::new(),
+            buffer: vec![0; piece],
+            streams: None,
+            events: VecDeque::new(),
+            ended: None,
+        }
+    }
+
+    /// The key the client made for this session, which the broker names in the
+    /// grant.
+    pub fn client_key(&self) -> Option<PublicKey> {
+        self.client_key
+    }
+
+    /// The way in for all but the streams. Take all that comes out after each call.
+    pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) {
+        self.pass(now);
+        if matches!(self.phase, Phase::Ended) && !self.is_refusing() {
+            return;
+        }
+        match input {
+            Input::Connected { token } => {
+                self.resumed = self.agent.is_none();
+                self.session
+                    .handle(now, session::Input::Connected { token });
+                // Nothing pings before the channel is open.
+                if self.resumed && !matches!(self.phase, Phase::Open(_)) {
+                    self.session.acknowledge_again();
+                }
+            }
+            Input::Disconnected => {
+                self.session.handle(now, session::Input::Disconnected);
+            }
+            Input::Lost => {
+                self.session.handle(now, session::Input::Lost);
+            }
+            Input::Message(message) => {
+                self.session.handle(now, session::Input::Message(message));
+            }
+            Input::Grant { grant, tunnel_key } => {
+                if let Phase::Ready { granted, .. } = &mut self.phase {
+                    let Some(read) = usable(grant) else {
+                        return self.end(Error::UnusableGrant);
+                    };
+                    self.grants = BTreeMap::from([(read.mapping, read.expires)]);
+                    *granted = Some((grant.into(), tunnel_key));
+                    self.ask(now);
+                }
+            }
+            Input::GrantKeys(keys) => self.grant_keys(now, keys),
+            Input::Mappings(mappings) => {
+                if let Some(agent) = &mut self.agent {
+                    agent.mappings = mappings;
+                }
+            }
+        }
+    }
+
+    /// Sends the agent a further grant, which the broker gave the client for its key
+    /// and for another mapping. [`Event::Granted`] or [`Event::GrantRefused`]
+    /// answers each, in their order.
+    pub fn further_grant(&mut self, now: UnixMillis, grant: &str) -> Result<(), CallError> {
+        let asked = self.asked.len();
+        self.client_streams(now)?;
+        let Some(read) = usable(grant) else {
+            return Err(CallError::UnusableGrant);
+        };
+        let date = self.clock.date();
+        self.grants.retain(|_, expires| !ran_out(*expires, date));
+        // What the agent holds if it takes them all.
+        let unanswered = self.asked.iter().map(|(mapping, _)| mapping);
+        let mut held: BTreeSet<_> = self.grants.keys().chain(unanswered).collect();
+        held.insert(&read.mapping);
+        if asked >= GRANTS || held.len() > GRANTS {
+            return Err(CallError::TooManyGrants);
+        }
+        self.client_streams(now)?.further_grant(grant)?;
+        self.asked.push_back((read.mapping, read.expires));
+        Ok(())
+    }
+
+    /// Opens a stream to a mapping, which can be written to at once. The agent may
+    /// refuse it, as [`Event::Refused`] then says, and does where it has not yet taken
+    /// the further grant for the mapping, as [`Event::Granted`] says that it did.
+    pub fn open(&mut self, now: UnixMillis, mapping: &str) -> Result<StreamId, CallError> {
+        self.client_streams(now)?.open(mapping)
+    }
+
+    /// Takes what fits of the bytes and says how much that was. If it was not all
+    /// of them, [`Event::Writable`] says when the stream can take more.
+    pub fn write(
+        &mut self,
+        now: UnixMillis,
+        stream: StreamId,
+        bytes: &[u8],
+    ) -> Result<usize, CallError> {
+        self.open_streams(now)?.write(stream, bytes)
+    }
+
+    /// Reads what came in, into a buffer that is not empty, and makes room for the
+    /// other end to send more. What came in can be read after the channel ended.
+    pub fn read(
+        &mut self,
+        now: UnixMillis,
+        stream: StreamId,
+        buffer: &mut [u8],
+    ) -> Result<Read, CallError> {
+        self.pass(now);
+        let streams = self.streams.as_mut().ok_or(CallError::NoChannel)?;
+        match streams.read(stream, buffer) {
+            Ok(Read::Waiting) if matches!(self.phase, Phase::Ended) => Err(CallError::NoChannel),
+            read => read,
+        }
+    }
+
+    /// Ends what this end sends on a stream, once what it took has gone out. What
+    /// the other end sends can still be read.
+    pub fn finish(&mut self, now: UnixMillis, stream: StreamId) -> Result<(), CallError> {
+        self.open_streams(now)?.finish(stream)
+    }
+
+    /// Ends a stream at once at both ends, with what it holds.
+    pub fn reset(&mut self, now: UnixMillis, stream: StreamId) {
+        if let Ok(streams) = self.open_streams(now) {
+            streams.reset(stream);
+        }
+    }
+
+    /// The streams, for what only the client does.
+    fn client_streams(&mut self, now: UnixMillis) -> Result<&mut Streams, CallError> {
+        match self.agent {
+            Some(_) => Err(CallError::NotTheClient),
+            None => self.open_streams(now),
+        }
+    }
+
+    /// The streams, while the channel is open.
+    fn open_streams(&mut self, now: UnixMillis) -> Result<&mut Streams, CallError> {
+        self.pass(now);
+        let streams = self.streams.as_mut();
+        let open = matches!(self.phase, Phase::Open(_));
+        streams.filter(|_| open).ok_or(CallError::NoChannel)
+    }
+
+    /// The way out: call it until it says to wait, and again at the time it says to
+    /// wait until.
+    pub fn poll(&mut self, now: UnixMillis) -> Output {
+        self.pass(now);
+        if self.is_over() {
+            return Output::Wait(None);
+        }
+        self.transmit(now);
+        loop {
+            match self.session.poll(now) {
+                session::Output::Send(frame) => return Output::Send(frame),
+                session::Output::Event(event) => self.take(now, event),
+                // Last, so that what is to be sent comes before the end.
+                session::Output::Wait(until) => {
+                    if let Some(event) = self.next_event() {
+                        return Output::Event(event);
+                    }
+                    let ping = self.ping_in();
+                    self.resumed = false;
+                    if let (Some(0), Some(streams)) = (ping, &mut self.streams) {
+                        streams.ping();
+                    }
+                    if !self.transmit(now) {
+                        return Output::Wait(self.until(until, ping));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The next thing that the driver is to know.
+    fn next_event(&mut self) -> Option<Event> {
+        loop {
+            if let Some(event) = self.events.pop_front() {
+                return Some(event);
+            }
+            let open = matches!(self.phase, Phase::Open(_));
+            let messages = open && self.checking.is_none();
+            let streams = self.streams.as_mut();
+            match streams.map(|streams| streams.next(messages)) {
+                Some(Ok(Some(happened))) => self.happened(happened),
+                Some(Err(error)) if open => self.end(error),
+                _ if self.is_refusing() => return None,
+                _ => {
+                    let error = self.ended.take()?;
+                    if let Some(streams) = &mut self.streams {
+                        if let Error::Session(_) = error {
+                            let lost = streams.all().map(Event::SessionLost);
+                            self.events.extend(lost);
+                        }
+                        streams.abandon();
+                    }
+                    self.events.push_back(Event::Ended(error));
+                }
+            }
+        }
+    }
+
+    fn happened(&mut self, happened: Happened) {
+        match happened {
+            Happened::Event(event) => self.events.extend(event),
+            Happened::Message((kind, body)) => {
+                if let Err(error) = self.reserved(kind, &body) {
+                    self.end(error);
+                }
+            }
+            Happened::Named(stream, name) => self.named(stream, &name),
+        }
+    }
+
+    /// Takes a message of the reserved stream. One of a type that this end does not
+    /// take is passed over.
+    fn reserved(&mut self, kind: u8, body: &[u8]) -> Result<(), Error> {
+        let Some(streams) = &mut self.streams else {
+            return Ok(());
+        };
+        match (kind, &self.agent) {
+            (reserved::SUPPORTS, _) => streams.takes(body),
+            (reserved::GRANT, Some(_)) => self.check_further(body, true)?,
+            (reserved::GRANT_ANSWER, None) => {
+                let asked = self.asked.pop_front();
+                let (mapping, runs_out) = asked.ok_or(Error::Violation("an answer to no grant"))?;
+                self.events.push_back(match body {
+                    [] => {
+                        let expires = self.grants.entry(mapping.clone()).or_default();
+                        *expires = runs_out.max(*expires);
+                        Event::Granted { mapping }
+                    }
+                    _ => {
+                        let reason = reserved::read_reason(body)?;
+                        Event::GrantRefused { mapping, reason }
+                    }
+                });
+            }
+            (reserved::REFUSED, None) => self.events.extend(streams.refused(body)?),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Answers a further grant, or asks for the key that it names.
+    fn check_further(&mut self, grant: &[u8], ask: bool) -> Result<(), Error> {
+        let (Some(streams), Some(agent)) = (&mut self.streams, &mut self.agent) else {
+            return Ok(());
+        };
+        match agent.admit(grant, self.clock.date()) {
+            Err(Error::Stranger(Stranger::Grant(Fault::UnknownKey))) if ask => {
+                self.events.push_back(Event::GrantKeysNeeded);
+                self.checking = Some((grant.into(), self.clock.elapsed()));
+            }
+            admitted => streams.answer_grant(admitted?),
+        }
+        Ok(())
+    }
+
+    /// Takes a stream of the client's to a mapping, or refuses it.
+    fn named(&mut self, stream: StreamId, name: &[u8]) {
+        let (Some(streams), Some(agent)) = (&mut self.streams, &self.agent) else {
+            return;
+        };
+        match agent.refusal(name, self.clock.date()) {
+            Some(reason) => streams.refuse(stream, reason),
+            None => {
+                let mapping = String::from_utf8_lossy(name).into();
+                self.events.push_back(Event::Opened { stream, mapping });
+                // The rest may have come in with the name.
+                self.events.push_back(Event::Readable(stream));
+            }
+        }
+    }
+
+    /// In how many milliseconds the other end is to be pinged, where it has been quiet
+    /// for as long as it has.
+    fn ping_in(&self) -> Option<u64> {
+        let (Phase::Open(_), Some(streams)) = (&self.phase, &self.streams) else {
+            return None;
+        };
+        if !streams.can_ping() {
+            return None;
+        }
+        let interval = match streams.in_use() {
+            _ if self.resumed => Duration::ZERO,
+            true => self.ping_in_use,
+            false => self.ping_idle,
+        };
+        let interval = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
+        Some(interval.saturating_sub(self.session.quiet()?))
+    }
+
+    /// When to be called again, where the session has this to say of it, and the other
+    /// end is to be pinged in so many milliseconds.
+    fn until(&self, session: Option<UnixMillis>, ping: Option<u64>) -> Option<UnixMillis> {
+        let own = self.deadline().map(|at| self.clock.when(at));
+        let ping = ping.map(|left| self.clock.when(self.clock.elapsed().saturating_add(left)));
+        [session, own, ping].into_iter().flatten().min()
+    }
+
+    /// When the channel has to be open, or a further grant's key known, by the time
+    /// that has passed.
+    fn deadline(&self) -> Option<u64> {
+        let began = match self.phase {
+            Phase::Ended if !self.is_refusing() => None,
+            Phase::Open(_) => self.checking.as_ref().map(|(_, since)| *since),
+            _ => self.began,
+        };
+        let timeout = u64::try_from(self.handshake_timeout.as_millis());
+        Some(began?.saturating_add(timeout.unwrap_or(u64::MAX)))
+    }
+
+    /// Does what is due at a time.
+    fn pass(&mut self, now: UnixMillis) {
+        self.clock.set(now);
+        let deadline = self.deadline();
+        if deadline.is_some_and(|deadline| deadline <= self.clock.elapsed()) {
+            match self.phase {
+                // The client did not take its refusal.
+                Phase::Ended => self.abandon(),
+                Phase::Open(_) => self.end(Error::KeysTimedOut),
+                _ => self.end(Error::TimedOut),
+            }
+        }
+    }
+
+    /// Whether the channel ended, and the driver knows.
+    fn is_over(&self) -> bool {
+        matches!(self.phase, Phase::Ended) && self.ended.is_none() && self.events.is_empty()
+    }
+
+    /// Whether the channel ended and the client does not have the agent's refusal.
+    fn is_refusing(&self) -> bool {
+        let refused = matches!(self.ended, Some(Error::Refused(_)));
+        let has_it = self.unsent.is_empty() && self.session.is_answered();
+        refused && self.agent.is_some() && !has_it
+    }
+
+    fn take(&mut self, now: UnixMillis, event: session::Event) {
+        if matches!(self.phase, Phase::Ended) {
+            // The refusal of a client takes a connection too.
+            if event == session::Event::Reconnect && self.is_refusing() {
+                self.events.push_back(Event::Reconnect);
+            }
+            return;
+        }
+        match event {
+            session::Event::Open { peer_version } => {
+                self.peer_version = Some(peer_version);
+                self.began = Some(self.clock.elapsed());
+                self.ask(now);
+            }
+            session::Event::Bytes(bytes) => {
+                self.incoming.extend_from_slice(&bytes);
+                while let Some(message) = noise::next(&mut self.incoming) {
+                    if let Err(error) = self.message(now, &message) {
+                        return self.end(error);
+                    }
+                }
+                let checking = matches!(self.phase, Phase::Checking { .. });
+                if checking && !self.incoming.is_empty() {
+                    self.end(Error::Stranger(Stranger::TooSoon));
+                }
+            }
+            session::Event::Writable => {
+                self.transmit(now);
+            }
+            session::Event::Reconnect => self.events.push_back(Event::Reconnect),
+            session::Event::Ended(error) => self.end(Error::Session(error)),
+        }
+    }
+
+    /// Sends the client's first message, once it can.
+    fn ask(&mut self, now: UnixMillis) {
+        if self.peer_version.is_none() {
+            return;
+        }
+        match mem::replace(&mut self.phase, Phase::Ended) {
+            Phase::Ready {
+                key,
+                ephemeral,
+                granted: Some((grant, tunnel_key)),
+            } => {
+                let mut handshake = Handshake::client(&key, ephemeral, &tunnel_key);
+                match handshake.write(grant.as_bytes()) {
+                    Ok(message) => {
+                        self.send(now, &message);
+                        self.phase = Phase::Asked(handshake);
+                    }
+                    Err(_) => self.end(Error::UnusableGrant),
+                }
+            }
+            phase => self.phase = phase,
+        }
+    }
+
+    /// Takes the next whole message.
+    fn message(&mut self, now: UnixMillis, message: &[u8]) -> Result<(), Error> {
+        let unreadable = |_| Error::Unreadable;
+        match mem::replace(&mut self.phase, Phase::Ended) {
+            Phase::Listening(mut handshake) => {
+                let grant = handshake.read(message);
+                let grant = grant.map_err(|_| Error::Stranger(Stranger::FirstMessage))?;
+                if !self.incoming.is_empty() {
+                    return Err(Error::Stranger(Stranger::TooSoon));
+                }
+                return self.check(now, handshake, grant, true);
+            }
+            Phase::Asked(mut handshake) => {
+                let refusal = handshake.read(message).map_err(unreadable)?;
+                if !refusal.is_empty() {
+                    return Err(Error::Refused(reserved::read_reason(&refusal)?));
+                }
+                let mut channel = handshake.complete().map_err(unreadable)?;
+                // What shows that this end holds the key. It may as well be empty.
+                let confirm = channel.write(&[]).map_err(unreadable)?;
+                self.send(now, &confirm);
+                self.opened(channel, Streams::client());
+            }
+            Phase::Confirming(mut channel) => {
+                let bytes = channel.read(message);
+                let bytes = bytes.map_err(|_| Error::Stranger(Stranger::Unconfirmed))?;
+                self.opened(channel, Streams::agent());
+                self.carried(&bytes);
+            }
+            Phase::Open(mut channel) => {
+                let bytes = channel.read(message).map_err(unreadable)?;
+                self.phase = Phase::Open(channel);
+                self.carried(&bytes);
+            }
+            Phase::Checking { .. } => return Err(Error::Stranger(Stranger::TooSoon)),
+            // Only the client speaks first.
+            Phase::Ready { .. } | Phase::Ended => return Err(Error::Unreadable),
+        }
+        Ok(())
+    }
+
+    fn grant_keys(&mut self, now: UnixMillis, keys: Keys) {
+        if let Some(agent) = &mut self.agent {
+            agent.grant_keys = keys;
+        }
+        match mem::replace(&mut self.phase, Phase::Ended) {
+            Phase::Checking { handshake, grant } => {
+                if let Err(error) = self.check(now, handshake, grant, false) {
+                    self.end(error);
+                }
+            }
+            phase => self.phase = phase,
+        }
+        if let Some((grant, _)) = self.checking.take()
+            && let Err(error) = self.check_further(&grant, false)
+        {
+            self.end(error);
+        }
+    }
+
+    /// Answers a client's first message, or asks for the key that its grant names.
+    /// The answer carries nothing, or why the client is refused.
+    fn check(
+        &mut self,
+        now: UnixMillis,
+        mut handshake: Handshake,
+        grant: Vec<u8>,
+        ask: bool,
+    ) -> Result<(), Error> {
+        let agent = self.agent.as_mut().ok_or(Error::Unreadable)?;
+        agent.client = handshake.peer();
+        let reason = match agent.admit(&grant, self.clock.date()) {
+            Err(Error::Stranger(Stranger::Grant(Fault::UnknownKey))) if ask => {
+                self.events.push_back(Event::GrantKeysNeeded);
+                self.phase = Phase::Checking { handshake, grant };
+                return Ok(());
+            }
+            admitted => admitted?,
+        };
+        let payload = reason.map(reserved::reason).unwrap_or_default();
+        let answer = handshake.write(&payload);
+        self.send(now, &answer.map_err(|_| Error::Unreadable)?);
+        if let Some(reason) = reason {
+            return Err(Error::Refused(reason));
+        }
+        let channel = handshake.complete().map_err(|_| Error::Unreadable)?;
+        self.phase = Phase::Confirming(channel);
+        Ok(())
+    }
+
+    fn opened(&mut self, channel: Channel, streams: Streams) {
+        self.phase = Phase::Open(channel);
+        self.streams = Some(streams);
+        let peer_version = self.peer_version.take().unwrap_or_default();
+        self.events.push_back(Event::Open { peer_version });
+    }
+
+    /// Takes what a message carried, which may be nothing.
+    fn carried(&mut self, bytes: &[u8]) {
+        if let Some(streams) = &mut self.streams {
+            streams.receive(bytes);
+        }
+    }
+
+    /// Writes to the session what it has room for, and says whether there was any.
+    fn transmit(&mut self, now: UnixMillis) -> bool {
+        let mut any = self.flush(now);
+        while self.unsent.is_empty()
+            && let (Phase::Open(channel), Some(streams)) = (&mut self.phase, &mut self.streams)
+        {
+            let count = streams.transmit(&mut self.buffer);
+            if count == 0 {
+                break;
+            }
+            match channel.write(&self.buffer[..count]) {
+                Ok(message) => self.send(now, &message),
+                Err(_) => self.end(Error::Unreadable),
+            }
+            any = true;
+        }
+        any
+    }
+
+    fn send(&mut self, now: UnixMillis, message: &[u8]) {
+        self.unsent.extend_from_slice(message);
+        self.flush(now);
+    }
+
+    /// Writes to the session what it can take of what is encrypted, and says whether
+    /// there was any.
+    fn flush(&mut self, now: UnixMillis) -> bool {
+        if self.unsent.is_empty() {
+            return false;
+        }
+        let write = session::Input::Write(&self.unsent);
+        let count = self.session.handle(now, write);
+        self.unsent.advance(count);
+        count > 0
+    }
+
+    fn end(&mut self, error: Error) {
+        self.incoming.clear();
+        self.phase = Phase::Ended;
+        // What came in before the session ended comes out, and nothing of a channel
+        // that went wrong.
+        if let (Some(streams), false) = (&mut self.streams, matches!(error, Error::Session(_))) {
+            streams.abandon();
+        }
+        self.ended = Some(error);
+        if !self.is_refusing() {
+            self.abandon();
+        }
+    }
+
+    /// Nothing more is to be sent.
+    fn abandon(&mut self) {
+        self.unsent.clear();
+        self.session.abandon();
+    }
+}
+
+/// What a grant says, if it can be read and is for a protocol that a client supports.
+fn usable(grant: &str) -> Option<Grant> {
+    Grant::read_unchecked(grant).filter(|grant| PROTOCOLS.contains(&grant.protocol))
+}
