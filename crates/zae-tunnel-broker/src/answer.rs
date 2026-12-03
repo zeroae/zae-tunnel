@@ -25,6 +25,8 @@ pub(crate) enum Refusal {
     NotFound,
     /// Whatever it is that the caller does not have, and whoever does.
     NoSuchMapping,
+    /// The caller has no such session.
+    NoSuchSession,
     /// The body is not what the call takes, for this reason.
     InvalidRequest(String),
     InvalidName(NotAName),
@@ -66,6 +68,7 @@ impl Refusal {
             Refusal::NodeUnknown => (StatusCode::SERVICE_UNAVAILABLE, "node_unknown"),
             Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Refusal::NoSuchMapping => (StatusCode::NOT_FOUND, "no_such_mapping"),
+            Refusal::NoSuchSession => (StatusCode::NOT_FOUND, "no_such_session"),
             Refusal::InvalidRequest(_) => (StatusCode::BAD_REQUEST, "invalid_request"),
             Refusal::InvalidName(_) => (StatusCode::BAD_REQUEST, "invalid_name"),
             Refusal::NameTaken { .. } => (StatusCode::CONFLICT, "name_taken"),
@@ -109,6 +112,7 @@ impl fmt::Display for Refusal {
             Refusal::NoSuchMapping => {
                 f.write_str("you have no tunnel of this name with this mapping")
             }
+            Refusal::NoSuchSession => f.write_str("you have no such session"),
             Refusal::InvalidRequest(why) => {
                 write!(f, "the call's body is not what it takes: {why}")
             }

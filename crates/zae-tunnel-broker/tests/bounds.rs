@@ -42,6 +42,12 @@ async fn a_call_that_aws_does_not_answer_is_answered_before_the_lambda_stops() {
         (alone(), "GET", "/.well-known/jwks.json", ""),
         (alone(), "POST", "/check", target),
         (alone(), "POST", "/sessions", &session_request().to_string()),
+        (
+            alone(),
+            "POST",
+            "/grants",
+            r#"{"session":"one","mapping":"web"}"#,
+        ),
         (pages, "GET", "/tunnels", ""),
     ] {
         let event = gateway::event("a-person", method, path, body);

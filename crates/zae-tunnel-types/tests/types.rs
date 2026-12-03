@@ -3,10 +3,10 @@
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use zae_tunnel_types::{
-    CountedCode, Host, Kept, LocalTarget, Mapping, MappingName, Mappings, MappingsError, NotACode,
-    NotAHost, NotAMappingName, NotAName, NotATarget, Owner, Protocol, PublicKey, RegistrationCode,
-    Reported, SessionId, SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId,
-    TunnelName, TunnelRecord, TunnelReport,
+    CountedCode, FurtherGrant, GrantRequest, Host, Kept, LocalTarget, Mapping, MappingName,
+    Mappings, MappingsError, NotACode, NotAHost, NotAMappingName, NotAName, NotATarget, Owner,
+    Protocol, PublicKey, RegistrationCode, Reported, SessionId, SessionRecord, SessionRequest,
+    StartedSession, Target, Tunnel, TunnelId, TunnelName, TunnelRecord, TunnelReport,
 };
 
 #[test]
@@ -350,6 +350,21 @@ fn a_started_session_is_json_whose_secrets_are_in_no_debug_print() {
     for secret in ["a-token", "a.signed.grant", "wss://"] {
         assert!(!printed.contains(secret), "{printed}");
     }
+}
+
+#[test]
+fn a_further_grant_is_asked_for_by_session_and_mapping_and_is_in_no_debug_print() {
+    let json = json!({"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11", "mapping": "ssh"});
+    let request: GrantRequest = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(request.mapping.as_str(), "ssh");
+    assert_eq!(serde_json::to_value(&request).unwrap(), json);
+    let another = json!({"session": "8a1c2d3e", "mapping": "No Name"});
+    assert!(serde_json::from_value::<GrantRequest>(another).is_err());
+
+    let json = json!({"grant": "a.signed.grant"});
+    let grant: FurtherGrant = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&grant).unwrap(), json);
+    assert!(!format!("{grant:?}").contains("a.signed.grant"));
 }
 
 fn mapping(name: &str, target: &str) -> Mapping {

@@ -12,7 +12,8 @@ use aws_types::SdkConfig;
 use uuid::Uuid;
 use zae_tunnel_grant::Grant;
 use zae_tunnel_types::{
-    Kept, Owner, Protocol, SessionId, SessionRecord, SessionRequest, StartedSession, TunnelRecord,
+    Kept, MappingName, Owner, Protocol, SessionId, SessionRecord, SessionRequest, StartedSession,
+    TunnelRecord,
 };
 
 use crate::{
@@ -29,6 +30,10 @@ const KEPT_UNKNOWN: Duration = Duration::from_hours(24);
 /// The most protocols that a client or an agent offers, and the longest name of one.
 const MOST_PROTOCOLS: usize = 16;
 const LONGEST_PROTOCOL: usize = 255;
+
+/// More than what the broker calls any session. The table refuses what is too long for
+/// a key.
+const LONGEST_ID: usize = 255;
 
 /// The sessions of a deployment.
 #[derive(Debug)]
@@ -132,6 +137,55 @@ impl Sessions {
             grant,
             tunnel_key,
         })
+    }
+
+    /// The owner's session of this id, if AWS is known to have started it. Nothing but what
+    /// is the owner's is read.
+    pub(crate) async fn known(
+        &self,
+        owner: &Owner,
+        id: &SessionId,
+    ) -> Result<Option<SessionRecord>, Refusal> {
+        if id.as_str().len() > LONGEST_ID {
+            return Ok(None);
+        }
+        let key = SessionRecord::key(owner, id);
+        let read = self
+            .dynamodb
+            .query()
+            .table_name(&self.settings.table)
+            .key_condition_expression("pk = :owner AND sk = :session")
+            .expression_attribute_values(":owner", text(key.pk))
+            .expression_attribute_values(":session", text(key.sk))
+            // So that a session just started, and one just ended, is seen.
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(failed("Query"))?;
+        let item = read.items.unwrap_or_default().into_iter().next();
+        let record = item.map(serde_dynamo::from_item::<_, SessionRecord>);
+        let record = record.transpose().map_err(failed("a record"))?;
+        Ok(record.filter(|record| record.aws_id().is_some()))
+    }
+
+    /// A grant for a mapping of a session's tunnel, for the client that has the session.
+    pub(crate) async fn grant(
+        &self,
+        owner: &Owner,
+        session: SessionRecord,
+        mapping: MappingName,
+        grant_keys: &GrantKeys,
+    ) -> Result<String, Refusal> {
+        let expires = aws::now(&self.clock) + self.settings.grant_life;
+        let grant = Grant {
+            tunnel: session.tunnel.to_string(),
+            mapping: mapping.into(),
+            owner: owner.to_string(),
+            client_key: session.client_key,
+            protocol: session.protocol,
+            expires: expires.as_secs(),
+        };
+        grant_keys.sign(&grant).await
     }
 
     async fn write(&self, record: &SessionRecord) -> Result<(), Refusal> {
