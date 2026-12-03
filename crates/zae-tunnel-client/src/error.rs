@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, time::Duration};
 
 /// The errors of every client, under the same names in every language. Each holds
 /// its reason, in words for a person; none holds a token.
@@ -17,6 +17,12 @@ pub enum Error {
     NameTaken(String),
     /// The name is not one a tunnel can have.
     InvalidName(String),
+    /// The deployment gives the person no more of something for now.
+    CapReached {
+        reason: String,
+        /// How long to wait before asking again, as the broker said it.
+        retry_after: Duration,
+    },
 }
 
 impl Error {
@@ -28,6 +34,7 @@ impl Error {
             Error::SignOutIncomplete(_) => "sign-out incomplete",
             Error::NameTaken(_) => "name taken",
             Error::InvalidName(_) => "invalid name",
+            Error::CapReached { .. } => "cap reached",
         }
     }
 }
@@ -38,7 +45,8 @@ impl fmt::Display for Error {
         | Error::BrokerUnreachable(reason)
         | Error::SignOutIncomplete(reason)
         | Error::NameTaken(reason)
-        | Error::InvalidName(reason)) = self;
+        | Error::InvalidName(reason)
+        | Error::CapReached { reason, .. }) = self;
         write!(f, "{}: {reason}", self.name())
     }
 }

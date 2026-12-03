@@ -1,6 +1,6 @@
 //! What the broker answers a caller.
 
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use lambda_http::{
     Body, Response,
@@ -22,6 +22,13 @@ pub(crate) enum Refusal {
         /// The minutes left to a registration code that nobody has used.
         minutes: Option<u64>,
     },
+    /// The caller was given as many registration codes as one code's life allows.
+    CapReached {
+        limit: u32,
+        life: Duration,
+        /// The seconds until another can be given.
+        wait: u64,
+    },
     Unavailable,
 }
 
@@ -34,13 +41,22 @@ impl Refusal {
             Refusal::InvalidRequest => (StatusCode::BAD_REQUEST, "invalid_request"),
             Refusal::InvalidName(_) => (StatusCode::BAD_REQUEST, "invalid_name"),
             Refusal::NameTaken { .. } => (StatusCode::CONFLICT, "name_taken"),
+            Refusal::CapReached { .. } => (StatusCode::TOO_MANY_REQUESTS, "cap_reached"),
             Refusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         }
     }
 
     pub(crate) fn answer(&self) -> Response<Body> {
         let (status, code) = self.code();
-        json(status, &json!({"error": code, "message": self.to_string()}))
+        let mut body = json!({"error": code, "message": self.to_string()});
+        let Refusal::CapReached { wait, .. } = self else {
+            return json(status, &body);
+        };
+        body["retry_after"] = (*wait).into();
+        let mut response = json(status, &body);
+        let wait = HeaderValue::from(*wait);
+        response.headers_mut().insert(header::RETRY_AFTER, wait);
+        response
     }
 }
 
@@ -59,16 +75,28 @@ impl fmt::Display for Refusal {
                 name,
                 minutes: Some(minutes),
             } => {
-                let s = if *minutes == 1 { "" } else { "s" };
+                let minutes = count(*minutes, "more minute");
                 write!(
                     f,
-                    "a registration code for your tunnel {name} still holds, for {minutes} \
-                     more minute{s}",
+                    "a registration code for your tunnel {name} still holds, for {minutes}",
                 )
             }
+            Refusal::CapReached { limit, life, wait } => write!(
+                f,
+                "you can get {} within {}: ask again in {}",
+                count((*limit).into(), "registration code"),
+                count(life.as_secs().div_ceil(60), "minute"),
+                count(wait.div_ceil(60), "minute"),
+            ),
             Refusal::Unavailable => f.write_str("the broker cannot do it now: try again"),
         }
     }
+}
+
+/// So many of them, in words.
+fn count(many: u64, what: &str) -> String {
+    let s = if many == 1 { "" } else { "s" };
+    format!("{many} {what}{s}")
 }
 
 pub(crate) fn json(status: StatusCode, body: &impl Serialize) -> Response<Body> {

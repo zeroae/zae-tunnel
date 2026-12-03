@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { App, Aws, Duration, Stack, Stage } from "aws-cdk-lib";
+import { App, Aws, Duration, Stack, Stage, Token } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
@@ -721,14 +721,15 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     ZAE_TUNNEL_TABLE: "{Table}",
     ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
     ZAE_TUNNEL_CODE_MINUTES: "10",
+    ZAE_TUNNEL_CODE_LIMIT: "10",
   });
 });
 
-// The broker stops a call itself after 22 seconds, and API Gateway after 30.
+// The broker stops a call itself after 26 seconds, and API Gateway after 30.
 test("the Lambda has the time to answer what the broker stops", () => {
   const { Timeout } = only(deployment().resources, "AWS::Lambda::Function");
 
-  assert.equal(Timeout, 25);
+  assert.equal(Timeout, 28);
 });
 
 test("a registration code holds for as many minutes as are given", () => {
@@ -750,6 +751,48 @@ test("a registration code holds for as many minutes as are given", () => {
   ]) {
     assert.throws(() => minutes(refused), /^Error: registrationCodeLife /);
   }
+});
+
+test("an owner gets as many registration codes as are given", () => {
+  const limit = (registrationCodeLimit) =>
+    only(
+      deployment({ props: { registrationCodeLimit } }).resources,
+      "AWS::Lambda::Function",
+    ).Environment.Variables.ZAE_TUNNEL_CODE_LIMIT;
+
+  assert.equal(limit(undefined), "10");
+  assert.equal(limit(1), "1");
+  assert.equal(limit(1000), "1000");
+  for (const refused of [
+    0,
+    -1,
+    1.5,
+    1001,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    // Not known before the deploy.
+    Token.asNumber({ Ref: "AWS::NoValue" }),
+  ]) {
+    assert.throws(() => limit(refused), /^Error: registrationCodeLimit /);
+  }
+});
+
+test("DynamoDB removes what is kept no longer, and the table stays the one it was", () => {
+  const table = only(deployment().resources, "AWS::DynamoDB::Table");
+
+  // The attribute of the broker's items (`zae-tunnel-types`).
+  assert.deepEqual(table.TimeToLiveSpecification, {
+    AttributeName: "kept",
+    Enabled: true,
+  });
+  // What CloudFormation replaces a table for.
+  assert.equal(table.TableName, "zae-tunnel-test");
+  assert.deepEqual(table.KeySchema, [
+    { AttributeName: "pk", KeyType: "HASH" },
+    { AttributeName: "sk", KeyType: "RANGE" },
+  ]);
+  assert.equal(table.LocalSecondaryIndexes, undefined);
+  assert.equal(table.ImportSourceSpecification, undefined);
 });
 
 test("the Lambda is told which build it is, and one program is one build", () => {
@@ -817,7 +860,14 @@ test("the broker's role may do what the broker does and nothing more", () => {
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:document/{SessionDocument}",
     },
     {
-      Action: ["ssm:CreateActivation", "ssm:DeleteActivation"],
+      Action: "ssm:CreateActivation",
+      Resource: "*",
+      Condition: {
+        StringEquals: { "aws:RequestTag/zae-tunnel-deployment": "test" },
+      },
+    },
+    {
+      Action: ["ssm:DeleteActivation", "ssm:DescribeActivations"],
       Resource: "*",
     },
     {
@@ -1058,6 +1108,29 @@ test("a broker's role reaches only its own deployment's tunnels", () => {
         );
       }
     }
+  }
+});
+
+test("a broker's role creates only its own deployment's activations, and only tagged ones", () => {
+  const ids = ["test", "test-2"];
+  for (const [i, resources] of sideBySide(ids).entries()) {
+    const role = only(resources, "AWS::IAM::Role", /BrokerRole/);
+    const creating = policies(resources, role).filter(({ Action }) =>
+      [Action].flat().some((action) => /^(ssm:(Create.*|\*)|\*)$/.test(action)),
+    );
+    assert.deepEqual(
+      creating.map(({ Action, Condition }) => [Action, Condition]),
+      [
+        [
+          "ssm:CreateActivation",
+          {
+            StringEquals: {
+              "aws:RequestTag/zae-tunnel-deployment": ids[i],
+            },
+          },
+        ],
+      ],
+    );
   }
 });
 

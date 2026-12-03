@@ -347,6 +347,22 @@ async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
     assert!(!invalid.succeeded);
     assert!(invalid.stderr.starts_with("invalid name: "), "{invalid:?}");
 
+    let capped = json!({
+        "error": "cap_reached",
+        "message": "you can get 10 registration codes within 10 minutes: ask again in 7 minutes",
+        "retry_after": 405,
+    });
+    let capped = (429, "application/json", capped.to_string());
+    deployment.state().answers.insert("/tunnels", capped);
+    let capped = ask("desk").await;
+    assert!(!capped.succeeded);
+    assert_eq!(capped.stdout, "");
+    assert_eq!(
+        capped.stderr,
+        "cap reached: you can get 10 registration codes within 10 minutes: ask again in 7 \
+         minutes\n",
+    );
+
     // The token the sign-in gives is one the broker takes no more.
     let refused = r#"{"message":"Unauthorized"}"#.to_owned();
     let refused = (401, "application/json", refused);

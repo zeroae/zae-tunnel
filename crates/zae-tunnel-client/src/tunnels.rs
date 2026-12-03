@@ -47,11 +47,15 @@ struct Refusal {
     error: String,
     #[serde(default)]
     message: String,
+    /// The seconds to wait, of a refusal that ends.
+    #[serde(default)]
+    retry_after: Option<u64>,
 }
 
 impl Client {
     /// Gets a one-use registration code for a tunnel of this name, which is none that
-    /// the person already uses. The code holds for minutes, and the name with it.
+    /// the person already uses. The code holds for minutes, and the name with it. A
+    /// person gets so many within that time, and is then told how long to wait.
     pub async fn registration_code(&self, name: &str) -> Result<RegistrationCode, Error> {
         let name: TunnelName = name
             .parse()
@@ -99,7 +103,7 @@ impl Client {
         let body = body.map(|body| body.to_string().into_bytes());
         let request = request.body(body.unwrap_or_default());
         let request = request.map_err(|error| wrong(error.to_string()))?;
-        let answer = self.http.send(request).await?;
+        let answer = self.http.exchange(request).await?;
         if answer.status().is_success() {
             return serde_json::from_slice(answer.body())
                 .map_err(|error| wrong(words(&error.to_string(), None)));
@@ -115,6 +119,10 @@ impl Client {
             )),
             (_, "name_taken") => Error::NameTaken(message),
             (_, "invalid_name") => Error::InvalidName(message),
+            (_, "cap_reached") if let Some(wait) = refusal.retry_after => Error::CapReached {
+                reason: message,
+                retry_after: Duration::from_secs(wait),
+            },
             (status, error) => {
                 let why = if error.is_empty() {
                     message

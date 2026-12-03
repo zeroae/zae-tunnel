@@ -33,6 +33,7 @@ async fn no_registration_code_is_logged() {
         .set_default();
     let deployment = Deployment::new().await;
 
+    deployment.faults.set("DescribeActivations", Fault::Refused);
     let code = deployment.code(ALICE, "home").await;
     deployment.faults.set("Query", Fault::Refused);
     deployment
@@ -43,6 +44,8 @@ async fn no_registration_code_is_logged() {
     let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
     // It is for the owner to read what AWS said.
     assert!(logged.contains(SECRET), "{logged}");
+    // Also of the sweep, which its caller is told nothing of.
+    assert!(logged.contains("DescribeActivations: "), "{logged}");
     for secret in [&code.activation_code, &code.secret()] {
         assert!(!logged.contains(secret), "{secret} is logged");
     }

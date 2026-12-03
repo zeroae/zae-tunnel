@@ -9,5 +9,5 @@ mod tunnel;
 
 pub use code::{NotACode, RegistrationCode};
 pub use name::{NotAName, TunnelName};
-pub use record::{Key, Owner, TunnelRecord};
+pub use record::{CountedCode, Kept, Key, Owner, TunnelRecord};
 pub use tunnel::{Mapping, Tunnel, TunnelId};

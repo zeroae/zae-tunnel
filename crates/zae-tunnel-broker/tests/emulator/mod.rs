@@ -3,14 +3,16 @@
 //! that is trusted is the emulator's own.
 
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader},
+    num::NonZeroU32,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, Weak,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, SystemTime},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
@@ -18,10 +20,13 @@ use aws_sdk_dynamodb::{
     operation::query::QueryOutput,
     types::{
         AttributeDefinition, AttributeValue, BillingMode, KeySchemaElement, KeyType,
-        ScalarAttributeType, TableStatus,
+        ScalarAttributeType, TableStatus, TimeToLiveSpecification,
     },
 };
-use aws_sdk_ssm::types::Activation;
+use aws_sdk_ssm::{
+    primitives::DateTime,
+    types::{Activation, Tag},
+};
 use aws_smithy_async::time::TimeSource;
 use aws_smithy_http_client::{
     Builder,
@@ -169,6 +174,8 @@ pub struct Deployment {
     pub node_role: String,
     pub dynamodb: aws_sdk_dynamodb::Client,
     pub ssm: aws_sdk_ssm::Client,
+    settings: Settings,
+    config: SdkConfig,
     _emulator: Arc<Emulator>,
 }
 
@@ -188,14 +195,13 @@ impl Deployment {
             table: table.clone(),
             node_role: node_role.clone(),
             code_life: crate::LIFE,
+            code_limit: NonZeroU32::new(10).unwrap(),
         };
         Deployment {
-            broker: Broker::new(
-                sign_in(),
-                "the-build".into(),
-                Tunnels::new(&config, settings),
-            ),
+            broker: broker(&config, settings.clone()),
+            settings,
             ssm: aws_sdk_ssm::Client::new(&config),
+            config,
             clock,
             faults,
             id,
@@ -204,6 +210,28 @@ impl Deployment {
             dynamodb,
             _emulator: emulator,
         }
+    }
+
+    /// Deploys the broker again with another limit on an owner's codes.
+    pub fn limit_codes(&mut self, limit: u32) {
+        self.settings.code_limit = NonZeroU32::new(limit).unwrap();
+        self.broker = broker(&self.config, self.settings.clone());
+    }
+
+    /// Deploys the broker again with another life for a code.
+    pub fn codes_hold(&mut self, life: Duration) {
+        self.settings.code_life = life;
+        self.broker = broker(&self.config, self.settings.clone());
+    }
+
+    /// Makes an activation that no record names, for this deployment's node role.
+    pub async fn activation(&self, tag: Option<&str>, life: Duration) -> String {
+        let tag = tag.map(|tag| Tag::builder().key("zae-tunnel-deployment").value(tag));
+        let created = self.ssm.create_activation().iam_role(&self.node_role);
+        let created = created
+            .set_tags(tag.map(|tag| vec![tag.build().unwrap()]))
+            .expiration_date(DateTime::from(SystemTime::now() + life));
+        created.send().await.unwrap().activation_id.unwrap()
     }
 
     /// A call as API Gateway passes it on.
@@ -238,12 +266,42 @@ impl Deployment {
         answer.body["tunnels"].as_array().unwrap().clone()
     }
 
-    /// Every activation of this deployment.
+    /// Every activation for this deployment's node role.
     pub async fn activations(&self) -> Vec<Activation> {
-        let listed = self.ssm.describe_activations().send().await.unwrap();
-        let mut activations = listed.activation_list.unwrap_or_default();
+        let listed = self.ssm.describe_activations().into_paginator().items();
+        let listed: Result<Vec<_>, _> = listed.send().collect().await;
+        let mut activations = listed.unwrap();
         activations.retain(|activation| activation.iam_role() == Some(&self.node_role));
         activations
+    }
+
+    /// Every item of a person's, by its sort key, and the attribute that keeps it.
+    pub async fn kept(&self, person: &str) -> HashMap<String, AttributeValue> {
+        let items = self.query(person).await.items.unwrap_or_default();
+        let items = items.into_iter().map(|mut item| {
+            let name = item["sk"].as_s().unwrap().clone();
+            let kept = item.remove("kept");
+            (name, kept.expect("an item without what keeps it"))
+        });
+        items.collect()
+    }
+
+    /// Lets the time of a person's item pass, as DynamoDB sees it.
+    pub async fn age(&self, person: &str, item: &str) {
+        let past = SystemTime::now() - Duration::from_secs(60);
+        let past = past.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        self.dynamodb
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(format!("owner#user:{person}")))
+            .key("sk", AttributeValue::S(item.into()))
+            .update_expression("SET kept = :past")
+            .condition_expression("attribute_type(kept, :number)")
+            .expression_attribute_values(":past", AttributeValue::N(past.to_string()))
+            .expression_attribute_values(":number", AttributeValue::S("N".into()))
+            .send()
+            .await
+            .unwrap();
     }
 
     /// What one query for all that a person has returns.
@@ -271,7 +329,7 @@ impl Deployment {
             .table_name(&self.table)
             .key("pk", text(format!("owner#user:{person}")))
             .key("sk", text(format!("tunnel#{}", code.name)))
-            .update_expression("SET node_id = :node, mappings = :mappings")
+            .update_expression("SET kept = :node, mappings = :mappings")
             .condition_expression("id = :id")
             .expression_attribute_values(":id", text(code.tunnel.to_string()))
             .expression_attribute_values(":node", text("mi-0123456789abcdef0".into()))
@@ -297,18 +355,29 @@ impl Deployment {
 pub struct Answer {
     pub status: u16,
     pub kind: Option<String>,
+    /// The header of that name.
+    pub retry_after: Option<String>,
     pub body: Value,
 }
 
 impl From<Response<Body>> for Answer {
     fn from(response: Response<Body>) -> Answer {
-        let kind = response.headers().get("content-type");
+        let header = |name| {
+            let value = response.headers().get(name)?;
+            Some(value.to_str().unwrap().to_owned())
+        };
         Answer {
             status: response.status().as_u16(),
-            kind: kind.map(|kind| kind.to_str().unwrap().to_owned()),
+            kind: header("content-type"),
+            retry_after: header("retry-after"),
             body: serde_json::from_slice(response.body()).unwrap_or(Value::Null),
         }
     }
+}
+
+fn broker(config: &SdkConfig, settings: Settings) -> Broker {
+    let tunnels = Tunnels::new(config, settings);
+    Broker::new(sign_in(), "the-build".into(), tunnels)
 }
 
 /// The table as the construct makes it.
@@ -336,6 +405,14 @@ async fn create_table(dynamodb: &aws_sdk_dynamodb::Client, table: &str) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    let expiry = TimeToLiveSpecification::builder()
+        .enabled(true)
+        .attribute_name("kept");
+    let expiry = dynamodb
+        .update_time_to_live()
+        .table_name(table)
+        .time_to_live_specification(expiry.build().unwrap());
+    expiry.send().await.unwrap();
 }
 
 /// The node role, which AWS wants to be there. The emulator checks no signature, so

@@ -31,7 +31,8 @@ async fn main() -> Result<(), Error> {
         deployment: setting("ZAE_TUNNEL_DEPLOYMENT")?,
         table: setting("ZAE_TUNNEL_TABLE")?,
         node_role: setting("ZAE_TUNNEL_NODE_ROLE")?,
-        code_life: minutes("ZAE_TUNNEL_CODE_MINUTES")?,
+        code_life: Duration::from_mins(number("ZAE_TUNNEL_CODE_MINUTES")?.get().into()),
+        code_limit: number("ZAE_TUNNEL_CODE_LIMIT")?,
     };
     let broker = Arc::new(Broker::new(sign_in, build, Tunnels::new(&aws()?, settings)));
     run(service_fn(move |request: Request| {
@@ -45,10 +46,9 @@ fn setting(name: &str) -> Result<String, Error> {
     std::env::var(name).map_err(|error| format!("{name}: {error}").into())
 }
 
-fn minutes(name: &str) -> Result<Duration, Error> {
-    let minutes = setting(name)?.parse::<NonZeroU32>();
-    let minutes = minutes.map_err(|error| format!("{name}: {error}"))?;
-    Ok(Duration::from_mins(minutes.get().into()))
+fn number(name: &str) -> Result<NonZeroU32, Error> {
+    let number = setting(name)?.parse();
+    number.map_err(|error| format!("{name}: {error}").into())
 }
 
 /// How to call AWS, all from the variables Lambda sets. Nothing else is looked at for

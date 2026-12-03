@@ -67,7 +67,25 @@ impl Http {
         Ok(answer.into_body())
     }
 
+    /// Sends a request to a server whose answer says nothing to act on when it cannot
+    /// do its part.
+    #[cfg(feature = "sign-in")]
     pub(crate) async fn send(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> Result<Response<Vec<u8>>, Unreachable> {
+        let host = request.uri().authority().map(ToString::to_string);
+        let answer = self.exchange(request).await?;
+        let status = answer.status();
+        if status.is_server_error() || status == http::StatusCode::TOO_MANY_REQUESTS {
+            let host = host.unwrap_or_default();
+            return Err(Unreachable(format!("{host} answered {}", status.as_u16())));
+        }
+        Ok(answer)
+    }
+
+    /// Sends a request, and returns the answer whatever its status.
+    pub(crate) async fn exchange(
         &self,
         request: Request<Vec<u8>>,
     ) -> Result<Response<Vec<u8>>, Unreachable> {
@@ -84,9 +102,6 @@ impl Http {
         let request = reqwest::Request::try_from(request).map_err(failed)?;
         let mut answer = self.0.execute(request).await.map_err(failed)?;
         let status = answer.status();
-        if status.is_server_error() || status == http::StatusCode::TOO_MANY_REQUESTS {
-            return Err(Unreachable(format!("{host} answered {}", status.as_u16())));
-        }
         let mut body = Vec::new();
         while let Some(part) = answer.chunk().await.map_err(failed)? {
             if body.len() + part.len() > LARGEST_ANSWER {

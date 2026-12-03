@@ -17,6 +17,7 @@ use aws_smithy_runtime_api::{
     http::StatusCode,
 };
 use aws_smithy_types::body::SdkBody;
+use serde_json::Value;
 use tokio::sync::Notify;
 
 /// What becomes of a call.
@@ -37,7 +38,7 @@ pub enum Fault {
 /// What AWS says when it refuses a call. None of it is the caller's to read.
 pub const SECRET: &str = "arn:aws:iam::111122223333:role/a-role, not authorized";
 
-/// The faults of the calls that have one, by the call's name. Every other call goes
+/// The faults of the calls that have one, by the call's name as `name` gives it. Every other call goes
 /// on to AWS.
 #[derive(Clone, Debug)]
 pub struct Faults {
@@ -69,6 +70,18 @@ impl Faults {
     }
 }
 
+/// The call's name, and after an `UpdateItem` the first word of what it changes: `SET`,
+/// `ADD` or `DELETE`.
+pub fn name(request: &HttpRequest) -> String {
+    let target = request.headers().get("x-amz-target").unwrap_or_default();
+    let call = target.rsplit('.').next().unwrap_or_default();
+    let body = request.body().bytes().unwrap_or_default();
+    let body: Value = serde_json::from_slice(body).unwrap_or_default();
+    let change = body["UpdateExpression"].as_str().unwrap_or_default();
+    let change = change.split(' ').next().unwrap_or_default();
+    format!("{call} {change}").trim_end().to_owned()
+}
+
 impl HttpClient for Faults {
     fn http_connector(
         &self,
@@ -92,10 +105,9 @@ struct Connector {
 
 impl HttpConnector for Connector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-        let target = request.headers().get("x-amz-target").unwrap_or_default();
-        let call = target.rsplit('.').next().unwrap_or_default();
+        let name = name(&request);
         let mut faults = self.faults.lock().unwrap();
-        match faults.get(call) {
+        match faults.get(&*name) {
             None => self.aws.call(request),
             Some(Fault::Refused) => {
                 let body = format!(r#"{{"__type":"ValidationException","message":"{SECRET}"}}"#);
@@ -109,7 +121,7 @@ impl HttpConnector for Connector {
             }
             Some(fault @ (Fault::LostOnce | Fault::Lost)) => {
                 if let Fault::LostOnce = fault {
-                    faults.remove(call);
+                    faults.remove(&*name);
                 }
                 let call = self.aws.call(request);
                 HttpConnectorFuture::new(async move {

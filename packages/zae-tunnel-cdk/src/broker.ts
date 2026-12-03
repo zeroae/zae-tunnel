@@ -93,6 +93,14 @@ export interface BrokerProps {
   readonly registrationCodeLife?: Duration;
 
   /**
+   * How many registration codes an owner gets within one code's life, used or not: up
+   * to 1000.
+   *
+   * @default 10
+   */
+  readonly registrationCodeLimit?: number;
+
+  /**
    * Whether the deployment is meant to be thrown away.
    *
    * By default the table, the signing key and the user pool stay when the stack is
@@ -158,6 +166,8 @@ export class Broker extends Construct {
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      // In every item the broker writes: a time, or the node that keeps it for good.
+      timeToLiveAttribute: "kept",
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: keep },
       deletionProtection: keep,
       removalPolicy,
@@ -246,9 +256,17 @@ export class Broker extends Construct {
           actions: ["ssm:StartSession"],
           resources: [arn(`document/${sessionDocument.ref}`)],
         }),
-        // Neither call has a resource to name.
+        // Only activations that carry this deployment's tag. This call and the next
+        // two have no resource to name.
         new iam.PolicyStatement({
-          actions: ["ssm:CreateActivation", "ssm:DeleteActivation"],
+          actions: ["ssm:CreateActivation"],
+          resources: ["*"],
+          conditions: {
+            StringEquals: { [`aws:RequestTag/${DEPLOYMENT_TAG}`]: deployment },
+          },
+        }),
+        new iam.PolicyStatement({
+          actions: ["ssm:DeleteActivation", "ssm:DescribeActivations"],
           resources: ["*"],
         }),
         // Creating an activation that carries tags needs this too, on the role it
@@ -280,8 +298,8 @@ export class Broker extends Construct {
       code: lambda.Code.fromAsset(program),
       role: brokerRole,
       logGroup,
-      // The broker answers within 22 seconds, whatever AWS does.
-      timeout: Duration.seconds(25),
+      // The broker answers within 26 seconds, whatever AWS does.
+      timeout: Duration.seconds(28),
       environment: {
         // The program's own hash, so that only a new program is a new build.
         ZAE_TUNNEL_BUILD: createHash("sha256")
@@ -296,6 +314,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
         ZAE_TUNNEL_CODE_MINUTES: codeMinutes(props.registrationCodeLife),
+        ZAE_TUNNEL_CODE_LIMIT: codeLimit(props.registrationCodeLimit),
       },
     });
 
@@ -512,6 +531,16 @@ function codeMinutes(life = Duration.minutes(10)): string {
     );
   }
   return String(seconds / 60);
+}
+
+function codeLimit(limit = 10): string {
+  // Their count is one item of the table, which has a size.
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new Error(
+      `registrationCodeLimit takes a whole number, from 1 to 1000, not ${limit}`,
+    );
+  }
+  return String(limit);
 }
 
 function formatted(

@@ -22,27 +22,30 @@ CloudFormation names the roles and policies, after the stack and the construct's
 - A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda behind it with its log group. Logs are kept for a month.
 - A DynamoDB table, and the KMS key that signs grants (about $1 a month, the only fixed cost).
-- The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates.
+- The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations when it lists or deletes them, so it may list and delete any of the region's; the broker deletes only those with its deployment's tag.
 - The node role, which a box's registration is given.
 
 It creates no bucket and no network.
 
-For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name. A code that runs out unused leaves its activation, which nobody can use any more. The broker deletes it when its owner next asks for the same name; one whose record was lost on the way stays, of no use to anybody.
+For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name.
+
+An owner gets at most `registrationCodeLimit` codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A box keeps its managed node when its activation goes.
 
 ## Settings
 
 All are optional.
 
-| Setting                | What it is                                                                        |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `domains`              | Domain names for the broker, each with its certificate                            |
-| `pageRedirects`        | The addresses a browser client's page may be sent back to after sign-in           |
-| `pageOrigins`          | The origins whose pages may call the broker                                       |
-| `registrationCodeLife` | How long a registration code can be used: 10 minutes, or up to an hour            |
-| `disposable`           | `true` for a deployment meant to be thrown away                                   |
-| `roleNameFormat`       | The format of role names, such as `PowerUserPB-{name}`                            |
-| `policyNameFormat`     | The format of policy names. Every policy is a managed policy; no role has another |
-| `permissionsBoundary`  | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
+| Setting                 | What it is                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `domains`               | Domain names for the broker, each with its certificate                            |
+| `pageRedirects`         | The addresses a browser client's page may be sent back to after sign-in           |
+| `pageOrigins`           | The origins whose pages may call the broker                                       |
+| `registrationCodeLife`  | How long a registration code can be used: 10 minutes, or up to an hour            |
+| `registrationCodeLimit` | How many codes an owner gets within one code's life: 10, or up to 1000            |
+| `disposable`            | `true` for a deployment meant to be thrown away                                   |
+| `roleNameFormat`        | The format of role names, such as `PowerUserPB-{name}`                            |
+| `policyNameFormat`      | The format of policy names. Every policy is a managed policy; no role has another |
+| `permissionsBoundary`   | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
 
 In a format, `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
 

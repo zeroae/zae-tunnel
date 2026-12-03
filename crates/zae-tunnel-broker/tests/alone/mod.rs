@@ -3,7 +3,7 @@
 // Each test program uses a part of it.
 #![allow(dead_code)]
 
-use std::time::Duration;
+use std::{num::NonZeroU32, time::Duration};
 
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use aws_smithy_runtime_api::client::{
@@ -43,6 +43,7 @@ pub fn broker_with(sign_in: SignIn, aws: impl HttpConnector + 'static) -> Broker
         table: "a-table".into(),
         node_role: "a-role".into(),
         code_life: Duration::from_secs(600),
+        code_limit: NonZeroU32::new(10).unwrap(),
     };
     Broker::new(sign_in, "the-build".into(), Tunnels::new(&config, settings))
 }
