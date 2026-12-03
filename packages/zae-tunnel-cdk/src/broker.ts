@@ -5,6 +5,7 @@ import {
   Aws,
   Duration,
   Fn,
+  Lazy,
   RemovalPolicy,
   Stack,
   Tags,
@@ -288,12 +289,18 @@ export class Broker extends Construct {
       scopePermissionToRoute: false,
     });
     const origins = (props.pageOrigins ?? []).map(origin);
+    const domains = props.domains ?? [];
+    const addresses = domains.map(({ domainName }) => address(domainName));
     // Every path needs a token except the ones added below.
-    const api = new apigateway.HttpApi(this, "Api", {
+    const api: apigateway.HttpApi = new apigateway.HttpApi(this, "Api", {
       apiName: name,
       defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
         authorizerName: name,
-        jwtAudience: [signIn.clientId],
+        // Only the broker's own addresses. With a client's id here, API Gateway
+        // would take a token that names no audience.
+        jwtAudience: Lazy.list({
+          produce: () => [api.apiEndpoint, ...addresses],
+        }),
       }),
       defaultAuthorizationScopes: [signIn.scope],
       corsPreflight: origins.length
@@ -327,7 +334,6 @@ export class Broker extends Construct {
     });
     // AWS's own address stays open beside them: it checks the same token, and
     // whoever was given it before a domain was added still has only that.
-    const domains = props.domains ?? [];
     this.domainNames = domains.map(({ domainName, certificate }) => {
       const domain = new apigateway.DomainName(this, `Domain-${domainName}`, {
         domainName,
@@ -336,9 +342,7 @@ export class Broker extends Construct {
       new apigateway.ApiMapping(domain, "Mapping", { api, domainName: domain });
       return domain;
     });
-    this.url = domains[0]
-      ? `https://${domains[0].domainName}`
-      : api.apiEndpoint;
+    this.url = addresses[0] ?? api.apiEndpoint;
   }
 
   /** The user pool, and what a person needs to sign in to it. */
@@ -354,6 +358,8 @@ export class Broker extends Construct {
       signInAliases: { email: true },
       signInCaseSensitive: false,
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+      // The least of Cognito's plans with managed login.
+      featurePlan: cognito.FeaturePlan.ESSENTIALS,
       deletionProtection: keep,
       removalPolicy,
     });
@@ -364,6 +370,8 @@ export class Broker extends Construct {
       cognitoDomain: {
         domainPrefix: `${name}-${Fn.select(0, Fn.split("-", stackId))}`,
       },
+      // Only managed login gives a token the audience it is asked for.
+      managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
     });
     const brokerScope = new cognito.ResourceServerScope({
       scopeName: "broker",
@@ -377,6 +385,7 @@ export class Broker extends Construct {
     const client = userPool.addClient("Client", {
       userPoolClientName: name,
       generateSecret: false,
+      enableTokenRevocation: true,
       preventUserExistenceErrors: true,
       supportedIdentityProviders: [
         cognito.UserPoolClientIdentityProvider.COGNITO,
@@ -396,6 +405,14 @@ export class Broker extends Construct {
     // Left out, Cognito also lets a client send a person's password.
     const cfnClient = client.node.defaultChild as cognito.CfnUserPoolClient;
     cfnClient.explicitAuthFlows = ["ALLOW_REFRESH_TOKEN_AUTH"];
+    // Cognito's own look. Managed login shows no page to a client without one.
+    const branding = new cognito.CfnManagedLoginBranding(this, "Branding", {
+      userPoolId: userPool.userPoolId,
+      clientId: client.userPoolClientId,
+      useCognitoProvidedValues: true,
+    });
+    // A style is for a pool whose domain is on managed login.
+    branding.node.addDependency(domain);
     return {
       issuer: userPool.userPoolProviderUrl,
       address: domain.baseUrl(),
@@ -494,6 +511,25 @@ function pageAddress(address: string): URL | undefined {
   const safe =
     url.protocol === "https:" || (url.protocol === "http:" && loopback);
   return safe && !url.hostname.includes("*") ? url : undefined;
+}
+
+/**
+ * The broker's URL at a domain name, in the one form that a client sends and a token
+ * names. It is compared as it is written.
+ */
+function address(domainName: string): string {
+  const name = domainName.toLowerCase();
+  const url = `https://${name}`;
+  if (
+    name.includes("*") ||
+    !URL.canParse(url) ||
+    new URL(url).hostname !== name
+  ) {
+    throw new Error(
+      `domains takes names of one address each, such as tunnel.example.com, with no wildcard, not "${domainName}"`,
+    );
+  }
+  return url;
 }
 
 function redirect(address: string): string {

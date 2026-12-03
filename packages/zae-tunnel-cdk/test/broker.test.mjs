@@ -106,6 +106,8 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::Cognito::UserPoolDomain": 1,
     "AWS::Cognito::UserPoolClient": 1,
     "AWS::Cognito::UserPoolResourceServer": 1,
+    // The look of the sign-in pages, which do not load without one.
+    "AWS::Cognito::ManagedLoginBranding": 1,
     "AWS::ApiGatewayV2::Api": 1,
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
@@ -204,6 +206,41 @@ test("only people the owner adds can sign in, with PKCE and a loopback redirect"
   for (const { UserPoolId } of [client, server, domain]) {
     assert.equal(text(UserPoolId), "{UserPool}");
   }
+});
+
+test("people sign in with managed login, which names a token's audience", () => {
+  const { resources } = deployment();
+  const [[, domain]] = Object.entries(resources).filter(
+    ([, { Type }]) => Type === "AWS::Cognito::UserPoolDomain",
+  );
+  const [[, branding]] = Object.entries(resources).filter(
+    ([, { Type }]) => Type === "AWS::Cognito::ManagedLoginBranding",
+  );
+
+  assert.equal(domain.Properties.ManagedLoginVersion, 2);
+  assert.equal(
+    only(resources, "AWS::Cognito::UserPool").UserPoolTier,
+    "ESSENTIALS",
+  );
+  assert.deepEqual(
+    mapValues(branding.Properties, (value) => value === true || text(value)),
+    {
+      UserPoolId: "{UserPool}",
+      ClientId: "{UserPoolClient}",
+      UseCognitoProvidedValues: true,
+    },
+  );
+  // A style is for a pool whose domain is on managed login already.
+  assert.deepEqual(
+    branding.DependsOn.map((id) => resources[id].Type),
+    ["AWS::Cognito::UserPoolDomain"],
+  );
+});
+
+test("a person who signs out can revoke their refresh token", () => {
+  const client = only(deployment().resources, "AWS::Cognito::UserPoolClient");
+
+  assert.equal(client.EnableTokenRevocation, true);
 });
 
 test("the sign-in address is unique to the stack and does not show the account", () => {
@@ -374,13 +411,23 @@ test("every route but the metadata document's needs a token of ours", () => {
   assert.deepEqual(authorizer.IdentitySource, [
     "$request.header.Authorization",
   ]);
-  assert.deepEqual(authorizer.JwtConfiguration.Audience.map(text), [
-    "{UserPoolClient}",
-  ]);
   assert.equal(
     text(authorizer.JwtConfiguration.Issuer),
     "{UserPool.ProviderURL}",
   );
+});
+
+/** The audiences the authorizer takes, with no client's id among them. */
+const audiences = (resources) =>
+  only(
+    resources,
+    "AWS::ApiGatewayV2::Authorizer",
+  ).JwtConfiguration.Audience.map(text);
+
+test("the broker takes a token for its own address, and for no client's id", () => {
+  // API Gateway reads a token's `client_id` in place of an audience it does not
+  // have, so an entry that is one would take a token for any broker.
+  assert.deepEqual(audiences(deployment().resources), ["{Api.ApiEndpoint}"]);
 });
 
 test("API Gateway may call the Lambda for every route of the API, and of no other", () => {
@@ -489,6 +536,49 @@ test("a broker with a domain still answers at AWS's own address", () => {
     only(resources, "AWS::ApiGatewayV2::Api").DisableExecuteApiEndpoint,
     true,
   );
+});
+
+test("the broker takes a token for each of its addresses, as a client writes them", () => {
+  const given = [
+    ...domains,
+    { domainName: "C.Example.COM", certificate: certificate("c") },
+  ];
+  const { resources } = deployment({ props: { domains: given } });
+
+  assert.deepEqual(audiences(resources), [
+    "{Api.ApiEndpoint}",
+    "https://tunnel.example.com",
+    "https://b.example.com",
+    "https://c.example.com",
+  ]);
+  for (const { domainName } of given) {
+    const props = { domains: given.filter((d) => d.domainName === domainName) };
+    const { broker, resources } = deployment({ props });
+    assert.equal(broker.url, new URL(`https://${domainName}/`).origin);
+    assert.ok(audiences(resources).includes(broker.url));
+  }
+});
+
+test("a domain that is no one address is refused", () => {
+  for (const domainName of [
+    "*.example.com",
+    "https://example.com",
+    "example.com/",
+    "example.com:8443",
+    "a b",
+    "",
+  ]) {
+    assert.throws(
+      () =>
+        deployment({
+          props: { domains: [{ domainName, certificate: certificate("a") }] },
+        }),
+      (error) =>
+        error.message.startsWith("domains ") &&
+        error.message.endsWith(`"${domainName}"`),
+      domainName,
+    );
+  }
 });
 
 test("adding, reordering or removing a domain replaces no other", () => {
@@ -710,6 +800,7 @@ test("everything carries the deployment's id in its name", () => {
   // These have no name of their own. The sign-in address has a test above.
   const unnamed = [
     "AWS::Cognito::UserPoolDomain",
+    "AWS::Cognito::ManagedLoginBranding",
     "AWS::ApiGatewayV2::Stage",
     "AWS::ApiGatewayV2::Integration",
     "AWS::ApiGatewayV2::Route",
@@ -743,6 +834,7 @@ test("everything that takes tags carries the deployment's id in one", () => {
     "AWS::Cognito::UserPoolDomain",
     "AWS::Cognito::UserPoolClient",
     "AWS::Cognito::UserPoolResourceServer",
+    "AWS::Cognito::ManagedLoginBranding",
     "AWS::ApiGatewayV2::Authorizer",
     "AWS::ApiGatewayV2::Integration",
     "AWS::ApiGatewayV2::Route",
