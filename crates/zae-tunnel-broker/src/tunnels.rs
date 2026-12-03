@@ -20,7 +20,7 @@ use aws_smithy_types::timeout::TimeoutConfig;
 use aws_types::SdkConfig;
 
 use serde::Serialize;
-use tokio::time::timeout;
+use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
 use zae_tunnel_types::{
     CountedCode, Kept, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord,
@@ -47,6 +47,9 @@ const KEPT_LONGER: Duration = Duration::from_hours(24);
 /// A backlog then goes over several, and makes none of them slow.
 const SWEEP: Duration = Duration::from_secs(2);
 const SWEEP_MOST: usize = 20;
+/// How long each deletion of a sweep may take, so that one that hangs keeps none of the
+/// others.
+const SWEEP_EACH: Duration = Duration::from_millis(400);
 
 /// What the broker knows of its own deployment.
 #[derive(Clone, Debug)]
@@ -435,13 +438,7 @@ impl Tunnels {
     /// Deletes an activation that nobody can use, or will be given. One that is left
     /// when that fails runs out by itself, and a later sweep deletes it.
     async fn deactivate(&self, activation: String) {
-        let deleted = self.ssm.delete_activation().activation_id(activation);
-        match deleted.send().await {
-            // Another call has deleted it.
-            Err(error) if error.as_service_error().is_some_and(is_gone) => {}
-            Err(error) => tracing::warn!("DeleteActivation: {}", DisplayErrorContext(error)),
-            Ok(_) => {}
-        }
+        delete(self.ssm.clone(), activation).await;
     }
 
     /// Deletes activations of this deployment that ran out, also those that no record
@@ -454,34 +451,50 @@ impl Tunnels {
     }
 
     async fn delete_expired(&self) {
-        let filter = DescribeActivationsFilter::builder()
+        let of_the_role = DescribeActivationsFilter::builder()
             .filter_key(DescribeActivationsFilterKeys::IamRole)
             .filter_values(&self.settings.node_role)
             .build();
-        let mut pages = self
-            .ssm
-            .describe_activations()
-            .filters(filter)
-            .into_paginator()
-            .page_size(50)
-            .send();
         let mut left = SWEEP_MOST;
-        while left > 0
-            && let Some(page) = pages.next().await
-        {
-            let page = match page {
-                Ok(page) => page.activation_list.unwrap_or_default(),
-                Err(error) => {
-                    tracing::warn!("DescribeActivations: {}", DisplayErrorContext(error));
-                    return;
+        // Of the node role first, which are few. The role's name changes with the
+        // format of names, so then of any.
+        for filter in [Some(of_the_role), None] {
+            let mut pages = self
+                .ssm
+                .describe_activations()
+                .set_filters(filter.map(|filter| vec![filter]))
+                .into_paginator()
+                .page_size(50)
+                .send();
+            while let Some(page) = pages.next().await {
+                let page = match page {
+                    Ok(page) => page.activation_list.unwrap_or_default(),
+                    Err(error) => {
+                        tracing::warn!("DescribeActivations: {}", DisplayErrorContext(error));
+                        return;
+                    }
+                };
+                let expired = page.into_iter().filter(|a| self.is_expired(a));
+                let mut ids = expired.filter_map(|a| a.activation_id).peekable();
+                while ids.peek().is_some() {
+                    left -= self.delete_each(ids.by_ref().take(left)).await;
+                    if left == 0 {
+                        return;
+                    }
                 }
-            };
-            let expired = page.into_iter().filter(|a| self.is_expired(a));
-            for activation in expired.filter_map(|a| a.activation_id).take(left) {
-                self.deactivate(activation).await;
-                left -= 1;
             }
         }
+    }
+
+    /// Deletes these at the same time, and returns how many are gone.
+    async fn delete_each(&self, activations: impl Iterator<Item = String>) -> usize {
+        let mut deletions = JoinSet::new();
+        for activation in activations {
+            let deletion = delete(self.ssm.clone(), activation);
+            deletions.spawn(timeout(SWEEP_EACH, deletion));
+        }
+        let gone = deletions.join_all().await;
+        gone.into_iter().filter(|gone| *gone == Ok(true)).count()
     }
 
     /// Whether an activation is this deployment's and can register nothing any more, as
@@ -515,6 +528,20 @@ fn counted(record: &TunnelRecord) -> CountedCode {
     CountedCode {
         expires: record.code_expires,
         tunnel: record.id.clone(),
+    }
+}
+
+/// Deletes an activation, and returns whether it is gone.
+async fn delete(ssm: aws_sdk_ssm::Client, activation: String) -> bool {
+    let deleted = ssm.delete_activation().activation_id(activation);
+    match deleted.send().await {
+        Ok(_) => true,
+        // Another call has deleted it.
+        Err(error) if error.as_service_error().is_some_and(is_gone) => true,
+        Err(error) => {
+            tracing::warn!("DeleteActivation: {}", DisplayErrorContext(error));
+            false
+        }
     }
 }
 

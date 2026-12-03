@@ -105,6 +105,40 @@ async fn a_backlog_of_expired_activations_makes_no_registration_slow() {
     }
 }
 
+/// Those that AWS does not delete are listed first, and at each registration.
+#[tokio::test(start_paused = true)]
+async fn activations_that_are_not_deleted_do_not_keep_the_rest_from_being() {
+    for kind in ["stuck", "refused"] {
+        let mut page: Vec<_> = (0..25).map(|n| expired(&format!("{kind}-{n}"))).collect();
+        page.extend([expired("one"), expired("two")]);
+        let mut backlog = Backlog::new([], Duration::ZERO, Duration::ZERO);
+        backlog.page = Value::Array(page);
+        backlog.others = Some(json!([]));
+        let took = register_with(&backlog).await;
+
+        assert!(took <= Duration::from_millis(2100), "{took:?} {kind}");
+        let mut deleted = backlog.deleted.lock().unwrap().clone();
+        deleted.sort();
+        assert_eq!(deleted, ["one", "two"], "{kind}");
+    }
+}
+
+/// The node role's name changes with the format of names.
+#[tokio::test(start_paused = true)]
+async fn activations_of_an_earlier_node_role_are_deleted_too() {
+    let mut backlog = Backlog::new([expired("new-role")], Duration::ZERO, Duration::ZERO);
+    let mut old = expired("old-role");
+    old["IamRole"] = json!("another-role");
+    let mut another = expired("another");
+    another["Tags"] = json!([{"Key": "zae-tunnel-deployment", "Value": "another"}]);
+    backlog.others = Some(json!([another, old]));
+    register_with(&backlog).await;
+
+    let mut deleted = backlog.deleted.lock().unwrap().clone();
+    deleted.sort();
+    assert_eq!(deleted, ["new-role", "old-role"]);
+}
+
 /// The emulator makes none of the rest, so this is what AWS may answer.
 #[tokio::test(start_paused = true)]
 async fn only_what_aws_says_ran_out_and_is_the_deployments_is_deleted() {
@@ -137,7 +171,7 @@ async fn only_what_aws_says_ran_out_and_is_the_deployments_is_deleted() {
     deleted.sort();
     deleted.dedup();
     assert_eq!(deleted, ["role", "used"]);
-    // Only of the node role, so that what another has made is not read.
+    // Of the node role first, so that another's are not read while there is a backlog.
     let asked = backlog.asked.lock().unwrap().clone();
     let filter = json!([{"FilterKey": "IamRole", "FilterValues": ["a-role"]}]);
     assert!(!asked.is_empty());
@@ -169,10 +203,12 @@ fn expired(id: &str) -> Value {
 }
 
 /// AWS, with pages of activations that do not end. It lists and deletes each in a time
-/// of its own, and does the rest at once.
+/// of its own, and does the rest at once. One whose id says so it does not delete.
 #[derive(Clone, Debug)]
 struct Backlog {
     page: Value,
+    /// What is listed with no filter. With it, each list is one page.
+    others: Option<Value>,
     lists: Duration,
     deletes: Duration,
     asked: Arc<Mutex<Vec<Value>>>,
@@ -183,6 +219,7 @@ impl Backlog {
     fn new<const N: usize>(page: [Value; N], lists: Duration, deletes: Duration) -> Backlog {
         Backlog {
             page: Value::Array(page.into()),
+            others: None,
             lists,
             deletes,
             asked: Arc::default(),
@@ -199,17 +236,30 @@ impl HttpConnector for Backlog {
         HttpConnectorFuture::new(async move {
             let body = match &*call {
                 "DescribeActivations" => {
+                    let filtered = asked["Filters"].is_array();
                     let page = {
                         let mut pages = aws.asked.lock().unwrap();
                         pages.push(asked);
                         pages.len().to_string()
                     };
                     tokio::time::sleep(aws.lists).await;
-                    json!({"ActivationList": aws.page, "NextToken": page})
+                    match aws.others {
+                        Some(others) if !filtered => json!({"ActivationList": others}),
+                        Some(_) => json!({"ActivationList": aws.page}),
+                        None => json!({"ActivationList": aws.page, "NextToken": page}),
+                    }
                 }
                 "DeleteActivation" => {
                     tokio::time::sleep(aws.deletes).await;
                     let id = asked["ActivationId"].as_str().unwrap().to_owned();
+                    if id.starts_with("stuck") {
+                        return std::future::pending().await;
+                    }
+                    if id.starts_with("refused") {
+                        let body = json!({"__type": "TooManyUpdates"}).to_string();
+                        let status = StatusCode::try_from(400).unwrap();
+                        return Ok(HttpResponse::new(status, SdkBody::from(body)));
+                    }
                     aws.deleted.lock().unwrap().push(id);
                     json!({})
                 }

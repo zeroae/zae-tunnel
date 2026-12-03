@@ -662,6 +662,13 @@ async fn a_call_with_no_persons_verified_token_is_not_served() {
         claims(json!({})),
         claims(json!({"username": ALICE})),
         claims(json!({"sub": ""})),
+        claims(json!({"sub": ALICE})),
+        // Another client's of the same pool, and no access token.
+        claims(json!({"sub": ALICE, "token_use": "access", "client_id": "another"})),
+        claims(json!({"sub": ALICE, "token_use": "access"})),
+        claims(json!({"sub": ALICE, "token_use": "id", "client_id": "the-client"})),
+        claims(json!({"sub": ALICE, "client_id": "the-client"})),
+        claims(json!({"sub": "", "token_use": "access", "client_id": "the-client"})),
         // An agent's, when its route comes to be.
         json!({"iam": {"userId": format!("AROAEXAMPLE:{ALICE}"), "accountId": "111122223333"}}),
         json!({"lambda": {"sub": ALICE}}),

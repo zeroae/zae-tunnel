@@ -89,8 +89,9 @@
 //! An owner gets at most so many codes within one code's life, a setting of the
 //! deployment. A code counts from when it is asked for until it runs out, used or not,
 //! so from the one to the other no more than the limit are asked for. A call that is
-//! refused or fails counts while it is under way, and no longer. Past the limit a call is refused before its name is looked at, and
-//! its answer has the seconds to wait, as `retry_after` and as the header of RFC 9110:
+//! refused or fails counts while it is under way, and no longer. Past the limit a call
+//! is refused before its name is reserved, and its answer has the seconds to wait, as
+//! `retry_after` and as the header of RFC 9110:
 //!
 //! ```json
 //! {
@@ -222,13 +223,13 @@ impl Broker {
     }
 
     async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request)?;
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
         let tunnels = self.tunnels.list(&caller.owner).await?;
         Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
     }
 
     async fn register(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request)?;
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
         let body = Some(request.body()).filter(|body| body.len() <= LARGEST_BODY);
         let body = body.and_then(|body| serde_json::from_slice(body).ok());
         let Registration { name } = body.ok_or(Refusal::InvalidRequest)?;
