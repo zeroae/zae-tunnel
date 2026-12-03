@@ -2993,6 +2993,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zae-tunnel-types"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"

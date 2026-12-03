@@ -1,0 +1,15 @@
+[package]
+name = "zae-tunnel-types"
+description = "What the broker records of a tunnel, shared with the client, the core and the agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
