@@ -6,8 +6,11 @@ mod two_cores;
 use std::time::Duration;
 
 use bytes::Bytes;
-use two_cores::{End, TwoCores, forge};
-use zae_tunnel_core::session::{Event, Input, Settings};
+use two_cores::{End, Random, TwoCores, agent_role, client_role, forge, random, time};
+use zae_tunnel_core::session::{
+    Error, Event, Input, Settings,
+    plain::{self, PlainSession},
+};
 
 const ENDS: [End; 2] = [End::Client, End::Agent];
 
@@ -251,5 +254,39 @@ fn other(end: End) -> End {
     match end {
         End::Client => End::Agent,
         End::Agent => End::Client,
+    }
+}
+
+/// What a plain session says has happened.
+fn plain_events(session: &mut PlainSession<Random>, now: u64) -> Vec<plain::Event> {
+    let mut events = Vec::new();
+    for _ in 0..100 {
+        match session.poll(time(now)) {
+            plain::Output::Event(event) => events.push(event),
+            plain::Output::Send(_) => {}
+            plain::Output::Wait(_) => return events,
+        }
+    }
+    panic!("it goes on and on");
+}
+
+/// A plain session that carries streams says it too.
+#[test]
+fn a_plain_session_is_connected_again_and_ends_when_it_is_gone() {
+    for role in [client_role(), agent_role()] {
+        let mut session = PlainSession::new(role, Settings::default(), random(1));
+        let now = 1_764_633_600_000;
+        let token = "token";
+        session.handle(time(now), plain::Input::Connected { token });
+        session.handle(time(now), plain::Input::Disconnected);
+        let reconnect = [plain::Event::Reconnect];
+        assert_eq!(plain_events(&mut session, now), reconnect);
+        session.handle(time(now), plain::Input::Disconnected);
+        assert_eq!(plain_events(&mut session, now), []);
+        assert_eq!(plain_events(&mut session, now + 1000), reconnect);
+
+        session.handle(time(now + 1000), plain::Input::Lost);
+        let lost = plain::Event::Ended(plain::Error::Session(Error::Lost));
+        assert_eq!(plain_events(&mut session, now + 1000), [lost]);
     }
 }

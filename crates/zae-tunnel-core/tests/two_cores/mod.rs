@@ -2,6 +2,7 @@
 //! their messages, and owns the clock and the randomness.
 #![allow(dead_code)]
 
+pub mod plain;
 pub mod tunnel;
 
 use std::collections::BTreeMap;
