@@ -26,6 +26,7 @@ pub fn settings() -> Settings {
         unreachable: Duration::from_millis(200),
         refused: Duration::from_millis(400),
         settle: Duration::from_millis(50),
+        ..Settings::default()
     }
 }
 

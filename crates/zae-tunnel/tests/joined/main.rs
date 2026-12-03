@@ -1,0 +1,501 @@
+//! The client's driver and the agent's, joined directly. The client calls a broker that
+//! stands in for a deployment's, and the WebSocket that it opens is the agent's own:
+//! there is no AWS, and nothing that acts as its session service.
+
+mod ends;
+
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use ends::{Ends, payload, settings};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    time::{Instant, timeout},
+};
+use zae_tunnel_agent::{Event, Settings};
+use zae_tunnel_client::{AccessToken, Error, Refusal};
+use zae_tunnel_core::{session::Received, tunnel};
+use zae_tunnel_native::driver::{Happened, StreamError};
+use zae_tunnel_rust_example::{Shown, show};
+
+#[tokio::test]
+async fn a_program_reaches_an_app_on_a_box() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    stream.read_exact(&mut answer).await.unwrap();
+
+    assert_eq!(&answer, b"hello");
+    // The other end of each way is its own.
+    stream.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    stream.read_to_end(&mut rest).await.unwrap();
+    assert_eq!(rest, b"");
+}
+
+#[tokio::test]
+async fn what_crosses_the_clients_socket_is_encrypted() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let sent = payload(100_000);
+
+    let stream = ends.client.connect("home", "echo").await.unwrap();
+    let (mut receiver, mut sender) = tokio::io::split(stream);
+    let mut answer = vec![0; sent.len()];
+    let (written, read) = tokio::join!(sender.write_all(&sent), receiver.read_exact(&mut answer));
+    written.unwrap();
+    read.unwrap();
+    assert!(answer == sent);
+
+    let crossed = ends.crossed();
+    // What is in the clear there is found, and each way has carried all.
+    assert!(crossed.has(b"the-token-of-session-1"));
+    assert!(crossed.bytes() > 2 * sent.len());
+    for part in sent.chunks(16).step_by(100) {
+        assert!(!crossed.has(part));
+    }
+}
+
+#[tokio::test]
+async fn the_example_shows_what_crossed() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+
+    let shown = show(ends.client.broker(), token, "home", "echo").await;
+
+    let shown = shown.unwrap();
+    assert!(shown.echoed > 50_000);
+    assert!(shown.crossed > 2 * shown.echoed);
+    let expected = Shown {
+        before: 0,
+        after: 1,
+        token_crossed: true,
+        payload_crossed: false,
+        ..shown.clone()
+    };
+    assert_eq!(shown, expected);
+    assert!(
+        shown
+            .to_string()
+            .ends_with("token is among them: yes\nthe payload is among them: no")
+    );
+
+    let error = show(ends.client.broker(), token, "home", "another").await;
+    assert_eq!(error, Err(Error::Refused(Refusal::MappingUnknown)));
+    let refusal = json!({"error": "tunnel_offline", "message": "why"});
+    ends.state().refusal = Some((409, refusal));
+    let error = show(ends.client.broker(), token, "home", "echo").await;
+    assert_eq!(error, Err(Error::TunnelOffline("why".into())));
+}
+
+#[tokio::test]
+async fn no_session_is_started_before_a_program_connects() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    for (tunnel, mapping) in [("", "echo"), ("a home", "echo"), ("home", "No Name")] {
+        let error = ends.client.connect(tunnel, mapping).await.unwrap_err();
+        assert!(matches!(error, Error::InvalidName(_)), "{error}");
+    }
+    assert_eq!(ends.state().asked, [] as [Value; 0]);
+
+    let _stream = ends.client.connect("home", "echo").await.unwrap();
+
+    let asked = ends.state().asked.clone();
+    let keys: HashSet<_> = asked.iter().map(|it| it["client_key"].clone()).collect();
+    let expected = json!({
+        "tunnel": "home",
+        "mapping": "echo",
+        "client_key": keys.iter().next(),
+        "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+    });
+    assert_eq!(asked, [expected]);
+}
+
+#[tokio::test]
+async fn the_agent_asks_for_the_brokers_keys_when_a_grant_names_one_it_does_not_know() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let keys_asked = async || {
+        ends.client.connect("home", "echo").await.unwrap();
+        ends.state().keys_asked
+    };
+    assert_eq!(keys_asked().await, 1);
+    assert_eq!(keys_asked().await, 1);
+
+    ends.state().shows = vec![1, 2];
+    ends.state().signs_with = 2;
+    assert_eq!(keys_asked().await, 2);
+    assert_eq!(keys_asked().await, 2);
+    ends.state().signs_with = 1;
+    assert_eq!(keys_asked().await, 2);
+}
+
+#[tokio::test]
+async fn a_grant_waits_while_the_broker_does_not_give_its_keys() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().keys_fail = 2;
+
+    ends.client.connect("home", "echo").await.unwrap();
+
+    assert_eq!(ends.state().keys_asked, 3);
+    let told = ends.state().events.clone();
+    let told = told.iter().filter(|it| matches!(it, Event::KeysUnknown(_)));
+    // Once for all that fail alike.
+    assert_eq!(told.count(), 1);
+}
+
+#[tokio::test]
+async fn a_refusal_reaches_the_caller_with_the_agents_reason() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = -3600;
+
+    let error = ends.client.connect("home", "echo").await.unwrap_err();
+
+    assert_eq!(error, Error::Refused(Refusal::GrantExpired));
+    assert_eq!(error.name(), "refused");
+    assert_eq!(error.to_string(), "refused: grant expired");
+    let refused = Event::SessionRefused("refused: grant expired".into());
+    ends.event("refusal", |event| *event == refused).await;
+}
+
+#[tokio::test]
+async fn a_mapping_that_the_box_does_not_have_is_refused_whatever_the_broker_says() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+
+    // The grant is the broker's, for a mapping that the broker's copy has.
+    let stream = ends.client.connect("home", "another").await.unwrap();
+
+    let error = read_to_end(stream).await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+    let named = Error::of(&error).unwrap();
+    assert_eq!(named, &Error::Refused(Refusal::MappingUnknown));
+    assert_eq!(error.to_string(), "refused: mapping unknown");
+}
+
+#[tokio::test]
+async fn a_mapping_that_the_grant_is_not_for_is_refused() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("http").await;
+    ends.state().grants = Some("http".into());
+
+    let stream = ends.client.connect("home", "echo").await.unwrap();
+
+    let error = read_to_end(stream).await.unwrap_err();
+    let named = Error::of(&error).unwrap();
+    assert_eq!(named, &Error::Refused(Refusal::MappingNotAllowed));
+}
+
+#[tokio::test]
+async fn what_the_broker_says_of_a_tunnel_reaches_the_caller_by_its_name() {
+    let ends = Ends::start().await;
+    for (status, code, expected, name) in [
+        (
+            409,
+            "tunnel_offline",
+            Error::TunnelOffline("why".into()),
+            "tunnel offline",
+        ),
+        (
+            404,
+            "no_such_mapping",
+            Error::NoSuchMapping("why".into()),
+            "no such mapping",
+        ),
+        (
+            409,
+            "protocol_unsupported",
+            Error::Refused(Refusal::ProtocolUnsupported),
+            "refused",
+        ),
+    ] {
+        let refusal = json!({"error": code, "message": "why"});
+        ends.state().refusal = Some((status, refusal));
+
+        let error = ends.client.connect("home", "echo").await.unwrap_err();
+
+        assert_eq!(error, expected);
+        assert_eq!(error.name(), name);
+    }
+}
+
+#[tokio::test]
+async fn a_tunnel_whose_agent_does_not_answer_is_offline() {
+    let ends = Ends::start().await;
+    ends.state().unserved = true;
+
+    let error = ends.client.connect("home", "echo").await.unwrap_err();
+
+    assert!(matches!(error, Error::TunnelOffline(_)), "{error}");
+}
+
+#[tokio::test]
+async fn whoever_has_no_grant_is_closed_without_a_reason_and_the_box_knows_why() {
+    let ends = Ends::with(impatient()).await;
+    ends.maps_to_app("echo").await;
+
+    let (_link, mut driver, mut socket) = ends.bypassing(None).await;
+    let mut asked = false;
+    let closed = loop {
+        match timeout(Duration::from_secs(10), driver.next(Some(&mut socket))).await {
+            Ok(Happened::Event(event)) => asked |= matches!(event, tunnel::Event::Open { .. }),
+            Ok(happened) => break happened,
+            Err(_) => panic!("nothing closes it"),
+        }
+    };
+
+    assert!(matches!(closed, Happened::Reconnect), "{closed:?}");
+    assert!(!asked);
+    let why = "the channel took too long to open";
+    let refused = Event::SessionRefused(why.into());
+    ends.event("refusal", |event| *event == refused).await;
+    assert_closed_without_a_reason(&ends);
+}
+
+#[tokio::test]
+async fn whoever_has_a_grant_that_is_not_the_brokers_is_closed_likewise() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().signs_with = 2;
+
+    let error = ends.client.connect("home", "echo").await.unwrap_err();
+
+    assert!(matches!(error, Error::SessionLost(_)), "{error}");
+    let refused = |event: &Event| matches!(event, Event::SessionRefused(_));
+    let refused = ends.event("refusal", refused).await;
+    assert_eq!(
+        refused.to_string(),
+        "let nobody into a session: not a client the broker vouched for: a grant that is \
+         not the broker's: it names a key that is not the broker's",
+    );
+    assert_closed_without_a_reason(&ends);
+}
+
+/// The last that the agent sent ends the session, and what it sent says no more than
+/// that.
+fn assert_closed_without_a_reason(ends: &Ends) {
+    let crossed = ends.crossed();
+    let messages = crossed.messages(false).into_iter();
+    let messages: Vec<_> = messages.filter_map(Received::decode).collect();
+    let last: Value = serde_json::from_slice(&messages.last().unwrap().payload).unwrap();
+    assert_eq!(last["SessionState"], "Terminating");
+    for part in ["refused", "grant", "key", "vouched", "too long"] {
+        let says = messages.iter().any(|message| {
+            let text = String::from_utf8_lossy(&message.payload);
+            // What the handshake asks a client to do names a version of AWS's, and such.
+            message.kind() != "input_stream_data" && text.contains(part)
+        });
+        assert!(!says, "{part}");
+    }
+}
+
+#[tokio::test]
+async fn a_session_has_the_mappings_that_the_box_decides_meanwhile() {
+    let ends = Ends::start().await;
+    let (link, mut driver, mut socket) = ends.bypassing(Some("echo")).await;
+    let happened = driver.next(Some(&mut socket)).await;
+    let opened = matches!(happened, Happened::Event(tunnel::Event::Open { .. }));
+    assert!(opened, "{happened:?}");
+    let driven = tokio::spawn(async move {
+        loop {
+            driver.next(Some(&mut socket)).await;
+        }
+    });
+
+    ends.maps_to_app("echo").await;
+    let mut answer = [0; 5];
+    let answered = async {
+        // Until the agent's core is told.
+        loop {
+            let mut stream = link.open("echo").unwrap();
+            stream.write_all(b"hello").await.unwrap();
+            if stream.read_exact(&mut answer).await.is_ok() {
+                return;
+            }
+        }
+    };
+    let answered = timeout(Duration::from_secs(10), answered).await;
+    answered.expect("the session has the mappings that it had");
+    assert_eq!(&answer, b"hello");
+
+    // The core is not told yet, and the box's list is what counts.
+    ends.unmaps("echo");
+    let mut stream = link.open("echo").unwrap();
+    let error = stream.read(&mut answer).await.unwrap_err();
+    let error = error.get_ref().unwrap().downcast_ref::<StreamError>();
+    assert_eq!(error, Some(&StreamError::Refused(Refusal::MappingUnknown)));
+    driven.abort();
+}
+
+#[tokio::test]
+async fn each_end_gives_its_core_the_systems_randomness_and_the_real_time() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let millis = || {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        u64::try_from(since.as_millis()).unwrap()
+    };
+    let began = millis();
+    for _ in 0..2 {
+        ends.client.connect("home", "echo").await.unwrap();
+    }
+
+    for by_client in [true, false] {
+        let crossed = ends.crossed();
+        let messages = crossed.messages(by_client);
+        assert!(messages.len() > 4);
+        // Where AWS's protocol has a message's date, and its id.
+        let dates = messages.iter().map(|it| it[40..48].try_into().unwrap());
+        let dates: Vec<_> = dates.map(u64::from_be_bytes).collect();
+        assert!(dates.iter().all(|date| (began..=millis()).contains(date)));
+        let mut ids = HashMap::new();
+        for message in &messages {
+            // One that is sent again has the same.
+            let known = ids.insert(&message[64..80], &message[48..56]);
+            assert!(known.is_none_or(|known| known == &message[48..56]));
+        }
+        assert!(ids.len() > 4);
+    }
+    let asked = ends.state().asked.clone();
+    assert_ne!(asked[0]["client_key"], asked[1]["client_key"]);
+}
+
+#[tokio::test]
+async fn a_stream_whose_session_is_gone_says_so_at_both_ends() {
+    let ends = Ends::start().await;
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("app", &app.local_addr().unwrap().to_string());
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let (mut connection, _) = app.accept().await.unwrap();
+    let mut had = [0; 5];
+    connection.read_exact(&mut had).await.unwrap();
+
+    ends.cut();
+
+    let error = read_to_end(stream).await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+    let named = Error::of(&error).unwrap();
+    assert!(matches!(named, Error::SessionLost(_)), "{named}");
+    // The app does not take it for the end of what it is sent.
+    let error = connection.read(&mut had).await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+}
+
+#[tokio::test]
+async fn the_end_of_an_app_is_the_end_of_its_stream() {
+    let ends = Ends::start().await;
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("app", &app.local_addr().unwrap().to_string());
+
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let (mut connection, _) = app.accept().await.unwrap();
+    connection.write_all(b"bye").await.unwrap();
+    connection.shutdown().await.unwrap();
+    let mut had = Vec::new();
+    stream.read_to_end(&mut had).await.unwrap();
+    assert_eq!(had, b"bye");
+    // It takes more all the same, as a connection does.
+    stream.write_all(b" there").await.unwrap();
+    stream.shutdown().await.unwrap();
+    had.clear();
+    connection.read_to_end(&mut had).await.unwrap();
+    assert_eq!(had, b"hello there");
+
+    // One that breaks off is no end.
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let (connection, _) = app.accept().await.unwrap();
+    connection.set_zero_linger().unwrap();
+    drop(connection);
+    let error = read_to_end(stream).await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+
+    // Nor is one that nobody takes.
+    drop(app);
+    let stream = ends.client.connect("home", "app").await.unwrap();
+    let error = read_to_end(stream).await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+}
+
+#[tokio::test]
+async fn what_a_program_wrote_arrives_after_it_let_go_of_the_stream() {
+    let ends = Ends::start().await;
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("app", &app.local_addr().unwrap().to_string());
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    stream.write_all(b"first").await.unwrap();
+    let (mut connection, _) = app.accept().await.unwrap();
+    // As much as there is room for, and some of it goes no further yet.
+    let written = 5 + fill(&mut stream).await;
+    drop(stream);
+
+    let mut had = Vec::new();
+    let read = timeout(Duration::from_secs(20), connection.read_to_end(&mut had)).await;
+    read.unwrap().unwrap();
+    assert_eq!(had.len(), written);
+    // And then the client is done with the session.
+    let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
+    ends.event("end of the session", ended).await;
+}
+
+#[tokio::test]
+async fn an_app_that_does_not_read_holds_back_whoever_writes() {
+    let ends = Ends::start().await;
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("app", &app.local_addr().unwrap().to_string());
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    stream.write_all(b"first").await.unwrap();
+    let (mut connection, _) = app.accept().await.unwrap();
+
+    let written = 5 + fill(&mut stream).await;
+    let piece = payload(64 * 1024);
+    // What was taken is all there, and more is once there is room.
+    let reading = tokio::spawn(async move {
+        let mut had = Vec::new();
+        connection.read_to_end(&mut had).await.unwrap();
+        had.len()
+    });
+    stream.write_all(&piece).await.unwrap();
+    stream.shutdown().await.unwrap();
+    assert_eq!(reading.await.unwrap(), written + piece.len());
+}
+
+/// Writes until nothing is taken, and gives how much was.
+async fn fill(stream: &mut zae_tunnel_client::Stream) -> usize {
+    let piece = payload(64 * 1024);
+    let mut written = 0;
+    let began = Instant::now();
+    while let Ok(wrote) = timeout(Duration::from_secs(1), stream.write(&piece)).await {
+        written += wrote.unwrap();
+        assert!(began.elapsed() < Duration::from_secs(30), "{written} bytes");
+    }
+    written
+}
+
+/// What agents' cores wait for is not waited for long.
+fn impatient() -> Settings {
+    let mut settings = settings();
+    settings.tunnel.handshake_timeout = Duration::from_millis(500);
+    settings
+}
+
+async fn read_to_end(mut stream: zae_tunnel_client::Stream) -> io::Result<Vec<u8>> {
+    let mut had = Vec::new();
+    let read = timeout(Duration::from_secs(20), stream.read_to_end(&mut had)).await;
+    read.expect("it has no end")?;
+    Ok(had)
+}

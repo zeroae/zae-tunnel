@@ -26,3 +26,39 @@ http 127.0.0.1:40125
 The **content** is the numbers 0, 1, 2 and so on, each as eight bytes, least significant first, cut off at the count. A receiver makes the same bytes and compares checksums; in Rust, `zae_tunnel_test_app::content` makes them. A **report** is the count of bytes received and their SHA-256 in hexadecimal: `3 ba7816bf…15ad\n`.
 
 A Rust test runs the app in its own process with `TestApp::start(Ports::default())`.
+
+## Rust
+
+`rust/` is a program that calls `Client::connect` and talks to an app on a box, here the test app's `echo`. It shows what crossed the network meanwhile: its client calls a relay in the same program, which calls the broker in its place and keeps a copy of what the client's WebSocket carries. A program of your own gives the client the broker's URL, and needs no relay.
+
+Against a deployment, where `$URL` is its broker's, `$box` the folder of a box with a tunnel named `home`, and `$me` a folder that the tunnel's owner signs in with:
+
+```bash
+cargo build -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
+PATH="$PWD/target/debug:$PATH"
+zae-tunnel-test-app --echo 9000                                        # in a terminal of its own
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home echo 9000
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run                              # likewise
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel sign-in "$URL"
+```
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example "$URL" home echo
+sessions started before connect: 0
+sessions started after it: 1
+bytes sent, and received back: 60890
+bytes that crossed the client's socket: 129156
+the session's token is among them: yes
+the payload is among them: no
+```
+
+The token crosses in the clear, inside TLS, as AWS's protocol has it. It is there to show that what crossed was searched. The number of bytes that crossed differs from run to run.
+
+An error is printed by its name, and the program then exits with 1:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example "$URL" home echo    # the agent is stopped
+tunnel offline: ...
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example "$URL" home ghost   # the broker's copy has it alone
+refused: mapping unknown
+```

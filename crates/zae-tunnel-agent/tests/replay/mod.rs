@@ -683,7 +683,11 @@ fn message(recorded: &Value, names: &Names) -> Vec<u8> {
 
 /// A message as AWS frames it: all numbers big-endian.
 fn framed(kind: &str, flags: u64, payload: &Value) -> Vec<u8> {
-    let payload = payload.to_string();
+    carrying(kind, flags, 0, payload.to_string().as_bytes())
+}
+
+/// A message with this payload, of this type.
+pub fn carrying(kind: &str, flags: u64, payload_type: u32, payload: &[u8]) -> Vec<u8> {
     let mut bytes = 116u32.to_be_bytes().to_vec();
     bytes.extend(format!("{kind:32}").bytes());
     bytes.extend(1u32.to_be_bytes());
@@ -691,10 +695,10 @@ fn framed(kind: &str, flags: u64, payload: &Value) -> Vec<u8> {
     bytes.extend(0u64.to_be_bytes());
     bytes.extend(flags.to_be_bytes());
     bytes.extend([7; 16]);
-    bytes.extend(Sha256::digest(&payload));
-    bytes.extend(0u32.to_be_bytes());
+    bytes.extend(Sha256::digest(payload));
+    bytes.extend(payload_type.to_be_bytes());
     bytes.extend((payload.len() as u32).to_be_bytes());
-    bytes.extend(payload.bytes());
+    bytes.extend(payload);
     bytes
 }
 

@@ -1,0 +1,585 @@
+//! The driver of a core (ADR 0004): what carries a session of it over a WebSocket, and
+//! gives it the time and randomness. Both ends of a session have one.
+//!
+//! A [`Driver`] is what its caller keeps running, with [`Driver::next`]. A [`Link`] is
+//! for those that open streams, and a [`Stream`] is one, which is read and written as a
+//! connection is. Nobody but the core has a buffer: what it has no room for waits where
+//! it comes from.
+
+use std::{
+    collections::HashMap,
+    fmt, io,
+    pin::Pin,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    task::{Context, Poll, Waker},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    sync::Notify,
+    time::{Instant, sleep},
+};
+use zae_tunnel_core::{
+    UnixMillis,
+    grant::{PublicKey, Refusal},
+    tunnel::{CallError, Error, Event, Input, Output, Read, Role, Settings, StreamId, Tunnel},
+};
+
+use crate::{Incoming, Turn, WebSocket};
+
+/// The longest that a driver sleeps at once. A timer does not run while the machine
+/// sleeps, so this is how late the core can have the time after it wakes.
+const STEP: Duration = Duration::from_secs(5);
+
+/// How long a session that nobody uses any more stays, at most, for the other end to
+/// take what it was sent.
+const LINGER: Duration = Duration::from_secs(10);
+
+/// The time, as a core takes it.
+pub fn now() -> UnixMillis {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let millis = since.unwrap_or_default().as_millis();
+    let millis = u64::try_from(millis).unwrap_or_default();
+    UnixMillis::new(millis.max(1)).expect("it is not zero")
+}
+
+/// The system's randomness, as a core takes it.
+pub fn random(bytes: &mut [u8]) {
+    getrandom::fill(bytes).expect("the system has randomness");
+}
+
+/// A session's core, its driver, and a first link to it.
+pub fn session(role: Role, settings: Settings) -> (Link, Driver) {
+    let shared = Arc::new(Shared {
+        state: Mutex::new(State {
+            tunnel: Tunnel::new(role, settings, random),
+            streams: HashMap::new(),
+            users: 0,
+            ended: None,
+        }),
+        wake: Notify::new(),
+    });
+    let driver = Driver {
+        shared: shared.clone(),
+        unused: None,
+    };
+    (Link::to(shared), driver)
+}
+
+/// What keeps a session going.
+pub struct Driver {
+    shared: Arc<Shared>,
+    /// Since when nobody uses the session.
+    unused: Option<Instant>,
+}
+
+/// What a driver's caller acts on.
+#[derive(Debug)]
+pub enum Happened {
+    /// What the core says of the channel or of a grant.
+    Event(Event),
+    /// A client opened a stream to this mapping.
+    Opened { stream: Stream, mapping: String },
+    /// The connection is lost, and another is wanted now. The WebSocket is of no more
+    /// use.
+    Reconnect,
+    /// The session has ended, and so did its streams.
+    Ended(Error),
+    /// There is no link and no stream any more, and the other end has what it was sent.
+    Unused,
+}
+
+impl Driver {
+    /// The id that the channel is asked for with.
+    pub fn client_id(&self) -> String {
+        self.shared.state().tunnel.client_id()
+    }
+
+    /// What its caller knows and the core is to know.
+    pub fn handle(&self, input: Input<'_>) {
+        self.shared.state().tunnel.handle(now(), input);
+        self.shared.wake.notify_one();
+    }
+
+    /// Carries the session, until there is something to act on. It may be dropped
+    /// before, and called again. Without a WebSocket, what there is to send is lost,
+    /// and the core sends it again.
+    pub async fn next(&mut self, mut socket: Option<&mut WebSocket>) -> Happened {
+        let shared = self.shared.clone();
+        loop {
+            let mut lost = false;
+            let woken = shared.wake.notified();
+            let until = match self.take(socket.as_deref_mut()) {
+                Ok(until) => until,
+                Err(happened) => return happened,
+            };
+            tokio::select! {
+                () = woken => {}
+                () = sleep(until.min(STEP)) => {}
+                turn = turn(socket.as_deref_mut()) => match turn {
+                    Turn::Incoming(Incoming::Message(message)) => {
+                        shared.state().tunnel.handle(now(), Input::Message(message));
+                    }
+                    Turn::Incoming(Incoming::Closed) => lost = true,
+                    Turn::Incoming(Incoming::Alive) | Turn::Sent => {}
+                }
+            }
+            if lost || socket.as_deref().is_some_and(WebSocket::is_stuck) {
+                shared.state().tunnel.handle(now(), Input::Disconnected);
+                socket = None;
+            }
+        }
+    }
+
+    /// Takes what comes out of the core, and says when to come back for more.
+    fn take(&mut self, mut socket: Option<&mut WebSocket>) -> Result<Duration, Happened> {
+        let shared = &self.shared;
+        let mut state = shared.state();
+        let now = now();
+        let mut until = STEP;
+        while socket.as_deref().is_none_or(WebSocket::has_room) {
+            match state.tunnel.poll(now) {
+                Output::Send(frame) => {
+                    if let Some(socket) = &mut socket {
+                        socket.put(frame);
+                    }
+                }
+                Output::Event(event) => {
+                    if let Some(happened) = state.happened(event) {
+                        // A new stream's lock is the one that is held here.
+                        drop(state);
+                        return Err(happened.into_happened(shared));
+                    }
+                }
+                Output::Wait(at) => {
+                    let wait = at.map(|at| at.get().saturating_sub(now.get()));
+                    until = wait.map_or(STEP, Duration::from_millis);
+                    break;
+                }
+            }
+        }
+        if state.users > 0 {
+            self.unused = None;
+            return Ok(until);
+        }
+        let since = *self.unused.get_or_insert_with(Instant::now);
+        match LINGER.checked_sub(since.elapsed()) {
+            Some(left) if !state.tunnel.is_delivered() => Ok(until.min(left)),
+            _ => Err(Happened::Unused),
+        }
+    }
+}
+
+async fn turn(socket: Option<&mut WebSocket>) -> Turn {
+    match socket {
+        Some(socket) => socket.turn().await,
+        None => std::future::pending().await,
+    }
+}
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        let mut state = self.shared.state();
+        state.end("nothing carries it any more");
+    }
+}
+
+/// What opens streams of a session. The session lasts while there is one, or a stream.
+pub struct Link {
+    shared: Arc<Shared>,
+}
+
+impl Link {
+    fn to(shared: Arc<Shared>) -> Link {
+        shared.state().users += 1;
+        Link { shared }
+    }
+
+    /// The key that the core made for the session, in the client's role.
+    pub fn client_key(&self) -> Option<PublicKey> {
+        self.shared.state().tunnel.client_key()
+    }
+
+    /// Opens a stream to a mapping, as [`Tunnel::open`] does.
+    pub fn open(&self, mapping: &str) -> Result<Stream, CallError> {
+        let id = self.shared.state().tunnel.open(now(), mapping)?;
+        self.shared.wake.notify_one();
+        Ok(Stream::new(self.shared.clone(), id))
+    }
+}
+
+impl Clone for Link {
+    fn clone(&self) -> Link {
+        Link::to(self.shared.clone())
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.shared.state().users -= 1;
+        self.shared.wake.notify_one();
+    }
+}
+
+/// Why a stream is over, or the session of it. It is inside an [`io::Error`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamError {
+    /// The agent refused it.
+    Refused(Refusal),
+    /// The other end reset it.
+    Reset,
+    /// The session is gone, and why.
+    Lost(String),
+}
+
+/// A stream of a session.
+#[derive(Debug)]
+pub struct Stream {
+    shared: Arc<Shared>,
+    id: StreamId,
+}
+
+impl Stream {
+    fn new(shared: Arc<Shared>, id: StreamId) -> Stream {
+        let mut state = shared.state();
+        state.users += 1;
+        let ended = state.ended.clone();
+        let slot = state.streams.entry(id).or_default();
+        slot.held = true;
+        slot.over = slot.over.take().or(ended.map(StreamError::Lost));
+        drop(state);
+        Stream { shared, id }
+    }
+
+    /// Ends it at once at both ends, with what it holds. One that is over stays as it is.
+    pub fn reset(&self) {
+        let mut state = self.shared.state();
+        let state = &mut *state;
+        state.tunnel.reset(now(), self.id);
+        if let Some(slot) = state.streams.get_mut(&self.id) {
+            slot.over.get_or_insert(StreamError::Reset);
+            slot.wake();
+        }
+        self.shared.wake.notify_one();
+    }
+
+    /// Refuses it, in the agent's role, as [`Tunnel::refuse`] does.
+    pub fn refuse(&self, reason: Refusal) {
+        // One that is over is refused to nobody.
+        let _ = self.shared.state().tunnel.refuse(now(), self.id, reason);
+        self.shared.wake.notify_one();
+    }
+
+    fn poll_read_some(
+        &self,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let mut state = self.shared.state();
+        let State {
+            tunnel, streams, ..
+        } = &mut *state;
+        let slot = streams.entry(self.id).or_default();
+        if slot.read_all || buffer.remaining() == 0 {
+            return Poll::Ready(Ok(()));
+        }
+        // What came in before the session ended can still be read.
+        if let Some(error @ (StreamError::Refused(_) | StreamError::Reset)) = &slot.over {
+            return Poll::Ready(Err(error.clone().into()));
+        }
+        match tunnel.read(now(), self.id, buffer.initialize_unfilled()) {
+            Ok(Read::Bytes(count)) => {
+                buffer.advance(count);
+                // The other end may have more room now.
+                self.shared.wake.notify_one();
+                Poll::Ready(Ok(()))
+            }
+            Ok(Read::Ended) => {
+                slot.read_all = true;
+                Poll::Ready(Ok(()))
+            }
+            Ok(Read::Waiting) if slot.over.is_none() => {
+                slot.reader = Some(context.waker().clone());
+                Poll::Pending
+            }
+            Ok(Read::Waiting) | Err(_) => Poll::Ready(Err(slot.error())),
+        }
+    }
+
+    fn poll_write_some(&self, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        let mut state = self.shared.state();
+        let State {
+            tunnel, streams, ..
+        } = &mut *state;
+        let slot = streams.entry(self.id).or_default();
+        if let Some(error) = &slot.over {
+            return Poll::Ready(Err(error.clone().into()));
+        }
+        if bytes.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        match tunnel.write(now(), self.id, bytes) {
+            Ok(0) => {
+                slot.writer = Some(context.waker().clone());
+                Poll::Pending
+            }
+            Ok(count) => {
+                self.shared.wake.notify_one();
+                Poll::Ready(Ok(count))
+            }
+            Err(CallError::Finished | CallError::NoStream) => {
+                Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+            }
+            Err(_) => Poll::Ready(Err(slot.error())),
+        }
+    }
+
+    fn finish(&self) -> io::Result<()> {
+        let mut state = self.shared.state();
+        let State {
+            tunnel, streams, ..
+        } = &mut *state;
+        let slot = streams.entry(self.id).or_default();
+        if let Some(error) = &slot.over {
+            return Err(error.clone().into());
+        }
+        self.shared.wake.notify_one();
+        match tunnel.finish(now(), self.id) {
+            Ok(()) | Err(CallError::Finished | CallError::NoStream) => Ok(()),
+            Err(_) => Err(slot.error()),
+        }
+    }
+}
+
+impl Drop for Stream {
+    /// What was written goes out, and the other end is told that there is no more. What
+    /// comes in from here on is for nobody, which resets the stream.
+    fn drop(&mut self) {
+        let _ = self.finish();
+        let mut state = self.shared.state();
+        state.users -= 1;
+        if let Some(slot) = state.streams.get_mut(&self.id) {
+            slot.held = false;
+        }
+        state.discard(self.id);
+        self.shared.wake.notify_one();
+    }
+}
+
+impl AsyncRead for Stream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        self.poll_read_some(context, buffer)
+    }
+}
+
+impl AsyncWrite for Stream {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.poll_write_some(context, bytes)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        // The driver sends what there is, as soon as it can.
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(self.finish())
+    }
+}
+
+/// Its two ways can be used at once.
+impl AsyncRead for &Stream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        self.poll_read_some(context, buffer)
+    }
+}
+
+impl AsyncWrite for &Stream {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.poll_write_some(context, bytes)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(self.finish())
+    }
+}
+
+/// What a driver, its links and its streams share.
+struct Shared {
+    state: Mutex<State>,
+    /// Wakes the driver.
+    wake: Notify,
+}
+
+struct State {
+    tunnel: Tunnel<fn(&mut [u8])>,
+    streams: HashMap<StreamId, Slot>,
+    /// How many links and streams there are.
+    users: usize,
+    /// Why the session ended.
+    ended: Option<String>,
+}
+
+/// What is known of a stream that the core does not say again.
+#[derive(Default)]
+struct Slot {
+    /// There is a [`Stream`] of it.
+    held: bool,
+    reader: Option<Waker>,
+    writer: Option<Waker>,
+    /// All of it was read.
+    read_all: bool,
+    over: Option<StreamError>,
+}
+
+impl Slot {
+    fn wake(&mut self) {
+        for waker in [self.reader.take(), self.writer.take()]
+            .into_iter()
+            .flatten()
+        {
+            waker.wake();
+        }
+    }
+
+    fn error(&self) -> io::Error {
+        self.over.clone().unwrap_or(StreamError::Reset).into()
+    }
+}
+
+/// What is to become a [`Happened`] once the state is let go.
+enum Next {
+    Happened(Happened),
+    Opened(StreamId, String),
+}
+
+impl Next {
+    fn into_happened(self, shared: &Arc<Shared>) -> Happened {
+        match self {
+            Next::Happened(happened) => happened,
+            Next::Opened(id, mapping) => Happened::Opened {
+                stream: Stream::new(shared.clone(), id),
+                mapping,
+            },
+        }
+    }
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl State {
+    /// Takes an event, and gives what the driver's caller is to know.
+    fn happened(&mut self, event: Event) -> Option<Next> {
+        let (stream, over) = match event {
+            Event::Opened { stream, mapping } => return Some(Next::Opened(stream, mapping)),
+            Event::Reconnect => return Some(Next::Happened(Happened::Reconnect)),
+            Event::Ended(error) => {
+                self.end(&error.to_string());
+                return Some(Next::Happened(Happened::Ended(error)));
+            }
+            Event::Open { .. }
+            | Event::GrantKeysNeeded
+            | Event::Granted { .. }
+            | Event::GrantRefused { .. } => return Some(Next::Happened(Happened::Event(event))),
+            Event::Readable(stream) | Event::Writable(stream) => (stream, None),
+            Event::Reset(stream) => (stream, Some(StreamError::Reset)),
+            Event::Refused { stream, reason } => (stream, Some(StreamError::Refused(reason))),
+            Event::SessionLost(stream) => {
+                let why = StreamError::Lost("the session is gone".into());
+                (stream, Some(why))
+            }
+        };
+        if let Some(slot) = self.streams.get_mut(&stream) {
+            if over.is_some() {
+                slot.over = over;
+            }
+            slot.wake();
+        }
+        self.discard(stream);
+        None
+    }
+
+    /// Lets go of a stream that nobody holds, as far as it is done.
+    fn discard(&mut self, id: StreamId) {
+        let Some(slot) = self.streams.get(&id).filter(|slot| !slot.held) else {
+            return;
+        };
+        let mut byte = [0];
+        let done = match self.tunnel.read(now(), id, &mut byte) {
+            _ if slot.over.is_some() || slot.read_all => true,
+            Ok(Read::Waiting) => false,
+            Ok(Read::Bytes(_)) => {
+                self.tunnel.reset(now(), id);
+                true
+            }
+            Ok(Read::Ended) | Err(_) => true,
+        };
+        if done {
+            self.streams.remove(&id);
+        }
+    }
+
+    fn end(&mut self, why: &str) {
+        self.ended.get_or_insert(why.to_owned());
+        for slot in self.streams.values_mut() {
+            slot.over
+                .get_or_insert_with(|| StreamError::Lost(why.to_owned()));
+            slot.wake();
+        }
+        self.streams.retain(|_, slot| slot.held);
+    }
+}
+
+impl fmt::Debug for Shared {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Shared")
+    }
+}
+
+impl fmt::Display for StreamError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StreamError::Refused(reason) => write!(f, "refused: {reason}"),
+            StreamError::Reset => f.write_str("the other end reset the stream"),
+            StreamError::Lost(why) => write!(f, "the session is over: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for StreamError {}
+
+impl From<StreamError> for io::Error {
+    fn from(error: StreamError) -> io::Error {
+        let kind = match error {
+            StreamError::Refused(_) => io::ErrorKind::ConnectionRefused,
+            StreamError::Reset => io::ErrorKind::ConnectionReset,
+            StreamError::Lost(_) => io::ErrorKind::ConnectionAborted,
+        };
+        io::Error::new(kind, error)
+    }
+}

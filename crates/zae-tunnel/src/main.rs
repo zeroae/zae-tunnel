@@ -9,7 +9,8 @@
 //! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
-//!   each.
+//!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
+//!   closes any other. Why it did is in the line that it prints, and not for the caller.
 //! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
 //!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`

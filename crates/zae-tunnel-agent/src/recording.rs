@@ -49,6 +49,10 @@ const WORDS: [&str; 17] = [
     "sessionType",
 ];
 
+/// The type of what a session's streams carry, of which nothing is kept but how much it
+/// is.
+const OUTPUT: u32 = 1;
+
 /// The headers whose values are.
 const HEADERS: [&str; 5] = [
     "connection",
@@ -200,7 +204,10 @@ pub fn frame(frame: &Frame) -> Value {
                 "sequence": message.sequence(),
                 "flags": message.flags(),
                 "payload_type": message.payload_type(),
-                "payload": body(&message.payload),
+                "payload": match message.payload_type() {
+                    OUTPUT => json!(length(&message.payload)),
+                    _ => body(&message.payload),
+                },
             }),
             None => json!({"unreadable": bytes.len()}),
         },
@@ -254,8 +261,13 @@ fn body(bytes: &[u8]) -> Value {
     let text = String::from_utf8_lossy(bytes);
     match text.contains('<') {
         true => json!(xml(&text)),
-        false => json!(format!("<{} bytes>", bytes.len())),
+        false => json!(length(bytes)),
     }
+}
+
+/// What is kept of bytes that are not looked into.
+fn length(bytes: &[u8]) -> String {
+    format!("<{} bytes>", bytes.len())
 }
 
 /// What is kept of a value that has a name.

@@ -2,6 +2,7 @@
 
 use http::{Request, Response};
 pub(crate) use zae_tunnel_native::Unreachable;
+use zae_tunnel_native::WebSocket;
 
 use crate::Error;
 
@@ -57,5 +58,13 @@ impl Http {
         request: Request<Vec<u8>>,
     ) -> Result<Response<Vec<u8>>, Unreachable> {
         self.0.exchange(request).await
+    }
+
+    /// Asks for a WebSocket, as [`zae_tunnel_native::Http::websocket`] does.
+    pub(crate) async fn websocket(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> Result<(Response<Vec<u8>>, Option<WebSocket>), Unreachable> {
+        self.0.websocket(request).await
     }
 }
