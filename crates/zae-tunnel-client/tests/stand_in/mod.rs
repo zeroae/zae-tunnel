@@ -6,6 +6,7 @@
 
 use std::{
     collections::HashMap,
+    net::SocketAddr,
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -15,6 +16,7 @@ use axum::{
     Router,
     http::{Method, Uri, header},
     response::{IntoResponse, Response},
+    serve::Listener,
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -23,6 +25,7 @@ use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    sync::Semaphore,
     task::JoinHandle,
 };
 use url::{Url, form_urlencoded};
@@ -58,8 +61,10 @@ pub struct State {
     pub gives_refresh_token: bool,
     /// What is added to what the token endpoint answers.
     pub token_answer: Value,
-    /// How long the token endpoint takes.
-    pub delay: Duration,
+    /// What a request to the token endpoint waits for, until it is closed.
+    pub hold: Option<Arc<Semaphore>>,
+    /// Whether the deployment is off the network.
+    down: bool,
     /// Every path asked for, in order.
     pub asked: Vec<String>,
     /// Every request to the token endpoint, in order.
@@ -108,7 +113,8 @@ impl Deployment {
             rotates: false,
             gives_refresh_token: true,
             token_answer: json!({}),
-            delay: Duration::ZERO,
+            hold: None,
+            down: false,
             asked: Vec::new(),
             token_requests: Vec::new(),
             access_tokens: Vec::new(),
@@ -120,8 +126,9 @@ impl Deployment {
         let routes = Router::new().fallback(move |method: Method, uri: Uri, body: String| {
             answer(Arc::clone(&shared), method, uri, body)
         });
+        let network = Network(listener, Arc::clone(&state));
         let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, routes).await;
+            let _ = axum::serve(network, routes).await;
         });
         Deployment { url, state, server }
     }
@@ -130,15 +137,55 @@ impl Deployment {
         self.state.lock().unwrap()
     }
 
-    /// Takes the deployment off the network.
-    pub async fn stop(&mut self) {
-        self.server.abort();
-        let _ = (&mut self.server).await;
+    /// Takes the deployment off the network. Its port stays taken, so that no other
+    /// test's server comes to be there.
+    pub fn stop(&self) {
+        self.state().down = true;
+    }
+
+    /// Makes the token endpoint wait, until what this returns is closed.
+    pub fn hold(&self) -> Arc<Semaphore> {
+        let hold = Arc::new(Semaphore::new(0));
+        self.state().hold = Some(Arc::clone(&hold));
+        hold
+    }
+
+    /// Waits until a path was asked for so many times.
+    pub async fn asked(&self, path: &str, times: usize) {
+        let asked = || {
+            let state = self.state();
+            state.asked.iter().filter(|asked| *asked == path).count()
+        };
+        while asked() < times {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+}
+
+/// The network in front of the deployment.
+struct Network(TcpListener, Arc<Mutex<State>>);
+
+impl Listener for Network {
+    type Io = TcpStream;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (TcpStream, SocketAddr) {
+        loop {
+            if let Ok(accepted) = self.0.accept().await
+                && !self.1.lock().unwrap().down
+            {
+                return accepted;
+            }
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.0.local_addr()
     }
 }
 
 async fn answer(state: Arc<Mutex<State>>, method: Method, uri: Uri, body: String) -> Response {
-    let delay = {
+    let hold = {
         let mut state = state.lock().unwrap();
         state.asked.push(uri.path().to_owned());
         if let Some((status, kind, text)) = state.answers.get(uri.path()) {
@@ -150,10 +197,10 @@ async fn answer(state: Arc<Mutex<State>>, method: Method, uri: Uri, body: String
                 (status, [(header::CONTENT_TYPE, *kind)], body).into_response()
             };
         }
-        state.delay
+        state.hold.clone().filter(|_| uri.path() == "/oauth2/token")
     };
-    if uri.path() == "/oauth2/token" {
-        tokio::time::sleep(delay).await;
+    if let Some(hold) = hold {
+        hold.acquire().await.unwrap_err();
     }
     let mut state = state.lock().unwrap();
     match (method, uri.path()) {

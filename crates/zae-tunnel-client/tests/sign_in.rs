@@ -7,7 +7,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stand_in::{Deployment, files, get, merge, sign_in_at, try_get};
 use tempfile::TempDir;
-use tokio::{net::TcpStream, sync::oneshot, time::timeout};
+use tokio::{
+    net::{TcpSocket, TcpStream},
+    sync::oneshot,
+    time::timeout,
+};
 use url::Url;
 use zae_tunnel_client::{Client, Error, SignIn};
 
@@ -371,18 +375,16 @@ async fn a_server_that_answers_rubbish_is_a_broker_unreachable() {
 
 #[tokio::test]
 async fn a_broker_that_is_not_there_is_a_broker_unreachable() {
-    let mut deployment = Deployment::start().await;
-    let machine = Machine::new(&deployment);
-    deployment.stop().await;
+    // Bound and never listened at, so that nobody else is there either.
+    let port = TcpSocket::new_v4().unwrap();
+    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = port.local_addr().unwrap().to_string();
+    let folder = tempfile::tempdir().unwrap();
+    let sign_in = SignIn::new(&format!("http://{address}"), folder.path()).unwrap();
 
-    let error = machine.no_sign_in().await;
+    let error = sign_in.sign_in(|_| ()).await.unwrap_err();
     assert!(matches!(error, Error::BrokerUnreachable(_)), "{error}");
-    assert!(
-        error
-            .to_string()
-            .contains(&deployment.url["http://".len()..]),
-        "{error}"
-    );
+    assert!(error.to_string().contains(&address), "{error}");
 }
 
 #[tokio::test]
@@ -597,7 +599,6 @@ async fn a_life_of_an_access_token_that_makes_no_sense_is_none() {
 #[tokio::test]
 async fn callers_at_the_same_time_share_one_renewal() {
     let (deployment, machine) = signed_in().await;
-    deployment.state().delay = Duration::from_millis(200);
     let later = machine.another_run(&deployment);
     let ask = || later.access_token();
 
@@ -626,16 +627,21 @@ async fn callers_at_the_same_time_share_one_renewal() {
 async fn a_renewal_goes_on_when_its_caller_gives_up() {
     let (deployment, machine) = signed_in().await;
     deployment.state().rotates = true;
-    deployment.state().delay = Duration::from_millis(200);
+    let hold = deployment.hold();
     let later = machine.another_run(&deployment);
 
-    timeout(Duration::from_millis(100), later.access_token())
-        .await
-        .unwrap_err();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    tokio::select! {
+        _ = later.access_token() => panic!("the token endpoint answered"),
+        () = deployment.asked(TOKEN, 2) => hold.close(),
+    }
+    let kept = async {
+        while machine.kept().contains("\"refresh-token-2\"") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let kept = timeout(Duration::from_secs(20), kept).await;
+    kept.expect("the renewal does not go on");
 
-    let kept = machine.kept();
-    assert!(kept.contains(&deployment.state().refresh_tokens[0]));
     later.access_token().await.unwrap();
     assert_eq!(deployment.state().token_requests.len(), 2);
 }
@@ -660,16 +666,18 @@ async fn a_new_refresh_token_takes_the_place_of_the_old_one() {
 async fn a_renewal_that_another_run_overtook_uses_what_that_run_kept() {
     let (deployment, machine) = signed_in().await;
     deployment.state().rotates = true;
-    deployment.state().delay = Duration::from_millis(400);
+    let hold = deployment.hold();
     let (slow, quick) = (
         machine.another_run(&deployment),
         machine.another_run(&deployment),
     );
 
     let (slow, quick) = tokio::join!(slow.access_token(), async {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        deployment.state().delay = Duration::ZERO;
-        quick.access_token().await
+        deployment.asked(TOKEN, 2).await;
+        deployment.state().hold = None;
+        let quick = quick.access_token().await;
+        hold.close();
+        quick
     });
 
     quick.unwrap();
@@ -716,8 +724,7 @@ async fn a_renewal_that_cannot_be_asked_for_is_a_broker_unreachable_and_keeps_th
     later.access_token().await.unwrap();
 
     let later = machine.another_run(&deployment);
-    let mut deployment = deployment;
-    deployment.stop().await;
+    deployment.stop();
     let error = later.access_token().await.unwrap_err();
     assert!(matches!(error, Error::BrokerUnreachable(_)), "{error}");
     machine.kept();
@@ -791,21 +798,19 @@ async fn a_redirect_takes_no_token_and_no_code_elsewhere() {
 
 #[tokio::test]
 async fn a_renewal_does_not_undo_a_sign_out() {
-    let (deployment, machine) = signed_in().await;
-    deployment.state().rotates = true;
-    deployment.state().delay = Duration::from_millis(200);
     for same_run in [true, false] {
-        deployment.state().delay = Duration::ZERO;
-        machine.sign_in().await.unwrap();
-        deployment.state().delay = Duration::from_millis(200);
+        let (deployment, machine) = signed_in().await;
+        deployment.state().rotates = true;
+        let hold = deployment.hold();
         let later = machine.another_run(&deployment);
         let (token, ()) = tokio::join!(later.access_token(), async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            deployment.asked(TOKEN, 2).await;
             if same_run {
                 later.sign_out().unwrap();
             } else {
                 machine.sign_in.sign_out().unwrap();
             }
+            hold.close();
         });
 
         let error = token.unwrap_err();

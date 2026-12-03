@@ -144,7 +144,7 @@ async fn no_token_and_no_code_is_printed() {
 #[tokio::test]
 async fn an_error_is_printed_by_its_name() {
     let home = tempfile::tempdir().unwrap();
-    let mut deployment = Deployment::start().await;
+    let deployment = Deployment::start().await;
     let url = deployment.url.clone();
 
     let run = run(home.path(), &["status", &url]).await;
@@ -154,7 +154,7 @@ async fn an_error_is_printed_by_its_name() {
     let next = format!("zae-tunnel sign-in {url}");
     assert!(run.stderr.contains(&next), "{run:?}");
 
-    deployment.stop().await;
+    deployment.stop();
     let run = self::run(home.path(), &["sign-in", &url]).await;
     assert!(!run.succeeded);
     assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
@@ -166,7 +166,7 @@ async fn an_error_is_printed_by_its_name() {
 
 #[tokio::test]
 async fn a_renewal_that_fails_is_printed_by_its_name() {
-    let (mut deployment, home) = signed_in().await;
+    let (deployment, home) = signed_in().await;
     let url = deployment.url.clone();
     deployment.state().refresh_tokens.clear();
 
@@ -174,7 +174,7 @@ async fn a_renewal_that_fails_is_printed_by_its_name() {
     assert!(!run.succeeded);
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
 
-    deployment.stop().await;
+    deployment.stop();
     let run = self::run(home.path(), &["status", &url]).await;
     assert!(!run.succeeded);
     assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");

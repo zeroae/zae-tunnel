@@ -65,7 +65,7 @@ enum Commands {
 
 #[derive(Args)]
 struct Deployment {
-    /// The broker's URL, such as https://broker.example
+    /// The broker's URL, which starts with https://
     broker: String,
 }
 
