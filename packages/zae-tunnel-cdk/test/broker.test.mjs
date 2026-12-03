@@ -1,0 +1,557 @@
+// What the construct's CloudFormation template holds.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
+import { App, Stack, Stage } from "aws-cdk-lib";
+import { Template } from "aws-cdk-lib/assertions";
+import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
+import { unzipSync } from "fflate";
+import { Broker } from "../dist/index.js";
+
+function deployment({ id = "test", props, env } = {}) {
+  const stack = new Stack(new App(), "Stack", { env });
+  const broker = new Broker(stack, id, props);
+  return {
+    stack,
+    broker,
+    // Read once the stack is complete: a stack is synthesised only once.
+    get resources() {
+      return resourcesOf(stack);
+    },
+  };
+}
+
+function resourcesOf(stack) {
+  return Template.fromStack(stack).toJSON().Resources ?? {};
+}
+
+/** The properties of every resource of the type. */
+const all = (resources, type, id = /./) =>
+  Object.entries(resources)
+    .filter(([key, { Type }]) => Type === type && id.test(key))
+    .map(([, { Properties }]) => Properties);
+
+function only(resources, type, id) {
+  const found = all(resources, type, id);
+  assert.equal(found.length, 1, `${found.length} of ${type} ${id ?? ""}`);
+  return found[0];
+}
+
+/** A value with each reference in braces, under the id of the construct it is to. */
+function text(value) {
+  if (typeof value === "string") return value;
+  const named = (id) => id.replace(/^test(.+)[0-9A-F]{8}$/, "$1");
+  const [[intrinsic, argument]] = Object.entries(value);
+  if (intrinsic === "Ref") return `{${named(argument)}}`;
+  if (intrinsic === "Fn::GetAtt") {
+    return `{${named(argument[0])}.${argument[1]}}`;
+  }
+  assert.equal(intrinsic, "Fn::Join");
+  return argument[1].map(text).join(argument[0]);
+}
+
+const mapValues = (object, change) =>
+  Object.fromEntries(
+    Object.entries(object).map(([key, value]) => [key, change(value)]),
+  );
+
+/** The services that may assume the role. */
+const trust = (role) =>
+  role.AssumeRolePolicyDocument.Statement.map(({ Principal, ...statement }) => {
+    assert.equal(statement.Effect, "Allow");
+    assert.equal(statement.Action, "sts:AssumeRole");
+    assert.deepEqual(Object.keys(Principal), ["Service"]);
+    return Principal.Service;
+  });
+
+/** Every statement the role holds, wherever it comes from. */
+function policies(resources, role) {
+  assert.equal(role.Policies, undefined);
+  // Nothing of another type, such as AWS::IAM::Policy, can attach to the role.
+  for (const { Type } of Object.values(resources)) {
+    if (Type.startsWith("AWS::IAM::")) {
+      assert.ok(
+        ["AWS::IAM::Role", "AWS::IAM::ManagedPolicy"].includes(Type),
+        Type,
+      );
+    }
+  }
+  return role.ManagedPolicyArns.flatMap(({ Ref }) => {
+    const { PolicyDocument, Roles } = resources[Ref].Properties;
+    assert.equal(Roles, undefined);
+    return PolicyDocument.Statement;
+  }).map(({ Effect, Resource, ...statement }) => {
+    assert.equal(Effect, "Allow");
+    return { ...statement, Resource: text(Resource) };
+  });
+}
+
+const count = (values) =>
+  values.reduce((counts, value) => {
+    counts[value] = (counts[value] ?? 0) + 1;
+    return counts;
+  }, {});
+
+// So there is no bucket, identity pool, person's role or network, nothing
+// scheduled, and no custom resource.
+test("with no settings the construct creates its inventory and nothing else", () => {
+  const { resources } = deployment();
+
+  assert.deepEqual(count(Object.values(resources).map(({ Type }) => Type)), {
+    "AWS::Cognito::UserPool": 1,
+    "AWS::Cognito::UserPoolDomain": 1,
+    "AWS::Cognito::UserPoolClient": 1,
+    "AWS::Cognito::UserPoolResourceServer": 1,
+    "AWS::ApiGatewayV2::Api": 1,
+    "AWS::ApiGatewayV2::Stage": 1,
+    "AWS::ApiGatewayV2::Authorizer": 1,
+    "AWS::ApiGatewayV2::Integration": 1,
+    // The metadata document, and everything else.
+    "AWS::ApiGatewayV2::Route": 2,
+    "AWS::Lambda::Function": 1,
+    "AWS::Lambda::Permission": 2,
+    // The Lambda's. Left out, Lambda makes one that no stack owns.
+    "AWS::Logs::LogGroup": 1,
+    "AWS::DynamoDB::Table": 1,
+    "AWS::KMS::Key": 1,
+    // The key's name.
+    "AWS::KMS::Alias": 1,
+    "AWS::SSM::Document": 1,
+    // The broker's, and the node's.
+    "AWS::IAM::Role": 2,
+    "AWS::IAM::ManagedPolicy": 2,
+  });
+});
+
+test("nothing runs between uses", () => {
+  const { resources } = deployment();
+  const table = only(resources, "AWS::DynamoDB::Table");
+  const { VpcConfig } = only(resources, "AWS::Lambda::Function");
+
+  assert.equal(table.BillingMode, "PAY_PER_REQUEST");
+  assert.equal(table.ProvisionedThroughput, undefined);
+  assert.equal(VpcConfig, undefined);
+});
+
+test("only people the owner adds can sign in, with PKCE and a loopback redirect", () => {
+  const { resources } = deployment();
+  const pool = only(resources, "AWS::Cognito::UserPool");
+  const client = only(resources, "AWS::Cognito::UserPoolClient");
+  const server = only(resources, "AWS::Cognito::UserPoolResourceServer");
+  const domain = only(resources, "AWS::Cognito::UserPoolDomain");
+
+  assert.equal(pool.AdminCreateUserConfig.AllowAdminCreateUserOnly, true);
+  assert.equal(client.GenerateSecret, false);
+  assert.equal(client.AllowedOAuthFlowsUserPoolClient, true);
+  assert.deepEqual(client.AllowedOAuthFlows, ["code"]);
+  assert.deepEqual(client.CallbackURLs, ["http://127.0.0.1/callback"]);
+  assert.deepEqual(client.ExplicitAuthFlows, ["ALLOW_REFRESH_TOKEN_AUTH"]);
+  assert.equal(server.Identifier, "zae-tunnel-test");
+  assert.deepEqual(
+    server.Scopes.map(({ ScopeName }) => ScopeName),
+    ["broker"],
+  );
+  assert.deepEqual(client.AllowedOAuthScopes.map(text), [
+    "{UserPoolResourceServer}/broker",
+  ]);
+  for (const { UserPoolId } of [client, server, domain]) {
+    assert.equal(text(UserPoolId), "{UserPool}");
+  }
+});
+
+test("the sign-in address is unique to the stack and does not show the account", () => {
+  const { resources } = deployment({ env: { account: "111122223333" } });
+  const { Domain } = only(resources, "AWS::Cognito::UserPoolDomain");
+
+  assert.deepEqual(Domain, {
+    "Fn::Join": [
+      "",
+      [
+        "zae-tunnel-test-",
+        // The first part of the stack's own id, 8 hexadecimal digits.
+        {
+          "Fn::Select": [
+            0,
+            {
+              "Fn::Split": [
+                "-",
+                {
+                  "Fn::Select": [
+                    2,
+                    { "Fn::Split": ["/", { Ref: "AWS::StackId" }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    ],
+  });
+});
+
+test("every route but the metadata document's needs a token of ours", () => {
+  const { resources } = deployment();
+  const routes = all(resources, "AWS::ApiGatewayV2::Route");
+  const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
+
+  assert.deepEqual(
+    routes.map((route) => [
+      route.RouteKey,
+      route.AuthorizationType,
+      route.AuthorizationScopes,
+      route.AuthorizerId && text(route.AuthorizerId),
+    ]),
+    [
+      ["$default", "JWT", ["zae-tunnel-test/broker"], "{ApiAuthorizer}"],
+      ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
+    ],
+  );
+  assert.equal(authorizer.AuthorizerType, "JWT");
+  assert.deepEqual(authorizer.IdentitySource, [
+    "$request.header.Authorization",
+  ]);
+  assert.deepEqual(authorizer.JwtConfiguration.Audience.map(text), [
+    "{UserPoolClient}",
+  ]);
+  assert.equal(
+    text(authorizer.JwtConfiguration.Issuer),
+    "{UserPool.ProviderURL}",
+  );
+});
+
+test("API Gateway may call the Lambda for both routes", () => {
+  const { resources } = deployment();
+
+  assert.deepEqual(
+    all(resources, "AWS::Lambda::Permission").map((permission) => [
+      permission.Principal,
+      permission.Action,
+      text(permission.FunctionName),
+      text(permission.SourceArn),
+    ]),
+    ["", "/.well-known/zae-tunnel"].map((path) => [
+      "apigateway.amazonaws.com",
+      "lambda:InvokeFunction",
+      "{Function.Arn}",
+      `arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/*/*${path}`,
+    ]),
+  );
+});
+
+test("the Lambda is told where and how to sign in", () => {
+  const { resources } = deployment();
+  const { Environment, Architectures, Runtime, Role } = only(
+    resources,
+    "AWS::Lambda::Function",
+  );
+
+  assert.deepEqual(Architectures, ["arm64"]);
+  assert.equal(Runtime, "provided.al2023");
+  assert.equal(text(Role), "{BrokerRole.Arn}");
+  assert.deepEqual(mapValues(Environment.Variables, text), {
+    ZAE_TUNNEL_ISSUER: "{UserPool.ProviderURL}",
+    ZAE_TUNNEL_SIGN_IN_ADDRESS:
+      "https://{UserPoolSignIn}.auth.{AWS::Region}.amazoncognito.com",
+    ZAE_TUNNEL_CLIENT_ID: "{UserPoolClient}",
+    ZAE_TUNNEL_SCOPE: "zae-tunnel-test/broker",
+  });
+});
+
+test("grants are signed by a key that never leaves AWS and is used for nothing else", () => {
+  const { resources } = deployment();
+  const key = only(resources, "AWS::KMS::Key");
+
+  assert.equal(key.KeySpec, "ECC_NIST_P256");
+  assert.equal(key.KeyUsage, "SIGN_VERIFY");
+});
+
+test("the session document opens `Port` sessions and leaves the caller nothing to choose", () => {
+  const { resources } = deployment();
+  const document = only(resources, "AWS::SSM::Document");
+
+  assert.equal(document.DocumentType, "Session");
+  assert.equal(document.Content.sessionType, "Port");
+  assert.equal(document.Content.parameters, undefined);
+  // Otherwise a change to a document with a name of its own fails.
+  assert.equal(document.UpdateMethod, "NewVersion");
+});
+
+test("the broker's role may do what the broker does and nothing more", () => {
+  const { resources } = deployment();
+  const role = only(resources, "AWS::IAM::Role", /BrokerRole/);
+
+  assert.deepEqual(trust(role), ["lambda.amazonaws.com"]);
+  assert.deepEqual(policies(resources, role), [
+    {
+      Action: ["logs:CreateLogStream", "logs:PutLogEvents"],
+      Resource: "{LogGroup.Arn}",
+    },
+    {
+      Action: [
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:UpdateItem",
+      ],
+      Resource: "{Table.Arn}",
+    },
+    {
+      Action: ["kms:GetPublicKey", "kms:Sign"],
+      Resource: "{SigningKey.Arn}",
+    },
+    {
+      Action: "ssm:StartSession",
+      Resource:
+        "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:managed-instance/*",
+      Condition: {
+        StringEquals: { "ssm:resourceTag/zae-tunnel-deployment": "test" },
+        BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" },
+      },
+    },
+    {
+      Action: "ssm:StartSession",
+      Resource:
+        "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:document/{SessionDocument}",
+    },
+    {
+      Action: ["ssm:CreateActivation", "ssm:DeleteActivation"],
+      Resource: "*",
+    },
+    {
+      Action: "iam:PassRole",
+      Resource: "{NodeRole.Arn}",
+      Condition: {
+        StringEquals: { "iam:PassedToService": "ssm.amazonaws.com" },
+      },
+    },
+  ]);
+});
+
+const NODE_ACTIONS = [
+  "ssm:UpdateInstanceInformation",
+  "ssmmessages:CreateControlChannel",
+  "ssmmessages:CreateDataChannel",
+  "ssmmessages:OpenControlChannel",
+  "ssmmessages:OpenDataChannel",
+];
+
+test("the node role holds only the heartbeat and the four channel actions", () => {
+  const { resources } = deployment();
+  const role = only(resources, "AWS::IAM::Role", /NodeRole/);
+
+  assert.deepEqual(trust(role), ["ssm.amazonaws.com"]);
+  assert.deepEqual(role.AssumeRolePolicyDocument.Statement[0].Condition, {
+    StringEquals: { "aws:SourceAccount": { Ref: "AWS::AccountId" } },
+  });
+  assert.deepEqual(policies(resources, role), [
+    { Action: NODE_ACTIONS, Resource: "*" },
+  ]);
+});
+
+test("the node role can gain a statement and nothing is replaced", () => {
+  const settings = { roleNameFormat: "A-{name}", policyNameFormat: "B-{name}" };
+  for (const props of [undefined, settings]) {
+    const before = deployment({ props }).resources;
+    const { stack, broker } = deployment({ props });
+    broker.node.findChild("NodePolicy").addStatements(
+      new PolicyStatement({
+        actions: ["s3:PutObject"],
+        resources: ["arn:aws:s3:::bucket/${aws:userid}/*"],
+      }),
+    );
+    const after = resourcesOf(stack);
+
+    const [policy, ...others] = Object.keys(after).filter(
+      (id) => !isDeepStrictEqual(after[id], before[id]),
+    );
+    assert.deepEqual(others, []);
+    // CloudFormation updates a managed policy's document in place, under its name.
+    assert.equal(after[policy].Type, "AWS::IAM::ManagedPolicy");
+    const role = only(after, "AWS::IAM::Role", /NodeRole/);
+    assert.deepEqual(
+      policies(after, role).map(({ Action }) => Action),
+      [NODE_ACTIONS, "s3:PutObject"],
+    );
+    delete after[policy].Properties.PolicyDocument;
+    delete before[policy].Properties.PolicyDocument;
+    assert.deepEqual(after, before);
+  }
+});
+
+test("everything carries the deployment's id in its name", () => {
+  const names = {
+    "AWS::Cognito::UserPool": ["UserPoolName", "zae-tunnel-test"],
+    "AWS::Cognito::UserPoolClient": ["ClientName", "zae-tunnel-test"],
+    "AWS::Cognito::UserPoolResourceServer": ["Name", "zae-tunnel-test"],
+    "AWS::ApiGatewayV2::Api": ["Name", "zae-tunnel-test"],
+    "AWS::ApiGatewayV2::Authorizer": ["Name", "zae-tunnel-test"],
+    "AWS::Lambda::Function": ["FunctionName", "zae-tunnel-test-broker"],
+    "AWS::Logs::LogGroup": [
+      "LogGroupName",
+      "/aws/lambda/zae-tunnel-test-broker",
+    ],
+    "AWS::DynamoDB::Table": ["TableName", "zae-tunnel-test"],
+    "AWS::KMS::Alias": ["AliasName", "alias/zae-tunnel-test"],
+    "AWS::SSM::Document": ["Name", "zae-tunnel-test-port"],
+  };
+  // These have no name of their own. The sign-in address has a test above.
+  const unnamed = [
+    "AWS::Cognito::UserPoolDomain",
+    "AWS::ApiGatewayV2::Stage",
+    "AWS::ApiGatewayV2::Integration",
+    "AWS::ApiGatewayV2::Route",
+    "AWS::Lambda::Permission",
+    "AWS::KMS::Key",
+  ];
+  // CloudFormation names these after the stack and their id in it.
+  const picked = ["AWS::IAM::Role", "AWS::IAM::ManagedPolicy"];
+
+  for (const id of ["test", "Test"]) {
+    for (const [key, resource] of Object.entries(
+      deployment({ id }).resources,
+    )) {
+      const { Type, Properties } = resource;
+      if (picked.includes(Type)) {
+        assert.match(key, new RegExp(`^${id}`));
+        assert.equal(Properties.RoleName, undefined);
+        assert.equal(Properties.ManagedPolicyName, undefined);
+      } else if (!unnamed.includes(Type)) {
+        assert.ok(Type in names, Type);
+        const [property, name] = names[Type];
+        assert.equal(Properties[property], name);
+      }
+    }
+  }
+});
+
+test("everything that takes tags carries the deployment's id in one", () => {
+  // CloudFormation tags nothing of these types.
+  const untaggable = [
+    "AWS::Cognito::UserPoolDomain",
+    "AWS::Cognito::UserPoolClient",
+    "AWS::Cognito::UserPoolResourceServer",
+    "AWS::ApiGatewayV2::Authorizer",
+    "AWS::ApiGatewayV2::Integration",
+    "AWS::ApiGatewayV2::Route",
+    "AWS::Lambda::Permission",
+    "AWS::KMS::Alias",
+    "AWS::IAM::ManagedPolicy",
+  ];
+
+  for (const { Type, Properties } of Object.values(deployment().resources)) {
+    if (untaggable.includes(Type)) continue;
+    const tags = Properties.Tags ?? Properties.UserPoolTags ?? {};
+    assert.deepEqual(
+      Array.isArray(tags)
+        ? Object.fromEntries(tags.map(({ Key, Value }) => [Key, Value]))
+        : tags,
+      { "zae-tunnel-deployment": "test" },
+      Type,
+    );
+  }
+});
+
+test("a construct id that cannot be in every name is refused", () => {
+  for (const id of ["te_st", "a--b", "-a", "a-", "é", "a".repeat(33)]) {
+    assert.throws(() => deployment({ id }), /is in the name of everything/, id);
+  }
+  // Cognito takes no sign-in address with one of these in it.
+  for (const id of ["aws", "my-Amazon", "cognito2"]) {
+    assert.throws(() => deployment({ id }), /a sign-in address/, id);
+  }
+  for (const id of ["a", "a-1", "2", "a".repeat(32)]) deployment({ id });
+});
+
+test("the formats of names and the boundary are honoured by every role and policy", () => {
+  const { resources } = deployment({
+    props: {
+      roleNameFormat: "PowerUserPB-{name}",
+      policyNameFormat: "{name}-policy",
+      permissionsBoundary: ManagedPolicy.fromManagedPolicyArn(
+        new Stack(),
+        "Boundary",
+        "arn:aws:iam::111122223333:policy/Boundary",
+      ),
+    },
+  });
+
+  assert.deepEqual(
+    all(resources, "AWS::IAM::Role").map((role) => [
+      text(role.RoleName),
+      role.PermissionsBoundary,
+    ]),
+    ["node", "broker"].map((role) => [
+      `PowerUserPB-zae-tunnel-test-${role}-{AWS::Region}`,
+      "arn:aws:iam::111122223333:policy/Boundary",
+    ]),
+  );
+  assert.deepEqual(
+    all(resources, "AWS::IAM::ManagedPolicy").map(({ ManagedPolicyName }) =>
+      text(ManagedPolicyName),
+    ),
+    ["node", "broker"].map(
+      (policy) => `zae-tunnel-test-${policy}-{AWS::Region}-policy`,
+    ),
+  );
+  // No role or policy comes from anywhere else.
+  assert.deepEqual(
+    Object.values(resources)
+      .map(({ Type }) => Type)
+      .filter((type) => /::(IAM|CloudFormation|Custom)|Custom::/.test(type))
+      .sort(),
+    [
+      "AWS::IAM::ManagedPolicy",
+      "AWS::IAM::ManagedPolicy",
+      "AWS::IAM::Role",
+      "AWS::IAM::Role",
+    ],
+  );
+});
+
+test("a format without `{name}` is refused, since its names would be the same", () => {
+  for (const setting of ["roleNameFormat", "policyNameFormat"]) {
+    assert.throws(
+      () => deployment({ props: { [setting]: "PowerUserPB-" } }),
+      new RegExp(`${setting} .* \\{name\\}`),
+    );
+  }
+});
+
+test("the package ships the Lambda as a static program for arm64", () => {
+  const { resources, stack } = deployment();
+  const { Code } = only(resources, "AWS::Lambda::Function");
+  const zip = readFileSync(join(Stage.of(stack).outdir, `asset.${Code.S3Key}`));
+
+  const files = {};
+  const modes = {};
+  for (const [name, content] of Object.entries(unzipSync(zip))) {
+    files[name] = Buffer.from(content);
+    modes[name] = unixMode(zip, name);
+  }
+  assert.deepEqual(modes, { bootstrap: 0o755 });
+  const { bootstrap } = files;
+  assert.equal(bootstrap.subarray(0, 4).toString("latin1"), "\x7fELF");
+  // ELF's e_machine: AArch64.
+  assert.equal(bootstrap.readUInt16LE(18), 183);
+  // No PT_INTERP: no C library of the system's is loaded, whatever its version.
+  const at = Number(bootstrap.readBigUInt64LE(32));
+  const size = bootstrap.readUInt16LE(54);
+  const headers = Array.from({ length: bootstrap.readUInt16LE(56) }, (_, i) =>
+    bootstrap.readUInt32LE(at + i * size),
+  );
+  assert.ok(headers.includes(1), "no program is loaded");
+  assert.ok(!headers.includes(3), "the program loads a system's libraries");
+});
+
+/** The mode the zip's directory gives the file, when it was made on Unix. */
+function unixMode(zip, name) {
+  const entry = zip.lastIndexOf(name) - 46;
+  assert.equal(zip.readUInt32LE(entry), 0x02014b50);
+  assert.equal(zip.readUInt8(entry + 5), 3);
+  return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
+}

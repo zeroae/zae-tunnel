@@ -1,0 +1,25 @@
+{
+  "name": "@zeroae/zae-tunnel-infra",
+  "description": "The CDK app for zae-tunnel's own deployments",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "author": "Zero A.E., LLC",
+  "type": "module",
+  "files": [
+    "*.ts",
+    "cdk.json"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "cdk": "cdk",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@zeroae/zae-tunnel-cdk": "workspace:*",
+    "aws-cdk": "2.1149.0",
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1"
+  }
+}

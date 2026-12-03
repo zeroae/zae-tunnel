@@ -1,0 +1,52 @@
+{
+  "name": "@zeroae/zae-tunnel-cdk",
+  "description": "The CDK construct that deploys a zae-tunnel broker into your own AWS account",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "author": "Zero A.E., LLC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zeroae/zae-tunnel",
+    "directory": "packages/zae-tunnel-cdk"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./.jsii": "./.jsii",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    ".jsii",
+    "dist"
+  ],
+  "scripts": {
+    "build": "jsii && node build-lambda.mjs",
+    "prepack": "pnpm run build",
+    "test": "node --test test/*.test.mjs"
+  },
+  "stability": "experimental",
+  "jsii": {
+    "outdir": "jsii",
+    "targets": {},
+    "tsc": {
+      "rootDir": "src",
+      "outDir": "dist"
+    }
+  },
+  "peerDependencies": {
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1",
+    "fflate": "0.8.3",
+    "jsii": "6.0.25"
+  }
+}
