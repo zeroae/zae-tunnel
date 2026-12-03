@@ -25,16 +25,57 @@ CloudFormation names the roles and policies, after the stack and the construct's
 - The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates.
 - The node role, which a box's registration is given.
 
-It creates no bucket and no network. Deleting the stack leaves the table, the key and the user pool behind.
+It creates no bucket and no network.
 
 ## Settings
 
-All are optional, for an account that restricts what may be created:
+All are optional.
 
 | Setting               | What it is                                                                        |
 | --------------------- | --------------------------------------------------------------------------------- |
+| `domains`             | Domain names for the broker, each with its certificate                            |
+| `pageRedirects`       | The addresses a browser client's page may be sent back to after sign-in           |
+| `pageOrigins`         | The origins whose pages may call the broker                                       |
+| `disposable`          | `true` for a deployment meant to be thrown away                                   |
 | `roleNameFormat`      | The format of role names, such as `PowerUserPB-{name}`                            |
 | `policyNameFormat`    | The format of policy names. Every policy is a managed policy; no role has another |
 | `permissionsBoundary` | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
 
-`{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
+In a format, `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
+
+### Domain names
+
+The first of `domains` is in the broker's URL. The construct makes neither the certificates, which have to be in the broker's region, nor the DNS records:
+
+```ts
+const broker = new Broker(stack, "home", {
+  domains: [{ domainName: "tunnel.example.com", certificate }],
+});
+const [domain] = broker.domainNames;
+new ARecord(stack, "Record", {
+  zone,
+  recordName: "tunnel.example.com",
+  target: RecordTarget.fromAlias(
+    new ApiGatewayv2DomainProperties(
+      domain.regionalDomainName,
+      domain.regionalHostedZoneId,
+    ),
+  ),
+});
+```
+
+AWS's own address for the broker stays open too, so a domain added later strands nobody who was given that one. It checks the same token. Sign-in stays on Cognito's own address.
+
+### Pages
+
+A page signs in with one of the `pageRedirects` and calls the broker from one of the `pageOrigins`, with the headers `authorization` and `content-type`. Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`. Neither takes a wildcard. An origin is written as a browser sends it, with no path and no slash at the end. At a loopback address Cognito accepts any port; an origin names its port.
+
+### Deleting a deployment
+
+By default the table, the signing key and the user pool stay when the stack is deleted. The table and the pool are protected from deletion, and the table has point-in-time recovery. The rest goes, the sign-in address and the key's alias with it.
+
+A table that stays keeps its name, so **the same deployment id cannot be deployed again until the table is imported into the new stack or removed.** Import the key and the pool with it, since a new pool's people own none of the table's tunnels.
+
+`disposable: true` switches all of that off: the stack's deletion takes everything. AWS keeps the deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it and deploy before you delete the stack.
+
+When the first deploy of a protected deployment fails, CloudFormation may not be able to delete the protected table and pool. They are empty: turn off their deletion protection and delete them, delete the stack, and deploy again.

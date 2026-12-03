@@ -14,42 +14,224 @@ function template(name) {
   return Template.fromStack(stack).toJSON();
 }
 
-test("the test deployment's roles and policies are named as the account requires, with its boundary", () => {
-  const resources = Object.values(template("zae-tunnel-test").Resources);
-  const properties = (type) =>
-    resources
-      .filter(({ Type }) => Type === type)
-      .map(({ Properties }) => Properties);
+const only = (resources, type) => {
+  const found = Object.values(resources).filter(({ Type }) => Type === type);
+  assert.equal(found.length, 1, `${found.length} of ${type}`);
+  return found[0];
+};
 
-  assert.deepEqual(
-    properties("AWS::IAM::Role").map(({ RoleName, PermissionsBoundary }) => [
-      RoleName,
-      JSON.stringify(PermissionsBoundary),
-    ]),
-    ["node", "broker"].map((role) => [
-      `PowerUserPB-zae-tunnel-test-${role}-us-east-1`,
-      '{"Fn::Join":["",["arn:",{"Ref":"AWS::Partition"},":iam::",{"Ref":"AWS::AccountId"},":policy/ZAEPowerUserBoundary"]]}',
-    ]),
-  );
-  assert.deepEqual(
-    properties("AWS::IAM::ManagedPolicy").map(
-      ({ ManagedPolicyName }) => ManagedPolicyName,
-    ),
-    ["node", "broker"].map(
-      (policy) => `PowerUserPB-zae-tunnel-test-${policy}-us-east-1`,
-    ),
-  );
-  for (const { Type } of resources) {
-    assert.ok(
-      !Type.startsWith("AWS::IAM::") ||
-        ["AWS::IAM::Role", "AWS::IAM::ManagedPolicy"].includes(Type),
-      Type,
+const ids = ["test", "real"];
+
+for (const id of ids) {
+  test(`the ${id} deployment's roles and policies are named as the account requires, with its boundary`, () => {
+    const resources = Object.values(template(`zae-tunnel-${id}`).Resources);
+    const properties = (type) =>
+      resources
+        .filter(({ Type }) => Type === type)
+        .map(({ Properties }) => Properties);
+
+    assert.deepEqual(
+      properties("AWS::IAM::Role").map(({ RoleName, PermissionsBoundary }) => [
+        RoleName,
+        JSON.stringify(PermissionsBoundary),
+      ]),
+      ["node", "broker"].map((role) => [
+        `PowerUserPB-zae-tunnel-${id}-${role}-us-east-1`,
+        '{"Fn::Join":["",["arn:",{"Ref":"AWS::Partition"},":iam::",{"Ref":"AWS::AccountId"},":policy/ZAEPowerUserBoundary"]]}',
+      ]),
     );
-  }
-});
+    assert.deepEqual(
+      properties("AWS::IAM::ManagedPolicy").map(
+        ({ ManagedPolicyName }) => ManagedPolicyName,
+      ),
+      ["node", "broker"].map(
+        (policy) => `PowerUserPB-zae-tunnel-${id}-${policy}-us-east-1`,
+      ),
+    );
+    for (const { Type } of resources) {
+      assert.ok(
+        !Type.startsWith("AWS::IAM::") ||
+          ["AWS::IAM::Role", "AWS::IAM::ManagedPolicy"].includes(Type),
+        Type,
+      );
+    }
+  });
+}
 
 test("deploying prints the test deployment's broker URL", () => {
   const { Outputs } = template("zae-tunnel-test");
 
   assert.equal(Outputs.BrokerUrl.Value["Fn::GetAtt"]?.[1], "ApiEndpoint");
+});
+
+test("the test deployment may be destroyed and the real one is kept", () => {
+  const of = (name) => {
+    const { Resources } = template(name);
+    const table = only(Resources, "AWS::DynamoDB::Table");
+    const pool = only(Resources, "AWS::Cognito::UserPool");
+    return [
+      table.Properties.DeletionProtectionEnabled,
+      pool.Properties.DeletionProtection,
+      ...[table, pool, only(Resources, "AWS::KMS::Key")].map(
+        ({ DeletionPolicy }) => DeletionPolicy,
+      ),
+    ];
+  };
+
+  assert.deepEqual(of("zae-tunnel-test"), [
+    false,
+    "INACTIVE",
+    ...Array(3).fill("Delete"),
+  ]);
+  assert.deepEqual(of("zae-tunnel-real"), [
+    true,
+    "ACTIVE",
+    ...Array(3).fill("RetainExceptOnCreate"),
+  ]);
+});
+
+test("the real deployment's broker answers at tunnel.dev.zeroae.com", () => {
+  const { Outputs, Parameters, Resources } = template("zae-tunnel-real");
+  const of = (type) => only(Resources, type).Properties;
+
+  assert.equal(Outputs.BrokerUrl.Value, "https://tunnel.dev.zeroae.com");
+  // The zone's id is given on the first deploy. It is not in the repository, and
+  // nothing is looked up.
+  assert.equal(Parameters.HostedZoneId.Type, "AWS::Route53::HostedZone::Id");
+  assert.equal(Parameters.HostedZoneId.Default, undefined);
+
+  const { DomainName, DomainNameConfigurations } = of(
+    "AWS::ApiGatewayV2::DomainName",
+  );
+  assert.equal(DomainName, "tunnel.dev.zeroae.com");
+  const certificate = Resources[DomainNameConfigurations[0].CertificateArn.Ref];
+  assert.equal(certificate.Type, "AWS::CertificateManager::Certificate");
+  assert.equal(certificate.Properties.DomainName, "tunnel.dev.zeroae.com");
+  assert.equal(certificate.Properties.ValidationMethod, "DNS");
+  assert.deepEqual(certificate.Properties.DomainValidationOptions, [
+    {
+      DomainName: "tunnel.dev.zeroae.com",
+      HostedZoneId: { Ref: "HostedZoneId" },
+    },
+  ]);
+
+  const record = of("AWS::Route53::RecordSet");
+  assert.equal(record.Name, "tunnel.dev.zeroae.com.");
+  assert.equal(record.Type, "A");
+  assert.deepEqual(record.HostedZoneId, { Ref: "HostedZoneId" });
+  const [domain] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::ApiGatewayV2::DomainName",
+  );
+  assert.deepEqual(record.AliasTarget, {
+    DNSName: { "Fn::GetAtt": [domain, "RegionalDomainName"] },
+    HostedZoneId: { "Fn::GetAtt": [domain, "RegionalHostedZoneId"] },
+  });
+});
+
+test("a certificate that is not issued leaves nothing protected behind", () => {
+  const { Resources } = template("zae-tunnel-real");
+  const [certificate] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::CertificateManager::Certificate",
+  );
+
+  for (const type of ["AWS::DynamoDB::Table", "AWS::Cognito::UserPool"]) {
+    assert.ok(only(Resources, type).DependsOn?.includes(certificate), type);
+  }
+});
+
+test("sign-in stays on Cognito's own address", () => {
+  for (const name of ["zae-tunnel-test", "zae-tunnel-real"]) {
+    const { Resources } = template(name);
+    const domain = only(Resources, "AWS::Cognito::UserPoolDomain").Properties;
+    assert.equal(domain.CustomDomainConfig, undefined);
+  }
+});
+
+test("the two deployments share no name and no tag", () => {
+  const [test, real] = ids.map((id) => {
+    const { Resources } = template(`zae-tunnel-${id}`);
+    const { Tags } = only(Resources, "AWS::DynamoDB::Table").Properties;
+    assert.deepEqual(Tags, [{ Key: "zae-tunnel-deployment", Value: id }]);
+    return Object.values(Resources).flatMap(({ Type, Properties }) => [
+      ...Object.entries(Properties)
+        .filter(([key]) => /^(.*Name|Identifier)$/.test(key))
+        .filter(
+          ([key, name]) => key !== "StageName" && typeof name === "string",
+        )
+        .map(([, name]) => `${Type} ${name}`),
+      ...[Properties.Tags ?? Properties.UserPoolTags ?? []]
+        .flat()
+        .map((tags) => `tag ${JSON.stringify(tags)}`),
+    ]);
+  });
+
+  assert.ok(test.length > 20, test.join("\n"));
+  assert.deepEqual(
+    test.filter((mark) => real.includes(mark)),
+    [],
+  );
+});
+
+test("each broker's role may start sessions only to its own deployment's tunnels, with its own document", () => {
+  for (const id of ids) {
+    const { Resources } = template(`zae-tunnel-${id}`);
+    const start = Object.values(Resources)
+      .filter(({ Type }) => Type === "AWS::IAM::ManagedPolicy")
+      .flatMap(({ Properties }) => Properties.PolicyDocument.Statement)
+      .filter(({ Action }) =>
+        [Action]
+          .flat()
+          .some((action) => /^(ssm:(Start.*|\*)|\*)$/.test(action)),
+      );
+
+    const [document] = Object.keys(Resources).filter(
+      (key) => Resources[key].Type === "AWS::SSM::Document",
+    );
+    assert.equal(Resources[document].Properties.Name, `zae-tunnel-${id}-port`);
+    const arn = (...resource) => ({
+      "Fn::Join": [
+        "",
+        [
+          "arn:",
+          { Ref: "AWS::Partition" },
+          ":ssm:us-east-1:",
+          { Ref: "AWS::AccountId" },
+          ...resource,
+        ],
+      ],
+    });
+    assert.deepEqual(
+      start.map(({ Resource, Condition }) => [Resource, Condition]),
+      [
+        [
+          arn(":managed-instance/*"),
+          {
+            StringEquals: { "ssm:resourceTag/zae-tunnel-deployment": id },
+            BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" },
+          },
+        ],
+        [arn(":document/", { Ref: document }), undefined],
+      ],
+    );
+  }
+});
+
+test("a page on this machine may sign in to the test deployment and call its broker, and to the real one no page", () => {
+  const of = (name) => {
+    const { Resources } = template(name);
+    return [
+      only(Resources, "AWS::Cognito::UserPoolClient").Properties.CallbackURLs,
+      only(Resources, "AWS::ApiGatewayV2::Api").Properties.CorsConfiguration
+        ?.AllowOrigins,
+    ];
+  };
+
+  assert.deepEqual(of("zae-tunnel-test"), [
+    ["http://127.0.0.1/callback", "http://localhost:8080/"],
+    ["http://localhost:8080"],
+  ]);
+  assert.deepEqual(of("zae-tunnel-real"), [
+    ["http://127.0.0.1/callback"],
+    undefined,
+  ]);
 });
