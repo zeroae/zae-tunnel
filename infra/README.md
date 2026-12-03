@@ -27,6 +27,7 @@ It prints the broker's URL. To check it:
 ```sh
 curl -fsS "$URL/.well-known/zae-tunnel"                      # how to sign in, and the build:
 sha256sum packages/zae-tunnel-cdk/dist/broker.zip            # the same, when you deployed it from here
+curl -fsS "$URL/.well-known/jwks.json"                       # the key that signs grants
 curl -s -o /dev/null -w '%{http_code}\n' "$URL/tunnels"      # 401: no token
 ```
 

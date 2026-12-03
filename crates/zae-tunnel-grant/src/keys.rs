@@ -3,18 +3,22 @@ use std::fmt;
 use data_encoding::BASE64URL_NOPAD;
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 use serde::{
-    Deserialize,
+    Deserialize, Serialize, Serializer,
     de::{DeserializeOwned, IgnoredAny},
 };
+use sha2::{Digest, Sha256};
 
 use crate::{ALGORITHM, Grant};
 
 /// The keys the broker signs grants with, as it serves them: a JWK set (RFC 7517).
-#[derive(Clone, Debug, Default)]
-pub struct Keys(Vec<Key>);
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Keys {
+    keys: Vec<GrantKey>,
+}
 
+/// The public half of a key the broker signs grants with.
 #[derive(Clone, Debug)]
-struct Key {
+pub struct GrantKey {
     id: String,
     key: VerifyingKey,
 }
@@ -47,7 +51,7 @@ struct Set {
     keys: Vec<serde_json::Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Jwk {
     kty: String,
     crv: String,
@@ -74,7 +78,7 @@ impl Keys {
     /// as RFC 7517 says.
     pub fn read(json: &[u8]) -> Option<Keys> {
         let set: Set = serde_json::from_slice(json).ok()?;
-        Some(Keys(set.keys.into_iter().filter_map(Key::read).collect()))
+        Some(set.keys.into_iter().filter_map(GrantKey::read).collect())
     }
 
     /// The grant, if one of these keys signed it.
@@ -85,7 +89,11 @@ impl Keys {
         if header.alg != ALGORITHM || header.crit.is_some() {
             return Err(Fault::Malformed);
         }
-        let mut named = self.0.iter().filter(|key| key.id == header.kid).peekable();
+        let mut named = self
+            .keys
+            .iter()
+            .filter(|key| key.id == header.kid)
+            .peekable();
         if named.peek().is_none() {
             return Err(Fault::UnknownKey);
         }
@@ -102,8 +110,29 @@ impl Keys {
     }
 }
 
-impl Key {
-    fn read(jwk: serde_json::Value) -> Option<Key> {
+impl FromIterator<GrantKey> for Keys {
+    fn from_iter<I: IntoIterator<Item = GrantKey>>(keys: I) -> Keys {
+        Keys {
+            keys: keys.into_iter().collect(),
+        }
+    }
+}
+
+impl GrantKey {
+    /// A key under the id that is its own: its thumbprint (RFC 7638).
+    pub fn new(key: VerifyingKey) -> GrantKey {
+        let [x, y] = coordinates(&key);
+        let members = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#);
+        let id = BASE64URL_NOPAD.encode(&Sha256::digest(members));
+        GrantKey { id, key }
+    }
+
+    /// What a grant calls the key that signed it.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn read(jwk: serde_json::Value) -> Option<GrantKey> {
         let jwk: Jwk = serde_json::from_value(jwk).ok()?;
         let usage = jwk.usage.is_none_or(|usage| usage == "sig");
         let algorithm = jwk.alg.is_none_or(|algorithm| algorithm == ALGORITHM);
@@ -121,8 +150,32 @@ impl Key {
             point.extend_from_slice(&part);
         }
         let key = VerifyingKey::from_sec1_bytes(&point).ok()?;
-        Some(Key { id: jwk.kid, key })
+        Some(GrantKey { id: jwk.kid, key })
     }
+}
+
+impl Serialize for GrantKey {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let [x, y] = coordinates(&self.key);
+        let jwk = Jwk {
+            kty: "EC".into(),
+            crv: "P-256".into(),
+            kid: self.id.clone(),
+            usage: Some("sig".into()),
+            alg: Some(ALGORITHM.into()),
+            x,
+            y,
+        };
+        jwk.serialize(serializer)
+    }
+}
+
+/// The two numbers that say where a key's point is, as a JWK has them (RFC 7518).
+fn coordinates(key: &VerifyingKey) -> [String; 2] {
+    let point = key.to_sec1_point(false);
+    let (_, numbers) = point.as_bytes().split_at(1);
+    let (x, y) = numbers.split_at(32);
+    [x, y].map(|number| BASE64URL_NOPAD.encode(number))
 }
 
 impl Grant {

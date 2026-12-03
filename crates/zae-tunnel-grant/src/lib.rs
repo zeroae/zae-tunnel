@@ -13,7 +13,7 @@ use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Serialize};
 
 pub use key::PublicKey;
-pub use keys::{Fault, Keys};
+pub use keys::{Fault, GrantKey, Keys};
 
 /// What a grant says.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

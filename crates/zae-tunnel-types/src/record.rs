@@ -4,7 +4,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Mapping, TunnelId, TunnelName};
+use zae_tunnel_grant::{Protocol, PublicKey};
+
+use crate::{Mapping, SessionId, TunnelId, TunnelName};
 
 /// Who owns a tunnel. A person is the only kind so far, and its kind is in what is
 /// written of it, so another can come beside it.
@@ -33,7 +35,8 @@ pub struct Key {
 
 /// How long the table keeps an item. It is the attribute `kept` of every item, the one
 /// that DynamoDB's own expiry reads: a time, in seconds since 1970, after which
-/// DynamoDB removes the item, or the managed node that keeps it there for good.
+/// DynamoDB removes the item, or what keeps it there for good: a tunnel's managed node,
+/// or what AWS calls a session.
 ///
 /// DynamoDB passes over an item whose attribute is not a number. So writing the node
 /// is all it takes to keep a registered tunnel, and it leaves no time behind.
@@ -72,6 +75,14 @@ pub struct TunnelRecord {
     pub kept: Kept,
     /// A copy: the box's own list is the one that counts.
     pub mappings: Vec<Mapping>,
+    /// The tunnel's public encryption key, once its agent has reported it. Until then
+    /// no session to the tunnel starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<PublicKey>,
+    /// What the tunnel's agent can encrypt a session with, the best first, as it
+    /// reported. Empty until then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protocols: Vec<Protocol>,
 }
 
 impl TunnelRecord {
@@ -96,6 +107,11 @@ impl TunnelRecord {
             Kept::For(node) => Some(node),
             Kept::Until(_) => None,
         }
+    }
+
+    /// Whether its box reported a mapping of this name.
+    pub fn has(&self, mapping: &str) -> bool {
+        self.mappings.iter().any(|it| it.name == mapping)
     }
 }
 
@@ -131,5 +147,59 @@ impl CountedCode {
 impl fmt::Display for CountedCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}#{}", self.expires, self.tunnel)
+    }
+}
+
+/// A session's item. It is beside its owner's tunnels, so one read of a key says
+/// whether a session is the caller's, and one query for all that begin with `PREFIX`
+/// has the owner's sessions, and among them those to one tunnel.
+///
+/// It is written before AWS is asked to start the session, with the time to go, and
+/// `kept` is set to AWS's id for the session once AWS has answered. So there is an item
+/// for every session that AWS may have started, and one with AWS's id for every session
+/// that a client was given. One with a time is of a start under way, or of one that
+/// nobody knows the outcome of: no client has that session's token, and AWS ends it
+/// when nothing is heard of it for its idle timeout. It can be told from others by its
+/// `Reason`, which is this session's id.
+///
+/// Whoever learns that a session ended deletes its item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRecord {
+    #[serde(flatten)]
+    pub key: Key,
+    pub id: SessionId,
+    /// The tunnel it is to.
+    pub tunnel: TunnelId,
+    /// The tunnel's name.
+    pub name: TunnelName,
+    /// The tunnel's managed node.
+    pub node: String,
+    /// The client's key, which a further grant for the session is bound to.
+    pub client_key: PublicKey,
+    /// What encrypts the session, which a further grant names.
+    pub protocol: Protocol,
+    /// When it was asked for, in seconds since 1970.
+    pub started: u64,
+    /// AWS's id for the session, or until when the item stays while there is none.
+    pub kept: Kept,
+}
+
+impl SessionRecord {
+    /// What the sort key of every session's item begins with.
+    pub const PREFIX: &str = "session#";
+
+    pub fn key(owner: &Owner, id: &SessionId) -> Key {
+        Key {
+            pk: TunnelRecord::partition(owner),
+            sk: format!("{}{id}", SessionRecord::PREFIX),
+        }
+    }
+
+    /// What AWS calls the session, once it is known to have started.
+    pub fn aws_id(&self) -> Option<&str> {
+        match &self.kept {
+            Kept::For(id) => Some(id),
+            Kept::Until(_) => None,
+        }
     }
 }

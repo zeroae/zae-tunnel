@@ -113,8 +113,8 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, and the methods of everything else.
-    "AWS::ApiGatewayV2::Route": 7,
+    // The metadata document, the key set, and the methods of everything else.
+    "AWS::ApiGatewayV2::Route": 8,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -216,7 +216,7 @@ const scopeOf = (resources) => (scope) => {
   return text(resources[server.Ref].Properties.Identifier) + rest;
 };
 
-/** What each route but the metadata document's takes, one of which will do. */
+/** What each route that needs a token takes, one of which will do. */
 const routeScopes = (resources) => {
   const scopes = all(resources, "AWS::ApiGatewayV2::Route")
     .filter(({ AuthorizationType }) => AuthorizationType === "JWT")
@@ -449,7 +449,7 @@ test("an origin no browser would send, or that names more than one page's, is re
   deployment({ props: { pageOrigins } });
 });
 
-test("every route but the metadata document's needs a token of ours", () => {
+test("every route but the metadata document's and the key set's needs a token of ours", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
@@ -471,6 +471,7 @@ test("every route but the metadata document's needs a token of ours", () => {
         "{ApiAuthorizer}",
       ]),
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
+      ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
     ],
   );
   assert.equal(authorizer.AuthorizerType, "JWT");
@@ -722,6 +723,10 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
     ZAE_TUNNEL_CODE_MINUTES: "10",
     ZAE_TUNNEL_CODE_LIMIT: "10",
+    ZAE_TUNNEL_GRANT_KEYS: "{SigningKey}",
+    // One hour.
+    ZAE_TUNNEL_GRANT_MINUTES: "60",
+    ZAE_TUNNEL_DOCUMENT: "{SessionDocument}",
   });
 });
 
@@ -858,6 +863,21 @@ test("the broker's role may do what the broker does and nothing more", () => {
       Action: "ssm:StartSession",
       Resource:
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:document/{SessionDocument}",
+    },
+    {
+      Action: "ssm:TerminateSession",
+      Resource:
+        "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:session/*",
+      // IAM's own, for who calls.
+      Condition: {
+        StringEquals: {
+          "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}",
+        },
+      },
+    },
+    {
+      Action: ["kms:GetPublicKey", "kms:Sign"],
+      Resource: "{SigningKey.Arn}",
     },
     {
       Action: "ssm:CreateActivation",

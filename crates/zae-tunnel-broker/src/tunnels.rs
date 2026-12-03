@@ -1,9 +1,6 @@
 //! The tunnels of the table, and their registration codes.
 
-use std::{
-    num::NonZeroU32,
-    time::{Duration, UNIX_EPOCH},
-};
+use std::time::Duration;
 
 use aws_sdk_dynamodb::{
     operation::{put_item::PutItemError, update_item::UpdateItemError},
@@ -16,9 +13,7 @@ use aws_sdk_ssm::{
     types::{Activation, DescribeActivationsFilter, DescribeActivationsFilterKeys, Tag},
 };
 use aws_smithy_async::time::SharedTimeSource;
-use aws_smithy_types::timeout::TimeoutConfig;
 use aws_types::SdkConfig;
-
 use serde::Serialize;
 use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
@@ -26,7 +21,11 @@ use zae_tunnel_types::{
     CountedCode, Kept, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord,
 };
 
-use crate::answer::Refusal;
+use crate::{
+    Settings,
+    answer::Refusal,
+    aws::{self, OPERATION, failed, number, text},
+};
 
 /// The tag that says which deployment a thing belongs to. The broker's role may start
 /// sessions only to nodes that carry it.
@@ -34,10 +33,6 @@ const DEPLOYMENT_TAG: &str = "zae-tunnel-deployment";
 /// Copies of the record, for a person who reads the account.
 const OWNER_TAG: &str = "zae-tunnel-owner";
 const TUNNEL_TAG: &str = "zae-tunnel-tunnel";
-
-/// How long a call to AWS may take, and how long with the SDK's retries.
-const ATTEMPT: Duration = Duration::from_secs(3);
-const OPERATION: Duration = Duration::from_secs(5);
 
 /// How long the table keeps a record once its code ran out, for a box that used the
 /// code in time and whose report comes late.
@@ -51,24 +46,9 @@ const SWEEP_MOST: usize = 20;
 /// others.
 const SWEEP_EACH: Duration = Duration::from_millis(400);
 
-/// What the broker knows of its own deployment.
-#[derive(Clone, Debug)]
-pub struct Settings {
-    /// The deployment's id.
-    pub deployment: String,
-    /// The name of the table.
-    pub table: String,
-    /// The name of the node role.
-    pub node_role: String,
-    /// How long a registration code holds.
-    pub code_life: Duration,
-    /// How many registration codes an owner gets within one code's life.
-    pub code_limit: NonZeroU32,
-}
-
 /// The tunnels of a deployment.
 #[derive(Debug)]
-pub struct Tunnels {
+pub(crate) struct Tunnels {
     settings: Settings,
     region: String,
     clock: SharedTimeSource,
@@ -87,17 +67,13 @@ pub(crate) struct Issued {
 
 impl Tunnels {
     /// The tunnels in the account and region of `config`, which also gives the time.
-    pub fn new(config: &SdkConfig, settings: Settings) -> Tunnels {
-        let timeouts = TimeoutConfig::builder()
-            .operation_attempt_timeout(ATTEMPT)
-            .operation_timeout(OPERATION);
-        let config = config.to_builder().timeout_config(timeouts.build()).build();
+    pub(crate) fn new(config: &SdkConfig, settings: Settings) -> Tunnels {
         Tunnels {
             settings,
             region: config.region().map(ToString::to_string).unwrap_or_default(),
             clock: config.time_source().unwrap_or_default(),
-            dynamodb: aws_sdk_dynamodb::Client::new(&config),
-            ssm: aws_sdk_ssm::Client::new(&config),
+            dynamodb: aws_sdk_dynamodb::Client::new(config),
+            ssm: aws_sdk_ssm::Client::new(config),
         }
     }
 
@@ -135,6 +111,32 @@ impl Tunnels {
         Ok(tunnels.collect())
     }
 
+    /// The owner's tunnel of this name, if a box has registered it. Nothing but what is
+    /// the owner's is read, so whatever another has changes nothing in an answer.
+    pub(crate) async fn registered(
+        &self,
+        owner: &Owner,
+        name: &TunnelName,
+    ) -> Result<Option<TunnelRecord>, Refusal> {
+        let key = TunnelRecord::key(owner, name);
+        let read = self
+            .dynamodb
+            .query()
+            .table_name(&self.settings.table)
+            .key_condition_expression("pk = :owner AND sk = :tunnel")
+            .expression_attribute_values(":owner", text(key.pk))
+            .expression_attribute_values(":tunnel", text(key.sk))
+            // So that a key just reported, and a tunnel just removed, is seen.
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(failed("Query"))?;
+        let item = read.items.unwrap_or_default().into_iter().next();
+        let record = item.map(serde_dynamo::from_item::<_, TunnelRecord>);
+        let record = record.transpose().map_err(failed("a record"))?;
+        Ok(record.filter(|record| record.node_id().is_some()))
+    }
+
     /// Issues a registration code for the owner's tunnel of this name.
     pub(crate) async fn register(
         &self,
@@ -151,6 +153,8 @@ impl Tunnels {
             activation_id: None,
             kept: Tunnels::kept(expires),
             mappings: Vec::new(),
+            public_key: None,
+            protocols: Vec::new(),
         };
         if let Err(refusal) = self.count(owner, &record).await {
             // It may have been counted all the same, and its answer lost.
@@ -516,10 +520,8 @@ impl Tunnels {
         Kept::Until((code_expires + KEPT_LONGER).as_secs())
     }
 
-    /// The time since 1970.
     fn now(&self) -> Duration {
-        let now = self.clock.now().duration_since(UNIX_EPOCH);
-        now.unwrap_or_default()
+        aws::now(&self.clock)
     }
 }
 
@@ -553,23 +555,7 @@ fn is_condition(error: &UpdateItemError) -> bool {
     error.is_conditional_check_failed_exception()
 }
 
-fn text(value: impl ToString) -> AttributeValue {
-    AttributeValue::S(value.to_string())
-}
-
-fn number(value: u64) -> AttributeValue {
-    AttributeValue::N(value.to_string())
-}
-
 fn tag(key: &str, value: impl ToString) -> Result<Tag, Refusal> {
     let tag = Tag::builder().key(key).value(value.to_string()).build();
     tag.map_err(failed("a tag"))
-}
-
-/// Logs what failed. The caller is told only that it did.
-fn failed<E: std::error::Error>(what: &'static str) -> impl FnOnce(E) -> Refusal {
-    move |error| {
-        tracing::error!("{what}: {}", DisplayErrorContext(error));
-        Refusal::Unavailable
-    }
 }

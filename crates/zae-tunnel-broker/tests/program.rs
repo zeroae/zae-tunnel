@@ -20,7 +20,7 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 11] = [
+const SETTINGS: [(&str, &str); 14] = [
     ("ZAE_TUNNEL_BUILD", "the-build"),
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
@@ -35,6 +35,9 @@ const SETTINGS: [(&str, &str); 11] = [
     ("ZAE_TUNNEL_NODE_ROLE", "zae-tunnel-test-node"),
     ("ZAE_TUNNEL_CODE_MINUTES", "10"),
     ("ZAE_TUNNEL_CODE_LIMIT", "10"),
+    ("ZAE_TUNNEL_GRANT_KEYS", "a-key another-key"),
+    ("ZAE_TUNNEL_DOCUMENT", "zae-tunnel-test-port"),
+    ("ZAE_TUNNEL_GRANT_MINUTES", "60"),
 ];
 
 struct Running(Child);
@@ -190,8 +193,12 @@ async fn the_lambda_answers_not_found_elsewhere() {
 }
 
 #[test]
-fn the_lambda_stops_at_its_start_when_the_life_or_the_limit_of_codes_is_no_number() {
-    for setting in ["ZAE_TUNNEL_CODE_MINUTES", "ZAE_TUNNEL_CODE_LIMIT"] {
+fn the_lambda_stops_at_its_start_when_a_life_or_the_limit_of_codes_is_no_number() {
+    for setting in [
+        "ZAE_TUNNEL_CODE_MINUTES",
+        "ZAE_TUNNEL_CODE_LIMIT",
+        "ZAE_TUNNEL_GRANT_MINUTES",
+    ] {
         for number in ["", "0", "-1", "1.5", "ten", "1000000000000000000"] {
             let mut program = Command::new(PROGRAM);
             lambda(&mut program, "127.0.0.1:9");
@@ -206,6 +213,21 @@ fn the_lambda_stops_at_its_start_when_the_life_or_the_limit_of_codes_is_no_numbe
             assert!(stderr.contains(setting), "{stderr}");
         }
     }
+}
+
+#[test]
+fn the_lambda_stops_at_its_start_when_it_has_no_key_to_sign_grants_with() {
+    let mut program = Command::new(PROGRAM);
+    lambda(&mut program, "127.0.0.1:9");
+    program
+        .envs(SETTINGS)
+        .env("ZAE_TUNNEL_GRANT_KEYS", " ")
+        .stderr(Stdio::piped());
+    let Output { status, stderr, .. } = program.output().unwrap();
+
+    assert!(!status.success());
+    let stderr = String::from_utf8_lossy(&stderr);
+    assert!(stderr.contains("ZAE_TUNNEL_GRANT_KEYS"), "{stderr}");
 }
 
 #[test]
