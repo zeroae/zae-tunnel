@@ -9,7 +9,7 @@ const broker = new Broker(stack, "home");
 new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 ```
 
-The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Neither does the JWK set at `<url>/.well-known/jwks.json`, which an agent checks grants with; every other call does. The document's `build` is the SHA-256 of the Lambda's zip that was deployed.
+The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call does.
 
 ## The deployment's id
 
