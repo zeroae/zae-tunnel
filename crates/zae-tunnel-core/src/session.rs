@@ -48,6 +48,8 @@
 //!
 //! It carries an ordered stream of bytes each way, cut into messages as it likes,
 //! and a session needs nothing above it.
+//! One that carries app connections with nothing of ours above it, as AWS's own
+//! ends do, is a [`plain::PlainSession`].
 //!
 //! Nothing is lost or repeated, whatever becomes of a connection: a message is
 //! kept until it is acknowledged, so a driver may drop what it failed to send. All
@@ -62,6 +64,7 @@ mod error;
 mod id;
 mod json;
 mod message;
+pub mod plain;
 mod receiving;
 mod sending;
 
@@ -83,7 +86,7 @@ use json::{
     ReceivedResponse, RequestedClientAction, SessionType,
 };
 use message::{Message, Received, payload};
-use receiving::{EARLY, Receiving};
+use receiving::{EARLY, Receiving, Unread};
 use sending::Sending;
 
 /// The bytes at which a handshake's message that is not whole is too long.
@@ -95,6 +98,10 @@ const LONG: usize = 128 * 1024;
 
 /// The most that waits to be put out, beside what is written and what is read.
 const WAITING: usize = 4096;
+
+/// What a session's document says a port is for, where a client has connections to
+/// carry to it.
+const FORWARDING: &str = "LocalPortForwarding";
 
 /// How an end did with an action of the handshake.
 const SUCCESS: u32 = 1;
@@ -205,6 +212,11 @@ pub struct Session<R> {
     receiving: Receiving,
     /// Whether the bytes that came in are put out.
     reading: bool,
+    /// Whether the flags that came in are, too.
+    flags: bool,
+    /// Whether the session's document says that the port is for connections that a
+    /// client has.
+    forwards: bool,
     out: VecDeque<Output>,
     /// Why the session ended, to be put out after all else.
     ended: Option<Error>,
@@ -217,6 +229,13 @@ enum Phase {
     Ended,
 }
 
+/// What comes out, with what only a plain session has a use for.
+enum Next {
+    Output(Output),
+    /// The other end sent this flag.
+    Flag(u32),
+}
+
 impl<R: FnMut(&mut [u8])> Session<R> {
     /// `random` is the source of randomness for as long as the session lives.
     pub fn new(role: Role, settings: Settings, mut random: R) -> Session<R> {
@@ -224,6 +243,12 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         let early = match role {
             Role::Client { .. } => None,
             Role::Agent { .. } => Some(EARLY),
+        };
+        let forwards = match &role {
+            Role::Client { .. } => false,
+            Role::Agent { properties, .. } => {
+                properties.get("type").is_some_and(|it| it == FORWARDING)
+            }
         };
         Session {
             role,
@@ -239,6 +264,8 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             settings,
             receiving: Receiving::default(),
             reading: true,
+            flags: false,
+            forwards,
             out: VecDeque::new(),
             ended: None,
         }
@@ -271,24 +298,35 @@ impl<R: FnMut(&mut [u8])> Session<R> {
     /// The one way out: call it until it says to wait, and again at the time it
     /// says to wait until.
     pub fn poll(&mut self, now: UnixMillis) -> Output {
+        loop {
+            if let Next::Output(output) = self.next(now) {
+                return output;
+            }
+        }
+    }
+
+    fn next(&mut self, now: UnixMillis) -> Next {
         self.pass(now);
         if let Some(output) = self.out.pop_front() {
-            return output;
+            return Next::Output(output);
         }
         if (self.reading || self.phase == Phase::Ended)
-            && let Some(bytes) = self.receiving.read()
+            && let Some(unread) = self.receiving.read()
         {
-            return Output::Event(Event::Bytes(bytes));
+            return match unread {
+                Unread::Bytes(bytes) => Next::Output(Output::Event(Event::Bytes(bytes))),
+                Unread::Flag(flag) => Next::Flag(flag),
+            };
         }
         if let Some(error) = self.ended.take() {
-            return Output::Event(Event::Ended(error));
+            return Next::Output(Output::Event(Event::Ended(error)));
         }
         if let Some(message) = self.sending.transmit(self.clock.elapsed()) {
-            return Output::Send(Frame::Binary(message));
+            return Next::Output(Output::Send(Frame::Binary(message)));
         }
         let next = [self.deadline(), self.sending.due()];
         let next = next.into_iter().flatten().min();
-        Output::Wait(next.map(|at| self.clock.when(at)))
+        Next::Output(Output::Wait(next.map(|at| self.clock.when(at))))
     }
 
     /// When the handshake has to be complete, by the time that has passed.
@@ -436,6 +474,9 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             (Phase::Open, payload::OUTPUT, _) => {
                 self.receiving.keep(message);
             }
+            (Phase::Open, payload::FLAG, _) if self.flags && message.flag().is_some() => {
+                self.receiving.keep(message);
+            }
             (Phase::Handshake, payload::HANDSHAKE_REQUEST, Role::Client { .. }) => {
                 if let Some(request) = self.whole(&message.payload) {
                     self.respond(request);
@@ -507,6 +548,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         let mut results = Vec::new();
         for action in request.requested_client_actions {
             let refused = action.refused();
+            self.forwards |= action.port_type() == Some(FORWARDING);
             errors.extend(refused.clone());
             let (action_status, error) = match refused {
                 None => (SUCCESS, String::new()),

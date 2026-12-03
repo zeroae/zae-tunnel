@@ -28,6 +28,7 @@ pub(crate) mod payload {
     pub(crate) const HANDSHAKE_REQUEST: u32 = 5;
     pub(crate) const HANDSHAKE_RESPONSE: u32 = 6;
     pub(crate) const HANDSHAKE_COMPLETE: u32 = 7;
+    pub(crate) const FLAG: u32 = 10;
 }
 
 pub(crate) struct Message<'a> {
@@ -111,6 +112,12 @@ impl Received {
 
     pub(crate) fn payload_type(&self) -> u32 {
         u32::from_be_bytes(self.field(112))
+    }
+
+    /// The flag of a payload that is one. `None` for one that is cut short, too.
+    pub(crate) fn flag(&self) -> Option<u32> {
+        let flag = || Some(u32::from_be_bytes(*self.payload.first_chunk()?));
+        (self.payload_type() == payload::FLAG).then(flag)?
     }
 
     fn field<const N: usize>(&self, at: usize) -> [u8; N] {
