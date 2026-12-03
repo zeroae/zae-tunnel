@@ -45,6 +45,36 @@ jobs:
       # An app whose people are signed in already leaves our sign-in out.
       - if: matrix.os == 'linux'
         run: cargo test -p zae-tunnel-client --no-default-features --locked
+      # It installs the agent for the runner's user. Linux has a job of its own.
+      - if: matrix.os != 'linux'
+        run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
+        env:
+          ZAE_TUNNEL_TEST_INSTALL: 1
+
+  # Fargate has no systemd, so this one is always GitHub-hosted.
+  service-on-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ZAE_TUNNEL_TEST_INSTALL: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/install-rust.sh
+      - run: cargo test -p zae-tunnel --test installed --locked --no-run
+      # Nobody is logged in here, so nothing else starts the user's systemd manager.
+      - run: |
+          sudo loginctl disable-linger "$USER"
+          sudo systemctl start "user@$UID.service"
+          export XDG_RUNTIME_DIR="/run/user/$UID"
+          cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
+      # Again with lingering on, which it leaves on.
+      - run: |
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$UID.service"
+          export XDG_RUNTIME_DIR="/run/user/$UID"
+          cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
 
   lint-and-packages:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
