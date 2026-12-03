@@ -216,6 +216,21 @@ fn the_lambda_stops_at_its_start_when_a_life_or_the_limit_of_codes_is_no_number(
 }
 
 #[test]
+fn the_lambda_stops_at_its_start_when_it_has_no_key_to_sign_grants_with() {
+    let mut program = Command::new(PROGRAM);
+    lambda(&mut program, "127.0.0.1:9");
+    program
+        .envs(SETTINGS)
+        .env("ZAE_TUNNEL_GRANT_KEYS", " ")
+        .stderr(Stdio::piped());
+    let Output { status, stderr, .. } = program.output().unwrap();
+
+    assert!(!status.success());
+    let stderr = String::from_utf8_lossy(&stderr);
+    assert!(stderr.contains("ZAE_TUNNEL_GRANT_KEYS"), "{stderr}");
+}
+
+#[test]
 fn the_lambda_stops_at_its_start_when_a_setting_is_missing() {
     for (missing, _) in SETTINGS {
         let mut program = Command::new(PROGRAM);

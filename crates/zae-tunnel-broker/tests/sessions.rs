@@ -1,10 +1,9 @@
 //! Checking a mapping and starting a session: the handler, with its AWS clients pointed
 //! at AWS's emulator.
 #![cfg(target_os = "linux")]
-// The other tests' helpers, each of which uses a part of them.
-#![allow(dead_code)]
 
 mod emulator;
+#[allow(dead_code)]
 mod faults;
 mod gateway;
 
@@ -16,6 +15,7 @@ use faults::{Fault, SECRET};
 use gateway::event;
 use serde_json::{Value, json};
 use zae_tunnel_grant::{Grant, Keys, Protocol};
+use zae_tunnel_types::Kept;
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -407,6 +407,194 @@ async fn a_start_that_is_not_one_is_refused_with_the_reason() {
     request["protocols"] = json!(many[..16]);
     let answer = start(&deployment, ALICE, &request).await;
     assert_eq!(answer.body["error"], "protocol_unsupported", "{answer:?}");
+}
+
+#[tokio::test]
+async fn a_grant_lives_as_long_as_the_deployment_says_and_names_the_key_that_signs_now() {
+    let mut deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    deployment.reported(ALICE, "home", &node).await;
+    let before = start(&deployment, ALICE, &request("home", "web")).await;
+    deployment.grants_live(Duration::from_secs(120));
+    deployment.add_grant_key().await;
+    let asked = now();
+
+    let after = start(&deployment, ALICE, &request("home", "web")).await;
+
+    let lives = granted(&deployment, &after).await.expires - asked;
+    assert!((120..=130).contains(&lives), "{lives}");
+    // A grant of the key before is still one that the agent knows.
+    granted(&deployment, &before).await;
+    let key = |answer: &Answer| {
+        let signed = answer.body["grant"].as_str().unwrap();
+        signed.split('.').next().unwrap().to_owned()
+    };
+    assert_ne!(key(&after), key(&before));
+}
+
+/// What a resume, a further grant, the caps and a removal read.
+#[tokio::test]
+async fn a_session_is_recorded_for_its_owner_and_holds_no_token() {
+    let deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    let code = deployment.reported(ALICE, "home", &node).await;
+    let asked = now();
+
+    let answer = start(&deployment, ALICE, &request("home", "web")).await;
+
+    let records = deployment.session_records(ALICE).await;
+    let [record] = &records[..] else {
+        panic!("{records:?}");
+    };
+    assert_eq!(answer.body["session"], record.id.as_str());
+    assert_eq!(record.tunnel, code.tunnel);
+    assert_eq!(record.name, code.name);
+    assert_eq!(record.node, node);
+    assert_eq!(
+        serde_json::to_value(record.client_key).unwrap(),
+        jwk(CLIENT_X)
+    );
+    assert_eq!(record.protocol, Protocol::NoiseIk);
+    assert!((asked..=asked + 10).contains(&record.started));
+    // It is AWS's session, which can be resumed and ended by it.
+    let sessions = deployment.active_sessions().await;
+    let aws_id = record.aws_id().unwrap();
+    assert_eq!(sessions[0].session_id(), Some(aws_id));
+    assert_eq!(sessions[0].reason(), Some(record.id.as_str()));
+    let resume = deployment.ssm.resume_session().session_id(aws_id).send();
+    assert!(resume.await.unwrap().token_value.is_some());
+
+    let stored = format!("{:?}", deployment.query(ALICE).await);
+    for secret in ["token", "grant", "stream_url"] {
+        let secret = answer.body[secret].as_str().unwrap();
+        assert!(!stored.contains(secret), "{stored}");
+    }
+    // A person's tunnels are listed as before, and another has nothing of it.
+    assert_eq!(deployment.list(ALICE).await.len(), 1);
+    assert_eq!(deployment.session_records(BOB).await, []);
+}
+
+/// The calls to AWS that a start makes, in their order but for the first two and the two
+/// after, which are made at the same time.
+const CALLS: [&str; 6] = [
+    "Query",
+    "GetPublicKey",
+    "Sign",
+    "PutItem",
+    "StartSession",
+    "UpdateItem SET",
+];
+
+/// A deployment with a tunnel of Alice's that can be started.
+async fn online() -> Deployment {
+    let deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    deployment.reported(ALICE, "home", &node).await;
+    deployment
+}
+
+#[tokio::test]
+async fn a_start_that_aws_refuses_tells_the_caller_nothing_of_it_and_leaves_no_session() {
+    for call in CALLS {
+        let deployment = online().await;
+        deployment.faults.set(call, Fault::Refused);
+
+        let answer = start(&deployment, ALICE, &request("home", "web")).await;
+
+        assert_eq!(answer.status, 503, "{call} {answer:?}");
+        assert_eq!(answer.body["error"], "unavailable");
+        let told = answer.body.to_string();
+        let operation = call.split(' ').next().unwrap();
+        for internal in SECRET.split(", ").chain([operation, "Exception"]) {
+            assert!(!told.contains(internal), "{call} {told}");
+        }
+        deployment.faults.clear();
+        assert_eq!(sessions(&deployment, ALICE).await, (0, 0), "{call}");
+        let answer = start(&deployment, ALICE, &request("home", "web")).await;
+        assert_eq!(answer.status, 201, "{call} {answer:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_start_whose_answers_are_all_lost_leaves_no_session() {
+    // AWS's answer to the start itself is another matter, below.
+    for call in CALLS.into_iter().filter(|call| *call != "StartSession") {
+        let deployment = online().await;
+        deployment.faults.set(call, Fault::Lost);
+
+        let answer = start(&deployment, ALICE, &request("home", "web")).await;
+
+        assert_eq!(answer.status, 503, "{call} {answer:?}");
+        deployment.faults.clear();
+        assert_eq!(sessions(&deployment, ALICE).await, (0, 0), "{call}");
+    }
+}
+
+#[tokio::test]
+async fn a_call_made_again_because_its_answer_was_lost_starts_no_second_session() {
+    for call in CALLS.into_iter().filter(|call| *call != "StartSession") {
+        let deployment = online().await;
+        deployment.faults.set(call, Fault::LostOnce);
+
+        let answer = start(&deployment, ALICE, &request("home", "web")).await;
+
+        assert_eq!(answer.status, 201, "{call} {answer:?}");
+        assert_eq!(sessions(&deployment, ALICE).await, (1, 1), "{call}");
+    }
+}
+
+/// Were it made again, there would be two, and each is paid for.
+#[tokio::test]
+async fn a_start_whose_answer_from_aws_is_lost_is_not_made_again_and_stays_recorded() {
+    for fault in [Fault::LostOnce, Fault::NoAnswer] {
+        let deployment = online().await;
+        deployment.faults.set("StartSession", fault);
+
+        let answer = start(&deployment, ALICE, &request("home", "web")).await;
+
+        assert_eq!(answer.status, 503, "{answer:?}");
+        assert_eq!(answer.body["error"], "unavailable");
+        assert_eq!(sessions(&deployment, ALICE).await, (1, 1), "{fault:?}");
+        // The record says that nobody knows, and which of AWS's it would be.
+        let record = deployment.session_records(ALICE).await.remove(0);
+        assert_eq!(record.aws_id(), None);
+        let session = deployment.active_sessions().await.remove(0);
+        assert_eq!(session.reason(), Some(record.id.as_str()));
+        assert_eq!(session.target(), Some(&*record.node));
+        // It goes in a day, when nobody learns of it.
+        let Kept::Until(until) = record.kept else {
+            panic!("{record:?}");
+        };
+        let stays = until - record.started;
+        assert_eq!(stays, 24 * 60 * 60);
+    }
+}
+
+/// Drops a call to the broker, as when its process ends, once AWS was asked to start.
+#[tokio::test]
+async fn a_broker_that_stops_midway_leaves_no_session_without_a_record() {
+    let deployment = online().await;
+    deployment.faults.set("StartSession", Fault::NoAnswer);
+    let request = request("home", "web");
+    tokio::select! {
+        answer = start(&deployment, ALICE, &request) => panic!("{answer:?}"),
+        () = deployment.faults.reached() => {}
+    }
+
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
+}
+
+/// It is the last of its calls, and fails after another has.
+#[tokio::test]
+async fn a_session_that_could_not_be_ended_keeps_its_record() {
+    let deployment = online().await;
+    deployment.faults.set("UpdateItem SET", Fault::Refused);
+    deployment.faults.set("TerminateSession", Fault::Refused);
+
+    let answer = start(&deployment, ALICE, &request("home", "web")).await;
+
+    assert_eq!(answer.status, 503, "{answer:?}");
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
 }
 
 /// Asks for the key set, with no token.

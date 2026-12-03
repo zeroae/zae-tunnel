@@ -2,6 +2,9 @@
 //! can reach AWS: the credentials are made up, and the one certificate authority
 //! that is trusted is the emulator's own.
 
+// Each test program uses a part of it.
+#![allow(dead_code)]
+
 use std::{
     collections::{BTreeMap, HashMap},
     io::{BufRead, BufReader},

@@ -9,7 +9,7 @@ const broker = new Broker(stack, "home");
 new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 ```
 
-The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed.
+The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Neither does the JWK set at `<url>/.well-known/jwks.json`, which an agent checks grants with; every other call does. The document's `build` is the SHA-256 of the Lambda's zip that was deployed.
 
 ## The deployment's id
 
@@ -22,7 +22,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 - A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda behind it with its log group. Logs are kept for a month.
 - A DynamoDB table, and the KMS key that signs grants (about $1 a month, the only fixed cost).
-- The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations when it lists or deletes them, so it may list and delete any of the region's; the broker deletes only those with its deployment's tag.
+- The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may end only the sessions it started itself, and sign with the one key. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations when it lists or deletes them, so it may list and delete any of the region's; the broker deletes only those with its deployment's tag.
 - The node role, which a box's registration is given.
 
 It creates no bucket and no network.
@@ -30,6 +30,8 @@ It creates no bucket and no network.
 For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name.
 
 An owner gets at most `registrationCodeLimit` codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A box keeps its managed node when its activation goes.
+
+For each session the broker starts, it records in the table, beside its owner's tunnels: which tunnel and node it is to, the client's public key, when it was asked for, and AWS's id for it. It holds no token. A start whose outcome AWS never told leaves a record for a day. The grant that goes with a session lives one hour.
 
 ## Settings
 

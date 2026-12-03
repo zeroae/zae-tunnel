@@ -14,9 +14,9 @@ use std::{
     time::Duration,
 };
 
-use emulator::Deployment;
+use emulator::{Deployment, NOISE, TUNNEL_X, jwk};
 use faults::{Fault, SECRET};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tracing_subscriber::util::SubscriberInitExt;
 
 const LIFE: Duration = Duration::from_secs(600);
@@ -24,7 +24,7 @@ const ALICE: &str = "11111111-2222-3333-4444-555555555555";
 
 /// Whatever level the Lambda's owner sets for its logs.
 #[tokio::test]
-async fn no_registration_code_is_logged() {
+async fn no_registration_code_and_nothing_that_opens_a_session_is_logged() {
     let logged = Logged::default();
     let writer = logged.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -39,6 +39,22 @@ async fn no_registration_code_is_logged() {
     deployment
         .call(ALICE, "GET", "/tunnels", &Value::Null)
         .await;
+    deployment.faults.clear();
+
+    let node = deployment.node().await;
+    deployment.reported(ALICE, "desk", &node).await;
+    let request = json!({
+        "tunnel": "desk",
+        "mapping": "web",
+        "client_key": jwk(TUNNEL_X),
+        "protocols": [NOISE],
+    });
+    let started = deployment.call(ALICE, "POST", "/sessions", &request).await;
+    assert_eq!(started.status, 201, "{started:?}");
+    deployment.faults.set("UpdateItem SET", Fault::Refused);
+    deployment.faults.set("TerminateSession", Fault::Refused);
+    let refused = deployment.call(ALICE, "POST", "/sessions", &request).await;
+    assert_eq!(refused.status, 503, "{refused:?}");
     drop(subscriber);
 
     let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
@@ -46,7 +62,12 @@ async fn no_registration_code_is_logged() {
     assert!(logged.contains(SECRET), "{logged}");
     // Also of the sweep, which its caller is told nothing of.
     assert!(logged.contains("DescribeActivations: "), "{logged}");
-    for secret in [&code.activation_code, &code.secret()] {
+    // And of a session that may be left.
+    assert!(logged.contains("TerminateSession: "), "{logged}");
+    let opens = |member: &str| started.body[member].as_str().unwrap().to_owned();
+    let opens = ["token", "grant", "stream_url"].map(opens);
+    let codes = [code.activation_code.clone(), code.secret()];
+    for secret in codes.iter().chain(&opens) {
         assert!(!logged.contains(secret), "{secret} is logged");
     }
 }

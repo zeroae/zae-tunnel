@@ -22,6 +22,11 @@ use aws_smithy_runtime_api::{
     http::StatusCode,
 };
 use aws_smithy_types::body::SdkBody;
+use base64::{Engine, prelude::BASE64_STANDARD};
+use p256::{
+    ecdsa::{DerSignature, SigningKey, signature::Signer},
+    pkcs8::EncodePublicKey,
+};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
@@ -30,12 +35,16 @@ use tokio::time::Instant;
 async fn a_call_that_aws_does_not_answer_is_answered_before_the_lambda_stops() {
     let alone = || alone::broker(gateway::sign_in());
     let pages = alone::broker_with(gateway::sign_in(), EndlessPages::default());
-    for (broker, method, body) in [
-        (alone(), "GET", ""),
-        (alone(), "POST", r#"{"name":"home"}"#),
-        (pages, "GET", ""),
+    let target = r#"{"tunnel":"home","mapping":"web"}"#;
+    for (broker, method, path, body) in [
+        (alone(), "GET", "/tunnels", ""),
+        (alone(), "POST", "/tunnels", r#"{"name":"home"}"#),
+        (alone(), "GET", "/.well-known/jwks.json", ""),
+        (alone(), "POST", "/check", target),
+        (alone(), "POST", "/sessions", &session_request().to_string()),
+        (pages, "GET", "/tunnels", ""),
     ] {
-        let event = gateway::event("a-person", method, "/tunnels", body);
+        let event = gateway::event("a-person", method, path, body);
         let request = lambda_http::request::from_str(&event.to_string()).unwrap();
         let asked = Instant::now();
 
@@ -73,6 +82,40 @@ async fn a_name_that_comes_to_nothing_is_freed_before_the_call_is_stopped() {
     ] {
         assert_eq!(calls.get(call), Some(&2), "{calls:?}");
     }
+}
+
+fn session_request() -> Value {
+    json!({
+        "tunnel": "home",
+        "mapping": "web",
+        "client_key": {
+            "kty": "OKP",
+            "crv": "X25519",
+            "x": "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+        },
+        "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+    })
+}
+
+/// However slow the calls before it are, and the one that should have recorded it.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_is_not_recorded_is_ended_before_the_call_is_stopped() {
+    let slow = SlowStart::default();
+    let calls = Arc::clone(&slow.0);
+    let broker = alone::broker_with(gateway::sign_in(), slow);
+    let body = session_request().to_string();
+    let event = gateway::event("a-person", "POST", "/sessions", &body);
+    let request = lambda_http::request::from_str(&event.to_string()).unwrap();
+    let asked = Instant::now();
+
+    let answer = broker.handle(request).await;
+
+    assert_eq!(answer.status(), 503);
+    let took = asked.elapsed();
+    assert!(took <= Duration::from_secs(27), "{took:?}");
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.get("StartSession"), Some(&1), "{calls:?}");
+    assert_eq!(calls.get("TerminateSession"), Some(&2), "{calls:?}");
 }
 
 /// Gets a code where AWS has a backlog, and returns the time it took.
@@ -313,4 +356,81 @@ impl HttpConnector for EndlessPages {
             Ok(HttpResponse::new(status, SdkBody::from(body.to_string())))
         })
     }
+}
+
+/// AWS with one tunnel, where each call takes a second try but the start of a session,
+/// which takes as long in one, and the record is never completed. It counts the calls it
+/// has done or lost, by name.
+#[derive(Debug, Default)]
+struct SlowStart(Arc<Mutex<HashMap<String, u32>>>);
+
+impl HttpConnector for SlowStart {
+    fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+        let call = faults::name(&request);
+        let calls = Arc::clone(&self.0);
+        HttpConnectorFuture::new(async move {
+            if call == "UpdateItem SET" {
+                return std::future::pending().await;
+            }
+            let tries = calls.lock().unwrap().get(&call).copied().unwrap_or(0);
+            let (time, status) = match (&*call, tries) {
+                ("StartSession", _) => (4900, 200),
+                (_, 0) => (2900, 500),
+                _ => (1800, 200),
+            };
+            tokio::time::sleep(Duration::from_millis(time)).await;
+            *calls.lock().unwrap().entry(call.clone()).or_default() += 1;
+            let body = match &*call {
+                "Query" => json!({"Count": 1, "Items": [tunnel_item()]}),
+                "GetPublicKey" => json!({"PublicKey": BASE64_STANDARD.encode(public_key())}),
+                "Sign" => json!({"Signature": BASE64_STANDARD.encode(signature())}),
+                "StartSession" => json!({
+                    "SessionId": "a-session",
+                    "StreamUrl": "wss://aws.example/a-session",
+                    "TokenValue": "a-token",
+                }),
+                _ => json!({}),
+            };
+            let status = StatusCode::try_from(status).unwrap();
+            Ok(HttpResponse::new(status, SdkBody::from(body.to_string())))
+        })
+    }
+}
+
+/// A tunnel that can be started, as DynamoDB has it.
+fn tunnel_item() -> Value {
+    let key = json!({"M": {
+        "kty": {"S": "OKP"},
+        "crv": {"S": "X25519"},
+        "x": {"S": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"},
+    }});
+    let mapping = json!({"M": {
+        "name": {"S": "web"},
+        "host": {"S": "127.0.0.1"},
+        "port": {"N": "8080"},
+    }});
+    json!({
+        "pk": {"S": "owner#user:a-person"},
+        "sk": {"S": "tunnel#home"},
+        "id": {"S": "a-tunnel"},
+        "name": {"S": "home"},
+        "code_expires": {"N": "1796273671"},
+        "kept": {"S": "mi-0123456789abcdef0"},
+        "mappings": {"L": [mapping]},
+        "public_key": key,
+        "protocols": {"L": [{"S": "Noise_IK_25519_ChaChaPoly_SHA256"}]},
+    })
+}
+
+/// The public half of a key, as KMS has it (RFC 5480).
+fn public_key() -> Vec<u8> {
+    let key = SigningKey::from_slice(&[7; 32]).unwrap();
+    let der = key.verifying_key().to_public_key_der().unwrap();
+    der.into_vec()
+}
+
+fn signature() -> Vec<u8> {
+    let key = SigningKey::from_slice(&[7; 32]).unwrap();
+    let signature: DerSignature = key.sign(b"anything");
+    signature.as_bytes().to_vec()
 }

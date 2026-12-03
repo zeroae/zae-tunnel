@@ -37,11 +37,12 @@ zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+p256 = { version = "0.14", default-features = false, features = ["alloc"] }
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["net", "sync", "test-util", "time"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "rustls-no-provider"] }
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }

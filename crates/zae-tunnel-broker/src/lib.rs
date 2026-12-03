@@ -1,7 +1,7 @@
 //! The broker: what its Lambda answers (ADR 0002).
 //!
 //! API Gateway checks the caller's token before the Lambda runs, on every path
-//! but the metadata document's.
+//! but the metadata document's and the key set's.
 //!
 //! # The metadata document
 //!
@@ -57,6 +57,32 @@
 //! user pool.
 //!
 //! A client ignores a member it does not know, so the document can grow.
+//!
+//! # The key set
+//!
+//! `GET /.well-known/jwks.json` needs no token. It has the keys that grants are signed
+//! with, as a JWK set (RFC 7517), for an agent to check grants with:
+//!
+//! ```json
+//! {
+//!   "keys": [
+//!     {
+//!       "kty": "EC",
+//!       "crv": "P-256",
+//!       "kid": "6UoWwDCkLjV0J-pQG8c0THxbVhBcpR0AZDift1Yl5DM",
+//!       "use": "sig",
+//!       "alg": "ES256",
+//!       "x": "UVw9brnjlrkE0_7Kf1T9zQzB6Ze_N13KUVrQpsO0A18",
+//!       "y": "RTa-OlDzGPv5pUdZAqIhUCvvDVfgjFOyzApW8X2fk1Q"
+//!     }
+//!   ]
+//! }
+//! ```
+//!
+//! A grant's header names its key by the `kid`, which is the key's thumbprint
+//! (RFC 7638), so it stays as long as the key does. The set can hold more than one key,
+//! and may be kept for 5 minutes: another key is in it for longer than that before it
+//! signs, and the one before it stays for as long as a grant lives.
 //!
 //! # An owner's calls
 //!
@@ -126,6 +152,65 @@
 //! no box has. A tunnel whose code ran out unused is not listed: no box has it, and
 //! its name is free.
 //!
+//! ## `POST /check`
+//!
+//! Says whether the caller has a mapping of a tunnel, as its box last reported, and
+//! starts nothing:
+//!
+//! ```json
+//! {"tunnel": "home", "mapping": "web"}
+//! ```
+//!
+//! It is answered with status 200 and the same two. What the caller does not have is
+//! `no_such_mapping`, in one answer, whether it is not there, has no such mapping or is
+//! someone else's. That a tunnel has the mapping does not say that its agent runs.
+//!
+//! ## `POST /sessions`
+//!
+//! Starts a session to a tunnel of the caller's, with a grant for one mapping of it:
+//!
+//! ```json
+//! {
+//!   "tunnel": "home",
+//!   "mapping": "web",
+//!   "client_key": {"kty": "OKP", "crv": "X25519", "x": "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"},
+//!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"]
+//! }
+//! ```
+//!
+//! - `client_key` is the public half of the key the client made for this session, as a
+//!   JWK (RFC 8037).
+//! - `protocols` is what the client can encrypt the session with, from 1 to 16 names.
+//!
+//! It is answered with status 201:
+//!
+//! ```json
+//! {
+//!   "session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+//!   "stream_url": "wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/...",
+//!   "token": "AAEAAZ...",
+//!   "grant": "eyJhbGciOiJFUzI1NiIs...",
+//!   "tunnel_key": {"kty": "OKP", "crv": "X25519", "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"}
+//! }
+//! ```
+//!
+//! - `session` is what the broker calls the session.
+//! - `stream_url` and `token` open its stream. Both are AWS's, and the token is in this
+//!   answer alone: the broker keeps and logs none.
+//! - `grant` is what the agent lets the client in by. It names the tunnel, the mapping,
+//!   the owner, the client's key and the protocol: the first of those the agent reported
+//!   that the client offers. It lives for a setting of the deployment.
+//! - `tunnel_key` is the tunnel's public key, as a JWK.
+//!
+//! A mapping that the caller does not have is `no_such_mapping`, as the check answers.
+//! A tunnel is offline when AWS says that its agent holds no channel, and when its agent
+//! never reported its key. No session has started then, and none is paid for.
+//!
+//! Once AWS is asked for a session it may have started one, so its record is written
+//! first. When AWS's answer is lost the broker does not ask again, which would start
+//! another: the call is `unavailable`, and the record says that nobody knows. A session
+//! that AWS gave and the broker then cannot record is terminated.
+//!
 //! # Errors
 //!
 //! A call that is refused is answered with a name to act on, which does not change,
@@ -135,15 +220,18 @@
 //! {"error": "name_taken", "message": "you already have a tunnel named home"}
 //! ```
 //!
-//! | `error`           | Status | Why                                                |
-//! | ----------------- | ------ | -------------------------------------------------- |
-//! | `sign_in_needed`  | 401    | The call carries no person's access token          |
-//! | `invalid_request` | 400    | The body is not what the call takes                |
-//! | `invalid_name`    | 400    | The name is not one a tunnel can have              |
-//! | `name_taken`      | 409    | The caller already uses the name                   |
-//! | `cap_reached`     | 429    | The caller gets no more codes for now              |
-//! | `not_found`       | 404    | There is no such call, or no such address          |
-//! | `unavailable`     | 503    | AWS did not do its part, or not in time: try again |
+//! | `error`                | Status | Why                                                |
+//! | ---------------------- | ------ | -------------------------------------------------- |
+//! | `sign_in_needed`       | 401    | The call carries no person's access token          |
+//! | `invalid_request`      | 400    | The body is not what the call takes                |
+//! | `invalid_name`         | 400    | The name is not one a tunnel can have              |
+//! | `name_taken`           | 409    | The caller already uses the name                   |
+//! | `cap_reached`          | 429    | The caller gets no more codes for now              |
+//! | `no_such_mapping`      | 404    | The caller has no such mapping of such a tunnel    |
+//! | `tunnel_offline`       | 409    | The tunnel's agent is not running, or never was    |
+//! | `protocol_unsupported` | 409    | The client and the agent share no protocol         |
+//! | `not_found`            | 404    | There is no such call, or no such address          |
+//! | `unavailable`          | 503    | AWS did not do its part, or not in time: try again |
 //!
 //! API Gateway refuses a call before the broker sees it with a body of its own, which
 //! has a `message` and no `error`: 401 for a token that does not hold or is for
@@ -361,7 +449,8 @@ impl Broker {
 }
 
 /// How long a call may take: longer than the longest run of calls to AWS, which is
-/// five, so that a name that comes to nothing is freed. The Lambda has longer still,
+/// five, so that a name that comes to nothing is freed, and a session that is given to
+/// nobody is ended. The Lambda has longer still,
 /// so that the caller is told.
 const LONGEST: Duration = Duration::from_secs(26);
 

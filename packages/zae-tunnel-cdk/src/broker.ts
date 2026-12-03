@@ -173,7 +173,7 @@ export class Broker extends Construct {
       removalPolicy,
     });
     // Signs grants, as ES256.
-    new kms.Key(this, "SigningKey", {
+    const signingKey = new kms.Key(this, "SigningKey", {
       alias: name,
       keySpec: kms.KeySpec.ECC_NIST_P256,
       keyUsage: kms.KeyUsage.SIGN_VERIFY,
@@ -256,6 +256,21 @@ export class Broker extends Construct {
           actions: ["ssm:StartSession"],
           resources: [arn(`document/${sessionDocument.ref}`)],
         }),
+        // Only those that this role itself started: AWS tags each session with the
+        // `aws:userid` of whoever did.
+        new iam.PolicyStatement({
+          actions: ["ssm:TerminateSession"],
+          resources: [arn("session/*")],
+          conditions: {
+            StringEquals: {
+              "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}",
+            },
+          },
+        }),
+        new iam.PolicyStatement({
+          actions: ["kms:GetPublicKey", "kms:Sign"],
+          resources: [signingKey.keyArn],
+        }),
         // Only activations that carry this deployment's tag. This call and the next
         // two have no resource to name.
         new iam.PolicyStatement({
@@ -315,6 +330,10 @@ export class Broker extends Construct {
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
         ZAE_TUNNEL_CODE_MINUTES: codeMinutes(props.registrationCodeLife),
         ZAE_TUNNEL_CODE_LIMIT: codeLimit(props.registrationCodeLimit),
+        // The first signs, and all are in the key set.
+        ZAE_TUNNEL_GRANT_KEYS: signingKey.keyId,
+        ZAE_TUNNEL_GRANT_MINUTES: "60",
+        ZAE_TUNNEL_DOCUMENT: sessionDocument.ref,
       },
     });
 
@@ -358,13 +377,16 @@ export class Broker extends Construct {
       ],
       integration,
     });
-    api.addRoutes({
-      path: "/.well-known/zae-tunnel",
-      methods: [apigateway.HttpMethod.GET],
-      integration,
-      authorizer: new apigateway.HttpNoneAuthorizer(),
-      authorizationScopes: [],
-    });
+    // The metadata document, and the keys that an agent checks grants with.
+    for (const document of ["zae-tunnel", "jwks.json"]) {
+      api.addRoutes({
+        path: `/.well-known/${document}`,
+        methods: [apigateway.HttpMethod.GET],
+        integration,
+        authorizer: new apigateway.HttpNoneAuthorizer(),
+        authorizationScopes: [],
+      });
+    }
     // AWS's own address stays open beside them: it checks the same token, and
     // whoever was given it before a domain was added still has only that.
     this.domainNames = domains.map(({ domainName, certificate }) => {
