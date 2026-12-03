@@ -5,9 +5,12 @@
 mod code;
 mod name;
 mod record;
+mod session;
 mod tunnel;
 
 pub use code::{NotACode, RegistrationCode};
 pub use name::{NotAName, TunnelName};
-pub use record::{CountedCode, Kept, Key, Owner, TunnelRecord};
+pub use record::{CountedCode, Kept, Key, Owner, SessionRecord, TunnelRecord};
+pub use session::{SessionId, SessionRequest, StartedSession, Target};
 pub use tunnel::{Mapping, Tunnel, TunnelId};
+pub use zae_tunnel_grant::{Protocol, PublicKey};

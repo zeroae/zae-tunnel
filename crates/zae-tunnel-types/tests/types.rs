@@ -3,8 +3,9 @@
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use zae_tunnel_types::{
-    CountedCode, Kept, Mapping, NotACode, NotAName, Owner, RegistrationCode, Tunnel, TunnelId,
-    TunnelName, TunnelRecord,
+    CountedCode, Kept, Mapping, NotACode, NotAName, Owner, Protocol, PublicKey, RegistrationCode,
+    SessionId, SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId, TunnelName,
+    TunnelRecord,
 };
 
 #[test]
@@ -117,6 +118,8 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         activation_id: None,
         kept: Kept::Until(1_796_360_071),
         mappings: Vec::new(),
+        public_key: None,
+        protocols: Vec::new(),
     };
     let item = json!({
         "pk": "owner#user:11111111-2222-3333-4444-555555555555",
@@ -177,5 +180,128 @@ fn an_owners_codes_are_counted_under_the_owner_and_are_not_a_tunnel() {
     assert_eq!(CountedCode::read(text), Some(code));
     for other in ["", "1796273671", "soon#5b0e8f0a"] {
         assert_eq!(CountedCode::read(other), None, "{other}");
+    }
+}
+
+/// A key as a JWK has it (RFC 8037), and its bytes.
+const X: &str = "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08";
+
+fn jwk() -> Value {
+    json!({"kty": "OKP", "crv": "X25519", "x": X})
+}
+
+fn key() -> PublicKey {
+    let bytes = BASE64_URL_SAFE_NO_PAD.decode(X).unwrap();
+    PublicKey(bytes.try_into().unwrap())
+}
+
+/// Its agent reports both, so a record before the report has neither.
+#[test]
+fn a_tunnels_record_has_the_key_and_the_protocols_that_its_agent_reported() {
+    let mut item = json!({
+        "pk": "owner#user:1",
+        "sk": "tunnel#home",
+        "id": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "name": "home",
+        "code_expires": 1_796_273_671,
+        "kept": "mi-0123456789abcdef0",
+        "mappings": [],
+    });
+    let before: TunnelRecord = serde_json::from_value(item.clone()).unwrap();
+    assert_eq!(before.public_key, None);
+    assert_eq!(before.protocols, []);
+    assert_eq!(serde_json::to_value(&before).unwrap(), item);
+
+    item["public_key"] = jwk();
+    item["protocols"] = json!(["Noise_IK_25519_ChaChaPoly_SHA256", "of-a-later-release"]);
+    let after: TunnelRecord = serde_json::from_value(item.clone()).unwrap();
+    assert_eq!(after.public_key, Some(key()));
+    let later = Protocol::Unknown("of-a-later-release".into());
+    assert_eq!(after.protocols, [Protocol::NoiseIk, later]);
+    assert_eq!(serde_json::to_value(&after).unwrap(), item);
+}
+
+/// A change here strands what a table holds.
+#[test]
+fn a_sessions_record_is_under_its_owner_and_is_not_a_tunnel() {
+    let owner = Owner::user("11111111-2222-3333-4444-555555555555");
+    let id = SessionId::new("8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11");
+    let mut record = SessionRecord {
+        key: SessionRecord::key(&owner, &id),
+        id,
+        tunnel: TunnelId::new("5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11"),
+        name: "home".parse().unwrap(),
+        node: "mi-0123456789abcdef0".into(),
+        client_key: key(),
+        protocol: Protocol::NoiseIk,
+        started: 1_796_273_671,
+        kept: Kept::Until(1_796_360_071),
+    };
+    assert_eq!(record.key.pk, TunnelRecord::partition(&owner));
+    assert!(record.key.sk.starts_with(SessionRecord::PREFIX));
+    assert!(!record.key.sk.starts_with(TunnelRecord::PREFIX));
+    let mut item = json!({
+        "pk": "owner#user:11111111-2222-3333-4444-555555555555",
+        "sk": "session#8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "id": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "name": "home",
+        "node": "mi-0123456789abcdef0",
+        "client_key": jwk(),
+        "protocol": "Noise_IK_25519_ChaChaPoly_SHA256",
+        "started": 1_796_273_671,
+        "kept": 1_796_360_071,
+    });
+    assert_eq!(serde_json::to_value(&record).unwrap(), item);
+    // Nobody knows yet whether AWS started it.
+    assert_eq!(record.aws_id(), None);
+
+    record.kept = Kept::For("zae-tunnel-test-broker-0a1b2c3d".into());
+    item["kept"] = json!("zae-tunnel-test-broker-0a1b2c3d");
+    assert_eq!(serde_json::to_value(&record).unwrap(), item);
+    assert_eq!(record.aws_id(), Some("zae-tunnel-test-broker-0a1b2c3d"));
+    assert_eq!(
+        serde_json::from_value::<SessionRecord>(item).unwrap(),
+        record
+    );
+}
+
+#[test]
+fn a_session_is_asked_for_with_a_key_of_the_clients_and_what_it_speaks() {
+    let request: SessionRequest = serde_json::from_value(json!({
+        "tunnel": "home",
+        "mapping": "web",
+        "client_key": jwk(),
+        "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+        "a_member_of_a_later_release": true,
+    }))
+    .unwrap();
+    assert_eq!(request.target.tunnel.as_str(), "home");
+    assert_eq!(request.target.mapping, "web");
+    assert_eq!(request.client_key, key());
+    assert_eq!(request.protocols, [Protocol::NoiseIk]);
+
+    let target: Target = serde_json::from_value(json!({"tunnel": "home", "mapping": "web"})).unwrap();
+    assert_eq!(request.target, target);
+    assert!(serde_json::from_value::<Target>(json!({"tunnel": "Home", "mapping": "web"})).is_err());
+}
+
+#[test]
+fn a_started_session_is_json_whose_secrets_are_in_no_debug_print() {
+    let json = json!({
+        "session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "stream_url": "wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/a-session",
+        "token": "a-token",
+        "grant": "a.signed.grant",
+        "tunnel_key": jwk(),
+    });
+    let started: StartedSession = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(started.tunnel_key, key());
+    assert_eq!(serde_json::to_value(&started).unwrap(), json);
+
+    let printed = format!("{started:?}");
+    assert!(printed.contains("8a1c2d3e"), "{printed}");
+    for secret in ["a-token", "a.signed.grant", "wss://"] {
+        assert!(!printed.contains(secret), "{printed}");
     }
 }
