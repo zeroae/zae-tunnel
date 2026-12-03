@@ -2,7 +2,7 @@
 
 Source: T3 Code thread "Self-Hosting T3 Connect" (`8a947bda-3061-4c3f-8497-7d97cd0f3540`), 21 runs, 2026-11-21 to 2026-12-02. This digest keeps only material relevant to zae-tunnel.
 
-**About the sources.** Everything below comes from the thread. Prices, limits and protocol details are what the *assistant* reported, with the sources it cited. The digest does not re-verify any of them. The assistant marked several points "unverified"; those marks are kept, and further uncertainty is noted as **[uncertain]**.
+**About the sources.** Everything below comes from the thread. Prices, limits and protocol details are what the _assistant_ reported, with the sources it cited. The digest does not re-verify any of them. The assistant marked several points "unverified"; those marks are kept, and further uncertainty is noted as **[uncertain]**.
 
 Thread arc in one line: self-host T3 Connect → do it with only AWS services → what replaces `cloudflared` → SSM port forwarding plus Cognito → SSM's protocol limits → "the elegance of SSM is the 0-idle cost" → **zae-tunnel** → how a plain browser reaches it → SSM-client edge (Caddy + session broker) → traffic costs → Fargate vs EC2 scaled to zero.
 
@@ -36,20 +36,21 @@ Goals that follow from these: AWS-only; a public `https://<name>.<domain>/` that
 
 ### 2a. What the user decided or stated as direction
 
-| # | Decision / direction | Where |
-|---|---|---|
-| D1 | Use only AWS services; no Cloudflare. | Run 2 |
-| D2 | Use SSM Session Manager port forwarding as the transport, instead of frp, reverse SSH or Cloudflare Tunnel. | Runs 10, 14, 18 |
-| D3 | Use "our cognito itself" as the identity provider for SSM access. | Run 10 |
-| D4 | Zero idle cost is the main selling point: "the elegance of ssm is the 0-idle cost." | Run 14 |
-| D5 | This is worth building as its own project. The user offered "zae-tunnel" or "z-tunnel". The project is now **zae-tunnel**. | Run 15 |
-| D6 | The target is cloudflared-like: a public `https://<something>/` reaching `127.0.0.1:<port>` on the local box. | Run 17 |
-| D7 | The edge talks SSM to the box, so nothing like frp has to ship to the box. This was asked as a question; the assistant agreed and the user did not push back. Treat it as accepted direction. | Run 18 |
-| D8 | Traffic costs must be in the cost model. | Run 19 |
-| D9 | "use Fargate instead of EC2, so we stay serverless." The user prefers serverless for the edge. | Run 20 |
-| — | Run 21: "what about EC2 scaled to zero?" This is a **question, not a decision**. The assistant then recommended EC2 `t4g.nano` scaled to zero as the default, and the thread ended with no reply. **Fargate (D9) vs EC2 scaled to zero is unresolved.** | Run 21 |
+| #   | Decision / direction                                                                                                                                                                                                                                    | Where           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| D1  | Use only AWS services; no Cloudflare.                                                                                                                                                                                                                   | Run 2           |
+| D2  | Use SSM Session Manager port forwarding as the transport, instead of frp, reverse SSH or Cloudflare Tunnel.                                                                                                                                             | Runs 10, 14, 18 |
+| D3  | Use "our cognito itself" as the identity provider for SSM access.                                                                                                                                                                                       | Run 10          |
+| D4  | Zero idle cost is the main selling point: "the elegance of ssm is the 0-idle cost."                                                                                                                                                                     | Run 14          |
+| D5  | This is worth building as its own project. The user offered "zae-tunnel" or "z-tunnel". The project is now **zae-tunnel**.                                                                                                                              | Run 15          |
+| D6  | The target is cloudflared-like: a public `https://<something>/` reaching `127.0.0.1:<port>` on the local box.                                                                                                                                           | Run 17          |
+| D7  | The edge talks SSM to the box, so nothing like frp has to ship to the box. This was asked as a question; the assistant agreed and the user did not push back. Treat it as accepted direction.                                                           | Run 18          |
+| D8  | Traffic costs must be in the cost model.                                                                                                                                                                                                                | Run 19          |
+| D9  | "use Fargate instead of EC2, so we stay serverless." The user prefers serverless for the edge.                                                                                                                                                          | Run 20          |
+| —   | Run 21: "what about EC2 scaled to zero?" This is a **question, not a decision**. The assistant then recommended EC2 `t4g.nano` scaled to zero as the default, and the thread ended with no reply. **Fargate (D9) vs EC2 scaled to zero is unresolved.** | Run 21          |
 
 The user also challenged two of the assistant's claims, and both were revised:
+
 - That SSM needs root on the box (run 11). The assistant confirmed the official agent runs as root and listed three ways around it.
 - That web and mobile can't use SSM (run 11). The assistant retracted: "You're right, and I was wrong to call it 'not workable.'"
 
@@ -93,14 +94,14 @@ phone/browser ──HTTPS──► <id>.<tunnel-zone> (Cloudflare edge, TLS ends
 
 ### 3.2 The first AWS mapping: ALB + frp (run 9, later dropped)
 
-| Cloudflare piece | AWS build |
-|---|---|
-| Edge + TLS + hostname | ALB with a wildcard ACM cert `*.tunnels.example.com` |
-| Per-environment CNAME | One Route 53 wildcard alias → ALB |
-| Tunnel service | frps on ECS Fargate or EC2. ALB → frps, routed by `Host` header. Clients reach frps through an NLB (TLS). |
-| Tunnel + connector token | The relay assigns a subdomain and credentials; frps's server plugin checks them with the relay |
-| Routing rule | frpc config: `type = "http"`, `subdomain = <id>`, `localPort = <port>` |
-| Idle-tunnel reaper | Mostly unnecessary |
+| Cloudflare piece         | AWS build                                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Edge + TLS + hostname    | ALB with a wildcard ACM cert `*.tunnels.example.com`                                                      |
+| Per-environment CNAME    | One Route 53 wildcard alias → ALB                                                                         |
+| Tunnel service           | frps on ECS Fargate or EC2. ALB → frps, routed by `Host` header. Clients reach frps through an NLB (TLS). |
+| Tunnel + connector token | The relay assigns a subdomain and credentials; frps's server plugin checks them with the relay            |
+| Routing rule             | frpc config: `type = "http"`, `subdomain = <id>`, `localPort = <port>`                                    |
+| Idle-tunnel reaper       | Mostly unnecessary                                                                                        |
 
 The downsides it listed: HA is hard (each client connects to one frps); single region; fixed cost (ALB + NLB + Fargate around the clock); you run the data path; the ALB idle timeout must be raised.
 
@@ -116,15 +117,16 @@ The downsides it listed: HA is hard (each client connects to one frps); single r
 5. The T3 client connects to http://127.0.0.1:N and pairs as usual
 ```
 
-| T3 Connect job | Replacement |
-|---|---|
-| Account sign-in (Clerk) | Cognito user pool |
-| Linking a machine | Tag the SSM managed node `t3-owner=<sub>`. For laptops, a self-service Lambda issues a hybrid activation for the signed-in user. |
-| "List my machines" | `ssm:DescribeInstanceInformation`, filtered by tag |
-| Issuing access credentials | IAM: start sessions only on nodes tagged with your own `sub` |
-| Tunnel | Session Manager port forwarding |
+| T3 Connect job             | Replacement                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Account sign-in (Clerk)    | Cognito user pool                                                                                                                |
+| Linking a machine          | Tag the SSM managed node `t3-owner=<sub>`. For laptops, a self-service Lambda issues a hybrid activation for the signed-in user. |
+| "List my machines"         | `ssm:DescribeInstanceInformation`, filtered by tag                                                                               |
+| Issuing access credentials | IAM: start sessions only on nodes tagged with your own `sub`                                                                     |
+| Tunnel                     | Session Manager port forwarding                                                                                                  |
 
 Checked against AWS docs, per the assistant:
+
 - Identity pools map token claims to principal tags (`sub` and `aud` by default). The trust policy needs `sts:AssumeRoleWithWebIdentity` and `sts:TagSession`.
 - `ssm:StartSession` can be restricted with `ssm:resourceTag/<key>`, and allowed documents limited by ARN.
 
@@ -139,6 +141,7 @@ IAM policy sketch, verbatim (the assistant called it untested):
 ```
 
 Other notes from this run:
+
 - The identity pool role must be named `PowerUserPB-*` and carry the PowerUserAccess permissions boundary.
 - Turn off guest (unauthenticated) access on the identity pool.
 - **Desktop:** use `~/.ssh/config` with `ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession` and T3's existing desktop-managed SSH. Likely no code change; read but not tested. Needs `sshd` and a key on the host.
@@ -147,11 +150,11 @@ Other notes from this run:
 
 The official agent runs as root on Linux and macOS. Anyone with `ssm:SendCommand` in the account effectively has root on registered boxes. The three ways around it:
 
-| Option | How | Trade-off |
-|---|---|---|
-| a. Lock it down with IAM | Dedicated AWS account. Custom Session document of type `Port`, with the port fixed. Allow only that document's ARN. Nobody gets `SendCommand`. | Account admins can still get root. Without a document restriction, `StartSession` falls back to the default shell document. `ssm:SessionDocumentAccessCheck` exists, but what it does exactly was not confirmed. |
-| b. Sandbox the agent | Official agent in a rootless container with host networking | Untested |
-| c. Build the agent into the app | The app registers as the managed node, without root, and implements only `Port` sessions | The agent is open source (Apache-2.0, Go), but its registration, credential-refresh, heartbeat and control-channel APIs are undocumented. JS, Go and Rust *client* reimplementations exist; **no third-party agent** was found. |
+| Option                          | How                                                                                                                                            | Trade-off                                                                                                                                                                                                                       |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a. Lock it down with IAM        | Dedicated AWS account. Custom Session document of type `Port`, with the port fixed. Allow only that document's ARN. Nobody gets `SendCommand`. | Account admins can still get root. Without a document restriction, `StartSession` falls back to the default shell document. `ssm:SessionDocumentAccessCheck` exists, but what it does exactly was not confirmed.                |
+| b. Sandbox the agent            | Official agent in a rootless container with host networking                                                                                    | Untested                                                                                                                                                                                                                        |
+| c. Build the agent into the app | The app registers as the managed node, without root, and implements only `Port` sessions                                                       | The agent is open source (Apache-2.0, Go), but its registration, credential-refresh, heartbeat and control-channel APIs are undocumented. JS, Go and Rust _client_ reimplementations exist; **no third-party agent** was found. |
 
 On "or HTTP?": AWS's service sits between both ends and speaks only its own protocol to each. HTTP and WebSocket travel inside the tunnel as a byte stream.
 
@@ -190,17 +193,18 @@ What this means for T3 (the assistant's view): fine for RPC and chat streaming; 
 
 ### 3.6 cloudflared compared with SSM (run 13)
 
-| | SSM session protocol | `cloudflared` |
-|---|---|---|
-| Transport | One WebSocket; custom 1 KB messages, each with its own ack and SHA-256 | **QUIC** by default, falling back to **HTTP/2 over TCP** when UDP is blocked |
-| Head-of-line blocking | One sequence for everything, so one lost message stalls every connection | **QUIC: none across requests.** HTTP/2: TCP-level blocking under packet loss |
-| Loss recovery and congestion control | Hand-written: resends only the oldest message, about 10 per second | Built into QUIC and TCP |
-| Redundancy | One WebSocket per session | **"four long-lived connections to two Cloudflare data centers"** |
-| Edge | One AWS region | Clients enter Cloudflare at their nearest data center |
-| Cost model | Per session (non-EC2 nodes) | Per tunnel, regardless of traffic (why T3 has the reaper) |
-| Who can read traffic | AWS, unless KMS encryption is on | **Cloudflare** (TLS ends at its edge) |
+|                                      | SSM session protocol                                                     | `cloudflared`                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Transport                            | One WebSocket; custom 1 KB messages, each with its own ack and SHA-256   | **QUIC** by default, falling back to **HTTP/2 over TCP** when UDP is blocked |
+| Head-of-line blocking                | One sequence for everything, so one lost message stalls every connection | **QUIC: none across requests.** HTTP/2: TCP-level blocking under packet loss |
+| Loss recovery and congestion control | Hand-written: resends only the oldest message, about 10 per second       | Built into QUIC and TCP                                                      |
+| Redundancy                           | One WebSocket per session                                                | **"four long-lived connections to two Cloudflare data centers"**             |
+| Edge                                 | One AWS region                                                           | Clients enter Cloudflare at their nearest data center                        |
+| Cost model                           | Per session (non-EC2 nodes)                                              | Per tunnel, regardless of traffic (why T3 has the reaper)                    |
+| Who can read traffic                 | AWS, unless KMS encryption is on                                         | **Cloudflare** (TLS ends at its edge)                                        |
 
 cloudflared is a reverse-proxy connector: each request or WebSocket travels as its own stream. Its limits:
+
 - HTTP and WebSocket only on a public hostname.
 - 125 s response timeout; T3 splits forwarded waits into calls of at most 50 s.
 - 100 MB uploads on Free/Pro; 128 KB headers.
@@ -212,27 +216,29 @@ Assessment: "cloudflared ≫ SSM" for T3's kind of traffic. frp-on-AWS sits in b
 
 ### 3.7 Zero idle cost (run 14)
 
-| Piece | Idle cost |
-|---|---|
-| Cognito user pool + identity pool | none (billed per active user) |
-| SSM managed nodes | none. Registration is free since the paid advanced tier was removed on 2026-06-30 |
-| SSM sessions | **$0 to EC2**; $0.05 per session to non-EC2 nodes |
-| Web app on S3 + CloudFront | pennies |
-| A small Lambda for linking and device registration, plus DynamoDB on-demand if needed | none |
+| Piece                                                                                 | Idle cost                                                                         |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Cognito user pool + identity pool                                                     | none (billed per active user)                                                     |
+| SSM managed nodes                                                                     | none. Registration is free since the paid advanced tier was removed on 2026-06-30 |
+| SSM sessions                                                                          | **$0 to EC2**; $0.05 per session to non-EC2 nodes                                 |
+| Web app on S3 + CloudFront                                                            | pennies                                                                           |
+| A small Lambda for linking and device registration, plus DynamoDB on-demand if needed | none                                                                              |
 
 Two ideas from this run:
+
 - **Bulk data over S3:** the host uploads to S3 and hands the client a presigned URL. This keeps large transfers off the 1 KB-framed tunnel.
 - **Session reuse:** reusing sessions is core to the design, not an optimization; try `ResumeSession` before starting a new session. How resumed sessions are billed was not verified.
 
 ### 3.8 What zae-tunnel would be (run 15, assistant's framing)
 
 "A remote-access layer with no fixed monthly cost, running entirely in the user's own AWS account." It would reach any HTTP/WebSocket service behind NAT from a browser, a phone or a desktop:
+
 - No inbound ports.
 - No third party in the data path except AWS, and with KMS on AWS relays bytes it can't read.
 - Access control and audit through Cognito, IAM and CloudTrail (every `StartSession` is logged).
 - Not T3-specific.
 
-"The part that's genuinely new": a TypeScript client for SSM *port forwarding* that runs in browsers and React Native, and acts like a normal WebSocket and `fetch` to the app on top.
+"The part that's genuinely new": a TypeScript client for SSM _port forwarding_ that runs in browsers and React Native, and acts like a normal WebSocket and `fetch` to the app on top.
 
 Components: the client library (SSM protocol, acks, handshake, KMS, smux, wrapped as WebSocket/HTTP-compatible objects); the host side (official agent in a rootless container, later possibly a minimal built-in agent); an infrastructure template (Cognito pools, per-user IAM, a locked-down `Port` document, the S3 bucket); and the S3 bulk-data channel.
 
@@ -253,6 +259,7 @@ wss://ssmmessages.<region>.amazonaws.com ══► agent ══► 127.0.0.1:<ap
 ```
 
 **Web:**
+
 - Browsers have no raw-socket or TLS API, so the transport is emulated while the page stays on a real HTTPS origin.
 - The service worker covers `fetch`/XHR, `<img>`, media (with `Range`), iframes and `EventSource`.
 - **WebSocket can't be intercepted by a service worker**, so the library provides a WebSocket-compatible stand-in over an smux stream. T3 has an injection point for this, `Socket.WebSocketConstructor`.
@@ -272,15 +279,16 @@ The proposed library API: `zt.fetch` / service worker (web), `zt.WebSocket` (all
 The answer: "ordinary HTTP requests, yes, with no idle cost. WebSockets, not cleanly."
 
 Why SSM alone can't do it:
+
 - cloudflared works because Cloudflare runs an always-on public edge.
 - SSM has no public HTTP front door. Something on the internet must accept the browser's HTTPS **and** act as the SSM client toward the box.
 - CloudFront, API Gateway and Lambda function URLs can accept the request, but none can **hold** a two-way connection to the box between requests.
 
-| Option | Native browser HTTP | Native browser WebSocket | Idle cost |
-|---|---|---|---|
-| **A. CloudFront → Lambda function URL (streaming) → SSM → `127.0.0.1:port`** | **Yes.** Includes streamed responses: Server-Sent Events, up to ~15 minutes per invocation, up to 200 MB with streaming on. | **No.** Lambda's web docs say WebSocket upgrades aren't supported. | **$0** |
-| **B. A + API Gateway WebSocket as a relay.** The host also connects to the same WebSocket API as a client; a Lambda + DynamoDB pairs connections and forwards messages. | Yes (via A) | **Yes, with hard limits:** connections end after **2 hours**, idle connections after **10 minutes**, messages cap at **128 KB** (sent in frames of at most **32 KB**). None of these can be raised. Every message also triggers a Lambda run. The browser speaks WebSocket natively, but it's a message relay, not a byte tunnel. | ~$0 (the host's always-on connection is billed per minute, a negligible amount) |
-| **C. One small always-on EC2 instance** (public IPv4 + Caddy + frps) serving *all* your tunnels | Yes | **Yes, transparently**, like `cloudflared` | A few dollars a month for the instance and public IPv4. Spread across every tunnel; it doesn't grow per tunnel. |
+| Option                                                                                                                                                                  | Native browser HTTP                                                                                                         | Native browser WebSocket                                                                                                                                                                                                                                                                                                          | Idle cost                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **A. CloudFront → Lambda function URL (streaming) → SSM → `127.0.0.1:port`**                                                                                            | **Yes.** Includes streamed responses: Server-Sent Events, up to ~15 minutes per invocation, up to 200 MB with streaming on. | **No.** Lambda's web docs say WebSocket upgrades aren't supported.                                                                                                                                                                                                                                                                | **$0**                                                                                                          |
+| **B. A + API Gateway WebSocket as a relay.** The host also connects to the same WebSocket API as a client; a Lambda + DynamoDB pairs connections and forwards messages. | Yes (via A)                                                                                                                 | **Yes, with hard limits:** connections end after **2 hours**, idle connections after **10 minutes**, messages cap at **128 KB** (sent in frames of at most **32 KB**). None of these can be raised. Every message also triggers a Lambda run. The browser speaks WebSocket natively, but it's a message relay, not a byte tunnel. | ~$0 (the host's always-on connection is billed per minute, a negligible amount)                                 |
+| **C. One small always-on EC2 instance** (public IPv4 + Caddy + frps) serving _all_ your tunnels                                                                         | Yes                                                                                                                         | **Yes, transparently**, like `cloudflared`                                                                                                                                                                                                                                                                                        | A few dollars a month for the instance and public IPv4. Spread across every tunnel; it doesn't grow per tunnel. |
 
 Option A's catch: each Lambda container needs its own SSM session. Reuse it while the container is warm. A thawed container may find its session dead. Expect a few hundred milliseconds when a request has to open a session.
 
@@ -301,30 +309,32 @@ browser ──HTTPS/WSS (native)──► edge EC2: Caddy (TLS, *.tunnels.exampl
 ```
 
 **Components:**
+
 - **Caddy:** wildcard certificate through DNS-01 on Route 53. It proxies HTTP and WebSockets transparently. Because SSM carries raw TCP, **WebSockets just work** and the browser needs no extra code.
 - **Session broker:** maps hostname → node through tags, e.g. `zt-host=foo` → `foo.tunnels.example.com`. On the first request for a host it opens a port-forwarding session and points Caddy's upstream at that local port. Start with one `session-manager-plugin` process per session (one local port each). At scale, one process built on the plugin's Go packages or `ssm-session-client`.
 - **The edge's IAM role:** `ssm:StartSession` only on tagged nodes, and only with your Port document.
 
-| | frps on the edge | SSM-client edge |
-|---|---|---|
-| Software on the box | frpc + config + credentials | **SSM agent only.** Root as before, but a rootless container works. |
-| Who connects | The box dials the edge | **The edge dials the box**, through AWS |
+|                      | frps on the edge                                                                       | SSM-client edge                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Software on the box  | frpc + config + credentials                                                            | **SSM agent only.** Root as before, but a rootless container works.                                    |
+| Who connects         | The box dials the edge                                                                 | **The edge dials the box**, through AWS                                                                |
 | Adding a second edge | Hard: each box's connection lands on one frps, so traffic has to be routed to that one | **Easy: every edge can open its own session to any box.** Add edges behind DNS with no sticky routing. |
-| Registering a box | Your own credentials and plugin | Hybrid activation and a tag |
+| Registering a box    | Your own credentials and plugin                                                        | Hybrid activation and a tag                                                                            |
 
 **What to watch:**
+
 1. **The edge becomes the trusted broker.** Its role can reach every box, much like Cloudflare or T3's relay. So it must authenticate users and check that they own the hostname, e.g. Cognito OIDC in front of Caddy (`forward_auth` / oauth2-proxy), plus the app's own login. The edge sees plaintext, but it's your instance.
 2. **SSM's protocol limits move to the edge↔box leg.** The browser↔edge leg is native and fast. Mitigations: separate sessions per box for WebSockets and for bulk HTTP; keep the edge in the same region as the boxes' SSM endpoint.
 3. **Session cost on non-EC2 boxes:** billed per reconnect, not per request. The idle cap is ≤ 60 minutes, so either send a light health check through the tunnel or close idle sessions on purpose. There is no maximum duration by default. Kept warm, that's about $1.50–$5 per box per month. Opened on demand, the first request in a burst waits about a second for the session to start.
 4. **Fixed cost:** one small instance plus public IPv4, shared by every tunnel.
 
-| Mode | Box runs | Browser | Idle cost |
-|---|---|---|---|
-| Public URL (Lambda), HTTP only | SSM agent | native HTTP | $0 |
-| Client library | SSM agent | library + native page | $0 |
-| **Edge (this)** | **SSM agent** | **fully native HTTPS + WSS** | one small instance, shared |
+| Mode                           | Box runs      | Browser                      | Idle cost                  |
+| ------------------------------ | ------------- | ---------------------------- | -------------------------- |
+| Public URL (Lambda), HTTP only | SSM agent     | native HTTP                  | $0                         |
+| Client library                 | SSM agent     | library + native page        | $0                         |
+| **Edge (this)**                | **SSM agent** | **fully native HTTPS + WSS** | one small instance, shared |
 
-"All three modes need only the SSM agent on the box. The difference is *where* the SSM client runs: in Lambda, in the browser, or on the edge." For T3, edge mode needs no T3 code changes: point the environment at `https://foo.tunnels.example.com`.
+"All three modes need only the SSM agent on the box. The difference is _where_ the SSM client runs: in Lambda, in the browser, or on the edge." For T3, edge mode needs no T3 code changes: point the environment at `https://foo.tunnels.example.com`.
 
 ### 3.12 Traffic legs and CloudFront (run 19)
 
@@ -332,15 +342,16 @@ browser ──HTTPS/WSS (native)──► edge EC2: Caddy (TLS, *.tunnels.exampl
 browser ◄──(1)── edge EC2 ◄──(2)── ssmmessages (regional) ◄──(3)── your box
 ```
 
-| Leg | What's billed | Status |
-|---|---|---|
-| **(1) Edge → browser** (responses, streaming, downloads) | AWS internet egress, us-east-1 per the pricing API (published 2026-11-19): **first 100 GB/month free**, counted across your whole account; **then $0.09/GB** up to 10 TB, $0.085/GB for the next 40 TB. Traffic *in* from browsers is free. | **Verified.** This is the main traffic cost. |
-| **(2) Edge ↔ `ssmmessages`** | Same region, over the instance's public IP. AWS's port-forwarding posts say there's no Session Manager fee but "standard data transfer rates apply." SSM isn't on EC2's list of services with free same-region transfer. | **Unverified.** Don't add a NAT gateway or a VPC interface endpoint to dodge it: both charge by the hour *and* per GB, which brings back an idle cost. |
-| **(3) `ssmmessages` ↔ your box** | Traffic from your box into AWS is free. For traffic from AWS out to a non-EC2 box, SSM's pricing page lists only the $0.05 per session and says nothing about bandwidth. | **Unverified.** Confirm before relying on "no traffic charges." |
+| Leg                                                      | What's billed                                                                                                                                                                                                                               | Status                                                                                                                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **(1) Edge → browser** (responses, streaming, downloads) | AWS internet egress, us-east-1 per the pricing API (published 2026-11-19): **first 100 GB/month free**, counted across your whole account; **then $0.09/GB** up to 10 TB, $0.085/GB for the next 40 TB. Traffic _in_ from browsers is free. | **Verified.** This is the main traffic cost.                                                                                                           |
+| **(2) Edge ↔ `ssmmessages`**                             | Same region, over the instance's public IP. AWS's port-forwarding posts say there's no Session Manager fee but "standard data transfer rates apply." SSM isn't on EC2's list of services with free same-region transfer.                    | **Unverified.** Don't add a NAT gateway or a VPC interface endpoint to dodge it: both charge by the hour _and_ per GB, which brings back an idle cost. |
+| **(3) `ssmmessages` ↔ your box**                         | Traffic from your box into AWS is free. For traffic from AWS out to a non-EC2 box, SSM's pricing page lists only the $0.05 per session and says nothing about bandwidth.                                                                    | **Unverified.** Confirm before relying on "no traffic charges."                                                                                        |
 
 The protocol inflates the bytes on any billed leg: about +12% for headers, plus roughly 25% of the payload coming back as acks.
 
 **CloudFront in front of the edge:**
+
 - It carries WebSockets, and transfer from AWS origins to CloudFront is free.
 - Pay-as-you-go: 1 TB/month and 10M requests free, permanently.
 - Or flat-rate plans with no overages: Free at $0 (100 GB, 1M requests), Pro at $15 (50 TB, 10M requests). Accounts still on the AWS Free Tier can't use these plans.
@@ -360,22 +371,24 @@ Compared with the alternatives: Cloudflare Tunnel charges no bandwidth fees, wit
 The assistant's two catches: an always-on Fargate task is "serverless" only in that there's no OS to patch; it still costs money while idle. And **CloudFront can't point directly at a Fargate task**: VPC origins support only ALB, NLB and EC2.
 
 Avoiding a load balancer:
+
 1. The task gets a public IP. An EventBridge rule on ECS task-state changes triggers a Lambda that updates a Route 53 record (e.g. `origin.tunnels.example.com`) with a short TTL.
 2. CloudFront uses that hostname as its origin, which gives the 1 TB free egress, WebSockets, and a stable URL.
 3. CloudFront requires the origin's certificate to match the origin's hostname. The container gets a Let's Encrypt cert with DNS-01 on Route 53 at start-up, or loads one from Secrets Manager.
 4. Deploys: briefly run old and new tasks side by side, or accept a gap of a few seconds.
 
 **Scale to zero on Fargate:**
+
 - ECS desired count = 0 while idle; a CloudWatch alarm scales the service to 0 after N minutes without traffic.
 - **Waking:** a CloudFront origin group fails over to a small Lambda that sets desired count to 1 and returns `503` with `Retry-After`.
 - CloudFront only fails over for GET/HEAD/OPTIONS, so a WebSocket client simply reconnects once the task is up.
 - The first request after a sleep waits for a Fargate cold start, likely tens of seconds (not measured). Fine for personal use, bad for webhooks or shared use.
 
-| Edge mode | Monthly floor | Notes |
-|---|---|---|
-| Fargate, always on (ARM, public IP, DNS updated on change, CloudFront in front) | **~$10.86** | No OS to manage; fully native HTTPS and WebSockets |
-| Fargate, scale to zero | **~$0 when idle** | First request after a sleep waits tens of seconds |
-| Fargate behind an ALB | ~$27+ | Avoid it |
+| Edge mode                                                                       | Monthly floor     | Notes                                              |
+| ------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------- |
+| Fargate, always on (ARM, public IP, DNS updated on change, CloudFront in front) | **~$10.86**       | No OS to manage; fully native HTTPS and WebSockets |
+| Fargate, scale to zero                                                          | **~$0 when idle** | First request after a sleep waits tens of seconds  |
+| Fargate behind an ALB                                                           | ~$27+             | Avoid it                                           |
 
 The run-20 recommendation was Fargate always-on as the default, scale-to-zero as a "personal" option.
 
@@ -383,20 +396,21 @@ The run-20 recommendation was Fargate always-on as the default, scale-to-zero as
 
 "EC2 scaled to zero is cheaper than Fargate and simpler to run, because it keeps its disk while stopped."
 
-| | Running | Stopped (idle) |
-|---|---|---|
-| `t4g.nano` | $0.0042/h | $0 |
-| Public IPv4 (auto-assigned) | $0.005/h | $0, released on stop |
-| ~~Elastic IP~~ | $0.005/h | **$0.005/h, charged even when stopped**, so skip it |
-| 8 GB gp3 root volume | $0.64/month | **$0.64/month** |
-| **Total** | **~$0.0092/h** (~$6.72/month if always on) | **~$0.64/month** |
+|                             | Running                                    | Stopped (idle)                                      |
+| --------------------------- | ------------------------------------------ | --------------------------------------------------- |
+| `t4g.nano`                  | $0.0042/h                                  | $0                                                  |
+| Public IPv4 (auto-assigned) | $0.005/h                                   | $0, released on stop                                |
+| ~~Elastic IP~~              | $0.005/h                                   | **$0.005/h, charged even when stopped**, so skip it |
+| 8 GB gp3 root volume        | $0.64/month                                | **$0.64/month**                                     |
+| **Total**                   | **~$0.0092/h** (~$6.72/month if always on) | **~$0.64/month**                                    |
 
-| Edge | Idle floor | Awake per hour | Always on |
-|---|---|---|---|
-| **EC2 `t4g.nano`, scale to zero** | **~$0.64/month** | ~$0.0092 | ~$6.72/month |
-| Fargate ARM 0.25 vCPU, scale to zero | $0 | ~$0.0149 | ~$10.86/month |
+| Edge                                 | Idle floor       | Awake per hour | Always on     |
+| ------------------------------------ | ---------------- | -------------- | ------------- |
+| **EC2 `t4g.nano`, scale to zero**    | **~$0.64/month** | ~$0.0092       | ~$6.72/month  |
+| Fargate ARM 0.25 vCPU, scale to zero | $0               | ~$0.0149       | ~$10.86/month |
 
 Why EC2 suits this better, per the assistant:
+
 1. **The disk survives a stop:** the TLS certificate, Caddy config, broker binary and caches all persist. Fargate starts from its image every time.
 2. **CloudFront can reach it privately:** EC2 is supported as a CloudFront VPC origin. That gives a stable target by instance ID, no public HTTP port, and no DNS updates or certificate-matching rules for the CloudFront-to-edge leg.
    - The instance still needs outbound access to `ssmmessages`. NAT gateways and VPC endpoints charge hourly, so keep the auto-assigned public IPv4 for outbound traffic ($0.005/h, only while running).
@@ -414,6 +428,7 @@ idle N minutes → shutdown -h → stopped (~$0.64/month)
 WebSocket clients reconnect once the edge is up; T3's client already handles reconnecting.
 
 **Caveats:**
+
 - **Start-up time:** probably faster than a Fargate cold start (no image pull), but not measured. Expect seconds to tens of seconds.
 - **CPU credits:** `t4g` defaults to "unlimited" mode, so sustained relaying (1 KB messages, a SHA-256 hash on each) can add CPU-credit charges. Set "standard" mode or move to `t4g.micro`.
 - **The OS is yours:** Amazon Linux 2023 with automatic security updates, or rebuild the AMI regularly.
@@ -422,14 +437,14 @@ Final recommendation (assistant): **"EC2 `t4g.nano` scaled to zero as the defaul
 
 ### 3.15 How WebSockets are handled, by mode
 
-| Mode | WebSocket handling |
-|---|---|
-| Edge mode (Caddy + broker) | Transparent. Caddy proxies the upgrade, and SSM carries raw TCP. |
+| Mode                            | WebSocket handling                                                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edge mode (Caddy + broker)      | Transparent. Caddy proxies the upgrade, and SSM carries raw TCP.                                                                            |
 | CloudFront in front of the edge | CloudFront carries WebSockets. Origin-group failover (the wake path) works only for GET/HEAD/OPTIONS, so WS clients reconnect after a wake. |
-| Lambda public-URL mode | Not supported; Lambda doesn't do WS upgrades. |
-| API Gateway WS relay | Message relay with hard limits: 2 h, 10 min idle, 128 KB messages, 32 KB frames. |
-| Client-library mode | A WebSocket-compatible stand-in over an smux stream; service workers can't intercept WS. |
-| ALB (earlier options) | Supported, but raise the idle timeout above the 60 s default. |
+| Lambda public-URL mode          | Not supported; Lambda doesn't do WS upgrades.                                                                                               |
+| API Gateway WS relay            | Message relay with hard limits: 2 h, 10 min idle, 128 KB messages, 32 KB frames.                                                            |
+| Client-library mode             | A WebSocket-compatible stand-in over an smux stream; service workers can't intercept WS.                                                    |
+| ALB (earlier options)           | Supported, but raise the idle timeout above the 60 s default.                                                                               |
 
 ---
 
@@ -437,24 +452,24 @@ Final recommendation (assistant): **"EC2 `t4g.nano` scaled to zero as the defaul
 
 Most of these were judged by the assistant; only frp, and arguably EC2 for the always-on edge, were steered away from by the user.
 
-| Option | Why rejected or deprioritized | By whom |
-|---|---|---|
-| Cloudflare Tunnel / cloudflared itself | Not AWS-only (D1). TLS ends at Cloudflare's edge, so Cloudflare can read traffic. Per-tunnel billing needs a reaper. Remains the performance benchmark (QUIC, multi-edge). | User's AWS-only constraint; assistant's analysis |
-| frp (frps on the edge, frpc on the box) | Needs extra software and credentials on the box. HA is hard because each box connects to one frps. The run-9 design needed ALB + NLB + Fargate. Replaced by the SSM-client edge. | User (run 18: "so we don't need to ship frps"); assistant agreed it's better |
-| Reverse SSH (`ssh -NR`) to an EC2 instance behind an ALB | Early suggestion for "only your own machines". Superseded. Needs an ALB (~$16.43/month). | Assistant (implicitly superseded) |
-| ALB | ~$16.43/month floor ($0.0225/h), which works against zero idle cost. "Fargate behind an ALB ~$27+ — avoid it." | Assistant |
-| NLB | Same price as an ALB; was part of the frp design | Assistant |
-| API Gateway (WebSocket) | Hard limits: 2 h connections, 10 min idle, 128 KB messages / 32 KB frames, a Lambda run per message. A message relay, not a byte tunnel. Kept only as "Option B". | Assistant |
-| Lambda function URL alone | No WebSocket upgrades. Fine for HTTP-only "public URL" mode. | Assistant (kept as a mode) |
-| Elastic IP | $0.005/h **even while stopped**; use the auto-assigned public IPv4 instead | Assistant |
-| NAT gateway / VPC interface endpoints (for reaching `ssmmessages`) | Hourly plus per-GB charges bring back idle cost | Assistant |
-| AWS IoT Secure Tunneling | Needs a local proxy on both ends; browsers can't run one | Assistant |
-| Client VPN, Verified Access, VPC Lattice, CloudFront VPC origins as a tunnel | All assume the service is already inside your network | Assistant |
-| SSM client mode for web/mobile as "not workable" | **Retracted** after the user pushed back; it works with a JS protocol implementation | User challenge → assistant revised |
-| Running the official SSM agent as root, unrestricted | Anyone with `ssm:SendCommand` gets root on the box. Mitigations: IAM lockdown, rootless container, custom agent. | User challenged; assistant offered options |
-| Fargate for the edge | Not rejected. CloudFront VPC origins don't support Fargate, so it needs DNS updates and cert matching; slower cold start; no persistent disk. The assistant prefers EC2 scaled to zero, but the user wanted Fargate for serverless. **Unresolved.** | Assistant preference, not confirmed |
-| Names `ztunnel` / `z-tunnel`, `ssm-tunnel` / `ssmtun` | Taken, or tie the name to SSM | Assistant |
-| Cognito device authorization grant (RFC 8628) | Cognito user pools don't support it natively. The AWS sample (`aws-samples/cognito-device-grant-flow`) has security problems (`Math.random()` codes, one-click GET approval without CSRF, refresh tokens by default, no rate limit, plaintext DynamoDB, no TTL) and bugs. Use loopback PKCE instead, with `ssh -L` / SSM port forwarding / copy-paste for headless boxes. | Assistant (runs 6–8) |
+| Option                                                                       | Why rejected or deprioritized                                                                                                                                                                                                                                                                                                                                             | By whom                                                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Cloudflare Tunnel / cloudflared itself                                       | Not AWS-only (D1). TLS ends at Cloudflare's edge, so Cloudflare can read traffic. Per-tunnel billing needs a reaper. Remains the performance benchmark (QUIC, multi-edge).                                                                                                                                                                                                | User's AWS-only constraint; assistant's analysis                             |
+| frp (frps on the edge, frpc on the box)                                      | Needs extra software and credentials on the box. HA is hard because each box connects to one frps. The run-9 design needed ALB + NLB + Fargate. Replaced by the SSM-client edge.                                                                                                                                                                                          | User (run 18: "so we don't need to ship frps"); assistant agreed it's better |
+| Reverse SSH (`ssh -NR`) to an EC2 instance behind an ALB                     | Early suggestion for "only your own machines". Superseded. Needs an ALB (~$16.43/month).                                                                                                                                                                                                                                                                                  | Assistant (implicitly superseded)                                            |
+| ALB                                                                          | ~$16.43/month floor ($0.0225/h), which works against zero idle cost. "Fargate behind an ALB ~$27+ — avoid it."                                                                                                                                                                                                                                                            | Assistant                                                                    |
+| NLB                                                                          | Same price as an ALB; was part of the frp design                                                                                                                                                                                                                                                                                                                          | Assistant                                                                    |
+| API Gateway (WebSocket)                                                      | Hard limits: 2 h connections, 10 min idle, 128 KB messages / 32 KB frames, a Lambda run per message. A message relay, not a byte tunnel. Kept only as "Option B".                                                                                                                                                                                                         | Assistant                                                                    |
+| Lambda function URL alone                                                    | No WebSocket upgrades. Fine for HTTP-only "public URL" mode.                                                                                                                                                                                                                                                                                                              | Assistant (kept as a mode)                                                   |
+| Elastic IP                                                                   | $0.005/h **even while stopped**; use the auto-assigned public IPv4 instead                                                                                                                                                                                                                                                                                                | Assistant                                                                    |
+| NAT gateway / VPC interface endpoints (for reaching `ssmmessages`)           | Hourly plus per-GB charges bring back idle cost                                                                                                                                                                                                                                                                                                                           | Assistant                                                                    |
+| AWS IoT Secure Tunneling                                                     | Needs a local proxy on both ends; browsers can't run one                                                                                                                                                                                                                                                                                                                  | Assistant                                                                    |
+| Client VPN, Verified Access, VPC Lattice, CloudFront VPC origins as a tunnel | All assume the service is already inside your network                                                                                                                                                                                                                                                                                                                     | Assistant                                                                    |
+| SSM client mode for web/mobile as "not workable"                             | **Retracted** after the user pushed back; it works with a JS protocol implementation                                                                                                                                                                                                                                                                                      | User challenge → assistant revised                                           |
+| Running the official SSM agent as root, unrestricted                         | Anyone with `ssm:SendCommand` gets root on the box. Mitigations: IAM lockdown, rootless container, custom agent.                                                                                                                                                                                                                                                          | User challenged; assistant offered options                                   |
+| Fargate for the edge                                                         | Not rejected. CloudFront VPC origins don't support Fargate, so it needs DNS updates and cert matching; slower cold start; no persistent disk. The assistant prefers EC2 scaled to zero, but the user wanted Fargate for serverless. **Unresolved.**                                                                                                                       | Assistant preference, not confirmed                                          |
+| Names `ztunnel` / `z-tunnel`, `ssm-tunnel` / `ssmtun`                        | Taken, or tie the name to SSM                                                                                                                                                                                                                                                                                                                                             | Assistant                                                                    |
+| Cognito device authorization grant (RFC 8628)                                | Cognito user pools don't support it natively. The AWS sample (`aws-samples/cognito-device-grant-flow`) has security problems (`Math.random()` codes, one-click GET approval without CSRF, refresh tokens by default, no rate limit, plaintext DynamoDB, no TTL) and bugs. Use loopback PKCE instead, with `ssh -L` / SSM port forwarding / copy-paste for headless boxes. | Assistant (runs 6–8)                                                         |
 
 ---
 
@@ -462,33 +477,33 @@ Most of these were judged by the assistant; only frp, and arguably EC2 for the a
 
 All us-east-1 unless noted. The "source / date" column is what the assistant cited.
 
-| Item | Price | Source / date as stated |
-|---|---|---|
-| SSM session to an EC2 node | $0 | AWS Systems Manager pricing page |
-| SSM session to a non-EC2 (hybrid) node | **$0.05 per session**, starting 2026-09-30 | SSM pricing page; the paid advanced-instances tier was removed 2026-06-30. The page doesn't say whether port forwarding counts as a session; assume it does. |
-| SSM managed-node registration | Free (since 2026-06-30) | SSM pricing |
-| `ResumeSession` billing | **Unknown** | not verified |
-| ALB | $0.0225/h ≈ $16.43/month before traffic; NLB the same | AWS Pricing API, published 2026-11-25 |
-| Internet egress | First 100 GB/month free (account-wide); $0.09/GB up to 10 TB; $0.085/GB for the next 40 TB; inbound free | AWSDataTransfer Pricing API, published 2026-11-19 |
-| CloudFront | 1 TB/month + 10M requests free, permanently; AWS origin → CloudFront transfer free | CloudFront pricing / free-tier blog |
-| CloudFront flat-rate plans | Free $0 (100 GB, 1M requests); Pro $15 (50 TB, 10M requests); not for accounts on the AWS Free Tier | PricingPlanManager docs / AWS blog |
-| S3 → internet direct | $0.09/GB (use CloudFront instead) | as stated, run 19 |
-| Fargate ARM | $0.03238/vCPU-h, $0.00356/GB-h; 0.25 vCPU / 0.5 GB = $0.00988/h ≈ $7.21/month | AmazonECS Pricing API, published 2026-11-25 |
-| Fargate x86 | $0.04048/vCPU-h, $0.004445/GB-h; $0.01234/h ≈ $9.01/month | same |
-| Public IPv4 | $0.005/h ≈ $3.65/month | AmazonVPC Pricing API |
-| Fargate ARM always-on + public IPv4 | ~$10.86/month | derived |
-| Fargate awake per hour (scale to zero) | ~$0.0149/h | derived |
-| Fargate behind an ALB | ~$27+/month | derived |
-| EC2 `t4g.nano` | $0.0042/h | `aws pricing get-products`, us-east-1 (no date given) |
-| gp3 | $0.08/GB-month → 8 GB = $0.64/month | same |
-| Elastic IP | $0.005/h, charged even when stopped | as stated |
-| EC2 `t4g.nano` edge, scale to zero | ~$0.0092/h awake; ~$0.64/month idle; ~$6.72/month always on | derived |
-| Break-even vs ALB alone (reverse SSH to EC2) | ~330 non-EC2 sessions/month (~$16.43 + EC2 floor) | derived, run 14 |
-| Break-even vs ALB + NLB + Fargate (frp) | ~660+ sessions/month (~$32.85 + Fargate floor) | derived, run 14 |
-| Warm edge sessions per non-EC2 box | ~$1.50–$5 per box per month | estimate, run 18 |
-| Mobile client mode without reuse | 30 opens/day ≈ $1.50 per user per day; ~20 opens/day ≈ 600 sessions/month | estimate, runs 11 and 14 |
-| Traffic legs (2) edge↔`ssmmessages` and (3) `ssmmessages`↔box | **Unverified** | "standard data transfer rates apply" (AWS blog posts); the SSM pricing page is silent on bandwidth |
-| Cognito | Billed per active user; no idle cost | as stated, no figure |
+| Item                                                          | Price                                                                                                    | Source / date as stated                                                                                                                                      |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SSM session to an EC2 node                                    | $0                                                                                                       | AWS Systems Manager pricing page                                                                                                                             |
+| SSM session to a non-EC2 (hybrid) node                        | **$0.05 per session**, starting 2026-09-30                                                               | SSM pricing page; the paid advanced-instances tier was removed 2026-06-30. The page doesn't say whether port forwarding counts as a session; assume it does. |
+| SSM managed-node registration                                 | Free (since 2026-06-30)                                                                                  | SSM pricing                                                                                                                                                  |
+| `ResumeSession` billing                                       | **Unknown**                                                                                              | not verified                                                                                                                                                 |
+| ALB                                                           | $0.0225/h ≈ $16.43/month before traffic; NLB the same                                                    | AWS Pricing API, published 2026-11-25                                                                                                                        |
+| Internet egress                                               | First 100 GB/month free (account-wide); $0.09/GB up to 10 TB; $0.085/GB for the next 40 TB; inbound free | AWSDataTransfer Pricing API, published 2026-11-19                                                                                                            |
+| CloudFront                                                    | 1 TB/month + 10M requests free, permanently; AWS origin → CloudFront transfer free                       | CloudFront pricing / free-tier blog                                                                                                                          |
+| CloudFront flat-rate plans                                    | Free $0 (100 GB, 1M requests); Pro $15 (50 TB, 10M requests); not for accounts on the AWS Free Tier      | PricingPlanManager docs / AWS blog                                                                                                                           |
+| S3 → internet direct                                          | $0.09/GB (use CloudFront instead)                                                                        | as stated, run 19                                                                                                                                            |
+| Fargate ARM                                                   | $0.03238/vCPU-h, $0.00356/GB-h; 0.25 vCPU / 0.5 GB = $0.00988/h ≈ $7.21/month                            | AmazonECS Pricing API, published 2026-11-25                                                                                                                  |
+| Fargate x86                                                   | $0.04048/vCPU-h, $0.004445/GB-h; $0.01234/h ≈ $9.01/month                                                | same                                                                                                                                                         |
+| Public IPv4                                                   | $0.005/h ≈ $3.65/month                                                                                   | AmazonVPC Pricing API                                                                                                                                        |
+| Fargate ARM always-on + public IPv4                           | ~$10.86/month                                                                                            | derived                                                                                                                                                      |
+| Fargate awake per hour (scale to zero)                        | ~$0.0149/h                                                                                               | derived                                                                                                                                                      |
+| Fargate behind an ALB                                         | ~$27+/month                                                                                              | derived                                                                                                                                                      |
+| EC2 `t4g.nano`                                                | $0.0042/h                                                                                                | `aws pricing get-products`, us-east-1 (no date given)                                                                                                        |
+| gp3                                                           | $0.08/GB-month → 8 GB = $0.64/month                                                                      | same                                                                                                                                                         |
+| Elastic IP                                                    | $0.005/h, charged even when stopped                                                                      | as stated                                                                                                                                                    |
+| EC2 `t4g.nano` edge, scale to zero                            | ~$0.0092/h awake; ~$0.64/month idle; ~$6.72/month always on                                              | derived                                                                                                                                                      |
+| Break-even vs ALB alone (reverse SSH to EC2)                  | ~330 non-EC2 sessions/month (~$16.43 + EC2 floor)                                                        | derived, run 14                                                                                                                                              |
+| Break-even vs ALB + NLB + Fargate (frp)                       | ~660+ sessions/month (~$32.85 + Fargate floor)                                                           | derived, run 14                                                                                                                                              |
+| Warm edge sessions per non-EC2 box                            | ~$1.50–$5 per box per month                                                                              | estimate, run 18                                                                                                                                             |
+| Mobile client mode without reuse                              | 30 opens/day ≈ $1.50 per user per day; ~20 opens/day ≈ 600 sessions/month                                | estimate, runs 11 and 14                                                                                                                                     |
+| Traffic legs (2) edge↔`ssmmessages` and (3) `ssmmessages`↔box | **Unverified**                                                                                           | "standard data transfer rates apply" (AWS blog posts); the SSM pricing page is silent on bandwidth                                                           |
+| Cognito                                                       | Billed per active user; no idle cost                                                                     | as stated, no figure                                                                                                                                         |
 
 ---
 

@@ -6,11 +6,11 @@ A self-hosted tunnel that runs in your own AWS account: a public `https://<name>
 
 `rustup` and `pnpm` take the toolchains' versions from `rust-toolchain.toml` and the root `package.json`. Without `pnpm` installed, run `npx pnpm@<the packageManager version>` in its place.
 
-| | Rust | npm packages |
-|---|---|---|
-| Build | `cargo build --workspace` | `pnpm build` |
-| Test | `cargo test --workspace` | `pnpm test` (installs and builds first) |
-| Lint | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes) |
+|       | Rust                                                                                  | npm packages                            |
+| ----- | ------------------------------------------------------------------------------------- | --------------------------------------- |
+| Build | `cargo build --workspace`                                                             | `pnpm build`                            |
+| Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) |
+| Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       |
 
 `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; it needs `cargo`. A pull request runs all of the above (`.github/workflows/checks.yml`), with no AWS and no credentials.
 

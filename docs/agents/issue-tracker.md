@@ -38,15 +38,15 @@ Run `gh issue view <number> --comments`.
 
 ## Planned work: epics, specs and tickets
 
-| What | On GitHub | Issue type | Labels |
-|---|---|---|---|
-| Epic | A milestone, named `E<n> <title>` | — | — |
-| Wayfinder map, decision ticket | An issue in the epic's milestone | none | `wayfinder:<kind>` only |
-| Spec | An issue in the epic's milestone | Feature | `triage:ready-for-agent` |
-| Ticket | A sub-issue of its spec, in the same milestone | Task | `triage:ready-for-agent` (or `triage:ready-for-human`) |
-| Bug, small fix, general follow-up | An issue with no milestone | Bug, Task or Chore | a `triage:` label; `origin:` when it has one |
-| Follow-up about an epic, from a review | In its milestone, a sub-issue of the ticket whose review found it | Task | `origin:review`, `triage:ready-for-agent` |
-| Follow-up about an epic, from a retro | In its milestone, with no parent, relating to the ticket it came from | Task | `origin:retro`, `triage:ready-for-agent` |
+| What                                   | On GitHub                                                             | Issue type         | Labels                                                 |
+| -------------------------------------- | --------------------------------------------------------------------- | ------------------ | ------------------------------------------------------ |
+| Epic                                   | A milestone, named `E<n> <title>`                                     | —                  | —                                                      |
+| Wayfinder map, decision ticket         | An issue in the epic's milestone                                      | none               | `wayfinder:<kind>` only                                |
+| Spec                                   | An issue in the epic's milestone                                      | Feature            | `triage:ready-for-agent`                               |
+| Ticket                                 | A sub-issue of its spec, in the same milestone                        | Task               | `triage:ready-for-agent` (or `triage:ready-for-human`) |
+| Bug, small fix, general follow-up      | An issue with no milestone                                            | Bug, Task or Chore | a `triage:` label; `origin:` when it has one           |
+| Follow-up about an epic, from a review | In its milestone, a sub-issue of the ticket whose review found it     | Task               | `origin:review`, `triage:ready-for-agent`              |
+| Follow-up about an epic, from a retro  | In its milestone, with no parent, relating to the ticket it came from | Task               | `origin:retro`, `triage:ready-for-agent`               |
 
 The research note from before this process, `docs/research/2026-12-01-self-hosting-t3-connect-thread.md`, stays a file. A spec is an issue of type Feature.
 
