@@ -39,11 +39,22 @@
 //!
 //! A client ignores a member it does not know, so the document can grow.
 
+mod answer;
+mod caller;
+mod tunnels;
+
+pub use tunnels::{Settings, Tunnels};
+
+use answer::{Refusal, json};
+use caller::Caller;
 use lambda_http::{
     Body, Request, Response,
-    http::{HeaderValue, Method, StatusCode, header},
+    http::{Method, StatusCode},
 };
+use serde::Deserialize;
 use serde_json::json;
+use std::time::Duration;
+use tokio::time::timeout;
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -62,19 +73,50 @@ pub struct SignIn {
 #[derive(Debug)]
 pub struct Broker {
     sign_in: SignIn,
+    tunnels: Tunnels,
 }
 
 impl Broker {
-    pub fn new(sign_in: SignIn) -> Broker {
-        Broker { sign_in }
+    pub fn new(sign_in: SignIn, tunnels: Tunnels) -> Broker {
+        Broker { sign_in, tunnels }
     }
 
     /// Answers one call. It never fails: what it cannot answer is a status.
     pub async fn handle(&self, request: Request) -> Response<Body> {
+        let answer = timeout(LONGEST, self.answer(&request)).await;
+        let answer = answer.unwrap_or_else(|_| {
+            tracing::error!("stopped after {LONGEST:?}");
+            Err(Refusal::Unavailable)
+        });
+        answer.unwrap_or_else(|refusal| refusal.answer())
+    }
+
+    async fn answer(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         match (request.method(), request.uri().path()) {
-            (&Method::GET, "/.well-known/zae-tunnel") => self.metadata(),
-            _ => status(StatusCode::NOT_FOUND),
+            (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata()),
+            (&Method::GET, "/tunnels") => self.list(request).await,
+            (&Method::POST, "/tunnels") => self.register(request).await,
+            _ => Err(Refusal::NotFound),
         }
+    }
+
+    async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request)?;
+        let tunnels = self.tunnels.list(&caller.owner).await?;
+        Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
+    }
+
+    async fn register(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request)?;
+        let body = Some(request.body()).filter(|body| body.len() <= LARGEST_BODY);
+        let body = body.and_then(|body| serde_json::from_slice(body).ok());
+        let Registration { name } = body.ok_or(Refusal::InvalidRequest)?;
+        let name = name.parse().map_err(Refusal::InvalidName)?;
+        let issued = self
+            .tunnels
+            .register(&caller.owner, name, caller.broker)
+            .await?;
+        Ok(json(StatusCode::CREATED, &issued))
     }
 
     fn metadata(&self) -> Response<Body> {
@@ -99,17 +141,18 @@ impl Broker {
                 "code_challenge_methods_supported": ["S256"],
             },
         });
-        let mut response = Response::new(document.to_string().into());
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-        response
+        json(StatusCode::OK, &document)
     }
 }
 
-fn status(status: StatusCode) -> Response<Body> {
-    let mut response = Response::new(Body::Empty);
-    *response.status_mut() = status;
-    response
+/// How long a call may take. The Lambda has longer, so that the caller is told.
+const LONGEST: Duration = Duration::from_secs(14);
+
+/// More than any call needs.
+const LARGEST_BODY: usize = 4096;
+
+/// What a person sends for a registration code.
+#[derive(Deserialize)]
+struct Registration {
+    name: String,
 }

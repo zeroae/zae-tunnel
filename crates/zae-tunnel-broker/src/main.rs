@@ -1,20 +1,34 @@
 //! The Lambda's program. The construct in `packages/zae-tunnel-cdk` builds it
 //! and gives it its settings.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use aws_smithy_http_client::{
+    Builder,
+    tls::{Provider, rustls_provider::CryptoMode},
+};
+use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
+use aws_types::{SdkConfig, region::Region};
 use lambda_http::{Error, Request, run, service_fn, tracing};
-use zae_tunnel_broker::{Broker, SignIn};
+use zae_tunnel_broker::{Broker, Settings, SignIn, Tunnels};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
-    let broker = Arc::new(Broker::new(SignIn {
+    let sign_in = SignIn {
         issuer: setting("ZAE_TUNNEL_ISSUER")?,
         address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
         client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
         scope: setting("ZAE_TUNNEL_SCOPE")?,
-    }));
+    };
+    let settings = Settings {
+        deployment: setting("ZAE_TUNNEL_DEPLOYMENT")?,
+        table: setting("ZAE_TUNNEL_TABLE")?,
+        node_role: setting("ZAE_TUNNEL_NODE_ROLE")?,
+        code_life: minutes("ZAE_TUNNEL_CODE_MINUTES")?,
+    };
+    let broker = Arc::new(Broker::new(sign_in, Tunnels::new(&aws()?, settings)));
     run(service_fn(move |request: Request| {
         let broker = Arc::clone(&broker);
         async move { Ok::<_, Error>(broker.handle(request).await) }
@@ -24,4 +38,31 @@ async fn main() -> Result<(), Error> {
 
 fn setting(name: &str) -> Result<String, Error> {
     std::env::var(name).map_err(|error| format!("{name}: {error}").into())
+}
+
+fn minutes(name: &str) -> Result<Duration, Error> {
+    let minutes = setting(name)?.parse::<u64>();
+    let minutes = minutes.map_err(|error| format!("{name}: {error}"))?;
+    Ok(Duration::from_secs(60 * minutes))
+}
+
+/// How to call AWS, all from the variables Lambda sets. Nothing else is looked at for
+/// credentials. Lambda starts another process before they expire.
+fn aws() -> Result<SdkConfig, Error> {
+    let credentials = Credentials::new(
+        setting("AWS_ACCESS_KEY_ID")?,
+        setting("AWS_SECRET_ACCESS_KEY")?,
+        Some(setting("AWS_SESSION_TOKEN")?),
+        None,
+        "Lambda",
+    );
+    let http = Builder::new()
+        .tls_provider(Provider::Rustls(CryptoMode::Ring))
+        .build_https();
+    Ok(SdkConfig::builder()
+        .behavior_version(BehaviorVersion::v2026_11_17())
+        .region(Region::new(setting("AWS_REGION")?))
+        .credentials_provider(SharedCredentialsProvider::new(credentials))
+        .http_client(http)
+        .build())
 }

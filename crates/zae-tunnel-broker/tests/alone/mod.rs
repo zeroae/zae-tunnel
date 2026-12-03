@@ -1,0 +1,39 @@
+//! A broker with no AWS to reach.
+
+use std::time::Duration;
+
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use aws_smithy_runtime_api::client::{
+    behavior_version::BehaviorVersion,
+    http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+    orchestrator::HttpRequest,
+};
+use aws_types::{SdkConfig, region::Region};
+use zae_tunnel_broker::{Broker, Settings, SignIn, Tunnels};
+
+/// AWS, with nobody there.
+#[derive(Debug)]
+struct Nobody;
+
+impl HttpConnector for Nobody {
+    fn call(&self, _: HttpRequest) -> HttpConnectorFuture {
+        HttpConnectorFuture::new(std::future::pending())
+    }
+}
+
+pub fn broker(sign_in: SignIn) -> Broker {
+    let credentials = Credentials::new("test", "test", None, None, "made up");
+    let config = SdkConfig::builder()
+        .behavior_version(BehaviorVersion::v2026_11_17())
+        .region(Region::from_static("us-east-1"))
+        .credentials_provider(SharedCredentialsProvider::new(credentials))
+        .http_client(http_client_fn(|_, _| SharedHttpConnector::new(Nobody)))
+        .build();
+    let settings = Settings {
+        deployment: "test".into(),
+        table: "a-table".into(),
+        node_role: "a-role".into(),
+        code_life: Duration::from_secs(600),
+    };
+    Broker::new(sign_in, Tunnels::new(&config, settings))
+}
