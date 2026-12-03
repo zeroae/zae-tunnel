@@ -5,10 +5,10 @@
 //! the deployment's user pool. Otherwise it is `SignIn`'s, our own sign-in, which is
 //! an optional part: the feature `sign-in`, on by default.
 //!
-//! With it a person's tunnels are [listed](Client::tunnels) with their mappings, and a
-//! [registration code](Client::registration_code) is had for a new one. The calls are
-//! made within a Tokio runtime with its I/O and time enabled, and each ends within 30
-//! seconds of the token.
+//! A client [lists](Client::tunnels) its person's tunnels with their mappings, and
+//! gets a [registration code](Client::registration_code) for a new one. The calls are
+//! made within a Tokio runtime with its I/O and time enabled. Each ends within 30
+//! seconds of getting the token.
 
 mod broker;
 mod error;
