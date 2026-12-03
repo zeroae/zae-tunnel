@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
+import { parse, stringify } from "yaml";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
@@ -28,7 +30,7 @@ test("every crate takes its version, licence and author from the workspace", () 
   assert.notEqual(packages.length, 0);
   for (const crate of packages) {
     const manifest = readFileSync(crate.manifest_path, "utf8");
-    for (const key of ["version", "license", "authors"]) {
+    for (const key of ["version", "license", "authors", "publish"]) {
       assert.match(
         manifest,
         new RegExp(`^${key}\\.workspace = true$`, "m"),
@@ -63,6 +65,13 @@ test("every package is packed with the declared version, the licence and its hol
     assert.equal(manifest.license, "MIT", tarball);
     assert.equal(manifest.author, "Zero A.E., LLC", tarball);
     assert.equal(file("LICENSE"), read("LICENSE"), tarball);
+    for (const target of Object.values(manifest.exports?.["."] ?? {})) {
+      assert.notEqual(
+        file(target.replace("./", "")),
+        "",
+        `${tarball} ${target}`,
+      );
+    }
   }
 });
 
@@ -72,7 +81,7 @@ test("a package packed with another of ours asks for the declared version of it"
   for (const path of [".pnpmfile.cjs", "Cargo.toml", "pnpm-workspace.yaml"]) {
     cpSync(join(root, path), join(fixture, path));
   }
-  const add = (name, manifest) => {
+  const addPackage = (name, manifest) => {
     mkdirSync(join(fixture, "packages", name), { recursive: true });
     writeFileSync(
       join(fixture, "packages", name, "package.json"),
@@ -83,8 +92,13 @@ test("a package packed with another of ours asks for the declared version of it"
       }),
     );
   };
-  add("lower", {});
-  add("upper", { dependencies: { "@zeroae/lower": "workspace:^" } });
+  addPackage("lower", {});
+  addPackage("upper", {
+    dependencies: {
+      "@zeroae/lower": "workspace:^",
+      alias: "workspace:@zeroae/lower@^",
+    },
+  });
 
   const pnpm = (...args) =>
     execFileSync("pnpm", args, { cwd: fixture, encoding: "utf8" });
@@ -97,19 +111,164 @@ test("a package packed with another of ours asks for the declared version of it"
   );
   assert.deepEqual(manifest.dependencies, {
     "@zeroae/lower": `^${declaredVersion}`,
+    alias: `npm:@zeroae/lower@^${declaredVersion}`,
   });
 });
 
+// What a workflow holds that a check on a pull request may not. Only a workflow
+// no pull request can start may hold a credential, so a trigger not known to be
+// safe counts as a pull request's.
+function credentialProblems(text) {
+  const workflow = parse(text);
+  const events =
+    typeof workflow.on === "string" || Array.isArray(workflow.on)
+      ? Object.fromEntries([workflow.on].flat().map((event) => [event, null]))
+      : workflow.on;
+  const safe = ([event, filter]) =>
+    ["schedule", "workflow_dispatch"].includes(event) ||
+    (event === "push" &&
+      (filter?.branches || filter?.tags) &&
+      (filter.branches ?? []).every((branch) => branch === "main"));
+  if (Object.entries(events).every(safe)) return [];
+
+  const problems = [];
+  if (!isDeepStrictEqual(workflow.permissions, { contents: "read" })) {
+    problems.push("its permissions are not only `contents: read`");
+  }
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    for (const key of ["permissions", "environment", "secrets"]) {
+      if (key in job) problems.push(`its job ${name} sets ${key}`);
+    }
+  }
+  if (/\bsecrets\b/i.test(JSON.stringify(workflow))) {
+    problems.push("it names the secrets");
+  }
+  if ("pull_request_target" in events) {
+    problems.push("it runs on pull_request_target");
+  }
+  return problems;
+}
+
+const checks = (changes = {}, job = {}) =>
+  stringify({
+    on: "pull_request",
+    permissions: { contents: "read" },
+    jobs: { check: { "runs-on": "ubuntu-latest", steps: [], ...job } },
+    ...changes,
+  });
+
+for (const [allowed, name, text] of [
+  [true, "read-only checks", checks()],
+  [
+    true,
+    "read-only checks, with a list of events",
+    checks({ on: ["push", "pull_request"] }),
+  ],
+  [
+    true,
+    "a deployment on main",
+    checks({
+      on: { push: { branches: ["main"] } },
+      permissions: { "id-token": "write" },
+    }),
+  ],
+  [
+    true,
+    "a release tag",
+    checks({ on: { push: { tags: ["v*"] } } }, { environment: "real" }),
+  ],
+  [
+    false,
+    "a push to any branch",
+    checks({ on: "push" }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a push to a branch that is not main",
+    checks(
+      { on: { push: { branches: ["main", "lane/**"] } } },
+      { environment: "test" },
+    ),
+  ],
+  [
+    false,
+    "a push to branches left out by name",
+    checks(
+      { on: { push: { "branches-ignore": ["x"] } } },
+      { environment: "test" },
+    ),
+  ],
+  [
+    true,
+    "a scheduled run",
+    checks({ on: { schedule: [] } }, { environment: "test" }),
+  ],
+  [false, "no permissions block", checks({ permissions: undefined })],
+  [false, "write-all", checks({ permissions: "write-all" })],
+  [
+    false,
+    "a second permission",
+    checks({ permissions: { contents: "read", packages: "write" } }),
+  ],
+  [
+    false,
+    "a token for AWS",
+    checks({ permissions: { contents: "read", "id-token": "write" } }),
+  ],
+  [
+    false,
+    "permissions on a job",
+    checks({}, { permissions: { contents: "write" } }),
+  ],
+  [false, "an environment", checks({}, { environment: "test" })],
+  [false, "inherited secrets", checks({}, { secrets: "inherit" })],
+  [false, "a secret", checks({}, { env: { TOKEN: "${{ secrets.TOKEN }}" } })],
+  [
+    false,
+    "a secret in another case",
+    checks({}, { env: { TOKEN: "${{ Secrets.TOKEN }}" } }),
+  ],
+  [
+    false,
+    "pull_request_target",
+    checks({ on: "pull_request_target", permissions: "write-all" }),
+  ],
+  [
+    false,
+    "a run after the checks",
+    checks({
+      on: { workflow_run: { workflows: ["Checks"] } },
+      permissions: "write-all",
+    }),
+  ],
+  [
+    false,
+    "a comment",
+    checks({ on: ["issue_comment"] }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a called workflow",
+    checks({ on: { workflow_call: {} } }, { environment: "test" }),
+  ],
+  [
+    false,
+    "a push and a pull request",
+    checks({ on: { push: {}, pull_request: {} } }, { environment: "test" }),
+  ],
+]) {
+  test(`a workflow with ${name} is ${allowed ? "allowed" : "refused"}`, () => {
+    assert.equal(credentialProblems(text).length === 0, allowed, text);
+  });
+}
+
 test("no check on a pull request can hold a credential", () => {
-  const workflows = readdirSync(join(root, ".github/workflows"))
-    .map((name) => [name, read(`.github/workflows/${name}`)])
-    .filter(([, text]) => /\bpull_request/.test(text));
+  const workflows = readdirSync(join(root, ".github/workflows"));
   assert.notEqual(workflows.length, 0);
-  for (const [name, text] of workflows) {
-    assert.match(text, /^permissions:\n {2}contents: read\n(?! )/m, name);
-    assert.doesNotMatch(
-      text,
-      /id-token|write-all|\bsecrets\b|pull_request_target|configure-aws-credentials|environment:/,
+  for (const name of workflows) {
+    assert.deepEqual(
+      credentialProblems(read(`.github/workflows/${name}`)),
+      [],
       name,
     );
   }

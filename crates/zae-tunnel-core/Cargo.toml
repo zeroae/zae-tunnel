@@ -9,5 +9,3 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true

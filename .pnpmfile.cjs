@@ -17,9 +17,7 @@ function beforePacking(manifest) {
     "optionalDependencies",
   ]) {
     for (const [name, range] of Object.entries(manifest[field] ?? {})) {
-      if (/^[~^]?0\.0\.0$/.test(range)) {
-        manifest[field][name] = range.replace("0.0.0", version);
-      }
+      manifest[field][name] = range.replace(/(?<![\d.])0\.0\.0$/, version);
     }
   }
   return manifest;
