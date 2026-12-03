@@ -629,6 +629,13 @@ test("the broker's role may do what the broker does and nothing more", () => {
       Resource: "*",
     },
     {
+      Action: "ssm:AddTagsToResource",
+      Resource: "{NodeRole.Arn}",
+      Condition: {
+        StringEquals: { "aws:RequestTag/zae-tunnel-deployment": "test" },
+      },
+    },
+    {
       Action: "iam:PassRole",
       Resource: "{NodeRole.Arn}",
       Condition: {

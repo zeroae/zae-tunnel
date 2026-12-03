@@ -242,6 +242,16 @@ export class Broker extends Construct {
           actions: ["ssm:CreateActivation", "ssm:DeleteActivation"],
           resources: ["*"],
         }),
+        // Creating an activation that carries tags needs this too, on the role it
+        // is given (measured on 2026-12-03). It tags no node and no document, and
+        // an activation only as this deployment's.
+        new iam.PolicyStatement({
+          actions: ["ssm:AddTagsToResource"],
+          resources: [nodeRole.roleArn],
+          conditions: {
+            StringEquals: { [`aws:RequestTag/${DEPLOYMENT_TAG}`]: deployment },
+          },
+        }),
         new iam.PolicyStatement({
           actions: ["iam:PassRole"],
           resources: [nodeRole.roleArn],
