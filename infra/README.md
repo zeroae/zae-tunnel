@@ -48,7 +48,7 @@ GitHub Actions signs in with a token of its own, and no AWS key is stored. Only 
 
 **Whoever may push to `main` or push a `v*` tag may change any stack in the account.** A `v*` tag may be on any commit, reviewed or not. The role may only assume two of the roles that `cdk bootstrap` made, but through them CloudFormation does what it is told. Only the owner may push today. Protect `main` and `v*` tags with rulesets when the repository's plan has them, and before anyone else gets write access.
 
-The workflow builds in one job, which can ask for no token, and deploys what was built in another, which builds nothing and runs no dependency's install script. A hostile dependency of the build cannot sign in to AWS, but what it puts into the build is still deployed.
+The workflow builds in one job, which can ask for no token, and deploys what was built in another, which builds nothing and runs no dependency's install script. Before it signs in, `check-assembly.ts` refuses what the build hands over when it holds more than templates and ready files, since CDK's command line also runs what it is told to make. A hostile dependency of the build cannot sign in to AWS, but the templates and the Lambda it makes are still deployed.
 
 Deploy it by hand once, and again when `github-actions.ts` changes. Then put its ARN where the workflow reads it, the repository secret `AWS_DEPLOY_ROLE_ARN`, since it holds the account's id and only a secret stays out of the log:
 
