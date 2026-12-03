@@ -421,6 +421,29 @@ async fn an_authorization_server_we_cannot_use_safely_is_a_broker_unreachable() 
         ),
         ("jwks_uri", Value::Null),
         ("jwks_uri", json!("http://pool.example/jwks.json")),
+        // Keys that are not the issuer's.
+        (
+            "jwks_uri",
+            json!("https://pool.example/us-east-1_Pool/.well-known/jwks.json"),
+        ),
+        (
+            "jwks_uri",
+            json!("SERVER/us-east-1_Another/.well-known/jwks.json"),
+        ),
+        (
+            "jwks_uri",
+            json!("SERVER/us-east-1_Pool2/.well-known/jwks.json"),
+        ),
+        (
+            "jwks_uri",
+            json!("SERVER/us-east-1_Pool/../us-east-1_Another/jwks.json"),
+        ),
+        (
+            "jwks_uri",
+            json!("SERVER/us-east-1_Pool/%2e%2e/us-east-1_Another/jwks.json"),
+        ),
+        ("jwks_uri", json!("SERVER/jwks.json")),
+        ("jwks_uri", json!("SERVER/us-east-1_Pool")),
         ("response_types_supported", Value::Null),
         ("response_types_supported", json!(["token"])),
         // Left out, RFC 8414 has it mean a client secret.
@@ -821,6 +844,127 @@ async fn signing_out_revokes_the_refresh_token() {
 }
 
 #[tokio::test]
+async fn signing_in_again_revokes_the_refresh_token_it_takes_the_place_of() {
+    // In the same run of a program, and in another.
+    for same_run in [true, false] {
+        let (deployment, mut machine) = signed_in().await;
+        let old = deployment.state().refresh_tokens[0].clone();
+        if !same_run {
+            machine.sign_in = machine.another_run(&deployment);
+        }
+
+        machine.sign_in().await.unwrap();
+
+        let revoked = deployment.state().revocations.clone();
+        let revoked: Vec<_> = revoked.iter().map(|it| &it["token"]).collect();
+        assert_eq!(revoked, [&old], "{same_run}");
+        // The one that is kept holds.
+        assert!(!machine.kept().contains(&format!("\"{old}\"")));
+        let later = machine.another_run(&deployment);
+        later.access_token().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_new_sign_in_holds_though_the_old_one_could_not_be_revoked() {
+    // `None` is a broker that names no revocation endpoint.
+    for status in [Some(503), Some(400), Some(429), None] {
+        let (deployment, machine) = signed_in().await;
+        if let Some(status) = status {
+            let refused = (status, "application/json", "{}".to_owned());
+            deployment.state().answers.insert(REVOKE, refused);
+        } else {
+            let server = &mut deployment.state().document["authorization_server"];
+            merge(server, &json!({"revocation_endpoint": null}));
+        }
+
+        machine.sign_in().await.unwrap();
+
+        assert_eq!(deployment.state().refresh_tokens.len(), 2, "{status:?}");
+        machine.sign_in.access_token().await.unwrap();
+        let later = machine.another_run(&deployment);
+        later.access_token().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_token_that_is_given_again_is_not_revoked() {
+    let (deployment, machine) = signed_in().await;
+    let old = deployment.state().refresh_tokens[0].clone();
+    deployment.state().token_answer = json!({"refresh_token": old});
+
+    machine.sign_in().await.unwrap();
+
+    assert!(machine.kept().contains(&format!("\"{old}\"")));
+    assert_eq!(deployment.state().revocations.len(), 0);
+}
+
+#[tokio::test]
+async fn signing_in_again_sends_the_old_refresh_token_only_where_it_came_from() {
+    let (deployment, machine) = signed_in().await;
+    // The broker is moved to another sign-in, which the person then uses.
+    let another = Deployment::start().await;
+    another.state().addresses = vec![deployment.url.clone()];
+    another.state().resource_servers = vec![deployment.url.clone()];
+    let mut document = another.state().document.clone();
+    document["scope"] = deployment.state().document["scope"].clone();
+    deployment.state().document = document;
+
+    machine.sign_in().await.unwrap();
+
+    assert_eq!(another.state().revocations.len(), 0);
+    assert_eq!(deployment.state().revocations.len(), 0);
+    let later = machine.another_run(&deployment);
+    later.access_token().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sign_in_that_is_refused_revokes_no_sign_in_before_it() {
+    let (deployment, machine) = signed_in().await;
+    let old = deployment.state().refresh_tokens[0].clone();
+    deployment.state().claims = json!({"aud": "https://another.example"});
+
+    machine.sign_in().await.unwrap_err();
+
+    let revoked = deployment.state().revocations.clone();
+    assert_eq!(revoked.len(), 1);
+    assert_ne!(revoked[0]["token"], old);
+    deployment.state().claims = json!({});
+    let later = machine.another_run(&deployment);
+    later.access_token().await.unwrap();
+}
+
+#[tokio::test]
+async fn signing_in_again_revokes_what_a_renewal_under_way_got() {
+    let (deployment, mut machine) = signed_in().await;
+    deployment.state().rotates = true;
+    // A run that has to renew.
+    machine.sign_in = machine.another_run(&deployment);
+    // Its answer is on the way, so the old refresh token holds no more.
+    let hold = deployment.hold(TOKEN);
+    deployment.state().holds_answer = true;
+    let renewing = machine.sign_in.clone();
+    let renewal = tokio::spawn(async move { renewing.access_token().await });
+    deployment.asked(TOKEN, 2).await;
+    // The sign-in's own request is not held.
+    deployment.state().hold = None;
+
+    let (signed_in, ()) = tokio::join!(machine.sign_in(), async {
+        deployment.asked(TOKEN, 3).await;
+        // Time to keep the new sign-in, if it did not wait.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        hold.close();
+    });
+
+    signed_in.unwrap();
+    renewal.await.unwrap().unwrap();
+    // What is kept holds, and nothing else does.
+    let hold = deployment.state().refresh_tokens.clone();
+    assert_eq!(hold.len(), 1, "{hold:?}");
+    assert!(machine.kept().contains(&format!("\"{}\"", hold[0])));
+}
+
+#[tokio::test]
 async fn a_revocation_that_failed_is_said_and_the_file_is_removed() {
     type Change = fn(&Deployment, &Deployment);
     fn answer(deployment: &Deployment, path: &'static str, answer: (u16, &str)) {
@@ -873,7 +1017,8 @@ async fn a_revocation_that_failed_is_said_and_the_file_is_removed() {
         }),
         ("another one now", |deployment, thief| {
             let theirs = format!("{}/us-east-1_Pool", thief.url);
-            server(deployment, &json!({"issuer": theirs}));
+            let keys = format!("{}{KEYS}", thief.url);
+            server(deployment, &json!({"issuer": theirs, "jwks_uri": keys}));
         }),
         ("another one now", |deployment, _| {
             deployment.state().document["client_id"] = json!("another");
@@ -1382,6 +1527,7 @@ async fn a_refresh_token_goes_only_where_it_came_from() {
                 &json!({
                     "authorization_endpoint": document["authorization_server"]["authorization_endpoint"],
                     "revocation_endpoint": document["authorization_server"]["revocation_endpoint"],
+                    "jwks_uri": theirs(KEYS),
                 }),
             );
         }
@@ -1393,10 +1539,9 @@ async fn a_refresh_token_goes_only_where_it_came_from() {
             .unwrap_err();
         assert!(matches!(error, Error::SignInNeeded(_)), "{member} {error}");
     }
-    merge(
-        &mut deployment.state().document,
-        &json!({"client_id": "another"}),
-    );
+    let mut changed = document;
+    changed["client_id"] = json!("another");
+    deployment.state().document = changed;
     let error = machine
         .another_run(&deployment)
         .access_token()

@@ -74,6 +74,8 @@ pub struct State {
     pub token_answer: Value,
     /// A path, and what a request for it waits for, until it is closed.
     pub hold: Option<(&'static str, Arc<Semaphore>)>,
+    /// Whether it waits with its answer, when it has done what was asked.
+    pub holds_answer: bool,
     /// Whether the deployment is off the network.
     down: bool,
     /// Every path asked for, in order.
@@ -139,6 +141,7 @@ impl Deployment {
             gives_refresh_token: true,
             token_answer: json!({}),
             hold: None,
+            holds_answer: false,
             down: false,
             asked: Vec::new(),
             token_requests: Vec::new(),
@@ -227,7 +230,7 @@ async fn answer(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    let hold = {
+    let (hold, holds_answer) = {
         let mut state = state.lock().unwrap();
         state.asked.push(uri.path().to_owned());
         if let Some((status, kind, text)) = state.answers.get(uri.path()) {
@@ -239,11 +242,31 @@ async fn answer(
                 (status, [(header::CONTENT_TYPE, *kind)], body).into_response()
             };
         }
-        state.hold.clone().filter(|(path, _)| uri.path() == *path)
+        let hold = state.hold.clone().filter(|(path, _)| uri.path() == *path);
+        (hold.map(|(_, hold)| hold), state.holds_answer)
     };
-    if let Some((_, hold)) = hold {
+    if let Some(hold) = &hold
+        && !holds_answer
+    {
         hold.acquire().await.unwrap_err();
     }
+    let answer = done(&state, method, &uri, &headers, &body);
+    if let Some(hold) = &hold
+        && holds_answer
+    {
+        hold.acquire().await.unwrap_err();
+    }
+    answer
+}
+
+/// Does what was asked, and says what came of it.
+fn done(
+    state: &Mutex<State>,
+    method: Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+    body: &str,
+) -> Response {
     let mut state = state.lock().unwrap();
     match (method, uri.path()) {
         (Method::GET, "/.well-known/zae-tunnel") => json_answer(200, &state.document),
@@ -255,9 +278,9 @@ async fn answer(
             ]}),
         ),
         (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
-        (Method::POST, "/oauth2/token") => state.token(&body),
-        (Method::POST, "/oauth2/revoke") => state.revoke(&body),
-        (method, "/tunnels") => state.call(&method, &headers, &body),
+        (Method::POST, "/oauth2/token") => state.token(body),
+        (Method::POST, "/oauth2/revoke") => state.revoke(body),
+        (method, "/tunnels") => state.call(&method, headers, body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
     }
 }

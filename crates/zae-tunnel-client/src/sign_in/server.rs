@@ -143,6 +143,12 @@ impl Server {
                 "revocation_endpoint and token_endpoint are not of one server".into(),
             ));
         }
+        let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
+        // Below the issuer's own path: at Cognito every pool has the same origin.
+        let pool = format!("{}/", issuer.path().trim_end_matches('/'));
+        if jwks_uri.origin() != issuer.origin() || !jwks_uri.path().starts_with(&pool) {
+            return Err(wrong("jwks_uri is not the issuer's".into()));
+        }
         for (name, supported, needed) in [
             (
                 "response_types_supported",
@@ -171,7 +177,7 @@ impl Server {
             authorization_endpoint,
             token_endpoint,
             revocation_endpoint,
-            jwks_uri: address("jwks_uri", &metadata.jwks_uri)?,
+            jwks_uri,
             issuer: metadata.issuer,
         })
     }

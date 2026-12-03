@@ -21,11 +21,9 @@ fn gateway(request: &Request) -> Option<&ApiGatewayV2httpRequestContext> {
     }
 }
 
-/// A person whose access token API Gateway has verified, and where they called.
+/// A person whose access token API Gateway has verified.
 pub(crate) struct Caller {
     pub(crate) owner: Owner,
-    /// The broker's URL, as the caller knows it.
-    pub(crate) broker: String,
 }
 
 impl Caller {
@@ -39,10 +37,9 @@ impl Caller {
         let ours = claim("client_id").is_some_and(|id| id == client_id)
             && claim("token_use").is_some_and(|access| access == "access");
         let id = claim("sub").filter(|_| ours);
-        match (id, address(request)) {
-            (Some(id), Some(broker)) if !id.is_empty() => Ok(Caller {
+        match id {
+            Some(id) if !id.is_empty() => Ok(Caller {
                 owner: Owner::user(id),
-                broker,
             }),
             _ => Err(Refusal::SignInNeeded),
         }

@@ -82,7 +82,13 @@ async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
 }
 
 #[tokio::test]
-async fn an_address_that_is_not_the_brokers_own_has_no_document() {
+async fn an_address_that_is_not_the_brokers_own_answers_no_call() {
+    let calls = [
+        ("GET", "/.well-known/zae-tunnel"),
+        ("GET", "/tunnels"),
+        ("POST", "/tunnels"),
+        ("DELETE", "/tunnels"),
+    ];
     for domain in [
         json!("another.example"),
         json!("broker.example.another.example"),
@@ -90,13 +96,26 @@ async fn an_address_that_is_not_the_brokers_own_has_no_document() {
         json!(""),
         json!(null),
     ] {
-        let headers = json!({"host": "broker.example"});
-        let path = "/.well-known/zae-tunnel";
-        let answer = ask_at(domain.clone(), "GET", path, headers).await;
+        for (method, path) in calls {
+            // With a token that API Gateway took, which one for another of the broker's
+            // addresses is.
+            for token in [true, false] {
+                let mut event = gateway::event("a-person", method, path, r#"{"name": "home"}"#);
+                event["headers"]["host"] = json!("broker.example");
+                let context = event["requestContext"].as_object_mut().unwrap();
+                context.insert("domainName".into(), domain.clone());
+                if !token {
+                    context.remove("authorizer");
+                }
+                let request = request::from_str(&event.to_string()).unwrap();
+                let answer = alone::broker(gateway::sign_in()).handle(request).await;
 
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{domain}");
-        let body: Value = serde_json::from_slice(answer.body()).unwrap();
-        assert_eq!(body["error"], "not_found");
+                let case = format!("{domain} {method} {path} {token}");
+                assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{case}");
+                let body: Value = serde_json::from_slice(answer.body()).unwrap();
+                assert_eq!(body["error"], "not_found", "{case}");
+            }
+        }
     }
 }
 

@@ -124,6 +124,10 @@ impl SignIn {
     /// and then the call returns.
     ///
     /// Until the browser comes back the call waits. Dropped, it listens no more.
+    ///
+    /// The refresh token of a sign-in that this one takes the place of is revoked, where
+    /// it came from, once the new one is kept. When that fails, the old one holds until
+    /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
         let server = Server::read(&inner.http, &inner.broker).await?;
@@ -142,10 +146,23 @@ impl SignIn {
         };
         let kept = server.kept(refresh_token);
         let checked = server.check(&inner.http, &tokens).await;
-        if let Err(error) = checked.and_then(|()| inner.keep(&kept, tokens)) {
-            // There is no file to sign out with, so nobody else will revoke it.
-            let _ = server.revoke(&inner.http, &kept.refresh_token).await;
-            return Err(error);
+        let put = match checked {
+            Ok(()) => inner.put(&kept, tokens).await,
+            Err(error) => Err(error),
+        };
+        let old = match put {
+            Ok(old) => old,
+            Err(error) => {
+                // There is no file to sign out with, so nobody else will revoke it.
+                let _ = server.revoke(&inner.http, &kept.refresh_token).await;
+                return Err(error);
+            }
+        };
+        if let Some(old) = old
+            && old != kept
+            && server.kept(old.refresh_token.clone()) == old
+        {
+            let _ = server.revoke(&inner.http, &old.refresh_token).await;
         }
         inner.clear().await;
         Ok(())
@@ -234,12 +251,16 @@ impl Inner {
         self.store.replace(old, new)
     }
 
-    /// Keeps a sign-in, and holds its access token.
-    fn keep(&self, kept: &Kept, tokens: Tokens) -> Result<(), Error> {
+    /// Keeps a sign-in, holds its access token, and says which it took the place of. A
+    /// renewal of that one under way ends first, so that what it got is what is said.
+    async fn put(&self, kept: &Kept, tokens: Tokens) -> Result<Option<Kept>, Error> {
+        let _renewing = self.renewing.lock().await;
         let mut held = self.held();
+        // What cannot be read is no sign-in, and there is nothing in it to revoke.
+        let old = self.store.read().unwrap_or(None);
         self.store.write(kept)?;
         *held = Held::Token(tokens.into());
-        Ok(())
+        Ok(old)
     }
 
     /// Finishes each sign-out that was cut off, as far as it can be.

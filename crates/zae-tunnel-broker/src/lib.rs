@@ -48,8 +48,8 @@
 //! Each address is a resource server of the user pool, with the URL as its identifier.
 //! Cognito gives the scope of one only to a sign-in for that one, and refuses another
 //! with `invalid_target`. So the document is served at the broker's own addresses
-//! alone, as API Gateway says it was asked at them. Asked at any other that leads here,
-//! it is `not_found`.
+//! alone, as API Gateway says it was asked at them, and so is every other call. Asked
+//! at any other that leads here, it is `not_found`.
 //!
 //! The path is ours, as RFC 8414 section 3 allows an application, and not
 //! `/.well-known/oauth-authorization-server`: at that path section 3.3 wants
@@ -214,10 +214,14 @@ impl Broker {
     }
 
     async fn answer(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        // API Gateway checks that a token is for one of the broker's addresses, and not
+        // that it was asked at one: an API mapping added by hand leads here too.
+        let asked = caller::address(request).filter(|it| self.sign_in.addresses.contains(it));
+        let asked = asked.ok_or(Refusal::NotFound)?;
         match (request.method(), request.uri().path()) {
-            (&Method::GET, "/.well-known/zae-tunnel") => self.metadata(request),
+            (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
             (&Method::GET, "/tunnels") => self.list(request).await,
-            (&Method::POST, "/tunnels") => self.register(request).await,
+            (&Method::POST, "/tunnels") => self.register(request, asked).await,
             _ => Err(Refusal::NotFound),
         }
     }
@@ -228,33 +232,25 @@ impl Broker {
         Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
     }
 
-    async fn register(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+    async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
         let body = Some(request.body()).filter(|body| body.len() <= LARGEST_BODY);
         let body = body.and_then(|body| serde_json::from_slice(body).ok());
         let Registration { name } = body.ok_or(Refusal::InvalidRequest)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
-        let issued = self
-            .tunnels
-            .register(&caller.owner, name, caller.broker)
-            .await?;
+        let issued = self.tunnels.register(&caller.owner, name, asked).await?;
         Ok(json(StatusCode::CREATED, &issued))
     }
 
-    fn metadata(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+    /// The document at one of the broker's addresses, whose scope it names.
+    fn metadata(&self, asked: &str) -> Response<Body> {
         let SignIn {
             issuer,
             address,
             client_id,
-            addresses,
             scope,
+            ..
         } = &self.sign_in;
-        // The user pool gives a token for no other address, so one that is not the
-        // broker's own has no sign-in to describe.
-        let asked = caller::address(request).ok_or(Refusal::NotFound)?;
-        if !addresses.contains(&asked) {
-            return Err(Refusal::NotFound);
-        }
         let scope = format!("{asked}/{scope}");
         let document = json!({
             "build": self.build,
@@ -274,7 +270,7 @@ impl Broker {
                 "code_challenge_methods_supported": ["S256"],
             },
         });
-        Ok(json(StatusCode::OK, &document))
+        json(StatusCode::OK, &document)
     }
 }
 
