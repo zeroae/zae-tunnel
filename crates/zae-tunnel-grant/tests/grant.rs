@@ -2,7 +2,7 @@
 
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
-use zae_tunnel_grant::{Grant, Protocol, PublicKey};
+use zae_tunnel_grant::{Grant, Protocol, PublicKey, Refusal};
 
 /// The key of RFC 8037's appendix A.6.
 const KEY: &str = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f";
@@ -63,4 +63,18 @@ fn a_signed_grant_has_the_signature_after_what_was_signed() {
 
     let signature = format!("-_v7{}-w", "-_v7".repeat(20));
     assert_eq!(signed, format!("{input}.{signature}"));
+}
+
+#[test]
+fn each_reason_of_a_refusal_has_its_name() {
+    for (refusal, name) in [
+        (Refusal::GrantExpired, "grant_expired"),
+        (Refusal::MappingUnknown, "mapping_unknown"),
+        (Refusal::MappingNotAllowed, "mapping_not_allowed"),
+        (Refusal::ProtocolUnsupported, "protocol_unsupported"),
+    ] {
+        assert_eq!(serde_json::to_value(refusal).unwrap(), json!(name));
+        let read: Refusal = serde_json::from_value(json!(name)).unwrap();
+        assert_eq!(read, refusal);
+    }
 }

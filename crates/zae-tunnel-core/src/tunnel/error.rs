@@ -1,0 +1,71 @@
+use std::fmt;
+
+use crate::{
+    grant::{Fault, Refusal},
+    session,
+};
+
+/// Why a channel ended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    /// The session under it ended.
+    Session(session::Error),
+    /// The channel was not open in time.
+    TimedOut,
+    /// The client's grant cannot be read, or is for a protocol that it does not
+    /// support.
+    UnusableGrant,
+    /// The agent's core refused a client that the broker vouched for, and said why.
+    Refused(Refusal),
+    /// The agent's core closed without a word. The reason is for the box's own log.
+    Stranger(Stranger),
+    /// The other end sent what this channel cannot read.
+    Unreadable,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Session(error) => write!(formatter, "{error}"),
+            Error::TimedOut => write!(formatter, "the channel took too long to open"),
+            Error::UnusableGrant => write!(formatter, "a grant that cannot be used"),
+            Error::Refused(reason) => write!(formatter, "refused: {reason}"),
+            Error::Stranger(why) => write!(formatter, "not a client the broker vouched for: {why}"),
+            Error::Unreadable => write!(formatter, "a message that cannot be read"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Why a client is a stranger to an agent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Stranger {
+    /// Its first message is not one that was encrypted for the tunnel.
+    FirstMessage,
+    /// It did not wait for the answer to its first message.
+    TooSoon,
+    /// Its grant is not the broker's.
+    Grant(Fault),
+    /// Its grant names the key of another client.
+    AnotherKey,
+    /// Its grant is for another tunnel.
+    AnotherTunnel,
+    /// It sent what does not show that it holds the key its grant names.
+    Unconfirmed,
+}
+
+impl fmt::Display for Stranger {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Stranger::FirstMessage => write!(formatter, "a first message not for this tunnel"),
+            Stranger::TooSoon => write!(formatter, "it did not wait for an answer"),
+            Stranger::Unconfirmed => write!(formatter, "it does not hold the grant's key"),
+            Stranger::Grant(fault) => {
+                write!(formatter, "a grant that is not the broker's: {fault}")
+            }
+            Stranger::AnotherKey => write!(formatter, "a grant for another key"),
+            Stranger::AnotherTunnel => write!(formatter, "a grant for another tunnel"),
+        }
+    }
+}

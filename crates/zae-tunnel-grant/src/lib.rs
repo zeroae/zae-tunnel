@@ -7,6 +7,8 @@
 mod key;
 mod keys;
 
+use std::fmt;
+
 use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +44,28 @@ pub enum Protocol {
     /// One that this version does not know.
     #[serde(untagged)]
     Unknown(String),
+}
+
+/// Why an agent refuses a client that the broker vouched for (ADR 0004, decision 8).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    GrantExpired,
+    MappingUnknown,
+    MappingNotAllowed,
+    ProtocolUnsupported,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let reason = match self {
+            Refusal::GrantExpired => "grant expired",
+            Refusal::MappingUnknown => "mapping unknown",
+            Refusal::MappingNotAllowed => "mapping not allowed",
+            Refusal::ProtocolUnsupported => "protocol unsupported",
+        };
+        formatter.write_str(reason)
+    }
 }
 
 const ALGORITHM: &str = "ES256";
