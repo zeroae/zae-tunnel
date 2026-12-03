@@ -22,13 +22,14 @@ async fn main() -> Result<(), Error> {
         client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
         scope: setting("ZAE_TUNNEL_SCOPE")?,
     };
+    let build = setting("ZAE_TUNNEL_BUILD")?;
     let settings = Settings {
         deployment: setting("ZAE_TUNNEL_DEPLOYMENT")?,
         table: setting("ZAE_TUNNEL_TABLE")?,
         node_role: setting("ZAE_TUNNEL_NODE_ROLE")?,
         code_life: minutes("ZAE_TUNNEL_CODE_MINUTES")?,
     };
-    let broker = Arc::new(Broker::new(sign_in, Tunnels::new(&aws()?, settings)));
+    let broker = Arc::new(Broker::new(sign_in, build, Tunnels::new(&aws()?, settings)));
     run(service_fn(move |request: Request| {
         let broker = Arc::clone(&broker);
         async move { Ok::<_, Error>(broker.handle(request).await) }

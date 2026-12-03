@@ -21,7 +21,7 @@ async fn ask(method: &str, path: &str) -> Response<Body> {
 }
 
 #[tokio::test]
-async fn the_metadata_document_says_how_to_sign_in() {
+async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
     let answer = ask("GET", "/.well-known/zae-tunnel").await;
 
     assert_eq!(answer.status(), StatusCode::OK);
@@ -30,6 +30,7 @@ async fn the_metadata_document_says_how_to_sign_in() {
     assert_eq!(
         document,
         json!({
+            "build": "the-build",
             "client_id": "the-client",
             "scope": "zae-tunnel-test/broker",
             "authorization_server": {

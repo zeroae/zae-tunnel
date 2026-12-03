@@ -1,5 +1,6 @@
 // What the construct's CloudFormation template holds.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -511,7 +512,8 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
   assert.deepEqual(Architectures, ["arm64"]);
   assert.equal(Runtime, "provided.al2023");
   assert.equal(text(Role), "{BrokerRole.Arn}");
-  assert.deepEqual(mapValues(Environment.Variables, text), {
+  const { ZAE_TUNNEL_BUILD, ...told } = Environment.Variables;
+  assert.deepEqual(mapValues(told, text), {
     ZAE_TUNNEL_ISSUER: "{UserPool.ProviderURL}",
     ZAE_TUNNEL_SIGN_IN_ADDRESS:
       "https://{UserPoolSignIn}.auth.{AWS::Region}.amazoncognito.com",
@@ -550,6 +552,18 @@ test("a registration code holds for as many minutes as are given", () => {
   ]) {
     assert.throws(() => minutes(refused), /^Error: registrationCodeLife /);
   }
+});
+
+test("the Lambda is told which build it is, and one program is one build", () => {
+  const told = ({ resources, stack }) => {
+    const { Code, Environment } = only(resources, "AWS::Lambda::Function");
+    const zip = join(Stage.of(stack).outdir, `asset.${Code.S3Key}`);
+    const sha256 = createHash("sha256").update(readFileSync(zip)).digest("hex");
+    assert.equal(Environment.Variables.ZAE_TUNNEL_BUILD, sha256);
+    return sha256;
+  };
+
+  assert.equal(told(deployment()), told(deployment({ id: "other" })));
 });
 
 test("grants are signed by a key that never leaves AWS and is used for nothing else", () => {

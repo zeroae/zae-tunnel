@@ -44,5 +44,5 @@ pub fn broker_with(sign_in: SignIn, aws: impl HttpConnector + 'static) -> Broker
         node_role: "a-role".into(),
         code_life: Duration::from_secs(600),
     };
-    Broker::new(sign_in, Tunnels::new(&config, settings))
+    Broker::new(sign_in, "the-build".into(), Tunnels::new(&config, settings))
 }

@@ -190,7 +190,11 @@ impl Deployment {
             code_life: crate::LIFE,
         };
         Deployment {
-            broker: Broker::new(sign_in(), Tunnels::new(&config, settings)),
+            broker: Broker::new(
+                sign_in(),
+                "the-build".into(),
+                Tunnels::new(&config, settings),
+            ),
             ssm: aws_sdk_ssm::Client::new(&config),
             clock,
             faults,
