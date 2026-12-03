@@ -437,11 +437,13 @@ test("the job that signs in to AWS builds nothing and runs no dependency's insta
       "actions/setup-node",
       "pnpm install --frozen-lockfile --ignore-scripts --filter ./infra",
       "actions/download-artifact",
+      // Before it has AWS to lose.
+      'node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"',
       "aws-actions/configure-aws-credentials",
-      ...runs().slice(2),
+      ...runs().slice(3),
     ],
   );
-  assert.equal(runs().length, 4);
+  assert.equal(runs().length, 5);
   assert.doesNotMatch(
     JSON.stringify(jobs.build),
     /\bsecrets\b|configure-aws-credentials|id-token/i,

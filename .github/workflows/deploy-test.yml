@@ -41,7 +41,8 @@ jobs:
             infra/cdk.out
             packages/zae-tunnel-cdk/dist/broker.zip
           if-no-files-found: error
-          retention-days: 1
+          # So that a failed deploy can be run again by itself.
+          retention-days: 7
 
   # It names no environment: that would change the subject of its token, and the
   # role (infra/github-actions.ts) lets in main's alone.
@@ -77,6 +78,7 @@ jobs:
         with:
           name: build
           path: ${{ runner.temp }}/build
+      - run: node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}

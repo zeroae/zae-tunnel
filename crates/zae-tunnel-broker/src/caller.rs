@@ -29,11 +29,16 @@ pub(crate) struct Caller {
 }
 
 impl Caller {
-    /// The caller, from nothing that the caller sends.
-    pub(crate) fn of(request: &Request) -> Result<Caller, Refusal> {
+    /// The caller, from nothing that the caller sends. API Gateway has checked whom the
+    /// token is for, and not whom it was given to: it looks at that only in a token
+    /// that names no audience.
+    pub(crate) fn of(request: &Request, client_id: &str) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
-        let id = token.and_then(|token| token.claims.get("sub"));
+        let claim = |name| token.and_then(|token| token.claims.get(name));
+        let ours = claim("client_id").is_some_and(|id| id == client_id)
+            && claim("token_use").is_some_and(|access| access == "access");
+        let id = claim("sub").filter(|_| ours);
         match (id, address(request)) {
             (Some(id), Some(broker)) if !id.is_empty() => Ok(Caller {
                 owner: Owner::user(id),
