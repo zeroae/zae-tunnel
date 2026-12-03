@@ -10,27 +10,34 @@ concurrency:
 permissions:
   contents: read
 
-# Each job runs on zeroae/ci-runner's Fargate Spot runners while the repository
+# Each Linux job runs on zeroae/ci-runner's Fargate Spot runners while the repository
 # variable ZAE_CI_RUNNER is set, and on GitHub-hosted runners while it is unset.
 # Fargate has no Docker daemon; these jobs need none. The last label pins the
 # runner to its one job, and names the job by hand because `github.job` is empty
 # inside `runs-on`.
 jobs:
-  # Windows and macOS wait while the repository is private (the owner,
-  # 2026-12-02). Bring them back with a matrix over windows-latest and
-  # macos-latest, on GitHub-hosted runners.
+  # Windows and macOS run on GitHub-hosted runners.
   rust:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows, macos]
+    defaults:
+      run:
+        shell: bash
+    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc
+      - if: matrix.os == 'linux'
+        run: scripts/check-toolset.sh git curl cc
       - run: scripts/install-rust.sh
       - run: cargo build --workspace --locked
       # The npm package runs this crate as WebAssembly.
-      - run: cargo build -p zae-tunnel-http --target wasm32-unknown-unknown --locked
+      - if: matrix.os == 'linux'
+        run: cargo build -p zae-tunnel-http --target wasm32-unknown-unknown --locked
       - run: cargo test --workspace --locked
 
   lint-and-packages:
