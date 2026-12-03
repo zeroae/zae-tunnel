@@ -113,8 +113,9 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, and the methods of everything else.
-    "AWS::ApiGatewayV2::Route": 7,
+    // The metadata document, the key set, the agents' reports, and the methods of
+    // everything else.
+    "AWS::ApiGatewayV2::Route": 9,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -216,7 +217,7 @@ const scopeOf = (resources) => (scope) => {
   return text(resources[server.Ref].Properties.Identifier) + rest;
 };
 
-/** What each route but the metadata document's takes, one of which will do. */
+/** What each route that needs a token takes, one of which will do. */
 const routeScopes = (resources) => {
   const scopes = all(resources, "AWS::ApiGatewayV2::Route")
     .filter(({ AuthorizationType }) => AuthorizationType === "JWT")
@@ -449,7 +450,7 @@ test("an origin no browser would send, or that names more than one page's, is re
   deployment({ props: { pageOrigins } });
 });
 
-test("every route but the metadata document's needs a token of ours", () => {
+test("every route needs a token of ours, or for an agent's report a signature, but the metadata document's and the key set's", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
@@ -471,6 +472,8 @@ test("every route but the metadata document's needs a token of ours", () => {
         "{ApiAuthorizer}",
       ]),
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
+      ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
+      ["POST /report", "AWS_IAM", undefined, undefined],
     ],
   );
   assert.equal(authorizer.AuthorizerType, "JWT");
@@ -720,8 +723,16 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     ZAE_TUNNEL_DEPLOYMENT: "test",
     ZAE_TUNNEL_TABLE: "{Table}",
     ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
+    // What the ARN of a node of ours begins with, where it signs.
+    ZAE_TUNNEL_NODE_IDENTITY:
+      "arn:{AWS::Partition}:sts::{AWS::AccountId}:assumed-role/{NodeRole}/",
+    ZAE_TUNNEL_LOWEST_AGENT_VERSION: "0.1.0",
     ZAE_TUNNEL_CODE_MINUTES: "10",
     ZAE_TUNNEL_CODE_LIMIT: "10",
+    ZAE_TUNNEL_GRANT_KEYS: "{SigningKey}",
+    // One hour.
+    ZAE_TUNNEL_GRANT_MINUTES: "60",
+    ZAE_TUNNEL_DOCUMENT: "{SessionDocument}",
   });
 });
 
@@ -775,6 +786,54 @@ test("an owner gets as many registration codes as are given", () => {
   ]) {
     assert.throws(() => limit(refused), /^Error: registrationCodeLimit /);
   }
+});
+
+test("the lowest version of the agent is the one given", () => {
+  const lowest = (lowestAgentVersion) =>
+    only(
+      deployment({ props: { lowestAgentVersion } }).resources,
+      "AWS::Lambda::Function",
+    ).Environment.Variables.ZAE_TUNNEL_LOWEST_AGENT_VERSION;
+
+  assert.equal(lowest("0.2.0"), "0.2.0");
+  assert.equal(lowest("10.20.30"), "10.20.30");
+  for (const refused of [
+    "",
+    "1",
+    "1.2",
+    "v1.2.3",
+    "1.2.3.4",
+    // Semantic Versioning has none of these, so an agent could read none.
+    "01.2.3",
+    "1.2.3\n",
+    // AWS's numbering.
+    "3.3.5828.0",
+    // Not known before the deploy.
+    Token.asString({ Ref: "AWS::NoValue" }),
+  ]) {
+    assert.throws(() => lowest(refused), /^Error: lowestAgentVersion /);
+  }
+});
+
+test("the table finds a tunnel by its id, and the index has no more of it than its keys", () => {
+  const table = only(deployment().resources, "AWS::DynamoDB::Table");
+
+  // The index of the broker's records (`zae-tunnel-types`).
+  assert.deepEqual(table.GlobalSecondaryIndexes, [
+    {
+      IndexName: "ids",
+      KeySchema: [
+        { AttributeName: "id", KeyType: "HASH" },
+        { AttributeName: "sk", KeyType: "RANGE" },
+      ],
+      Projection: { ProjectionType: "KEYS_ONLY" },
+    },
+  ]);
+  assert.deepEqual(table.AttributeDefinitions, [
+    { AttributeName: "pk", AttributeType: "S" },
+    { AttributeName: "sk", AttributeType: "S" },
+    { AttributeName: "id", AttributeType: "S" },
+  ]);
 });
 
 test("DynamoDB removes what is kept no longer, and the table stays the one it was", () => {
@@ -845,6 +904,7 @@ test("the broker's role may do what the broker does and nothing more", () => {
       ],
       Resource: "{Table.Arn}",
     },
+    { Action: "dynamodb:Query", Resource: "{Table.Arn}/index/ids" },
     {
       Action: "ssm:StartSession",
       Resource:
@@ -860,6 +920,21 @@ test("the broker's role may do what the broker does and nothing more", () => {
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:document/{SessionDocument}",
     },
     {
+      Action: "ssm:TerminateSession",
+      Resource:
+        "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:session/*",
+      // IAM's own, for who calls.
+      Condition: {
+        StringEquals: {
+          "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}",
+        },
+      },
+    },
+    {
+      Action: ["kms:GetPublicKey", "kms:Sign"],
+      Resource: "{SigningKey.Arn}",
+    },
+    {
       Action: "ssm:CreateActivation",
       Resource: "*",
       Condition: {
@@ -867,7 +942,11 @@ test("the broker's role may do what the broker does and nothing more", () => {
       },
     },
     {
-      Action: ["ssm:DeleteActivation", "ssm:DescribeActivations"],
+      Action: [
+        "ssm:DeleteActivation",
+        "ssm:DescribeActivations",
+        "ssm:DescribeInstanceInformation",
+      ],
       Resource: "*",
     },
     {
@@ -895,7 +974,7 @@ const NODE_ACTIONS = [
   "ssmmessages:OpenDataChannel",
 ];
 
-test("the node role holds only the heartbeat and the four channel actions", () => {
+test("the node role holds only the heartbeat, the four channel actions and the report", () => {
   const { resources } = deployment();
   const role = only(resources, "AWS::IAM::Role", /NodeRole/);
 
@@ -905,6 +984,12 @@ test("the node role holds only the heartbeat and the four channel actions", () =
   });
   assert.deepEqual(policies(resources, role), [
     { Action: NODE_ACTIONS, Resource: "*" },
+    // The one route of this API.
+    {
+      Action: "execute-api:Invoke",
+      Resource:
+        "arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/$default/POST/report",
+    },
   ]);
 });
 
@@ -930,7 +1015,7 @@ test("the node role can gain a statement and nothing is replaced", () => {
     const role = only(after, "AWS::IAM::Role", /NodeRole/);
     assert.deepEqual(
       policies(after, role).map(({ Action }) => Action),
-      [NODE_ACTIONS, "s3:PutObject"],
+      [NODE_ACTIONS, "execute-api:Invoke", "s3:PutObject"],
     );
     delete after[policy].Properties.PolicyDocument;
     delete before[policy].Properties.PolicyDocument;

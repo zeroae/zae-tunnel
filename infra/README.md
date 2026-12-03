@@ -27,6 +27,7 @@ It prints the broker's URL. To check it:
 ```sh
 curl -fsS "$URL/.well-known/zae-tunnel"                      # how to sign in, and the build:
 sha256sum packages/zae-tunnel-cdk/dist/broker.zip            # the same, when you deployed it from here
+curl -fsS "$URL/.well-known/jwks.json"                       # the key that signs grants
 curl -s -o /dev/null -w '%{http_code}\n' "$URL/tunnels"      # 401: no token
 ```
 
@@ -40,6 +41,71 @@ preflight() {
 }
 preflight http://localhost:8080     # 204, access-control-allow-origin: http://localhost:8080
 preflight https://evil.example      # no access-control- header
+```
+
+### An agent's report
+
+It takes a registered tunnel, as in [the agent's live run](../crates/zae-tunnel-agent/tests/recordings/README.md), where `$box` is its folder. With the AWS credentials of a person of the account, and `$URL` the broker's:
+
+```bash
+tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
+body=$(jq -nc --arg tunnel "$tunnel" '{$tunnel, protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
+  mappings: [], sent: (now * 1000 | floor), public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
+
+# 403 and {"message":"Forbidden"}, API Gateway's own: no signature.
+curl -s -w '\n%{http_code}\n' -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
+
+# 403 and not_a_node, the broker's: a person's signature.
+eval "$(aws configure export-credentials --format env)"
+curl -s -w '\n%{http_code}\n' --aws-sigv4 aws:amz:us-east-1:execute-api \
+  --config <(printf 'user = "%s:%s"\nheader = "x-amz-security-token: %s"\n' \
+    "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" "$AWS_SESSION_TOKEN") \
+  -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
+```
+
+The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its mappings, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
+
+```bash
+key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
+  --key-condition-expression 'id = :id' \
+  --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
+  --query 'Items[0].{pk: pk, sk: sk}' --output json)
+aws dynamodb get-item --region us-east-1 --table-name zae-tunnel-test --key "$key" \
+  --projection-expression kept,public_key,protocols,mappings,reported
+```
+
+A change on the box is listed from any machine, here from a folder `$me` that somebody signed in with. `home` is the tunnel's name on the box:
+
+```bash
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run    # in another terminal, until it is online
+
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home web 8080
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  127.0.0.1:8080
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping change home web localhost:3000
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  localhost:3000
+
+# Stop the agent (Ctrl+C) and start it again: the same.
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping list
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"
+
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping remove home web
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, no mappings
+```
+
+To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:
+
+```bash
+lowest() {
+  aws lambda get-function-configuration --region us-east-1 --function-name zae-tunnel-test-broker \
+    --query Environment |
+    jq -c --arg lowest "$1" '.Variables.ZAE_TUNNEL_LOWEST_AGENT_VERSION = $lowest' |
+    xargs -0 aws lambda update-function-configuration --region us-east-1 \
+      --function-name zae-tunnel-test-broker --query LastUpdateStatus --environment
+  aws lambda wait function-updated --region us-east-1 --function-name zae-tunnel-test-broker
+}
+lowest 99.0.0
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run   # a newer zae-tunnel is needed: ...
+lowest 0.1.0
 ```
 
 ## The role GitHub Actions deploys with

@@ -1,7 +1,8 @@
 //! The broker: what its Lambda answers (ADR 0002).
 //!
 //! API Gateway checks the caller's token before the Lambda runs, on every path
-//! but the metadata document's.
+//! but the metadata document's and the key set's, which take none, and the agent's
+//! report's, where it checks an AWS signature.
 //!
 //! # The metadata document
 //!
@@ -57,6 +58,32 @@
 //! user pool.
 //!
 //! A client ignores a member it does not know, so the document can grow.
+//!
+//! # The key set
+//!
+//! `GET /.well-known/jwks.json` needs no token. It has the keys that grants are signed
+//! with, as a JWK set (RFC 7517), for an agent to check grants with:
+//!
+//! ```json
+//! {
+//!   "keys": [
+//!     {
+//!       "kty": "EC",
+//!       "crv": "P-256",
+//!       "kid": "6UoWwDCkLjV0J-pQG8c0THxbVhBcpR0AZDift1Yl5DM",
+//!       "use": "sig",
+//!       "alg": "ES256",
+//!       "x": "UVw9brnjlrkE0_7Kf1T9zQzB6Ze_N13KUVrQpsO0A18",
+//!       "y": "RTa-OlDzGPv5pUdZAqIhUCvvDVfgjFOyzApW8X2fk1Q"
+//!     }
+//!   ]
+//! }
+//! ```
+//!
+//! A grant's header names its key by the `kid`, which is the key's thumbprint
+//! (RFC 7638), so it stays as long as the key does. The set can hold more than one key,
+//! and may be kept for 5 minutes: another key is in it for longer than that before it
+//! signs, and the one before it stays for as long as a grant lives.
 //!
 //! # An owner's calls
 //!
@@ -126,6 +153,122 @@
 //! no box has. A tunnel whose code ran out unused is not listed: no box has it, and
 //! its name is free.
 //!
+//! ## `POST /check`
+//!
+//! Says whether the caller has a mapping of a tunnel, as its box last reported, and
+//! starts nothing:
+//!
+//! ```json
+//! {"tunnel": "home", "mapping": "web"}
+//! ```
+//!
+//! It is answered with status 200 and the same two. What the caller does not have is
+//! `no_such_mapping`, in one answer, whether it is not there, has no such mapping or is
+//! someone else's. That a tunnel has the mapping does not say that its agent runs.
+//!
+//! ## `POST /sessions`
+//!
+//! Starts a session to a tunnel of the caller's, with a grant for one mapping of it:
+//!
+//! ```json
+//! {
+//!   "tunnel": "home",
+//!   "mapping": "web",
+//!   "client_key": {"kty": "OKP", "crv": "X25519", "x": "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"},
+//!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"]
+//! }
+//! ```
+//!
+//! - `client_key` is the public half of the key the client made for this session, as a
+//!   JWK (RFC 8037).
+//! - `protocols` is what the client can encrypt the session with, from 1 to 16 names.
+//!
+//! It is answered with status 201:
+//!
+//! ```json
+//! {
+//!   "session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+//!   "stream_url": "wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/...",
+//!   "token": "AAEAAZ...",
+//!   "grant": "eyJhbGciOiJFUzI1NiIs...",
+//!   "tunnel_key": {"kty": "OKP", "crv": "X25519", "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"}
+//! }
+//! ```
+//!
+//! - `session` is what the broker calls the session.
+//! - `stream_url` and `token` open its stream. Both are AWS's, and the token is in this
+//!   answer alone: the broker keeps and logs none.
+//! - `grant` is what the agent lets the client in by. It names the tunnel, the mapping,
+//!   the owner, the client's key and the protocol: the first of those the agent reported
+//!   that the client offers. It lives for a setting of the deployment.
+//! - `tunnel_key` is the tunnel's public key, as a JWK.
+//!
+//! A mapping that the caller does not have is `no_such_mapping`, as the check answers.
+//! A tunnel is offline when AWS says that its agent holds no channel, and when its agent
+//! never reported its key. No session has started then, and none is paid for.
+//!
+//! Once AWS is asked for a session it may have started one, so its record is written
+//! first. When AWS's answer is lost the broker does not ask again, which would start
+//! another: the call is `unavailable`, and the record says that nobody knows. A session
+//! that AWS gave and the broker then cannot record is terminated.
+//!
+//! # An agent's call
+//!
+//! An agent has no token. It signs its call with the credentials that AWS gives the
+//! tunnel's managed node (Signature Version 4, for the service `execute-api` in the
+//! broker's region), and API Gateway says who signed.
+//!
+//! ## `POST /report`
+//!
+//! Says what a tunnel's agent has, once the tunnel is registered and when it changes:
+//!
+//! ```json
+//! {
+//!   "tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
+//!   "public_key": {"kty": "OKP", "crv": "X25519", "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"},
+//!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+//!   "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+//!   "sent": 1796273671000
+//! }
+//! ```
+//!
+//! - `tunnel` is the tunnel's id, from its registration code. It proves nothing.
+//! - `public_key` is the public half of the tunnel's encryption key, as a JWK.
+//! - `protocols` is what the agent can encrypt a session with, the best first, from 1 to
+//!   16 names.
+//! - `mappings` is all that the box has, at most 64, which take the place of those before.
+//!   A name is up to 63 lower case letters and digits, with single hyphens between them. A
+//!   host is the name of one or an address, with no brackets, and no URL.
+//! - `sent` is when it was sent, in milliseconds since 1970 by the box's clock. A report
+//!   that was sent before the one that is recorded is `report_outdated`, however late it
+//!   comes, and one that is more than 15 minutes ahead of the broker's clock is refused.
+//!
+//! This is the one call that changes a tunnel's mappings here, and what is here is a copy:
+//! the agent serves by the box's own list, and takes nothing of it from an answer.
+//!
+//! The broker takes it only from the node that registered the tunnel, and marks the
+//! tunnel registered. It is answered with status 200:
+//!
+//! ```json
+//! {"lowest_agent_version": "0.1.0"}
+//! ```
+//!
+//! `lowest_agent_version` is the lowest version of zae-tunnel whose agent the deployment
+//! accepts, a setting. An older agent says so to the person at the box, and runs on.
+//!
+//! Whoever may sign any call of the AWS account can sign this one, so the broker looks
+//! at who did. `not_a_node` is anybody else than this deployment's node role in the
+//! session of a managed node, such as a person with credentials of the account's. The
+//! node is the tunnel's when the record names it. A record that names none yet has the
+//! activation that its registration code is of, which registers one machine, and AWS
+//! says which activation a node registered with. Any other node's report is
+//! `not_your_tunnel`, and so is one for a tunnel that is not there. AWS lists a node
+//! only some time after its first heartbeat: until then the report is `node_unknown`,
+//! and is to be made again.
+//!
+//! The same node may report another key, which takes the place of the one before: whoever
+//! has what proves the node has the tunnel's private key beside it.
+//!
 //! # Errors
 //!
 //! A call that is refused is answered with a name to act on, which does not change,
@@ -135,38 +278,55 @@
 //! {"error": "name_taken", "message": "you already have a tunnel named home"}
 //! ```
 //!
-//! | `error`           | Status | Why                                                |
-//! | ----------------- | ------ | -------------------------------------------------- |
-//! | `sign_in_needed`  | 401    | The call carries no person's access token          |
-//! | `invalid_request` | 400    | The body is not what the call takes                |
-//! | `invalid_name`    | 400    | The name is not one a tunnel can have              |
-//! | `name_taken`      | 409    | The caller already uses the name                   |
-//! | `cap_reached`     | 429    | The caller gets no more codes for now              |
-//! | `not_found`       | 404    | There is no such call, or no such address          |
-//! | `unavailable`     | 503    | AWS did not do its part, or not in time: try again |
+//! | `error`                | Status | Why                                                |
+//! | ---------------------- | ------ | -------------------------------------------------- |
+//! | `sign_in_needed`       | 401    | The call carries no person's access token          |
+//! | `not_a_node`           | 403    | No managed node of this deployment signed it       |
+//! | `not_your_tunnel`      | 403    | The node that signed it registered no such tunnel  |
+//! | `report_outdated`      | 409    | The broker has a newer report of the tunnel        |
+//! | `node_unknown`         | 503    | AWS does not list the node yet: try again          |
+//! | `invalid_request`      | 400    | The body is not what the call takes                |
+//! | `invalid_name`         | 400    | The name is not one a tunnel can have              |
+//! | `name_taken`           | 409    | The caller already uses the name                   |
+//! | `cap_reached`          | 429    | The caller gets no more codes for now              |
+//! | `no_such_mapping`      | 404    | The caller has no such mapping of such a tunnel    |
+//! | `tunnel_offline`       | 409    | The tunnel's agent is not running, or never was    |
+//! | `protocol_unsupported` | 409    | The client and the agent share no protocol         |
+//! | `not_found`            | 404    | There is no such call, or no such address          |
+//! | `unavailable`          | 503    | AWS did not do its part, or not in time: try again |
 //!
 //! API Gateway refuses a call before the broker sees it with a body of its own, which
 //! has a `message` and no `error`: 401 for a token that does not hold or is for
-//! another broker, 403 for one that does not carry the scope.
+//! another broker, 403 for one that does not carry the scope, and 403 for a report that
+//! is not signed, or by somebody who may not make it.
 //!
 //! [`RegistrationCode`]: zae_tunnel_types::RegistrationCode
 
 mod answer;
+mod aws;
 mod caller;
+mod grant_keys;
+mod reports;
+mod sessions;
 mod tunnels;
 
-use std::time::Duration;
+use std::{num::NonZeroU32, time::Duration};
 
 use answer::{Refusal, json};
-use caller::Caller;
+use aws_types::SdkConfig;
+use caller::{Caller, Node};
+use grant_keys::GrantKeys;
 use lambda_http::{
     Body, Request, Response,
-    http::{Method, StatusCode},
+    http::{HeaderValue, Method, StatusCode, header},
 };
-use serde::Deserialize;
-use serde_json::json;
+use reports::Reports;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
+use sessions::Sessions;
 use tokio::time::timeout;
-pub use tunnels::{Settings, Tunnels};
+use tunnels::Tunnels;
+use zae_tunnel_types::{SessionRequest, Target, TunnelReport};
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -185,21 +345,62 @@ pub struct SignIn {
     pub scope: String,
 }
 
+/// What the broker knows of its own deployment.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// The deployment's id.
+    pub deployment: String,
+    /// The name of the table.
+    pub table: String,
+    /// The name of the node role.
+    pub node_role: String,
+    /// The ARN that a node of the deployment signs a call as, up to its id.
+    pub node_identity: String,
+    /// The lowest version of the agent that the deployment accepts.
+    pub lowest_agent_version: String,
+    /// How long a registration code holds.
+    pub code_life: Duration,
+    /// How many registration codes an owner gets within one code's life.
+    pub code_limit: NonZeroU32,
+    /// The KMS key that grants are signed with, by its id.
+    pub grant_key: String,
+    /// Those that signed grants before it, or will after it.
+    pub other_grant_keys: Vec<String>,
+    /// The name of the session document.
+    pub document: String,
+    /// How long a grant lives.
+    pub grant_life: Duration,
+}
+
 /// The broker's handler.
 #[derive(Debug)]
 pub struct Broker {
     sign_in: SignIn,
     build: String,
+    node_identity: String,
+    reports: Reports,
     tunnels: Tunnels,
+    sessions: Sessions,
+    grant_keys: GrantKeys,
 }
 
 impl Broker {
-    /// `build` is what the metadata document says of the program itself.
-    pub fn new(sign_in: SignIn, build: String, tunnels: Tunnels) -> Broker {
+    /// `build` is what the metadata document says of the program itself. The account
+    /// and region are those of `config`, which also gives the time.
+    pub fn new(sign_in: SignIn, build: String, config: &SdkConfig, settings: Settings) -> Broker {
+        let config = aws::timed(config);
         Broker {
             sign_in,
             build,
-            tunnels,
+            node_identity: settings.node_identity.clone(),
+            grant_keys: GrantKeys::new(
+                &config,
+                settings.grant_key.clone(),
+                settings.other_grant_keys.clone(),
+            ),
+            reports: Reports::new(&config, settings.clone()),
+            sessions: Sessions::new(&config, settings.clone()),
+            tunnels: Tunnels::new(&config, settings),
         }
     }
 
@@ -220,8 +421,12 @@ impl Broker {
         let asked = asked.ok_or(Refusal::NotFound)?;
         match (request.method(), request.uri().path()) {
             (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
+            (&Method::GET, "/.well-known/jwks.json") => self.key_set().await,
             (&Method::GET, "/tunnels") => self.list(request).await,
             (&Method::POST, "/tunnels") => self.register(request, asked).await,
+            (&Method::POST, "/check") => self.check(request).await,
+            (&Method::POST, "/sessions") => self.start(request).await,
+            (&Method::POST, "/report") => self.report(request).await,
             _ => Err(Refusal::NotFound),
         }
     }
@@ -234,12 +439,66 @@ impl Broker {
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let body = Some(request.body()).filter(|body| body.len() <= LARGEST_BODY);
-        let body = body.and_then(|body| serde_json::from_slice(body).ok());
-        let Registration { name } = body.ok_or(Refusal::InvalidRequest)?;
+        let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let issued = self.tunnels.register(&caller.owner, name, asked).await?;
         Ok(json(StatusCode::CREATED, &issued))
+    }
+
+    async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let target: Target = body(request, LARGEST_BODY)?;
+        let tunnel = self
+            .tunnels
+            .registered(&caller.owner, &target.tunnel)
+            .await?;
+        let has = tunnel.is_some_and(|tunnel| tunnel.has(&target.mapping));
+        match has {
+            true => Ok(json(StatusCode::OK, &target)),
+            false => Err(Refusal::NoSuchMapping),
+        }
+    }
+
+    async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let request: SessionRequest = body(request, LARGEST_BODY)?;
+        sessions::offered(&request.protocols)?;
+        let (tunnel, ready) = tokio::join!(
+            self.tunnels
+                .registered(&caller.owner, &request.target.tunnel),
+            self.grant_keys.ready(),
+        );
+        let tunnel = tunnel?.ok_or(Refusal::NoSuchMapping)?;
+        ready?;
+        let started = self
+            .sessions
+            .start(&caller.owner, tunnel, request, &self.grant_keys);
+        Ok(json(StatusCode::CREATED, &started.await?))
+    }
+
+    /// Records what a tunnel's agent reports.
+    async fn report(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let node = Node::of(request, &self.node_identity)?;
+        let report: TunnelReport = body(request, LARGEST_REPORT)?;
+        sessions::offered(&report.protocols)?;
+        let record = self.tunnels.by_id(&report.tunnel).await?;
+        let record = record.ok_or(Refusal::NotYourTunnel)?;
+        let reported = self.reports.take(&node, record, report).await?;
+        Ok(json(StatusCode::OK, &reported))
+    }
+
+    /// The keys that grants are signed with.
+    async fn key_set(&self) -> Result<Response<Body>, Refusal> {
+        let mut response = json(StatusCode::OK, &self.grant_keys.set().await?);
+        let headers = [
+            (header::CONTENT_TYPE, "application/jwk-set+json"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ];
+        for (name, value) in headers {
+            let value = HeaderValue::from_static(value);
+            response.headers_mut().insert(name, value);
+        }
+        Ok(response)
     }
 
     /// The document at one of the broker's addresses, whose scope it names.
@@ -275,12 +534,29 @@ impl Broker {
 }
 
 /// How long a call may take: longer than the longest run of calls to AWS, which is
-/// five, so that a name that comes to nothing is freed. The Lambda has longer still,
+/// five, so that a name that comes to nothing is freed, and a session that is given to
+/// nobody is ended. The Lambda has longer still,
 /// so that the caller is told.
 const LONGEST: Duration = Duration::from_secs(26);
 
-/// More than any call needs.
+/// More than any call needs but a report.
 const LARGEST_BODY: usize = 4096;
+
+/// More than a report needs that has the most mappings, each of about 350 bytes at the
+/// longest, and the most protocols.
+const LARGEST_REPORT: usize = 32 * 1024;
+
+/// What the caller sends, which is a JSON object.
+fn body<T: DeserializeOwned>(request: &Request, largest: usize) -> Result<T, Refusal> {
+    let body: &[u8] = request.body();
+    if body.len() > largest {
+        let why = format!("it is longer than {largest} bytes");
+        return Err(Refusal::InvalidRequest(why));
+    }
+    let object: Result<Map<_, _>, _> = serde_json::from_slice(body);
+    let read = object.and_then(|object| serde_json::from_value(Value::Object(object)));
+    read.map_err(|error| Refusal::InvalidRequest(error.to_string()))
+}
 
 /// What a person sends for a registration code.
 #[derive(Deserialize)]

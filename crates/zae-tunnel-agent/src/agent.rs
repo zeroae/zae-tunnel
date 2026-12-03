@@ -1,0 +1,350 @@
+//! All of the tunnels of a person on this box, in one process.
+
+use std::{
+    collections::HashMap,
+    fmt,
+    fs::{File, TryLockError},
+    io,
+    path::Path,
+    sync::Arc,
+    time::Duration,
+};
+
+use tokio::{sync::watch, task::JoinHandle, time::timeout};
+use zae_tunnel_native::files::private_folder;
+use zae_tunnel_types::{Mappings, TunnelId};
+
+use crate::{
+    Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node, tunnel::Tunnel,
+    version::VERSION,
+};
+
+/// How long a stopped tunnel may take to say so to AWS's service.
+const GOODBYE: Duration = Duration::from_secs(3);
+
+/// How long the agent waits, and for what. The default is what it is meant to run with.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// Between two looks at which tunnels there are.
+    pub look: Duration,
+    /// Between two heartbeats.
+    pub heartbeat: Duration,
+    /// How long a control channel may be silent before it is asked whether it is there,
+    /// and then before it is taken as lost.
+    pub quiet: Duration,
+    pub patience: Duration,
+    /// Before the first attempt after one that failed. Each that follows takes twice as
+    /// long, up to the one or the other of the next two.
+    pub retry: Duration,
+    /// What an attempt waits at most after a service that could not be reached.
+    pub unreachable: Duration,
+    /// What it waits at most after a service that refused.
+    pub refused: Duration,
+    /// How long the service has to act on each step of a session's close.
+    pub settle: Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            look: Duration::from_secs(2),
+            // As AWS's agent does. A node without one for longer is offline.
+            heartbeat: Duration::from_secs(5 * 60),
+            // Its service closes a channel that is silent for longer.
+            quiet: Duration::from_secs(54),
+            patience: Duration::from_secs(10),
+            retry: Duration::from_secs(1),
+            unreachable: Duration::from_secs(60),
+            refused: Duration::from_secs(15 * 60),
+            settle: Duration::from_secs(1),
+        }
+    }
+}
+
+impl Settings {
+    pub(crate) fn longest(&self, error: &Error) -> Duration {
+        match error {
+            Error::Refused { .. } => self.refused,
+            Error::Unreachable(_) | Error::Unexpected(_) => self.unreachable,
+        }
+    }
+}
+
+/// What happens to a tunnel. Nothing in it is a secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// AWS has its node online.
+    Online,
+    /// It is not, and why. The agent keeps trying.
+    Offline(Error),
+    /// Its registration is gone from this box, and the agent runs it no more.
+    Removed,
+    /// What this box keeps of it cannot be read, and why.
+    Unreadable(String),
+    /// The box's list of its mappings cannot be read, and why. It is served by the last
+    /// one that could.
+    MappingsUnreadable(String),
+    /// The list can be read again.
+    MappingsRead,
+    /// Somebody started a session of this type, and the agent closed it.
+    SessionClosed(String),
+    /// Likewise, and it could not be closed.
+    SessionNotClosed(Error),
+    /// AWS sent something that this agent does not act on.
+    Ignored(String),
+    /// AWS asks for another key of the node, which this agent does not make.
+    KeyRotationAsked,
+    /// Its broker does not have what the tunnel reports, and why. The agent keeps
+    /// trying, and the tunnel is online or not as before.
+    NotReported(Error),
+    /// Its broker has it now.
+    Reported,
+    /// Its broker accepts no agent as old as this one, which runs on.
+    UpdateNeeded {
+        /// The lowest version that it accepts.
+        lowest: String,
+    },
+}
+
+/// What is told of each event, with the tunnel's name, or its id where its name cannot
+/// be read.
+pub type Report = Arc<dyn Fn(&str, &Event) + Send + Sync>;
+
+/// What one process holds while it runs the tunnels, so that no second one does.
+pub struct Lock(#[expect(dead_code, reason = "it is let go when it is dropped")] File);
+
+impl Lock {
+    /// `None` while another process has it.
+    pub fn take(file: &Path) -> io::Result<Option<Lock>> {
+        if let Some(folder) = file.parent() {
+            private_folder(folder)?;
+        }
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(file)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Lock(file))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
+    }
+}
+
+/// Runs every tunnel that is registered here, and each that is registered meanwhile,
+/// until `stop` is done. What fails for one of them is told of, and tried again; it
+/// stops no other.
+pub async fn run(
+    tunnels: &Tunnels,
+    service: &Service,
+    settings: &Settings,
+    report: Report,
+    stop: impl Future<Output = ()>,
+) {
+    let mut agent = Agent {
+        tunnels,
+        service,
+        settings,
+        report,
+        running: HashMap::new(),
+        unreadable: HashMap::new(),
+        unlisted: None,
+    };
+    let mut stop = std::pin::pin!(stop);
+    loop {
+        agent.look();
+        tokio::select! {
+            () = wait(settings.look) => {}
+            () = &mut stop => break,
+        }
+    }
+    agent.stop().await;
+}
+
+struct Agent<'a> {
+    tunnels: &'a Tunnels,
+    service: &'a Service,
+    settings: &'a Settings,
+    report: Report,
+    running: HashMap<TunnelId, Running>,
+    /// What was said of those that cannot be read, so that it is said once.
+    unreadable: HashMap<TunnelId, String>,
+    /// Likewise of their folder.
+    unlisted: Option<String>,
+}
+
+struct Running {
+    registration: Registration,
+    /// The box's list of its mappings, and what it is told of it: nothing before the
+    /// first look at that.
+    list: OwnList,
+    mappings: watch::Sender<Option<Mappings>>,
+    /// What was said of a list that cannot be read, so that it is said once.
+    unreadable: Option<String>,
+    /// The tunnel stops when this says so, or is gone.
+    stop: watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
+impl Running {
+    /// Takes up the mappings that are there now. While they cannot be read, the ones
+    /// before them stay, of which there are none at first.
+    fn look(&mut self, report: &Report) {
+        let now = match self.list.look() {
+            None => return,
+            Some(now) => now.map_err(|error| error.to_string()),
+        };
+        let name = self.registration.name.as_str();
+        let now = match now {
+            Ok(now) => now,
+            Err(why) => {
+                if self.unreadable.as_ref() != Some(&why) {
+                    report(name, &Event::MappingsUnreadable(why.clone()));
+                    self.unreadable = Some(why);
+                }
+                self.mappings.send_if_modified(|mappings| {
+                    let first = mappings.is_none();
+                    mappings.get_or_insert_default();
+                    first
+                });
+                return;
+            }
+        };
+        if self.unreadable.take().is_some() {
+            report(name, &Event::MappingsRead);
+        }
+        self.mappings.send_if_modified(|mappings| {
+            let now = Some(now);
+            let changed = *mappings != now;
+            *mappings = now;
+            changed
+        });
+    }
+}
+
+impl Agent<'_> {
+    /// Takes up the tunnels that are there now.
+    fn look(&mut self) {
+        let kept = match self.tunnels.list() {
+            Ok(kept) => kept,
+            // What runs, runs on.
+            Err(error) => return self.unlisted(error.to_string()),
+        };
+        self.unlisted = None;
+        let gone = |id: &TunnelId| !kept.iter().any(|(kept, _)| kept == id);
+        self.unreadable.retain(|id, _| !gone(id));
+        self.running.retain(|id, running| {
+            let gone = gone(id);
+            if gone {
+                (self.report)(running.registration.name.as_str(), &Event::Removed);
+            }
+            !gone
+        });
+        for (id, registration) in kept {
+            let started = registration.and_then(|registration| self.start(&id, registration));
+            match started {
+                Ok(()) => {
+                    self.unreadable.remove(&id);
+                }
+                // What ran before its file became unreadable runs on.
+                Err(why) if self.unreadable.get(&id) != Some(&why) => {
+                    (self.report)(id.as_str(), &Event::Unreadable(why.clone()));
+                    self.unreadable.insert(id, why);
+                }
+                Err(_) => {}
+            }
+        }
+    }
+
+    fn unlisted(&mut self, why: String) {
+        if self.unlisted.as_ref() != Some(&why) {
+            (self.report)("the tunnels", &Event::Unreadable(why.clone()));
+            self.unlisted = Some(why);
+        }
+    }
+
+    /// Starts a tunnel, unless it runs as it is registered.
+    fn start(&mut self, id: &TunnelId, registration: Registration) -> Result<(), String> {
+        if let Some(running) = self.running.get_mut(id)
+            && running.registration == registration
+            && !running.task.is_finished()
+        {
+            running.look(&self.report);
+            return Ok(());
+        }
+        let node = Node::new(self.service.clone(), registration.clone())?;
+        // Of one before it, what it had.
+        let before = self.running.remove(id);
+        let (list, unreadable, current) = match before {
+            Some(before) => {
+                let current = before.mappings.borrow().clone();
+                (before.list, before.unreadable, current)
+            }
+            None => (self.tunnels.mappings(id), None, None),
+        };
+        let (mappings, changed) = watch::channel(current);
+        let tunnel = Arc::new(Tunnel::new(
+            registration.name.clone(),
+            node,
+            self.settings.clone(),
+            self.report.clone(),
+            changed,
+        ));
+        let (stop, stopped) = watch::channel(false);
+        let mut running = Running {
+            registration,
+            list,
+            mappings,
+            unreadable,
+            stop,
+            task: tokio::spawn(tunnel.run(stopped)),
+        };
+        // Before the tunnel does anything.
+        running.look(&self.report);
+        self.running.insert(id.clone(), running);
+        Ok(())
+    }
+
+    async fn stop(self) {
+        for running in self.running.values() {
+            running.stop.send_replace(true);
+        }
+        let _ = timeout(GOODBYE, async {
+            for running in self.running.into_values() {
+                let _ = running.task.await;
+            }
+        })
+        .await;
+    }
+}
+
+impl fmt::Display for Event {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Event::Online => f.write_str("online"),
+            Event::Offline(error) => write!(f, "offline: {error}"),
+            Event::Removed => f.write_str("no longer registered on this box"),
+            Event::Unreadable(why) => write!(f, "does not run: {why}"),
+            Event::MappingsUnreadable(why) => {
+                write!(f, "serves the mappings it had, if any: {why}")
+            }
+            Event::MappingsRead => f.write_str("its mappings can be read again"),
+            Event::SessionClosed(kind) => write!(f, "closed a session of type {kind}"),
+            Event::SessionNotClosed(error) => write!(f, "a session is not closed: {error}"),
+            Event::Ignored(kind) => write!(f, "ignored: {kind}"),
+            Event::KeyRotationAsked => {
+                f.write_str("AWS asks for a new key of the node; this agent makes none")
+            }
+            Event::NotReported(error) => {
+                write!(f, "not reported to its broker: {}", error.by("the broker"))
+            }
+            Event::Reported => f.write_str("reported to its broker"),
+            Event::UpdateNeeded { lowest } => write!(
+                f,
+                "a newer zae-tunnel is needed: this one is {VERSION}, and its broker accepts \
+                 {lowest} or newer"
+            ),
+        }
+    }
+}

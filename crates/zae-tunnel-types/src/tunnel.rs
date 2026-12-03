@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::TunnelName;
+use crate::{Mappings, TunnelName, mapping::copy};
 
 /// A tunnel, as the broker lists it to its owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,15 +13,8 @@ pub struct Tunnel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_expires_in: Option<u64>,
     /// Its mappings, as the box last reported them.
-    pub mappings: Vec<Mapping>,
-}
-
-/// One named local target that a tunnel leads to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mapping {
-    pub name: String,
-    pub host: String,
-    pub port: u16,
+    #[serde(deserialize_with = "copy")]
+    pub mappings: Mappings,
 }
 
 /// Which registration a tunnel is. Another registration under the same name is

@@ -1,0 +1,82 @@
+//! The close of a session that an agent does not serve.
+
+use super::{
+    Frame,
+    id::Id,
+    json::{self, AgentSessionState, OpenDataChannel},
+    message::{self, Message, payload},
+};
+use crate::UnixMillis;
+
+/// What an agent sends on a session's channel to close a session it does not serve. A
+/// session that is never answered leaves its caller waiting, so the agent answers it
+/// and says that it ends, as AWS's agent does when a shell exits. It tells no reason.
+///
+/// The service acts on each in its time: the driver waits a second after `connected`,
+/// and another after `terminating`, before it closes the WebSocket.
+pub struct Refusal {
+    client_id: Id,
+}
+
+/// The frames of a refusal, in order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RefusalFrames {
+    /// The first frame of the connection.
+    pub open: Frame,
+    pub connected: Frame,
+    pub terminating: Frame,
+}
+
+impl Refusal {
+    pub fn new(random: &mut impl FnMut(&mut [u8])) -> Refusal {
+        Refusal {
+            client_id: Id::new(random),
+        }
+    }
+
+    /// The id of this end, with which the driver asks the service for the channel.
+    pub fn client_id(&self) -> String {
+        self.client_id.to_string()
+    }
+
+    /// `token` is the one that the service gave for the channel.
+    pub fn frames(
+        &self,
+        now: UnixMillis,
+        instance_id: &str,
+        session_id: &str,
+        token: &str,
+        random: &mut impl FnMut(&mut [u8]),
+    ) -> RefusalFrames {
+        let open = json::write(&OpenDataChannel {
+            message_schema_version: "1.0",
+            request_id: Id::new(random).to_string(),
+            token_value: token,
+            client_instance_id: Some(instance_id),
+            client_id: self.client_id(),
+            client_version: None,
+        });
+        let mut state = |session_state| {
+            let state = json::write(&AgentSessionState {
+                schema_version: 1,
+                session_state,
+                session_id,
+            });
+            let message = Message {
+                kind: message::AGENT_SESSION_STATE,
+                date: now.get(),
+                sequence: 0,
+                flags: message::ALONE,
+                id: Id::new(random),
+                payload_type: payload::NONE,
+                payload: state.as_bytes(),
+            };
+            Frame::Binary(message.encode())
+        };
+        RefusalFrames {
+            open: Frame::Text(open),
+            connected: state("Connected"),
+            terminating: state("Terminating"),
+        }
+    }
+}

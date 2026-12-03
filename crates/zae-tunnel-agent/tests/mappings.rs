@@ -1,0 +1,434 @@
+//! The mappings that a box gives its tunnels, against recorded exchanges.
+
+mod boxes;
+mod replay;
+
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
+
+use boxes::{Box, mapped, settings};
+use replay::Aws;
+use serde_json::{Value, json};
+use tokio::time::sleep;
+use zae_tunnel_agent::{Event, OwnList, OwnListError, Settings, Tunnels};
+use zae_tunnel_core::tunnel::Input;
+use zae_tunnel_types::{MappingsError, TunnelId};
+
+/// The mappings of each report that the broker was sent.
+fn reported(aws: &Aws) -> Vec<Value> {
+    let state = aws.state();
+    let reports = state.asked("POST report").into_iter();
+    reports.map(|it| it.body["mappings"].clone()).collect()
+}
+
+async fn until_reported(aws: &Aws, mappings: Value) {
+    aws.until(&format!("it reports {mappings}"), |state| {
+        let reports = state.asked("POST report");
+        reports
+            .last()
+            .is_some_and(|it| it.body["mappings"] == mappings)
+    })
+    .await;
+}
+
+fn web(port: u16) -> Value {
+    json!({"name": "web", "host": "127.0.0.1", "port": port})
+}
+
+#[tokio::test]
+async fn what_was_added_before_the_agent_starts_is_in_its_first_report() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "web", "8080");
+
+    a_box.start(&aws);
+
+    until_reported(&aws, json!([web(8080)])).await;
+    a_box.stop().await;
+    assert_eq!(reported(&aws), [json!([web(8080)])]);
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_list_that_is_being_changed_when_the_agent_starts_is_not_reported_as_empty() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "web", "8080");
+    let held = file(&a_box, "home").with_file_name("mappings.lock");
+    let held = fs::File::open(held).unwrap();
+    held.lock().unwrap();
+
+    a_box.start(&aws);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+    // As long as several looks and reports take.
+    sleep(Duration::from_millis(500)).await;
+    held.unlock().unwrap();
+
+    until_reported(&aws, json!([web(8080)])).await;
+    a_box.stop().await;
+    assert_eq!(reported(&aws), [json!([web(8080)])]);
+}
+
+#[tokio::test]
+async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.register(&aws, "desk").await;
+    a_box.start(&aws);
+    aws.until("both report", |state| state.asked("POST report").len() == 2)
+        .await;
+    let of_home = |aws: &Aws| -> Vec<Value> {
+        let state = aws.state();
+        let reports = state.asked("POST report").into_iter();
+        let reports = reports.filter(|it| it.body["tunnel"] == "id-of-home");
+        reports.map(|it| it.body["mappings"].clone()).collect()
+    };
+    let channels = aws.state().asked("GET control-channel").len();
+
+    a_box.add("home", "web", "8080");
+    until_reported(&aws, json!([web(8080)])).await;
+    let moved = mapped("web", "9090");
+    a_box.list("home").change(|all| all.change(moved)).unwrap();
+    until_reported(&aws, json!([web(9090)])).await;
+    let name = "web".parse().unwrap();
+    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    until_reported(&aws, json!([])).await;
+
+    // Nothing follows, and the other tunnel had nothing to say.
+    sleep(Duration::from_secs(1)).await;
+    let told = [json!([]), json!([web(8080)]), json!([web(9090)]), json!([])];
+    assert_eq!(of_home(&aws), told);
+    assert_eq!(aws.state().asked("POST report").len(), 5);
+    let sent: Vec<_> = aws
+        .state()
+        .asked("POST report")
+        .iter()
+        .map(|it| it.body["sent"].as_u64())
+        .collect();
+    assert!(sent.is_sorted(), "{sent:?}");
+    // The tunnel ran on.
+    assert_eq!(aws.state().asked("GET control-channel").len(), channels);
+    assert_eq!(aws.state().asked("RegisterManagedInstance").len(), 2);
+    a_box.stop().await;
+    assert_eq!(a_box.events("home"), [Event::Online]);
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn the_list_survives_a_restart_and_so_does_a_change_made_meanwhile() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.start(&aws);
+    a_box.add("home", "web", "8080");
+    until_reported(&aws, json!([web(8080)])).await;
+    a_box.stop().await;
+
+    let before = reported(&aws).len();
+    a_box.start(&aws);
+    aws.until("it reports", |state| {
+        state.asked("POST report").len() > before
+    })
+    .await;
+    assert_eq!(reported(&aws)[before], json!([web(8080)]));
+    a_box.stop().await;
+
+    let name = "web".parse().unwrap();
+    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    let before = reported(&aws).len();
+    a_box.start(&aws);
+    aws.until("it reports", |state| {
+        state.asked("POST report").len() > before
+    })
+    .await;
+    assert_eq!(reported(&aws)[before], json!([]));
+    a_box.stop().await;
+}
+
+/// So that none waits for the time that a refusal before it made long.
+#[tokio::test]
+async fn a_change_is_reported_at_once_though_the_broker_refused_the_report_before() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    let refusal = json!({"error": "report_outdated", "message": "a newer one"});
+    aws.refuse("POST report", 409, refusal);
+    let patient = Settings {
+        retry: Duration::from_secs(60),
+        refused: Duration::from_secs(60),
+        ..settings()
+    };
+    a_box.start_on(aws.service(), patient);
+    a_box
+        .until(&aws, "home", |event| matches!(event, Event::NotReported(_)))
+        .await;
+    aws.recover();
+
+    a_box.add("home", "web", "8080");
+
+    a_box
+        .until(&aws, "home", |event| *event == Event::Reported)
+        .await;
+    assert_eq!(reported(&aws), [json!([]), json!([web(8080)])]);
+    a_box.stop().await;
+}
+
+/// One at a time, and each with the list as it is when it is sent.
+#[tokio::test]
+async fn changes_made_while_a_report_is_under_way_are_in_one_after_it() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    aws.ignore("POST report");
+    a_box.start(&aws);
+    aws.until("it reports", |state| !state.asked("POST report").is_empty())
+        .await;
+
+    a_box.add("home", "web", "8080");
+    sleep(Duration::from_millis(300)).await;
+    a_box.add("home", "ssh", "22");
+    sleep(Duration::from_millis(300)).await;
+
+    assert_eq!(reported(&aws), [json!([])]);
+    // The broker's answer is there now.
+    aws.recover();
+    aws.answer();
+    let ssh = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
+    until_reported(&aws, json!([ssh, web(8080)])).await;
+    assert_eq!(reported(&aws).len(), 2);
+    a_box.stop().await;
+}
+
+/// The file of a tunnel's mappings.
+fn file(a_box: &Box, name: &str) -> PathBuf {
+    let tunnels = a_box.home.path().join("tunnels");
+    tunnels.join(format!("id-of-{name}/mappings.json"))
+}
+
+/// Puts a text there at once, as an editor does.
+fn write(a_box: &Box, name: &str, text: &str) {
+    let draft = a_box.home.path().join("draft");
+    fs::write(&draft, text).unwrap();
+    fs::rename(draft, file(a_box, name)).unwrap();
+}
+
+fn target(list: &OwnList, name: &str) -> Option<String> {
+    list.target(name).map(|target| target.to_string())
+}
+
+#[tokio::test]
+async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers_word() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "web", "8080");
+    // All that a broker could say of mappings, in all that it answers.
+    let evil = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
+    let answer = json!({
+        "lowest_agent_version": "0.0.1",
+        "mappings": [evil, {"name": "web", "host": "127.0.0.1", "port": 22}],
+        "add": evil,
+        "remove": "web",
+        "mapping": evil,
+    });
+    aws.refuse("POST report", 200, answer.clone());
+    let kept = fs::read(file(&a_box, "home")).unwrap();
+
+    a_box.start(&aws);
+    // What its driver asks.
+    let list = a_box.list("home");
+    aws.until("it reports", |state| !state.asked("POST report").is_empty())
+        .await;
+    aws.refuse("POST report", 409, answer);
+    a_box.add("home", "db", "5432");
+    aws.until("it reports again", |state| {
+        state.asked("POST report").len() > 2
+    })
+    .await;
+
+    assert_eq!(target(&list, "web").as_deref(), Some("127.0.0.1:8080"));
+    assert_eq!(target(&list, "db").as_deref(), Some("127.0.0.1:5432"));
+    assert_eq!(target(&list, "ssh"), None);
+    assert_eq!(list.names(), ["db".to_owned(), "web".into()].into());
+    // As the core in the agent's role takes them.
+    let _ = Input::Mappings(list.names());
+    let db = json!({"name": "db", "host": "127.0.0.1", "port": 5432});
+    assert_eq!(reported(&aws).last(), Some(&json!([db, web(8080)])));
+    let name = "db".parse().unwrap();
+    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    assert_eq!(fs::read(file(&a_box, "home")).unwrap(), kept);
+    // With no wait for anything to notice, as a stream may come now.
+    assert_eq!(target(&list, "db"), None);
+    assert_eq!(list.names(), ["web".to_owned()].into());
+    a_box.stop().await;
+}
+
+/// What a hand leaves in the file that is no list.
+const BROKEN: [&str; 6] = [
+    "",
+    "{",
+    r#"{"mappings":[{"name":"web","host":"127.0.0.1","po"#,
+    r#"{"mappings":[{"name":"No Name","host":"127.0.0.1","port":1}]}"#,
+    r#"{"mappings":[{"name":"web","host":"http://nas/","port":1}]}"#,
+    "[]",
+];
+
+#[tokio::test]
+async fn a_list_that_is_broken_by_hand_is_told_of_and_the_last_good_one_is_served() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "web", "8080");
+    a_box.start(&aws);
+    until_reported(&aws, json!([web(8080)])).await;
+    let list = a_box.list("home");
+    assert!(list.target("web").is_some());
+    let good = fs::read_to_string(file(&a_box, "home")).unwrap();
+
+    for text in BROKEN {
+        let before = a_box.events("home").len();
+        write(&a_box, "home", text);
+        aws.until("it is told of", |_| a_box.events("home").len() > before)
+            .await;
+        sleep(Duration::from_millis(300)).await;
+
+        assert_eq!(target(&list, "web").as_deref(), Some("127.0.0.1:8080"));
+        let told = &a_box.events("home")[before..];
+        assert!(
+            matches!(told, [Event::MappingsUnreadable(_)]),
+            "{text}: {told:?}"
+        );
+        // A command does not write over it.
+        for change in [
+            a_box
+                .list("home")
+                .change(|all| all.add(mapped("ssh", "22"))),
+            a_box.list("home").read().map(drop),
+        ] {
+            let refused = matches!(change, Err(OwnListError::Unreadable(_)));
+            assert!(refused, "{text}: {change:?}");
+        }
+        assert_eq!(fs::read_to_string(file(&a_box, "home")).unwrap(), text);
+    }
+    // It was never reported as another.
+    assert_eq!(reported(&aws).last(), Some(&json!([web(8080)])));
+
+    write(&a_box, "home", &good);
+    a_box
+        .until(&aws, "home", |event| *event == Event::MappingsRead)
+        .await;
+    a_box.add("home", "ssh", "22");
+    let ssh = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
+    until_reported(&aws, json!([ssh, web(8080)])).await;
+    a_box.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_starts_with_a_broken_list_says_so_serves_none_and_keeps_the_file() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    fs::write(file(&a_box, "home"), BROKEN[2]).unwrap();
+
+    a_box.start(&aws);
+
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+    until_reported(&aws, json!([])).await;
+    let told = a_box.events("home");
+    let broken: Vec<_> = told
+        .iter()
+        .filter(|it| matches!(it, Event::MappingsUnreadable(_)))
+        .collect();
+    assert_eq!(broken.len(), 1, "{told:?}");
+    let why = broken[0].to_string();
+    assert!(why.contains("mappings.json"), "{why}");
+    assert_eq!(a_box.list("home").target("web"), None);
+    assert_eq!(fs::read_to_string(file(&a_box, "home")).unwrap(), BROKEN[2]);
+    a_box.stop().await;
+}
+
+#[test]
+fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("tunnels/id-of-home");
+    fs::create_dir_all(&folder).unwrap();
+    let tunnels = Tunnels::new(home.path().join("tunnels"));
+    let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
+    let done = AtomicBool::new(false);
+
+    let seen = thread::scope(|scope| {
+        let reader = scope.spawn(|| {
+            let mut seen = BTreeSet::new();
+            while !done.load(Ordering::SeqCst) {
+                let count = list().read().expect("it is whole").len();
+                assert!(seen.last().is_none_or(|last| *last <= count));
+                seen.insert(count);
+            }
+            seen
+        });
+        let writers: Vec<_> = (0..8)
+            .map(|writer| {
+                scope.spawn(move || {
+                    for one in 0..8 {
+                        let mapping = mapped(&format!("m{writer}{one}"), "8080");
+                        list().change(|all| all.add(mapping)).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        done.store(true, Ordering::SeqCst);
+        reader.join().unwrap()
+    });
+
+    assert!(seen.len() > 2, "{seen:?}");
+    assert_eq!(list().read().unwrap().len(), 64);
+    let full = list().change(|all| all.add(mapped("one-more", "1")));
+    assert!(
+        matches!(full, Err(OwnListError::Refused(MappingsError::Full))),
+        "{full:?}"
+    );
+    // Nothing is left beside it, and all of it is the user's alone.
+    let mut names = Vec::new();
+    for entry in fs::read_dir(&folder).unwrap() {
+        let entry = entry.unwrap();
+        names.push(entry.file_name().into_string().unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = entry.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{entry:?}");
+        }
+    }
+    names.sort();
+    assert_eq!(names, ["mappings.json", "mappings.lock"]);
+}
+
+#[test]
+fn a_list_of_a_tunnel_that_is_not_there_is_empty_and_is_not_made() {
+    let home = tempfile::tempdir().unwrap();
+    let tunnels = Tunnels::new(home.path().join("tunnels"));
+    let list = tunnels.mappings(&TunnelId::new("id-of-home"));
+
+    assert_eq!(list.read().unwrap().len(), 0);
+    assert_eq!(list.target("web"), None);
+    let added = list.change(|all| all.add(mapped("web", "8080")));
+
+    assert!(matches!(added, Err(OwnListError::Files(_))), "{added:?}");
+    assert!(!home.path().join("tunnels").exists());
+}

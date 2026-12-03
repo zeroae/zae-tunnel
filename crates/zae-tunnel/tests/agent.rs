@@ -1,0 +1,786 @@
+//! The program as the agent on a box, run as a process of its own against the agent
+//! crate's stand-in for AWS's services.
+
+#[path = "../../zae-tunnel-agent/tests/replay/mod.rs"]
+mod replay;
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+
+use replay::{Aws, code};
+use serde_json::json;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    process::{Child, ChildStdout, Command},
+    time::timeout,
+};
+use zae_tunnel_agent::Lock;
+
+const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
+
+/// The program with nothing of this process's environment, so with no AWS credentials
+/// and no sign-in to find.
+fn program(aws: &Aws, home: &Path, arguments: &[&str]) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_zae-tunnel"));
+    program
+        .args(arguments)
+        .env_clear()
+        .env("ZAE_TUNNEL_CONFIG_DIR", home)
+        .env("ZAE_TUNNEL_ENDPOINT", &aws.url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    // Windows opens no socket without it.
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        program.env("SystemRoot", root);
+    }
+    program
+}
+
+/// What a run printed, and whether it succeeded.
+#[derive(Debug)]
+struct Run {
+    succeeded: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Runs a program with a text on its standard input.
+async fn with_input(mut program: Command, input: &str) -> Run {
+    let run = async {
+        let mut program = program.spawn().unwrap();
+        let mut stdin = program.stdin.take().unwrap();
+        // One that does not read it may be gone.
+        let _ = stdin.write_all(input.as_bytes()).await;
+        drop(stdin);
+        program.wait_with_output().await.unwrap()
+    };
+    let output = timeout(Duration::from_secs(30), run).await;
+    let output = output.expect("the program does not end");
+    Run {
+        succeeded: output.status.success(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+async fn register(aws: &Aws, home: &Path, tunnel: &str, name: &str) -> Run {
+    let input = format!("{}\n", code(tunnel, name).secret());
+    with_input(program(aws, home, &["register"]), &input).await
+}
+
+/// An agent that runs.
+struct Agent {
+    program: Child,
+    printed: Lines<BufReader<ChildStdout>>,
+}
+
+impl Agent {
+    fn start(aws: &Aws, home: &Path) -> Agent {
+        Agent::of(&mut program(aws, home, &["run"]))
+    }
+
+    fn of(program: &mut Command) -> Agent {
+        let mut program = program.spawn().unwrap();
+        let printed = BufReader::new(program.stdout.take().unwrap()).lines();
+        Agent { program, printed }
+    }
+
+    /// Waits for a line, and gives the ones before it too.
+    async fn until(&mut self, line: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        let found = timeout(Duration::from_secs(20), async {
+            while lines.last().is_none_or(|last| last != line) {
+                let next = self.printed.next_line().await.unwrap();
+                lines.push(next.unwrap_or_else(|| panic!("no more lines")));
+            }
+        });
+        assert!(found.await.is_ok(), "no {line:?} in {lines:?}");
+        lines
+    }
+}
+
+#[tokio::test]
+async fn a_pasted_code_registers_a_tunnel_with_no_sign_in() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+
+    let run = register(&aws, home.path(), TUNNEL, "home").await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        "Registered home.\nTo bring it online: zae-tunnel run\n"
+    );
+    assert_eq!(run.stderr, "");
+    aws.assert_as_recorded();
+    assert!(home.path().join("tunnels").join(TUNNEL).exists());
+    let printed = [run.stdout, run.stderr].concat();
+    for secret in &aws.state().secrets {
+        assert!(!printed.contains(secret), "{secret} is in {printed}");
+    }
+}
+
+#[tokio::test]
+async fn a_code_that_was_used_says_so_and_what_to_do() {
+    let aws = Aws::replay(&["register", "code-used"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let first = register(&aws, home.path(), TUNNEL, "home").await;
+    assert!(first.succeeded, "{first:?}");
+
+    // The same code on another box.
+    let again = register(&aws, other.path(), TUNNEL, "home").await;
+
+    assert!(!again.succeeded);
+    assert_eq!(again.stdout, "");
+    assert_eq!(
+        again.stderr,
+        "the registration code is used: it registers one tunnel, once\n\
+         To get another, where you are signed in: \
+         zae-tunnel registration-code https://broker.example home\n"
+    );
+    // And on this one, where nothing is asked.
+    let asked = aws.state().asked.len();
+    let here = register(&aws, home.path(), TUNNEL, "home").await;
+    assert!(!here.succeeded);
+    assert_eq!(
+        here.stderr,
+        "the tunnel of this registration code is registered on this box\n"
+    );
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn where_no_answer_says_whether_a_code_is_used_that_is_said_and_what_to_do() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let internal = json!({"__type": "InternalServerError", "message": "no"});
+    for (status, body, why) in [
+        (
+            500,
+            internal,
+            "AWS cannot be reached: answered 500 InternalServerError",
+        ),
+        (
+            200,
+            json!({}),
+            "AWS answers as it should not: the registration has no node's id",
+        ),
+    ] {
+        aws.refuse("RegisterManagedInstance", status, body);
+
+        let run = register(&aws, home.path(), TUNNEL, "home").await;
+
+        assert!(!run.succeeded);
+        assert_eq!(
+            run.stderr,
+            format!(
+                "{why}\n\
+                 The registration code may be used now. If it is, get another, where you \
+                 are signed in: zae-tunnel registration-code https://broker.example home\n"
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_code_is_no_argument_and_a_text_that_is_no_code_is_not_repeated() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let code = code(TUNNEL, "home").secret();
+
+    let run = with_input(program(&aws, home.path(), &["register", &code]), "").await;
+    assert!(!run.succeeded);
+    assert!(run.stderr.contains("is no argument"), "{run:?}");
+    assert!(!run.stderr.contains(&code), "{run:?}");
+
+    for wrong in ["", "\n", &code[..code.len() - 9]] {
+        let run = with_input(program(&aws, home.path(), &["register"]), wrong).await;
+        assert!(!run.succeeded);
+        assert_eq!(
+            run.stderr,
+            "this is not a registration code of this release of zae-tunnel\n"
+        );
+    }
+    assert_eq!(aws.state().asked.len(), 0);
+}
+
+#[tokio::test]
+async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-first", "first").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent.until("first: online").await;
+
+    let second = register(&aws, home.path(), "id-of-second", "second").await;
+    assert_eq!(
+        second.stdout,
+        "Registered second.\nThe agent that runs on this box brings it online.\n"
+    );
+    agent.until("second: online").await;
+    aws.until("both are online", |state| state.online.len() == 2)
+        .await;
+
+    // There is no second process.
+    let other = with_input(program(&aws, home.path(), &["run"]), "").await;
+    assert!(!other.succeeded);
+    assert!(
+        other.stderr.starts_with("an agent runs already"),
+        "{other:?}"
+    );
+    assert_eq!(aws.state().online.len(), 2);
+
+    #[cfg(unix)]
+    {
+        let id = agent.program.id().unwrap().to_string();
+        let stopped = Command::new("kill").arg(&id).status().await.unwrap();
+        assert!(stopped.success());
+        agent.until("Stopped.").await;
+        let ended = agent.program.wait().await.unwrap();
+        assert!(ended.success(), "{ended}");
+        aws.until("each says so", |state| state.goodbyes == 2).await;
+    }
+    #[cfg(not(unix))]
+    agent.program.kill().await.unwrap();
+    aws.until("both are offline", |state| state.online.is_empty())
+        .await;
+    aws.assert_as_recorded();
+}
+
+/// As one does that looks whether an agent runs.
+#[tokio::test]
+async fn an_agent_starts_though_another_process_has_its_lock_for_a_moment() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
+    assert!(lock.is_some());
+
+    let mut agent = Agent::start(&aws, home.path());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    drop(lock);
+
+    agent.until("home: online").await;
+    agent.program.kill().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_that_is_started_with_nohup_outlives_its_terminal() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let run = program(&aws, home.path(), &["run"]);
+    let mut nohup = Command::new("nohup");
+    nohup.arg(run.as_std().get_program()).arg("run").env_clear();
+    for (name, value) in run.as_std().get_envs() {
+        nohup.env(name, value.unwrap());
+    }
+    nohup.stdin(Stdio::null()).stdout(Stdio::piped());
+    let mut agent = Agent::of(nohup.stderr(Stdio::null()).kill_on_drop(true));
+    agent.until("home: online").await;
+
+    let id = agent.program.id().unwrap().to_string();
+    let signal = async |kind: &str| {
+        let sent = Command::new("kill").args([kind, &id]).status().await;
+        assert!(sent.unwrap().success());
+    };
+    signal("-HUP").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert_eq!(agent.program.try_wait().unwrap(), None);
+    assert_eq!(aws.state().goodbyes, 0);
+    signal("-TERM").await;
+    agent.until("Stopped.").await;
+}
+
+#[tokio::test]
+async fn an_agent_that_is_too_old_says_that_a_newer_version_is_needed_and_runs_on() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    aws.accept_from("99.0.0");
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+
+    let own = env!("CARGO_PKG_VERSION");
+    let line = format!(
+        "home: a newer zae-tunnel is needed: this one is {own}, and its broker accepts 99.0.0 \
+         or newer"
+    );
+    let first = agent.until(&line).await;
+    // It runs on, and takes up another tunnel.
+    register(&aws, home.path(), "id-of-second", "second").await;
+    let rest = agent.until("second: online").await;
+    agent.program.kill().await.unwrap();
+
+    let told = [first, rest].concat();
+    assert_eq!(told.iter().filter(|it| **it == line).count(), 1);
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_session_is_closed_and_a_recording_holds_no_secret() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let file = home.path().join("recording.jsonl");
+    let mut command = program(&aws, home.path(), &["run"]);
+    command.env("ZAE_TUNNEL_RECORD", &file);
+    let mut program = command.spawn().unwrap();
+    let printed = BufReader::new(program.stdout.take().unwrap()).lines();
+    let mut agent = Agent { program, printed };
+
+    let line = "home: closed a session of type Standard_Stream";
+    let printed = agent.until(line).await.join("\n");
+    agent.program.kill().await.unwrap();
+
+    aws.assert_as_recorded();
+    let recorded = fs::read_to_string(&file).unwrap();
+    assert!(recorded.contains("Terminating"), "{recorded}");
+    for secret in &aws.state().secrets {
+        assert!(!printed.contains(secret), "{secret} is in {printed}");
+        assert!(!recorded.contains(secret), "{secret} is in {recorded}");
+    }
+}
+
+#[tokio::test]
+async fn what_stands_in_for_aws_is_on_this_machine() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    for elsewhere in [
+        "http://203.0.113.7",
+        "http://localhost",
+        "https://127.0.0.1",
+        "http://127.0.0.1@203.0.113.7",
+        "127.0.0.1:80",
+    ] {
+        let mut program = program(&aws, home.path(), &["run"]);
+        program.env("ZAE_TUNNEL_ENDPOINT", elsewhere);
+        let run = with_input(program, "").await;
+        assert!(!run.succeeded, "{elsewhere}");
+        assert_eq!(
+            run.stderr,
+            "ZAE_TUNNEL_ENDPOINT is no address of this machine\n"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_proves_the_box_is_in_the_users_own_configuration_folder_and_theirs_alone() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut program = program(&aws, home.path(), &["register"]);
+    program
+        .env_remove("ZAE_TUNNEL_CONFIG_DIR")
+        .env("HOME", home.path());
+    let run = with_input(program, &code(TUNNEL, "home").secret()).await;
+    assert!(run.succeeded, "{run:?}");
+
+    let folder = home.path().join(if cfg!(target_os = "macos") {
+        "Library/Application Support/zae-tunnel"
+    } else {
+        ".config/zae-tunnel"
+    });
+    let found = under(&folder.join("tunnels"));
+    assert_eq!(found.len(), 2, "{found:?}");
+    for path in &found {
+        let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let expected = if path.is_dir() { 0o700 } else { 0o600 };
+        assert_eq!(mode, expected, "{path:?}");
+    }
+    for folder in [&folder, &folder.join("tunnels")] {
+        let mode = fs::metadata(folder).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{folder:?}");
+    }
+}
+
+/// No variable moves the local profile folder, so this is the real one.
+#[cfg(windows)]
+#[tokio::test]
+async fn what_proves_the_box_is_in_the_local_profile_folder_and_its_users_alone() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    // A tunnel of its own, whatever else is registered here.
+    let tunnel = format!("test-{}", std::process::id());
+    let mut program = program(&aws, home.path(), &["register"]);
+    program.env_remove("ZAE_TUNNEL_CONFIG_DIR");
+    let run = with_input(program, &code(&tunnel, "home").secret()).await;
+    let local = std::env::var_os("LOCALAPPDATA").expect("there is a local profile folder");
+    let folder = Path::new(&local)
+        .join("zae-tunnel")
+        .join("tunnels")
+        .join(tunnel);
+    let found = under(&folder);
+
+    let script = "$ErrorActionPreference = 'Stop'; \
+        'me ' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; \
+        (Get-Acl -LiteralPath $env:ZAE_TEST_FILE).GetAccessRules($true, $true, \
+        [Security.Principal.SecurityIdentifier]) | ForEach-Object { \
+        \"$($_.AccessControlType) $($_.IdentityReference.Value)\" }";
+    let mut rules = Vec::new();
+    for path in found.iter().filter(|path| path.is_file()) {
+        let output = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("ZAE_TEST_FILE", path)
+            .output()
+            .await
+            .unwrap();
+        rules.push((output.status, String::from_utf8(output.stdout).unwrap()));
+    }
+    fs::remove_dir_all(&folder).unwrap();
+
+    assert!(run.succeeded, "{run:?}");
+    let [(status, printed)] = &rules[..] else {
+        panic!("{rules:?}");
+    };
+    assert!(status.success(), "{printed}");
+    let mut lines = printed.lines();
+    let me = lines.next().unwrap().strip_prefix("me ").unwrap();
+    let allowed: Vec<_> = lines
+        .filter_map(|line| line.strip_prefix("Allow "))
+        .collect();
+    assert!(!allowed.is_empty(), "{printed}");
+    // The person, the system and the administrators.
+    for who in allowed {
+        assert!(
+            [me, "S-1-5-18", "S-1-5-32-544"].contains(&who),
+            "{who} in {printed}"
+        );
+    }
+}
+
+/// All that is in a folder, at any depth.
+fn under(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(under(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
+/// As a person pastes it, at a terminal.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_code_is_not_shown_at_a_terminal() {
+    use std::{
+        ffi::OsStr,
+        fs::File,
+        io::{Read, Write},
+        os::{fd::AsFd, unix::ffi::OsStrExt},
+        sync::mpsc,
+        thread,
+    };
+
+    use rustix::{
+        pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt},
+        termios::{LocalModes, tcgetattr},
+    };
+
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let name = ptsname(&terminal, Vec::new()).unwrap();
+    let other_end = File::options()
+        .read(true)
+        .write(true)
+        .open(OsStr::from_bytes(name.as_bytes()))
+        .unwrap();
+    let mut program = program(&aws, home.path(), &["register"]);
+    program
+        .stdin(other_end.try_clone().unwrap())
+        .stdout(other_end.try_clone().unwrap())
+        .stderr(other_end);
+    // Between the two processes, it calls the system only.
+    unsafe {
+        program.pre_exec(|| {
+            rustix::process::setsid()?;
+            rustix::process::ioctl_tiocsctty(std::io::stdin().as_fd())?;
+            Ok(())
+        });
+    }
+    let mut running = program.spawn().unwrap();
+    // This end of the other end is closed with it.
+    drop(program);
+
+    let mut person = File::from(terminal);
+    let mut screen = person.try_clone().unwrap();
+    let (shown, seen) = mpsc::channel();
+    // It ends when the program does.
+    thread::spawn(move || {
+        let mut bytes = [0; 4096];
+        while let Ok(count @ 1..) = screen.read(&mut bytes) {
+            let text = String::from_utf8_lossy(&bytes[..count]).into_owned();
+            let _ = shown.send(text);
+        }
+    });
+    let mut screen = String::new();
+    let next = |screen: &mut String| {
+        let text = seen.recv_timeout(Duration::from_secs(10));
+        text.map(|text| screen.push_str(&text)).is_ok()
+    };
+    while !screen.contains("not shown") {
+        assert!(next(&mut screen), "{screen:?}");
+    }
+    // The prompt is there first, and a person is not that fast.
+    for _ in 0..100 {
+        let modes = tcgetattr(&person).unwrap().local_modes;
+        if !modes.contains(LocalModes::ECHO) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let code = code(TUNNEL, "home").secret();
+    person.write_all(format!("{code}\n").as_bytes()).unwrap();
+    let ended = timeout(Duration::from_secs(20), running.wait()).await;
+    assert!(ended.unwrap().unwrap().success());
+    while !screen.contains("zae-tunnel run") {
+        assert!(next(&mut screen), "{screen:?}");
+    }
+
+    assert!(screen.contains("Registered home."), "{screen:?}");
+    // Not a piece of it.
+    assert!(!screen.contains(&code[..8]), "{screen:?}");
+}
+
+/// Runs `zae-tunnel mapping`.
+async fn mapping(aws: &Aws, home: &Path, arguments: &[&str]) -> Run {
+    let arguments = [&["mapping"], arguments].concat();
+    with_input(program(aws, home, &arguments), "").await
+}
+
+/// What such a run says when it succeeds.
+async fn said(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
+    let run = mapping(aws, home, arguments).await;
+    assert!(run.succeeded && run.stderr.is_empty(), "{run:?}");
+    run.stdout
+}
+
+/// What such a run says when it fails.
+async fn refused(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
+    let run = mapping(aws, home, arguments).await;
+    assert!(!run.succeeded && run.stdout.is_empty(), "{run:?}");
+    run.stderr
+}
+
+#[tokio::test]
+async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "No tunnel is registered on this box.\n"
+    );
+    register(&aws, home, TUNNEL, "home").await;
+    register(&aws, home, "id-of-desk", "desk").await;
+    let asked = aws.state().asked.len();
+
+    let next = "To serve it: zae-tunnel run\n";
+    assert_eq!(
+        said(&aws, home, &["add", "home", "web", "8080"]).await,
+        format!("Added web to home, to 127.0.0.1:8080.\n{next}")
+    );
+    assert_eq!(
+        said(&aws, home, &["add", "home", "six", "[::1]:80"]).await,
+        format!("Added six to home, to [::1]:80.\n{next}")
+    );
+    assert_eq!(
+        said(&aws, home, &["change", "home", "web", "NAS:9090"]).await,
+        format!("Changed web of home from 127.0.0.1:8080 to nas:9090.\n{next}")
+    );
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "desk\n  no mappings\nhome\n  six  [::1]:80\n  web  nas:9090\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list", "home"]).await,
+        "home\n  six  [::1]:80\n  web  nas:9090\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["remove", "home", "web"]).await,
+        "Removed web from home, which led to nas:9090.\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list", "home"]).await,
+        "home\n  six  [::1]:80\n"
+    );
+
+    // What cannot be done changes nothing, and says what can.
+    assert_eq!(
+        refused(&aws, home, &["add", "home", "six", "81"]).await,
+        "home has a mapping six already, to [::1]:80\n\
+         To change it: zae-tunnel mapping change home six 127.0.0.1:81\n"
+    );
+    assert_eq!(
+        refused(&aws, home, &["change", "home", "web", "81"]).await,
+        "home has no mapping web\nTo add it: zae-tunnel mapping add home web 127.0.0.1:81\n"
+    );
+    assert_eq!(
+        refused(&aws, home, &["remove", "home", "web"]).await,
+        "home has no mapping web\n"
+    );
+    for arguments in [
+        &["add", "shed", "web", "8080"][..],
+        &["change", "shed", "web", "8080"],
+        &["remove", "shed", "web"],
+        &["list", "shed"],
+    ] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "no tunnel named shed is registered on this box\n\
+             To see those that are: zae-tunnel mapping list\n"
+        );
+    }
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "desk\n  no mappings\nhome\n  six  [::1]:80\n"
+    );
+    // Nothing of it is asked of anybody.
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+
+    for name in ["Web", "my_app", "", "a b"] {
+        let why = refused(&aws, home, &["add", "home", name, "8080"]).await;
+        assert!(why.contains("up to 63 lower case letters"), "{why}");
+    }
+    for target in ["0", "nas", "http://localhost:8080", "::1:80", "127.1:80"] {
+        let why = refused(&aws, home, &["add", "home", "web", target]).await;
+        assert!(why.contains("as in 8080, localhost:3000"), "{why}");
+        let why = refused(&aws, home, &["change", "home", "web", target]).await;
+        assert!(why.contains("as in 8080, localhost:3000"), "{why}");
+    }
+    // Many at once, as from as many terminals.
+    for at in (0..64).step_by(8) {
+        let names: Vec<_> = (at..at + 8).map(|at| format!("m{at}")).collect();
+        let runs = names.iter().map(|name| {
+            let arguments = ["mapping", "add", "home", name, "8080"];
+            program(&aws, home, &arguments).spawn().unwrap()
+        });
+        for run in runs.collect::<Vec<_>>() {
+            let run = run.wait_with_output().await.unwrap();
+            assert!(run.status.success(), "{run:?}");
+        }
+    }
+    assert_eq!(
+        refused(&aws, home, &["add", "home", "one-more", "8080"]).await,
+        "a tunnel has at most 64 mappings\n"
+    );
+    // None of those at the same time was lost.
+    let listed = said(&aws, home, &["list"]).await;
+    assert_eq!(listed.lines().count(), 65, "{listed}");
+}
+
+#[tokio::test]
+async fn two_tunnels_of_one_name_on_a_box_are_told_apart_by_their_ids() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-mine", "home").await;
+    register(&aws, home, "id-of-yours", "home").await;
+
+    for arguments in [&["add", "home", "web", "8080"][..], &["list", "home"]] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "more than one tunnel named home is registered on this box\n\
+             Say which by its id in place of its name:\n  \
+             id-of-mine  registered with https://broker.example\n  \
+             id-of-yours  registered with https://broker.example\n"
+        );
+    }
+    said(&aws, home, &["add", "id-of-yours", "web", "8080"]).await;
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        "home (id-of-mine)\n  no mappings\nhome (id-of-yours)\n  web  127.0.0.1:8080\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list", "id-of-mine"]).await,
+        "home (id-of-mine)\n  no mappings\n"
+    );
+}
+
+#[tokio::test]
+async fn a_mapping_that_is_added_while_the_agent_runs_is_reported_with_no_restart() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent.until("home: online").await;
+
+    let added = said(&aws, home.path(), &["add", "home", "web", "8080"]).await;
+
+    assert_eq!(
+        added,
+        "Added web to home, to 127.0.0.1:8080.\n\
+         The agent that runs on this box takes it up within seconds.\n"
+    );
+    aws.until("it is reported", |state| {
+        let web = serde_json::json!([{"name": "web", "host": "127.0.0.1", "port": 8080}]);
+        let reports = state.asked("POST report");
+        reports.iter().any(|it| it.body["mappings"] == web)
+    })
+    .await;
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_list_that_is_broken_by_hand_is_not_written_over() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    register(&aws, home, "id-of-desk", "desk").await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    let file = home.join("tunnels").join(TUNNEL).join("mappings.json");
+    let broken = fs::read_to_string(&file)
+        .unwrap()
+        .replace("web", "We\\u001bb");
+    fs::write(&file, &broken).unwrap();
+
+    for arguments in [
+        &["add", "home", "ssh", "22"][..],
+        &["change", "home", "web", "22"],
+        &["remove", "home", "web"],
+    ] {
+        let why = refused(&aws, home, arguments).await;
+
+        assert!(why.starts_with("nothing is changed: "), "{why}");
+        assert!(why.contains("mappings.json"), "{why}");
+        assert!(why.contains("a mapping's name is"), "{why}");
+        assert!(
+            why.ends_with("\nMend the file, or remove it to start with no mappings.\n"),
+            "{why}"
+        );
+        assert!(!why.contains('\u{1b}'), "{why}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+    }
+    let listed = said(&aws, home, &["list"]).await;
+    assert!(
+        listed.starts_with("desk\n  no mappings\nhome\n  not readable: "),
+        "{listed}"
+    );
+}

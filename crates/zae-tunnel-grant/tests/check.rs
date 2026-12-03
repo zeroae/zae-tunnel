@@ -3,7 +3,7 @@
 use data_encoding::{BASE64URL_NOPAD, HEXLOWER};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use serde_json::{Value, json};
-use zae_tunnel_grant::{Fault, Grant, Keys, Protocol, PublicKey};
+use zae_tunnel_grant::{Fault, Grant, GrantKey, Keys, Protocol, PublicKey};
 
 /// Grants that PyJWT 2.10.1 signed, with a key whose private half is the bytes 1
 /// to 32. KMS gives either form of a signature, and these are one of each.
@@ -78,6 +78,39 @@ fn a_key_set_passes_over_the_keys_it_cannot_use() {
 fn broker() -> SigningKey {
     let private: Vec<u8> = (1..=32).collect();
     SigningKey::from_slice(&private).unwrap()
+}
+
+#[test]
+fn a_key_set_is_written_in_its_published_form_and_names_each_key_by_its_thumbprint() {
+    let key = |signs: &SigningKey| GrantKey::new(*signs.verifying_key());
+    let set: Keys = [key(&broker()), key(&stranger())].into_iter().collect();
+
+    let written = serde_json::to_value(&set).unwrap();
+
+    // RFC 7638's, of the key below, as Python's hashlib has it.
+    let id = "6UoWwDCkLjV0J-pQG8c0THxbVhBcpR0AZDift1Yl5DM";
+    assert_eq!(key(&broker()).id(), id);
+    assert_eq!(written["keys"][0], with(jwk(), "kid", id.into()));
+    let keys = written["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 2);
+    // Each is told from the other, and nothing but their public halves is there.
+    assert_ne!(keys[1]["kid"], keys[0]["kid"]);
+    for key in keys {
+        let mut members: Vec<_> = key.as_object().unwrap().keys().collect();
+        members.sort();
+        assert_eq!(members, ["alg", "crv", "kid", "kty", "use", "x", "y"]);
+    }
+
+    // Whoever reads it admits what either of them signed, under its own id.
+    let read = Keys::read(written.to_string().as_bytes()).unwrap();
+    for signs in [broker(), stranger()] {
+        let header = with(header(), "kid", key(&signs).id().into());
+        let signed = sign(&signs, &header, &claims());
+        assert_eq!(read.check(signed.as_bytes()), Ok(grant()));
+    }
+    let another = with(header(), "kid", id.into());
+    let signed = sign(&stranger(), &another, &claims());
+    assert_eq!(read.check(signed.as_bytes()), Err(Fault::BadSignature));
 }
 
 fn stranger() -> SigningKey {

@@ -85,9 +85,12 @@ async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
 async fn an_address_that_is_not_the_brokers_own_answers_no_call() {
     let calls = [
         ("GET", "/.well-known/zae-tunnel"),
+        ("GET", "/.well-known/jwks.json"),
         ("GET", "/tunnels"),
         ("POST", "/tunnels"),
         ("DELETE", "/tunnels"),
+        ("POST", "/check"),
+        ("POST", "/sessions"),
     ];
     for domain in [
         json!("another.example"),
@@ -128,6 +131,10 @@ async fn any_other_call_is_not_found() {
         ("GET", "/.well-known/zae-tunnel/more"),
         ("GET", "/prod/.well-known/zae-tunnel"),
         ("POST", "/.well-known/zae-tunnel"),
+        ("POST", "/.well-known/jwks.json"),
+        ("GET", "/check"),
+        ("GET", "/sessions"),
+        ("POST", "/sessions/"),
     ] {
         let answer = ask(method, path).await;
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{method} {path}");

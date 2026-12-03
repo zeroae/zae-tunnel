@@ -1,0 +1,220 @@
+//! The agent's start at login, by the system's own mechanism for one person: none needs
+//! an administrator.
+
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+#[cfg(unix)]
+use std::{
+    ffi::OsStr,
+    process::{Command, Stdio},
+};
+
+use clap::Subcommand;
+use zae_tunnel_agent::Lock;
+
+use crate::plain;
+
+// Its tests run wherever its stand-in does.
+#[cfg(any(target_os = "macos", all(unix, test)))]
+#[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "macOS's"))]
+mod launchd;
+#[cfg(windows)]
+mod registry;
+#[cfg(any(windows, test))]
+mod run_key;
+#[cfg(target_os = "linux")]
+mod systemd;
+#[cfg(target_os = "macos")]
+use launchd as system;
+#[cfg(windows)]
+use registry as system;
+#[cfg(target_os = "linux")]
+use systemd as system;
+
+/// What makes a file one of ours.
+#[cfg(unix)]
+const MADE: &str = "Made by `zae-tunnel service install`";
+
+#[derive(Subcommand)]
+pub enum Commands {
+    /// Start the agent now, and whenever you log in
+    ///
+    /// It starts this program from where it is now. After you move it, or put another
+    /// release in its place, uninstall and install again.
+    Install,
+    /// Stop the agent that `install` started, and remove all that it set
+    Uninstall,
+    /// Start the agent that is installed, as Windows does at login
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Start,
+    /// Run the agent that is installed, as `start` does
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Agent,
+}
+
+/// The agent as it is to start.
+struct Agent {
+    /// This program.
+    program: PathBuf,
+    /// The folder that its tunnels are in.
+    folder: PathBuf,
+}
+
+/// What a system's `install` did.
+struct Installed {
+    state: State,
+    /// What it set, each line of it.
+    set: Vec<String>,
+}
+
+#[derive(PartialEq, Eq)]
+enum State {
+    Started,
+    /// By an `install` before this one.
+    Running,
+    /// It starts only when the person logs in next.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "macOS's"))]
+    AtLogin,
+}
+
+pub async fn run(command: &Commands) -> Result<String, String> {
+    match command {
+        Commands::Install => install(),
+        Commands::Uninstall => {
+            let Some(removed) = system::uninstall()? else {
+                return Ok(
+                    "Nothing is installed: the agent does not start when you log in.".into(),
+                );
+            };
+            let stopped = "The agent is stopped, and no longer starts when you log in.";
+            Ok(said([stopped.into()], removed).join("\n"))
+        }
+        #[cfg(windows)]
+        Commands::Start => system::start(),
+        #[cfg(windows)]
+        Commands::Agent => system::agent().await,
+    }
+}
+
+fn install() -> Result<String, String> {
+    let unknown = |error| format!("this program's own path is not known: {error}");
+    let folder = crate::folder()?;
+    let absolute = std::path::absolute(&folder);
+    let agent = Agent {
+        program: env::current_exe().map_err(unknown)?,
+        folder: absolute.map_err(failed(&folder))?,
+    };
+    let lock = crate::lock(&agent.folder);
+    let locked = lock.exists() && matches!(Lock::take(&lock), Ok(None));
+    let Installed { state, mut set } = system::install(&agent)?;
+    let first = match state {
+        State::Started if locked => {
+            "The agent starts when you log in.\n\
+             Another agent runs already: stop it, and this one runs within seconds."
+        }
+        State::Started | State::Running => "The agent runs now, and starts when you log in.",
+        State::AtLogin => {
+            "The agent starts when you log in.\n\
+             It does not run yet: you are not logged in at this machine's screen."
+        }
+    };
+    set.insert(0, format!("program: {}", shown(&agent.program)));
+    let mut lines = said([first.into()], set);
+    lines.push("To undo this: zae-tunnel service uninstall".into());
+    Ok(lines.join("\n"))
+}
+
+fn said(first: [String; 1], details: Vec<String>) -> Vec<String> {
+    let details = details.iter().map(|detail| format!("  {detail}"));
+    first.into_iter().chain(details).collect()
+}
+
+/// A file that a system's `install` made, or that there is none.
+#[cfg(unix)]
+fn made(file: &Path) -> Result<Option<String>, String> {
+    let text = match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        text => text.map_err(failed(file))?,
+    };
+    match String::from_utf8(text) {
+        Ok(text) if text.contains(MADE) => Ok(Some(text)),
+        _ => Err(format!(
+            "{}: `zae-tunnel service install` did not make this file, so it is left as it is",
+            shown(file),
+        )),
+    }
+}
+
+/// Makes such a file, whole or not at all, in a folder that is made where there is none.
+fn make(file: &Path, text: &str) -> Result<(), String> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder).map_err(failed(folder))?;
+    }
+    let mut draft = file.as_os_str().to_owned();
+    // No system takes one of this name for its own.
+    draft.push(".new");
+    let draft = PathBuf::from(draft);
+    let written = fs::write(&draft, text).and_then(|()| fs::rename(&draft, file));
+    written.map_err(|error| {
+        let _ = fs::remove_file(&draft);
+        failed(file)(error)
+    })
+}
+
+/// Removes a file, if there is one.
+fn remove(file: &Path) -> Result<(), String> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed.map_err(failed(file)),
+    }
+}
+
+/// A path as it is printed.
+fn shown(path: &Path) -> String {
+    plain(&path.to_string_lossy())
+}
+
+/// The path as a file of text can hold it.
+fn text(path: &Path) -> Result<&str, String> {
+    path.to_str()
+        .ok_or_else(|| format!("{}: this path is not in UTF-8", shown(path)))
+}
+
+/// The words for an error of a file's.
+fn failed(path: &Path) -> impl Fn(io::Error) -> String {
+    let path = shown(path);
+    move |error| format!("{path}: {error}")
+}
+
+/// The tool's name, without where it is.
+#[cfg(unix)]
+fn name(tool: &Path) -> String {
+    shown(Path::new(tool.file_name().unwrap_or_default()))
+}
+
+/// Asks a tool of the system's, and gives what it printed or why it failed.
+#[cfg(unix)]
+fn ask<I: AsRef<OsStr>>(
+    tool: impl AsRef<Path>,
+    arguments: impl IntoIterator<Item = I>,
+) -> Result<String, String> {
+    let tool = tool.as_ref();
+    let output = Command::new(tool)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("{}: {error}", name(tool)))?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let said: Vec<_> = said.lines().map(plain).collect();
+    Err(match said.join(" ").trim() {
+        "" => format!("{}: {}", name(tool), output.status),
+        said => format!("{}: {said}", name(tool)),
+    })
+}

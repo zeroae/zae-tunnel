@@ -1,0 +1,742 @@
+//! AWS's services and the broker, replayed on loopback from the recordings in
+//! `tests/recordings`. What is asked of it is compared with what was recorded, and its
+//! signature is checked as AWS checks it. In place of each secret that a recording
+//! leaves out, it gives one it made.
+
+// Each file of tests uses some of this.
+#![allow(dead_code)]
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs, mem,
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    Router,
+    body::Body,
+    extract::{
+        FromRequestParts, Request, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, request::Parts},
+    response::{IntoResponse, Response},
+};
+use base64::{Engine, prelude::BASE64_STANDARD};
+use http_body_util::BodyExt;
+use ring::hmac;
+use rsa::{
+    PublicKey,
+    pkcs8::DecodePublicKey,
+    pss::{Signature, VerifyingKey},
+    signature::Verifier,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::{net::TcpListener, sync::broadcast, time::sleep};
+use zae_tunnel_agent::{Service, recording};
+use zae_tunnel_core::session::Frame;
+use zae_tunnel_types::RegistrationCode;
+
+/// A registration code for a tunnel.
+pub fn code(tunnel: &str, name: &str) -> RegistrationCode {
+    let code = json!({
+        "broker": "https://broker.example",
+        "region": "us-east-1",
+        "tunnel": tunnel,
+        "name": name,
+        "activation_id": "9bb6b5c9-afcd-4bad-8683-51f7e536cc72",
+        "activation_code": "the activation code",
+    });
+    serde_json::from_value(code).unwrap()
+}
+
+/// What the stand-in is, by the recordings it replays.
+pub struct Aws {
+    pub url: String,
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    recorded: Vec<Recorded>,
+    state: Mutex<Inner>,
+    /// What is done to each WebSocket that is open.
+    open: broadcast::Sender<Act>,
+    /// The calls that were not answered are, when it says so.
+    answer: broadcast::Sender<()>,
+}
+
+/// A request of a recording, and what came of it.
+struct Recorded {
+    request: Value,
+    answer: Value,
+    /// What crossed the WebSocket it opened.
+    frames: Vec<Value>,
+}
+
+#[derive(Clone, Debug)]
+enum Act {
+    /// They are gone, with no word.
+    Drop,
+    /// The control channels are there, and nobody is at their other end.
+    Hang,
+    /// A message on each control channel.
+    Say(&'static str, Value),
+}
+
+#[derive(Default)]
+pub struct Inner {
+    /// What was asked, in order.
+    pub asked: Vec<Asked>,
+    /// What was not as recorded, or not signed as it should be.
+    pub problems: Vec<String>,
+    /// The control channels that are open, by the node's id.
+    pub online: HashSet<String>,
+    /// The control channels that the agent closed, with a word.
+    pub goodbyes: usize,
+    /// What was sent over each data channel, by the session's id.
+    pub sessions: HashMap<String, Vec<String>>,
+    /// How many sessions the agent said are not served, over control channels.
+    pub failed: usize,
+    /// Every secret that it was told, or that it made.
+    pub secrets: Vec<String>,
+    /// The calls that are refused, each with a status and a body.
+    refuse: Vec<(String, u16, Value)>,
+    /// The calls that are not answered in this time.
+    silent: HashSet<String>,
+    /// How long credentials hold, if not for an hour.
+    lifetime: Option<u64>,
+    rotate: bool,
+    /// The lowest version of the agent, if not its own.
+    lowest: Option<String>,
+    replayed: HashSet<usize>,
+    /// The public key and the fingerprint of each node.
+    nodes: HashMap<String, (String, String)>,
+    /// The node, the secret key and the session token of each access key.
+    roles: HashMap<String, (String, String, String)>,
+    /// The channel that each token is for.
+    tokens: HashMap<String, String>,
+    made: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Asked {
+    /// The operation, or the method and the path.
+    pub what: String,
+    /// The node that asked.
+    pub node: String,
+    pub headers: HeaderMap,
+    pub body: Value,
+}
+
+/// What the placeholders of a recording stand for.
+type Names = HashMap<&'static str, Value>;
+
+impl Aws {
+    pub async fn replay(recordings: &[&str]) -> Aws {
+        let shared = Arc::new(Shared {
+            recorded: recordings.iter().flat_map(|name| read(name)).collect(),
+            state: Mutex::default(),
+            open: broadcast::channel(1000).0,
+            answer: broadcast::channel(1).0,
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().fallback(serve).with_state(shared.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        Aws { url, shared }
+    }
+
+    pub fn service(&self) -> Service {
+        Service::aws().unwrap().at(&self.url).unwrap()
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, Inner> {
+        self.shared.state.lock().unwrap()
+    }
+
+    /// Nothing was asked but what was recorded.
+    pub fn assert_as_recorded(&self) {
+        assert_eq!(self.state().problems, Vec::<String>::new());
+    }
+
+    /// Answers the calls of `what` like this from now on.
+    pub fn refuse(&self, what: &str, status: u16, body: Value) {
+        let refusal = (what.to_owned(), status, body);
+        self.state().refuse.push(refusal);
+    }
+
+    /// Does not answer them.
+    pub fn ignore(&self, what: &str) {
+        self.state().silent.insert(what.to_owned());
+    }
+
+    /// Answers those that it did not.
+    pub fn answer(&self) {
+        let _ = self.shared.answer.send(());
+    }
+
+    /// Answers all as recorded again.
+    pub fn recover(&self) {
+        let mut state = self.state();
+        state.refuse.clear();
+        state.silent.clear();
+    }
+
+    pub fn credentials_hold(&self, seconds: u64) {
+        self.state().lifetime = Some(seconds);
+    }
+
+    pub fn ask_for_another_key(&self) {
+        self.state().rotate = true;
+    }
+
+    /// Accepts no agent of a lower version.
+    pub fn accept_from(&self, version: &str) {
+        self.state().lowest = Some(version.to_owned());
+    }
+
+    /// Breaks every WebSocket.
+    pub fn drop_channels(&self) {
+        self.shared.open.send(Act::Drop).unwrap();
+    }
+
+    /// Leaves every control channel open, and nobody there.
+    pub fn hang_channels(&self) {
+        self.shared.open.send(Act::Hang).unwrap();
+    }
+
+    /// Says something to each node.
+    pub fn say(&self, kind: &'static str, payload: Value) {
+        self.shared.open.send(Act::Say(kind, payload)).unwrap();
+    }
+
+    /// Starts a session to each node.
+    pub fn start_session(&self, id: &str, session_type: &str) {
+        let content = json!({
+            "DocumentContent": {"sessionType": session_type},
+            "SessionId": id,
+        });
+        let payload = json!({"schemaVersion": 1, "content": content.to_string()});
+        self.say("interactive_shell", payload);
+    }
+
+    /// Waits until this is so, for as long as any of it can take.
+    pub async fn until(&self, what: &str, mut so: impl FnMut(&Inner) -> bool) {
+        for _ in 0..400 {
+            if so(&self.state()) {
+                return;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+        let state = self.state();
+        let asked: Vec<_> = state.asked.iter().map(|it| &it.what).collect();
+        panic!(
+            "never: {what}; asked {asked:?}, problems {:?}",
+            state.problems
+        );
+    }
+}
+
+impl Inner {
+    pub fn asked(&self, what: &str) -> Vec<&Asked> {
+        self.asked.iter().filter(|it| it.what == what).collect()
+    }
+
+    fn make(&mut self, kind: &str) -> String {
+        self.made += 1;
+        let made = format!("{kind}{:06}made", self.made);
+        self.secrets.push(made.clone());
+        made
+    }
+}
+
+fn read(name: &str) -> Vec<Recorded> {
+    // From whichever crate's tests these are.
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let folder = crates.join("zae-tunnel-agent/tests/recordings");
+    let text = fs::read_to_string(folder.join(format!("{name}.jsonl"))).unwrap();
+    let mut recorded: Vec<(u64, Recorded)> = Vec::new();
+    for line in text.lines() {
+        let mut line: Value = serde_json::from_str(line).unwrap();
+        let number = line["exchange"].as_u64().unwrap();
+        if line.get("request").is_some() {
+            recorded.push((
+                number,
+                Recorded {
+                    request: line["request"].take(),
+                    answer: Value::Null,
+                    frames: Vec::new(),
+                },
+            ));
+            continue;
+        }
+        let mut of = recorded.iter_mut();
+        let (_, exchange) = of.find(|(of, _)| *of == number).unwrap();
+        match line.get("answer") {
+            Some(_) => exchange.answer = line["answer"].take(),
+            None => exchange.frames.push(line),
+        }
+    }
+    recorded.into_iter().map(|(_, exchange)| exchange).collect()
+}
+
+async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let body = body.collect().await.unwrap().to_bytes().to_vec();
+    let target = parts.headers.get("x-amz-target");
+    let what = match target.and_then(|it| it.to_str().ok()?.split_once('.')) {
+        Some((_, operation)) => operation.to_owned(),
+        None => {
+            let mut path = parts.uri.path().split('/');
+            let path = match parts.uri.path() {
+                "/report" => "report",
+                _ => path.nth(2).unwrap_or_default(),
+            };
+            format!("{} {path}", parts.method)
+        }
+    };
+
+    let silent = shared.state.lock().unwrap().silent.contains(&what);
+    let (exchange, names) = {
+        let mut state = shared.state.lock().unwrap();
+        let signer = state.signer(&parts, &body);
+        let (node, signature) = match signer {
+            Ok(node) => (node, Ok(())),
+            Err(why) => (String::new(), Err(why)),
+        };
+        state.asked.push(Asked {
+            what: what.clone(),
+            node: node.clone(),
+            headers: parts.headers.clone(),
+            body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        });
+        let refusal = state.refuse.iter().rev().find(|(of, ..)| *of == what);
+        if let Some((_, status, body)) = refusal {
+            let status = StatusCode::from_u16(*status).unwrap();
+            let body = match body {
+                Value::String(xml) => xml.clone(),
+                body => body.to_string(),
+            };
+            return (status, body).into_response();
+        }
+        if let Err(why) = signature {
+            state.problems.push(format!("{what}: {why}"));
+            return (
+                StatusCode::FORBIDDEN,
+                r#"{"__type":"InvalidSignatureException"}"#,
+            )
+                .into_response();
+        }
+        let Some(exchange) = shared.find(&mut state, &parts, &body) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        match state.names(&what, &node, &parts, &body) {
+            Ok(names) => (exchange, names),
+            Err(why) => {
+                state.problems.push(format!("{what}: {why}"));
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+        }
+    };
+
+    if silent {
+        let mut answer = shared.answer.subscribe();
+        let _ = answer.recv().await;
+    }
+    let answer = &shared.recorded[exchange].answer;
+    if answer["status"] == 101 {
+        let upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
+        let path = parts.uri.path().to_owned();
+        let shared = shared.clone();
+        return upgrade.unwrap().on_upgrade(move |socket| async move {
+            shared.channel(exchange, names, path, socket).await
+        });
+    }
+    let body = match &answer["body"] {
+        Value::String(xml) => filled_xml(xml, &names),
+        Value::Null => String::new(),
+        body => {
+            let mut body = filled(body, &names);
+            // Whether or not AWS said so when it was recorded.
+            if let Some(rotate) = names.get("UpdateKeyPair") {
+                body["UpdateKeyPair"] = rotate.clone();
+            }
+            body.to_string()
+        }
+    };
+    let mut response = Response::builder().status(answer["status"].as_u64().unwrap() as u16);
+    if let Some(kind) = answer["content-type"].as_str() {
+        response = response.header("content-type", kind);
+    }
+    response.body(Body::from(body)).unwrap()
+}
+
+impl Shared {
+    /// The recorded request that this one is, first one that was not replayed yet.
+    fn find(&self, state: &mut Inner, parts: &Parts, body: &[u8]) -> Option<usize> {
+        let mut request = http::Request::new(body.to_vec());
+        *request.method_mut() = parts.method.clone();
+        *request.uri_mut() = parts.uri.clone();
+        *request.headers_mut() = parts.headers.clone();
+        // These are of the connection, and the last is checked by itself.
+        for name in ["host", "accept", "content-length", "user-agent"] {
+            request.headers_mut().remove(name);
+        }
+        let agent = parts.headers.get("user-agent").cloned();
+        let pinned = include_str!("../../../../upstream/aws-agent/version.txt").trim();
+        if agent.is_none_or(|agent| agent != format!("zae-tunnel-agent/{pinned}").as_str()) {
+            state
+                .problems
+                .push("the agent does not say who it is".into());
+        }
+        let request = recording::request(&request);
+        let same = |exchange: &usize| same(&self.recorded[*exchange].request, &request);
+        let same: Vec<_> = (0..self.recorded.len()).filter(same).collect();
+        let mut fresh = same.iter().copied();
+        let fresh = fresh.find(|exchange| !state.replayed.contains(exchange));
+        let found = fresh.or(same.last().copied());
+        match found {
+            Some(found) => {
+                state.replayed.insert(found);
+            }
+            None => state.problems.push(format!("not as recorded: {request}")),
+        }
+        found
+    }
+
+    /// Plays a WebSocket.
+    async fn channel(&self, exchange: usize, names: Names, path: String, mut socket: WebSocket) {
+        let mut open = self.open.subscribe();
+        let id = path.rsplit('/').next().unwrap_or_default().to_owned();
+        let control = path.starts_with("/v1/control-channel/");
+        let mut opened = false;
+        let mut frames = self.recorded[exchange].frames.iter().peekable();
+        loop {
+            if let Some(frame) = frames.peek().and_then(|frame| frame.get("service")) {
+                let sent = message(frame, &names);
+                let _ = socket.send(Message::Binary(sent.into())).await;
+                frames.next();
+                continue;
+            }
+            tokio::select! {
+                act = open.recv() => match act {
+                    Ok(Act::Say(kind, payload)) if control && opened => {
+                        let _ = socket.send(Message::Binary(framed(kind, 0, &payload).into())).await;
+                    }
+                    Ok(Act::Hang) if control => {
+                        self.state.lock().unwrap().online.remove(&id);
+                        sleep(Duration::from_secs(3600)).await;
+                    }
+                    Ok(Act::Say(..) | Act::Hang) => {}
+                    Ok(Act::Drop) | Err(_) => break,
+                },
+                received = socket.recv() => {
+                    let frame = match received {
+                        Some(Ok(Message::Text(text))) => Frame::Text(text.to_string()),
+                        Some(Ok(Message::Binary(bytes))) => Frame::Binary(bytes),
+                        Some(Ok(Message::Close(_))) => {
+                            let mut state = self.state.lock().unwrap();
+                            state.goodbyes += usize::from(control);
+                            break;
+                        }
+                        Some(Ok(_)) => continue,
+                        Some(Err(_)) | None => break,
+                    };
+                    let mut state = self.state.lock().unwrap();
+                    state.sent(&path, &frame, !opened);
+                    if control && !opened {
+                        state.online.insert(id.clone());
+                    }
+                    opened = true;
+                    if !control {
+                        let said = recording::frame(&frame);
+                        let said = said["payload"]["SessionState"].as_str().unwrap_or("open");
+                        state.sessions.entry(id.clone()).or_default().push(said.to_owned());
+                    }
+                    let recorded = frames.peek().and_then(|frame| frame.get("agent"));
+                    let frame = recording::frame(&frame);
+                    state.failed += usize::from(frame["type"] == "agent_task_complete");
+                    if recorded == Some(&frame) {
+                        frames.next();
+                    } else if !self.recorded.iter().any(|it| it.frames.iter().any(|it| it["agent"] == frame)) {
+                        // What the test said led to it, and so it is in no order.
+                        state.problems.push(format!("not as recorded: {frame}"));
+                    }
+                }
+            }
+        }
+        if control {
+            self.state.lock().unwrap().online.remove(&id);
+        }
+    }
+}
+
+/// Whether a request is one that was recorded. A report has the mappings of the box it is
+/// of, however many, and each is as one that was recorded, to whichever port.
+fn same(recorded: &Value, request: &Value) -> bool {
+    let without_mappings = |request: &Value| {
+        let mut request = request.clone();
+        let mut mappings = match request.pointer_mut("/body/mappings") {
+            Some(Value::Array(mappings)) => mem::take(mappings),
+            _ => Vec::new(),
+        };
+        for mapping in &mut mappings {
+            if mapping["port"].is_u64() {
+                mapping["port"] = json!("<port>");
+            }
+        }
+        (request, mappings)
+    };
+    let (recorded, recorded_mappings) = without_mappings(recorded);
+    let (request, mappings) = without_mappings(request);
+    recorded == request && mappings.iter().all(|it| recorded_mappings.contains(it))
+}
+
+impl Inner {
+    /// The node that signed a request, or nobody for one that a box sends before it is
+    /// a node.
+    fn signer(&mut self, parts: &Parts, body: &[u8]) -> Result<String, String> {
+        let header = |name: &str| {
+            let value = parts.headers.get(name);
+            let value = value.and_then(|value| value.to_str().ok());
+            value.ok_or_else(|| format!("no {name}"))
+        };
+        let Ok(authorization) = header("authorization") else {
+            return match header("x-amz-target") {
+                Ok("AmazonSSM.RegisterManagedInstance") => Ok(String::new()),
+                _ => Err("not signed".into()),
+            };
+        };
+        let parameters = authorization.strip_prefix("AWS4-HMAC-SHA256 ");
+        let parameters: HashMap<_, _> = parameters
+            .ok_or("no such algorithm")?
+            .split(", ")
+            .filter_map(|parameter| parameter.split_once('='))
+            .collect();
+        let parameter = |name: &str| parameters.get(name).copied().ok_or(format!("no {name}"));
+        let names = parameter("SignedHeaders")?;
+        let signature = parameter("Signature")?;
+        self.secrets.push(signature.to_owned());
+        let (who, scope) = parameter("Credential")?.split_once('/').ok_or("no scope")?;
+        let [date, region, service, version] = scope.split('/').collect::<Vec<_>>()[..] else {
+            return Err("no scope".into());
+        };
+        let time = header("x-amz-date")?;
+        if !time.starts_with(date) || (region, version) != ("us-east-1", "aws4_request") {
+            return Err(format!("the scope is {scope}"));
+        }
+        let expected = match parts.uri.path() {
+            "/" => "ssm",
+            "/report" => "execute-api",
+            _ => "ssmmessages",
+        };
+        if service != expected {
+            return Err(format!("signed for {service}"));
+        }
+
+        let mut lines = String::new();
+        for name in names.split(';') {
+            lines += &format!("{name}:{}\n", header(name)?.trim());
+        }
+        for needed in ["host", "x-amz-date"] {
+            if !names.split(';').any(|name| name == needed) {
+                return Err(format!("{needed} is not signed"));
+            }
+        }
+        // Its names are in their order, and all of its characters are plain.
+        let mut query: Vec<_> = parts.uri.query().unwrap_or_default().split('&').collect();
+        query.sort();
+        let canonical = format!(
+            "{}\n{}\n{}\n{lines}\n{names}\n{}",
+            parts.method,
+            parts.uri.path().replace('@', "%40"),
+            query.join("&"),
+            hex(&Sha256::digest(body)),
+        );
+        let digest = hex(&Sha256::digest(canonical));
+        let to_sign = format!("AWS4-HMAC-SHA256\n{time}\n{scope}\n{digest}");
+
+        if let Some((public, _)) = self.nodes.get(who) {
+            let public = BASE64_STANDARD.decode(public).unwrap();
+            let public = PublicKey::from_public_key_der(&public).unwrap();
+            let verifier = VerifyingKey::<Sha256>::new_with_salt_len(public, 32);
+            let signature = BASE64_STANDARD.decode(signature).map_err(|_| "no base64")?;
+            let signature = Signature::try_from(&*signature).map_err(|_| "no signature")?;
+            let verified = verifier.verify(to_sign.as_bytes(), &signature);
+            verified.map_err(|_| "the node's signature is wrong")?;
+            return Ok(who.to_owned());
+        }
+        let Some((node, secret, token)) = self.roles.get(who) else {
+            return Err(format!("nobody is {who}"));
+        };
+        if header("x-amz-security-token")? != token {
+            return Err("the session token is another".into());
+        }
+        let key = format!("AWS4{secret}").into_bytes();
+        let key = [date, region, service, version]
+            .iter()
+            .fold(key, |key, part| authenticated(&key, part));
+        match hex(&authenticated(&key, &to_sign)) == signature {
+            true => Ok(node.clone()),
+            false => Err("the role's signature is wrong".into()),
+        }
+    }
+
+    /// Makes what a call is answered with.
+    fn names(
+        &mut self,
+        what: &str,
+        node: &str,
+        parts: &Parts,
+        body: &[u8],
+    ) -> Result<Names, String> {
+        let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        let text = |name: &str| body[name].as_str().unwrap_or_default().to_owned();
+        let path = parts.uri.path();
+        let id = path.rsplit('/').next().unwrap_or_default();
+        let mut names = Names::new();
+        match what {
+            "RegisterManagedInstance" => {
+                let (public, fingerprint) = (text("PublicKey"), text("Fingerprint"));
+                self.secrets.push(text("ActivationCode"));
+                self.secrets.push(text("ActivationId"));
+                self.secrets.push(fingerprint.clone());
+                self.made += 1;
+                let id = format!("mi-0123456789abcde{:02}", self.made);
+                self.nodes.insert(id.clone(), (public, fingerprint));
+                names.insert("InstanceId", json!(id));
+            }
+            "RequestManagedInstanceRoleToken" => {
+                let fingerprint = self.nodes.get(node).map(|(_, fingerprint)| fingerprint);
+                if fingerprint != Some(&text("Fingerprint")) {
+                    return Err("the fingerprint is another".into());
+                }
+                let (id, secret, token) =
+                    (self.make("ASIA"), self.make("secret"), self.make("session"));
+                let role = (node.to_owned(), secret.clone(), token.clone());
+                self.roles.insert(id.clone(), role);
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+                let expires = now.as_secs() + self.lifetime.unwrap_or(3600);
+                names.insert("AccessKeyId", json!(id));
+                names.insert("SecretAccessKey", json!(secret));
+                names.insert("SessionToken", json!(token));
+                names.insert("TokenExpirationDate", json!(expires as f64));
+                names.insert("UpdateKeyPair", json!(self.rotate));
+            }
+            "UpdateInstanceInformation" => {
+                if text("InstanceId") != node {
+                    return Err("the node is another".into());
+                }
+            }
+            "POST report" => {
+                let lowest = self.lowest.as_deref();
+                let lowest = lowest.unwrap_or(env!("CARGO_PKG_VERSION"));
+                names.insert("lowest_agent_version", json!(lowest));
+            }
+            "POST control-channel" | "POST data-channel" => {
+                let token = self.make("token");
+                self.tokens.insert(token.clone(), path.to_owned());
+                names.insert("TokenValue", json!(token));
+            }
+            _ => {
+                names.insert("InstanceId", json!(node));
+                self.made += 1;
+                let session = format!("someone@example.com-{}", self.made);
+                names.insert("SessionId", json!(session));
+            }
+        }
+        if path.starts_with("/v1/control-channel/") && id != node {
+            return Err("the node is another".into());
+        }
+        Ok(names)
+    }
+
+    /// Checks what a frame says that a recording leaves out.
+    fn sent(&mut self, path: &str, frame: &Frame, first: bool) {
+        if !first {
+            return;
+        }
+        let Frame::Text(text) = frame else {
+            return self.problems.push("a channel does not open in text".into());
+        };
+        let open: Value = serde_json::from_str(text).unwrap();
+        let token = open["TokenValue"].as_str().unwrap_or_default();
+        if self.tokens.get(token).map(String::as_str) != Some(path) {
+            self.problems.push(format!("the token is not {path}'s"));
+        }
+        let pinned = include_str!("../../../../upstream/aws-agent/version.txt").trim();
+        if path.starts_with("/v1/control-channel/") && open["AgentVersion"] != pinned {
+            self.problems.push("the agent's version is another".into());
+        }
+    }
+}
+
+/// A recorded message as it crosses the wire.
+fn message(recorded: &Value, names: &Names) -> Vec<u8> {
+    let payload = filled(&recorded["payload"], names);
+    let flags = recorded["flags"].as_u64().unwrap();
+    framed(recorded["type"].as_str().unwrap(), flags, &payload)
+}
+
+/// A message as AWS frames it: all numbers big-endian.
+fn framed(kind: &str, flags: u64, payload: &Value) -> Vec<u8> {
+    let payload = payload.to_string();
+    let mut bytes = 116u32.to_be_bytes().to_vec();
+    bytes.extend(format!("{kind:32}").bytes());
+    bytes.extend(1u32.to_be_bytes());
+    bytes.extend(1_764_650_698_151u64.to_be_bytes());
+    bytes.extend(0u64.to_be_bytes());
+    bytes.extend(flags.to_be_bytes());
+    bytes.extend([7; 16]);
+    bytes.extend(Sha256::digest(&payload));
+    bytes.extend(0u32.to_be_bytes());
+    bytes.extend((payload.len() as u32).to_be_bytes());
+    bytes.extend(payload.bytes());
+    bytes
+}
+
+/// What is recorded, with something in place of each name that stands for something.
+fn filled(recorded: &Value, names: &Names) -> Value {
+    match recorded {
+        Value::Object(fields) => {
+            let filled = |(name, value): (&String, &Value)| match names.get(&**name) {
+                Some(made) if !made.is_string() => (name.clone(), made.clone()),
+                _ => (name.clone(), self::filled(value, names)),
+            };
+            fields.iter().map(filled).collect()
+        }
+        Value::Array(values) => values.iter().map(|value| filled(value, names)).collect(),
+        Value::String(text) => match text.strip_prefix('<').and_then(|it| it.strip_suffix('>')) {
+            Some(name) => names
+                .get(name)
+                .cloned()
+                .unwrap_or(json!(format!("a {name}"))),
+            // A document inside the document.
+            None => match serde_json::from_str::<Value>(text) {
+                Ok(inner @ Value::Object(_)) => json!(filled(&inner, names).to_string()),
+                _ => json!(text),
+            },
+        },
+        other => other.clone(),
+    }
+}
+
+fn filled_xml(recorded: &str, names: &Names) -> String {
+    let mut filled = recorded.to_owned();
+    for (name, made) in names {
+        filled = filled.replace(&format!("({name})"), made.as_str().unwrap_or_default());
+    }
+    filled
+}
+
+fn authenticated(key: &[u8], text: &str) -> Vec<u8> {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    hmac::sign(&key, text.as_bytes()).as_ref().to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}

@@ -14,8 +14,19 @@ use zae_tunnel_types::{NotAName, TunnelName};
 #[derive(Debug)]
 pub(crate) enum Refusal {
     SignInNeeded,
+    /// Whoever signed the call is no managed node of this deployment.
+    NotANode,
+    /// The node is of no such tunnel, whoever's it is.
+    NotYourTunnel,
+    /// The tunnel has reported since the report was sent.
+    ReportOutdated,
+    /// AWS does not list the node, which it does once the node has sent a heartbeat.
+    NodeUnknown,
     NotFound,
-    InvalidRequest,
+    /// Whatever it is that the caller does not have, and whoever does.
+    NoSuchMapping,
+    /// The body is not what the call takes, for this reason.
+    InvalidRequest(String),
     InvalidName(NotAName),
     NameTaken {
         name: TunnelName,
@@ -29,7 +40,19 @@ pub(crate) enum Refusal {
         /// The seconds until another can be given.
         wait: u64,
     },
+    TunnelOffline(TunnelName, Offline),
+    /// The tunnel's agent and the client have none in common.
+    ProtocolUnsupported(TunnelName),
     Unavailable,
+}
+
+/// Why a tunnel is offline.
+#[derive(Debug)]
+pub(crate) enum Offline {
+    /// Its agent has not told the broker what a session needs.
+    NeverReported,
+    /// Its agent holds no channel to AWS.
+    NotConnected,
 }
 
 impl Refusal {
@@ -37,11 +60,18 @@ impl Refusal {
     fn code(&self) -> (StatusCode, &'static str) {
         match self {
             Refusal::SignInNeeded => (StatusCode::UNAUTHORIZED, "sign_in_needed"),
+            Refusal::NotANode => (StatusCode::FORBIDDEN, "not_a_node"),
+            Refusal::NotYourTunnel => (StatusCode::FORBIDDEN, "not_your_tunnel"),
+            Refusal::ReportOutdated => (StatusCode::CONFLICT, "report_outdated"),
+            Refusal::NodeUnknown => (StatusCode::SERVICE_UNAVAILABLE, "node_unknown"),
             Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Refusal::InvalidRequest => (StatusCode::BAD_REQUEST, "invalid_request"),
+            Refusal::NoSuchMapping => (StatusCode::NOT_FOUND, "no_such_mapping"),
+            Refusal::InvalidRequest(_) => (StatusCode::BAD_REQUEST, "invalid_request"),
             Refusal::InvalidName(_) => (StatusCode::BAD_REQUEST, "invalid_name"),
             Refusal::NameTaken { .. } => (StatusCode::CONFLICT, "name_taken"),
             Refusal::CapReached { .. } => (StatusCode::TOO_MANY_REQUESTS, "cap_reached"),
+            Refusal::TunnelOffline(..) => (StatusCode::CONFLICT, "tunnel_offline"),
+            Refusal::ProtocolUnsupported(_) => (StatusCode::CONFLICT, "protocol_unsupported"),
             Refusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         }
     }
@@ -64,8 +94,24 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::SignInNeeded => f.write_str("the call carries no person's access token"),
+            Refusal::NotANode => f.write_str(
+                "the call is not signed by a managed node of this deployment: only the agent of \
+                 a tunnel reports it",
+            ),
+            Refusal::NotYourTunnel => f.write_str(
+                "the broker has no such tunnel that this node registered: register it again",
+            ),
+            Refusal::ReportOutdated => {
+                f.write_str("the broker has a newer report of this tunnel, by the box's own clock")
+            }
+            Refusal::NodeUnknown => f.write_str("AWS does not list this node yet: try again"),
             Refusal::NotFound => f.write_str("the broker has no such call"),
-            Refusal::InvalidRequest => f.write_str("the call's body is not what it takes"),
+            Refusal::NoSuchMapping => {
+                f.write_str("you have no tunnel of this name with this mapping")
+            }
+            Refusal::InvalidRequest(why) => {
+                write!(f, "the call's body is not what it takes: {why}")
+            }
             Refusal::InvalidName(why) => why.fmt(f),
             Refusal::NameTaken {
                 name,
@@ -87,6 +133,18 @@ impl fmt::Display for Refusal {
                 count((*limit).into(), "registration code"),
                 count(life.as_secs().div_ceil(60), "minute"),
                 count(wait.div_ceil(60), "minute"),
+            ),
+            Refusal::TunnelOffline(name, Offline::NotConnected) => {
+                write!(f, "your tunnel {name} is offline: its agent is not running")
+            }
+            Refusal::TunnelOffline(name, Offline::NeverReported) => write!(
+                f,
+                "your tunnel {name} is offline: its agent has not reported its key yet",
+            ),
+            Refusal::ProtocolUnsupported(name) => write!(
+                f,
+                "the client and the agent of your tunnel {name} have no protocol in common: \
+                 update the older one",
             ),
             Refusal::Unavailable => f.write_str("the broker cannot do it now: try again"),
         }

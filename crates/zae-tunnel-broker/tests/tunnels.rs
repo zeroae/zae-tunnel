@@ -3,6 +3,7 @@
 #![cfg(target_os = "linux")]
 
 mod emulator;
+#[allow(dead_code)]
 mod faults;
 mod gateway;
 
@@ -673,9 +674,14 @@ async fn a_call_with_no_persons_verified_token_is_not_served() {
         json!({"iam": {"userId": format!("AROAEXAMPLE:{ALICE}"), "accountId": "111122223333"}}),
         json!({"lambda": {"sub": ALICE}}),
     ] {
-        for method in ["GET", "POST"] {
+        for (method, path) in [
+            ("GET", "/tunnels"),
+            ("POST", "/tunnels"),
+            ("POST", "/check"),
+            ("POST", "/sessions"),
+        ] {
             let body = json!({"name": "home"}).to_string();
-            let mut event = event(ALICE, method, "/tunnels", &body);
+            let mut event = event(ALICE, method, path, &body);
             event["requestContext"]["authorizer"] = authorizer.clone();
             let answer = deployment.event(&event).await;
             assert_eq!(answer.status, 401, "{authorizer} {answer:?}");

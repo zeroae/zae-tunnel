@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 aws-credential-types = "1.3.1"
 aws-sdk-dynamodb = { version = "1.141.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-kms = { version = "1.134.0", default-features = false, features = ["rt-tokio"] }
 aws-sdk-ssm = { version = "1.140.0", default-features = false, features = ["rt-tokio"] }
 aws-smithy-async = "1.3.1"
 # With ring, as the client's TLS is, because the other choices need more than a C
@@ -21,18 +22,23 @@ aws-smithy-runtime-api = { version = "1.22.1", default-features = false, feature
 aws-smithy-types = "1.9.5"
 aws-types = "1.7.0"
 lambda_http = { version = "1.3.2", default-features = false, features = ["apigw_http", "tracing"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 serde = { version = "1", features = ["derive"] }
 serde_dynamo = { version = "4.3.0", features = ["aws-sdk-dynamodb+1"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+sha2 = { version = "0.11", default-features = false }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # What the SDK and Lambda's runtime log below this level holds tokens and codes, so
 # no setting of the Lambda's turns it on.
 tracing = { version = "0.1", default-features = false, features = ["max_level_info"] }
 uuid = { version = "1.29.3", features = ["v4"] }
+zae-tunnel-grant = { path = "../zae-tunnel-grant" }
 zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+p256 = { version = "0.14", default-features = false, features = ["alloc"] }
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["net", "sync", "test-util", "time"] }
 

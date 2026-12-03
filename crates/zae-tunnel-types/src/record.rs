@@ -4,7 +4,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Mapping, TunnelId, TunnelName};
+use zae_tunnel_grant::{Protocol, PublicKey};
+
+use crate::{MappingName, Mappings, SessionId, TunnelId, TunnelName, mapping::copy};
 
 /// Who owns a tunnel. A person is the only kind so far, and its kind is in what is
 /// written of it, so another can come beside it.
@@ -33,7 +35,8 @@ pub struct Key {
 
 /// How long the table keeps an item. It is the attribute `kept` of every item, the one
 /// that DynamoDB's own expiry reads: a time, in seconds since 1970, after which
-/// DynamoDB removes the item, or the managed node that keeps it there for good.
+/// DynamoDB removes the item, or what keeps it there for good: a tunnel's managed node,
+/// or what AWS calls a session.
 ///
 /// DynamoDB passes over an item whose attribute is not a number. So writing the node
 /// is all it takes to keep a registered tunnel, and it leaves no time behind.
@@ -71,12 +74,30 @@ pub struct TunnelRecord {
     /// node has no time at which DynamoDB removes it.
     pub kept: Kept,
     /// A copy: the box's own list is the one that counts.
-    pub mappings: Vec<Mapping>,
+    #[serde(deserialize_with = "copy")]
+    pub mappings: Mappings,
+    /// The tunnel's public encryption key, once its agent has reported it. Until then
+    /// no session to the tunnel starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<PublicKey>,
+    /// What the tunnel's agent can encrypt a session with, the best first, as it
+    /// reported. Empty until then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protocols: Vec<Protocol>,
+    /// When the agent sent the report that its mappings, its key and its protocols are of,
+    /// as [`TunnelReport`](crate::TunnelReport) has it. None is taken that it sent before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported: Option<u64>,
 }
 
 impl TunnelRecord {
     /// What the sort key of every tunnel's item begins with.
     pub const PREFIX: &str = "tunnel#";
+
+    /// The table's index, which has the keys of every item with an `id`, by that and the
+    /// sort key. A tunnel's item is found in it by what a box knows of the tunnel, which
+    /// is not its owner.
+    pub const INDEX: &str = "ids";
 
     /// The partition key of everything an owner has.
     pub fn partition(owner: &Owner) -> String {
@@ -96,6 +117,11 @@ impl TunnelRecord {
             Kept::For(node) => Some(node),
             Kept::Until(_) => None,
         }
+    }
+
+    /// Whether its box reported a mapping of this name.
+    pub fn has(&self, mapping: &MappingName) -> bool {
+        self.mappings.target(mapping.as_str()).is_some()
     }
 }
 
@@ -131,5 +157,59 @@ impl CountedCode {
 impl fmt::Display for CountedCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}#{}", self.expires, self.tunnel)
+    }
+}
+
+/// A session's item. It is beside its owner's tunnels, so one read of a key says
+/// whether a session is the caller's, and one query for all that begin with `PREFIX`
+/// has the owner's sessions, and among them those to one tunnel.
+///
+/// It is written before AWS is asked to start the session, with the time to go, and
+/// `kept` is set to AWS's id for the session once AWS has answered. So there is an item
+/// for every session that AWS may have started, and one with AWS's id for every session
+/// that a client was given. One with a time is of a start under way, or of one that
+/// nobody knows the outcome of: no client has that session's token, and AWS ends it
+/// when nothing is heard of it for its idle timeout. It can be told from others by its
+/// `Reason`, which is this session's id.
+///
+/// Whoever learns that a session ended deletes its item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRecord {
+    #[serde(flatten)]
+    pub key: Key,
+    pub id: SessionId,
+    /// The tunnel it is to.
+    pub tunnel: TunnelId,
+    /// The tunnel's name.
+    pub name: TunnelName,
+    /// The tunnel's managed node.
+    pub node: String,
+    /// The client's key, which a further grant for the session is bound to.
+    pub client_key: PublicKey,
+    /// What encrypts the session, which a further grant names.
+    pub protocol: Protocol,
+    /// When it was asked for, in seconds since 1970.
+    pub started: u64,
+    /// AWS's id for the session, or until when the item stays while there is none.
+    pub kept: Kept,
+}
+
+impl SessionRecord {
+    /// What the sort key of every session's item begins with.
+    pub const PREFIX: &str = "session#";
+
+    pub fn key(owner: &Owner, id: &SessionId) -> Key {
+        Key {
+            pk: TunnelRecord::partition(owner),
+            sk: format!("{}{id}", SessionRecord::PREFIX),
+        }
+    }
+
+    /// What AWS calls the session, once it is known to have started.
+    pub fn aws_id(&self) -> Option<&str> {
+        match &self.kept {
+            Kept::For(id) => Some(id),
+            Kept::Until(_) => None,
+        }
     }
 }

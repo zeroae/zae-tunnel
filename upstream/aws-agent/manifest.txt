@@ -1,0 +1,365 @@
+agent/session/config/config.go const SessionServiceName = "MessageGatewayService"
+agent/session/config/config.go const DotDelimiter = "."
+agent/session/config/config.go const ServiceName = "ssmmessages"
+agent/session/config/config.go const HttpsPrefix = "https://"
+agent/session/config/config.go const WebSocketPrefix = "wss://"
+agent/session/config/config.go const ControlChannel = "control-channel"
+agent/session/config/config.go const DataChannel = "data-channel"
+agent/session/config/config.go const StreamQueryParameter = "stream"
+agent/session/config/config.go const RoleQueryParameter = "role"
+agent/session/config/config.go const APIVersion = "v1"
+agent/session/config/config.go const RolePublishSubscribe = "publish_subscribe"
+agent/session/config/config.go const RoleSubscribe = "subscribe"
+agent/session/config/config.go const MessageSchemaVersion = "1.0"
+agent/session/config/config.go const RetryAttempt = 5
+agent/session/config/config.go const DefaultTransmissionTimeout = 200 * time.Millisecond
+agent/session/config/config.go const DefaultRoundTripTime = 100 * time.Millisecond
+agent/session/config/config.go const DefaultRoundTripTimeVariation = 0
+agent/session/config/config.go const ResendSleepInterval = 100 * time.Millisecond
+agent/session/config/config.go const WebSocketPingInterval = 54 * time.Second
+agent/session/config/config.go const WebSocketPongWaitTimeout = 60 * time.Second
+agent/session/config/config.go const StreamDataPayloadSize = 1024
+agent/session/config/config.go const OutgoingMessageBufferCapacity = 100000
+agent/session/config/config.go const IncomingMessageBufferCapacity = 100000
+agent/session/config/config.go const ControlChannelWriteBufferSizeLimit = 142000
+agent/session/config/config.go const ControlChannelHandshakeTimeoutOffset = 5 * time.Second
+agent/session/config/config.go const RTTConstant = 1.0 / 8.0
+agent/session/config/config.go const RTTVConstant = 1.0 / 4.0
+agent/session/config/config.go const ClockGranularity = 10 * time.Millisecond
+agent/session/config/config.go const MaxTransmissionTimeout = 1 * time.Second
+agent/session/config/config.go const RetryGeometricRatio = 2
+agent/session/config/config.go const RetryJitterRatio = 0.5
+agent/session/config/config.go const ControlChannelNumMaxRetries = -1
+agent/session/config/config.go const ControlChannelRetryInitialDelayMillis = 5000
+agent/session/config/config.go const ControlChannelRetryMaxIntervalMillis = 1000 * 60 * 40
+agent/session/config/config.go const DataChannelNumMaxAttempts = 5
+agent/session/config/config.go const DataChannelRetryInitialDelayMillis = 100
+agent/session/config/config.go const DataChannelRetryMaxIntervalMillis = 5000
+agent/session/config/config.go const SessionAlreadyTerminatedError = "Session is already terminated"
+agent/session/config/config.go const IpcFileName = "ipcTempFile"
+agent/session/config/config.go const LogFileName = "logTempFile"
+agent/session/config/config.go const ExecOutputFileName = "output"
+agent/session/config/config.go const LogFileExtension = ".log"
+agent/session/config/config.go const ScreenBufferSize = 30000
+agent/session/config/config.go const Exit = "exit"
+agent/session/config/config.go const ResumeReadExitCode = -1
+agent/session/config/config.go const LocalPortForwarding = "LocalPortForwarding"
+agent/session/config/config.go const CloudWatchEncryptionErrorMsg = "We couldn't start the session because encryption is not set up on the selected CloudWatch Logs log group. Either encrypt the log group or choose an option to enable logging without encryption."
+agent/session/config/config.go const UnsupportedPowerShellVersionForStreamingErrorMsg = "The PowerShell version installed on the instance doesn\u{2019}t support streaming logs to CloudWatch. Updated PowerShell to version 5.1 or later to stream session data to CloudWatch."
+agent/session/config/config.go const PowerShellTranscriptLoggingEnabledErrorMsg = "The PowerShell Transcription policy setting is configured on the instance. Update PowerShell Transcription policy setting to 'Not Configured' to stream session data to CloudWatch."
+agent/session/config/config.go const S3EncryptionErrorMsg = "We couldn't start the session because encryption is not set up on the selected Amazon S3 bucket. Either encrypt the bucket or choose an option to enable logging without encryption."
+agent/session/contracts/model.go const ChannelClosedMessage string = "channel_closed"
+agent/session/contracts/model.go const AcknowledgeMessage string = "acknowledge"
+agent/session/contracts/model.go const AgentSessionState string = "agent_session_state"
+agent/session/contracts/model.go const OutputStreamDataMessage string = "output_stream_data"
+agent/session/contracts/model.go const InputStreamDataMessage string = "input_stream_data"
+agent/session/contracts/model.go const PausePublicationMessage string = "pause_publication"
+agent/session/contracts/model.go const StartPublicationMessage string = "start_publication"
+agent/session/contracts/model.go const InteractiveShellMessage string = "interactive_shell"
+agent/session/contracts/model.go const TaskCompleteMessage string = "agent_task_complete"
+agent/session/contracts/model.go const TaskAcknowledgeMessage string = "agent_task_acknowledge"
+agent/session/contracts/model.go const AgentJobMessage string = "agent_job"
+agent/session/contracts/model.go const AgentJobAcknowledgeMessage string = "agent_job_ack"
+agent/session/contracts/model.go const AgentJobReply string = "agent_job_reply"
+agent/session/contracts/model.go const AgentJobReplyAck string = "agent_job_reply_ack"
+agent/session/contracts/model.go type ShellProperties struct
+agent/session/contracts/model.go ShellProperties.Windows ShellConfig `json:"windows" yaml:"windows"`
+agent/session/contracts/model.go ShellProperties.Linux ShellConfig `json:"linux" yaml:"linux"`
+agent/session/contracts/model.go ShellProperties.MacOS ShellConfig `json:"macos" yaml:"macos"`
+agent/session/contracts/model.go type ShellConfig struct
+agent/session/contracts/model.go ShellConfig.Commands string `json:"commands" yaml:"commands"`
+agent/session/contracts/model.go ShellConfig.RunAsElevated bool `json:"runAsElevated" yaml:"runAsElevated"`
+agent/session/contracts/model.go ShellConfig.SeparateOutputStream interface{} `json:"separateOutputStream" yaml:"separateOutputStream"`
+agent/session/contracts/model.go ShellConfig.StdOutSeparatorPrefix string `json:"stdOutSeparatorPrefix" yaml:"stdOutSeparatorPrefix"`
+agent/session/contracts/model.go ShellConfig.StdErrSeparatorPrefix string `json:"stdErrSeparatorPrefix" yaml:"stdErrSeparatorPrefix"`
+agent/session/contracts/model.go type PayloadMessageBase struct
+agent/session/contracts/model.go PayloadMessageBase.HeaderLength uint32
+agent/session/contracts/model.go PayloadMessageBase.PayloadDigest []byte
+agent/session/contracts/model.go PayloadMessageBase.PayloadLength uint32
+agent/session/contracts/model.go PayloadMessageBase.Payload []byte
+agent/session/contracts/model.go type TaskMessageBase struct
+agent/session/contracts/model.go TaskMessageBase.MessageType string
+agent/session/contracts/model.go TaskMessageBase.SchemaVersion uint32
+agent/session/contracts/model.go TaskMessageBase.CreatedDate uint64
+agent/session/contracts/model.go TaskMessageBase.MessageId string
+agent/session/contracts/model.go TaskMessageBase.TaskId string
+agent/session/contracts/model.go TaskMessageBase.Topic string
+agent/session/contracts/model.go type MGSPayload struct
+agent/session/contracts/model.go MGSPayload.Payload string `json:"Content"`
+agent/session/contracts/model.go MGSPayload.TaskId string `json:"TaskId"`
+agent/session/contracts/model.go MGSPayload.Topic string `json:"Topic"`
+agent/session/contracts/model.go MGSPayload.SchemaVersion int `json:"SchemaVersion"`
+agent/session/contracts/model.go type AgentTaskPayload struct
+agent/session/contracts/model.go AgentTaskPayload.DocumentName string `json:"DocumentName"`
+agent/session/contracts/model.go AgentTaskPayload.DocumentContent contracts.SessionDocumentContent `json:"DocumentContent"`
+agent/session/contracts/model.go AgentTaskPayload.SessionId string `json:"SessionId"`
+agent/session/contracts/model.go AgentTaskPayload.Parameters map[string]interface{} `json:"Parameters"`
+agent/session/contracts/model.go AgentTaskPayload.RunAsUser string `json:"RunAsUser"`
+agent/session/contracts/model.go AgentTaskPayload.SessionOwner string `json:"SessionOwner"`
+agent/session/contracts/model.go type AgentJobPayload struct
+agent/session/contracts/model.go AgentJobPayload.Payload string `json:"Content"`
+agent/session/contracts/model.go AgentJobPayload.JobId string `json:"JobId"`
+agent/session/contracts/model.go AgentJobPayload.Topic string `json:"Topic"`
+agent/session/contracts/model.go AgentJobPayload.SchemaVersion int `json:"SchemaVersion"`
+agent/session/contracts/model.go type AgentJobReplyContent struct
+agent/session/contracts/model.go AgentJobReplyContent.SchemaVersion int `json:"schemaVersion"`
+agent/session/contracts/model.go AgentJobReplyContent.JobId string `json:"jobId"`
+agent/session/contracts/model.go AgentJobReplyContent.Content string `json:"content"`
+agent/session/contracts/model.go AgentJobReplyContent.Topic string `json:"topic"`
+agent/session/contracts/model.go type AgentJobAck struct
+agent/session/contracts/model.go AgentJobAck.JobId string `json:"jobId"`
+agent/session/contracts/model.go AgentJobAck.MessageId string `json:"acknowledgedMessageId"`
+agent/session/contracts/model.go AgentJobAck.CreatedDate string `json:"createdDate"`
+agent/session/contracts/model.go AgentJobAck.StatusCode string `json:"statusCode"`
+agent/session/contracts/model.go AgentJobAck.ErrorMessage string `json:"errorMessage"`
+agent/session/contracts/model.go type AcknowledgeContent struct
+agent/session/contracts/model.go AcknowledgeContent.MessageType string `json:"AcknowledgedMessageType"`
+agent/session/contracts/model.go AcknowledgeContent.MessageId string `json:"AcknowledgedMessageId"`
+agent/session/contracts/model.go AcknowledgeContent.SequenceNumber int64 `json:"AcknowledgedMessageSequenceNumber"`
+agent/session/contracts/model.go AcknowledgeContent.IsSequentialMessage bool `json:"IsSequentialMessage"`
+agent/session/contracts/model.go type AgentSessionStateContent struct
+agent/session/contracts/model.go AgentSessionStateContent.SchemaVersion int `json:"SchemaVersion"`
+agent/session/contracts/model.go AgentSessionStateContent.SessionState string `json:"SessionState"`
+agent/session/contracts/model.go AgentSessionStateContent.SessionId string `json:"SessionId"`
+agent/session/contracts/model.go type ChannelClosed struct
+agent/session/contracts/model.go ChannelClosed.MessageType string `json:"MessageType"`
+agent/session/contracts/model.go ChannelClosed.MessageId string `json:"MessageId"`
+agent/session/contracts/model.go ChannelClosed.DestinationId string `json:"DestinationId"`
+agent/session/contracts/model.go ChannelClosed.SessionId string `json:"SessionId"`
+agent/session/contracts/model.go ChannelClosed.SchemaVersion int `json:"SchemaVersion"`
+agent/session/contracts/model.go ChannelClosed.CreatedDate string `json:"CreatedDate"`
+agent/session/contracts/model.go type AgentTaskCompletePayload struct
+agent/session/contracts/model.go AgentTaskCompletePayload.SchemaVersion int `json:"SchemaVersion"`
+agent/session/contracts/model.go AgentTaskCompletePayload.TaskId string `json:"TaskId"`
+agent/session/contracts/model.go AgentTaskCompletePayload.Topic string `json:"Topic"`
+agent/session/contracts/model.go AgentTaskCompletePayload.FinalTaskStatus string `json:"FinalTaskStatus"`
+agent/session/contracts/model.go AgentTaskCompletePayload.IsRoutingFailure bool `json:"IsRoutingFailure"`
+agent/session/contracts/model.go AgentTaskCompletePayload.AwsAccountId string `json:"AwsAccountId"`
+agent/session/contracts/model.go AgentTaskCompletePayload.InstanceId string `json:"InstanceId"`
+agent/session/contracts/model.go AgentTaskCompletePayload.Output string `json:"Output"`
+agent/session/contracts/model.go AgentTaskCompletePayload.S3Bucket string `json:"S3Bucket"`
+agent/session/contracts/model.go AgentTaskCompletePayload.S3UrlSuffix string `json:"S3UrlSuffix"`
+agent/session/contracts/model.go AgentTaskCompletePayload.CwlGroup string `json:"CwlGroup"`
+agent/session/contracts/model.go AgentTaskCompletePayload.CwlStream string `json:"CwlStream"`
+agent/session/contracts/model.go AgentTaskCompletePayload.RetryNumber int `json:"RetryNumber"`
+agent/session/contracts/model.go type AgentJobReplyAckContent struct
+agent/session/contracts/model.go AgentJobReplyAckContent.JobId string `json:"jobId"`
+agent/session/contracts/model.go AgentJobReplyAckContent.AcknowledgedMessageId string `json:"acknowledgedMessageId"`
+agent/session/contracts/model.go type AcknowledgeTaskContent struct
+agent/session/contracts/model.go AcknowledgeTaskContent.SchemaVersion int `json:"SchemaVersion"`
+agent/session/contracts/model.go AcknowledgeTaskContent.MessageId string `json:"MessageId"`
+agent/session/contracts/model.go AcknowledgeTaskContent.TaskId string `json:"TaskId"`
+agent/session/contracts/model.go AcknowledgeTaskContent.Topic string `json:"Topic"`
+agent/session/contracts/model.go type SessionPluginResultOutput struct
+agent/session/contracts/model.go SessionPluginResultOutput.Output string
+agent/session/contracts/model.go SessionPluginResultOutput.S3Bucket string
+agent/session/contracts/model.go SessionPluginResultOutput.S3UrlSuffix string
+agent/session/contracts/model.go SessionPluginResultOutput.CwlGroup string
+agent/session/contracts/model.go SessionPluginResultOutput.CwlStream string
+agent/session/contracts/model.go type PayloadType uint32
+agent/session/contracts/model.go const Output PayloadType = 1
+agent/session/contracts/model.go const Error PayloadType = 2
+agent/session/contracts/model.go const Size PayloadType = 3
+agent/session/contracts/model.go const Parameter PayloadType = 4
+agent/session/contracts/model.go const HandshakeRequest PayloadType = 5
+agent/session/contracts/model.go const HandshakeResponse PayloadType = 6
+agent/session/contracts/model.go const HandshakeComplete PayloadType = 7
+agent/session/contracts/model.go const EncChallengeRequest PayloadType = 8
+agent/session/contracts/model.go const EncChallengeResponse PayloadType = 9
+agent/session/contracts/model.go const Flag PayloadType = 10
+agent/session/contracts/model.go const StdErr PayloadType = 11
+agent/session/contracts/model.go const ExitCode PayloadType = 12
+agent/session/contracts/model.go type PayloadTypeFlag uint32
+agent/session/contracts/model.go const DisconnectToPort PayloadTypeFlag = 1
+agent/session/contracts/model.go const TerminateSession PayloadTypeFlag = 2
+agent/session/contracts/model.go const ConnectToPortError PayloadTypeFlag = 3
+agent/session/contracts/model.go type SessionStatus string
+agent/session/contracts/model.go const Connected SessionStatus = "Connected"
+agent/session/contracts/model.go const Terminating SessionStatus = "Terminating"
+agent/session/contracts/model.go type SizeData struct
+agent/session/contracts/model.go SizeData.Cols uint32 `json:"cols"`
+agent/session/contracts/model.go SizeData.Rows uint32 `json:"rows"`
+agent/session/contracts/model.go type ActionType string
+agent/session/contracts/model.go const KMSEncryption ActionType = "KMSEncryption"
+agent/session/contracts/model.go const SessionType ActionType = "SessionType"
+agent/session/contracts/model.go type ActionStatus int
+agent/session/contracts/model.go const Success ActionStatus = 1
+agent/session/contracts/model.go const Failed ActionStatus = 2
+agent/session/contracts/model.go const Unsupported ActionStatus = 3
+agent/session/contracts/model.go type KMSEncryptionRequest struct
+agent/session/contracts/model.go KMSEncryptionRequest.KMSKeyID string `json:"KMSKeyId"`
+agent/session/contracts/model.go KMSEncryptionRequest.Challenge string `json:"Challenge"`
+agent/session/contracts/model.go type KMSEncryptionResponse struct
+agent/session/contracts/model.go KMSEncryptionResponse.KMSCipherTextKey []byte `json:"KMSCipherTextKey"`
+agent/session/contracts/model.go KMSEncryptionResponse.KMSCipherTextHash []byte `json:"KMSCipherTextHash"`
+agent/session/contracts/model.go KMSEncryptionResponse.ChallengeAcknowledgement bool `json:"ChallengeAcknowledgement"`
+agent/session/contracts/model.go type SessionTypeRequest struct
+agent/session/contracts/model.go SessionTypeRequest.SessionType string `json:"SessionType"`
+agent/session/contracts/model.go SessionTypeRequest.Properties interface{} `json:"Properties"`
+agent/session/contracts/model.go type HandshakeRequestPayload struct
+agent/session/contracts/model.go HandshakeRequestPayload.AgentVersion string `json:"AgentVersion"`
+agent/session/contracts/model.go HandshakeRequestPayload.RequestedClientActions []RequestedClientAction `json:"RequestedClientActions"`
+agent/session/contracts/model.go type RequestedClientAction struct
+agent/session/contracts/model.go RequestedClientAction.ActionType ActionType `json:"ActionType"`
+agent/session/contracts/model.go RequestedClientAction.ActionParameters interface{} `json:"ActionParameters"`
+agent/session/contracts/model.go type ProcessedClientAction struct
+agent/session/contracts/model.go ProcessedClientAction.ActionType ActionType `json:"ActionType"`
+agent/session/contracts/model.go ProcessedClientAction.ActionStatus ActionStatus `json:"ActionStatus"`
+agent/session/contracts/model.go ProcessedClientAction.ActionResult json.RawMessage `json:"ActionResult"`
+agent/session/contracts/model.go ProcessedClientAction.Error string `json:"Error"`
+agent/session/contracts/model.go type HandshakeResponsePayload struct
+agent/session/contracts/model.go HandshakeResponsePayload.ClientVersion string `json:"ClientVersion"`
+agent/session/contracts/model.go HandshakeResponsePayload.ProcessedClientActions []ProcessedClientAction `json:"ProcessedClientActions"`
+agent/session/contracts/model.go HandshakeResponsePayload.Errors []string `json:"Errors"`
+agent/session/contracts/model.go type EncryptionChallengeRequest struct
+agent/session/contracts/model.go EncryptionChallengeRequest.Challenge []byte `json:"Challenge"`
+agent/session/contracts/model.go type EncryptionChallengeResponse struct
+agent/session/contracts/model.go EncryptionChallengeResponse.Challenge []byte `json:"Challenge"`
+agent/session/contracts/model.go type HandshakeCompletePayload struct
+agent/session/contracts/model.go HandshakeCompletePayload.HandshakeTimeToComplete time.Duration `json:"HandshakeTimeToComplete"`
+agent/session/contracts/model.go HandshakeCompletePayload.CustomerMessage string `json:"CustomerMessage"`
+agent/session/contracts/agentmessage.go type AgentMessage struct
+agent/session/contracts/agentmessage.go AgentMessage.HeaderLength uint32
+agent/session/contracts/agentmessage.go AgentMessage.MessageType string
+agent/session/contracts/agentmessage.go AgentMessage.SchemaVersion uint32
+agent/session/contracts/agentmessage.go AgentMessage.CreatedDate uint64
+agent/session/contracts/agentmessage.go AgentMessage.SequenceNumber int64
+agent/session/contracts/agentmessage.go AgentMessage.Flags uint64
+agent/session/contracts/agentmessage.go AgentMessage.MessageId uuid.UUID
+agent/session/contracts/agentmessage.go AgentMessage.PayloadDigest []byte
+agent/session/contracts/agentmessage.go AgentMessage.PayloadType uint32
+agent/session/contracts/agentmessage.go AgentMessage.PayloadLength uint32
+agent/session/contracts/agentmessage.go AgentMessage.Payload []byte
+agent/session/contracts/agentmessage.go const AgentMessage_HLLength = 4
+agent/session/contracts/agentmessage.go const AgentMessage_MessageTypeLength = 32
+agent/session/contracts/agentmessage.go const AgentMessage_SchemaVersionLength = 4
+agent/session/contracts/agentmessage.go const AgentMessage_CreatedDateLength = 8
+agent/session/contracts/agentmessage.go const AgentMessage_SequenceNumberLength = 8
+agent/session/contracts/agentmessage.go const AgentMessage_FlagsLength = 8
+agent/session/contracts/agentmessage.go const AgentMessage_MessageIdLength = 16
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadDigestLength = 32
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadTypeLength = 4
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadLengthLength = 4
+agent/session/contracts/agentmessage.go const AgentMessage_HLOffset = 0
+agent/session/contracts/agentmessage.go const AgentMessage_MessageTypeOffset = AgentMessage_HLOffset + AgentMessage_HLLength
+agent/session/contracts/agentmessage.go const AgentMessage_SchemaVersionOffset = AgentMessage_MessageTypeOffset + AgentMessage_MessageTypeLength
+agent/session/contracts/agentmessage.go const AgentMessage_CreatedDateOffset = AgentMessage_SchemaVersionOffset + AgentMessage_SchemaVersionLength
+agent/session/contracts/agentmessage.go const AgentMessage_SequenceNumberOffset = AgentMessage_CreatedDateOffset + AgentMessage_CreatedDateLength
+agent/session/contracts/agentmessage.go const AgentMessage_FlagsOffset = AgentMessage_SequenceNumberOffset + AgentMessage_SequenceNumberLength
+agent/session/contracts/agentmessage.go const AgentMessage_MessageIdOffset = AgentMessage_FlagsOffset + AgentMessage_FlagsLength
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadDigestOffset = AgentMessage_MessageIdOffset + AgentMessage_MessageIdLength
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadTypeOffset = AgentMessage_PayloadDigestOffset + AgentMessage_PayloadDigestLength
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadLengthOffset = AgentMessage_PayloadTypeOffset + AgentMessage_PayloadTypeLength
+agent/session/contracts/agentmessage.go const AgentMessage_PayloadOffset = AgentMessage_PayloadLengthOffset + AgentMessage_PayloadLengthLength
+agent/session/contracts/agentmessage.go const documentContent = "DocumentContent"
+agent/session/contracts/agentmessage.go const runtimeConfig = "runtimeConfig"
+agent/session/contracts/agentmessage.go const cloudwatchPlugin = "aws:cloudWatch"
+agent/session/contracts/agentmessage.go const properties = "properties"
+agent/session/contracts/agentmessage.go const parameters = "Parameters"
+agent/session/service/api.go type CreateControlChannelInput struct
+agent/session/service/api.go CreateControlChannelInput.MessageSchemaVersion *string `json:"MessageSchemaVersion" min:"1" type:"string" required:"true"`
+agent/session/service/api.go CreateControlChannelInput.RequestId *string `json:"RequestId" min:"16" type:"string" required:"true"`
+agent/session/service/api.go type CreateControlChannelOutput struct
+agent/session/service/api.go CreateControlChannelOutput.MessageSchemaVersion *string `xml:"MessageSchemaVersion"`
+agent/session/service/api.go CreateControlChannelOutput.TokenValue *string `xml:"TokenValue"`
+agent/session/service/api.go type OpenControlChannelInput struct
+agent/session/service/api.go OpenControlChannelInput.Cookie *string `json:"Cookie" min:"1" type:"string"`
+agent/session/service/api.go OpenControlChannelInput.MessageSchemaVersion *string `json:"MessageSchemaVersion" min:"1" type:"string" required:"true"`
+agent/session/service/api.go OpenControlChannelInput.RequestId *string `json:"RequestId" min:"16" type:"string" required:"true"`
+agent/session/service/api.go OpenControlChannelInput.TokenValue *string `json:"TokenValue" min:"1" type:"string" required:"true"`
+agent/session/service/api.go OpenControlChannelInput.AgentVersion *string `json:"AgentVersion" min:"1" type:"string" required:"true"`
+agent/session/service/api.go OpenControlChannelInput.PlatformType *string `json:"PlatformType" min:"1" type:"string" required:"true"`
+agent/session/service/api.go type CreateDataChannelInput struct
+agent/session/service/api.go CreateDataChannelInput.MessageSchemaVersion *string `json:"MessageSchemaVersion" min:"1" type:"string" required:"true"`
+agent/session/service/api.go CreateDataChannelInput.RequestId *string `json:"RequestId" min:"16" type:"string" required:"true"`
+agent/session/service/api.go CreateDataChannelInput.ClientId *string `json:"ClientId" min:"1" type:"string" required:"true"`
+agent/session/service/api.go type CreateDataChannelOutput struct
+agent/session/service/api.go CreateDataChannelOutput.MessageSchemaVersion *string `xml:"MessageSchemaVersion"`
+agent/session/service/api.go CreateDataChannelOutput.TokenValue *string `xml:"TokenValue"`
+agent/session/service/api.go type OpenDataChannelInput struct
+agent/session/service/api.go OpenDataChannelInput.MessageSchemaVersion *string `json:"MessageSchemaVersion" min:"1" type:"string" required:"true"`
+agent/session/service/api.go OpenDataChannelInput.RequestId *string `json:"RequestId" min:"16" type:"string" required:"true"`
+agent/session/service/api.go OpenDataChannelInput.TokenValue *string `json:"TokenValue" min:"1" type:"string" required:"true"`
+agent/session/service/api.go OpenDataChannelInput.ClientInstanceId *string `json:"ClientInstanceId" min:"1" type:"string" required:"true"`
+agent/session/service/api.go OpenDataChannelInput.ClientId *string `json:"ClientId" min:"1" type:"string" required:"true"`
+agent/session/datachannel/datachannel.go const schemaVersion = 1
+agent/session/datachannel/datachannel.go const sequenceNumber = 0
+agent/session/datachannel/datachannel.go const messageFlags = 3
+agent/session/datachannel/datachannel.go const clientVersionWithoutOutputSeparation = "1.2.295"
+agent/session/datachannel/datachannel.go const firstVersionWithOutputSeparationFeature = "1.2.312.0"
+agent/session/plugins/port/port.go const muxSupportedClientVersion = "1.1.70"
+agent/session/plugins/port/port.go const muxKeepAliveDisabledAfterThisClientVersion = "1.2.331.0"
+agent/session/plugins/port/port.go type PortParameters struct
+agent/session/plugins/port/port.go PortParameters.Host string `json:"host" yaml:"host"`
+agent/session/plugins/port/port.go PortParameters.PortNumber string `json:"portNumber" yaml:"portNumber"`
+agent/session/plugins/port/port.go PortParameters.Type string `json:"type"`
+agent/contracts/model.go type SessionInputs struct
+agent/contracts/model.go SessionInputs.S3BucketName string `json:"s3BucketName" yaml:"s3BucketName"`
+agent/contracts/model.go SessionInputs.S3KeyPrefix string `json:"s3KeyPrefix" yaml:"s3KeyPrefix"`
+agent/contracts/model.go SessionInputs.S3EncryptionEnabled interface{} `json:"s3EncryptionEnabled" yaml:"s3EncryptionEnabled"`
+agent/contracts/model.go SessionInputs.CloudWatchLogGroupName string `json:"cloudWatchLogGroupName" yaml:"cloudWatchLogGroupName"`
+agent/contracts/model.go SessionInputs.CloudWatchStreamingEnabled bool `json:"cloudWatchStreamingEnabled" yaml:"cloudWatchStreamingEnabled"`
+agent/contracts/model.go SessionInputs.CloudWatchEncryptionEnabled interface{} `json:"cloudWatchEncryptionEnabled" yaml:"cloudWatchEncryptionEnabled"`
+agent/contracts/model.go SessionInputs.KmsKeyId string `json:"kmsKeyId" yaml:"kmsKeyId"`
+agent/contracts/model.go SessionInputs.RunAsEnabled interface{} `json:"runAsEnabled" yaml:"runAsEnabled"`
+agent/contracts/model.go SessionInputs.RunAsDefaultUser string `json:"runAsDefaultUser" yaml:"runAsDefaultUser"`
+agent/contracts/model.go SessionInputs.ShellProfile ShellProfileConfig `json:"shellProfile" yaml:"shellProfile"`
+agent/contracts/model.go type SessionDocumentContent struct
+agent/contracts/model.go SessionDocumentContent.SchemaVersion string `json:"schemaVersion" yaml:"schemaVersion"`
+agent/contracts/model.go SessionDocumentContent.Description string `json:"description" yaml:"description"`
+agent/contracts/model.go SessionDocumentContent.SessionType string `json:"sessionType" yaml:"sessionType"`
+agent/contracts/model.go SessionDocumentContent.Inputs SessionInputs `json:"inputs" yaml:"inputs"`
+agent/contracts/model.go SessionDocumentContent.Parameters map[string]*Parameter `json:"parameters" yaml:"parameters"`
+agent/contracts/model.go SessionDocumentContent.Properties interface{} `json:"properties" yaml:"properties"`
+agent/appconfig/constants.go const DefaultSsmHealthFrequencyMinutes = 5
+agent/appconfig/constants.go const EC2 Provider = "EC2"
+agent/appconfig/constants.go const Azure Provider = "Azure"
+agent/appconfig/constants.go const GCP Provider = "GCP"
+agent/ssm/rsaauth/v4.go const authHeaderPrefix = "AWS4-HMAC-SHA256"
+agent/ssm/rsaauth/v4.go const timeFormat = "20060102T150405Z"
+agent/ssm/rsaauth/v4.go const shortTimeFormat = "20060102"
+agent/ssm/rsaauth/ssm_rsaV4.go const SsmAuthHeader = "SSM-AsymmetricKeyAuthorization"
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go type RegisterManagedInstanceInput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.ActivationCode *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.ActivationId *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.Fingerprint *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.IamRole *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.PublicKey *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.PublicKeyType *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.Provider *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceInput.Tags []types.Tag
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go type RegisterManagedInstanceOutput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceOutput.InstanceId *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go RegisterManagedInstanceOutput.ResultMetadata middleware.Metadata
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go type RequestManagedInstanceRoleTokenInput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenInput.Fingerprint *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go type RequestManagedInstanceRoleTokenOutput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenOutput.AccessKeyId *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenOutput.SecretAccessKey *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenOutput.SessionToken *string
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenOutput.TokenExpirationDate *time.Time
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenOutput.UpdateKeyPair *bool
+extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go RequestManagedInstanceRoleTokenOutput.ResultMetadata middleware.Metadata
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateManagedInstancePublicKey.go type UpdateManagedInstancePublicKeyInput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateManagedInstancePublicKey.go UpdateManagedInstancePublicKeyInput.NewPublicKey *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateManagedInstancePublicKey.go UpdateManagedInstancePublicKeyInput.NewPublicKeyType *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateManagedInstancePublicKey.go type UpdateManagedInstancePublicKeyOutput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateManagedInstancePublicKey.go UpdateManagedInstancePublicKeyOutput.ResultMetadata middleware.Metadata
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go type UpdateInstanceInformationInput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.AgentName *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.AgentStatus *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.AgentVersion *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.AvailabilityZone *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.AvailabilityZoneId *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.ComputerName *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.IPAddress *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.InstanceId *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.PlatformName *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.PlatformType *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.PlatformVersion *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.SourceId *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.SourceLocation *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.SourceType *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationInput.SSMConnectionChannel *string
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go type UpdateInstanceInformationOutput struct
+extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go UpdateInstanceInformationOutput.ResultMetadata middleware.Metadata

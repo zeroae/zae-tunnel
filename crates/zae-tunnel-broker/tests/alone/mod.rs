@@ -12,7 +12,7 @@ use aws_smithy_runtime_api::client::{
     orchestrator::HttpRequest,
 };
 use aws_types::{SdkConfig, region::Region};
-use zae_tunnel_broker::{Broker, Settings, SignIn, Tunnels};
+use zae_tunnel_broker::{Broker, Settings, SignIn};
 
 /// AWS, with nobody there.
 #[derive(Debug)]
@@ -42,8 +42,14 @@ pub fn broker_with(sign_in: SignIn, aws: impl HttpConnector + 'static) -> Broker
         deployment: "test".into(),
         table: "a-table".into(),
         node_role: "a-role".into(),
+        node_identity: "arn:aws:sts::111122223333:assumed-role/a-role/".into(),
+        lowest_agent_version: "0.1.0".into(),
         code_life: Duration::from_secs(600),
         code_limit: NonZeroU32::new(10).unwrap(),
+        grant_key: "a-key".into(),
+        other_grant_keys: Vec::new(),
+        document: "a-document".into(),
+        grant_life: Duration::from_secs(3600),
     };
-    Broker::new(sign_in, "the-build".into(), Tunnels::new(&config, settings))
+    Broker::new(sign_in, "the-build".into(), &config, settings)
 }

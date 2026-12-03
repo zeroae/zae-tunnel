@@ -1,6 +1,54 @@
-//! The one program of zae-tunnel. Its commands for signing in to a deployment and for
-//! an owner's tunnels are here; each takes the broker's URL, and reads everything else
-//! of the deployment from the broker:
+//! The one program of zae-tunnel: the agent on a box, and the command-line client.
+//!
+//! These commands are for a box. They need no sign-in, and no AWS credentials:
+//!
+//! - `zae-tunnel register` registers a tunnel on this box. It asks for a registration
+//!   code and does not show it, or reads it as a line of its standard input where that
+//!   is no terminal. It takes the code as no argument, since a process's arguments are
+//!   shown to every other user of the box.
+//! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
+//!   box, and each that is registered meanwhile, in the foreground until it is
+//!   stopped. It reports each to its broker, and prints a line for what happens to
+//!   each.
+//! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
+//!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
+//!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
+//!   lists this box's tunnels and their mappings, or those of the one it is given.
+//! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
+//!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
+//!   Neither needs an administrator, and a second run of either is harmless.
+//!
+//! A mapping's name is up to 63 lower case letters and digits, with single hyphens between
+//! them. Its target is a port of this box, as in `8080`, or a host and a port, as in
+//! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
+//! takes up a change within seconds and reports it to the broker, or does when it starts.
+//! Where two tunnels of one name are registered here, each is called by its id, which
+//! `mapping list` shows. A list that cannot be read, as after an edit by hand, is not
+//! written over; the agent says so, and serves the last one it could read.
+//!
+//! `service install` uses the system's own mechanism for one person, and says what it
+//! set and where the agent's log is:
+//!
+//! - On Linux, a unit of the person's systemd manager, which starts the agent again
+//!   after a failure. `install` turns lingering on for the person, so that the agent
+//!   runs while they are logged out. Where the system does not allow that, it says that
+//!   the agent stops at logout. `uninstall` turns lingering off only where `install`
+//!   turned it on. Without a systemd manager there is nothing to install.
+//! - On macOS, a LaunchAgent, which likewise starts the agent again. It runs while its
+//!   person is logged in at the screen.
+//! - On Windows, a value in the person's Run key. It runs while its person is logged
+//!   in, and a console window shows for a moment as it starts. Nothing starts it again
+//!   after a failure until the next login.
+//!
+//! What is installed starts the program from where it was when `install` ran, with the
+//! folder that was in use then. A program that is moved or removed does not start from
+//! then on, which only Linux's log says: run `service install` again from
+//! the new place. One that is replaced in its place runs on as it was until it is
+//! started again: run `service uninstall` before it is replaced, which Windows needs,
+//! and `service install` after.
+//!
+//! These are for signing in to a deployment and for an owner's tunnels. Each takes the
+//! broker's URL, and reads everything else of the deployment from the broker:
 //!
 //! - `zae-tunnel sign-in <BROKER>` signs a person in through their browser. It prints
 //!   the address it opens, so a browser that does not open can be given it by hand.
@@ -15,15 +63,19 @@
 //! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its mappings.
 //!   One that no box has registered yet is listed while its code holds.
 //!
-//! A command that fails prints an error of `zae_tunnel_client::Error` by its name, as
-//! in `sign-in needed: not signed in to https://broker.example`, and exits with 1.
+//! A command that fails says why and exits with 1. Those of the second kind print an
+//! error of `zae_tunnel_client::Error` by its name, as in `sign-in needed: not signed
+//! in to https://broker.example`.
 //!
-//! A sign-in is a refresh token, kept in a file only its user can read, one for each
-//! broker, in the `sign-in` folder of the user's own configuration folder:
-//! `~/.config/zae-tunnel` (or under `XDG_CONFIG_HOME`) on Linux,
+//! What is kept is in files that only their user can read, in the user's own
+//! configuration folder: `~/.config/zae-tunnel` (or under `XDG_CONFIG_HOME`) on Linux,
 //! `~/Library/Application Support/zae-tunnel` on macOS, `zae-tunnel` in the local
-//! profile folder (`%LOCALAPPDATA%`) on Windows. Nothing here reads, asks for or
-//! stores AWS credentials.
+//! profile folder (`%LOCALAPPDATA%`) on Windows. A sign-in is a refresh token, in a
+//! file for each broker in the `sign-in` folder there. A tunnel that is registered on
+//! this box is a file in a folder of its own in `tunnels`, with the key that proves to
+//! AWS that this box is the tunnel's and with the tunnel's encryption key. Its mappings
+//! are `mappings.json` there, beside `mappings.lock`, which a command holds. Nothing here
+//! reads, asks for or stores the AWS credentials of a person.
 //!
 //! Two environment variables change where things are:
 //!
@@ -31,25 +83,51 @@
 //!   above.
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
+//!
+//! Two more are for the agent's own tests, with `register` and `run`:
+//!
+//! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
+//!   services and the broker, as in `http://127.0.0.1:8080`.
+//! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
+//!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
+
+mod mapping;
+mod service;
 
 use std::{
     env,
-    io::{self, Write},
-    path::PathBuf,
+    ffi::OsString,
+    io::{self, BufRead, IsTerminal, Read, Write},
+    path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
+    sync::Arc,
     thread,
+    time::{Duration, Instant},
 };
 
 use clap::{Args, Parser, Subcommand};
-use zae_tunnel_client::{Client, Error, Mapping, SignIn, Tunnel};
+use zae_tunnel_agent::{
+    Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
+};
+use zae_tunnel_client::{Client, Error, SignIn, Tunnel};
+use zae_tunnel_types::RegistrationCode;
 
 const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
+const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
+const RECORD: &str = "ZAE_TUNNEL_RECORD";
+
+/// How long the agent waits for its lock, and between two attempts.
+const PATIENCE: Duration = Duration::from_secs(2);
+const PAUSE: Duration = Duration::from_millis(100);
+
+/// More than any registration code.
+const LONGEST_CODE: u64 = 64 * 1024;
 
 const ENVIRONMENT: &str = "\
 Environment:
-  ZAE_TUNNEL_CONFIG_DIR  The folder sign-ins are kept in, in place of the user's own
-                         configuration folder
+  ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in, in place of
+                         the user's own configuration folder
   ZAE_TUNNEL_BROWSER     The program run with the address to open, in place of the
                          default browser";
 
@@ -63,6 +141,23 @@ struct Arguments {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Register a tunnel on this box with a one-use code, which it asks for
+    ///
+    /// The code is not shown as it is pasted. Where the standard input is no terminal,
+    /// its first line is the code.
+    Register {
+        /// Taken only to say that the code is no argument.
+        #[arg(hide = true)]
+        not_the_code: Vec<OsString>,
+    },
+    /// Run the tunnels that are registered on this box, until stopped
+    Run,
+    /// Decide what the tunnels of this box lead to
+    #[command(subcommand)]
+    Mapping(mapping::Commands),
+    /// Start the agent when you log in, or undo that
+    #[command(subcommand)]
+    Service(service::Commands),
     /// Sign in to a deployment through your browser
     SignIn(Deployment),
     /// Say whether you are signed in to a deployment
@@ -114,6 +209,23 @@ fn main() -> ExitCode {
 /// Runs a command, and returns what it says or the error to print.
 async fn run(command: Commands) -> Result<String, String> {
     match command {
+        Commands::Register { not_the_code } => {
+            if !not_the_code.is_empty() {
+                return Err(
+                    "a registration code is no argument: other users of this box \
+                            could see it\nTo register a tunnel: zae-tunnel register"
+                        .into(),
+                );
+            }
+            register().await
+        }
+        Commands::Run => run_in_foreground().await,
+        Commands::Mapping(command) => {
+            let folder = folder()?;
+            let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
+            mapping::run(command, &tunnels(&folder), runs)
+        }
+        Commands::Service(command) => service::run(&command).await,
         Commands::SignIn(Deployment { broker }) => {
             let sign_in = sign_in(&broker)?;
             sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
@@ -151,6 +263,144 @@ async fn run(command: Commands) -> Result<String, String> {
     }
 }
 
+async fn register() -> Result<String, String> {
+    let folder = folder()?;
+    let service = service()?;
+    let code = read_code().map_err(|error| format!("no code can be read: {error}"))?;
+    let code: RegistrationCode = code.parse().map_err(|error| format!("{error}"))?;
+    let tunnels = tunnels(&folder);
+    let registered = zae_tunnel_agent::register(&code, &tunnels, &service).await;
+    let registration = registered.map_err(|error| {
+        let another = format!(
+            "where you are signed in: zae-tunnel registration-code {} {}",
+            plain(&code.broker),
+            code.name
+        );
+        match error {
+            RegisterError::Used | RegisterError::Expired | RegisterError::Unknown => {
+                format!("{error}\nTo get another, {another}")
+            }
+            // AWS may have registered the box all the same.
+            RegisterError::Service(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
+                format!(
+                    "{error}\nThe registration code may be used now. If it is, get \
+                     another, {another}"
+                )
+            }
+            _ => error.to_string(),
+        }
+    })?;
+    let next = match Lock::take(&lock(&folder)) {
+        Ok(None) => "The agent that runs on this box brings it online.",
+        _ => "To bring it online: zae-tunnel run",
+    };
+    Ok(format!("Registered {}.\n{next}", registration.name))
+}
+
+/// The registration code that a person pastes, or another program writes.
+fn read_code() -> io::Result<String> {
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return rpassword::prompt_password("Paste the registration code (it is not shown): ");
+    }
+    let mut code = String::new();
+    stdin.lock().take(LONGEST_CODE).read_line(&mut code)?;
+    Ok(code)
+}
+
+async fn run_in_foreground() -> Result<String, String> {
+    let folder = folder()?;
+    let file = lock(&folder);
+    let until = Instant::now() + PATIENCE;
+    // Whoever looks whether an agent runs has the lock for a moment.
+    let lock = loop {
+        let lock = Lock::take(&file);
+        let lock = lock.map_err(|error| format!("{}: {error}", folder.display()))?;
+        match lock {
+            Some(lock) => break lock,
+            None if Instant::now() < until => tokio::time::sleep(PAUSE).await,
+            None => {
+                let why = "an agent runs already: it runs every tunnel of yours on this box";
+                return Err(why.into());
+            }
+        }
+    };
+    run_tunnels(&folder, lock, stopped()).await
+}
+
+/// Runs every tunnel in a folder, until it is to stop.
+async fn run_tunnels(
+    folder: &Path,
+    _lock: Lock,
+    stop: impl Future<Output = ()>,
+) -> Result<String, String> {
+    let service = service()?;
+    let report = |tunnel: &str, event: &Event| {
+        // The tunnels run on without somebody who reads this.
+        let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
+    };
+    eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
+    zae_tunnel_agent::run(
+        &tunnels(folder),
+        &service,
+        &Settings::default(),
+        Arc::new(report),
+        stop,
+    )
+    .await;
+    Ok("Stopped.".into())
+}
+
+/// Waits until the program is told to stop.
+#[cfg(unix)]
+async fn stopped() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let asked = async |kind| match signal(kind) {
+        Ok(mut signal) => {
+            signal.recv().await;
+        }
+        // Then it ends the program as it does any other.
+        Err(_) => std::future::pending().await,
+    };
+    // Not at a hangup, which `nohup` keeps from its program.
+    tokio::select! {
+        () = asked(SignalKind::interrupt()) => {}
+        () = asked(SignalKind::terminate()) => {}
+    }
+}
+
+#[cfg(not(unix))]
+async fn stopped() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending().await
+    }
+}
+
+/// AWS's services, or what is in their place.
+fn service() -> Result<Service, String> {
+    let mut service = Service::aws().map_err(|error| error.to_string())?;
+    if let Some(endpoint) = variable(ENDPOINT) {
+        let endpoint = endpoint.to_string_lossy();
+        let at = service.at(&endpoint);
+        service = at.map_err(|_| format!("{ENDPOINT} is no address of this machine"))?;
+    }
+    if let Some(file) = variable(RECORD) {
+        let recorder = Recorder::create(Path::new(&file));
+        let failed = |error| format!("{}: {error}", file.display());
+        service = service.recorded(recorder.map_err(failed)?);
+    }
+    Ok(service)
+}
+
+fn tunnels(folder: &Path) -> Tunnels {
+    Tunnels::new(folder.join("tunnels"))
+}
+
+fn lock(folder: &Path) -> PathBuf {
+    folder.join("agent.lock")
+}
+
 /// What is said of a tunnel.
 fn lines(tunnel: &Tunnel) -> Vec<String> {
     let mut lines = vec![tunnel.name.to_string()];
@@ -160,31 +410,20 @@ fn lines(tunnel: &Tunnel) -> Vec<String> {
             "  not registered yet: its code holds for {left} more"
         ));
     }
-    for Mapping { name, host, port } in &tunnel.mappings {
-        let (name, host) = (plain(name), plain(host));
-        // As in an address: the brackets of IPv6 keep the port apart.
-        if host.contains(':') {
-            lines.push(format!("  {name}  [{host}]:{port}"));
-        } else {
-            lines.push(format!("  {name}  {host}:{port}"));
-        }
-    }
-    if tunnel.mappings.is_empty() {
-        lines.push("  no mappings".into());
-    }
+    lines.extend(mapping::lines(&tunnel.mappings));
     lines
 }
 
-/// What a box reported, with nothing in it that controls the terminal or begins
+/// What another program said, with nothing in it that controls the terminal or begins
 /// another line.
-fn plain(reported: &str) -> String {
+fn plain(said: &str) -> String {
     let shown = |c: char| -> String {
         match c {
             '\'' | '"' | '\\' => c.into(),
             _ => c.escape_debug().collect(),
         }
     };
-    reported.chars().map(shown).collect()
+    said.chars().map(shown).collect()
 }
 
 /// The time in minutes, the last one begun.
@@ -214,21 +453,30 @@ fn advice(error: &Error, broker: &str) -> String {
 }
 
 fn sign_in(broker: &str) -> Result<SignIn, String> {
-    let folder = match env::var_os(CONFIG_DIR).filter(|folder| !folder.is_empty()) {
-        Some(folder) => PathBuf::from(folder),
+    SignIn::new(broker, folder()?.join("sign-in")).map_err(|error| error.to_string())
+}
+
+/// The folder that everything is kept in.
+fn folder() -> Result<PathBuf, String> {
+    match variable(CONFIG_DIR) {
+        Some(folder) => Ok(PathBuf::from(folder)),
         // On Windows the local profile folder, which does not leave the machine.
-        None => dirs::config_local_dir()
+        None => Ok(dirs::config_local_dir()
             .ok_or_else(|| format!("no configuration folder is known: set {CONFIG_DIR}"))?
-            .join("zae-tunnel"),
-    };
-    SignIn::new(broker, folder.join("sign-in")).map_err(|error| error.to_string())
+            .join("zae-tunnel")),
+    }
+}
+
+/// An environment variable that says something.
+fn variable(name: &str) -> Option<OsString> {
+    env::var_os(name).filter(|value| !value.is_empty())
 }
 
 /// Opens the address in a browser. It is printed too, for when none opens.
 fn open(address: &str) {
     eprintln!("To sign in, open this address in a browser on this machine:\n\n{address}\n");
     let failed = |error| eprintln!("The browser could not be opened: {error}");
-    match env::var_os(BROWSER).filter(|browser| !browser.is_empty()) {
+    match variable(BROWSER) {
         Some(browser) => {
             let started = Command::new(browser)
                 .arg(address)

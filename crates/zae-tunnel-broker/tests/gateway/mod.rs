@@ -56,6 +56,33 @@ pub fn event(person: &str, method: &str, path: &str, body: &str) -> Value {
     })
 }
 
+/// What the nodes of a deployment sign as, up to a node's id.
+pub fn node_identity(node_role: &str) -> String {
+    format!("arn:aws:sts::111122223333:assumed-role/{node_role}/")
+}
+
+/// The same, with who signed the call, as API Gateway gave them on 2026-12-03 for a call
+/// of a registered node.
+pub fn signed_event(user_arn: &str, method: &str, path: &str, body: &str) -> Value {
+    let session = user_arn.rsplit('/').next().unwrap_or_default();
+    let mut event = event("nobody", method, path, body);
+    event["routeKey"] = json!(format!("{method} {path}"));
+    event["headers"]["authorization"] = json!("AWS4-HMAC-SHA256 Credential=a-credential");
+    event["headers"]["x-amz-security-token"] = json!("a-session-token");
+    event["requestContext"]["authorizer"] = json!({
+        "iam": {
+            "accessKey": "ASIAEXAMPLEEXAMPLE00",
+            "accountId": "111122223333",
+            "callerId": format!("AROAEXAMPLEEXAMPLE00:{session}"),
+            "cognitoIdentity": null,
+            "principalOrgId": "aws:PrincipalOrgID",
+            "userArn": user_arn,
+            "userId": format!("AROAEXAMPLEEXAMPLE00:{session}"),
+        },
+    });
+    event
+}
+
 pub fn sign_in() -> SignIn {
     SignIn {
         issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),

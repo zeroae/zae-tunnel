@@ -186,6 +186,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-kms"
+version = "1.134.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5715759a5e5c323213f1889dc7f7e4347d6aca039146260d7376a05e1f1811fb"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-ssm"
 version = "1.140.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1154,6 +1177,16 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link",
 ]
 
 [[package]]
@@ -2292,6 +2325,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rsa"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2310,6 +2354,16 @@ dependencies = [
  "signature",
  "spki",
  "zeroize",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3561,14 +3615,54 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "dirs",
+ "http",
+ "http-body-util",
  "jsonwebtoken",
+ "ring",
+ "rpassword",
+ "rsa",
+ "rustix",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "tokio",
  "url",
  "webbrowser",
+ "windows-registry",
+ "windows-sys 0.61.2",
+ "zae-tunnel-agent",
  "zae-tunnel-client",
+ "zae-tunnel-core",
+ "zae-tunnel-types",
+]
+
+[[package]]
+name = "zae-tunnel-agent"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "futures-util",
+ "gethostname",
+ "getrandom 0.4.3",
+ "http",
+ "http-body-util",
+ "reqwest",
+ "ring",
+ "rsa",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+ "zae-tunnel-core",
+ "zae-tunnel-native",
+ "zae-tunnel-types",
 ]
 
 [[package]]
@@ -3577,6 +3671,7 @@ version = "0.1.0"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-dynamodb",
+ "aws-sdk-kms",
  "aws-sdk-ssm",
  "aws-smithy-async",
  "aws-smithy-http-client",
@@ -3584,18 +3679,22 @@ dependencies = [
  "aws-smithy-types",
  "aws-types",
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "lambda_http",
+ "p256",
  "reqwest",
  "rustls",
  "serde",
  "serde_dynamo",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zae-tunnel-grant",
  "zae-tunnel-types",
 ]
 
@@ -3612,15 +3711,13 @@ dependencies = [
  "hyper-util",
  "jsonwebtoken",
  "oauth2",
- "reqwest",
- "rustls",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "tokio",
  "url",
+ "zae-tunnel-native",
  "zae-tunnel-types",
 ]
 
@@ -3648,6 +3745,7 @@ dependencies = [
  "p256",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -3664,6 +3762,18 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "zae-tunnel-test-app",
+]
+
+[[package]]
+name = "zae-tunnel-native"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "tempfile",
+ "url",
 ]
 
 [[package]]
@@ -3687,6 +3797,7 @@ dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
+ "zae-tunnel-grant",
 ]
 
 [[package]]

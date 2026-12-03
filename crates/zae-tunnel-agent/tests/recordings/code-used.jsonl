@@ -1,0 +1,2 @@
+{"exchange":1,"host":"ssm.us-east-1.amazonaws.com","request":{"body":{"ActivationCode":"<ActivationCode>","ActivationId":"<ActivationId>","Fingerprint":"<Fingerprint>","PublicKey":"<PublicKey>","PublicKeyType":"Rsa"},"headers":{"content-type":"application/x-amz-json-1.1","x-amz-target":"AmazonSSM.RegisterManagedInstance"},"method":"POST","path":"/"}}
+{"answer":{"body":{"__type":"RegistrationLimitExceeded"},"content-type":"application/x-amz-json-1.1","status":400},"exchange":1}
