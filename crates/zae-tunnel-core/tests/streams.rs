@@ -125,6 +125,42 @@ fn a_mapping_the_tunnel_does_not_have_is_unknown_to_a_session_that_holds_a_grant
 }
 
 #[test]
+fn an_agents_driver_refuses_a_stream_to_a_mapping_that_its_box_just_removed() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = cores.client.open(cores.now, "web").unwrap();
+    cores.run();
+    cores.agent.events.clear();
+
+    let unknown = Refusal::MappingUnknown;
+    let refused = cores.agent.tunnel.refuse(time(cores.now), stream, unknown);
+    cores.agent.poll(cores.now);
+    cores.run();
+
+    assert_eq!(refused, Ok(()));
+    let reason = Event::Refused {
+        stream,
+        reason: unknown,
+    };
+    assert_eq!(cores.client.events, [reason]);
+    assert_eq!(cores.agent.events, []);
+    let over = cores.agent.tunnel.write(time(cores.now), stream, b"more");
+    assert_eq!(over, Err(CallError::NoStream));
+}
+
+#[test]
+fn only_an_agent_refuses_a_stream_and_only_one_that_it_has() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = cores.client.open(cores.now, "web").unwrap();
+    let (now, unknown) = (time(cores.now), Refusal::MappingUnknown);
+
+    let by_the_client = cores.client.tunnel.refuse(now, stream, unknown);
+    let before_it_is_there = cores.agent.tunnel.refuse(now, stream, unknown);
+
+    assert_eq!(by_the_client, Err(CallError::NotTheAgent));
+    assert_eq!(before_it_is_there, Err(CallError::NoStream));
+}
+
+#[test]
 fn a_stream_to_a_mapping_whose_grant_ran_out_by_the_clock_is_refused() {
     let mut cores = TwoTunnels::open(Settings::default());
     cores.now = EXPIRES * 1000 - 1;
@@ -689,6 +725,50 @@ fn a_mappings_name_may_be_255_bytes_long() {
     let grant = broker().sign(&cores.grant_for(&long));
     further_grant(&mut cores, &grant);
     assert_opened(&mut cores, &long);
+}
+
+#[test]
+fn a_driver_learns_that_the_other_end_has_all_that_a_core_was_given() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    assert!(cores.client.tunnel.is_delivered());
+    let stream = cores.client.open(cores.now, "web").unwrap();
+    cores.run();
+    assert!(cores.client.tunnel.is_delivered());
+
+    // It is written and not sent, sent and not answered, and then answered.
+    let taken = cores.client.tunnel.write(time(cores.now), stream, b"bytes");
+    assert_eq!(taken, Ok(5));
+    assert!(!cores.client.tunnel.is_delivered());
+    cores.client.poll(cores.now);
+    assert!(!cores.client.tunnel.is_delivered());
+    cores.run();
+    assert!(cores.client.tunnel.is_delivered());
+
+    // An end is something too.
+    cores.finish(End::Client, stream);
+    assert!(!cores.client.tunnel.is_delivered());
+    cores.run();
+    assert!(cores.client.tunnel.is_delivered());
+}
+
+#[test]
+fn what_a_stream_has_no_window_for_is_not_delivered() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = cores.client.open(cores.now, "web").unwrap();
+    cores.agent.held.insert(stream);
+    for _ in 0..8 {
+        let taken = cores.client.write(cores.now, stream, &[7; 64 * 1024]);
+        taken.unwrap();
+        cores.run();
+    }
+    assert!(!cores.client.tunnel.is_delivered());
+
+    cores.agent.held.clear();
+    cores.agent.read(cores.now, stream);
+    cores.agent.poll(cores.now);
+    cores.run();
+
+    assert!(cores.client.tunnel.is_delivered());
 }
 
 #[test]

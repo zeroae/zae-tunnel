@@ -588,6 +588,13 @@ impl Multiplexer {
         self.streams.iter().filter(live).map(|(id, _)| *id)
     }
 
+    /// Whether every write and every end of a stream went out, and every frame that
+    /// opens one or makes room.
+    pub(crate) fn is_sent(&self) -> bool {
+        let out = self.out_sent == self.out.len() && self.control.is_empty();
+        out && self.streams.values().all(Stream::is_sent)
+    }
+
     pub(crate) fn check(&self) -> Result<(), Error> {
         self.ended.map_or(Ok(()), Err)
     }

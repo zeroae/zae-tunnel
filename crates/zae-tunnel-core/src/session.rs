@@ -100,7 +100,7 @@ use link::Link;
 pub use message::Received;
 use message::{Message, payload};
 use receiving::{EARLY, Receiving, Unread};
-pub use refusal::{Refusal, RefusalFrames};
+pub use refusal::{Refusal, RefusalFrames, terminating};
 use sending::Sending;
 
 /// The bytes at which a handshake's message that is not whole is too long.

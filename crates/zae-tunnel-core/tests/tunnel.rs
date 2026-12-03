@@ -5,18 +5,19 @@ mod two_cores;
 use std::{cell::RefCell, mem, num::NonZeroU16, rc::Rc};
 
 use bytes::Bytes;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use two_cores::{
-    End, Random, payload, random, read, stream,
+    End, Random, payload, random, read, stream, time,
     tunnel::{
-        Broker, Core, EXPIRES, RawClient, TwoTunnels, broker, client_role, first_message, framed,
-        grant, raw_grant, tunnel_key,
+        Broker, Core, EXPIRES, RawClient, START, TwoTunnels, agent_role, broker, client_role,
+        first_message, framed, grant, raw_grant, tunnel_key,
     },
 };
 use zae_tunnel_core::{
     grant::{Fault, Grant, Protocol, PublicKey, Refusal},
-    session,
-    tunnel::{Error, Event, Input, SecretKey, Settings, Stranger, Tunnel},
+    session::{self, Frame},
+    tunnel::{Error, Event, Input, Output, SecretKey, Settings, Stranger, Tunnel},
 };
 
 #[test]
@@ -820,4 +821,19 @@ fn the_public_half_of_a_key_is_that_of_rfc_7748() {
     assert_eq!(SecretKey::new(private).public(), PublicKey(public));
     let printed = format!("{:?}", SecretKey::new(private));
     assert_eq!(printed, "SecretKey");
+}
+
+#[test]
+fn the_first_frame_of_a_connection_has_the_id_that_a_driver_asks_for_the_channel_with() {
+    let mut tunnel = Tunnel::new(agent_role(), Settings::default(), random(2));
+    let token = "token";
+    let now = time(START);
+    tunnel.handle(now, Input::Connected { token });
+
+    let Output::Send(Frame::Text(open)) = tunnel.poll(now) else {
+        panic!("no frame opens it");
+    };
+
+    let open: Value = serde_json::from_str(&open).unwrap();
+    assert_eq!(open["ClientId"], tunnel.client_id());
 }
