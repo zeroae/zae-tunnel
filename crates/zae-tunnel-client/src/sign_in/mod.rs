@@ -24,7 +24,7 @@ use crate::{
 use callback::Callback;
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
 use server::{Server, Tokens};
-use store::{Kept, Store};
+use store::{Kept, Store, Taken};
 
 /// How long before it expires an access token is renewed.
 const EARLY: Duration = Duration::from_secs(60);
@@ -59,6 +59,11 @@ const EARLY: Duration = Duration::from_secs(60);
 /// local profile folder. A renewal and a sign-out send the refresh token only where
 /// the sign-in got it, whatever the broker's metadata document says since.
 ///
+/// A sign-out that is cut off in the instant between taking the file and removing it
+/// leaves it in the folder under another name, its user's alone as it was. The next
+/// sign-out, sign-in or call for a token while nobody is signed in to that broker
+/// revokes its refresh token and removes it.
+///
 /// # What is checked
 ///
 /// A sign-in holds only when the user pool's keys verify its access token, and the
@@ -80,6 +85,9 @@ struct Inner {
     store: Store,
     /// Locked through a change of what is kept, so that what is held goes with it.
     held: Mutex<Held>,
+    /// Locked by a renewal from the last look at what is kept until the refresh token it
+    /// got is kept or revoked. Holds why one may still hold that could not be.
+    renewing: tokio::sync::Mutex<Option<Error>>,
 }
 
 /// The access token as this process holds it.
@@ -106,6 +114,7 @@ impl SignIn {
             http: Http::new()?,
             store: Store::new(folder.into(), &broker),
             held: Mutex::new(Held::None),
+            renewing: tokio::sync::Mutex::new(None),
             broker,
         })))
     }
@@ -131,10 +140,14 @@ impl SignIn {
         let Some(refresh_token) = tokens.refresh.clone() else {
             return Err(Error::SignInNeeded("there is no refresh token".into()));
         };
-        server.check(&inner.http, &tokens.access).await?;
-        let mut held = inner.held();
-        inner.store.write(&server.kept(refresh_token))?;
-        *held = Held::Token(tokens.into());
+        let kept = server.kept(refresh_token);
+        let checked = server.check(&inner.http, &tokens).await;
+        if let Err(error) = checked.and_then(|()| inner.keep(&kept, tokens)) {
+            // There is no file to sign out with, so nobody else will revoke it.
+            let _ = server.revoke(&inner.http, &kept.refresh_token).await;
+            return Err(error);
+        }
+        inner.clear().await;
         Ok(())
     }
 
@@ -165,27 +178,23 @@ impl SignIn {
     /// is [`Error::SignOutIncomplete`], and so is a file that cannot be removed. An
     /// access token that a program or the broker was given already is taken until it
     /// expires.
+    ///
+    /// A renewal under way may get a new refresh token after the file is gone, and then
+    /// revokes it. The call waits for one of this sign-in's, and says when that failed.
+    /// Another program's renewal says it to whoever asked that program for a token.
     pub async fn sign_out(&self) -> Result<(), Error> {
         let inner = &*self.0;
-        let (kept, removed) = {
+        let taken = {
             let mut held = inner.held();
             *held = Held::None;
-            (inner.store.read(), inner.store.remove())
+            let mut taken = inner.store.abandoned();
+            taken.push(inner.store.take());
+            taken
         };
-        let revoked = match kept {
-            Ok(Some(kept)) => inner.revoke(&kept).await,
-            Ok(None) => Ok(()),
-            Err(error) => Err(error),
-        };
-        let reasons = [
-            removed
-                .err()
-                .map(|error| format!("the sign-in cannot be removed: {error}")),
-            revoked
-                .err()
-                .map(|error| format!("the refresh token may still hold: {error}")),
-        ];
-        let reasons: Vec<String> = reasons.into_iter().flatten().collect();
+        let late = async { inner.renewing.lock().await.take() };
+        let (reasons, late) = tokio::join!(inner.revoke_all(taken), late);
+        let mut reasons = reasons;
+        reasons.extend(late.map(|error| may_still_hold(&error)));
         if reasons.is_empty() {
             return Ok(());
         }
@@ -225,6 +234,40 @@ impl Inner {
         self.store.replace(old, new)
     }
 
+    /// Keeps a sign-in, and holds its access token.
+    fn keep(&self, kept: &Kept, tokens: Tokens) -> Result<(), Error> {
+        let mut held = self.held();
+        self.store.write(kept)?;
+        *held = Held::Token(tokens.into());
+        Ok(())
+    }
+
+    /// Finishes each sign-out that was cut off, as far as it can be.
+    async fn clear(&self) {
+        let abandoned = {
+            let _held = self.held();
+            self.store.abandoned()
+        };
+        self.revoke_all(abandoned).await;
+    }
+
+    /// Revokes the refresh token of each sign-in that was taken away, and says what
+    /// could not be done.
+    async fn revoke_all(&self, taken: Vec<Taken>) -> Vec<String> {
+        let mut reasons = Vec::new();
+        for Taken { kept, removed } in taken {
+            let removed = removed.err();
+            reasons.extend(removed.map(|error| format!("the sign-in cannot be removed: {error}")));
+            let revoked = match kept {
+                Ok(Some(kept)) => self.revoke(&kept).await,
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            };
+            reasons.extend(revoked.err().map(|error| may_still_hold(&error)));
+        }
+        reasons
+    }
+
     /// The authorization server, when it is the one the sign-in came from.
     async fn server(&self, kept: &Kept) -> Result<Server, Error> {
         let server = Server::read(&self.http, &self.broker).await?;
@@ -245,11 +288,16 @@ impl Inner {
     /// Gets a new access token for the refresh token that is kept, and holds it.
     async fn renew(&self) -> Result<AccessToken, Error> {
         loop {
+            let broker = self.broker.as_str();
             let Some(kept) = self.store.read()? else {
-                let broker = self.broker.as_str();
+                self.clear().await;
                 return Err(Error::SignInNeeded(format!("not signed in to {broker}")));
             };
             let server = self.server(&kept).await?;
+            let mut renewing = self.renewing.lock().await;
+            if self.store.read()?.as_ref() != Some(&kept) {
+                continue;
+            }
             let renewed = server.refresh(&self.http, kept.refresh_token.clone()).await;
             match renewed {
                 Ok(tokens) => {
@@ -257,8 +305,11 @@ impl Inner {
                     let new = server.kept(token.unwrap_or_else(|| kept.refresh_token.clone()));
                     // Kept before the check, which can fail when the old one no longer
                     // holds.
-                    if self.replace(&kept, &new)? {
-                        let checked = server.check(&self.http, &tokens.access).await;
+                    let replaced = self.replace(&kept, &new);
+                    if let Ok(true) = replaced {
+                        // It is in the file, where a sign-out finds it.
+                        drop(renewing);
+                        let checked = server.check(&self.http, &tokens).await;
                         let mut held = self.held();
                         if self.store.read()?.as_ref() == Some(&new) {
                             checked?;
@@ -267,23 +318,44 @@ impl Inner {
                             return Ok(access);
                         }
                     } else if let Some(unkept) = tokens.refresh
-                        && matches!(self.store.read(), Ok(None))
+                        && (replaced.is_err() || matches!(self.store.read(), Ok(None)))
                     {
-                        // Signed out in the meantime, so nobody else will revoke it.
-                        let _ = server.revoke(&self.http, &unkept).await;
+                        // Signed out in the meantime, or not to be kept, so nobody else
+                        // will revoke it.
+                        if let Err(error) = server.revoke(&self.http, &unkept).await {
+                            let reason = may_still_hold(&error);
+                            *renewing = Some(error);
+                            replaced?;
+                            return Err(Error::SignInNeeded(format!(
+                                "not signed in to {broker}, and {reason}"
+                            )));
+                        }
                     }
+                    replaced?;
                 }
                 Err(Error::SignInNeeded(reason)) => {
                     if self.store.read()?.as_ref() == Some(&kept) {
                         return Err(Error::SignInNeeded(reason));
                     }
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if matches!(self.store.read(), Ok(None)) {
+                        // Signed out in the meantime, and the server may have given a
+                        // new one that was not read.
+                        *renewing = Some(error.clone());
+                    }
+                    return Err(error);
+                }
             }
             // What is kept is not what this renewal began with: another process
             // renewed it, signed in or signed out.
         }
     }
+}
+
+/// What is said of a refresh token that is not known to be revoked.
+fn may_still_hold(error: &Error) -> String {
+    format!("the refresh token may still hold: {error}")
 }
 
 impl From<Tokens> for Token {

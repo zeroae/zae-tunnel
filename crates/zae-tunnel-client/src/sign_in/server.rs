@@ -73,6 +73,8 @@ pub(super) struct Tokens {
     pub(super) refresh: Option<String>,
     /// When the access token expires.
     pub(super) expires: SystemTime,
+    /// Why the broker would not take the access token, where the answer itself says.
+    wrong: Option<String>,
 }
 
 impl Server {
@@ -277,16 +279,19 @@ impl Server {
                 Error::BrokerUnreachable(format!("{}: not an OAuth answer", self.token_endpoint))
             }
         })?;
-        let wrong = |why| Err(Error::SignInNeeded(format!("the access token {why}")));
-        if !matches!(answer.token_type(), BasicTokenType::Bearer) {
-            return wrong("is not of the type Bearer".to_owned());
-        }
         // Left out, it is the scope asked for (RFC 6749, section 5.1).
         let scopes = answer.scopes();
-        if scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope)) {
-            return wrong(format!("lacks the scope {}", self.scope));
-        }
+        let lacks =
+            scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope));
+        let wrong = if !matches!(answer.token_type(), BasicTokenType::Bearer) {
+            Some("is not of the type Bearer".to_owned())
+        } else if lacks {
+            Some(format!("lacks the scope {}", self.scope))
+        } else {
+            None
+        };
         Ok(Tokens {
+            wrong,
             access: AccessToken::new(answer.access_token().secret()),
             refresh: answer.refresh_token().map(|token| token.secret().clone()),
             // Left out or absurd, the token is renewed at each call.
@@ -298,12 +303,16 @@ impl Server {
 
     /// Checks that the broker takes the access token: the user pool signed it, as an
     /// access token for our client and for this broker alone, that carries our scope.
-    pub(super) async fn check(&self, http: &Http, token: &AccessToken) -> Result<(), Error> {
+    pub(super) async fn check(&self, http: &Http, tokens: &Tokens) -> Result<(), Error> {
+        let refused = |why| Error::SignInNeeded(format!("the access token {why}"));
+        if let Some(why) = &tokens.wrong {
+            return Err(refused(why.clone()));
+        }
         let keys = http.get(self.jwks_uri.as_str()).await?;
         let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
             Error::BrokerUnreachable(format!("{}: not a set of keys", self.jwks_uri))
         })?;
-        self.claims(&keys, token)
+        self.claims(&keys, &tokens.access)
             .and_then(|claims| {
                 if claims.token_use != "access" {
                     Err("is not an access token".to_owned())
@@ -319,7 +328,7 @@ impl Server {
                     Ok(())
                 }
             })
-            .map_err(|why| Error::SignInNeeded(format!("the access token {why}")))
+            .map_err(refused)
     }
 
     /// The claims of a token that one of the keys signed.
