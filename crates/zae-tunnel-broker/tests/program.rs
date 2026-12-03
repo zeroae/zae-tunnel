@@ -1,0 +1,174 @@
+//! The program, run as a process of its own against a stand-in for the API that
+//! Lambda gives a function.
+
+use std::{
+    process::{Child, Command, Output, Stdio},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use tokio::{net::TcpListener, sync::mpsc, time::timeout};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
+
+/// The settings the construct gives the Lambda.
+const SETTINGS: [(&str, &str); 4] = [
+    ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
+    ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
+    ("ZAE_TUNNEL_CLIENT_ID", "the-client"),
+    ("ZAE_TUNNEL_SCOPE", "zae-tunnel-test/broker"),
+];
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+type Answers = mpsc::UnboundedSender<Value>;
+
+/// Hands out the one event, and then keeps the function waiting.
+async fn next(State((event, _)): State<(Arc<Mutex<Option<Value>>>, Answers)>) -> Response {
+    let event = event.lock().unwrap().take();
+    match event {
+        Some(event) => {
+            let headers = [
+                ("lambda-runtime-aws-request-id", "one"),
+                ("lambda-runtime-deadline-ms", "4102444800000"),
+                (
+                    "lambda-runtime-invoked-function-arn",
+                    "arn:aws:lambda:us-east-1:111122223333:function:broker",
+                ),
+            ];
+            (headers, Json(event)).into_response()
+        }
+        None => std::future::pending().await,
+    }
+}
+
+async fn answer(
+    State((_, answers)): State<(Arc<Mutex<Option<Value>>>, Answers)>,
+    answer: String,
+) -> StatusCode {
+    answers
+        .send(serde_json::from_str(&answer).unwrap())
+        .unwrap();
+    StatusCode::ACCEPTED
+}
+
+/// A function's program gets its address and its limits from Lambda this way.
+fn lambda(program: &mut Command, api: &str) {
+    program
+        .env("AWS_LAMBDA_RUNTIME_API", api)
+        .env("AWS_LAMBDA_FUNCTION_NAME", "broker")
+        .env("AWS_LAMBDA_FUNCTION_MEMORY_SIZE", "128")
+        .env("AWS_LAMBDA_FUNCTION_VERSION", "$LATEST")
+        .env("AWS_LAMBDA_LOG_STREAM_NAME", "stream")
+        .env("AWS_LAMBDA_LOG_GROUP_NAME", "group");
+}
+
+/// Runs the program with the event and returns what it answers.
+async fn invoke(event: Value) -> Value {
+    let (answers, mut answered) = mpsc::unbounded_channel();
+    let api = Router::new()
+        .route("/2018-06-01/runtime/invocation/next", get(next))
+        .route("/2018-06-01/runtime/invocation/one/response", post(answer))
+        .with_state((Arc::new(Mutex::new(Some(event))), answers));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async { axum::serve(listener, api).await });
+
+    let mut program = Command::new(PROGRAM);
+    lambda(&mut program, &address);
+    program.envs(SETTINGS);
+    let _running = Running(program.spawn().unwrap());
+    let answer = timeout(Duration::from_secs(30), answered.recv()).await;
+    answer.expect("the program answered nothing").unwrap()
+}
+
+/// An event as API Gateway's HTTP API sends it, in the format 2.0.
+fn event(method: &str, path: &str) -> Value {
+    json!({
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": path,
+        "rawQueryString": "",
+        "headers": {
+            "accept": "*/*",
+            "host": "abcde12345.execute-api.us-east-1.amazonaws.com",
+            "x-forwarded-proto": "https",
+        },
+        "requestContext": {
+            "accountId": "111122223333",
+            "apiId": "abcde12345",
+            "domainName": "abcde12345.execute-api.us-east-1.amazonaws.com",
+            "domainPrefix": "abcde12345",
+            "http": {
+                "method": method,
+                "path": path,
+                "protocol": "HTTP/1.1",
+                "sourceIp": "192.0.2.1",
+                "userAgent": "curl/8",
+            },
+            "requestId": "one",
+            "routeKey": "$default",
+            "stage": "$default",
+            "time": "02/Dec/2026:00:00:00 +0000",
+            "timeEpoch": 1796169600000_u64,
+        },
+        "isBase64Encoded": false,
+    })
+}
+
+#[tokio::test]
+async fn the_lambda_serves_the_metadata_document_from_its_settings() {
+    let answer = invoke(event("GET", "/.well-known/zae-tunnel")).await;
+
+    assert_eq!(answer["statusCode"], 200);
+    assert_eq!(answer["headers"]["content-type"], "application/json");
+    assert_eq!(answer["isBase64Encoded"], false);
+    let document: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(document["client_id"], "the-client");
+    assert_eq!(document["scope"], "zae-tunnel-test/broker");
+    let server = &document["authorization_server"];
+    assert_eq!(server["issuer"], "https://pool.example/us-east-1_Pool");
+    assert_eq!(
+        server["authorization_endpoint"],
+        "https://sign-in.example/oauth2/authorize"
+    );
+}
+
+#[tokio::test]
+async fn the_lambda_answers_not_found_elsewhere() {
+    let answer = invoke(event("GET", "/tunnels")).await;
+
+    assert_eq!(answer["statusCode"], 404);
+}
+
+#[test]
+fn the_lambda_stops_at_its_start_when_a_setting_is_missing() {
+    for (missing, _) in SETTINGS {
+        let mut program = Command::new(PROGRAM);
+        lambda(&mut program, "127.0.0.1:9");
+        program
+            .envs(SETTINGS)
+            .env_remove(missing)
+            .stderr(Stdio::piped());
+        let Output { status, stderr, .. } = program.output().unwrap();
+
+        assert!(!status.success(), "{missing}");
+        let stderr = String::from_utf8_lossy(&stderr);
+        assert!(stderr.contains(missing), "{stderr}");
+    }
+}
