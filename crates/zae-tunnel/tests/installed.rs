@@ -138,6 +138,7 @@ fn the_system_starts_the_agent_and_removes_it() {
     assert!(said.starts_with("Nothing is installed"), "{said}");
 
     if !system::stays_installable(before) {
+        println!("not run: the removal of an agent whose file is gone");
         return;
     }
     person.service("install");
@@ -195,7 +196,8 @@ mod system {
         }
     }
 
-    /// The manager may have ended with the lingering.
+    /// Where the person did not linger, the uninstall turned lingering off again, and
+    /// with it ends the manager of one who is not logged in: nothing is installed then.
     pub fn stays_installable(lingered: bool) -> bool {
         lingered
     }
