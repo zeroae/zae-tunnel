@@ -375,6 +375,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                     self.end(Error::Stranger(Stranger::TooSoon));
                 }
             }
+            session::Event::Writable => self.flush(now),
             session::Event::Ended(error) => self.end(Error::Session(error)),
         }
     }
