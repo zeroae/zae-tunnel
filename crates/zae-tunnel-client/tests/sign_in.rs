@@ -632,7 +632,24 @@ async fn a_sign_in_whose_token_the_broker_would_not_take_is_a_sign_in_needed() {
         assert!(error.to_string().contains(named), "{named} {error}");
         // It is not kept either.
         machine.sign_in.access_token().await.unwrap_err();
+        // And what it gave holds no longer.
+        assert_eq!(deployment.state().refresh_tokens, [""; 0], "{named}");
     }
+}
+
+#[tokio::test]
+async fn the_reason_of_a_sign_in_that_is_refused_is_the_first_one() {
+    let deployment = Deployment::start().await;
+    let machine = Machine::new(&deployment);
+    deployment.state().claims = json!({"aud": null});
+    let unavailable = (503, "text/plain", String::new());
+    deployment.state().answers.insert(REVOKE, unavailable);
+
+    let error = machine.sign_in().await.unwrap_err();
+
+    let reason = "the access token names no audience".to_owned();
+    assert_eq!(error, Error::SignInNeeded(reason));
+    deployment.asked(REVOKE, 1).await;
 }
 
 #[tokio::test]
@@ -654,15 +671,23 @@ async fn a_renewed_token_the_broker_would_not_take_is_a_sign_in_needed() {
 
 #[tokio::test]
 async fn a_renewed_token_that_is_not_taken_costs_no_sign_in() {
-    let (deployment, machine) = signed_in().await;
-    deployment.state().rotates = true;
-    deployment.state().claims = json!({"aud": "https://another.example"});
-    let later = machine.another_run(&deployment);
-    later.access_token().await.unwrap_err();
+    for (claims, answer) in [
+        (json!({"aud": "https://another.example"}), json!({})),
+        (json!({}), json!({"scope": "openid"})),
+        (json!({}), json!({"token_type": "mac"})),
+    ] {
+        let (deployment, machine) = signed_in().await;
+        deployment.state().rotates = true;
+        deployment.state().claims = claims;
+        deployment.state().token_answer = answer;
+        let later = machine.another_run(&deployment);
+        later.access_token().await.unwrap_err();
 
-    // The pool is put right, and what it gave for the token used up is kept.
-    deployment.state().claims = json!({});
-    later.access_token().await.unwrap();
+        // The pool is put right, and what it gave for the token used up is kept.
+        deployment.state().claims = json!({});
+        deployment.state().token_answer = json!({});
+        later.access_token().await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -961,6 +986,204 @@ async fn a_refresh_token_that_comes_after_a_sign_out_is_revoked_too() {
 }
 
 #[tokio::test]
+async fn a_refresh_token_that_comes_after_a_sign_out_and_stays_is_said() {
+    for same_run in [true, false] {
+        let (deployment, machine) = signed_in().await;
+        deployment.state().rotates = true;
+        let renewing = deployment.hold(TOKEN);
+        let later = machine.another_run(&deployment);
+        let out = if same_run { &later } else { &machine.sign_in };
+        let (token, signed_out, ()) = tokio::join!(
+            later.access_token(),
+            async {
+                deployment.asked(TOKEN, 2).await;
+                out.sign_out().await
+            },
+            async {
+                deployment.asked(TOKEN, 2).await;
+                let revoking = deployment.hold(REVOKE);
+                deployment.asked(REVOKE, 1).await;
+                // The old token can be revoked, and the new one cannot.
+                let unavailable = (503, "text/plain", String::new());
+                deployment.state().answers.insert(REVOKE, unavailable);
+                renewing.close();
+                deployment.asked(REVOKE, 2).await;
+                revoking.close();
+            }
+        );
+
+        assert_eq!(deployment.state().refresh_tokens.len(), 1);
+        // Who asked for the token is told, in whatever program that was.
+        let error = token.unwrap_err();
+        assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+        assert!(error.to_string().contains("may still hold"), "{error}");
+        if same_run {
+            let error = signed_out.unwrap_err();
+            assert!(matches!(error, Error::SignOutIncomplete(_)), "{error}");
+            assert!(error.to_string().contains("may still hold"), "{error}");
+            assert!(error.to_string().contains("503"), "{error}");
+        }
+        assert_eq!(files(machine.folder.path()), []);
+    }
+}
+
+#[tokio::test]
+async fn a_sign_out_waits_for_a_renewal_that_hangs_no_longer_than_its_request_may_take() {
+    let (deployment, machine) = signed_in().await;
+    let _renewing = deployment.hold(TOKEN);
+    let later = machine.another_run(&deployment);
+    let asked = std::time::Instant::now();
+    let (token, signed_out, ()) = tokio::join!(
+        later.access_token(),
+        async {
+            deployment.asked(TOKEN, 2).await;
+            let signed_out = timeout(Duration::from_secs(35), later.sign_out()).await;
+            signed_out.expect("the sign-out does not end")
+        },
+        async {
+            deployment.asked(REVOKE, 1).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // Nothing is to be done but to wait, and the clock runs to what is next.
+            tokio::time::pause();
+        }
+    );
+
+    assert!(asked.elapsed() < Duration::from_secs(20));
+    token.unwrap_err();
+    // The server may have given a new one that nobody here has read.
+    let error = signed_out.unwrap_err();
+    assert!(matches!(error, Error::SignOutIncomplete(_)), "{error}");
+    assert!(error.to_string().contains("may still hold"), "{error}");
+    assert_eq!(files(machine.folder.path()), []);
+}
+
+#[tokio::test]
+async fn a_renewal_asks_for_nothing_once_the_person_is_signed_out() {
+    let (deployment, machine) = signed_in().await;
+    let hold = deployment.hold(DOCUMENT);
+    let later = machine.another_run(&deployment);
+    let (token, ()) = tokio::join!(later.access_token(), async {
+        deployment.asked(DOCUMENT, 2).await;
+        deployment.state().hold = None;
+        later.sign_out().await.unwrap();
+        hold.close();
+    });
+
+    let error = token.unwrap_err();
+    assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+    assert_eq!(deployment.state().token_requests.len(), 1);
+}
+
+#[tokio::test]
+async fn a_refresh_token_that_cannot_be_kept_is_revoked() {
+    let (deployment, machine) = signed_in().await;
+    deployment.state().rotates = true;
+    let renewing = deployment.hold(TOKEN);
+    let (file, _) = files(machine.folder.path()).pop().unwrap();
+    let later = machine.another_run(&deployment);
+    let (token, ()) = tokio::join!(later.access_token(), async {
+        deployment.asked(TOKEN, 2).await;
+        std::fs::write(&file, "rubbish").unwrap();
+        renewing.close();
+    });
+
+    let error = token.unwrap_err();
+    assert!(error.to_string().contains("not a sign-in"), "{error}");
+    assert_eq!(deployment.state().refresh_tokens, [""; 0]);
+}
+
+#[tokio::test]
+async fn a_sign_out_removes_no_token_it_does_not_revoke() {
+    let (deployment, machine) = signed_in().await;
+    let first = deployment.state().refresh_tokens[0].clone();
+    let (file, text) = files(machine.folder.path()).pop().unwrap();
+    // Another program signs in, whenever nobody is, at any time in a sign-out.
+    let tokens: Vec<String> = (0..100).map(|i| format!("another-token-{i}")).collect();
+    let revoked = |token: &str| {
+        let state = deployment.state();
+        state.revocations.iter().any(|it| it["token"] == token)
+    };
+    let (others_file, others) = (file.clone(), tokens.clone());
+    let others = std::thread::spawn(move || {
+        for token in others {
+            let kept = tempfile::NamedTempFile::new_in(others_file.parent().unwrap()).unwrap();
+            std::fs::write(kept.path(), text.replace(&first, &token)).unwrap();
+            // Once a sign-out of the one before is over, so that the next ones find
+            // nobody signed in.
+            std::thread::sleep(Duration::from_millis(3));
+            while others_file.exists() {
+                std::thread::yield_now();
+            }
+            kept.persist_noclobber(&others_file).unwrap();
+        }
+    });
+    while !others.is_finished() {
+        machine.sign_in.sign_out().await.unwrap();
+    }
+    others.join().unwrap();
+    machine.sign_in.sign_out().await.unwrap();
+
+    let left: Vec<&String> = tokens.iter().filter(|token| !revoked(token)).collect();
+    assert_eq!(left, [""; 0]);
+    assert_eq!(files(machine.folder.path()), []);
+}
+
+#[tokio::test]
+async fn what_a_sign_out_that_was_cut_off_left_is_revoked_and_removed_by_the_next_run() {
+    for run in ["sign out", "sign in", "renew"] {
+        let (deployment, machine) = signed_in().await;
+        let (file, _) = files(machine.folder.path()).pop().unwrap();
+        let token = deployment.state().refresh_tokens[0].clone();
+        // As it is when a sign-out has taken the file and nothing more.
+        let mut taken = file.clone().into_os_string();
+        taken.push(".out-0123456789abcdef");
+        std::fs::rename(&file, &taken).unwrap();
+
+        match run {
+            "sign out" => machine.sign_in.sign_out().await.unwrap(),
+            "sign in" => machine.sign_in().await.unwrap(),
+            _ => {
+                let later = machine.another_run(&deployment);
+                let error = later.access_token().await.unwrap_err();
+                assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+            }
+        }
+
+        let left = files(machine.folder.path());
+        assert!(left.iter().all(|(path, _)| *path == file), "{run} {left:?}");
+        let state = deployment.state();
+        assert!(!state.refresh_tokens.contains(&token), "{run}");
+        assert_eq!(state.revocations.len(), 1, "{run}");
+        assert_eq!(state.revocations[0]["token"], token, "{run}");
+    }
+}
+
+#[tokio::test]
+async fn what_a_sign_out_that_was_cut_off_left_is_one_brokers_alone() {
+    let (one, other) = (Deployment::start().await, Deployment::start().await);
+    let folder = tempfile::tempdir().unwrap();
+    let sign_in = |deployment: &Deployment| SignIn::new(&deployment.url, folder.path()).unwrap();
+    for deployment in [&one, &other] {
+        let machine = Machine {
+            sign_in: sign_in(deployment),
+            folder: tempfile::tempdir().unwrap(),
+        };
+        machine.sign_in().await.unwrap();
+    }
+    for (file, _) in files(folder.path()) {
+        let mut taken = file.clone().into_os_string();
+        taken.push(".out-0123456789abcdef");
+        std::fs::rename(&file, &taken).unwrap();
+    }
+
+    sign_in(&one).sign_out().await.unwrap();
+
+    assert_eq!(one.state().revocations.len(), 1);
+    assert_eq!(files(folder.path()).len(), 1);
+    assert!(other.state().revocations.is_empty());
+}
+
+#[tokio::test]
 async fn nobody_signed_in_is_a_sign_in_needed() {
     let deployment = Deployment::start().await;
     let machine = Machine::new(&deployment);
@@ -1215,12 +1438,13 @@ async fn a_renewal_does_not_undo_a_sign_out() {
         let later = machine.another_run(&deployment);
         let (token, ()) = tokio::join!(later.access_token(), async {
             deployment.asked(TOKEN, 2).await;
-            if same_run {
-                later.sign_out().await.unwrap();
-            } else {
-                machine.sign_in.sign_out().await.unwrap();
-            }
-            hold.close();
+            let out = if same_run { &later } else { &machine.sign_in };
+            // It waits for the renewal, when that is its own.
+            let (signed_out, ()) = tokio::join!(out.sign_out(), async {
+                deployment.asked(REVOKE, 1).await;
+                hold.close();
+            });
+            signed_out.unwrap();
         });
 
         let error = token.unwrap_err();
@@ -1238,11 +1462,10 @@ async fn a_renewal_whose_token_is_being_checked_does_not_undo_a_sign_out() {
         let later = machine.another_run(&deployment);
         let (token, ()) = tokio::join!(later.access_token(), async {
             deployment.asked(KEYS, 2).await;
-            if same_run {
-                later.sign_out().await.unwrap();
-            } else {
-                machine.sign_in.sign_out().await.unwrap();
-            }
+            let out = if same_run { &later } else { &machine.sign_in };
+            // What the renewal got is in the file, so there is nothing to wait for.
+            let signed_out = timeout(Duration::from_secs(10), out.sign_out()).await;
+            signed_out.expect("the sign-out waits").unwrap();
             hold.close();
         });
 
@@ -1311,5 +1534,7 @@ async fn a_sign_in_that_cannot_be_kept_is_no_sign_in() {
 
     let error = machine.sign_in().await.unwrap_err();
     assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+    assert!(error.to_string().contains("a-file"), "{error}");
     machine.sign_in.access_token().await.unwrap_err();
+    assert_eq!(deployment.state().refresh_tokens, [""; 0]);
 }
