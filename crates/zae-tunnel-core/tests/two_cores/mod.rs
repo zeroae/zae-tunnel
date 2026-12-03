@@ -10,6 +10,9 @@ use zae_tunnel_core::{
     session::{Event, Frame, Input, Output, Role, Session, Settings},
 };
 
+/// More turns than any test needs, so that one that would not end fails.
+const MANY: usize = 100_000;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum End {
     Client,
@@ -82,7 +85,7 @@ impl Core {
 
     /// Takes all that comes out.
     pub fn poll(&mut self, now: u64) {
-        loop {
+        for _ in 0..MANY {
             match self.session.poll(time(now)) {
                 Output::Send(Frame::Text(text)) => self.texts.push(text),
                 Output::Send(Frame::Binary(message)) => self.outgoing.push(message),
@@ -94,6 +97,7 @@ impl Core {
                 }
             }
         }
+        panic!("more and more comes out");
     }
 }
 
@@ -120,6 +124,16 @@ pub fn read(message: &Bytes) -> Read {
         payload_type: u32::from_be_bytes(message[112..116].try_into().unwrap()),
         payload: message.slice(120..),
     }
+}
+
+/// A message with another number, and another payload. No end reads a digest, so
+/// the one it has does not matter.
+pub fn forge(message: &Bytes, sequence: i64, payload: &[u8]) -> Bytes {
+    let mut forged = message[..116].to_vec();
+    forged[48..56].copy_from_slice(&sequence.to_be_bytes());
+    forged.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    forged.extend_from_slice(payload);
+    forged.into()
 }
 
 /// The messages of a stream among others.
@@ -180,6 +194,15 @@ impl TwoCores {
         self.core(end).handle(now, Input::Write(bytes))
     }
 
+    /// Lets time pass, and calls both cores at the end of it.
+    pub fn wait(&mut self, millis: u64) {
+        self.now += millis;
+        for end in [End::Client, End::Agent] {
+            let now = self.now;
+            self.core(end).poll(now);
+        }
+    }
+
     /// Moves messages until neither core sends more.
     pub fn run(&mut self) {
         self.run_over(|_, messages| messages);
@@ -188,7 +211,12 @@ impl TwoCores {
     /// Moves messages over a link, which says what arrives of the messages an
     /// end sent, until neither core sends more.
     pub fn run_over(&mut self, mut link: impl FnMut(End, Vec<Bytes>) -> Vec<Bytes>) {
-        while self.turn(End::Agent, &mut link) | self.turn(End::Client, &mut link) {}
+        for _ in 0..MANY {
+            if !(self.turn(End::Agent, &mut link) | self.turn(End::Client, &mut link)) {
+                return;
+            }
+        }
+        panic!("the cores go on and on");
     }
 
     fn turn(&mut self, from: End, link: &mut impl FnMut(End, Vec<Bytes>) -> Vec<Bytes>) -> bool {

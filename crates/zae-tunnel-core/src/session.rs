@@ -24,6 +24,7 @@
 //!         match session.poll(now) {
 //!             Output::Send(frame) => socket.push(frame),
 //!             Output::Event(Event::Open { .. }) => println!("it takes writes now"),
+//!             Output::Event(Event::Writable) => println!("it takes more of a write"),
 //!             Output::Event(Event::Bytes(bytes)) => app.extend_from_slice(&bytes),
 //!             Output::Event(Event::Ended(error)) => println!("{error}"),
 //!             Output::Wait(until) => return until,
@@ -47,11 +48,22 @@
 //!
 //! It carries an ordered stream of bytes each way, cut into messages as it likes,
 //! and a session needs nothing above it.
+//!
+//! Nothing is lost or repeated, whatever becomes of a connection: a message is
+//! kept until it is acknowledged, so a driver may drop what it failed to send. All
+//! that a session needs to go on is another [`Input::Connected`], however late it
+//! comes, with no handshake to make again.
+//!
+//! Every buffer is bounded. A write takes what fits. An end that says with
+//! [`Input::Reading`] that it does not read makes the other end stop: what there
+//! is no room for is not acknowledged, and the other end sends it again.
 
 mod error;
 mod id;
 mod json;
 mod message;
+mod receiving;
+mod sending;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -67,17 +79,22 @@ pub use error::Error;
 use id::Id;
 use json::{
     Acknowledge, AgentSessionState, HandshakeComplete, HandshakeRequest, HandshakeResponse,
-    OpenDataChannel, ProcessedClientAction, ReceivedClose, ReceivedRequest, ReceivedResponse,
-    RequestedClientAction, SessionType,
+    OpenDataChannel, ProcessedClientAction, ReceivedAcknowledge, ReceivedClose, ReceivedRequest,
+    ReceivedResponse, RequestedClientAction, SessionType,
 };
 use message::{Message, Received, payload};
-
-/// The most messages that are kept before their turn, as many as AWS's client
-/// keeps.
-const EARLY: usize = 10_000;
+use receiving::{EARLY, Receiving};
+use sending::Sending;
 
 /// The bytes at which a handshake's message that is not whole is too long.
 const HANDSHAKE: usize = 16 * 1024;
+
+/// The bytes of a message that is longer than any: AWS's service carries none of
+/// 64 KiB.
+const LONG: usize = 128 * 1024;
+
+/// The most that waits to be put out, beside what is written and what is read.
+const WAITING: usize = 4096;
 
 /// How an end did with an action of the handshake.
 const SUCCESS: u32 = 1;
@@ -129,6 +146,10 @@ pub enum Input<'a> {
     Message(Bytes),
     /// Bytes to carry to the other end.
     Write(&'a [u8]),
+    /// Whether to put out the bytes that come in, until it is said again. A session
+    /// begins with it on. What comes in while it is off waits, as far as there is
+    /// room, and comes out when the session ends if not before.
+    Reading(bool),
 }
 
 /// What comes out.
@@ -151,6 +172,8 @@ pub enum Event {
     },
     /// The next bytes the other end wrote.
     Bytes(Bytes),
+    /// A session that did not take all of a write can take more.
+    Writable,
     /// The session has ended. Nothing follows.
     Ended(Error),
 }
@@ -176,13 +199,15 @@ pub struct Session<R> {
     partial: Vec<u8>,
     /// The version the agent said it has, in the client's role.
     peer_version: Option<String>,
-    /// The number of the next message of the stream this end sends.
-    next: i64,
-    /// The number of the next message of the stream this end receives.
-    expected: i64,
-    /// What came in before its turn.
-    early: BTreeMap<i64, Received>,
+    sending: Sending,
+    /// A write was not taken whole, and nothing said since that more can be.
+    cut_short: bool,
+    receiving: Receiving,
+    /// Whether the bytes that came in are put out.
+    reading: bool,
     out: VecDeque<Output>,
+    /// Why the session ended, to be put out after all else.
+    ended: Option<Error>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -195,9 +220,13 @@ enum Phase {
 impl<R: FnMut(&mut [u8])> Session<R> {
     /// `random` is the source of randomness for as long as the session lives.
     pub fn new(role: Role, settings: Settings, mut random: R) -> Session<R> {
+        // AWS's agent keeps more of them, and acknowledges what it is sent again.
+        let early = match role {
+            Role::Client { .. } => None,
+            Role::Agent { .. } => Some(EARLY),
+        };
         Session {
             role,
-            settings,
             client_id: Id::new(&mut random),
             random,
             clock: Clock::default(),
@@ -205,10 +234,13 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             phase: Phase::Handshake,
             partial: Vec::new(),
             peer_version: None,
-            next: 0,
-            expected: 0,
-            early: BTreeMap::new(),
+            sending: Sending::new(settings.message_size, early),
+            cut_short: false,
+            settings,
+            receiving: Receiving::default(),
+            reading: true,
             out: VecDeque::new(),
+            ended: None,
         }
     }
 
@@ -218,8 +250,10 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         self.client_id.to_string()
     }
 
-    /// The one way in. Says how many of a write's bytes it took: none, until the
-    /// handshake is complete. Take all that comes out after each call.
+    /// The one way in. Says how many of a write's bytes it took: as many as there
+    /// is room for, which is none until the handshake is complete. After a write it
+    /// did not take whole, [`Event::Writable`] says when it takes more. Take all
+    /// that comes out after each call.
     pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) -> usize {
         self.pass(now);
         if self.phase == Phase::Ended {
@@ -229,6 +263,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             Input::Connected { token } => self.connected(token),
             Input::Message(bytes) => self.received(bytes),
             Input::Write(bytes) => return self.write(bytes),
+            Input::Reading(reading) => self.reading = reading,
         }
         0
     }
@@ -237,8 +272,23 @@ impl<R: FnMut(&mut [u8])> Session<R> {
     /// says to wait until.
     pub fn poll(&mut self, now: UnixMillis) -> Output {
         self.pass(now);
-        let out = self.out.pop_front();
-        out.unwrap_or_else(|| Output::Wait(self.deadline().map(|at| self.clock.when(at))))
+        if let Some(output) = self.out.pop_front() {
+            return output;
+        }
+        if (self.reading || self.phase == Phase::Ended)
+            && let Some(bytes) = self.receiving.read()
+        {
+            return Output::Event(Event::Bytes(bytes));
+        }
+        if let Some(error) = self.ended.take() {
+            return Output::Event(Event::Ended(error));
+        }
+        if let Some(message) = self.sending.transmit(self.clock.elapsed()) {
+            return Output::Send(Frame::Binary(message));
+        }
+        let next = [self.deadline(), self.sending.due()];
+        let next = next.into_iter().flatten().min();
+        Output::Wait(next.map(|at| self.clock.when(at)))
     }
 
     /// When the handshake has to be complete, by the time that has passed.
@@ -263,10 +313,16 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         if self.phase != Phase::Open {
             return 0;
         }
+        let mut taken = 0;
         for piece in bytes.chunks(self.settings.message_size.get().into()) {
+            if !self.sending.has_room() {
+                self.cut_short = true;
+                break;
+            }
             self.send_stream(payload::OUTPUT, piece);
+            taken += piece.len();
         }
-        bytes.len()
+        taken
     }
 
     fn connected(&mut self, token: &str) {
@@ -282,7 +338,12 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             client_id: self.client_id.to_string(),
             client_version,
         });
+        // What was for the last connection is not for this one, whose first frame
+        // has to be this. A message whose acknowledgement goes here comes again.
+        self.out.retain(|output| !matches!(output, Output::Send(_)));
         self.out.push_back(Output::Send(Frame::Text(open)));
+        self.sending.pause(false);
+        self.sending.heard(self.clock.elapsed());
         if self.began.is_none() {
             self.began = Some(self.clock.elapsed());
             self.begin();
@@ -320,28 +381,52 @@ impl<R: FnMut(&mut [u8])> Session<R> {
     }
 
     fn received(&mut self, bytes: Bytes) {
+        if bytes.len() >= LONG {
+            return;
+        }
         let Some(message) = Received::decode(bytes) else {
             return;
         };
-        if message.kind() == message::CHANNEL_CLOSED {
-            let close: ReceivedClose = serde_json::from_slice(&message.payload).unwrap_or_default();
-            return self.end(Error::ChannelClosed(close.output));
+        match message.kind() {
+            message::CHANNEL_CLOSED => {
+                let close: ReceivedClose =
+                    serde_json::from_slice(&message.payload).unwrap_or_default();
+                return self.end(Error::ChannelClosed(close.output));
+            }
+            message::PAUSE_PUBLICATION => return self.sending.pause(true),
+            message::START_PUBLICATION => {
+                self.sending.heard(self.clock.elapsed());
+                return self.sending.pause(false);
+            }
+            message::ACKNOWLEDGE => {
+                self.sending.pause(false);
+                return self.acknowledged(&message.payload);
+            }
+            kind if kind == self.receives() => self.sending.pause(false),
+            _ => return,
         }
-        if message.kind() != self.receives() {
+        let acknowledge = self.acknowledge(&message);
+        // What is not acknowledged is sent again, when there may be room for it.
+        if self.out.len() >= WAITING || !self.receiving.push(message) {
             return;
         }
-        let sequence = message.sequence();
-        // The other end sends it again, since nothing acknowledges it.
-        if sequence > self.expected && self.early.len() >= EARLY {
-            return;
-        }
-        self.acknowledge(&message);
-        if sequence >= self.expected {
-            self.early.insert(sequence, message);
-        }
-        while let Some(message) = self.early.remove(&self.expected) {
-            self.expected += 1;
+        self.send_alone(message::ACKNOWLEDGE, &acknowledge);
+        while let Some(message) = self.receiving.next() {
             self.take(message);
+        }
+    }
+
+    fn acknowledged(&mut self, payload: &[u8]) {
+        let Ok(acknowledge) = serde_json::from_slice::<ReceivedAcknowledge>(payload) else {
+            return;
+        };
+        if acknowledge.kind == self.sends() {
+            let now = self.clock.elapsed();
+            self.sending.acknowledged(acknowledge.sequence, now);
+        }
+        if self.cut_short && self.sending.has_room() {
+            self.cut_short = false;
+            self.out.push_back(Output::Event(Event::Writable));
         }
     }
 
@@ -349,8 +434,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
     fn take(&mut self, message: Received) {
         match (&self.phase, message.payload_type(), &self.role) {
             (Phase::Open, payload::OUTPUT, _) => {
-                let bytes = Event::Bytes(message.payload);
-                self.out.push_back(Output::Event(bytes));
+                self.receiving.keep(message);
             }
             (Phase::Handshake, payload::HANDSHAKE_REQUEST, Role::Client { .. }) => {
                 if let Some(request) = self.whole(&message.payload) {
@@ -450,25 +534,33 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         });
         self.send_stream(payload::HANDSHAKE_RESPONSE, response.as_bytes());
         match refused {
-            Some(reason) => self.end(Error::HandshakeFailed(reason)),
+            Some(reason) => {
+                // The end of the session would keep the answer back.
+                let now = self.clock.elapsed();
+                while let Some(message) = self.sending.transmit(now) {
+                    self.out.push_back(Output::Send(Frame::Binary(message)));
+                }
+                self.end(Error::HandshakeFailed(reason));
+            }
             None => self.peer_version = Some(request.agent_version),
         }
     }
 
     fn end(&mut self, error: Error) {
         self.phase = Phase::Ended;
-        self.early.clear();
-        self.out.push_back(Output::Event(Event::Ended(error)));
+        self.receiving.close();
+        self.sending.clear();
+        self.ended = Some(error);
     }
 
-    fn acknowledge(&mut self, message: &Received) {
-        let acknowledge = json::write(&Acknowledge {
+    /// What acknowledges a message.
+    fn acknowledge(&self, message: &Received) -> String {
+        json::write(&Acknowledge {
             kind: message.kind(),
             id: message.id().to_string(),
             sequence: message.sequence(),
             sequential: true,
-        });
-        self.send_alone(message::ACKNOWLEDGE, &acknowledge);
+        })
     }
 
     /// The kind of message that is the stream this end sends.
@@ -498,30 +590,26 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             payload_type: payload::NONE,
             payload: payload.as_bytes(),
         };
-        self.send(&message);
+        let frame = Frame::Binary(message.encode());
+        self.out.push_back(Output::Send(frame));
     }
 
     /// Sends the next message of the stream.
     fn send_stream(&mut self, payload_type: u32, payload: &[u8]) {
+        let sequence = self.sending.next();
         let message = Message {
             kind: self.sends(),
             date: self.clock.date(),
-            sequence: self.next,
+            sequence,
             // AWS's agent marks its first message, and AWS's client does not.
             flags: match self.role {
-                Role::Agent { .. } if self.next == 0 => message::FIRST,
+                Role::Agent { .. } if sequence == 0 => message::FIRST,
                 _ => 0,
             },
             id: Id::new(&mut self.random),
             payload_type,
             payload,
         };
-        self.next += 1;
-        self.send(&message);
-    }
-
-    fn send(&mut self, message: &Message<'_>) {
-        let frame = Frame::Binary(message.encode());
-        self.out.push_back(Output::Send(frame));
+        self.sending.push(message.encode());
     }
 }

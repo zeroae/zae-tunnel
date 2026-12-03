@@ -5,7 +5,7 @@ mod two_cores;
 use std::{num::NonZeroU16, time::Duration};
 
 use bytes::Bytes;
-use two_cores::{End, TwoCores, read, stream};
+use two_cores::{End, TwoCores, forge, read, stream};
 use zae_tunnel_core::{
     UnixMillis,
     session::{Error, Event, Input, Settings},
@@ -125,13 +125,11 @@ fn acknowledged(messages: &[Bytes]) -> Vec<i64> {
 #[test]
 fn no_more_than_10000_messages_are_kept_before_their_turn() {
     let mut cores = TwoCores::open(Settings::default());
-    for _ in 0..10_002 {
-        cores.write(End::Client, b".");
-    }
-    let mut messages = std::mem::take(&mut cores.client.outgoing);
-    let first = messages.remove(0);
+    cores.write(End::Client, b".");
+    let first = cores.client.outgoing.remove(0);
 
-    for message in messages {
+    for sequence in 2..10_003 {
+        let message = forge(&first, sequence, b".");
         cores.agent.handle(cores.now, Input::Message(message));
     }
     // The handshake's response was message 0, and message 1 is the first byte.
@@ -196,7 +194,8 @@ fn the_handshakes_time_is_a_setting() {
 
     cores.connect();
 
-    assert_eq!(cores.agent.next_call, Some(cores.now + 60_000));
+    // The agent has its request to send again before that.
+    assert_eq!(cores.client.next_call, Some(cores.now + 60_000));
 }
 
 #[test]
@@ -216,17 +215,17 @@ fn a_step_backwards_is_no_time_passed() {
     let mut cores = TwoCores::new(Settings::default());
     cores.connect();
     let start = cores.now;
-    let agent = &mut cores.agent;
-    agent.poll(start + 10_000);
+    let client = &mut cores.client;
+    client.poll(start + 10_000);
 
     let back = start - HOUR;
-    agent.poll(back);
-    assert_eq!(agent.next_call, Some(back + 5_000));
-    agent.poll(back + 4_999);
-    assert_eq!(agent.events, []);
-    agent.poll(back + 5_000);
+    client.poll(back);
+    assert_eq!(client.next_call, Some(back + 5_000));
+    client.poll(back + 4_999);
+    assert_eq!(client.events, []);
+    client.poll(back + 5_000);
 
-    assert_eq!(agent.events, [Event::Ended(Error::HandshakeTimedOut)]);
+    assert_eq!(client.events, [Event::Ended(Error::HandshakeTimedOut)]);
 }
 
 #[test]
