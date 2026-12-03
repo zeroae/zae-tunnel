@@ -406,10 +406,13 @@ test("the deploy holds what signing in to AWS needs and no more, and no stored k
   assert.doesNotMatch(text, /aws-(access|secret)/i);
   // The role's ARN holds the account's id, and only a secret is masked in the log.
   // A variable shows there before the sign-in masks anything.
+  const allowed = /\bsecrets\.AWS_DEPLOY_ROLE_ARN\b|\bvars\.ZAE_CI_RUNNER\b/g;
   assert.deepEqual(
-    new Set(text.match(/\b(secrets|vars)\.\w+/g)),
+    new Set(text.match(allowed)),
     new Set(["secrets.AWS_DEPLOY_ROLE_ARN", "vars.ZAE_CI_RUNNER"]),
   );
+  // However else one is written: in brackets, with spaces or inherited.
+  assert.doesNotMatch(text.replace(allowed, ""), /\b(secrets|vars)\b/i);
   // The account's id is in the role's ARN.
   assert.doesNotMatch(text, /\d{12}:|arn:aws/);
 });
