@@ -89,7 +89,11 @@ impl Keys {
         if header.alg != ALGORITHM || header.crit.is_some() {
             return Err(Fault::Malformed);
         }
-        let mut named = self.keys.iter().filter(|key| key.id == header.kid).peekable();
+        let mut named = self
+            .keys
+            .iter()
+            .filter(|key| key.id == header.kid)
+            .peekable();
         if named.peek().is_none() {
             return Err(Fault::UnknownKey);
         }

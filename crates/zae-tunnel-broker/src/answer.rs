@@ -32,7 +32,19 @@ pub(crate) enum Refusal {
         /// The seconds until another can be given.
         wait: u64,
     },
+    TunnelOffline(TunnelName, Offline),
+    /// The tunnel's agent and the client have none in common.
+    ProtocolUnsupported(TunnelName),
     Unavailable,
+}
+
+/// Why a tunnel is offline.
+#[derive(Debug)]
+pub(crate) enum Offline {
+    /// Its agent has not told the broker what a session needs.
+    NeverReported,
+    /// Its agent holds no channel to AWS.
+    NotConnected,
 }
 
 impl Refusal {
@@ -46,6 +58,8 @@ impl Refusal {
             Refusal::InvalidName(_) => (StatusCode::BAD_REQUEST, "invalid_name"),
             Refusal::NameTaken { .. } => (StatusCode::CONFLICT, "name_taken"),
             Refusal::CapReached { .. } => (StatusCode::TOO_MANY_REQUESTS, "cap_reached"),
+            Refusal::TunnelOffline(..) => (StatusCode::CONFLICT, "tunnel_offline"),
+            Refusal::ProtocolUnsupported(_) => (StatusCode::CONFLICT, "protocol_unsupported"),
             Refusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         }
     }
@@ -96,6 +110,18 @@ impl fmt::Display for Refusal {
                 count((*limit).into(), "registration code"),
                 count(life.as_secs().div_ceil(60), "minute"),
                 count(wait.div_ceil(60), "minute"),
+            ),
+            Refusal::TunnelOffline(name, Offline::NotConnected) => {
+                write!(f, "your tunnel {name} is offline: its agent is not running")
+            }
+            Refusal::TunnelOffline(name, Offline::NeverReported) => write!(
+                f,
+                "your tunnel {name} is offline: its agent has not reported its key yet",
+            ),
+            Refusal::ProtocolUnsupported(name) => write!(
+                f,
+                "the client and the agent of your tunnel {name} have no protocol in common: \
+                 update the older one",
             ),
             Refusal::Unavailable => f.write_str("the broker cannot do it now: try again"),
         }

@@ -155,6 +155,7 @@ mod answer;
 mod aws;
 mod caller;
 mod grant_keys;
+mod sessions;
 mod tunnels;
 
 use std::{num::NonZeroU32, time::Duration};
@@ -169,9 +170,10 @@ use lambda_http::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
+use sessions::Sessions;
 use tokio::time::timeout;
 use tunnels::Tunnels;
-use zae_tunnel_types::Target;
+use zae_tunnel_types::{SessionRequest, Target};
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -203,11 +205,14 @@ pub struct Settings {
     pub code_life: Duration,
     /// How many registration codes an owner gets within one code's life.
     pub code_limit: NonZeroU32,
-    /// The KMS keys that grants are signed with, by their ids. The first signs. The
-    /// others signed, or will.
-    pub grant_keys: Vec<String>,
+    /// The KMS key that grants are signed with, by its id.
+    pub grant_key: String,
+    /// Those that signed grants before it, or will after it.
+    pub other_grant_keys: Vec<String>,
     /// The name of the session document.
     pub document: String,
+    /// How long a grant lives.
+    pub grant_life: Duration,
 }
 
 /// The broker's handler.
@@ -216,6 +221,7 @@ pub struct Broker {
     sign_in: SignIn,
     build: String,
     tunnels: Tunnels,
+    sessions: Sessions,
     grant_keys: GrantKeys,
 }
 
@@ -227,7 +233,12 @@ impl Broker {
         Broker {
             sign_in,
             build,
-            grant_keys: GrantKeys::new(&config, settings.grant_keys.clone()),
+            grant_keys: GrantKeys::new(
+                &config,
+                settings.grant_key.clone(),
+                settings.other_grant_keys.clone(),
+            ),
+            sessions: Sessions::new(&config, settings.clone()),
             tunnels: Tunnels::new(&config, settings),
         }
     }
@@ -253,6 +264,7 @@ impl Broker {
             (&Method::GET, "/tunnels") => self.list(request).await,
             (&Method::POST, "/tunnels") => self.register(request, asked).await,
             (&Method::POST, "/check") => self.check(request).await,
+            (&Method::POST, "/sessions") => self.start(request).await,
             _ => Err(Refusal::NotFound),
         }
     }
@@ -274,12 +286,32 @@ impl Broker {
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
         let target: Target = body(request)?;
-        let tunnel = self.tunnels.registered(&caller.owner, &target.tunnel).await?;
+        let tunnel = self
+            .tunnels
+            .registered(&caller.owner, &target.tunnel)
+            .await?;
         let has = tunnel.is_some_and(|tunnel| tunnel.has(&target.mapping));
         match has {
             true => Ok(json(StatusCode::OK, &target)),
             false => Err(Refusal::NoSuchMapping),
         }
+    }
+
+    async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let request: SessionRequest = body(request)?;
+        sessions::offered(&request.protocols)?;
+        let (tunnel, ready) = tokio::join!(
+            self.tunnels
+                .registered(&caller.owner, &request.target.tunnel),
+            self.grant_keys.ready(),
+        );
+        let tunnel = tunnel?.ok_or(Refusal::NoSuchMapping)?;
+        ready?;
+        let started = self
+            .sessions
+            .start(&caller.owner, tunnel, request, &self.grant_keys);
+        Ok(json(StatusCode::CREATED, &started.await?))
     }
 
     /// The keys that grants are signed with.

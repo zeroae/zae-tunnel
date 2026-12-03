@@ -3608,6 +3608,7 @@ dependencies = [
  "aws-smithy-types",
  "aws-types",
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "lambda_http",
  "p256",

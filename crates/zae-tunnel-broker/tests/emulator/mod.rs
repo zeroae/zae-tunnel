@@ -50,6 +50,16 @@ use crate::{
 /// The one place that names the version.
 const INSTALLER: &str = include_str!("../../../../scripts/install-aws-emulator.sh");
 
+/// Where a tunnel's public key is.
+pub const TUNNEL_X: &str = "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08";
+
+pub const NOISE: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
+
+/// A key as a JWK has it (RFC 8037).
+pub fn jwk(x: &str) -> Value {
+    json!({"kty": "OKP", "crv": "X25519", "x": x})
+}
+
 /// A running emulator. Dropped, it is gone, with all it holds.
 struct Emulator {
     program: Child,
@@ -178,7 +188,7 @@ pub struct Deployment {
     pub kms: aws_sdk_kms::Client,
     pub settings: Settings,
     config: SdkConfig,
-    _emulator: Arc<Emulator>,
+    emulator: Arc<Emulator>,
 }
 
 impl Deployment {
@@ -191,7 +201,7 @@ impl Deployment {
         let dynamodb = aws_sdk_dynamodb::Client::new(&config);
         create_table(&dynamodb, &table).await;
         let node_role = format!("zae-tunnel-{id}-node");
-        create_node_role(&emulator, &node_role).await;
+        create_role(&emulator, &node_role, "ssm.amazonaws.com").await;
         let kms = aws_sdk_kms::Client::new(&config);
         let ssm = aws_sdk_ssm::Client::new(&config);
         let settings = Settings {
@@ -200,8 +210,10 @@ impl Deployment {
             node_role: node_role.clone(),
             code_life: crate::LIFE,
             code_limit: NonZeroU32::new(10).unwrap(),
-            grant_keys: vec![create_grant_key(&kms).await],
+            grant_key: create_grant_key(&kms).await,
+            other_grant_keys: Vec::new(),
             document: create_document(&ssm, &id).await,
+            grant_life: Duration::from_secs(3600),
         };
         Deployment {
             broker: broker(&config, settings.clone()),
@@ -215,7 +227,7 @@ impl Deployment {
             table,
             node_role,
             dynamodb,
-            _emulator: emulator,
+            emulator,
         }
     }
 
@@ -231,10 +243,17 @@ impl Deployment {
         self.broker = broker(&self.config, self.settings.clone());
     }
 
+    /// Deploys the broker again with another life for a grant.
+    pub fn grants_live(&mut self, life: Duration) {
+        self.settings.grant_life = life;
+        self.broker = broker(&self.config, self.settings.clone());
+    }
+
     /// Deploys the broker again with another key for grants, in front of the ones it has.
     pub async fn add_grant_key(&mut self) {
         let key = create_grant_key(&self.kms).await;
-        self.settings.grant_keys.insert(0, key);
+        let before = std::mem::replace(&mut self.settings.grant_key, key);
+        self.settings.other_grant_keys.push(before);
         self.broker = broker(&self.config, self.settings.clone());
     }
 
@@ -359,6 +378,54 @@ impl Deployment {
             .unwrap()
     }
 
+    /// A tunnel whose agent has reported what a session needs, at this node.
+    pub async fn reported(&self, person: &str, name: &str, node: &str) -> RegistrationCode {
+        let code = self.code(person, name).await;
+        self.register(&code, person).await;
+        self.change(&code, person, "kept", AttributeValue::S(node.into()))
+            .await;
+        let key = serde_dynamo::to_attribute_value(jwk(TUNNEL_X)).unwrap();
+        self.change(&code, person, "public_key", key).await;
+        self.report_protocols(&code, person, &[NOISE]).await;
+        code
+    }
+
+    /// Reports what a tunnel's agent speaks.
+    pub async fn report_protocols(&self, code: &RegistrationCode, person: &str, all: &[&str]) {
+        let all = all.iter().map(|&it| AttributeValue::S(it.into()));
+        let all = AttributeValue::L(all.collect());
+        self.change(code, person, "protocols", all).await;
+    }
+
+    /// Sets a member of a tunnel's record.
+    pub async fn change(
+        &self,
+        code: &RegistrationCode,
+        person: &str,
+        member: &str,
+        value: AttributeValue,
+    ) {
+        self.dynamodb
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(format!("owner#user:{person}")))
+            .key("sk", AttributeValue::S(format!("tunnel#{}", code.name)))
+            .update_expression("SET #member = :value")
+            .condition_expression("id = :id")
+            .expression_attribute_names("#member", member)
+            .expression_attribute_values(":id", AttributeValue::S(code.tunnel.to_string()))
+            .expression_attribute_values(":value", value)
+            .send()
+            .await
+            .unwrap();
+    }
+
+    /// A managed node that is online.
+    pub async fn node(&self) -> String {
+        let name = format!("zae-tunnel-{}-box-{}", self.id, Uuid::new_v4());
+        create_node(&self.emulator, &name).await
+    }
+
     /// Marks a tunnel registered, as the broker does once its box has reported.
     pub async fn register(&self, code: &RegistrationCode, person: &str) {
         self.register_as(code, person, "web").await;
@@ -415,7 +482,9 @@ impl From<Response<Body>> for Answer {
         let headers = response.headers().iter();
         Answer {
             status: response.status().as_u16(),
-            headers: headers.map(|(name, value)| (name.to_string(), text(value))).collect(),
+            headers: headers
+                .map(|(name, value)| (name.to_string(), text(value)))
+                .collect(),
             kind: header("content-type"),
             retry_after: header("retry-after"),
             body: serde_json::from_slice(response.body()).unwrap_or(Value::Null),
@@ -489,30 +558,18 @@ async fn create_grant_key(kms: &aws_sdk_kms::Client) -> String {
     created.key_metadata.unwrap().key_id
 }
 
-/// The node role, which AWS wants to be there. The emulator checks no signature, so
-/// this needs no SDK of IAM's.
-async fn create_node_role(emulator: &Emulator, name: &str) {
-    let trust = json!({
-        "Version": "2012-10-17",
-        "Statement": [{
-            "Effect": "Allow",
-            "Principal": {"Service": "ssm.amazonaws.com"},
-            "Action": "sts:AssumeRole",
-        }],
-    });
+/// A call to one of the emulator's query APIs. It checks no signature, so this needs no
+/// SDK of theirs.
+async fn query(emulator: &Emulator, service: &str, version: &str, form: &[(&str, &str)]) -> String {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let authority = reqwest::Certificate::from_pem(&emulator.authority).unwrap();
     let http = reqwest::Client::builder()
         .tls_certs_only([authority])
         .build()
         .unwrap();
-    let scope = "Credential=test/20261202/us-east-1/iam/aws4_request";
-    let form = [
-        ("Action", "CreateRole"),
-        ("Version", "2010-05-08"),
-        ("RoleName", name),
-        ("AssumeRolePolicyDocument", &trust.to_string()),
-    ];
+    let scope = format!("Credential=test/20261202/us-east-1/{service}/aws4_request");
+    let mut form = form.to_vec();
+    form.push(("Version", version));
     let answer = http
         .post(&emulator.url)
         .header(
@@ -523,9 +580,84 @@ async fn create_node_role(emulator: &Emulator, name: &str) {
         .send()
         .await
         .unwrap();
-    assert!(
-        answer.status().is_success(),
-        "{}",
-        answer.text().await.unwrap()
-    );
+    let status = answer.status();
+    let text = answer.text().await.unwrap();
+    assert!(status.is_success(), "{form:?} {text}");
+    text
+}
+
+async fn iam(emulator: &Emulator, form: &[(&str, &str)]) {
+    query(emulator, "iam", "2010-05-08", form).await;
+}
+
+async fn ec2(emulator: &Emulator, form: &[(&str, &str)]) -> String {
+    query(emulator, "ec2", "2016-11-15", form).await
+}
+
+/// The text of the first element of that name.
+fn element<'a>(xml: &'a str, name: &str) -> &'a str {
+    let (_, rest) = xml.split_once(&format!("<{name}>")).expect(name);
+    rest.split_once('<').unwrap().0
+}
+
+/// A managed node that is online. The emulator lets nothing register with an
+/// activation, and takes an EC2 instance whose role may report to Systems Manager for
+/// one.
+async fn create_node(emulator: &Emulator, name: &str) -> String {
+    create_role(emulator, name, "ec2.amazonaws.com").await;
+    let policy = json!({
+        "Version": "2012-10-17",
+        "Statement": [{
+            "Effect": "Allow",
+            "Action": "ssm:UpdateInstanceInformation",
+            "Resource": "*",
+        }],
+    });
+    let (role, profile) = (("RoleName", name), ("InstanceProfileName", name));
+    let policy = ("PolicyDocument", &*policy.to_string());
+    let action = |action| ("Action", action);
+    iam(
+        emulator,
+        &[
+            action("PutRolePolicy"),
+            role,
+            ("PolicyName", "node"),
+            policy,
+        ],
+    )
+    .await;
+    iam(emulator, &[action("CreateInstanceProfile"), profile]).await;
+    iam(
+        emulator,
+        &[action("AddRoleToInstanceProfile"), profile, role],
+    )
+    .await;
+    let images = ec2(emulator, &[action("DescribeImages")]).await;
+    let instance = [
+        action("RunInstances"),
+        ("ImageId", element(&images, "imageId")),
+        ("InstanceType", "t3.micro"),
+        ("IamInstanceProfile.Name", name),
+        ("MinCount", "1"),
+        ("MaxCount", "1"),
+    ];
+    element(&ec2(emulator, &instance).await, "instanceId").to_owned()
+}
+
+/// The node role, which AWS wants to be there, or a role like it.
+async fn create_role(emulator: &Emulator, name: &str, service: &str) {
+    let trust = json!({
+        "Version": "2012-10-17",
+        "Statement": [{
+            "Effect": "Allow",
+            "Principal": {"Service": service},
+            "Action": "sts:AssumeRole",
+        }],
+    });
+    let form = [
+        ("Action", "CreateRole"),
+        ("RoleName", name),
+        ("AssumeRolePolicyDocument", &trust.to_string()),
+    ];
+    iam(emulator, &form).await;
 }

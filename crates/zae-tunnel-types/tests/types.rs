@@ -281,7 +281,8 @@ fn a_session_is_asked_for_with_a_key_of_the_clients_and_what_it_speaks() {
     assert_eq!(request.client_key, key());
     assert_eq!(request.protocols, [Protocol::NoiseIk]);
 
-    let target: Target = serde_json::from_value(json!({"tunnel": "home", "mapping": "web"})).unwrap();
+    let target: Target =
+        serde_json::from_value(json!({"tunnel": "home", "mapping": "web"})).unwrap();
     assert_eq!(request.target, target);
     assert!(serde_json::from_value::<Target>(json!({"tunnel": "Home", "mapping": "web"})).is_err());
 }

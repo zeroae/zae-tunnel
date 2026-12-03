@@ -1,18 +1,26 @@
 //! The keys that grants are signed with, which never leave KMS.
 
-use aws_sdk_kms::primitives::Blob;
+use aws_sdk_kms::{
+    primitives::Blob,
+    types::{MessageType, SigningAlgorithmSpec},
+};
 use aws_types::SdkConfig;
-use p256::{ecdsa::VerifyingKey, pkcs8::DecodePublicKey};
+use p256::{
+    ecdsa::{Signature, VerifyingKey},
+    pkcs8::DecodePublicKey,
+};
+use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
-use zae_tunnel_grant::{GrantKey, Keys};
+use zae_tunnel_grant::{Grant, GrantKey, Keys, signed};
 
 use crate::{answer::Refusal, aws::failed};
 
-/// The keys of a deployment. The first signs.
+/// The keys of a deployment.
 #[derive(Debug)]
 pub(crate) struct GrantKeys {
     kms: aws_sdk_kms::Client,
-    keys: Vec<Key>,
+    signs: Key,
+    others: Vec<Key>,
 }
 
 /// A key in KMS, and its public half once it was asked for, which never changes.
@@ -23,22 +31,48 @@ struct Key {
 }
 
 impl GrantKeys {
-    pub(crate) fn new(config: &SdkConfig, kms_ids: Vec<String>) -> GrantKeys {
+    /// The first of them signs.
+    pub(crate) fn new(config: &SdkConfig, signs: String, others: Vec<String>) -> GrantKeys {
         let key = |kms_id| Key {
             kms_id,
             public: OnceCell::new(),
         };
         GrantKeys {
             kms: aws_sdk_kms::Client::new(config),
-            keys: kms_ids.into_iter().map(key).collect(),
+            signs: key(signs),
+            others: others.into_iter().map(key).collect(),
         }
+    }
+
+    /// Asks for all that a signature needs but the signature.
+    pub(crate) async fn ready(&self) -> Result<(), Refusal> {
+        self.public(&self.signs).await?;
+        Ok(())
+    }
+
+    /// The signed grant.
+    pub(crate) async fn sign(&self, grant: &Grant) -> Result<String, Refusal> {
+        let input = grant.signing_input(self.public(&self.signs).await?.id());
+        let answer = self
+            .kms
+            .sign()
+            .key_id(&self.signs.kms_id)
+            .message(Blob::new(Sha256::digest(&input).to_vec()))
+            .message_type(MessageType::Digest)
+            .signing_algorithm(SigningAlgorithmSpec::EcdsaSha256)
+            .send()
+            .await
+            .map_err(failed("Sign"))?;
+        let der = answer.signature.map(Blob::into_inner).unwrap_or_default();
+        let signature = Signature::from_der(&der).map_err(failed("a signature"))?;
+        Ok(signed(&input, &signature.to_bytes().into()))
     }
 
     /// Every key, for whoever checks a grant. Without one of them, whoever has a grant
     /// that it signed would take it for a stranger's, so it is all of them or none.
     pub(crate) async fn set(&self) -> Result<Keys, Refusal> {
         let mut set = Vec::new();
-        for key in &self.keys {
+        for key in std::iter::once(&self.signs).chain(&self.others) {
             set.push(self.public(key).await?.clone());
         }
         Ok(set.into_iter().collect())

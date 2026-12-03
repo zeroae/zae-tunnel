@@ -24,14 +24,17 @@ async fn main() -> Result<(), Error> {
         scope: setting("ZAE_TUNNEL_SCOPE")?,
     };
     let build = setting("ZAE_TUNNEL_BUILD")?;
+    let mut grant_keys = words(&setting("ZAE_TUNNEL_GRANT_KEYS")?).into_iter();
     let settings = Settings {
         deployment: setting("ZAE_TUNNEL_DEPLOYMENT")?,
         table: setting("ZAE_TUNNEL_TABLE")?,
         node_role: setting("ZAE_TUNNEL_NODE_ROLE")?,
         code_life: Duration::from_mins(number("ZAE_TUNNEL_CODE_MINUTES")?.get().into()),
         code_limit: number("ZAE_TUNNEL_CODE_LIMIT")?,
-        grant_keys: words(&setting("ZAE_TUNNEL_GRANT_KEYS")?),
+        grant_key: grant_keys.next().ok_or("ZAE_TUNNEL_GRANT_KEYS: no key")?,
+        other_grant_keys: grant_keys.collect(),
         document: setting("ZAE_TUNNEL_DOCUMENT")?,
+        grant_life: Duration::from_mins(number("ZAE_TUNNEL_GRANT_MINUTES")?.get().into()),
     };
     let broker = Arc::new(Broker::new(sign_in, build, &aws()?, settings));
     run(service_fn(move |request: Request| {
