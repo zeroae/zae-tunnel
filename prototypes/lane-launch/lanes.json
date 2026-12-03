@@ -1,5 +1,6 @@
 {
   "spec": 51,
+  "epic": 1,
   "repository": "zeroae/zae-tunnel",
   "project": "/home/sodre/ghq/github.com/zeroae/zae-tunnel",
   "port": 47651,

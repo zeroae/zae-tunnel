@@ -162,13 +162,15 @@ def lane_state(lane: dict, tickets: dict, runs: list[dict]) -> dict:
         status = "done"
     elif last is not None and last.get("status") in UNFINISHED:
         status = "running"
+    elif last is not None:
+        # The run ended and the lane did not: its thread is where the work is. The
+        # same lane is the same run, so a second start would do nothing.
+        status = "stopped"
     elif waits:
         status = "waiting"
     else:
         status = "ready"
-    return {"status": status, "waits": waits, "run": last, "missing": missing,
-            # One ticket is foresight:implement. More needs implement-spec to build one lane.
-            "wired": len(lane["tickets"]) == 1}
+    return {"status": status, "waits": waits, "run": last, "missing": missing}
 
 
 def ranks(lane: dict, tickets: dict) -> list[list[int]]:
@@ -204,7 +206,7 @@ def chip(t: dict, chain: set[int]) -> str:
             f'title="{esc(t["title"])}">#{t["number"]}</a>{pulls}</span>')
 
 
-BADGE = {"done": "Done", "running": "Running", "ready": "Ready", "waiting": "Waits"}
+BADGE = {"done": "Done", "running": "Running", "ready": "Ready", "waiting": "Waits", "stopped": "Stopped"}
 
 
 def lane_card(lane: dict, tickets: dict, runs: list[dict], chain: set[int]) -> str:
@@ -226,11 +228,10 @@ def lane_card(lane: dict, tickets: dict, runs: list[dict], chain: set[int]) -> s
         lines.append(f'Run <code>{esc(last["runId"][:8])}</code> {esc(last["status"])}{detail}')
     buttons = ""
     if state["status"] == "ready":
-        if state["wired"]:
-            buttons = (f'<div class="act"><button class="go" data-start="{esc(lane["id"])}">Start this lane</button>'
-                       f'<button data-dry="{esc(lane["id"])}">Dry run</button></div>')
-        else:
-            lines.append("Not started from here yet: a lane of several tickets needs implement-spec to build one lane (zeroae/foresight#2466).")
+        buttons = (f'<div class="act"><button class="go" data-start="{esc(lane["id"])}">Start this lane</button>'
+                   f'<button data-dry="{esc(lane["id"])}">Dry run</button></div>')
+    if state["status"] == "stopped":
+        lines.append(f"Its run ended with tickets still open. Go on in its thread, {esc(run_title(lane))}.")
     note = f'<p>{esc(lane["note"])}</p>' if lane["note"] else ""
     return (f'<div class="lane {state["status"]}"><div class="top"><h4>{esc(lane["title"])}</h4>'
             f'<span class="badge {state["status"]}">{BADGE[state["status"]]}</span></div>{note}'
@@ -289,13 +290,12 @@ def start(lane_id: str, dry: bool) -> tuple[int, dict]:
     if spec is None or problem:
         return 503, {"problem": f"GitHub could not be read, so nothing was started: {problem}"}
     state = lane_state(lane, spec["tickets"], runs or [])
-    if not state["wired"]:
-        return 409, {"problem": "A lane of several tickets cannot be started from here yet."}
     if state["status"] != "ready":
-        return 409, {"problem": f"{lane['title']} is {BADGE[state['status']].lower()}, not ready: nothing was started."}
-    ticket = lane["tickets"][0]
-    ask = {"lane": lane["id"], "title": run_title(lane), "ticket": ticket, "spec": SPEC, "project": CONFIG["project"],
-           "branch": f"lane/{SPEC}-{lane['id']}", "dryRun": dry, "nonce": str(time.time_ns())}
+        return 409, {"problem": f"{lane['title']} is not ready (its state: {state['status']}). Nothing was started."}
+    tickets = [n for n in lane["tickets"] if n in spec["tickets"]]
+    others = sorted(set(spec["tickets"]) - set(tickets))
+    ask = {"lane": lane["id"], "title": run_title(lane), "tickets": tickets, "others": others, "spec": SPEC, "project": CONFIG["project"],
+           "branch": f"e{CONFIG['epic']}/{SPEC}-{lane['id']}", "dryRun": dry, "nonce": str(time.time_ns())}
     request = urllib.request.Request(hook_url(), data=json.dumps(ask).encode(), method="POST",
                                      headers={"content-type": "text/plain"})
     with urllib.request.urlopen(request, timeout=20) as answer:
@@ -334,7 +334,7 @@ PAGE = """<!doctype html>
   .lane h4 { margin: 0 0 2px; font-size: 13px; } .lane p { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
   .badge { font-size: 11px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
   .badge.ready { color: var(--ok); border-color: var(--ok); } .badge.running { color: var(--info); border-color: var(--info); }
-  .badge.done { color: var(--muted); }
+  .badge.stopped { color: var(--warn); border-color: var(--warn); } .badge.done { color: var(--muted); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; } .arrow { color: var(--muted); font-size: 12px; }
   .chip { font: 12px ui-monospace, monospace; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg);
     display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -354,7 +354,7 @@ PAGE = """<!doctype html>
     border-radius: var(--radius); padding: 8px 10px; margin-top: 4px; display: none; }
   #stamp { color: var(--muted); font-size: 12px; margin-top: 10px; }
 </style></head><body>
-<div class="proto">Prototype. "Start this lane" starts real work: a coordinator on Opus that takes the lane's ticket to a pull request.</div>
+<div class="proto">Prototype. "Start this lane" starts real work: a coordinator on Opus that takes the lane's tickets to one pull request.</div>
 <div class="legend">
   <span><span class="chip crit">#n</span> on the longest chain left</span>
   <span><span class="chip"><span class="dot"></span>#n</span> needs the live test deployment</span>

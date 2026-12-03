@@ -7,10 +7,11 @@
 // (~/.t3/workflows); install.sh copies it there. `T3`, `Effect`, `Schema` and
 // `Option` are globals T3 gives a workflow file.
 //
-// serve.py calls its hook with the lane to start: its id, its title, its one
-// ticket, the spec, the project and a branch name. A lane of several tickets is
-// not started here: that needs foresight:implement-spec to build one lane
-// (zeroae/foresight#2466). A dry run starts a small agent that changes nothing,
+// serve.py calls its hook with the lane to start: its id, its title, its
+// tickets, the spec's other tickets, the spec, the project and a branch name. A
+// lane of one ticket runs foresight:implement. A lane of several runs
+// foresight:implement-spec with laneRules() as its arguments, which hold it to
+// the lane until the skill can build one itself (zeroae/foresight#2466). A dry run starts a small agent that changes nothing,
 // to prove the path from the click to a thread and back.
 //
 // The coordinator is started with `t3 thread start`, not with T3.agent. Why
@@ -20,22 +21,39 @@
 // ordinary one. The price: the run cannot read the thread's result, so the
 // coordinator tells the run itself, with `t3 workflow signal`.
 
-const PLUGIN_SCRIPTS = "/home/sodre/ghq/github.com/zeroae/foresight/.claude/plugins/foresight/scripts";
+const FORESIGHT = "/home/sodre/ghq/github.com/zeroae/foresight";
+const PLUGIN_SCRIPTS = `${FORESIGHT}/.claude/plugins/foresight/scripts`;
 const T3_BIN = "/home/sodre/.local/bin/t3";
 const WAIT = "pull-request";
 
 const tell = (runId, example) =>
   `${T3_BIN} workflow signal --run ${runId} --wait ${WAIT} '${JSON.stringify(example)}'`;
 
+/** What differs from foresight:implement-spec when it builds one lane of a spec. */
+const laneRules = (ask) => [
+  `Build only the lane "${ask.lane}" of spec #${ask.spec}: tickets ${ask.tickets.map((n) => `#${n}`).join(", ")}. The skill takes a whole spec; where it and the rules below differ, these rules win. Everything else in the skill holds, its reviews and its pauses for the owner included.`,
+  "",
+  `1. Tickets. Assign and build only the lane's tickets. Run every \`frontier\` with this left-out list, plus any ticket you leave out: \`--left-out ${ask.others.join(",")}\`. Other lanes' coordinators build those tickets, perhaps now: never assign, edit or build them, and do not report them to the owner as left out. A blocker outside the lane counts only once it is closed.`,
+  `2. Branch. The integration branch is the one this thread starts on, \`${ask.branch}\`. Do not make another.`,
+  `3. Resuming. Find this lane's draft pull request only by its head branch: \`gh pr list --state open --head ${ask.branch}\`. Never by the spec's number, which finds other lanes' pull requests.`,
+  "4. Pull request. It closes the lane's tickets only. Its Tracking section names the spec and the lane's tickets.",
+  "5. Children. Start each implementer with the T3 tool `delegate_task`, not the Agent tool and not `git worktree add`: role `implementation`, isolation `worktree`, provider instance `personal`, model `claude-opus-5-5`, option effort `high`, mode async. Commit your integration branch first, since the child's checkout starts from your commit, and call `orchestrator_capabilities` once before the first. Give the skill's brief, with the worktree it was given as its place of work. Cap: two implementers at once, since other lanes share this machine. The criteria check (Sonnet, low) and the review's sub-agents stay native Agent calls, as the skills say, with run_in_background false.",
+  "6. A child never pushes, never opens a pull request, starts no subagents, and never signs in to AWS. This repository has no hook that stops it, so say so in its brief. Read each child's branch from its report and merge it with `git merge --no-ff`.",
+  "7. AWS. Only you may use AWS, one ticket at a time, and only against the test deployment. Before the first deploy or other write to AWS, pause and ask the owner. A criterion whose proof needs `main` or the owner goes on the `Not run:` line.",
+  `8. Files the skill names that this repository lacks (\`.claude/rules/*.md\`, \`CODING_STANDARDS.md\`): read the process rules from ${FORESIGHT}. Skip what is about the foresight product (its \`control-plane\` suite, \`scripts/run-tests.sh\`, \`scripts/ci/*\`, its deploys): build and test as this repository's CLAUDE.md says, and run its whole test suite before each push.`,
+];
+
 const brief = (ask, runId) =>
   [
-    `/foresight:implement ${ask.ticket}`,
+    ...(ask.tickets.length === 1
+      ? [`/foresight:implement ${ask.tickets[0]}`]
+      : [`/foresight:implement-spec ${ask.spec}`, "", ...laneRules(ask)]),
     "",
     `Started from the lane graph of spec #${ask.spec}, for its lane "${ask.lane}" (prototype workflow zae-tunnel-lane).`,
     `The foresight plugin is not vendored in this repository: run its scripts from ${PLUGIN_SCRIPTS}, not from .claude/plugins/foresight/scripts.`,
     "A workflow run waits on this thread. Tell it once, when you open the pull request or when you stop without one:",
     "",
-    `    ${tell(runId, { outcome: "opened", pullRequest: "<the pull request's URL>", note: "<one line>" })}`,
+    `    ${tell(runId, { outcome: "opened", pullRequest: "<pull request URL>", note: "<one line>" })}`,
     "",
     "`outcome` is `opened`, `stopped` or `refused`; `pullRequest` is the URL, or an empty string.",
   ].join("\n");
@@ -75,7 +93,7 @@ const t3 = (args, message) =>
 export default T3.workflow(
   "zae-tunnel-lane",
   {
-    version: 4,
+    version: 5,
     payload: T3.WebhookRequest,
     triggers: [
       T3.webhook("start", {
@@ -91,8 +109,9 @@ export default T3.workflow(
     Effect.gen(function* () {
       const ask = asked(request);
       const whole = typeof ask.lane === "string" && typeof ask.title === "string" && typeof ask.project === "string" &&
-        typeof ask.branch === "string" && Number.isInteger(ask.ticket) && Number.isInteger(ask.spec);
-      if (!whole) return yield* T3.stop("The request does not name a lane, its title, its ticket, its spec, its project and a branch.");
+        typeof ask.branch === "string" && Number.isInteger(ask.spec) &&
+        [ask.tickets, ask.others].every((list) => Array.isArray(list) && list.every(Number.isInteger)) && ask.tickets.length > 0;
+      if (!whole) return yield* T3.stop("The request does not name a lane, its title, its tickets, the other tickets, its spec, its project and a branch.");
       const dry = ask.dryRun === true;
       // serve.py finds a lane's run by this title: keep the two in step.
       const title = `${dry ? "Dry run: " : ""}${ask.title}`;
@@ -140,6 +159,6 @@ export default T3.workflow(
       const standing = yield* T3.pullRequests.wait("merged", { project: ask.project, url: result.pullRequest }, { until: "merged" });
       const merged = Option.match(standing, { onNone: () => false, onSome: (at) => at.state === "merged" });
       if (merged) yield* settle(`The pull request ${result.pullRequest} has merged, so the lane "${ask.lane}" is done.`);
-      return { lane: ask.lane, thread: started, ...result, standing, settled: merged };
+      return { lane: ask.lane, thread: started, ...result, merged, settled: merged };
     }),
 );
