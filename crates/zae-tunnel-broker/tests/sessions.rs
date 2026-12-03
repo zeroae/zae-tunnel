@@ -127,7 +127,7 @@ async fn the_check_says_yes_to_a_mapping_of_the_callers_own_tunnel_and_starts_no
 
 /// A tunnel of Bob's, and of Alice's: one with a mapping, one whose code is not used yet,
 /// and one whose code ran out. Returns what Alice has no mapping of.
-async fn nothing_of_alices(deployment: &Deployment) -> [(&'static str, &'static str); 6] {
+async fn nothing_of_alices(deployment: &Deployment) -> [(&'static str, &'static str); 5] {
     deployment.code(ALICE, "ran-out").await;
     deployment.clock.advance(LIFE);
     deployment.code(ALICE, "waiting").await;
@@ -140,7 +140,6 @@ async fn nothing_of_alices(deployment: &Deployment) -> [(&'static str, &'static 
         // Bob's.
         ("office", "web"),
         ("home", "ssh"),
-        ("home", ""),
         ("waiting", "web"),
         ("ran-out", "web"),
     ]
@@ -178,6 +177,8 @@ async fn a_check_that_is_not_one_is_refused_with_the_reason() {
         (r#"{"tunnel":"home"}"#, "`mapping`"),
         (r#"{"tunnel":"home","mapping":1}"#, "expected a string"),
         (r#"{"tunnel":"Home","mapping":"web"}"#, "lower case letters"),
+        (r#"{"tunnel":"home","mapping":""}"#, "a mapping's name"),
+        (r#"{"tunnel":"home","mapping":"Web"}"#, "a mapping's name"),
         (
             &json!({"tunnel": "home", "mapping": "a".repeat(5000)}).to_string(),
             "4096 bytes",

@@ -96,7 +96,7 @@ impl Sessions {
         };
         let grant = Grant {
             tunnel: tunnel.id.to_string(),
-            mapping: request.target.mapping,
+            mapping: request.target.mapping.into(),
             owner: owner.to_string(),
             client_key: request.client_key,
             protocol: protocol.clone(),

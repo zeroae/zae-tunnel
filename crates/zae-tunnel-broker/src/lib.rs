@@ -226,7 +226,9 @@
 //! {
 //!   "tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
 //!   "public_key": {"kty": "OKP", "crv": "X25519", "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"},
-//!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"]
+//!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+//!   "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+//!   "sent": 1796273671000
 //! }
 //! ```
 //!
@@ -234,6 +236,15 @@
 //! - `public_key` is the public half of the tunnel's encryption key, as a JWK.
 //! - `protocols` is what the agent can encrypt a session with, the best first, from 1 to
 //!   16 names.
+//! - `mappings` is all that the box has, at most 64, which take the place of those before.
+//!   A name is up to 63 lower case letters and digits, with single hyphens between them. A
+//!   host is the name of one or an address, with no brackets, and no URL.
+//! - `sent` is when it was sent, in milliseconds since 1970 by the box's clock. A report
+//!   that was sent before the one that is recorded is `report_outdated`, however late it
+//!   comes, and one that is more than 15 minutes ahead of the broker's clock is refused.
+//!
+//! This is the one call that changes a tunnel's mappings here, and what is here is a copy:
+//! the agent serves by the box's own list, and takes nothing of it from an answer.
 //!
 //! The broker takes it only from the node that registered the tunnel, and marks the
 //! tunnel registered. It is answered with status 200:
@@ -272,6 +283,7 @@
 //! | `sign_in_needed`       | 401    | The call carries no person's access token          |
 //! | `not_a_node`           | 403    | No managed node of this deployment signed it       |
 //! | `not_your_tunnel`      | 403    | The node that signed it registered no such tunnel  |
+//! | `report_outdated`      | 409    | The broker has a newer report of the tunnel        |
 //! | `node_unknown`         | 503    | AWS does not list the node yet: try again          |
 //! | `invalid_request`      | 400    | The body is not what the call takes                |
 //! | `invalid_name`         | 400    | The name is not one a tunnel can have              |
@@ -427,7 +439,7 @@ impl Broker {
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let Registration { name } = body(request)?;
+        let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let issued = self.tunnels.register(&caller.owner, name, asked).await?;
         Ok(json(StatusCode::CREATED, &issued))
@@ -435,7 +447,7 @@ impl Broker {
 
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let target: Target = body(request)?;
+        let target: Target = body(request, LARGEST_BODY)?;
         let tunnel = self
             .tunnels
             .registered(&caller.owner, &target.tunnel)
@@ -449,7 +461,7 @@ impl Broker {
 
     async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let request: SessionRequest = body(request)?;
+        let request: SessionRequest = body(request, LARGEST_BODY)?;
         sessions::offered(&request.protocols)?;
         let (tunnel, ready) = tokio::join!(
             self.tunnels
@@ -467,7 +479,7 @@ impl Broker {
     /// Records what a tunnel's agent reports.
     async fn report(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let node = Node::of(request, &self.node_identity)?;
-        let report: TunnelReport = body(request)?;
+        let report: TunnelReport = body(request, LARGEST_REPORT)?;
         sessions::offered(&report.protocols)?;
         let record = self.tunnels.by_id(&report.tunnel).await?;
         let record = record.ok_or(Refusal::NotYourTunnel)?;
@@ -527,14 +539,18 @@ impl Broker {
 /// so that the caller is told.
 const LONGEST: Duration = Duration::from_secs(26);
 
-/// More than any call needs.
+/// More than any call needs but a report.
 const LARGEST_BODY: usize = 4096;
 
+/// More than a report needs that has the most mappings, each of about 350 bytes at the
+/// longest, and the most protocols.
+const LARGEST_REPORT: usize = 32 * 1024;
+
 /// What the caller sends, which is a JSON object.
-fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Refusal> {
+fn body<T: DeserializeOwned>(request: &Request, largest: usize) -> Result<T, Refusal> {
     let body: &[u8] = request.body();
-    if body.len() > LARGEST_BODY {
-        let why = format!("it is longer than {LARGEST_BODY} bytes");
+    if body.len() > largest {
+        let why = format!("it is longer than {largest} bytes");
         return Err(Refusal::InvalidRequest(why));
     }
     let object: Result<Map<_, _>, _> = serde_json::from_slice(body);

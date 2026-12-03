@@ -10,7 +10,8 @@ use std::{
 
 use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle, time::timeout};
-use zae_tunnel_agent::{Event, Service, Settings, Tunnels, register, run};
+use zae_tunnel_agent::{Event, OwnList, Service, Settings, Tunnels, register, run};
+use zae_tunnel_types::{Mapping, TunnelId};
 
 use crate::replay::{Aws, code};
 
@@ -34,6 +35,13 @@ pub fn impatient() -> Settings {
         quiet: Duration::from_millis(300),
         patience: Duration::from_millis(1500),
         ..settings()
+    }
+}
+
+pub fn mapped(name: &str, target: &str) -> Mapping {
+    Mapping {
+        name: name.parse().unwrap(),
+        target: target.parse().unwrap(),
     }
 }
 
@@ -90,6 +98,18 @@ impl Box {
         stop.send(()).unwrap();
         let ended = timeout(Duration::from_secs(5), running).await;
         ended.expect("the agent does not end").unwrap();
+    }
+
+    /// The list of a tunnel's mappings, as a command at the box has it.
+    pub fn list(&self, name: &str) -> OwnList {
+        self.tunnels
+            .mappings(&TunnelId::new(format!("id-of-{name}")))
+    }
+
+    /// Adds a mapping to a tunnel, as the command does.
+    pub fn add(&self, name: &str, mapping: &str, target: &str) {
+        let mapping = mapped(mapping, target);
+        self.list(name).change(|all| all.add(mapping)).unwrap();
     }
 
     pub fn events(&self, name: &str) -> Vec<Event> {

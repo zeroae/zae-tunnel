@@ -15,7 +15,7 @@ use zae_tunnel_core::{
     UnixMillis, control,
     session::{Frame, Refusal},
 };
-use zae_tunnel_types::TunnelName;
+use zae_tunnel_types::{Mappings, TunnelName, TunnelReport};
 
 use crate::{
     AGENT_VERSION, Error, Event, Report, Settings,
@@ -46,6 +46,8 @@ pub(crate) struct Tunnel {
     node: Node,
     settings: Settings,
     report: Report,
+    /// The mappings that it has now.
+    mappings: watch::Receiver<Mappings>,
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
     beaten: watch::Sender<bool>,
@@ -61,12 +63,19 @@ struct State {
 }
 
 impl Tunnel {
-    pub(crate) fn new(name: TunnelName, node: Node, settings: Settings, report: Report) -> Tunnel {
+    pub(crate) fn new(
+        name: TunnelName,
+        node: Node,
+        settings: Settings,
+        report: Report,
+        mappings: watch::Receiver<Mappings>,
+    ) -> Tunnel {
         Tunnel {
             name,
             node,
             settings,
             report,
+            mappings,
             state: Mutex::default(),
             beaten: watch::channel(false).0,
             closing: Semaphore::new(CLOSING),
@@ -107,40 +116,65 @@ impl Tunnel {
     }
 
     /// Tells the broker what the tunnel has, once AWS knows its node, as the broker asks
-    /// AWS about it. Nothing the broker does ends it.
+    /// AWS about it, and then whenever that changes. It makes one report at a time, each
+    /// dated after the one before it. Nothing the broker does ends it, or is taken over
+    /// from it.
     async fn tell(&self) {
         let mut beaten = self.beaten.subscribe();
         // Its other end is this tunnel's, and stays.
         let _ = beaten.wait_for(|beaten| *beaten).await;
+        let mut mappings = self.mappings.clone();
         let mut backoff = Backoff::new(self.settings.retry);
         let mut failed = 0;
         let mut told = None;
-        let answer = loop {
-            let error = match self.node.credentials().await {
-                Ok(credentials) => match self.node.report(&credentials).await {
-                    Ok(answer) => break answer,
-                    Err(error) => {
+        let mut lowest = None;
+        let mut sent = None;
+        loop {
+            let current = mappings.borrow_and_update().clone();
+            let reported = match self.node.credentials().await {
+                Ok(credentials) => {
+                    let date = TunnelReport::date(sent, now().get());
+                    sent = Some(date);
+                    let reported = self.node.report(&credentials, current, date).await;
+                    if let Err(error) = &reported {
                         failed += 1;
                         let lasts = failed >= LASTS || matches!(error, Error::Refused { .. });
-                        if lasts && told.as_ref() != Some(&error) {
+                        if lasts && told.as_ref() != Some(error) {
                             self.say(Event::NotReported(error.clone()));
                             told = Some(error.clone());
                         }
-                        error
                     }
-                },
+                    reported
+                }
                 // Its heartbeats tell of this.
-                Err(error) => error,
+                Err(error) => Err(error),
             };
-            wait(backoff.next(self.settings.longest(&error))).await;
-        };
-        if told.is_some() {
-            self.say(Event::Reported);
+            let changed = match reported {
+                Ok(answer) => {
+                    backoff.reset();
+                    failed = 0;
+                    if told.take().is_some() {
+                        self.say(Event::Reported);
+                    }
+                    if let Some(needed) = needed(&answer.lowest_agent_version)
+                        && lowest.as_ref() != Some(&needed)
+                    {
+                        lowest = Some(needed.clone());
+                        self.say(Event::UpdateNeeded { lowest: needed });
+                    }
+                    mappings.changed().await
+                }
+                Err(error) => tokio::select! {
+                    () = wait(backoff.next(self.settings.longest(&error))) => Ok(()),
+                    // It may be what the broker refused.
+                    changed = mappings.changed() => changed,
+                },
+            };
+            // Who says what they are is gone, and the tunnel is about to stop.
+            if changed.is_err() {
+                return std::future::pending().await;
+            }
         }
-        if let Some(lowest) = needed(&answer.lowest_agent_version) {
-            self.say(Event::UpdateNeeded { lowest });
-        }
-        std::future::pending().await
     }
 
     /// Keeps the control channel open, until `stop` says so.

@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::{Draft, private_folder};
 use zae_tunnel_types::{TunnelId, TunnelName};
 
+use crate::{OwnList, error::words};
+
 /// The file of a tunnel's registration, in the tunnel's own folder.
 const REGISTRATION: &str = "registration.json";
 
@@ -48,7 +50,38 @@ pub struct Tunnels {
 }
 
 /// A tunnel that is there, or the file that should say so and cannot be read.
-pub(crate) type Kept = (TunnelId, Result<Registration, String>);
+pub type Kept = (TunnelId, Result<Registration, String>);
+
+/// Why there is not one tunnel that a person calls so.
+#[derive(Debug)]
+pub enum FindError {
+    None(String),
+    /// There is more than one, and these are the id and the broker of each.
+    Several(String, Vec<(TunnelId, String)>),
+    Files(io::Error),
+}
+
+impl fmt::Display for FindError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FindError::None(called) => {
+                write!(
+                    f,
+                    "no tunnel named {} is registered on this box",
+                    words(called)
+                )
+            }
+            FindError::Several(called, _) => write!(
+                f,
+                "more than one tunnel named {} is registered on this box",
+                words(called)
+            ),
+            FindError::Files(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for FindError {}
 
 impl Tunnels {
     /// `folder` is made, its user's alone, when there is something to keep in it.
@@ -59,7 +92,7 @@ impl Tunnels {
     }
 
     /// All of them, in the order of their ids.
-    pub(crate) fn list(&self) -> io::Result<Vec<Kept>> {
+    pub fn list(&self) -> io::Result<Vec<Kept>> {
         let entries = match fs::read_dir(&self.folder) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             entries => entries?,
@@ -79,6 +112,25 @@ impl Tunnels {
         Ok(kept)
     }
 
+    /// The one tunnel that a person calls this: by its name, or by its id, since two
+    /// owners' tunnels on a box can share a name.
+    pub fn find(&self, called: &str) -> Result<(TunnelId, Registration), FindError> {
+        let kept = self.list().map_err(FindError::Files)?;
+        let mut found: Vec<_> = kept
+            .into_iter()
+            .filter_map(|(id, registration)| Some((id, registration.ok()?)))
+            .filter(|(id, it)| id.as_str() == called || it.name.as_str() == called)
+            .collect();
+        match found.len() {
+            0 => Err(FindError::None(called.to_owned())),
+            1 => Ok(found.remove(0)),
+            _ => {
+                let found = found.into_iter().map(|(id, it)| (id, it.broker));
+                Err(FindError::Several(called.to_owned(), found.collect()))
+            }
+        }
+    }
+
     /// The registration of a tunnel, if it has one here.
     pub(crate) fn read(&self, id: &TunnelId) -> Result<Option<Registration>, String> {
         let file = self.folder.join(id.as_str()).join(REGISTRATION);
@@ -96,6 +148,11 @@ impl Tunnels {
             Err(error) if error.kind() == io::ErrorKind::NotADirectory => Ok(None),
             Err(error) => Err(format!("{}: {error}", file.display())),
         }
+    }
+
+    /// The box's list of a tunnel's mappings.
+    pub fn mappings(&self, id: &TunnelId) -> OwnList {
+        OwnList::new(self.folder.join(id.as_str()))
     }
 
     /// The place of a tunnel that is to be registered, which shows before anything is

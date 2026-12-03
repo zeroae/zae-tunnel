@@ -4,12 +4,14 @@
 //!
 //! [`register`] registers a tunnel with a registration code, and keeps it among the
 //! person's [`Tunnels`]. [`run`] runs all of those, in one process, and reports
-//! each to its broker. A [`Service`] is AWS's, or what stands in for it in a test.
+//! each to its broker, with its mappings. Those are the box's [`OwnList`], which nothing
+//! but a person at the box changes. A [`Service`] is AWS's, or what stands in for it in a test.
 
 mod agent;
 mod clock;
 mod error;
 mod key;
+mod mappings;
 mod node;
 pub mod recording;
 mod register;
@@ -22,7 +24,8 @@ mod version;
 pub use agent::{Event, Lock, Report, Settings, run};
 pub use error::Error;
 pub use key::{NodeKey, NotAKey};
+pub use mappings::{OwnList, OwnListError};
 pub use register::{RegisterError, register};
 pub use service::{NotThisMachine, Service};
-pub use tunnels::{Registration, Tunnels};
+pub use tunnels::{FindError, Kept, Registration, Tunnels};
 pub use version::{AGENT_NAME, AGENT_VERSION};

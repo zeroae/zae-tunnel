@@ -8,7 +8,7 @@ mod emulator;
 mod faults;
 mod gateway;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use emulator::{Answer, Deployment, NOISE, TUNNEL_X, jwk};
 use faults::{Fault, SECRET};
@@ -38,7 +38,58 @@ fn report(code: &RegistrationCode) -> Value {
         "tunnel": code.tunnel,
         "public_key": jwk(TUNNEL_X),
         "protocols": [NOISE],
+        "mappings": [],
+        "sent": 1,
     })
+}
+
+fn mapping(name: &str, host: &str, port: u16) -> Value {
+    json!({"name": name, "host": host, "port": port})
+}
+
+/// The same with these mappings, sent at this time.
+fn with_mappings(code: &RegistrationCode, mappings: &[Value], sent: u64) -> Value {
+    let mut report = report(code);
+    report["mappings"] = json!(mappings);
+    report["sent"] = json!(sent);
+    report
+}
+
+/// A person's one tunnel, as it is listed.
+async fn listed(deployment: &Deployment, person: &str) -> Value {
+    let [tunnel] = &deployment.list(person).await[..] else {
+        panic!("not one tunnel");
+    };
+    tunnel["mappings"].clone()
+}
+
+#[tokio::test]
+async fn a_report_puts_the_boxs_mappings_in_place_of_those_the_owner_is_listed() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let web = mapping("web", "127.0.0.1", 8080);
+    let moved = mapping("web", "nas.home.arpa", 9090);
+    let ssh = mapping("ssh", "::1", 22);
+
+    // Added, changed, and removed, down to none.
+    for (sent, mappings) in [
+        vec![web.clone()],
+        vec![ssh.clone(), web],
+        vec![ssh, moved.clone()],
+        vec![moved],
+        vec![],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let report = with_mappings(&code, mappings, sent as u64);
+        let answer = deployment.report(NODE, &report).await;
+
+        assert_eq!(answer.status, 200, "{answer:?}");
+        // Nothing of it is for the agent to take over.
+        assert_eq!(answer.body, json!({"lowest_agent_version": "0.1.0"}));
+        assert_eq!(listed(&deployment, ALICE).await, json!(mappings));
+    }
 }
 
 /// A tunnel whose code a box has used, so that AWS lists its node.
@@ -372,4 +423,205 @@ async fn a_report_whose_tunnel_became_another_meanwhile_changes_nothing() {
     let record = deployment.tunnel_record(ALICE, "home").await;
     assert_eq!(record.id, code.tunnel);
     assert_waits(&deployment, ALICE, "home", "another").await;
+}
+
+/// The largest list that a box has, and what comes with it.
+fn largest(code: &RegistrationCode) -> Value {
+    let label = "a".repeat(63);
+    let host = [&*label, &label, &label, &label[..61]].join(".");
+    let name = |at: usize| format!("{}-{at:02}", &label[..60]);
+    let mappings: Vec<_> = (0..64)
+        .map(|at| mapping(&name(at), &host, 65_535))
+        .collect();
+    let mut report = with_mappings(code, &mappings, 1);
+    let long = format!("{}-of-a-later-release", "a".repeat(235));
+    report["protocols"] = json!(vec![long; 16]);
+    report["protocols"][0] = json!(NOISE);
+    report
+}
+
+#[tokio::test]
+async fn the_largest_list_of_mappings_is_taken_and_none_past_it() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let largest = largest(&code);
+
+    let answer = deployment.report(NODE, &largest).await;
+
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(listed(&deployment, ALICE).await, largest["mappings"]);
+
+    let mut more = largest.clone();
+    let one_more = mapping("one-more", "nas", 1);
+    more["mappings"].as_array_mut().unwrap().push(one_more);
+    let answer = deployment.report(NODE, &more).await;
+    assert_refused(&answer, 400, "invalid_request", "one more");
+    assert!(answer.body.to_string().contains("at most 64"), "{answer:?}");
+    // It is bounded before it is read, and so is any other call.
+    let mut long = largest.clone();
+    long["more"] = json!("a".repeat(32 * 1024));
+    let answer = deployment.report(NODE, &long).await;
+    assert_refused(&answer, 400, "invalid_request", "a long one");
+    assert!(
+        answer.body.to_string().contains("32768 bytes"),
+        "{answer:?}"
+    );
+    let long = json!({"name": "a".repeat(5000)});
+    let answer = deployment.call(ALICE, "POST", "/tunnels", &long).await;
+    assert!(answer.body.to_string().contains("4096 bytes"), "{answer:?}");
+
+    assert_eq!(listed(&deployment, ALICE).await, largest["mappings"]);
+}
+
+#[tokio::test]
+async fn a_list_that_breaks_a_rule_is_refused_whole() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let good = mapping("ssh", "nas", 22);
+    let report = with_mappings(&code, std::slice::from_ref(&good), 1);
+    let answer = deployment.report(NODE, &report).await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+
+    for wrong in [
+        mapping("No Name", "127.0.0.1", 1),
+        mapping("", "127.0.0.1", 1),
+        mapping("web", "http://127.0.0.1/", 1),
+        mapping("web", "127.0.0.1\n", 1),
+        mapping("web", "127.0.0.1", 0),
+        mapping("ssh", "another", 22),
+        json!({"name": "web"}),
+    ] {
+        let report = with_mappings(&code, &[good.clone(), wrong.clone()], 2);
+        let answer = deployment.report(NODE, &report).await;
+
+        assert_refused(&answer, 400, "invalid_request", &wrong.to_string());
+        assert_eq!(listed(&deployment, ALICE).await, json!([good]));
+    }
+    for member in ["mappings", "sent"] {
+        let mut report = with_mappings(&code, &[], 2);
+        report.as_object_mut().unwrap().remove(member);
+        let answer = deployment.report(NODE, &report).await;
+        assert_refused(&answer, 400, "invalid_request", member);
+    }
+}
+
+/// Whatever the reason that it comes late: the agent was started again meanwhile, or its
+/// network held it up.
+#[tokio::test]
+async fn an_older_report_that_comes_late_does_not_put_the_old_list_back() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let web = [mapping("web", "127.0.0.1", 8080)];
+    let mut older = with_mappings(&code, &web, 1000);
+    older["public_key"] = jwk(OTHER_X);
+    let newer = with_mappings(&code, &[], 1001);
+    let answer = deployment.report(NODE, &newer).await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+
+    let answer = deployment.report(NODE, &older).await;
+
+    assert_refused(&answer, 409, "report_outdated", "the older");
+    assert_eq!(listed(&deployment, ALICE).await, json!([]));
+    let record = deployment.tunnel_record(ALICE, "home").await;
+    assert_eq!(
+        serde_json::to_value(record.public_key).unwrap(),
+        jwk(TUNNEL_X)
+    );
+    // The same again, as when its answer was lost, and one that is newer.
+    for sent in [1001, 1002] {
+        let answer = deployment
+            .report(NODE, &with_mappings(&code, &web, sent))
+            .await;
+        assert_eq!(answer.status, 200, "{answer:?}");
+        assert_eq!(listed(&deployment, ALICE).await, json!(web));
+    }
+    // Whose tunnel it is comes first.
+    let answer = deployment.report(OTHER_NODE, &older).await;
+    assert_refused(&answer, 403, "not_your_tunnel", "another node");
+}
+
+#[tokio::test]
+async fn an_older_report_that_is_held_up_in_the_broker_does_not_put_the_old_list_back() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let web = [mapping("web", "127.0.0.1", 8080)];
+    let older = with_mappings(&code, &web, 1000);
+    let newer = with_mappings(&code, &[], 1001);
+    deployment.faults.set("UpdateItem SET", Fault::HeldOnce);
+
+    let (answer, ()) = tokio::join!(deployment.report(NODE, &older), async {
+        let held = timeout(Duration::from_secs(10), deployment.faults.reached());
+        held.await.expect("the report is not written");
+        let answer = deployment.report(NODE, &newer).await;
+        assert_eq!(answer.status, 200, "{answer:?}");
+        deployment.faults.release();
+    });
+
+    assert_refused(&answer, 409, "report_outdated", "the older");
+    assert_eq!(listed(&deployment, ALICE).await, json!([]));
+}
+
+/// A box whose clock is far ahead would leave its tunnel with a list that nothing
+/// replaces until then.
+#[tokio::test]
+async fn a_report_from_a_time_to_come_is_refused() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let at = |time: Duration| u64::try_from(time.as_millis()).unwrap();
+    for (sent, status) in [
+        (at(now + Duration::from_mins(20)), 400),
+        (u64::MAX, 400),
+        // Clocks differ, and API Gateway refuses a signature by more than 5 minutes.
+        (at(now + Duration::from_mins(5)), 200),
+        (at(now + Duration::from_mins(20)), 400),
+    ] {
+        let answer = deployment
+            .report(NODE, &with_mappings(&code, &[], sent))
+            .await;
+
+        assert_eq!(answer.status, status, "{sent} {answer:?}");
+    }
+}
+
+#[tokio::test]
+async fn nothing_that_a_person_sends_changes_a_boxs_mappings() {
+    let deployment = Deployment::new().await;
+    let code = used(&deployment, ALICE, "home", NODE).await;
+    let web = json!([mapping("web", "127.0.0.1", 8080)]);
+    let report = with_mappings(&code, web.as_array().unwrap(), 1);
+    let answer = deployment.report(NODE, &report).await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+
+    let mut theirs = with_mappings(&code, &[mapping("ssh", "127.0.0.1", 22)], 2);
+    for (member, value) in [("name", "home"), ("tunnel", "home"), ("mapping", "web")] {
+        theirs[member] = json!(value);
+    }
+    let mut asked = 0;
+    for path in [
+        "/report",
+        "/mappings",
+        "/tunnels",
+        "/tunnels/home",
+        "/tunnels/home/mappings",
+        "/tunnels/home/mappings/web",
+        "/check",
+        "/sessions",
+    ] {
+        for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+            let answer = deployment.call(ALICE, method, path, &theirs).await;
+
+            // What is served there only reads.
+            let served = matches!((method, path), ("GET", "/tunnels") | ("POST", "/check"));
+            assert_eq!(answer.status < 300, served, "{method} {path} {answer:?}");
+            assert_eq!(listed(&deployment, ALICE).await, web, "{method} {path}");
+            asked += 1;
+        }
+    }
+    assert_eq!(asked, 40);
+    let mut as_a_node = theirs.clone();
+    as_a_node["tunnel"] = json!(code.tunnel);
+    let answer = deployment.call(ALICE, "POST", "/report", &as_a_node).await;
+    assert_refused(&answer, 403, "not_a_node", "her own tunnel");
+    assert_eq!(listed(&deployment, ALICE).await, web);
 }

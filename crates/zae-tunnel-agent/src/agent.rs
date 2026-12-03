@@ -12,10 +12,10 @@ use std::{
 
 use tokio::{sync::watch, task::JoinHandle, time::timeout};
 use zae_tunnel_native::files::private_folder;
-use zae_tunnel_types::TunnelId;
+use zae_tunnel_types::{Mappings, TunnelId};
 
 use crate::{
-    Error, Registration, Service, Tunnels, clock::wait, node::Node, tunnel::Tunnel,
+    Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node, tunnel::Tunnel,
     version::VERSION,
 };
 
@@ -81,6 +81,11 @@ pub enum Event {
     Removed,
     /// What this box keeps of it cannot be read, and why.
     Unreadable(String),
+    /// The box's list of its mappings cannot be read, and why. It is served by the last
+    /// one that could.
+    MappingsUnreadable(String),
+    /// The list can be read again.
+    MappingsRead,
     /// Somebody started a session of this type, and the agent closed it.
     SessionClosed(String),
     /// Likewise, and it could not be closed.
@@ -171,9 +176,44 @@ struct Agent<'a> {
 
 struct Running {
     registration: Registration,
+    /// The box's list of its mappings, and what it is told of it.
+    list: OwnList,
+    mappings: watch::Sender<Mappings>,
+    /// What was said of a list that cannot be read, so that it is said once.
+    unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
     stop: watch::Sender<bool>,
     task: JoinHandle<()>,
+}
+
+impl Running {
+    /// Takes up the mappings that are there now. While they cannot be read, the ones
+    /// before them stay.
+    fn look(&mut self, report: &Report) {
+        let now = match self.list.look() {
+            None => return,
+            Some(now) => now.map_err(|error| error.to_string()),
+        };
+        let name = self.registration.name.as_str();
+        let now = match now {
+            Ok(now) => now,
+            Err(why) => {
+                if self.unreadable.as_ref() != Some(&why) {
+                    report(name, &Event::MappingsUnreadable(why.clone()));
+                    self.unreadable = Some(why);
+                }
+                return;
+            }
+        };
+        if self.unreadable.take().is_some() {
+            report(name, &Event::MappingsRead);
+        }
+        self.mappings.send_if_modified(|mappings| {
+            let changed = *mappings != now;
+            *mappings = now;
+            changed
+        });
+    }
 }
 
 impl Agent<'_> {
@@ -219,26 +259,42 @@ impl Agent<'_> {
 
     /// Starts a tunnel, unless it runs as it is registered.
     fn start(&mut self, id: &TunnelId, registration: Registration) -> Result<(), String> {
-        if let Some(running) = self.running.get(id)
+        if let Some(running) = self.running.get_mut(id)
             && running.registration == registration
             && !running.task.is_finished()
         {
+            running.look(&self.report);
             return Ok(());
         }
         let node = Node::new(self.service.clone(), registration.clone())?;
+        // Of one before it, what it had.
+        let before = self.running.remove(id);
+        let (list, unreadable, current) = match before {
+            Some(before) => {
+                let current = before.mappings.borrow().clone();
+                (before.list, before.unreadable, current)
+            }
+            None => (self.tunnels.mappings(id), None, Mappings::default()),
+        };
+        let (mappings, changed) = watch::channel(current);
         let tunnel = Arc::new(Tunnel::new(
             registration.name.clone(),
             node,
             self.settings.clone(),
             self.report.clone(),
+            changed,
         ));
         let (stop, stopped) = watch::channel(false);
-        let running = Running {
+        let mut running = Running {
             registration,
+            list,
+            mappings,
+            unreadable,
             stop,
             task: tokio::spawn(tunnel.run(stopped)),
         };
-        // The one before it stops.
+        // Before the tunnel does anything.
+        running.look(&self.report);
         self.running.insert(id.clone(), running);
         Ok(())
     }
@@ -263,6 +319,10 @@ impl fmt::Display for Event {
             Event::Offline(error) => write!(f, "offline: {error}"),
             Event::Removed => f.write_str("no longer registered on this box"),
             Event::Unreadable(why) => write!(f, "does not run: {why}"),
+            Event::MappingsUnreadable(why) => {
+                write!(f, "serves the mappings it had, if any: {why}")
+            }
+            Event::MappingsRead => f.write_str("its mappings can be read again"),
             Event::SessionClosed(kind) => write!(f, "closed a session of type {kind}"),
             Event::SessionNotClosed(error) => write!(f, "a session is not closed: {error}"),
             Event::Ignored(kind) => write!(f, "ignored: {kind}"),

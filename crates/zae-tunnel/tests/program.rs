@@ -296,7 +296,7 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
         "name": "odd",
         "mappings": [
             {"name": "six", "host": "::1", "port": 80},
-            // What a box reports neither controls the terminal nor forges a line.
+            // What no broker lists neither controls the terminal nor forges a line.
             {"name": "caf\u{e9}'s\u{1b}[2J\nhome", "host": "a\u{202e}b\u{7}", "port": 1},
         ],
     }));
@@ -305,8 +305,8 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert_eq!(
         listed.stdout,
         "home\n  not registered yet: its code holds for 10 minutes more\n  no mappings\n\
-         desk\n  web  127.0.0.1:8080\n  ssh  127.0.0.1:22\n\
-         odd\n  six  [::1]:80\n  caf\u{e9}'s\\u{1b}[2J\\nhome  a\\u{202e}b\\u{7}:1\n",
+         desk\n  ssh  127.0.0.1:22\n  web  127.0.0.1:8080\n\
+         odd\n  six  [::1]:80\n",
     );
     assert_eq!(listed.stderr, "");
 }

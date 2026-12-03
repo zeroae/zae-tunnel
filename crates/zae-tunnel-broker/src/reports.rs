@@ -1,21 +1,27 @@
 //! What the agents of tunnels report.
 
+use std::time::Duration;
+
+use aws_sdk_dynamodb::{
+    operation::update_item::UpdateItemError, types::ReturnValuesOnConditionCheckFailure,
+};
 use aws_sdk_ssm::types::{InstanceInformation, InstanceInformationStringFilter};
+use aws_smithy_async::time::SharedTimeSource;
 use aws_types::SdkConfig;
 use zae_tunnel_types::{Kept, Reported, TunnelRecord, TunnelReport};
 
 use crate::{
     Settings,
     answer::Refusal,
-    aws::{failed, text},
+    aws::{self, failed, number, text},
     caller::Node,
-    tunnels::is_condition,
 };
 
 /// The reports of a deployment.
 #[derive(Debug)]
 pub(crate) struct Reports {
     settings: Settings,
+    clock: SharedTimeSource,
     dynamodb: aws_sdk_dynamodb::Client,
     ssm: aws_sdk_ssm::Client,
 }
@@ -24,6 +30,7 @@ impl Reports {
     pub(crate) fn new(config: &SdkConfig, settings: Settings) -> Reports {
         Reports {
             settings,
+            clock: config.time_source().unwrap_or_default(),
             dynamodb: aws_sdk_dynamodb::Client::new(config),
             ssm: aws_sdk_ssm::Client::new(config),
         }
@@ -40,32 +47,63 @@ impl Reports {
         if !self.registered(node, &record).await? {
             return Err(Refusal::NotYourTunnel);
         }
+        let ahead = Duration::from_millis(report.sent).saturating_sub(aws::now(&self.clock));
+        if ahead > TunnelReport::AHEAD {
+            let why = "`sent` is ahead of the broker's clock: set the box's".into();
+            return Err(Refusal::InvalidRequest(why));
+        }
+        let id = record.id;
         let public_key = serde_dynamo::to_attribute_value(report.public_key);
         let protocols = serde_dynamo::to_attribute_value(&report.protocols);
+        let mappings = serde_dynamo::to_attribute_value(&report.mappings);
         let written = self
             .dynamodb
             .update_item()
             .table_name(&self.settings.table)
             .key("pk", text(record.key.pk))
             .key("sk", text(record.key.sk))
-            .update_expression("SET kept = :node, public_key = :key, protocols = :protocols")
-            // It may be another's since it was read.
-            .condition_expression("id = :id AND (kept = :node OR attribute_type(kept, :time))")
-            .expression_attribute_values(":id", text(record.id))
+            .update_expression(
+                "SET kept = :node, public_key = :key, protocols = :protocols, \
+                 mappings = :mappings, reported = :sent",
+            )
+            // It may be another's since it was read, and a newer report may be there. One
+            // as new is this one, of a call that the SDK makes again because its answer
+            // was lost.
+            .condition_expression(
+                "id = :id AND (kept = :node OR attribute_type(kept, :time)) \
+                 AND (attribute_not_exists(reported) OR reported <= :sent)",
+            )
+            .expression_attribute_values(":id", text(&id))
             .expression_attribute_values(":time", text("N"))
             .expression_attribute_values(":node", text(node.id()))
             .expression_attribute_values(":key", public_key.map_err(failed("a key"))?)
             .expression_attribute_values(":protocols", protocols.map_err(failed("protocols"))?)
+            .expression_attribute_values(":mappings", mappings.map_err(failed("mappings"))?)
+            .expression_attribute_values(":sent", number(report.sent))
+            .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld)
             .send()
             .await;
-        match written {
-            Ok(_) => Ok(Reported {
-                lowest_agent_version: self.settings.lowest_agent_version.clone(),
-            }),
-            Err(error) if error.as_service_error().is_some_and(is_condition) => {
-                Err(Refusal::NotYourTunnel)
+        let error = match written {
+            Ok(_) => {
+                return Ok(Reported {
+                    lowest_agent_version: self.settings.lowest_agent_version.clone(),
+                });
             }
-            Err(error) => Err(failed("UpdateItem")(error)),
+            Err(error) => error,
+        };
+        match error.as_service_error() {
+            Some(UpdateItemError::ConditionalCheckFailedException(refused)) => {
+                let there = refused.item.clone().unwrap_or_default();
+                let there = serde_dynamo::from_item::<_, TunnelRecord>(there);
+                let outdated = there.is_ok_and(|there| {
+                    there.id == id && there.node_id().is_none_or(|other| other == node.id())
+                });
+                Err(match outdated {
+                    true => Refusal::ReportOutdated,
+                    false => Refusal::NotYourTunnel,
+                })
+            }
+            _ => Err(failed("UpdateItem")(error)),
         }
     }
 

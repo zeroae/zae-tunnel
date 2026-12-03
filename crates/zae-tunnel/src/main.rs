@@ -10,9 +10,21 @@
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each.
+//! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
+//!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
+//!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
+//!   lists this box's tunnels and their mappings, or those of the one it is given.
 //! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
+//!
+//! A mapping's name is up to 63 lower case letters and digits, with single hyphens between
+//! them. Its target is a port of this box, as in `8080`, or a host and a port, as in
+//! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
+//! takes up a change within seconds and reports it to the broker, or does when it starts.
+//! Where two tunnels of one name are registered here, each is called by its id, which
+//! `mapping list` shows. A list that cannot be read, as after an edit by hand, is not
+//! written over; the agent says so, and serves the last one it could read.
 //!
 //! `service install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
@@ -61,7 +73,8 @@
 //! profile folder (`%LOCALAPPDATA%`) on Windows. A sign-in is a refresh token, in a
 //! file for each broker in the `sign-in` folder there. A tunnel that is registered on
 //! this box is a file in a folder of its own in `tunnels`, with the key that proves to
-//! AWS that this box is the tunnel's and with the tunnel's encryption key. Nothing here
+//! AWS that this box is the tunnel's and with the tunnel's encryption key. Its mappings
+//! are `mappings.json` there, beside `mappings.lock`, which a command holds. Nothing here
 //! reads, asks for or stores the AWS credentials of a person.
 //!
 //! Two environment variables change where things are:
@@ -78,6 +91,7 @@
 //! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
 
+mod mapping;
 mod service;
 
 use std::{
@@ -94,7 +108,7 @@ use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
     Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
 };
-use zae_tunnel_client::{Client, Error, Mapping, SignIn, Tunnel};
+use zae_tunnel_client::{Client, Error, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
 
 const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
@@ -133,6 +147,9 @@ enum Commands {
     },
     /// Run the tunnels that are registered on this box, until stopped
     Run,
+    /// Decide what the tunnels of this box lead to
+    #[command(subcommand)]
+    Mapping(mapping::Commands),
     /// Start the agent when you log in, or undo that
     #[command(subcommand)]
     Service(service::Commands),
@@ -198,6 +215,11 @@ async fn run(command: Commands) -> Result<String, String> {
             register().await
         }
         Commands::Run => run_in_foreground().await,
+        Commands::Mapping(command) => {
+            let folder = folder()?;
+            let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
+            mapping::run(command, &tunnels(&folder), runs)
+        }
         Commands::Service(command) => service::run(&command).await,
         Commands::SignIn(Deployment { broker }) => {
             let sign_in = sign_in(&broker)?;
@@ -362,31 +384,20 @@ fn lines(tunnel: &Tunnel) -> Vec<String> {
             "  not registered yet: its code holds for {left} more"
         ));
     }
-    for Mapping { name, host, port } in &tunnel.mappings {
-        let (name, host) = (plain(name), plain(host));
-        // As in an address: the brackets of IPv6 keep the port apart.
-        if host.contains(':') {
-            lines.push(format!("  {name}  [{host}]:{port}"));
-        } else {
-            lines.push(format!("  {name}  {host}:{port}"));
-        }
-    }
-    if tunnel.mappings.is_empty() {
-        lines.push("  no mappings".into());
-    }
+    lines.extend(mapping::lines(&tunnel.mappings));
     lines
 }
 
-/// What a box reported, with nothing in it that controls the terminal or begins
+/// What another program said, with nothing in it that controls the terminal or begins
 /// another line.
-fn plain(reported: &str) -> String {
+fn plain(said: &str) -> String {
     let shown = |c: char| -> String {
         match c {
             '\'' | '"' | '\\' => c.into(),
             _ => c.escape_debug().collect(),
         }
     };
-    reported.chars().map(shown).collect()
+    said.chars().map(shown).collect()
 }
 
 /// The time in minutes, the last one begun.

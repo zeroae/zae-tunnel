@@ -61,6 +61,8 @@ async fn no_registration_code_no_signature_and_nothing_that_opens_a_session_is_l
         "tunnel": code.tunnel,
         "public_key": jwk(TUNNEL_X),
         "protocols": [NOISE],
+        "mappings": [],
+        "sent": 1,
     });
     let node = "mi-0123456789abcdef0";
     deployment.faults.list_node(node, Some(&code.activation_id));

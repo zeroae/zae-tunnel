@@ -18,7 +18,8 @@ use serde::Serialize;
 use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
 use zae_tunnel_types::{
-    CountedCode, Kept, Key, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord,
+    CountedCode, Kept, Key, Mappings, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName,
+    TunnelRecord,
 };
 
 use crate::{
@@ -183,9 +184,10 @@ impl Tunnels {
             code_expires: expires.as_secs(),
             activation_id: None,
             kept: Tunnels::kept(expires),
-            mappings: Vec::new(),
+            mappings: Mappings::default(),
             public_key: None,
             protocols: Vec::new(),
+            reported: None,
         };
         if let Err(refusal) = self.count(owner, &record).await {
             // It may have been counted all the same, and its answer lost.
@@ -582,7 +584,7 @@ fn is_gone(error: &DeleteActivationError) -> bool {
     error.is_invalid_activation()
 }
 
-pub(crate) fn is_condition(error: &UpdateItemError) -> bool {
+fn is_condition(error: &UpdateItemError) -> bool {
     error.is_conditional_check_failed_exception()
 }
 
