@@ -64,6 +64,8 @@ pub struct State {
     pub asked: Vec<String>,
     /// Every request to the token endpoint, in order.
     pub token_requests: Vec<HashMap<String, String>>,
+    /// Every access token given.
+    pub access_tokens: Vec<String>,
     /// The refresh tokens that hold.
     pub refresh_tokens: Vec<String>,
     codes: HashMap<String, HashMap<String, String>>,
@@ -109,6 +111,7 @@ impl Deployment {
             delay: Duration::ZERO,
             asked: Vec::new(),
             token_requests: Vec::new(),
+            access_tokens: Vec::new(),
             refresh_tokens: Vec::new(),
             codes: HashMap::new(),
             made: 0,
@@ -310,7 +313,10 @@ impl State {
             kid: Some("an-access-tokens".into()),
             ..Header::new(Algorithm::RS256)
         };
-        jsonwebtoken::encode(&header, &claims, &EncodingKey::from_rsa_der(key)).unwrap()
+        let key = EncodingKey::from_rsa_der(key);
+        let token = jsonwebtoken::encode(&header, &claims, &key).unwrap();
+        self.access_tokens.push(token.clone());
+        token
     }
 }
 
