@@ -18,7 +18,11 @@ import { parse, stringify } from "yaml";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
-  execFileSync(command, args, { cwd: root, encoding: "utf8" });
+  execFileSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 2 ** 26,
+  });
 const read = (path) => readFileSync(join(root, path), "utf8");
 
 const declaredVersion = /^version = "(.+)"$/m.exec(read("Cargo.toml"))[1];
@@ -65,7 +69,12 @@ test("every package is packed with the declared version, the licence and its hol
     assert.equal(manifest.license, "MIT", tarball);
     assert.equal(manifest.author, "Zero A.E., LLC", tarball);
     assert.equal(file("LICENSE"), read("LICENSE"), tarball);
-    for (const target of Object.values(manifest.exports?.["."] ?? {})) {
+    const targets = [manifest.exports?.["."] ?? {}].flatMap(Object.values);
+    if (manifest.name === "@zeroae/zae-tunnel-cdk") {
+      // What jsii reads, and the broker's Lambda ready to deploy.
+      targets.push("./.jsii", "./dist/broker.zip");
+    }
+    for (const target of targets) {
       assert.notEqual(
         file(target.replace("./", "")),
         "",

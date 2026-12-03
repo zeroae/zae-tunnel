@@ -12,7 +12,7 @@ A self-hosted tunnel that runs in your own AWS account: a public `https://<name>
 | Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) |
 | Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       |
 
-`pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; it needs `cargo`. A pull request runs all of the above (`.github/workflows/checks.yml`), with no AWS and no credentials.
+`pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow. `pnpm build` needs `cargo` too: `packages/zae-tunnel-cdk` builds the broker's Lambda for arm64 and holds it. A pull request runs all of the above (`.github/workflows/checks.yml`), with no AWS and no credentials.
 
 The version is declared once, in the root `Cargo.toml`. A crate inherits it with `version.workspace = true`. A `package.json` holds `0.0.0`, and `.pnpmfile.cjs` puts the version in when pnpm packs or publishes it.
 

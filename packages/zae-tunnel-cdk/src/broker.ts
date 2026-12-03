@@ -1,0 +1,332 @@
+import { join } from "node:path";
+import { Aws, Fn, RemovalPolicy, Stack, Tags } from "aws-cdk-lib";
+import * as apigateway from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
+import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as kms from "aws-cdk-lib/aws-kms";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+import { Construct } from "constructs";
+
+/** Settings of a broker. All are optional. */
+export interface BrokerProps {
+  /**
+   * The format of the names of the roles the construct creates, with the
+   * construct's own name for the role in place of `{name}`: `PowerUserPB-{name}`.
+   *
+   * @default - CloudFormation picks the names
+   */
+  readonly roleNameFormat?: string;
+
+  /**
+   * The format of the names of the policies the construct creates, with the
+   * construct's own name for the policy in place of `{name}`: `PowerUserPB-{name}`.
+   *
+   * @default - CloudFormation picks the names
+   */
+  readonly policyNameFormat?: string;
+
+  /**
+   * The permissions boundary of the roles the construct creates.
+   *
+   * @default - no boundary
+   */
+  readonly permissionsBoundary?: iam.IManagedPolicy;
+}
+
+/** The tag that says which deployment a thing belongs to, with its id as the value. */
+const DEPLOYMENT_TAG = "zae-tunnel-deployment";
+
+/**
+ * A broker and everything it needs: one deployment of zae-tunnel.
+ *
+ * The construct's own id, in lower case, is the deployment's id. It is in the
+ * names and the tags of everything the construct creates, so it is unique in an
+ * account and region.
+ */
+export class Broker extends Construct {
+  /** The broker's URL, the one value a client is given. */
+  public readonly url: string;
+
+  constructor(scope: Construct, id: string, props: BrokerProps = {}) {
+    super(scope, id);
+
+    const deployment = deploymentId(id);
+    const name = `zae-tunnel-${deployment}`;
+    Tags.of(this).add(DEPLOYMENT_TAG, deployment);
+
+    const signIn = this.signIn(name);
+    const table = new dynamodb.Table(this, "Table", {
+      tableName: name,
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+    });
+    // Signs grants, as ES256.
+    const signingKey = new kms.Key(this, "SigningKey", {
+      alias: name,
+      keySpec: kms.KeySpec.ECC_NIST_P256,
+      keyUsage: kms.KeyUsage.SIGN_VERIFY,
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+    });
+
+    const roles = new Roles(this, name, props);
+    const nodeRole = roles.role({
+      id: "Node",
+      // One account's registrations only.
+      principal: new iam.ServicePrincipal("ssm.amazonaws.com", {
+        conditions: { StringEquals: { "aws:SourceAccount": Aws.ACCOUNT_ID } },
+      }),
+      statements: [
+        new iam.PolicyStatement({
+          actions: [
+            "ssm:UpdateInstanceInformation",
+            "ssmmessages:CreateControlChannel",
+            "ssmmessages:CreateDataChannel",
+            "ssmmessages:OpenControlChannel",
+            "ssmmessages:OpenDataChannel",
+          ],
+          resources: ["*"],
+        }),
+      ],
+    });
+    const sessionDocument = new ssm.CfnDocument(this, "SessionDocument", {
+      name: `${name}-port`,
+      documentType: "Session",
+      documentFormat: "JSON",
+      updateMethod: "NewVersion",
+      content: {
+        schemaVersion: "1.0",
+        description: "A zae-tunnel session",
+        sessionType: "Port",
+        // The port means nothing: a stream names its mapping to the agent, which
+        // decides. A literal leaves the caller no parameter to set.
+        properties: { type: "LocalPortForwarding", portNumber: "1" },
+      },
+    });
+
+    const functionName = `${name}-broker`;
+    const logGroup = new logs.LogGroup(this, "LogGroup", {
+      logGroupName: `/aws/lambda/${functionName}`,
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const arn = (resource: string) =>
+      Stack.of(this).formatArn({ service: "ssm", resource });
+    // The broker's role is the Lambda's own (ADR 0002): nothing else assumes it.
+    const brokerRole = roles.role({
+      id: "Broker",
+      principal: new iam.ServicePrincipal("lambda.amazonaws.com"),
+      statements: [
+        new iam.PolicyStatement({
+          actions: ["logs:CreateLogStream", "logs:PutLogEvents"],
+          resources: [logGroup.logGroupArn],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:DeleteItem",
+            "dynamodb:GetItem",
+            "dynamodb:PutItem",
+            "dynamodb:Query",
+            "dynamodb:UpdateItem",
+          ],
+          resources: [table.tableArn],
+        }),
+        new iam.PolicyStatement({
+          actions: ["kms:GetPublicKey", "kms:Sign"],
+          resources: [signingKey.keyArn],
+        }),
+        // Only to this deployment's nodes. With the access check on, a session
+        // that names no document needs the default document allowed too.
+        new iam.PolicyStatement({
+          actions: ["ssm:StartSession"],
+          resources: [arn("managed-instance/*")],
+          conditions: {
+            StringEquals: { [`ssm:resourceTag/${DEPLOYMENT_TAG}`]: deployment },
+            BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" },
+          },
+        }),
+        // Only with our document.
+        new iam.PolicyStatement({
+          actions: ["ssm:StartSession"],
+          resources: [arn(`document/${sessionDocument.ref}`)],
+        }),
+        // Neither call has a resource to name.
+        new iam.PolicyStatement({
+          actions: ["ssm:CreateActivation", "ssm:DeleteActivation"],
+          resources: ["*"],
+        }),
+        new iam.PolicyStatement({
+          actions: ["iam:PassRole"],
+          resources: [nodeRole.roleArn],
+          conditions: {
+            StringEquals: { "iam:PassedToService": "ssm.amazonaws.com" },
+          },
+        }),
+      ],
+    });
+
+    const broker = new lambda.Function(this, "Function", {
+      functionName,
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "bootstrap",
+      code: lambda.Code.fromAsset(join(__dirname, "broker.zip")),
+      role: brokerRole,
+      logGroup,
+      environment: {
+        ZAE_TUNNEL_ISSUER: signIn.issuer,
+        ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
+        ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+        ZAE_TUNNEL_SCOPE: signIn.scope,
+      },
+    });
+
+    const integration = new HttpLambdaIntegration("Integration", broker);
+    // Every path needs a token except the ones added below.
+    const api = new apigateway.HttpApi(this, "Api", {
+      apiName: name,
+      defaultIntegration: integration,
+      defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
+        authorizerName: name,
+        jwtAudience: [signIn.clientId],
+      }),
+      defaultAuthorizationScopes: [signIn.scope],
+    });
+    api.addRoutes({
+      path: "/.well-known/zae-tunnel",
+      methods: [apigateway.HttpMethod.GET],
+      integration,
+      authorizer: new apigateway.HttpNoneAuthorizer(),
+      authorizationScopes: [],
+    });
+    this.url = api.apiEndpoint;
+  }
+
+  /** The user pool, and what a person needs to sign in to it. */
+  private signIn(name: string) {
+    const userPool = new cognito.UserPool(this, "UserPool", {
+      userPoolName: name,
+      selfSignUpEnabled: false,
+      signInAliases: { email: true },
+      signInCaseSensitive: false,
+      accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+    });
+    // The prefix is unique in the region across all accounts, so it ends in a
+    // piece of the stack's own id. The account's id would be in public.
+    const stackId = Fn.select(2, Fn.split("/", Aws.STACK_ID));
+    const domain = userPool.addDomain("SignIn", {
+      cognitoDomain: {
+        domainPrefix: `${name}-${Fn.select(0, Fn.split("-", stackId))}`,
+      },
+    });
+    const brokerScope = new cognito.ResourceServerScope({
+      scopeName: "broker",
+      scopeDescription: "Call the broker",
+    });
+    const resourceServer = userPool.addResourceServer("ResourceServer", {
+      identifier: name,
+      userPoolResourceServerName: name,
+      scopes: [brokerScope],
+    });
+    const client = userPool.addClient("Client", {
+      userPoolClientName: name,
+      generateSecret: false,
+      preventUserExistenceErrors: true,
+      supportedIdentityProviders: [
+        cognito.UserPoolClientIdentityProvider.COGNITO,
+      ],
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [
+          cognito.OAuthScope.resourceServer(resourceServer, brokerScope),
+        ],
+        // Cognito accepts any port on a loopback address.
+        callbackUrls: ["http://127.0.0.1/callback"],
+      },
+    });
+    // Left out, Cognito also lets a client send a person's password.
+    const cfnClient = client.node.defaultChild as cognito.CfnUserPoolClient;
+    cfnClient.explicitAuthFlows = ["ALLOW_REFRESH_TOKEN_AUTH"];
+    return {
+      issuer: userPool.userPoolProviderUrl,
+      address: domain.baseUrl(),
+      clientId: client.userPoolClientId,
+      scope: `${name}/${brokerScope.scopeName}`,
+    };
+  }
+}
+
+/** Makes every role and policy of a broker. */
+class Roles {
+  constructor(
+    private readonly scope: Construct,
+    private readonly name: string,
+    private readonly props: BrokerProps,
+  ) {}
+
+  /**
+   * A role that holds the one policy. The policy is managed because only a managed
+   * policy's name can be left to CloudFormation; a statement added to it later
+   * changes neither the policy's name nor the role.
+   */
+  role(made: {
+    id: string;
+    principal: iam.IPrincipal;
+    statements: iam.PolicyStatement[];
+  }): iam.Role {
+    // IAM's names span regions, and a deployment's id does not.
+    const name = `${this.name}-${made.id.toLowerCase()}-${Stack.of(this.scope).region}`;
+    const role = new iam.Role(this.scope, `${made.id}Role`, {
+      roleName: formatted("roleNameFormat", this.props.roleNameFormat, name),
+      assumedBy: made.principal,
+      permissionsBoundary: this.props.permissionsBoundary,
+    });
+    role.addManagedPolicy(
+      new iam.ManagedPolicy(this.scope, `${made.id}Policy`, {
+        managedPolicyName: formatted(
+          "policyNameFormat",
+          this.props.policyNameFormat,
+          name,
+        ),
+        statements: made.statements,
+      }),
+    );
+    return role;
+  }
+}
+
+/** The deployment's id, which the construct's own id gives. */
+function deploymentId(id: string): string {
+  const deployment = id.toLowerCase();
+  // A sign-in address takes lower case letters, digits and single hyphens only.
+  if (deployment.length > 32 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(deployment)) {
+    throw new Error(
+      `The id of a Broker is in the name of everything it creates: give up to 32 letters, digits and single hyphens between them, not "${id}"`,
+    );
+  }
+  if (/aws|amazon|cognito/.test(deployment)) {
+    throw new Error(
+      `Cognito takes no name with "aws", "amazon" or "cognito" in it for a sign-in address, and the id of this Broker would be in one: "${id}"`,
+    );
+  }
+  return deployment;
+}
+
+function formatted(
+  setting: "roleNameFormat" | "policyNameFormat",
+  format: string | undefined,
+  name: string,
+): string | undefined {
+  if (format !== undefined && !format.includes("{name}")) {
+    throw new Error(`${setting} holds no {name}: "${format}"`);
+  }
+  return format?.replaceAll("{name}", name);
+}
