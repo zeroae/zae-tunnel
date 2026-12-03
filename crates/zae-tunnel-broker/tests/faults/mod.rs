@@ -1,4 +1,4 @@
-//! What goes wrong between the handler and AWS.
+//! What goes wrong between the handler and AWS, and what stands in for a part of AWS.
 
 use std::{
     collections::HashMap,
@@ -17,7 +17,7 @@ use aws_smithy_runtime_api::{
     http::StatusCode,
 };
 use aws_smithy_types::body::SdkBody;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 /// What becomes of a call.
@@ -33,6 +33,9 @@ pub enum Fault {
     Lost,
     /// Nothing, but `reached` is told of it.
     None,
+    /// The first time it waits for `release` before it goes on, and `reached` is told
+    /// of it.
+    HeldOnce,
 }
 
 /// What AWS says when it refuses a call. None of it is the caller's to read.
@@ -45,6 +48,8 @@ pub struct Faults {
     aws: SharedHttpClient,
     faults: Arc<Mutex<HashMap<&'static str, Fault>>>,
     reached: Arc<Notify>,
+    released: Arc<Notify>,
+    nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
 }
 
 impl Faults {
@@ -53,16 +58,33 @@ impl Faults {
             aws: SharedHttpClient::new(aws),
             faults: Arc::default(),
             reached: Arc::default(),
+            released: Arc::default(),
+            nodes: Arc::default(),
         }
     }
 
-    /// Waits for a call that gets no answer, or has no fault, to reach AWS.
+    /// Lists a managed node, with the activation it registered with. The emulator lets
+    /// nothing register, so the listing of nodes is this one's alone.
+    pub fn list_node(&self, node: &str, activation: Option<&str>) {
+        let activation = activation.map(str::to_owned);
+        self.nodes
+            .lock()
+            .unwrap()
+            .insert(node.to_owned(), activation);
+    }
+
+    /// Waits for a call that gets no answer, is held, or has no fault, to get there.
     pub async fn reached(&self) {
         self.reached.notified().await;
     }
 
     pub fn set(&self, call: &'static str, fault: Fault) {
         self.faults.lock().unwrap().insert(call, fault);
+    }
+
+    /// Lets the call go on that is held.
+    pub fn release(&self) {
+        self.released.notify_one();
     }
 
     pub fn clear(&self) {
@@ -92,6 +114,8 @@ impl HttpClient for Faults {
             aws: self.aws.http_connector(settings, components),
             faults: Arc::clone(&self.faults),
             reached: Arc::clone(&self.reached),
+            released: Arc::clone(&self.released),
+            nodes: Arc::clone(&self.nodes),
         })
     }
 }
@@ -101,6 +125,40 @@ struct Connector {
     aws: SharedHttpConnector,
     faults: Arc<Mutex<HashMap<&'static str, Fault>>>,
     reached: Arc<Notify>,
+    released: Arc<Notify>,
+    nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+}
+
+impl Connector {
+    /// What AWS answers of its managed nodes, asked for by their ids.
+    fn list(&self, request: &HttpRequest) -> HttpResponse {
+        let body = request.body().bytes().unwrap_or_default();
+        let body: Value = serde_json::from_slice(body).unwrap();
+        let [filter] = &body["Filters"].as_array().unwrap()[..] else {
+            panic!("{body}");
+        };
+        assert_eq!(filter["Key"], "InstanceIds", "{body}");
+        let nodes = self.nodes.lock().unwrap();
+        let listed = filter["Values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|id| {
+                let activation = nodes.get(id.as_str().unwrap())?;
+                let mut node = json!({
+                    "InstanceId": id,
+                    "PingStatus": "Online",
+                    "ResourceType": "ManagedInstance",
+                });
+                if let Some(activation) = activation {
+                    node["ActivationId"] = json!(activation);
+                }
+                Some(node)
+            });
+        let listed: Vec<_> = listed.collect();
+        let body = json!({"InstanceInformationList": listed}).to_string();
+        HttpResponse::new(StatusCode::try_from(200).unwrap(), SdkBody::from(body))
+    }
 }
 
 impl HttpConnector for Connector {
@@ -108,6 +166,9 @@ impl HttpConnector for Connector {
         let name = name(&request);
         let mut faults = self.faults.lock().unwrap();
         match faults.get(&*name) {
+            None if name == "DescribeInstanceInformation" => {
+                HttpConnectorFuture::ready(Ok(self.list(&request)))
+            }
             None => self.aws.call(request),
             Some(Fault::Refused) => {
                 let body = format!(r#"{{"__type":"ValidationException","message":"{SECRET}"}}"#);
@@ -118,6 +179,16 @@ impl HttpConnector for Connector {
             Some(Fault::None) => {
                 self.reached.notify_one();
                 self.aws.call(request)
+            }
+            Some(Fault::HeldOnce) => {
+                faults.remove(&*name);
+                let aws = self.aws.clone();
+                let released = Arc::clone(&self.released);
+                self.reached.notify_one();
+                HttpConnectorFuture::new(async move {
+                    released.notified().await;
+                    aws.call(request).await
+                })
             }
             Some(fault @ (Fault::LostOnce | Fault::Lost)) => {
                 if let Fault::LostOnce = fault {

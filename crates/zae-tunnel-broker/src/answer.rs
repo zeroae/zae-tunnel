@@ -14,6 +14,12 @@ use zae_tunnel_types::{NotAName, TunnelName};
 #[derive(Debug)]
 pub(crate) enum Refusal {
     SignInNeeded,
+    /// Whoever signed the call is no managed node of this deployment.
+    NotANode,
+    /// The node is of no such tunnel, whoever's it is.
+    NotYourTunnel,
+    /// AWS does not list the node, which it does once the node has sent a heartbeat.
+    NodeUnknown,
     NotFound,
     /// Whatever it is that the caller does not have, and whoever does.
     NoSuchMapping,
@@ -52,6 +58,9 @@ impl Refusal {
     fn code(&self) -> (StatusCode, &'static str) {
         match self {
             Refusal::SignInNeeded => (StatusCode::UNAUTHORIZED, "sign_in_needed"),
+            Refusal::NotANode => (StatusCode::FORBIDDEN, "not_a_node"),
+            Refusal::NotYourTunnel => (StatusCode::FORBIDDEN, "not_your_tunnel"),
+            Refusal::NodeUnknown => (StatusCode::SERVICE_UNAVAILABLE, "node_unknown"),
             Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Refusal::NoSuchMapping => (StatusCode::NOT_FOUND, "no_such_mapping"),
             Refusal::InvalidRequest(_) => (StatusCode::BAD_REQUEST, "invalid_request"),
@@ -82,6 +91,14 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::SignInNeeded => f.write_str("the call carries no person's access token"),
+            Refusal::NotANode => f.write_str(
+                "the call is not signed by a managed node of this deployment: only the agent of \
+                 a tunnel reports it",
+            ),
+            Refusal::NotYourTunnel => f.write_str(
+                "the broker has no such tunnel that this node registered: register it again",
+            ),
+            Refusal::NodeUnknown => f.write_str("AWS does not list this node yet: try again"),
             Refusal::NotFound => f.write_str("the broker has no such call"),
             Refusal::NoSuchMapping => {
                 f.write_str("you have no tunnel of this name with this mapping")

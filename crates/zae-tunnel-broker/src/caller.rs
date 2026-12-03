@@ -45,3 +45,37 @@ impl Caller {
         }
     }
 }
+
+/// The digits of a managed node's id, after `mi-`.
+const NODE_DIGITS: usize = 17;
+
+/// A managed node whose signature API Gateway has verified.
+pub(crate) struct Node(String);
+
+impl Node {
+    /// The node, from nothing that the caller sends. API Gateway has checked that
+    /// somebody of the account's signed the call who may make it, and an account's own
+    /// people may make any. So it is a node only if it signed as the node role, in the
+    /// session that AWS's service gave the node.
+    pub(crate) fn of(request: &Request, identity: &str) -> Result<Node, Refusal> {
+        let authorizer = gateway(request).and_then(|context| context.authorizer.as_ref());
+        let signer = authorizer.and_then(|authorizer| authorizer.iam.as_ref());
+        let arn = signer.and_then(|signer| signer.user_arn.as_deref());
+        match arn.and_then(|arn| arn.strip_prefix(identity)) {
+            Some(id) if is_node(id) => Ok(Node(id.to_owned())),
+            _ => Err(Refusal::NotANode),
+        }
+    }
+
+    /// Its id.
+    pub(crate) fn id(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Whether it is the id of a box that registered, and not of an EC2 instance.
+fn is_node(id: &str) -> bool {
+    let digit = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+    id.strip_prefix("mi-")
+        .is_some_and(|digits| digits.len() == NODE_DIGITS && digits.bytes().all(digit))
+}

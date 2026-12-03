@@ -26,7 +26,7 @@ use crate::{
 /// that AWS started and no client opened ends by itself well before.
 const KEPT_UNKNOWN: Duration = Duration::from_hours(24);
 
-/// The most protocols that a client offers, and the longest name of one.
+/// The most protocols that a client or an agent offers, and the longest name of one.
 const MOST_PROTOCOLS: usize = 16;
 const LONGEST_PROTOCOL: usize = 255;
 
@@ -249,7 +249,7 @@ fn is_offline(error: &StartSessionError) -> bool {
     error.is_target_not_connected()
 }
 
-/// Refuses what no client of ours offers.
+/// Refuses what no client or agent of ours offers.
 pub(crate) fn offered(protocols: &[Protocol]) -> Result<(), Refusal> {
     let invalid = |why: String| Err(Refusal::InvalidRequest(why));
     if !(1..=MOST_PROTOCOLS).contains(&protocols.len()) {

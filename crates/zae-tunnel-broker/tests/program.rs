@@ -20,7 +20,7 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 14] = [
+const SETTINGS: [(&str, &str); 16] = [
     ("ZAE_TUNNEL_BUILD", "the-build"),
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
@@ -33,6 +33,11 @@ const SETTINGS: [(&str, &str); 14] = [
     ("ZAE_TUNNEL_DEPLOYMENT", "test"),
     ("ZAE_TUNNEL_TABLE", "zae-tunnel-test"),
     ("ZAE_TUNNEL_NODE_ROLE", "zae-tunnel-test-node"),
+    (
+        "ZAE_TUNNEL_NODE_IDENTITY",
+        "arn:aws:sts::111122223333:assumed-role/zae-tunnel-test-node/",
+    ),
+    ("ZAE_TUNNEL_LOWEST_AGENT_VERSION", "0.1.0"),
     ("ZAE_TUNNEL_CODE_MINUTES", "10"),
     ("ZAE_TUNNEL_CODE_LIMIT", "10"),
     ("ZAE_TUNNEL_GRANT_KEYS", "a-key another-key"),

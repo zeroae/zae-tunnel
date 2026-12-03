@@ -18,7 +18,7 @@ use serde::Serialize;
 use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
 use zae_tunnel_types::{
-    CountedCode, Kept, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord,
+    CountedCode, Kept, Key, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord,
 };
 
 use crate::{
@@ -37,6 +37,9 @@ const TUNNEL_TAG: &str = "zae-tunnel-tunnel";
 /// How long the table keeps a record once its code ran out, for a box that used the
 /// code in time and whose report comes late.
 const KEPT_LONGER: Duration = Duration::from_hours(24);
+
+/// The most bytes of a partition key, past which DynamoDB refuses the call.
+const LONGEST_PARTITION: usize = 2048;
 
 /// How long a registration looks for activations that ran out, and how many it deletes.
 /// A backlog then goes over several, and makes none of them slow.
@@ -118,7 +121,36 @@ impl Tunnels {
         owner: &Owner,
         name: &TunnelName,
     ) -> Result<Option<TunnelRecord>, Refusal> {
-        let key = TunnelRecord::key(owner, name);
+        let record = self.read(TunnelRecord::key(owner, name)).await?;
+        Ok(record.filter(|record| record.node_id().is_some()))
+    }
+
+    /// The tunnel of this id, whoever's it is and whether or not a box has registered it.
+    pub(crate) async fn by_id(&self, id: &TunnelId) -> Result<Option<TunnelRecord>, Refusal> {
+        if !(1..=LONGEST_PARTITION).contains(&id.as_str().len()) {
+            return Ok(None);
+        }
+        let found = self
+            .dynamodb
+            .query()
+            .table_name(&self.settings.table)
+            .index_name(TunnelRecord::INDEX)
+            .key_condition_expression("id = :id AND begins_with(sk, :tunnels)")
+            .expression_attribute_values(":id", text(id))
+            .expression_attribute_values(":tunnels", text(TunnelRecord::PREFIX))
+            .send()
+            .await
+            .map_err(failed("Query"))?;
+        let Some(keys) = found.items.unwrap_or_default().into_iter().next() else {
+            return Ok(None);
+        };
+        // The index holds the keys alone, and is a little behind.
+        let key = serde_dynamo::from_item(keys).map_err(failed("a key"))?;
+        let record = self.read(key).await?;
+        Ok(record.filter(|record| record.id == *id))
+    }
+
+    async fn read(&self, key: Key) -> Result<Option<TunnelRecord>, Refusal> {
         let read = self
             .dynamodb
             .query()
@@ -133,8 +165,7 @@ impl Tunnels {
             .map_err(failed("Query"))?;
         let item = read.items.unwrap_or_default().into_iter().next();
         let record = item.map(serde_dynamo::from_item::<_, TunnelRecord>);
-        let record = record.transpose().map_err(failed("a record"))?;
-        Ok(record.filter(|record| record.node_id().is_some()))
+        record.transpose().map_err(failed("a record"))
     }
 
     /// Issues a registration code for the owner's tunnel of this name.
@@ -551,7 +582,7 @@ fn is_gone(error: &DeleteActivationError) -> bool {
     error.is_invalid_activation()
 }
 
-fn is_condition(error: &UpdateItemError) -> bool {
+pub(crate) fn is_condition(error: &UpdateItemError) -> bool {
     error.is_conditional_check_failed_exception()
 }
 

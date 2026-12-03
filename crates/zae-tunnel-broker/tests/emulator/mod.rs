@@ -22,8 +22,9 @@ use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use aws_sdk_dynamodb::{
     operation::query::QueryOutput,
     types::{
-        AttributeDefinition, AttributeValue, BillingMode, KeySchemaElement, KeyType,
-        ScalarAttributeType, TableStatus, TimeToLiveSpecification,
+        AttributeDefinition, AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement,
+        KeyType, Projection, ProjectionType, ScalarAttributeType, TableStatus,
+        TimeToLiveSpecification,
     },
 };
 use aws_sdk_kms::types::{KeySpec, KeyUsageType};
@@ -43,11 +44,11 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
 use zae_tunnel_broker::{Broker, Settings};
-use zae_tunnel_types::{RegistrationCode, SessionRecord};
+use zae_tunnel_types::{RegistrationCode, SessionRecord, TunnelRecord};
 
 use crate::{
     faults::Faults,
-    gateway::{event, sign_in},
+    gateway::{event, node_identity, sign_in, signed_event},
 };
 
 /// The one place that names the version.
@@ -211,6 +212,8 @@ impl Deployment {
             deployment: id.clone(),
             table: table.clone(),
             node_role: node_role.clone(),
+            node_identity: node_identity(&node_role),
+            lowest_agent_version: "0.1.0".into(),
             code_life: crate::LIFE,
             code_limit: NonZeroU32::new(10).unwrap(),
             grant_key: create_grant_key(&kms).await,
@@ -284,6 +287,18 @@ impl Deployment {
         self.event(&event).await
     }
 
+    /// A call signed with AWS credentials, which API Gateway has verified.
+    pub async fn signed(&self, user_arn: &str, path: &str, body: &Value) -> Answer {
+        self.event(&signed_event(user_arn, "POST", path, &body.to_string()))
+            .await
+    }
+
+    /// A report of a tunnel's agent, signed as a node of this deployment.
+    pub async fn report(&self, node: &str, report: &Value) -> Answer {
+        let user_arn = format!("{}{node}", node_identity(&self.node_role));
+        self.signed(&user_arn, "/report", report).await
+    }
+
     /// A call of a person, whose token API Gateway has verified.
     pub async fn call(&self, person: &str, method: &str, path: &str, body: &Value) -> Answer {
         self.event(&event(person, method, path, &body.to_string()))
@@ -348,6 +363,15 @@ impl Deployment {
         });
         let sessions = sessions.map(|item| serde_dynamo::from_item(item).unwrap());
         sessions.collect()
+    }
+
+    /// The item of a person's tunnel.
+    pub async fn tunnel_record(&self, person: &str, name: &str) -> TunnelRecord {
+        let items = self.query(person).await.items.unwrap_or_default();
+        let key = AttributeValue::S(format!("tunnel#{name}"));
+        let mut items = items.into_iter();
+        let item = items.find(|item| item["sk"] == key).unwrap();
+        serde_dynamo::from_item(item).unwrap()
     }
 
     /// Lets the time of a person's item pass, as DynamoDB sees it.
@@ -515,6 +539,24 @@ async fn create_table(dynamodb: &aws_sdk_dynamodb::Client, table: &str) {
             .attribute_definitions(attribute.build().unwrap())
             .key_schema(key.build().unwrap());
     }
+    // What a tunnel's record is found by.
+    let ids = [("id", KeyType::Hash), ("sk", KeyType::Range)].map(|(name, kind)| {
+        let key = KeySchemaElement::builder()
+            .attribute_name(name)
+            .key_type(kind);
+        key.build().unwrap()
+    });
+    let id = AttributeDefinition::builder()
+        .attribute_name("id")
+        .attribute_type(ScalarAttributeType::S);
+    let keys = Projection::builder().projection_type(ProjectionType::KeysOnly);
+    let index = GlobalSecondaryIndex::builder()
+        .index_name(TunnelRecord::INDEX)
+        .set_key_schema(Some(ids.into()))
+        .projection(keys.build());
+    create = create
+        .attribute_definitions(id.build().unwrap())
+        .global_secondary_indexes(index.build().unwrap());
     create.send().await.unwrap();
     loop {
         let described = dynamodb.describe_table().table_name(table).send().await;

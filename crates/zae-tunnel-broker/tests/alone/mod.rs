@@ -42,6 +42,8 @@ pub fn broker_with(sign_in: SignIn, aws: impl HttpConnector + 'static) -> Broker
         deployment: "test".into(),
         table: "a-table".into(),
         node_role: "a-role".into(),
+        node_identity: "arn:aws:sts::111122223333:assumed-role/a-role/".into(),
+        lowest_agent_version: "0.1.0".into(),
         code_life: Duration::from_secs(600),
         code_limit: NonZeroU32::new(10).unwrap(),
         grant_key: "a-key".into(),

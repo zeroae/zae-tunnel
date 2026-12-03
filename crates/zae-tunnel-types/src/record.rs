@@ -89,6 +89,11 @@ impl TunnelRecord {
     /// What the sort key of every tunnel's item begins with.
     pub const PREFIX: &str = "tunnel#";
 
+    /// The table's index, which has the keys of every item with an `id`, by that and the
+    /// sort key. A tunnel's item is found in it by what a box knows of the tunnel, which
+    /// is not its owner.
+    pub const INDEX: &str = "ids";
+
     /// The partition key of everything an owner has.
     pub fn partition(owner: &Owner) -> String {
         format!("owner#{owner}")
