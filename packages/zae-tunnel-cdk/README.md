@@ -27,19 +27,22 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 It creates no bucket and no network.
 
+For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name. A code that runs out unused leaves its activation, which nobody can use any more, until its owner asks again for the same name.
+
 ## Settings
 
 All are optional.
 
-| Setting               | What it is                                                                        |
-| --------------------- | --------------------------------------------------------------------------------- |
-| `domains`             | Domain names for the broker, each with its certificate                            |
-| `pageRedirects`       | The addresses a browser client's page may be sent back to after sign-in           |
-| `pageOrigins`         | The origins whose pages may call the broker                                       |
-| `disposable`          | `true` for a deployment meant to be thrown away                                   |
-| `roleNameFormat`      | The format of role names, such as `PowerUserPB-{name}`                            |
-| `policyNameFormat`    | The format of policy names. Every policy is a managed policy; no role has another |
-| `permissionsBoundary` | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
+| Setting                | What it is                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `domains`              | Domain names for the broker, each with its certificate                            |
+| `pageRedirects`        | The addresses a browser client's page may be sent back to after sign-in           |
+| `pageOrigins`          | The origins whose pages may call the broker                                       |
+| `registrationCodeLife` | How long a registration code can be used: 10 minutes, or up to an hour            |
+| `disposable`           | `true` for a deployment meant to be thrown away                                   |
+| `roleNameFormat`       | The format of role names, such as `PowerUserPB-{name}`                            |
+| `policyNameFormat`     | The format of policy names. Every policy is a managed policy; no role has another |
+| `permissionsBoundary`  | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
 
 In a format, `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
 

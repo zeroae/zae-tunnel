@@ -32,8 +32,11 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc
+        run: scripts/check-toolset.sh git curl cc gpg dpkg-deb
       - run: scripts/install-rust.sh
+      # The broker's tests run it, on Linux only, and fail without it.
+      - if: matrix.os == 'linux'
+        run: scripts/install-aws-emulator.sh
       - run: cargo build --workspace --locked
       # The npm package runs this crate as WebAssembly.
       - if: matrix.os == 'linux'

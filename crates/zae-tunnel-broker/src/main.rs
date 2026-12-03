@@ -1,7 +1,7 @@
 //! The Lambda's program. The construct in `packages/zae-tunnel-cdk` builds it
 //! and gives it its settings.
 
-use std::{sync::Arc, time::Duration};
+use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use aws_smithy_http_client::{
@@ -41,9 +41,9 @@ fn setting(name: &str) -> Result<String, Error> {
 }
 
 fn minutes(name: &str) -> Result<Duration, Error> {
-    let minutes = setting(name)?.parse::<u64>();
+    let minutes = setting(name)?.parse::<NonZeroU32>();
     let minutes = minutes.map_err(|error| format!("{name}: {error}"))?;
-    Ok(Duration::from_secs(60 * minutes))
+    Ok(Duration::from_mins(minutes.get().into()))
 }
 
 /// How to call AWS, all from the variables Lambda sets. Nothing else is looked at for

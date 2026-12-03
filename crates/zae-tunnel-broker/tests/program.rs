@@ -20,11 +20,15 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 4] = [
+const SETTINGS: [(&str, &str); 8] = [
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
     ("ZAE_TUNNEL_CLIENT_ID", "the-client"),
     ("ZAE_TUNNEL_SCOPE", "zae-tunnel-test/broker"),
+    ("ZAE_TUNNEL_DEPLOYMENT", "test"),
+    ("ZAE_TUNNEL_TABLE", "zae-tunnel-test"),
+    ("ZAE_TUNNEL_NODE_ROLE", "zae-tunnel-test-node"),
+    ("ZAE_TUNNEL_CODE_MINUTES", "10"),
 ];
 
 struct Running(Child);
@@ -70,12 +74,22 @@ async fn answer(
 /// A function's program gets its address and its limits from Lambda this way.
 fn lambda(program: &mut Command, api: &str) {
     program
+        // None of this process's own, so no credentials that are real.
+        .env_clear()
+        .env("AWS_REGION", "us-east-1")
+        .env("AWS_ACCESS_KEY_ID", "made-up")
+        .env("AWS_SECRET_ACCESS_KEY", "made-up")
+        .env("AWS_SESSION_TOKEN", "made-up")
         .env("AWS_LAMBDA_RUNTIME_API", api)
         .env("AWS_LAMBDA_FUNCTION_NAME", "broker")
         .env("AWS_LAMBDA_FUNCTION_MEMORY_SIZE", "128")
         .env("AWS_LAMBDA_FUNCTION_VERSION", "$LATEST")
         .env("AWS_LAMBDA_LOG_STREAM_NAME", "stream")
         .env("AWS_LAMBDA_LOG_GROUP_NAME", "group");
+    // Windows opens no socket without it.
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        program.env("SystemRoot", root);
+    }
 }
 
 /// Runs the program with the event and returns what it answers.
@@ -150,10 +164,36 @@ async fn the_lambda_serves_the_metadata_document_from_its_settings() {
 }
 
 #[tokio::test]
-async fn the_lambda_answers_not_found_elsewhere() {
+async fn the_lambda_serves_no_call_that_api_gateway_let_through_with_no_token() {
     let answer = invoke(event("GET", "/tunnels")).await;
 
+    assert_eq!(answer["statusCode"], 401);
+    let body: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["error"], "sign_in_needed");
+}
+
+#[tokio::test]
+async fn the_lambda_answers_not_found_elsewhere() {
+    let answer = invoke(event("GET", "/elsewhere")).await;
+
     assert_eq!(answer["statusCode"], 404);
+}
+
+#[test]
+fn the_lambda_stops_at_its_start_when_the_life_of_a_code_is_not_in_minutes() {
+    for minutes in ["", "0", "-1", "ten", "1000000000000000000"] {
+        let mut program = Command::new(PROGRAM);
+        lambda(&mut program, "127.0.0.1:9");
+        program
+            .envs(SETTINGS)
+            .env("ZAE_TUNNEL_CODE_MINUTES", minutes)
+            .stderr(Stdio::piped());
+        let Output { status, stderr, .. } = program.output().unwrap();
+
+        assert!(!status.success(), "{minutes}");
+        let stderr = String::from_utf8_lossy(&stderr);
+        assert!(stderr.contains("ZAE_TUNNEL_CODE_MINUTES"), "{stderr}");
+    }
 }
 
 #[test]

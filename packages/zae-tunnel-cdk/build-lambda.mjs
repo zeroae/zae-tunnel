@@ -6,11 +6,20 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zipSync } from "fflate";
 
+// TLS has parts in C, for which an arm64 Linux machine has a compiler already. clang
+// compiles for any, and TLS needs no headers of the target's from it.
+const native = process.platform === "linux" && process.arch === "arm64";
+const env = {
+  CC_aarch64_unknown_linux_musl: native ? "cc" : "clang",
+  ...process.env,
+};
+
 const run = (...args) =>
   execFileSync("cargo", args, {
     cwd: import.meta.dirname,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
+    env,
   });
 
 const target = "aarch64-unknown-linux-musl";

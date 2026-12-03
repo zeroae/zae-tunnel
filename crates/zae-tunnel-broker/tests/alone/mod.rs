@@ -1,5 +1,8 @@
 //! A broker with no AWS to reach.
 
+// Each test program uses a part of it.
+#![allow(dead_code)]
+
 use std::time::Duration;
 
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
@@ -22,12 +25,18 @@ impl HttpConnector for Nobody {
 }
 
 pub fn broker(sign_in: SignIn) -> Broker {
+    broker_with(sign_in, Nobody)
+}
+
+/// A broker with something in place of AWS.
+pub fn broker_with(sign_in: SignIn, aws: impl HttpConnector + 'static) -> Broker {
+    let aws = SharedHttpConnector::new(aws);
     let credentials = Credentials::new("test", "test", None, None, "made up");
     let config = SdkConfig::builder()
         .behavior_version(BehaviorVersion::v2026_11_17())
         .region(Region::from_static("us-east-1"))
         .credentials_provider(SharedCredentialsProvider::new(credentials))
-        .http_client(http_client_fn(|_, _| SharedHttpConnector::new(Nobody)))
+        .http_client(http_client_fn(move |_, _| aws.clone()))
         .build();
     let settings = Settings {
         deployment: "test".into(),
