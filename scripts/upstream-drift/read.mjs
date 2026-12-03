@@ -146,7 +146,8 @@ export async function readUpstreams({ upstreams, pins, proposal, log }) {
 if (import.meta.main) {
   const pins = join(import.meta.dirname, "../../upstream");
   const [proposal] = process.argv.slice(2);
-  if (!proposal) throw new Error("name the folder to propose into, or --manifests");
+  if (!proposal)
+    throw new Error("name the folder to propose into, or --manifests");
   if (proposal === "--manifests") {
     for (const [name, upstream] of Object.entries(upstreams)) {
       const manifest = manifestAt(upstream, pin(pins, name));

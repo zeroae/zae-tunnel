@@ -107,19 +107,31 @@ export const upstreams = {
       },
       {
         path: "extra/aws-sdk-go-v2/service/ssm/api_op_RegisterManagedInstance.go",
-        names: ["RegisterManagedInstanceInput", "RegisterManagedInstanceOutput"],
+        names: [
+          "RegisterManagedInstanceInput",
+          "RegisterManagedInstanceOutput",
+        ],
       },
       {
         path: "extra/aws-sdk-go-v2/service/ssm/api_op_RequestManagedInstanceRoleToken.go",
-        names: ["RequestManagedInstanceRoleTokenInput", "RequestManagedInstanceRoleTokenOutput"],
+        names: [
+          "RequestManagedInstanceRoleTokenInput",
+          "RequestManagedInstanceRoleTokenOutput",
+        ],
       },
       {
         path: "extra/aws-sdk-go-v2/service/ssm/api_op_UpdateManagedInstancePublicKey.go",
-        names: ["UpdateManagedInstancePublicKeyInput", "UpdateManagedInstancePublicKeyOutput"],
+        names: [
+          "UpdateManagedInstancePublicKeyInput",
+          "UpdateManagedInstancePublicKeyOutput",
+        ],
       },
       {
         path: "extra/aws-sdk-go-v2/service/ssm/api_op_UpdateInstanceInformation.go",
-        names: ["UpdateInstanceInformationInput", "UpdateInstanceInformationOutput"],
+        names: [
+          "UpdateInstanceInformationInput",
+          "UpdateInstanceInformationOutput",
+        ],
       },
     ],
   },
