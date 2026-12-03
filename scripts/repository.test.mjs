@@ -98,11 +98,13 @@ test("a package packed with another of ours asks for the declared version of it"
       "@zeroae/lower": "workspace:^",
       alias: "workspace:@zeroae/lower@^",
     },
+    peerDependencies: { "someone-elses": ">=0.0.0" },
+    peerDependenciesMeta: { "someone-elses": { optional: true } },
   });
 
   const pnpm = (...args) =>
     execFileSync("pnpm", args, { cwd: fixture, encoding: "utf8" });
-  pnpm("install", "--offline");
+  pnpm("install", "--offline", "--config.auto-install-peers=false");
   pnpm("--filter", "@zeroae/upper", "pack", "--pack-destination", fixture);
 
   const tarball = join(fixture, `zeroae-upper-${declaredVersion}.tgz`);
@@ -113,6 +115,7 @@ test("a package packed with another of ours asks for the declared version of it"
     "@zeroae/lower": `^${declaredVersion}`,
     alias: `npm:@zeroae/lower@^${declaredVersion}`,
   });
+  assert.deepEqual(manifest.peerDependencies, { "someone-elses": ">=0.0.0" });
 });
 
 // What a workflow holds that a check on a pull request may not. Only a workflow
@@ -127,7 +130,8 @@ function credentialProblems(text) {
   const safe = ([event, filter]) =>
     ["schedule", "workflow_dispatch"].includes(event) ||
     (event === "push" &&
-      (filter?.branches || filter?.tags) &&
+      Object.keys(filter ?? {}).length > 0 &&
+      Object.keys(filter).every((key) => ["branches", "tags"].includes(key)) &&
       (filter.branches ?? []).every((branch) => branch === "main"));
   if (Object.entries(events).every(safe)) return [];
 
@@ -140,8 +144,17 @@ function credentialProblems(text) {
       if (key in job) problems.push(`its job ${name} sets ${key}`);
     }
   }
-  if (/\bsecrets\b/i.test(JSON.stringify(workflow))) {
-    problems.push("it names the secrets");
+  const texts = [];
+  JSON.stringify(workflow, (key, value) => {
+    texts.push(key, value);
+    return value;
+  });
+  const credential =
+    /\bsecrets\b|configure-aws-credentials|AWS_(ACCESS_KEY|SECRET|SESSION_TOKEN)/i;
+  for (const text of texts) {
+    if (typeof text === "string" && credential.test(text)) {
+      problems.push(`it names a credential: ${text}`);
+    }
   }
   if ("pull_request_target" in events) {
     problems.push("it runs on pull_request_target");
@@ -227,6 +240,37 @@ for (const [allowed, name, text] of [
     false,
     "a secret in another case",
     checks({}, { env: { TOKEN: "${{ Secrets.TOKEN }}" } }),
+  ],
+  [
+    false,
+    "a secret after a line break",
+    checks({}, { steps: [{ run: "x ${{\nsecrets.TOKEN }}" }] }),
+  ],
+  [
+    false,
+    "a secret after a tab",
+    checks({}, { steps: [{ run: "x ${{\tsecrets.TOKEN }}" }] }),
+  ],
+  [
+    false,
+    "AWS's sign-in action",
+    checks(
+      {},
+      { steps: [{ uses: "aws-actions/configure-aws-credentials@v6" }] },
+    ),
+  ],
+  [
+    false,
+    "AWS keys in its environment",
+    checks({}, { env: { AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "y" } }),
+  ],
+  [
+    false,
+    "a push of a tag and to all branches but one",
+    checks(
+      { on: { push: { tags: ["v*"], "branches-ignore": ["x"] } } },
+      { environment: "test" },
+    ),
   ],
   [
     false,

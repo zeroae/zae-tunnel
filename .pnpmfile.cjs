@@ -17,7 +17,10 @@ function beforePacking(manifest) {
     "optionalDependencies",
   ]) {
     for (const [name, range] of Object.entries(manifest[field] ?? {})) {
-      manifest[field][name] = range.replace(/(?<![\d.])0\.0\.0$/, version);
+      // An alias names the package it stands for in its range.
+      if (`${name} ${range}`.includes("@zeroae/")) {
+        manifest[field][name] = range.replace(/(?<![\d.])0\.0\.0$/, version);
+      }
     }
   }
   return manifest;
