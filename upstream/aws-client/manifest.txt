@@ -1,0 +1,150 @@
+src/config/config.go const ServiceName = "ssmmessages"
+src/config/config.go const RolePublishSubscribe = "publish_subscribe"
+src/config/config.go const MessageSchemaVersion = "1.0"
+src/config/config.go const DefaultTransmissionTimeout = 200 * time.Millisecond
+src/config/config.go const DefaultRoundTripTime = 100 * time.Millisecond
+src/config/config.go const DefaultRoundTripTimeVariation = 0
+src/config/config.go const ResendSleepInterval = 100 * time.Millisecond
+src/config/config.go const ResendMaxAttempt = 3000
+src/config/config.go const StreamDataPayloadSize = 1024
+src/config/config.go const OutgoingMessageBufferCapacity = 10000
+src/config/config.go const IncomingMessageBufferCapacity = 10000
+src/config/config.go const RTTConstant = 1.0 / 8.0
+src/config/config.go const RTTVConstant = 1.0 / 4.0
+src/config/config.go const ClockGranularity = 10 * time.Millisecond
+src/config/config.go const MaxTransmissionTimeout = 1 * time.Second
+src/config/config.go const RetryBase = 2
+src/config/config.go const DataChannelNumMaxRetries = 5
+src/config/config.go const DataChannelRetryInitialDelayMillis = 100
+src/config/config.go const DataChannelRetryMaxIntervalMillis = 5000
+src/config/config.go const RetryAttempt = 5
+src/config/config.go const PingTimeInterval = 5 * time.Minute
+src/config/config.go const ShellPluginName = "Standard_Stream"
+src/config/config.go const PortPluginName = "Port"
+src/config/config.go const InteractiveCommandsPluginName = "InteractiveCommands"
+src/config/config.go const NonInteractiveCommandsPluginName = "NonInteractiveCommands"
+src/config/config.go const TerminateSessionFlagSupportedAfterThisAgentVersion = "2.3.722.0"
+src/config/config.go const TCPMultiplexingSupportedAfterThisAgentVersion = "3.0.196.0"
+src/config/config.go const TCPMultiplexingWithSmuxKeepAliveDisabledAfterThisAgentVersion = "3.1.1511.0"
+src/message/clientmessage.go const InputStreamMessage = "input_stream_data"
+src/message/clientmessage.go const OutputStreamMessage = "output_stream_data"
+src/message/clientmessage.go const AcknowledgeMessage = "acknowledge"
+src/message/clientmessage.go const ChannelClosedMessage = "channel_closed"
+src/message/clientmessage.go const StartPublicationMessage = "start_publication"
+src/message/clientmessage.go const PausePublicationMessage = "pause_publication"
+src/message/clientmessage.go type AcknowledgeContent struct
+src/message/clientmessage.go AcknowledgeContent.MessageType string `json:"AcknowledgedMessageType"`
+src/message/clientmessage.go AcknowledgeContent.MessageId string `json:"AcknowledgedMessageId"`
+src/message/clientmessage.go AcknowledgeContent.SequenceNumber int64 `json:"AcknowledgedMessageSequenceNumber"`
+src/message/clientmessage.go AcknowledgeContent.IsSequentialMessage bool `json:"IsSequentialMessage"`
+src/message/clientmessage.go type ChannelClosed struct
+src/message/clientmessage.go ChannelClosed.MessageId string `json:"MessageId"`
+src/message/clientmessage.go ChannelClosed.CreatedDate string `json:"CreatedDate"`
+src/message/clientmessage.go ChannelClosed.DestinationId string `json:"DestinationId"`
+src/message/clientmessage.go ChannelClosed.SessionId string `json:"SessionId"`
+src/message/clientmessage.go ChannelClosed.MessageType string `json:"MessageType"`
+src/message/clientmessage.go ChannelClosed.SchemaVersion int `json:"SchemaVersion"`
+src/message/clientmessage.go ChannelClosed.Output string `json:"Output"`
+src/message/clientmessage.go type PayloadType uint32
+src/message/clientmessage.go const Output PayloadType = 1
+src/message/clientmessage.go const Error PayloadType = 2
+src/message/clientmessage.go const Size PayloadType = 3
+src/message/clientmessage.go const Parameter PayloadType = 4
+src/message/clientmessage.go const HandshakeRequestPayloadType PayloadType = 5
+src/message/clientmessage.go const HandshakeResponsePayloadType PayloadType = 6
+src/message/clientmessage.go const HandshakeCompletePayloadType PayloadType = 7
+src/message/clientmessage.go const EncChallengeRequest PayloadType = 8
+src/message/clientmessage.go const EncChallengeResponse PayloadType = 9
+src/message/clientmessage.go const Flag PayloadType = 10
+src/message/clientmessage.go const StdErr PayloadType = 11
+src/message/clientmessage.go const ExitCode PayloadType = 12
+src/message/clientmessage.go type PayloadTypeFlag uint32
+src/message/clientmessage.go const DisconnectToPort PayloadTypeFlag = 1
+src/message/clientmessage.go const TerminateSession PayloadTypeFlag = 2
+src/message/clientmessage.go const ConnectToPortError PayloadTypeFlag = 3
+src/message/clientmessage.go type SizeData struct
+src/message/clientmessage.go SizeData.Cols uint32 `json:"cols"`
+src/message/clientmessage.go SizeData.Rows uint32 `json:"rows"`
+src/message/clientmessage.go type ClientMessage struct
+src/message/clientmessage.go ClientMessage.HeaderLength uint32
+src/message/clientmessage.go ClientMessage.MessageType string
+src/message/clientmessage.go ClientMessage.SchemaVersion uint32
+src/message/clientmessage.go ClientMessage.CreatedDate uint64
+src/message/clientmessage.go ClientMessage.SequenceNumber int64
+src/message/clientmessage.go ClientMessage.Flags uint64
+src/message/clientmessage.go ClientMessage.MessageId uuid.UUID
+src/message/clientmessage.go ClientMessage.PayloadDigest []byte
+src/message/clientmessage.go ClientMessage.PayloadType uint32
+src/message/clientmessage.go ClientMessage.PayloadLength uint32
+src/message/clientmessage.go ClientMessage.Payload []byte
+src/message/clientmessage.go const ClientMessage_HLLength = 4
+src/message/clientmessage.go const ClientMessage_MessageTypeLength = 32
+src/message/clientmessage.go const ClientMessage_SchemaVersionLength = 4
+src/message/clientmessage.go const ClientMessage_CreatedDateLength = 8
+src/message/clientmessage.go const ClientMessage_SequenceNumberLength = 8
+src/message/clientmessage.go const ClientMessage_FlagsLength = 8
+src/message/clientmessage.go const ClientMessage_MessageIdLength = 16
+src/message/clientmessage.go const ClientMessage_PayloadDigestLength = 32
+src/message/clientmessage.go const ClientMessage_PayloadTypeLength = 4
+src/message/clientmessage.go const ClientMessage_PayloadLengthLength = 4
+src/message/clientmessage.go const ClientMessage_HLOffset = 0
+src/message/clientmessage.go const ClientMessage_MessageTypeOffset = ClientMessage_HLOffset + ClientMessage_HLLength
+src/message/clientmessage.go const ClientMessage_SchemaVersionOffset = ClientMessage_MessageTypeOffset + ClientMessage_MessageTypeLength
+src/message/clientmessage.go const ClientMessage_CreatedDateOffset = ClientMessage_SchemaVersionOffset + ClientMessage_SchemaVersionLength
+src/message/clientmessage.go const ClientMessage_SequenceNumberOffset = ClientMessage_CreatedDateOffset + ClientMessage_CreatedDateLength
+src/message/clientmessage.go const ClientMessage_FlagsOffset = ClientMessage_SequenceNumberOffset + ClientMessage_SequenceNumberLength
+src/message/clientmessage.go const ClientMessage_MessageIdOffset = ClientMessage_FlagsOffset + ClientMessage_FlagsLength
+src/message/clientmessage.go const ClientMessage_PayloadDigestOffset = ClientMessage_MessageIdOffset + ClientMessage_MessageIdLength
+src/message/clientmessage.go const ClientMessage_PayloadTypeOffset = ClientMessage_PayloadDigestOffset + ClientMessage_PayloadDigestLength
+src/message/clientmessage.go const ClientMessage_PayloadLengthOffset = ClientMessage_PayloadTypeOffset + ClientMessage_PayloadTypeLength
+src/message/clientmessage.go const ClientMessage_PayloadOffset = ClientMessage_PayloadLengthOffset + ClientMessage_PayloadLengthLength
+src/message/handshakemessage.go type ActionType string
+src/message/handshakemessage.go const KMSEncryption ActionType = "KMSEncryption"
+src/message/handshakemessage.go const SessionType ActionType = "SessionType"
+src/message/handshakemessage.go type ActionStatus int
+src/message/handshakemessage.go const Success ActionStatus = 1
+src/message/handshakemessage.go const Failed ActionStatus = 2
+src/message/handshakemessage.go const Unsupported ActionStatus = 3
+src/message/handshakemessage.go type KMSEncryptionRequest struct
+src/message/handshakemessage.go KMSEncryptionRequest.KMSKeyID string `json:"KMSKeyId"`
+src/message/handshakemessage.go type KMSEncryptionResponse struct
+src/message/handshakemessage.go KMSEncryptionResponse.KMSCipherTextKey []byte `json:"KMSCipherTextKey"`
+src/message/handshakemessage.go KMSEncryptionResponse.KMSCipherTextHash []byte `json:"KMSCipherTextHash"`
+src/message/handshakemessage.go type SessionTypeRequest struct
+src/message/handshakemessage.go SessionTypeRequest.SessionType string `json:"SessionType"`
+src/message/handshakemessage.go SessionTypeRequest.Properties interface{} `json:"Properties"`
+src/message/handshakemessage.go type HandshakeRequestPayload struct
+src/message/handshakemessage.go HandshakeRequestPayload.AgentVersion string `json:"AgentVersion"`
+src/message/handshakemessage.go HandshakeRequestPayload.RequestedClientActions []RequestedClientAction `json:"RequestedClientActions"`
+src/message/handshakemessage.go type RequestedClientAction struct
+src/message/handshakemessage.go RequestedClientAction.ActionType ActionType `json:"ActionType"`
+src/message/handshakemessage.go RequestedClientAction.ActionParameters json.RawMessage `json:"ActionParameters"`
+src/message/handshakemessage.go type ProcessedClientAction struct
+src/message/handshakemessage.go ProcessedClientAction.ActionType ActionType `json:"ActionType"`
+src/message/handshakemessage.go ProcessedClientAction.ActionStatus ActionStatus `json:"ActionStatus"`
+src/message/handshakemessage.go ProcessedClientAction.ActionResult interface{} `json:"ActionResult"`
+src/message/handshakemessage.go ProcessedClientAction.Error string `json:"Error"`
+src/message/handshakemessage.go type HandshakeResponsePayload struct
+src/message/handshakemessage.go HandshakeResponsePayload.ClientVersion string `json:"ClientVersion"`
+src/message/handshakemessage.go HandshakeResponsePayload.ProcessedClientActions []ProcessedClientAction `json:"ProcessedClientActions"`
+src/message/handshakemessage.go HandshakeResponsePayload.Errors []string `json:"Errors"`
+src/message/handshakemessage.go type EncryptionChallengeRequest struct
+src/message/handshakemessage.go EncryptionChallengeRequest.Challenge []byte `json:"Challenge"`
+src/message/handshakemessage.go type EncryptionChallengeResponse struct
+src/message/handshakemessage.go EncryptionChallengeResponse.Challenge []byte `json:"Challenge"`
+src/message/handshakemessage.go type HandshakeCompletePayload struct
+src/message/handshakemessage.go HandshakeCompletePayload.HandshakeTimeToComplete time.Duration `json:"HandshakeTimeToComplete"`
+src/message/handshakemessage.go HandshakeCompletePayload.CustomerMessage string `json:"CustomerMessage"`
+src/service/service.go type OpenDataChannelInput struct
+src/service/service.go OpenDataChannelInput.MessageSchemaVersion *string `json:"MessageSchemaVersion" min:"1" type:"string" required:"true"`
+src/service/service.go OpenDataChannelInput.RequestId *string `json:"RequestId" min:"16" type:"string" required:"true"`
+src/service/service.go OpenDataChannelInput.TokenValue *string `json:"TokenValue" min:"1" type:"string" required:"true"`
+src/service/service.go OpenDataChannelInput.ClientId *string `json:"ClientId" min:"1" type:"string" required:"true"`
+src/service/service.go OpenDataChannelInput.ClientVersion *string `json:"ClientVersion" min:"1" type:"string" required:"true"`
+src/sessionmanagerplugin/session/portsession/portsession.go const LocalPortForwardingType = "LocalPortForwarding"
+src/sessionmanagerplugin/session/portsession/portsession.go type PortParameters struct
+src/sessionmanagerplugin/session/portsession/portsession.go PortParameters.PortNumber string `json:"portNumber"`
+src/sessionmanagerplugin/session/portsession/portsession.go PortParameters.LocalPortNumber string `json:"localPortNumber"`
+src/sessionmanagerplugin/session/portsession/portsession.go PortParameters.LocalUnixSocket string `json:"localUnixSocket"`
+src/sessionmanagerplugin/session/portsession/portsession.go PortParameters.LocalConnectionType string `json:"localConnectionType"`
+src/sessionmanagerplugin/session/portsession/portsession.go PortParameters.Type string `json:"type"`

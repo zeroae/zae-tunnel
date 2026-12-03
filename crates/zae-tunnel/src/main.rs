@@ -10,6 +10,30 @@
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each.
+//! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
+//!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
+//!   Neither needs an administrator, and a second run of either is harmless.
+//!
+//! `service install` uses the system's own mechanism for one person, and says what it
+//! set and where the agent's log is:
+//!
+//! - On Linux, a unit of the person's systemd manager, which starts the agent again
+//!   after a failure. `install` turns lingering on for the person, so that the agent
+//!   runs while they are logged out. Where the system does not allow that, it says that
+//!   the agent stops at logout. `uninstall` turns lingering off only where `install`
+//!   turned it on. Without a systemd manager there is nothing to install.
+//! - On macOS, a LaunchAgent, which likewise starts the agent again. It runs while its
+//!   person is logged in at the screen.
+//! - On Windows, a value in the person's Run key. It runs while its person is logged
+//!   in, and a console window shows for a moment as it starts. Nothing starts it again
+//!   after a failure until the next login.
+//!
+//! What is installed starts the program from where it was when `install` ran, with the
+//! folder that was in use then. A program that is moved or removed does not start from
+//! then on, which only Linux's log says: run `service install` again from
+//! the new place. One that is replaced in its place runs on as it was until it is
+//! started again: run `service uninstall` before it is replaced, which Windows needs,
+//! and `service install` after.
 //!
 //! These are for signing in to a deployment and for an owner's tunnels. Each takes the
 //! broker's URL, and reads everything else of the deployment from the broker:
@@ -53,6 +77,8 @@
 //!   services and the broker, as in `http://127.0.0.1:8080`.
 //! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
+
+mod service;
 
 use std::{
     env,
@@ -107,6 +133,9 @@ enum Commands {
     },
     /// Run the tunnels that are registered on this box, until stopped
     Run,
+    /// Start the agent when you log in, or undo that
+    #[command(subcommand)]
+    Service(service::Commands),
     /// Sign in to a deployment through your browser
     SignIn(Deployment),
     /// Say whether you are signed in to a deployment
@@ -168,7 +197,8 @@ async fn run(command: Commands) -> Result<String, String> {
             }
             register().await
         }
-        Commands::Run => run_tunnels().await,
+        Commands::Run => run_in_foreground().await,
+        Commands::Service(command) => service::run(&command).await,
         Commands::SignIn(Deployment { broker }) => {
             let sign_in = sign_in(&broker)?;
             sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
@@ -240,13 +270,22 @@ fn read_code() -> io::Result<String> {
     Ok(code)
 }
 
-async fn run_tunnels() -> Result<String, String> {
+async fn run_in_foreground() -> Result<String, String> {
     let folder = folder()?;
     let lock = Lock::take(&lock(&folder));
     let lock = lock.map_err(|error| format!("{}: {error}", folder.display()))?;
-    let Some(_lock) = lock else {
+    let Some(lock) = lock else {
         return Err("an agent runs already: it runs every tunnel of yours on this box".into());
     };
+    run_tunnels(&folder, lock, stopped()).await
+}
+
+/// Runs every tunnel in a folder, until it is to stop.
+async fn run_tunnels(
+    folder: &Path,
+    _lock: Lock,
+    stop: impl Future<Output = ()>,
+) -> Result<String, String> {
     let service = service()?;
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
@@ -254,11 +293,11 @@ async fn run_tunnels() -> Result<String, String> {
     };
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
     zae_tunnel_agent::run(
-        &tunnels(&folder),
+        &tunnels(folder),
         &service,
         &Settings::default(),
         Arc::new(report),
-        stopped(),
+        stop,
     )
     .await;
     Ok("Stopped.".into())

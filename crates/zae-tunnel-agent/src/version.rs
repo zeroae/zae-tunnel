@@ -1,7 +1,7 @@
 use semver::Version;
 
-/// What `aws-agent-version.txt` pins, which a build reads.
-const PINNED: &str = include_str!("../aws-agent-version.txt").trim_ascii();
+/// What `upstream/aws-agent/version.txt` pins, which a build reads.
+const PINNED: &str = include_str!("../../../upstream/aws-agent/version.txt").trim_ascii();
 
 /// The version that the agent reports, in the numbering of AWS's agent: the version of
 /// AWS's agent that this one was last checked against. AWS's service takes no port
@@ -9,7 +9,7 @@ const PINNED: &str = include_str!("../aws-agent-version.txt").trim_ascii();
 pub const AGENT_VERSION: &str = {
     assert!(
         is_version(PINNED.as_bytes()),
-        "aws-agent-version.txt holds four numbers with dots between them"
+        "upstream/aws-agent/version.txt holds four numbers with dots between them"
     );
     PINNED
 };

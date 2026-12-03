@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// Stands in for `gh api` in the tests, with GitHub's state in the file GH_STATE.
+import { readFileSync, writeFileSync } from "node:fs";
+
+const [command, ...args] = process.argv.slice(2);
+const state = JSON.parse(readFileSync(process.env.GH_STATE, "utf8"));
+const flag = (name) => args.includes(name) && args[args.indexOf(name) + 1];
+const url = new URL(args.at(-1), "https://api.github.com");
+const method = flag("--method") || "GET";
+const [, owner, repository, kind, number] = url.pathname.split("/").slice(1);
+const list = state[kind];
+const is = (key, of) => {
+  const wanted = url.searchParams.get(key);
+  return wanted === null || wanted === "all" || wanted === of;
+};
+if (command !== "api" || `${owner}/${repository}` !== "zeroae/zae-tunnel") {
+  throw new Error(`no such call: ${process.argv.slice(2).join(" ")}`);
+}
+
+const input = () => JSON.parse(readFileSync(0, "utf8"));
+let answer;
+if (method === "GET") {
+  // To GitHub a pull request is an issue too.
+  const pulls = state.pulls.map((it) => ({ ...it, pull_request: {} }));
+  const listed = kind === "issues" ? [...list, ...pulls] : list;
+  answer = listed.filter(
+    (it) =>
+      is("state", it.state) &&
+      is("creator", it.user.login) &&
+      is("head", `zeroae:${it.head?.ref}`),
+  );
+  // Two to a page, as --slurp gives them.
+  if (args.includes("--slurp")) {
+    const pages = Math.max(1, Math.ceil(answer.length / 2));
+    answer = Array.from({ length: pages }, (_, at) =>
+      answer.slice(at * 2, at * 2 + 2),
+    );
+  }
+} else {
+  const made = input();
+  state.writes.push({ method, path: url.pathname, ...made });
+  if (method === "POST") {
+    answer = {
+      number: 100 + state.writes.length,
+      state: "open",
+      user: { login: "github-actions[bot]" },
+      ...made,
+      labels: state.dropsLabels ? [] : made.labels?.map((name) => ({ name })),
+      type: made.type && { name: made.type },
+    };
+    if (kind === "pulls") {
+      answer.head = { ref: made.head };
+      answer.base = { ref: made.base };
+    }
+    answer.html_url = `https://github.com/zeroae/zae-tunnel/${kind}/${answer.number}`;
+    list.push(answer);
+  } else {
+    answer = list.find((it) => String(it.number) === number);
+    Object.assign(answer, made);
+  }
+  writeFileSync(process.env.GH_STATE, JSON.stringify(state));
+}
+console.log(JSON.stringify(answer));

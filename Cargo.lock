@@ -3628,6 +3628,8 @@ dependencies = [
  "tokio",
  "url",
  "webbrowser",
+ "windows-registry",
+ "windows-sys 0.61.2",
  "zae-tunnel-agent",
  "zae-tunnel-client",
  "zae-tunnel-core",

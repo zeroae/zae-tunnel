@@ -1,0 +1,264 @@
+// Excerpt, made for zae-tunnel's tests: only the package, constants and structs are kept.
+
+// Copyright 2016 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License"). You may not
+// use this file except in compliance with the License. A copy of the
+// License is located at
+//
+// http://aws.amazon.com/apache2.0/
+//
+// or in the "license" file accompanying this file. This file is distributed
+// on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+// either express or implied. See the License for the specific language governing
+// permissions and limitations under the License.
+
+// Package contracts contains all necessary interface and models
+// necessary for communication and sharing within the agent.
+package contracts
+
+type ResultStatus string
+
+const (
+	// ResultStatusNotStarted represents NotStarted status
+	ResultStatusNotStarted ResultStatus = "NotStarted"
+	// ResultStatusInProgress represents InProgress status
+	ResultStatusInProgress ResultStatus = "InProgress"
+	// ResultStatusSuccess represents Success status
+	ResultStatusSuccess ResultStatus = "Success"
+	// ResultStatusSuccessAndReboot represents SuccessAndReboot status
+	ResultStatusSuccessAndReboot ResultStatus = "SuccessAndReboot"
+	// ResultStatusPassedAndReboot represents PassedAndReboot status
+	ResultStatusPassedAndReboot ResultStatus = "PassedAndReboot"
+	// ResultStatusFailed represents Failed status
+	ResultStatusFailed ResultStatus = "Failed"
+	// ResultStatusCancelled represents Cancelled status
+	ResultStatusCancelled ResultStatus = "Cancelled"
+	// ResultStatusTimedOut represents TimedOut status
+	ResultStatusTimedOut ResultStatus = "TimedOut"
+	// ResultStatusSkipped represents Skipped status
+	ResultStatusSkipped ResultStatus = "Skipped"
+	// ResultStatusTestFailure represents test failure
+	ResultStatusTestFailure ResultStatus = "TestFailure"
+	// ResultStatusTestPass represents test passing
+	ResultStatusTestPass ResultStatus = "TestPass"
+)
+
+const (
+	ExitWithSuccess int = 168
+	ExitWithFailure int = 169
+)
+
+const (
+	OnFailureModifier   string = "onFailure"
+	OnSuccessModifier   string = "onSuccess"
+	FinallyStepModifier string = "finallyStep"
+)
+
+const (
+	ModifierValueExit           string = "exit"
+	ModifierValueSuccessAndExit string = "successAndExit"
+	ModifierValueTrue           string = "true"
+)
+
+const (
+	/*
+		NOTE: Following constants are meant to be used for setting plugin status only
+	*/
+	// AssociationStatusPending represents Pending status
+	AssociationStatusPending = "Pending"
+	// AssociationStatusAssociated represents Associated status
+	AssociationStatusAssociated = "Associated"
+	// AssociationStatusInProgress represents InProgress status
+	AssociationStatusInProgress = "InProgress"
+	// AssociationStatusSuccess represents Success status
+	AssociationStatusSuccess = "Success"
+	// AssociationStatusFailed represents Failed status
+	AssociationStatusFailed = "Failed"
+	// AssociationStatusTimedOut represents TimedOut status
+	AssociationStatusTimedOut = "TimedOut"
+)
+
+const (
+	/*
+		NOTE: Following constants are meant to be used for setting error codes in plugin status only. If these are used
+		for setting plugin status -> the status will not be appropriately aggregated.
+	*/
+	// AssociationErrorCodeInvalidAssociation represents InvalidAssociation Error
+	AssociationErrorCodeInvalidAssociation = "InvalidAssoc"
+	// AssociationErrorCodeInvalidExpression represents InvalidExpression Error
+	AssociationErrorCodeInvalidExpression = "InvalidExpression"
+	// AssociationErrorCodeExecutionError represents Execution Error
+	AssociationErrorCodeExecutionError = "ExecutionError"
+	// AssociationErrorCodeListAssociationError represents ListAssociation Error
+	AssociationErrorCodeListAssociationError = "ListAssocError"
+	// AssociationErrorCodeSubmitAssociationError represents SubmitAssociation Error
+	AssociationErrorCodeSubmitAssociationError = "SubmitAssocError"
+	// AssociationErrorCodeStuckAtInProgressError represents association stuck in InProgress Error
+	AssociationErrorCodeStuckAtInProgressError = "StuckAtInProgress"
+	// AssociationErrorCodeNoError represents no error
+	AssociationErrorCodeNoError = ""
+)
+
+const (
+	// DocumentPendingMessages represents the summary message for pending association
+	AssociationPendingMessage string = "Association is pending"
+	// DocumentInProgressMessage represents the summary message for inprogress association
+	AssociationInProgressMessage string = "Executing association"
+)
+
+const (
+	// ParamTypeString represents the Param Type is String
+	ParamTypeString = "String"
+	// ParamTypeStringList represents the Param Type is StringList
+	ParamTypeStringList = "StringList"
+	// ParamTypeStringMap represents the param type is StringMap
+	ParamTypeStringMap = "StringMap"
+)
+
+type SSMConnectionChannel string
+
+const (
+	MGS SSMConnectionChannel = "ssmmessages"
+	MDS SSMConnectionChannel = "ec2messages"
+)
+
+type ConnectionChannel struct {
+	SSMConnectionChannel SSMConnectionChannel
+}
+
+type Parameter struct {
+	DefaultVal        interface{} `json:"default" yaml:"default"`
+	Description       string      `json:"description" yaml:"description"`
+	ParamType         string      `json:"type" yaml:"type"`
+	AllowedVal        []string    `json:"allowedValues" yaml:"allowedValues"`
+	AllowedPattern    string      `json:"allowedPattern" yaml:"allowedPattern"`
+	MinChars          json.Number `json:"minChars,omitempty" yaml:"minChars,omitempty"`
+	MaxChars          json.Number `json:"maxChars,omitempty" yaml:"maxChars,omitempty"`
+	MinItems          json.Number `json:"minItems,omitempty" yaml:"minItems,omitempty"`
+	MaxItems          json.Number `json:"maxItems,omitempty" yaml:"maxItems,omitempty"`
+	InterpolationType string      `json:"interpolationType" yaml:"interpolationType"`
+}
+
+type PluginConfig struct {
+	Settings    interface{} `json:"settings" yaml:"settings"`
+	Properties  interface{} `json:"properties" yaml:"properties"`
+	Description string      `json:"description" yaml:"description"`
+}
+
+type InstancePluginConfig struct {
+	Action        string              `json:"action" yaml:"action"` // plugin name
+	Inputs        interface{}         `json:"inputs" yaml:"inputs"` // Properties
+	MaxAttempts   int                 `json:"maxAttempts" yaml:"maxAttempts"`
+	Name          string              `json:"name" yaml:"name"` // unique identifier
+	OnFailure     string              `json:"onFailure" yaml:"onFailure"`
+	Settings      interface{}         `json:"settings" yaml:"settings"`
+	Timeout       int                 `json:"timeoutSeconds" yaml:"timeoutSeconds"`
+	Preconditions map[string][]string `json:"precondition" yaml:"precondition"`
+}
+
+type DocumentContent struct {
+	SchemaVersion                   string                   `json:"schemaVersion" yaml:"schemaVersion"`
+	Description                     string                   `json:"description" yaml:"description"`
+	RuntimeConfig                   map[string]*PluginConfig `json:"runtimeConfig" yaml:"runtimeConfig"`
+	MainSteps                       []*InstancePluginConfig  `json:"mainSteps" yaml:"mainSteps"`
+	Parameters                      map[string]*Parameter    `json:"parameters" yaml:"parameters"`
+	ShellEnvVariablesParamKeys      map[string]interface{}   `json:"shellEnvVariablesParamKeys" yaml:"shellEnvVariablesParamKeys"`
+	PowerShellEnvVariablesParamKeys map[string]interface{}   `json:"powerShellEnvVariablesParamKeys" yaml:"powerShellEnvVariablesParamKeys"`
+	EnvVariablesParamValues         map[string]interface{}   `json:"envVariablesParamValues" yaml:"envVariablesParamValues"`
+
+	// InvokedPlugin field is set when document is invoked from any other plugin.
+	// Currently, InvokedPlugin is set only in runDocument Plugin
+	InvokedPlugin string
+}
+
+type SessionInputs struct {
+	S3BucketName                string             `json:"s3BucketName" yaml:"s3BucketName"`
+	S3KeyPrefix                 string             `json:"s3KeyPrefix" yaml:"s3KeyPrefix"`
+	S3EncryptionEnabled         interface{}        `json:"s3EncryptionEnabled" yaml:"s3EncryptionEnabled"`
+	CloudWatchLogGroupName      string             `json:"cloudWatchLogGroupName" yaml:"cloudWatchLogGroupName"`
+	CloudWatchStreamingEnabled  bool               `json:"cloudWatchStreamingEnabled" yaml:"cloudWatchStreamingEnabled"`
+	CloudWatchEncryptionEnabled interface{}        `json:"cloudWatchEncryptionEnabled" yaml:"cloudWatchEncryptionEnabled"`
+	KmsKeyId                    string             `json:"kmsKeyId" yaml:"kmsKeyId"`
+	RunAsEnabled                interface{}        `json:"runAsEnabled" yaml:"runAsEnabled"`
+	RunAsDefaultUser            string             `json:"runAsDefaultUser" yaml:"runAsDefaultUser"`
+	ShellProfile                ShellProfileConfig `json:"shellProfile" yaml:"shellProfile"`
+}
+
+type ShellProfileConfig struct {
+	Windows string `json:"windows" yaml:"windows"`
+	Linux   string `json:"linux" yaml:"linux"`
+}
+
+type SessionDocumentContent struct {
+	SchemaVersion string                `json:"schemaVersion" yaml:"schemaVersion"`
+	Description   string                `json:"description" yaml:"description"`
+	SessionType   string                `json:"sessionType" yaml:"sessionType"`
+	Inputs        SessionInputs         `json:"inputs" yaml:"inputs"`
+	Parameters    map[string]*Parameter `json:"parameters" yaml:"parameters"`
+	Properties    interface{}           `json:"properties" yaml:"properties"`
+}
+
+type AdditionalInfo struct {
+	Agent                   AgentInfo      `json:"agent"`
+	DateTime                string         `json:"dateTime"`
+	RunID                   string         `json:"runId"`
+	RuntimeStatusCounts     map[string]int `json:"runtimeStatusCounts"`
+	AbleToOpenMGSConnection *bool          `json:"ableToOpenMGSConnection,omitempty"`
+}
+
+type AgentInfo struct {
+	Lang      string `json:"lang"`
+	Name      string `json:"name"`
+	Os        string `json:"os"`
+	OsVersion string `json:"osver"`
+	Version   string `json:"ver"`
+}
+
+type PluginRuntimeStatus struct {
+	Status             ResultStatus `json:"status"`
+	Code               int          `json:"code"`
+	Name               string       `json:"name"`
+	Output             string       `json:"output"`
+	StartDateTime      string       `json:"startDateTime"`
+	EndDateTime        string       `json:"endDateTime"`
+	OutputS3BucketName string       `json:"outputS3BucketName"`
+	OutputS3KeyPrefix  string       `json:"outputS3KeyPrefix"`
+	StepName           string       `json:"stepName"`
+	StandardOutput     string       `json:"standardOutput"`
+	StandardError      string       `json:"standardError"`
+}
+
+type AgentConfiguration struct {
+	AgentInfo  AgentInfo
+	InstanceID string
+}
+
+type DocumentResult struct {
+	DocumentName        string
+	DocumentVersion     string
+	MessageID           string
+	AssociationID       string
+	PluginResults       map[string]*PluginResult
+	Status              ResultStatus
+	LastPlugin          string
+	NPlugins            int
+	UpstreamServiceName UpstreamServiceName
+	ResultType          ResultType
+	RelatedDocumentType DocumentType
+}
+
+type ResultType string
+
+const (
+	// RunCommandResult represents result sent by document worker which ran runCommand documents
+	RunCommandResult ResultType = "RunCommandResult"
+	// SessionResult represents result sent by session worker to service
+	SessionResult ResultType = "SessionResult"
+)
+
+type StatusComm struct {
+	TerminationChan chan struct{}
+	DoneChan        chan struct{}
+}
+
