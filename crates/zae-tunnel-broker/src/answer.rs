@@ -54,7 +54,7 @@ impl fmt::Display for Refusal {
             Refusal::NameTaken {
                 name,
                 minutes: None,
-            } => write!(f, "you already have a tunnel named \"{name}\""),
+            } => write!(f, "you already have a tunnel named {name}"),
             Refusal::NameTaken {
                 name,
                 minutes: Some(minutes),
@@ -62,7 +62,7 @@ impl fmt::Display for Refusal {
                 let s = if *minutes == 1 { "" } else { "s" };
                 write!(
                     f,
-                    "a registration code for your tunnel \"{name}\" still holds, for {minutes} \
+                    "a registration code for your tunnel {name} still holds, for {minutes} \
                      more minute{s}",
                 )
             }

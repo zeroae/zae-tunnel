@@ -80,7 +80,7 @@ async fn a_name_the_owner_already_uses_is_refused() {
     assert_eq!(refused.body["error"], "name_taken");
     assert_eq!(
         refused.body["message"],
-        "a registration code for your tunnel \"home\" still holds, for 10 more minutes",
+        "a registration code for your tunnel home still holds, for 10 more minutes",
     );
     assert_eq!(deployment.activations().await.len(), 1);
 
@@ -93,7 +93,7 @@ async fn a_name_the_owner_already_uses_is_refused() {
         assert_eq!(refused.body["error"], "name_taken");
         assert_eq!(
             refused.body["message"],
-            "you already have a tunnel named \"home\"",
+            "you already have a tunnel named home",
         );
     }
     deployment.code(ALICE, "desk").await;

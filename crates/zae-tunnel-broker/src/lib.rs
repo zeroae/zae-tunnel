@@ -94,7 +94,7 @@
 //! and a reason to read:
 //!
 //! ```json
-//! {"error": "name_taken", "message": "you already have a tunnel named \"home\""}
+//! {"error": "name_taken", "message": "you already have a tunnel named home"}
 //! ```
 //!
 //! | `error`           | Status | Why                                                |

@@ -29,7 +29,6 @@ impl Broker {
     }
 
     /// The URL of a path, which starts with `/`.
-    #[cfg(feature = "sign-in")]
     pub(crate) fn join(&self, path: &str) -> String {
         format!("{}{path}", self.as_str())
     }

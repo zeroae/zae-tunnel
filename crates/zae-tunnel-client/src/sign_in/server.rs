@@ -16,14 +16,12 @@ use oauth2::{
 use serde::Deserialize;
 use url::Url;
 
-use super::{
-    http::{Http, Unreachable},
-    store::Kept,
-    words,
-};
+use super::store::Kept;
 use crate::{
     AccessToken, Error,
     broker::{Broker, is_this_machine},
+    error::words,
+    http::{Http, Unreachable},
 };
 
 /// What the metadata document says of signing in. A member not named here is

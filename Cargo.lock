@@ -3456,6 +3456,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "zae-tunnel-types",
 ]
 
 [[package]]

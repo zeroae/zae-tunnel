@@ -1,5 +1,6 @@
 //! A stand-in for a deployment, in this process on loopback: the broker's metadata
-//! document, and an authorization server that checks what the user pool checks.
+//! document and calls, API Gateway's check of the token in front of them, and an
+//! authorization server that checks what the user pool checks.
 
 // Each test program uses a part of it.
 #![allow(dead_code)]
@@ -14,7 +15,7 @@ use std::{
 
 use axum::{
     Router,
-    http::{Method, Uri, header},
+    http::{HeaderMap, Method, Uri, header},
     response::{IntoResponse, Response},
     serve::Listener,
 };
@@ -73,6 +74,10 @@ pub struct State {
     pub access_tokens: Vec<String>,
     /// The refresh tokens that hold.
     pub refresh_tokens: Vec<String>,
+    /// The tunnels of whoever signed in, as the broker lists them.
+    pub tunnels: Vec<Value>,
+    /// Every registration code given.
+    pub registration_codes: Vec<String>,
     codes: HashMap<String, HashMap<String, String>>,
     made: u32,
 }
@@ -119,13 +124,17 @@ impl Deployment {
             token_requests: Vec::new(),
             access_tokens: Vec::new(),
             refresh_tokens: Vec::new(),
+            tunnels: Vec::new(),
+            registration_codes: Vec::new(),
             codes: HashMap::new(),
             made: 0,
         }));
         let shared = Arc::clone(&state);
-        let routes = Router::new().fallback(move |method: Method, uri: Uri, body: String| {
-            answer(Arc::clone(&shared), method, uri, body)
-        });
+        let routes = Router::new().fallback(
+            move |method: Method, uri: Uri, headers: HeaderMap, body: String| {
+                answer(Arc::clone(&shared), method, uri, headers, body)
+            },
+        );
         let network = Network(listener, Arc::clone(&state));
         let server = tokio::spawn(async move {
             let _ = axum::serve(network, routes).await;
@@ -184,7 +193,13 @@ impl Listener for Network {
     }
 }
 
-async fn answer(state: Arc<Mutex<State>>, method: Method, uri: Uri, body: String) -> Response {
+async fn answer(
+    state: Arc<Mutex<State>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
     let hold = {
         let mut state = state.lock().unwrap();
         state.asked.push(uri.path().to_owned());
@@ -214,6 +229,7 @@ async fn answer(state: Arc<Mutex<State>>, method: Method, uri: Uri, body: String
         ),
         (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
         (Method::POST, "/oauth2/token") => state.token(&body),
+        (method, "/tunnels") => state.call(&method, &headers, &body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
     }
 }
@@ -309,6 +325,40 @@ impl State {
                 self.tokens(refresh_token)
             }
             _ => oauth_error("unsupported_grant_type"),
+        }
+    }
+
+    /// A call to the broker, past API Gateway.
+    fn call(&mut self, method: &Method, headers: &HeaderMap, body: &str) -> Response {
+        let token = headers.get(header::AUTHORIZATION);
+        let token = token.and_then(|token| token.to_str().ok()?.strip_prefix("Bearer "));
+        if !token.is_some_and(|token| self.access_tokens.iter().any(|held| held == token)) {
+            return json_answer(401, &json!({"message": "Unauthorized"}));
+        }
+        match *method {
+            Method::GET => json_answer(200, &json!({"tunnels": self.tunnels, "more": 1})),
+            Method::POST => {
+                let kind = headers.get(header::CONTENT_TYPE);
+                assert_eq!(kind.unwrap(), "application/json");
+                let body: Value = serde_json::from_str(body).unwrap();
+                if self.tunnels.iter().any(|held| held["name"] == body["name"]) {
+                    let message = "you already have that tunnel";
+                    let refused = json!({"error": "name_taken", "message": message});
+                    return json_answer(409, &refused);
+                }
+                self.made += 1;
+                let code = format!("zt1_code-{}", self.made);
+                self.registration_codes.push(code.clone());
+                let tunnel = json!({"name": body["name"], "code_expires_in": 600, "mappings": []});
+                self.tunnels.push(tunnel);
+                let answer =
+                    json!({"name": body["name"], "code": code, "expires_in": 600, "more": 1});
+                json_answer(201, &answer)
+            }
+            _ => json_answer(
+                404,
+                &json!({"error": "not_found", "message": "no such call"}),
+            ),
         }
     }
 
