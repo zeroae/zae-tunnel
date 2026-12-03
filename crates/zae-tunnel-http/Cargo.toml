@@ -1,0 +1,24 @@
+[package]
+name = "zae-tunnel-http"
+description = "HTTP/1.1 and WebSocket over a stream, with no I/O of its own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+data-encoding = { version = "2", default-features = false, features = ["alloc"] }
+http = "1"
+httparse = "1.10"
+sha1 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+zae-tunnel-test-app = { path = "../../examples/test-app" }
