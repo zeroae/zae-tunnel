@@ -20,7 +20,7 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 9] = [
+const SETTINGS: [(&str, &str); 10] = [
     ("ZAE_TUNNEL_BUILD", "the-build"),
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
@@ -30,6 +30,7 @@ const SETTINGS: [(&str, &str); 9] = [
     ("ZAE_TUNNEL_TABLE", "zae-tunnel-test"),
     ("ZAE_TUNNEL_NODE_ROLE", "zae-tunnel-test-node"),
     ("ZAE_TUNNEL_CODE_MINUTES", "10"),
+    ("ZAE_TUNNEL_CODE_LIMIT", "10"),
 ];
 
 struct Running(Child);
@@ -182,19 +183,21 @@ async fn the_lambda_answers_not_found_elsewhere() {
 }
 
 #[test]
-fn the_lambda_stops_at_its_start_when_the_life_of_a_code_is_not_in_minutes() {
-    for minutes in ["", "0", "-1", "ten", "1000000000000000000"] {
-        let mut program = Command::new(PROGRAM);
-        lambda(&mut program, "127.0.0.1:9");
-        program
-            .envs(SETTINGS)
-            .env("ZAE_TUNNEL_CODE_MINUTES", minutes)
-            .stderr(Stdio::piped());
-        let Output { status, stderr, .. } = program.output().unwrap();
+fn the_lambda_stops_at_its_start_when_the_life_or_the_limit_of_codes_is_no_number() {
+    for setting in ["ZAE_TUNNEL_CODE_MINUTES", "ZAE_TUNNEL_CODE_LIMIT"] {
+        for number in ["", "0", "-1", "1.5", "ten", "1000000000000000000"] {
+            let mut program = Command::new(PROGRAM);
+            lambda(&mut program, "127.0.0.1:9");
+            program
+                .envs(SETTINGS)
+                .env(setting, number)
+                .stderr(Stdio::piped());
+            let Output { status, stderr, .. } = program.output().unwrap();
 
-        assert!(!status.success(), "{minutes}");
-        let stderr = String::from_utf8_lossy(&stderr);
-        assert!(stderr.contains("ZAE_TUNNEL_CODE_MINUTES"), "{stderr}");
+            assert!(!status.success(), "{setting} {number}");
+            let stderr = String::from_utf8_lossy(&stderr);
+            assert!(stderr.contains(setting), "{stderr}");
+        }
     }
 }
 

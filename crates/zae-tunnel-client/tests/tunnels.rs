@@ -75,6 +75,34 @@ async fn a_name_that_is_taken_is_its_own_error_with_the_brokers_reason() {
 }
 
 #[tokio::test]
+async fn as_many_codes_as_an_owner_gets_is_its_own_error_with_the_time_to_wait() {
+    let (deployment, client) = client().await;
+    let refused = json!({
+        "error": "cap_reached",
+        "message": "you can get 10 registration codes within 10 minutes: ask again in 7 minutes",
+        "retry_after": 405,
+        "more": 1,
+    });
+    let answer = (429, "application/json", refused.to_string());
+    deployment.state().answers.insert("/tunnels", answer);
+
+    let error = client.registration_code("home").await.unwrap_err();
+
+    let expected = Error::CapReached {
+        reason: "you can get 10 registration codes within 10 minutes: ask again in 7 minutes"
+            .into(),
+        retry_after: Duration::from_secs(405),
+    };
+    assert_eq!(error, expected);
+    assert_eq!(error.name(), "cap reached");
+    assert_eq!(
+        error.to_string(),
+        "cap reached: you can get 10 registration codes within 10 minutes: ask again in 7 \
+         minutes",
+    );
+}
+
+#[tokio::test]
 async fn a_name_that_no_tunnel_can_have_is_refused_before_anything_is_sent() {
     let deployment = Deployment::start().await;
     let token = || async { panic!("a token was asked for") };
@@ -138,6 +166,12 @@ async fn an_answer_that_is_not_the_brokers_is_broker_unreachable_and_shows_no_to
         (404, r#"{"message":"Not Found"}"#),
         (400, another),
         (503, unavailable),
+        // As API Gateway refuses too many calls, and no broker of ours.
+        (429, r#"{"message":"Too Many Requests"}"#),
+        (
+            429,
+            r#"{"error":"cap_reached","message":"no time to wait"}"#,
+        ),
         (500, ""),
         // To another server, with the token.
         (302, "https://elsewhere.example/"),

@@ -1,10 +1,10 @@
 //! The types as each side of a call uses them.
 
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use serde_json::json;
+use serde_json::{Value, json};
 use zae_tunnel_types::{
-    Mapping, NotACode, NotAName, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName,
-    TunnelRecord,
+    CountedCode, Kept, Mapping, NotACode, NotAName, Owner, RegistrationCode, Tunnel, TunnelId,
+    TunnelName, TunnelRecord,
 };
 
 #[test]
@@ -115,7 +115,7 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         name: "home".parse().unwrap(),
         code_expires: 1_796_273_671,
         activation_id: None,
-        node_id: None,
+        kept: Kept::Until(1_796_360_071),
         mappings: Vec::new(),
     };
     let item = json!({
@@ -124,6 +124,7 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         "id": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
         "name": "home",
         "code_expires": 1_796_273_671,
+        "kept": 1_796_360_071,
         "mappings": [],
     });
     assert_eq!(serde_json::to_value(&record).unwrap(), item);
@@ -131,4 +132,50 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         serde_json::from_value::<TunnelRecord>(item).unwrap(),
         record
     );
+}
+
+/// DynamoDB removes an item by the number in `kept`, and by nothing else.
+#[test]
+fn a_tunnels_record_holds_a_time_to_go_or_the_node_that_keeps_it_and_never_both() {
+    let item = |kept: Value| {
+        serde_json::from_value::<TunnelRecord>(json!({
+            "pk": "owner#user:1",
+            "sk": "tunnel#home",
+            "id": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
+            "name": "home",
+            "code_expires": 1_796_273_671,
+            "kept": kept,
+            "mappings": [],
+        }))
+    };
+    let waiting = item(json!(1_796_360_071)).unwrap();
+    assert_eq!(waiting.kept, Kept::Until(1_796_360_071));
+    assert_eq!(waiting.node_id(), None);
+
+    let registered = item(json!("mi-0123456789abcdef0")).unwrap();
+    assert_eq!(registered.node_id(), Some("mi-0123456789abcdef0"));
+    let written = serde_json::to_value(&registered).unwrap();
+    assert_eq!(written["kept"], "mi-0123456789abcdef0");
+    // An item that says neither is none of ours, so nobody leaves it out.
+    assert!(item(Value::Null).is_err());
+}
+
+#[test]
+fn an_owners_codes_are_counted_under_the_owner_and_are_not_a_tunnel() {
+    let owner = Owner::user("11111111-2222-3333-4444-555555555555");
+    let key = CountedCode::key(&owner);
+    assert_eq!(key.pk, TunnelRecord::partition(&owner));
+    assert_eq!(key.sk, "codes");
+    assert!(!key.sk.starts_with(TunnelRecord::PREFIX));
+
+    let code = CountedCode {
+        expires: 1_796_273_671,
+        tunnel: TunnelId::new("5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11"),
+    };
+    let text = "1796273671#5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
+    assert_eq!(code.to_string(), text);
+    assert_eq!(CountedCode::read(text), Some(code));
+    for other in ["", "1796273671", "soon#5b0e8f0a"] {
+        assert_eq!(CountedCode::read(other), None, "{other}");
+    }
 }

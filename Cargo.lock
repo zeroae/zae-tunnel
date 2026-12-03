@@ -3584,6 +3584,7 @@ dependencies = [
  "aws-smithy-types",
  "aws-types",
  "axum",
+ "futures-util",
  "lambda_http",
  "reqwest",
  "rustls",

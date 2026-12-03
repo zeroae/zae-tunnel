@@ -1,19 +1,30 @@
 //! The tunnels of the table, and their registration codes.
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::{
+    num::NonZeroU32,
+    time::{Duration, UNIX_EPOCH},
+};
 
 use aws_sdk_dynamodb::{
-    operation::put_item::PutItemError,
+    operation::{put_item::PutItemError, update_item::UpdateItemError},
     types::{AttributeValue, ReturnValue, ReturnValuesOnConditionCheckFailure},
 };
-use aws_sdk_ssm::{error::DisplayErrorContext, primitives::DateTime, types::Tag};
+use aws_sdk_ssm::{
+    error::DisplayErrorContext,
+    operation::delete_activation::DeleteActivationError,
+    primitives::DateTime,
+    types::{Activation, DescribeActivationsFilter, DescribeActivationsFilterKeys, Tag},
+};
 use aws_smithy_async::time::SharedTimeSource;
 use aws_smithy_types::timeout::TimeoutConfig;
 use aws_types::SdkConfig;
 
 use serde::Serialize;
+use tokio::time::timeout;
 use uuid::Uuid;
-use zae_tunnel_types::{Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord};
+use zae_tunnel_types::{
+    CountedCode, Kept, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName, TunnelRecord,
+};
 
 use crate::answer::Refusal;
 
@@ -28,8 +39,17 @@ const TUNNEL_TAG: &str = "zae-tunnel-tunnel";
 const ATTEMPT: Duration = Duration::from_secs(3);
 const OPERATION: Duration = Duration::from_secs(5);
 
+/// How long the table keeps a record once its code ran out, for a box that used the
+/// code in time and whose report comes late.
+const KEPT_LONGER: Duration = Duration::from_hours(24);
+
+/// How long a registration looks for activations that ran out, and how many it deletes.
+/// A backlog then goes over several, and makes none of them slow.
+const SWEEP: Duration = Duration::from_secs(2);
+const SWEEP_MOST: usize = 20;
+
 /// What the broker knows of its own deployment.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Settings {
     /// The deployment's id.
     pub deployment: String,
@@ -39,6 +59,8 @@ pub struct Settings {
     pub node_role: String,
     /// How long a registration code holds.
     pub code_life: Duration,
+    /// How many registration codes an owner gets within one code's life.
+    pub code_limit: NonZeroU32,
 }
 
 /// The tunnels of a deployment.
@@ -98,7 +120,7 @@ impl Tunnels {
         let now = self.now().as_secs();
         let tunnels = records.into_iter().filter_map(|record| {
             Some(Tunnel {
-                code_expires_in: match record.node_id {
+                code_expires_in: match record.node_id() {
                     Some(_) => None,
                     None if record.code_expires <= now => return None,
                     None => Some(record.code_expires - now),
@@ -124,19 +146,40 @@ impl Tunnels {
             name,
             code_expires: expires.as_secs(),
             activation_id: None,
-            node_id: None,
+            kept: Tunnels::kept(expires),
             mappings: Vec::new(),
         };
+        if let Err(refusal) = self.count(owner, &record).await {
+            // It may have been counted all the same, and its answer lost.
+            if let Refusal::Unavailable = refusal {
+                self.discount(owner, &record).await;
+            }
+            return Err(refusal);
+        }
         let replaced = match self.reserve(&record).await {
             Ok(replaced) => replaced,
             Err(refusal) => {
-                // It may have been written all the same, and its answer lost.
-                if let Refusal::Unavailable = refusal {
-                    self.release(&record).await;
+                match refusal {
+                    // It may have been written, as above.
+                    Refusal::Unavailable => self.release(owner, &record).await,
+                    _ => self.discount(owner, &record).await,
                 }
                 return Err(refusal);
             }
         };
+        // The sweep takes its time while the rest does, and a little more at most.
+        let (issued, ()) = tokio::join!(self.issue(owner, record, replaced, broker), self.sweep());
+        issued
+    }
+
+    /// Makes the registration code of a record whose name is reserved.
+    async fn issue(
+        &self,
+        owner: &Owner,
+        record: TunnelRecord,
+        replaced: Option<TunnelRecord>,
+        broker: String,
+    ) -> Result<Issued, Refusal> {
         let replaced = replaced.and_then(|replaced| replaced.activation_id);
         let (activation, ()) = tokio::join!(self.activate(owner, &record), async {
             if let Some(activation) = replaced {
@@ -146,12 +189,12 @@ impl Tunnels {
         let (activation_id, activation_code) = match activation {
             Ok(activation) => activation,
             Err(refusal) => {
-                self.release(&record).await;
+                self.release(owner, &record).await;
                 return Err(refusal);
             }
         };
         if let Err(refusal) = self.complete(&record, &activation_id).await {
-            tokio::join!(self.deactivate(activation_id), self.release(&record));
+            tokio::join!(self.deactivate(activation_id), self.release(owner, &record));
             return Err(refusal);
         }
         let code = RegistrationCode {
@@ -169,6 +212,111 @@ impl Tunnels {
         })
     }
 
+    /// Counts the registration code of a record among its owner's, if they can get
+    /// another. The table counts it in one write on a condition, so calls at the same
+    /// time cannot pass the limit. A code counts from when it was asked for until it
+    /// runs out. No window starts anew, so none has twice as many on its two sides.
+    async fn count(&self, owner: &Owner, record: &TunnelRecord) -> Result<(), Refusal> {
+        let counted = timeout(OPERATION, async {
+            while let Some(codes) = self.add(owner, record).await? {
+                let now = self.now().as_secs();
+                let expires = |code: &String| CountedCode::read(code).map_or(0, |c| c.expires);
+                let (mut held, out): (Vec<_>, Vec<_>) =
+                    codes.into_iter().partition(|code| expires(code) > now);
+                if out.is_empty() {
+                    held.sort_by_key(expires);
+                    // There are more than the limit once it was lowered.
+                    let limit = self.settings.code_limit.get();
+                    let first = held.get(held.len().saturating_sub(limit as usize));
+                    return Err(Refusal::CapReached {
+                        limit,
+                        life: self.settings.code_life,
+                        wait: first.map_or(0, expires).saturating_sub(now).max(1),
+                    });
+                }
+                self.remove(owner, out).await?;
+            }
+            Ok(())
+        });
+        counted.await.unwrap_or_else(|_| {
+            tracing::error!("the codes were not counted within {OPERATION:?}");
+            Err(Refusal::Unavailable)
+        })
+    }
+
+    /// Adds a record's code to those counted, or returns them when they are as many as
+    /// the limit, those that ran out included.
+    async fn add(
+        &self,
+        owner: &Owner,
+        record: &TunnelRecord,
+    ) -> Result<Option<Vec<String>>, Refusal> {
+        let code = counted(record).to_string();
+        let key = CountedCode::key(owner);
+        let kept = serde_dynamo::to_attribute_value(&record.kept);
+        let added = self
+            .dynamodb
+            .update_item()
+            .table_name(&self.settings.table)
+            .key("pk", text(key.pk))
+            .key("sk", text(key.sk))
+            .update_expression("ADD codes :codes SET kept = :kept")
+            // The last is for a call that the SDK makes again because its answer was
+            // lost.
+            .condition_expression(
+                "attribute_not_exists(codes) OR size(codes) < :limit OR contains(codes, :code)",
+            )
+            .expression_attribute_values(":codes", AttributeValue::Ss(vec![code.clone()]))
+            .expression_attribute_values(":code", text(code))
+            .expression_attribute_values(":kept", kept.map_err(failed("a time"))?)
+            .expression_attribute_values(":limit", number(self.settings.code_limit.get().into()))
+            .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld)
+            .send()
+            .await;
+        let Err(error) = added else {
+            return Ok(None);
+        };
+        match error.as_service_error() {
+            Some(UpdateItemError::ConditionalCheckFailedException(refused)) => {
+                let codes = refused.item.as_ref().and_then(|item| item.get("codes"));
+                let codes = codes.and_then(|codes| codes.as_ss().ok());
+                Ok(Some(codes.cloned().unwrap_or_default()))
+            }
+            _ => Err(failed("UpdateItem")(error)),
+        }
+    }
+
+    /// Counts a code no more that will be given to nobody. When that fails too, it
+    /// counts until it would have run out.
+    async fn discount(&self, owner: &Owner, record: &TunnelRecord) {
+        let code = counted(record).to_string();
+        // Why it failed is logged, and the caller has an answer already.
+        let _ = self.remove(owner, vec![code]).await;
+    }
+
+    /// Removes codes from those counted, which may be done twice.
+    async fn remove(&self, owner: &Owner, codes: Vec<String>) -> Result<(), Refusal> {
+        let key = CountedCode::key(owner);
+        let removed = self
+            .dynamodb
+            .update_item()
+            .table_name(&self.settings.table)
+            .key("pk", text(key.pk))
+            .key("sk", text(key.sk))
+            .update_expression("DELETE codes :codes")
+            // So that it makes no item, which nothing would remove.
+            .condition_expression("attribute_exists(codes)")
+            .expression_attribute_values(":codes", AttributeValue::Ss(codes))
+            .send()
+            .await;
+        match removed {
+            Err(error) if !error.as_service_error().is_some_and(is_condition) => {
+                Err(failed("UpdateItem")(error))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Writes a tunnel's first record, if its name is free, and returns the one it
     /// takes the place of: that of a code that ran out unused.
     async fn reserve(&self, record: &TunnelRecord) -> Result<Option<TunnelRecord>, Refusal> {
@@ -183,9 +331,10 @@ impl Tunnels {
             // lost.
             .condition_expression(
                 "attribute_not_exists(pk) \
-                 OR (attribute_not_exists(node_id) AND code_expires <= :now) \
+                 OR (attribute_type(kept, :time) AND code_expires <= :now) \
                  OR id = :id",
             )
+            .expression_attribute_values(":time", text("N"))
             .expression_attribute_values(":now", number(self.now().as_secs()))
             .expression_attribute_values(":id", text(&record.id))
             .return_values(ReturnValue::AllOld)
@@ -226,9 +375,13 @@ impl Tunnels {
         Ok(())
     }
 
-    /// Frees a name at once, when its code will be given to nobody. When that fails
-    /// too, the name is free once the code would have run out.
-    async fn release(&self, record: &TunnelRecord) {
+    /// Frees a name at once, when its code will be given to nobody, and counts the code
+    /// no more. When that fails too, the name is free once the code would have run out.
+    async fn release(&self, owner: &Owner, record: &TunnelRecord) {
+        tokio::join!(self.free(record), self.discount(owner, record));
+    }
+
+    async fn free(&self, record: &TunnelRecord) {
         let deleted = self
             .dynamodb
             .delete_item()
@@ -244,9 +397,10 @@ impl Tunnels {
 
     fn taken(&self, holder: TunnelRecord) -> Refusal {
         let left = holder.code_expires.saturating_sub(self.now().as_secs());
+        let waits = holder.node_id().is_none();
         Refusal::NameTaken {
             name: holder.name,
-            minutes: holder.node_id.is_none().then(|| left.div_ceil(60).max(1)),
+            minutes: waits.then(|| left.div_ceil(60).max(1)),
         }
     }
 
@@ -278,13 +432,75 @@ impl Tunnels {
         }
     }
 
-    /// Deletes an activation that nobody can use, or will be given. What is left of
-    /// it when that fails runs out by itself.
+    /// Deletes an activation that nobody can use, or will be given. One that is left
+    /// when that fails runs out by itself, and a later sweep deletes it.
     async fn deactivate(&self, activation: String) {
         let deleted = self.ssm.delete_activation().activation_id(activation);
-        if let Err(error) = deleted.send().await {
-            tracing::warn!("DeleteActivation: {}", DisplayErrorContext(error));
+        match deleted.send().await {
+            // Another call has deleted it.
+            Err(error) if error.as_service_error().is_some_and(is_gone) => {}
+            Err(error) => tracing::warn!("DeleteActivation: {}", DisplayErrorContext(error)),
+            Ok(_) => {}
         }
+    }
+
+    /// Deletes activations of this deployment that ran out, also those that no record
+    /// names. A box that used one keeps its node. It ends soon, and what it does not
+    /// come to is the next registration's. Nothing that it fails at is the caller's.
+    async fn sweep(&self) {
+        if timeout(SWEEP, self.delete_expired()).await.is_err() {
+            tracing::warn!("the sweep of expired activations was stopped after {SWEEP:?}");
+        }
+    }
+
+    async fn delete_expired(&self) {
+        let filter = DescribeActivationsFilter::builder()
+            .filter_key(DescribeActivationsFilterKeys::IamRole)
+            .filter_values(&self.settings.node_role)
+            .build();
+        let mut pages = self
+            .ssm
+            .describe_activations()
+            .filters(filter)
+            .into_paginator()
+            .page_size(50)
+            .send();
+        let mut left = SWEEP_MOST;
+        while left > 0
+            && let Some(page) = pages.next().await
+        {
+            let page = match page {
+                Ok(page) => page.activation_list.unwrap_or_default(),
+                Err(error) => {
+                    tracing::warn!("DescribeActivations: {}", DisplayErrorContext(error));
+                    return;
+                }
+            };
+            let expired = page.into_iter().filter(|a| self.is_expired(a));
+            for activation in expired.filter_map(|a| a.activation_id).take(left) {
+                self.deactivate(activation).await;
+                left -= 1;
+            }
+        }
+    }
+
+    /// Whether an activation is this deployment's and can register nothing any more, as
+    /// AWS says, whose word it is, and as its own date does. The tag decides whose it
+    /// is: a role's name may come to be another deployment's.
+    fn is_expired(&self, activation: &Activation) -> bool {
+        let now = self.now().as_secs().cast_signed();
+        let tagged =
+            |tag: &Tag| tag.key() == DEPLOYMENT_TAG && tag.value() == self.settings.deployment;
+        activation.expired()
+            && activation
+                .expiration_date()
+                .is_some_and(|date| date.secs() <= now)
+            && activation.tags().iter().any(tagged)
+    }
+
+    /// What the items of a code are kept by, until a box keeps its tunnel.
+    fn kept(code_expires: Duration) -> Kept {
+        Kept::Until((code_expires + KEPT_LONGER).as_secs())
     }
 
     /// The time since 1970.
@@ -292,6 +508,22 @@ impl Tunnels {
         let now = self.clock.now().duration_since(UNIX_EPOCH);
         now.unwrap_or_default()
     }
+}
+
+/// A record's registration code, as it is counted.
+fn counted(record: &TunnelRecord) -> CountedCode {
+    CountedCode {
+        expires: record.code_expires,
+        tunnel: record.id.clone(),
+    }
+}
+
+fn is_gone(error: &DeleteActivationError) -> bool {
+    error.is_invalid_activation()
+}
+
+fn is_condition(error: &UpdateItemError) -> bool {
+    error.is_conditional_check_failed_exception()
 }
 
 fn text(value: impl ToString) -> AttributeValue {

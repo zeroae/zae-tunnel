@@ -70,6 +70,24 @@
 //! leaves its name free, and so does a call that failed, at the latest when the code
 //! would have run out.
 //!
+//! An owner gets at most so many codes within one code's life, a setting of the
+//! deployment. A code counts from when it is asked for until it runs out, used or not,
+//! so from the one to the other no more than the limit are asked for. A call that is
+//! refused or fails counts while it is under way, and no longer. Past the limit a call is refused before its name is looked at, and
+//! its answer has the seconds to wait, as `retry_after` and as the header of RFC 9110:
+//!
+//! ```json
+//! {
+//!   "error": "cap_reached",
+//!   "message": "you can get 10 registration codes within 10 minutes: ask again in 7 minutes",
+//!   "retry_after": 405
+//! }
+//! ```
+//!
+//! A call that reserves a name also deletes activations of the deployment that ran
+//! out, those that no record names included. It deletes a few, in a short time, and
+//! whether it does changes nothing in the answer.
+//!
 //! ## `GET /tunnels`
 //!
 //! Lists the caller's tunnels, by name, with each one's mappings as its box last
@@ -106,6 +124,7 @@
 //! | `invalid_request` | 400    | The body is not what the call takes                |
 //! | `invalid_name`    | 400    | The name is not one a tunnel can have              |
 //! | `name_taken`      | 409    | The caller already uses the name                   |
+//! | `cap_reached`     | 429    | The caller gets no more codes for now              |
 //! | `not_found`       | 404    | There is no such call                              |
 //! | `unavailable`     | 503    | AWS did not do its part, or not in time: try again |
 //!
@@ -229,9 +248,9 @@ impl Broker {
 }
 
 /// How long a call may take: longer than the longest run of calls to AWS, which is
-/// four, so that a name that comes to nothing is freed. The Lambda has longer still,
+/// five, so that a name that comes to nothing is freed. The Lambda has longer still,
 /// so that the caller is told.
-const LONGEST: Duration = Duration::from_secs(22);
+const LONGEST: Duration = Duration::from_secs(26);
 
 /// More than any call needs.
 const LARGEST_BODY: usize = 4096;
