@@ -1,6 +1,6 @@
 # Infrastructure
 
-The CDK app for zae-tunnel's own two deployments, test and real, and for what GitHub Actions needs to deploy them. The published construct is a package of its own, in `packages/zae-tunnel-cdk`.
+The CDK app for zae-tunnel's own two deployments, test and real, and for what GitHub Actions and our own tests need. The published construct is a package of its own, in `packages/zae-tunnel-cdk`.
 
 | Stack                       | What it is                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
