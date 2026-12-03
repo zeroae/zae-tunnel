@@ -36,6 +36,7 @@
 //!             Output::Event(Event::Closed(stream)) => {
 //!                 apps.remove(&stream);
 //!             }
+//!             Output::Event(Event::Reconnect) => println!("it needs a connection"),
 //!             Output::Event(Event::Ended(error)) => println!("{error}"),
 //!             Output::Wait(until) => return until,
 //!         }
@@ -97,6 +98,10 @@ pub struct StreamId(u32);
 pub enum Input<'a> {
     /// A WebSocket to the session's stream address is open.
     Connected { token: &'a str },
+    /// There is no connection: see [`super::Input::Disconnected`].
+    Disconnected,
+    /// The session is gone: see [`super::Input::Lost`].
+    Lost,
     /// A message came in over the WebSocket, as text or as binary.
     Message(Bytes),
     /// Bytes to carry to the other end of a stream.
@@ -139,6 +144,8 @@ pub enum Event {
     Writable(StreamId),
     /// The other end closed a stream, which is over.
     Closed(StreamId),
+    /// Another connection is wanted: see [`super::Event::Reconnect`].
+    Reconnect,
     /// The session has ended, and all its streams. Nothing follows.
     Ended(Error),
 }
@@ -209,6 +216,12 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
         match input {
             Input::Connected { token } => {
                 self.session.handle(now, super::Input::Connected { token });
+            }
+            Input::Disconnected => {
+                self.session.handle(now, super::Input::Disconnected);
+            }
+            Input::Lost => {
+                self.session.handle(now, super::Input::Lost);
             }
             Input::Message(message) => {
                 self.session.handle(now, super::Input::Message(message));
@@ -360,6 +373,7 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
                     single.writable();
                 }
             }
+            super::Event::Reconnect => self.events.push_back(Event::Reconnect),
             super::Event::Ended(error) => self.end(Error::Session(error)),
         }
     }

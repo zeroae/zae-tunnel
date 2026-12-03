@@ -376,7 +376,7 @@ impl TwoTunnels {
     /// Moves messages over a link, which says what arrives of the messages an
     /// end sent, until neither core sends more.
     pub fn run_over(&mut self, mut link: impl FnMut(End, Vec<Bytes>) -> Vec<Bytes>) {
-        for _ in 0..1_000_000 {
+        for _ in 0..10_000 {
             if !(self.turn(End::Agent, &mut link) | self.turn(End::Client, &mut link)) {
                 return;
             }

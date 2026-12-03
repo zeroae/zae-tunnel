@@ -73,6 +73,12 @@
 //! # }
 //! ```
 //!
+//! The channel and its streams outlive a connection. The core pings an other end
+//! that is quiet, says when the connection is dead ([`Event::Reconnect`]), and goes on
+//! where it was on the next ([`Input::Connected`]). Only with the session itself do the
+//! streams end ([`Event::SessionLost`]). How soon a driver may start another session is
+//! for a [`Backoff`](crate::Backoff) to say.
+//!
 //! A stream to another mapping needs a further grant first
 //! ([`Tunnel::further_grant`]). Every buffer is bounded, and a stream that is not
 //! read holds up no other.
@@ -148,6 +154,11 @@ pub struct Settings {
     /// How long the channel may take to open, from the time the session is open, and
     /// how long a further grant's key may take to be known.
     pub handshake_timeout: Duration,
+    /// How long the other end is not heard, while streams are open, before it is
+    /// pinged.
+    pub ping_in_use: Duration,
+    /// The same while no stream is open.
+    pub ping_idle: Duration,
 }
 
 impl Default for Settings {
@@ -155,9 +166,12 @@ impl Default for Settings {
         Settings {
             session: session::Settings {
                 message_size: const { NonZeroU16::new(16 * 1024).unwrap() },
+                answer_timeout: Some(Duration::from_secs(5)),
                 ..session::Settings::default()
             },
             handshake_timeout: Duration::from_secs(15),
+            ping_in_use: Duration::from_secs(15),
+            ping_idle: Duration::from_secs(60),
         }
     }
 }
@@ -166,6 +180,12 @@ impl Default for Settings {
 pub enum Input<'a> {
     /// A WebSocket to the session's stream address is open.
     Connected { token: &'a str },
+    /// The WebSocket closed, or the driver could not open one. It is the driver that
+    /// hears the service's side of a WebSocket, so a ping of the WebSocket's own that
+    /// the service does not answer is this too.
+    Disconnected,
+    /// The session is gone, as the broker says, or AWS's service outside the session.
+    Lost,
     /// A message came in over the WebSocket, as text or as binary.
     Message(Bytes),
     /// What the broker gave the client for its key: the grant, and the key of the
@@ -216,7 +236,14 @@ pub enum Event {
     Reset(StreamId),
     /// The agent refused a stream that this client opened, and that is over.
     Refused { stream: StreamId, reason: Refusal },
-    /// The channel has ended. Nothing follows.
+    /// The session is gone, and the stream with it. What came in can still be read.
+    SessionLost(StreamId),
+    /// The connection closed or is dead, and another is wanted now, as
+    /// [`session::Event::Reconnect`] says.
+    Reconnect,
+    /// The channel has ended. Nothing follows, so a client that is refused has the
+    /// reason before its agent says this, unless it does not take it in the time that
+    /// the channel has to open.
     Ended(Error),
 }
 
@@ -224,6 +251,8 @@ pub enum Event {
 pub struct Tunnel<R> {
     session: Session<R>,
     handshake_timeout: Duration,
+    ping_in_use: Duration,
+    ping_idle: Duration,
     clock: Clock,
     phase: Phase,
     /// The client's only.
@@ -240,6 +269,9 @@ pub struct Tunnel<R> {
     peer_version: Option<String>,
     /// When the session was open, by the time that has passed.
     began: Option<u64>,
+    /// The client has another connection, and says so to an agent that has stopped
+    /// sending, whether or not it has anything to send.
+    resumed: bool,
     /// What came in and is not a whole message.
     incoming: BytesMut,
     /// What is encrypted, and the session had no room for. While there is some, no
@@ -250,7 +282,8 @@ pub struct Tunnel<R> {
     /// Once the channel is open, and after it has ended.
     streams: Option<Streams>,
     events: VecDeque<Event>,
-    /// Why the channel ended, to be put out after all else.
+    /// Why the channel ended, to be put out after all else. The client has the
+    /// agent's refusal first, if it comes by its answer in time.
     ended: Option<Error>,
 }
 
@@ -323,6 +356,8 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         Tunnel {
             session: Session::new(role, settings.session, random),
             handshake_timeout: settings.handshake_timeout,
+            ping_in_use: settings.ping_in_use,
+            ping_idle: settings.ping_idle,
             clock: Clock::default(),
             phase,
             client_key,
@@ -331,6 +366,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             asked: VecDeque::new(),
             peer_version: None,
             began: None,
+            resumed: false,
             incoming: BytesMut::new(),
             unsent: BytesMut::new(),
             buffer: vec![0; piece],
@@ -349,13 +385,20 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// The way in for all but the streams. Take all that comes out after each call.
     pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) {
         self.pass(now);
-        if matches!(self.phase, Phase::Ended) {
+        if matches!(self.phase, Phase::Ended) && !self.is_refusing() {
             return;
         }
         match input {
             Input::Connected { token } => {
+                self.resumed = self.agent.is_none();
                 self.session
                     .handle(now, session::Input::Connected { token });
+            }
+            Input::Disconnected => {
+                self.session.handle(now, session::Input::Disconnected);
+            }
+            Input::Lost => {
+                self.session.handle(now, session::Input::Lost);
             }
             Input::Message(message) => {
                 self.session.handle(now, session::Input::Message(message));
@@ -461,6 +504,9 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// wait until.
     pub fn poll(&mut self, now: UnixMillis) -> Output {
         self.pass(now);
+        if self.is_over() {
+            return Output::Wait(None);
+        }
         self.transmit(now);
         loop {
             match self.session.poll(now) {
@@ -471,8 +517,13 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                     if let Some(event) = self.next_event() {
                         return Output::Event(event);
                     }
+                    let ping = self.ping_in();
+                    self.resumed = false;
+                    if let (Some(0), Some(streams)) = (ping, &mut self.streams) {
+                        streams.ping();
+                    }
                     if !self.transmit(now) {
-                        return Output::Wait(self.until(until));
+                        return Output::Wait(self.until(until, ping));
                     }
                 }
             }
@@ -491,12 +542,17 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             match streams.map(|streams| streams.next(messages)) {
                 Some(Ok(Some(happened))) => self.happened(happened),
                 Some(Err(error)) if open => self.end(error),
+                _ if self.is_refusing() => return None,
                 _ => {
                     let error = self.ended.take()?;
                     if let Some(streams) = &mut self.streams {
+                        if let Error::Session(_) = error {
+                            let lost = streams.all().map(Event::SessionLost);
+                            self.events.extend(lost);
+                        }
                         streams.abandon();
                     }
-                    return Some(Event::Ended(error));
+                    self.events.push_back(Event::Ended(error));
                 }
             }
         }
@@ -571,20 +627,37 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         }
     }
 
-    /// When to be called again, where the session has this to say of it.
-    fn until(&self, session: Option<UnixMillis>) -> Option<UnixMillis> {
-        if matches!(self.phase, Phase::Ended) {
+    /// In how many milliseconds the other end is to be pinged, where it has been quiet
+    /// for as long as it has.
+    fn ping_in(&self) -> Option<u64> {
+        let (Phase::Open(_), Some(streams)) = (&self.phase, &self.streams) else {
+            return None;
+        };
+        if !streams.can_ping() {
             return None;
         }
+        let interval = match streams.in_use() {
+            _ if self.resumed => Duration::ZERO,
+            true => self.ping_in_use,
+            false => self.ping_idle,
+        };
+        let interval = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
+        Some(interval.saturating_sub(self.session.quiet()?))
+    }
+
+    /// When to be called again, where the session has this to say of it, and the other
+    /// end is to be pinged in so many milliseconds.
+    fn until(&self, session: Option<UnixMillis>, ping: Option<u64>) -> Option<UnixMillis> {
         let own = self.deadline().map(|at| self.clock.when(at));
-        [session, own].into_iter().flatten().min()
+        let ping = ping.map(|left| self.clock.when(self.clock.elapsed().saturating_add(left)));
+        [session, own, ping].into_iter().flatten().min()
     }
 
     /// When the channel has to be open, or a further grant's key known, by the time
     /// that has passed.
     fn deadline(&self) -> Option<u64> {
         let began = match self.phase {
-            Phase::Ended => None,
+            Phase::Ended if !self.is_refusing() => None,
             Phase::Open(_) => self.checking.as_ref().map(|(_, since)| *since),
             _ => self.began,
         };
@@ -597,12 +670,32 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         self.clock.set(now);
         let deadline = self.deadline();
         if deadline.is_some_and(|deadline| deadline <= self.clock.elapsed()) {
-            self.end(Error::TimedOut);
+            match self.phase {
+                // The client did not take its refusal.
+                Phase::Ended => self.abandon(),
+                _ => self.end(Error::TimedOut),
+            }
         }
+    }
+
+    /// Whether the channel ended, and the driver knows.
+    fn is_over(&self) -> bool {
+        matches!(self.phase, Phase::Ended) && self.ended.is_none() && self.events.is_empty()
+    }
+
+    /// Whether the channel ended and the client does not have the agent's refusal.
+    fn is_refusing(&self) -> bool {
+        let refused = matches!(self.ended, Some(Error::Refused(_)));
+        let has_it = self.unsent.is_empty() && self.session.is_answered();
+        refused && self.agent.is_some() && !has_it
     }
 
     fn take(&mut self, now: UnixMillis, event: session::Event) {
         if matches!(self.phase, Phase::Ended) {
+            // The refusal of a client takes a connection too.
+            if event == session::Event::Reconnect && self.is_refusing() {
+                self.events.push_back(Event::Reconnect);
+            }
             return;
         }
         match event {
@@ -626,6 +719,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             session::Event::Writable => {
                 self.transmit(now);
             }
+            session::Event::Reconnect => self.events.push_back(Event::Reconnect),
             session::Event::Ended(error) => self.end(Error::Session(error)),
         }
     }
@@ -803,6 +897,15 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             streams.abandon();
         }
         self.ended = Some(error);
+        if !self.is_refusing() {
+            self.abandon();
+        }
+    }
+
+    /// Nothing more is to be sent.
+    fn abandon(&mut self) {
+        self.unsent.clear();
+        self.session.abandon();
     }
 }
 

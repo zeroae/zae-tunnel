@@ -576,7 +576,12 @@ impl Multiplexer {
         self.go_away = go_away;
     }
 
-    fn check(&self) -> Result<(), Error> {
+    /// The streams that are not over.
+    pub(crate) fn streams(&self) -> impl ExactSizeIterator<Item = StreamId> {
+        self.streams.keys().copied()
+    }
+
+    pub(crate) fn check(&self) -> Result<(), Error> {
         self.ended.map_or(Ok(()), Err)
     }
 

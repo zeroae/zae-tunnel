@@ -102,6 +102,22 @@ impl Streams {
         }
     }
 
+    /// Whether any stream is open, beside the reserved one.
+    pub(super) fn in_use(&self) -> bool {
+        self.mux.streams().len() > 1
+    }
+
+    /// Whether the other end can be asked to say that it is there.
+    pub(super) fn can_ping(&self) -> bool {
+        self.mux.check().is_ok()
+    }
+
+    /// Asks the other end to say that it is there. Any message of the session's that
+    /// it answers with will do.
+    pub(super) fn ping(&mut self) {
+        self.mux.ping(0);
+    }
+
     /// Takes what the other end says of the messages it takes.
     pub(super) fn takes(&mut self, kinds: &[u8]) {
         self.no_grants = !kinds.contains(&reserved::GRANT);
@@ -150,6 +166,12 @@ impl Streams {
             true => Err(CallError::NoStream),
             false => Ok(()),
         }
+    }
+
+    /// The streams that the driver was told of, and that are not over.
+    pub(super) fn all(&self) -> impl Iterator<Item = StreamId> {
+        let streams = self.mux.streams();
+        streams.filter(|stream| self.known(*stream).is_ok())
     }
 
     /// Nothing more comes out but what was read of a stream before.

@@ -9,6 +9,8 @@ pub enum Error {
     HandshakeFailed(String),
     /// The handshake was not complete in time.
     HandshakeTimedOut,
+    /// The driver said that the session is gone.
+    Lost,
 }
 
 impl fmt::Display for Error {
@@ -17,6 +19,7 @@ impl fmt::Display for Error {
             Error::ChannelClosed(output) => write!(formatter, "the channel was closed: {output}"),
             Error::HandshakeFailed(reason) => write!(formatter, "the handshake failed: {reason}"),
             Error::HandshakeTimedOut => write!(formatter, "the handshake took too long"),
+            Error::Lost => write!(formatter, "the session is gone"),
         }
     }
 }
