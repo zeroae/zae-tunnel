@@ -276,14 +276,43 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
         "name": "desk",
         "mappings": [mapping("web", 8080), mapping("ssh", 22)],
     }));
+    deployment.state().tunnels.push(json!({
+        "name": "odd",
+        "mappings": [
+            {"name": "six", "host": "::1", "port": 80},
+            // What a box reports neither controls the terminal nor forges a line.
+            {"name": "caf\u{e9}'s\u{1b}[2J\nhome", "host": "a\u{202e}b\u{7}", "port": 1},
+        ],
+    }));
     let listed = run(home.path(), &["tunnels", url]).await;
     assert!(listed.succeeded, "{listed:?}");
     assert_eq!(
         listed.stdout,
         "home\n  not registered yet: its code holds for 10 minutes more\n  no mappings\n\
-         desk\n  web  127.0.0.1:8080\n  ssh  127.0.0.1:22\n",
+         desk\n  web  127.0.0.1:8080\n  ssh  127.0.0.1:22\n\
+         odd\n  six  [::1]:80\n  caf\u{e9}'s\\u{1b}[2J\\nhome  a\\u{202e}b\\u{7}:1\n",
     );
     assert_eq!(listed.stderr, "");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_output_that_cannot_be_written_is_a_failure_and_no_panic() {
+    let (deployment, home) = signed_in().await;
+    let mut program = program(home.path(), &["status", &deployment.url]);
+    let full = std::fs::File::options().write(true).open("/dev/full");
+    program.stdout(full.unwrap());
+
+    // `output` would put a pipe in its place.
+    let program = program.spawn().unwrap();
+    let output = program.wait_with_output().await.unwrap();
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.starts_with("the output cannot be written: "),
+        "{stderr}"
+    );
 }
 
 #[tokio::test]

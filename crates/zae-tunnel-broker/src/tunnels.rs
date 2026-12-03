@@ -127,7 +127,16 @@ impl Tunnels {
             node_id: None,
             mappings: Vec::new(),
         };
-        let replaced = self.reserve(&record).await?;
+        let replaced = match self.reserve(&record).await {
+            Ok(replaced) => replaced,
+            Err(refusal) => {
+                // It may have been written all the same, and its answer lost.
+                if let Refusal::Unavailable = refusal {
+                    self.release(&record).await;
+                }
+                return Err(refusal);
+            }
+        };
         let replaced = replaced.and_then(|replaced| replaced.activation_id);
         let (activation, ()) = tokio::join!(self.activate(owner, &record), async {
             if let Some(activation) = replaced {
@@ -156,7 +165,7 @@ impl Tunnels {
         Ok(Issued {
             name: record.name,
             code: code.secret(),
-            expires_in: self.settings.code_life.as_secs(),
+            expires_in: record.code_expires.saturating_sub(self.now().as_secs()),
         })
     }
 

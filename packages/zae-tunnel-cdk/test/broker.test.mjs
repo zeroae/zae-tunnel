@@ -111,7 +111,7 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
     // The metadata document, and the methods of everything else.
-    "AWS::ApiGatewayV2::Route": 5,
+    "AWS::ApiGatewayV2::Route": 7,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -311,7 +311,7 @@ test("API Gateway answers a preflight itself: it fits no route, so none asks it 
   const { resources } = deployment({ props: pages });
 
   for (const { RouteKey } of all(resources, "AWS::ApiGatewayV2::Route")) {
-    assert.match(RouteKey, /^(GET|POST|PUT|DELETE) /);
+    assert.match(RouteKey, /^(GET|POST|PUT|DELETE|HEAD|PATCH) /);
   }
 });
 
@@ -360,7 +360,8 @@ test("every route but the metadata document's needs a token of ours", () => {
       route.AuthorizerId && text(route.AuthorizerId),
     ]),
     [
-      ...["GET", "POST", "PUT", "DELETE"].map((method) => [
+      // Every method but OPTIONS, which is a preflight's.
+      ...["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"].map((method) => [
         `${method} /{proxy+}`,
         "JWT",
         ["zae-tunnel-test/broker"],
@@ -526,11 +527,11 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
   });
 });
 
-// The broker stops a call itself after 14 seconds, and API Gateway after 30.
+// The broker stops a call itself after 22 seconds, and API Gateway after 30.
 test("the Lambda has the time to answer what the broker stops", () => {
   const { Timeout } = only(deployment().resources, "AWS::Lambda::Function");
 
-  assert.equal(Timeout, 20);
+  assert.equal(Timeout, 25);
 });
 
 test("a registration code holds for as many minutes as are given", () => {
@@ -597,18 +598,12 @@ test("the broker's role may do what the broker does and nothing more", () => {
     },
     {
       Action: [
-        "dynamodb:ConditionCheckItem",
         "dynamodb:DeleteItem",
-        "dynamodb:GetItem",
         "dynamodb:PutItem",
         "dynamodb:Query",
         "dynamodb:UpdateItem",
       ],
       Resource: "{Table.Arn}",
-    },
-    {
-      Action: ["kms:GetPublicKey", "kms:Sign"],
-      Resource: "{SigningKey.Arn}",
     },
     {
       Action: "ssm:StartSession",

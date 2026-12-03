@@ -28,6 +28,10 @@ pub enum Fault {
     NoAnswer,
     /// The first time it reaches AWS, and what comes back is lost.
     LostOnce,
+    /// It reaches AWS, and what comes back is lost, however often it is made again.
+    Lost,
+    /// Nothing, but `reached` is told of it.
+    None,
 }
 
 /// What AWS says when it refuses a call. None of it is the caller's to read.
@@ -51,7 +55,7 @@ impl Faults {
         }
     }
 
-    /// Waits until a call that gets no answer has reached AWS.
+    /// Waits for a call that gets no answer, or has no fault, to reach AWS.
     pub async fn reached(&self) {
         self.reached.notified().await;
     }
@@ -99,8 +103,14 @@ impl HttpConnector for Connector {
                 let answer = HttpResponse::new(status, SdkBody::from(body));
                 HttpConnectorFuture::ready(Ok(answer))
             }
-            Some(Fault::LostOnce) => {
-                faults.remove(call);
+            Some(Fault::None) => {
+                self.reached.notify_one();
+                self.aws.call(request)
+            }
+            Some(fault @ (Fault::LostOnce | Fault::Lost)) => {
+                if let Fault::LostOnce = fault {
+                    faults.remove(call);
+                }
                 let call = self.aws.call(request);
                 HttpConnectorFuture::new(async move {
                     let _ = call.await;

@@ -31,7 +31,8 @@ async fn a_registration_code_is_an_activation_for_one_machine_that_expires_in_mi
     assert_eq!(answer.status, 201, "{answer:?}");
     assert_eq!(answer.kind.as_deref(), Some("application/json"));
     assert_eq!(answer.body["name"], "home");
-    assert_eq!(answer.body["expires_in"], LIFE.as_secs());
+    let holds = answer.body["expires_in"].as_u64().unwrap();
+    assert!((LIFE.as_secs() - 5..=LIFE.as_secs()).contains(&holds));
     let activations = deployment.activations().await;
     assert_eq!(activations.len(), 1, "{activations:?}");
     let activation = &activations[0];
@@ -181,6 +182,34 @@ async fn a_call_that_is_made_again_because_its_answer_was_lost_still_gets_the_co
         deployment.code(ALICE, &call.to_lowercase()).await;
     }
     assert_eq!(deployment.list(ALICE).await.len(), 3);
+}
+
+#[tokio::test]
+async fn a_name_whose_answers_are_all_lost_is_free_at_once() {
+    let deployment = Deployment::new().await;
+    for call in ["PutItem", "CreateActivation", "UpdateItem"] {
+        let name = call.to_lowercase();
+        deployment.faults.set(call, Fault::Lost);
+        let answer = deployment.ask(ALICE, &name).await;
+        assert_eq!(answer.status, 503, "{call} {answer:?}");
+
+        deployment.faults.clear();
+        deployment.code(ALICE, &name).await;
+    }
+}
+
+#[tokio::test]
+async fn the_time_a_code_holds_is_what_is_left_of_it_when_it_is_answered() {
+    let deployment = Deployment::new().await;
+    deployment.faults.set("CreateActivation", Fault::None);
+    let (answer, ()) = tokio::join!(deployment.ask(ALICE, "home"), async {
+        deployment.faults.reached().await;
+        deployment.clock.advance(Duration::from_secs(60));
+    });
+
+    assert_eq!(answer.status, 201, "{answer:?}");
+    let holds = answer.body["expires_in"].as_u64().unwrap();
+    assert!((535..=540).contains(&holds), "{holds}");
 }
 
 #[tokio::test]

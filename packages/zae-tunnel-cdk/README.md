@@ -27,7 +27,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 It creates no bucket and no network.
 
-For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name. A code that runs out unused leaves its activation, which nobody can use any more, until its owner asks again for the same name.
+For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the box's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name. A code that runs out unused leaves its activation, which nobody can use any more. The broker deletes it when its owner next asks for the same name; one whose record was lost on the way stays, of no use to anybody.
 
 ## Settings
 

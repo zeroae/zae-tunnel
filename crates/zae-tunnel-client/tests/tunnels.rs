@@ -127,6 +127,12 @@ async fn an_answer_that_is_not_the_brokers_is_broker_unreachable_and_shows_no_to
     let another = "{\"error\":\"of_a_later_release\",\"message\":\"why\u{1b}[31m not\"}";
     for (status, body) in [
         (200, "<html>"),
+        // Neither is a code, and nothing but a code is printed as one.
+        (
+            201,
+            r#"{"code":"zt1_\u001b]52;c;eA==\u0007","expires_in":600}"#,
+        ),
+        (201, r#"{"code":"","expires_in":600}"#),
         (200, "{}"),
         (200, r#"{"tunnels":[{"name":"No Name","mappings":[]}]}"#),
         (404, r#"{"message":"Not Found"}"#),

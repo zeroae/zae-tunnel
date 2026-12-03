@@ -48,14 +48,14 @@ GitHub Actions signs in with a token of its own, and no AWS key is stored. Only 
 
 **Whoever may push to `main` or push a `v*` tag may change any stack in the account.** A `v*` tag may be on any commit, reviewed or not. The role may only assume two of the roles that `cdk bootstrap` made, but through them CloudFormation does what it is told. Only the owner may push today. Protect `main` and `v*` tags with rulesets when the repository's plan has them, and before anyone else gets write access.
 
-Deploy it by hand once, and again when `github-actions.ts` changes. Then put its ARN where the workflow reads it, the repository variable `AWS_DEPLOY_ROLE_ARN`, since it holds the account's id:
+Deploy it by hand once, and again when `github-actions.ts` changes. Then put its ARN where the workflow reads it, the repository secret `AWS_DEPLOY_ROLE_ARN`, since it holds the account's id and only a secret stays out of the log:
 
 ```sh
 pnpm --filter ./infra run cdk deploy zae-tunnel-github-actions --profile <your profile>
-gh variable set AWS_DEPLOY_ROLE_ARN --repo zeroae/zae-tunnel --body "<DeployRoleArn, as the deploy printed it>"
+gh secret set AWS_DEPLOY_ROLE_ARN --repo zeroae/zae-tunnel --body "<DeployRoleArn, as the deploy printed it>"
 ```
 
-While the variable is unset, every deploy fails and says so. The boundary has to allow `sts:AssumeRole` on the two roles.
+While the secret is unset, every deploy fails and says so. The boundary has to allow `sts:AssumeRole` on the two roles.
 
 The role knows this repository by the ids in its token's subject, so one that is made again or moved to another owner needs a new subject in `github-actions.ts`:
 

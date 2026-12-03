@@ -10,7 +10,8 @@ concurrency:
   group: deploy-test
   cancel-in-progress: false
 
-# The run signs in to AWS with GitHub's own token, and no key is stored.
+# The run signs in to AWS with GitHub's own token, and no key is stored. The
+# role's ARN is a secret only to keep the account's id in it out of the log.
 permissions:
   contents: read
   id-token: write
@@ -26,10 +27,10 @@ jobs:
     steps:
       - name: The role to deploy with is set
         env:
-          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
         run: |
           if [[ -z "$ROLE" ]]; then
-            echo "::error::The repository variable AWS_DEPLOY_ROLE_ARN is not set. infra/README.md says how to set it."
+            echo "::error::The repository secret AWS_DEPLOY_ROLE_ARN is not set. infra/README.md says how to set it."
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +47,7 @@ jobs:
       # After the build, which needs no AWS.
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
           mask-aws-account-id: true
       - run: pnpm --filter ./infra run cdk deploy zae-tunnel-test --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"

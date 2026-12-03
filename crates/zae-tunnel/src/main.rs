@@ -32,6 +32,7 @@
 
 use std::{
     env,
+    io::{self, Write},
     path::PathBuf,
     process::{Command, ExitCode, Stdio},
     thread,
@@ -94,10 +95,13 @@ fn main() -> ExitCode {
         Err(error) => Err(error.to_string()),
     };
     match result {
-        Ok(said) => {
-            println!("{said}");
-            ExitCode::SUCCESS
-        }
+        Ok(said) => match writeln!(io::stdout(), "{said}") {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("the output cannot be written: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
@@ -155,12 +159,30 @@ fn lines(tunnel: &Tunnel) -> Vec<String> {
         ));
     }
     for Mapping { name, host, port } in &tunnel.mappings {
-        lines.push(format!("  {name}  {host}:{port}"));
+        let (name, host) = (plain(name), plain(host));
+        // As in an address: the brackets of IPv6 keep the port apart.
+        if host.contains(':') {
+            lines.push(format!("  {name}  [{host}]:{port}"));
+        } else {
+            lines.push(format!("  {name}  {host}:{port}"));
+        }
     }
     if tunnel.mappings.is_empty() {
         lines.push("  no mappings".into());
     }
     lines
+}
+
+/// What a box reported, with nothing in it that controls the terminal or begins
+/// another line.
+fn plain(reported: &str) -> String {
+    let shown = |c: char| -> String {
+        match c {
+            '\'' | '"' | '\\' => c.into(),
+            _ => c.escape_debug().collect(),
+        }
+    };
+    reported.chars().map(shown).collect()
 }
 
 /// The time in minutes, the last one begun.

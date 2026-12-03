@@ -403,7 +403,13 @@ test("the deploy holds what signing in to AWS needs and no more, and no stored k
   // With an environment the job's token is not the one the role lets in.
   assert.equal(jobs.deploy.environment, undefined);
   const text = JSON.stringify(deployTest());
-  assert.doesNotMatch(text, /\bsecrets\b|aws-(access|secret)/i);
+  assert.doesNotMatch(text, /aws-(access|secret)/i);
+  // The role's ARN holds the account's id, and only a secret is masked in the log.
+  // A variable shows there before the sign-in masks anything.
+  assert.deepEqual(
+    new Set(text.match(/\b(secrets|vars)\.\w+/g)),
+    new Set(["secrets.AWS_DEPLOY_ROLE_ARN", "vars.ZAE_CI_RUNNER"]),
+  );
   // The account's id is in the role's ARN.
   assert.doesNotMatch(text, /\d{12}:|arn:aws/);
 });
@@ -442,10 +448,10 @@ test("the run fails when a step fails, and when the live broker does not show th
   );
 });
 
-test("with the role's variable unset the deploy fails before it builds", () => {
+test("with the role's secret unset the deploy fails before it builds", () => {
   const { jobs } = deployTest();
   const [first] = jobs.deploy.steps;
-  const role = "${{ vars.AWS_DEPLOY_ROLE_ARN }}";
+  const role = "${{ secrets.AWS_DEPLOY_ROLE_ARN }}";
   const signIn = jobs.deploy.steps.find(({ uses }) =>
     uses?.startsWith("aws-actions/configure-aws-credentials@"),
   );

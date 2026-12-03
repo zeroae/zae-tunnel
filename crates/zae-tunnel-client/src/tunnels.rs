@@ -57,7 +57,16 @@ impl Client {
             .parse()
             .map_err(|error| Error::InvalidName(format!("{name:?}: {error}")))?;
         let body = json!({"name": name});
-        self.call(Method::POST, "/tunnels", Some(body)).await
+        let code: RegistrationCode = self.call(Method::POST, "/tunnels", Some(body)).await?;
+        // What a code is made of. It is printed, and nothing else may be as one.
+        let part = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+        if code.code.is_empty() || !code.code.bytes().all(part) {
+            return Err(Error::BrokerUnreachable(format!(
+                "{} answered no registration code",
+                self.broker.as_str()
+            )));
+        }
+        Ok(code)
     }
 
     /// The person's tunnels, by name, each with its mappings as its box last reported

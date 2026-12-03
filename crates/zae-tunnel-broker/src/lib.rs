@@ -228,8 +228,10 @@ impl Broker {
     }
 }
 
-/// How long a call may take. The Lambda has longer, so that the caller is told.
-const LONGEST: Duration = Duration::from_secs(14);
+/// How long a call may take: longer than the longest run of calls to AWS, which is
+/// four, so that a name that comes to nothing is freed. The Lambda has longer still,
+/// so that the caller is told.
+const LONGEST: Duration = Duration::from_secs(22);
 
 /// More than any call needs.
 const LARGEST_BODY: usize = 4096;

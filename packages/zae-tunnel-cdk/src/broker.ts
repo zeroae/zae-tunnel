@@ -148,7 +148,7 @@ export class Broker extends Construct {
       removalPolicy,
     });
     // Signs grants, as ES256.
-    const signingKey = new kms.Key(this, "SigningKey", {
+    new kms.Key(this, "SigningKey", {
       alias: name,
       keySpec: kms.KeySpec.ECC_NIST_P256,
       keyUsage: kms.KeyUsage.SIGN_VERIFY,
@@ -209,18 +209,12 @@ export class Broker extends Construct {
         }),
         new iam.PolicyStatement({
           actions: [
-            "dynamodb:ConditionCheckItem",
             "dynamodb:DeleteItem",
-            "dynamodb:GetItem",
             "dynamodb:PutItem",
             "dynamodb:Query",
             "dynamodb:UpdateItem",
           ],
           resources: [table.tableArn],
-        }),
-        new iam.PolicyStatement({
-          actions: ["kms:GetPublicKey", "kms:Sign"],
-          resources: [signingKey.keyArn],
         }),
         // Only to this deployment's nodes. With the access check on, a session
         // that names no document needs the default document allowed too.
@@ -271,8 +265,8 @@ export class Broker extends Construct {
       code: lambda.Code.fromAsset(program),
       role: brokerRole,
       logGroup,
-      // The broker answers within 14 seconds, whatever AWS does.
-      timeout: Duration.seconds(20),
+      // The broker answers within 22 seconds, whatever AWS does.
+      timeout: Duration.seconds(25),
       environment: {
         // The program's own hash, so that only a new program is a new build.
         ZAE_TUNNEL_BUILD: createHash("sha256")
@@ -316,7 +310,12 @@ export class Broker extends Construct {
     // route. One that fitted `$default` would be refused for its missing token.
     api.addRoutes({
       path: "/{proxy+}",
-      methods: METHODS.map((method) => apigateway.HttpMethod[method]),
+      methods: [
+        ...METHODS.map((method) => apigateway.HttpMethod[method]),
+        // No call has these, but with no route they would need no token.
+        apigateway.HttpMethod.HEAD,
+        apigateway.HttpMethod.PATCH,
+      ],
       integration,
     });
     api.addRoutes({
