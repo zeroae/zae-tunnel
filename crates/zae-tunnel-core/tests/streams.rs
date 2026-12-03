@@ -1263,3 +1263,25 @@ fn a_client_asks_for_no_more_mappings_than_a_session_holds_grants_for() {
     cores.run();
     assert_eq!(cores.agent.events, []);
 }
+
+#[test]
+fn a_grant_that_was_refused_is_none_of_those_the_session_holds() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    // The agent's clock is ahead of the client's.
+    cores.agent.poll(START + 2000);
+    for count in 1..256 {
+        let mapping = format!("m{count}");
+        let grant = Grant {
+            expires: START / 1000 + 1,
+            ..cores.grant_for(&mapping)
+        };
+        further_grant(&mut cores, &broker().sign(&grant));
+        let reason = Refusal::GrantExpired;
+        let refused = Event::GrantRefused { mapping, reason };
+        assert_eq!(cores.client.events, [refused]);
+    }
+    let grant = broker().sign(&cores.grant_for("m256"));
+    further_grant(&mut cores, &grant);
+    let mapping = "m256".into();
+    assert_eq!(cores.client.events, [Event::Granted { mapping }]);
+}

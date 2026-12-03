@@ -259,12 +259,11 @@ pub struct Tunnel<R> {
     /// The further grant that waits for the key it names, in the agent's role, and
     /// since when by the time that has passed. The messages that follow it wait.
     checking: Option<(Vec<u8>, u64)>,
-    /// The mappings that the client had a grant for, and when each grant runs out, in
-    /// Unix seconds. The agent holds no more than the client asks for.
+    /// The mappings that the agent holds a grant for, and when each grant runs out, in
+    /// Unix seconds. The client's only, as the next is.
     grants: BTreeMap<String, u64>,
-    /// The mappings of the further grants that the agent has not answered, in the
-    /// client's role.
-    asked: VecDeque<String>,
+    /// The same of the further grants that the agent has not answered.
+    asked: VecDeque<(String, u64)>,
     /// The version the other end said it has, once the session is open.
     peer_version: Option<String>,
     /// When the session was open, by the time that has passed.
@@ -438,14 +437,15 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         };
         let date = self.clock.date();
         self.grants.retain(|_, expires| !ran_out(*expires, date));
-        let one_more = !self.grants.contains_key(&read.mapping);
-        if asked >= GRANTS || one_more && self.grants.len() >= GRANTS {
+        // What the agent holds if it takes them all.
+        let unanswered = self.asked.iter().map(|(mapping, _)| mapping);
+        let mut held: BTreeSet<_> = self.grants.keys().chain(unanswered).collect();
+        held.insert(&read.mapping);
+        if asked >= GRANTS || held.len() > GRANTS {
             return Err(CallError::TooManyGrants);
         }
         self.client_streams(now)?.further_grant(grant)?;
-        let expires = self.grants.entry(read.mapping.clone()).or_default();
-        *expires = read.expires.max(*expires);
-        self.asked.push_back(read.mapping);
+        self.asked.push_back((read.mapping, read.expires));
         Ok(())
     }
 
@@ -592,10 +592,14 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             (reserved::SUPPORTS, _) => streams.takes(body),
             (reserved::GRANT, Some(_)) => self.check_further(body, true)?,
             (reserved::GRANT_ANSWER, None) => {
-                let mapping = self.asked.pop_front();
-                let mapping = mapping.ok_or(Error::Violation("an answer to no grant"))?;
+                let asked = self.asked.pop_front();
+                let (mapping, runs_out) = asked.ok_or(Error::Violation("an answer to no grant"))?;
                 self.events.push_back(match body {
-                    [] => Event::Granted { mapping },
+                    [] => {
+                        let expires = self.grants.entry(mapping.clone()).or_default();
+                        *expires = runs_out.max(*expires);
+                        Event::Granted { mapping }
+                    }
                     _ => {
                         let reason = reserved::read_reason(body)?;
                         Event::GrantRefused { mapping, reason }
