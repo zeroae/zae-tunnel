@@ -191,5 +191,4 @@ fn memory_is_bounded() {
         gone < 20 * 1024 * KIBIBYTE,
         "a client that went held {gone}"
     );
-    println!("a client that went held {gone}");
 }

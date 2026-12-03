@@ -97,9 +97,9 @@ fn memory_is_bounded() {
             server.receive(&piece);
         }
     });
-    // A buffer may be twice what it holds, while it grows.
+    // One buffer at a time may be held twice, while it grows.
     assert!(
-        unread < 256 * 512 * KIBIBYTE + 1024 * KIBIBYTE,
+        unread < 256 * 256 * KIBIBYTE + 1024 * KIBIBYTE,
         "unread streams held {unread}"
     );
 
