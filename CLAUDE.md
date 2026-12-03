@@ -1,6 +1,6 @@
 # zae-tunnel
 
-A self-hosted tunnel that runs in your own AWS account: a public `https://<name>.<domain>/` reaches `127.0.0.1:<port>` on a box behind NAT, WebSockets included, carried over SSM Session Manager port forwarding. The repository is a Cargo workspace (`crates/`), a pnpm workspace for the npm packages and examples (`packages/`, `examples/`) and a CDK app for our own deployments (`infra/`). `docs/research/2026-12-01-self-hosting-t3-connect-thread.md` records the conversation the project came from: the owner's decisions, the proposals nobody confirmed and the open questions.
+A self-hosted tunnel that runs in your own AWS account: a public `https://<name>.<domain>/` reaches `127.0.0.1:<port>` on a box behind NAT, WebSockets included, carried over SSM Session Manager port forwarding. The repository is a Cargo workspace (`crates/`, and the test app in `examples/`), a pnpm workspace for the npm packages and examples (`packages/`, `examples/`) and a CDK app for our own deployments (`infra/`). `docs/research/2026-12-01-self-hosting-t3-connect-thread.md` records the conversation the project came from: the owner's decisions, the proposals nobody confirmed and the open questions.
 
 ## Building and testing
 
