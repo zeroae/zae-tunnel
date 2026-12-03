@@ -14,14 +14,44 @@ concurrency:
 # role's ARN is a secret only to keep the account's id in it out of the log.
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  # Everything that runs a dependency's code to build, with no token and no secret.
+  # As in checks.yml.
+  build:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git curl cc
+      - run: scripts/install-rust.sh
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter ./infra run cdk synth zae-tunnel-test --quiet
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: |
+            infra/cdk.out
+            packages/zae-tunnel-cdk/dist/broker.zip
+          if-no-files-found: error
+          retention-days: 1
+
   # It names no environment: that would change the subject of its token, and the
   # role (infra/github-actions.ts) lets in main's alone.
   deploy:
-    # As in checks.yml: a runner of ours is launched for this one job and has no AWS
-    # role of its own. It is not a Spot one, which AWS may take back mid-deploy.
+    needs: build
+    permissions:
+      contents: read
+      id-token: write
+    # A runner of ours is launched for this one job and has no AWS role of its own.
+    # It is not a Spot one, which AWS may take back mid-deploy.
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-deploy-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
@@ -36,19 +66,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc
-      - run: scripts/install-rust.sh
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # After the build, which needs no AWS.
+      # The CDK's command line, as the lockfile has it.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter ./infra
+      # Not into the checkout, where it could take the place of what runs below.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
           mask-aws-account-id: true
-      - run: pnpm --filter ./infra run cdk deploy zae-tunnel-test --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
-      - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-test packages/zae-tunnel-cdk/dist/broker.zip
+      - run: infra/node_modules/.bin/cdk deploy zae-tunnel-test --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
+      - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-test "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"

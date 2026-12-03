@@ -28,11 +28,14 @@ use tokio::{
     net::{TcpListener, TcpStream},
     sync::Semaphore,
     task::JoinHandle,
+    time::timeout,
 };
 use url::{Url, form_urlencoded};
 
 pub const CLIENT_ID: &str = "the-client";
-pub const SCOPE: &str = "zae-tunnel-test/broker";
+
+const INVALID_TARGET: &str =
+    "custom scopes requested for resource-binding must be assigned to the resource being requested";
 
 /// The modulus of the user pool's key, as `openssl` prints it.
 const POOL_KEY: &str = "qv8jyVfWJJuJnATj8a8dqYeOvUjJ4C-U5HLRWNUvD5KTgSModH_REnKXqmOiJheAtOaDw3Vi9PNOtwxLqrldIJ_MOTg-rhZnG8M5nlV8hyyVMPcGHiuhwrCIr6BW30Xmn6r441iKn2XQfPWKvteQympTVrj7DGPY61fBnmJgk4KiEaBck190OfdRiI_FWvHPJzRyXVAmEEAwh4BvZG0Fpg3_MU0YVH_H3L16RlPMv_kzPRY9sHZY8oWVJyh_X6E08xZ6sxceLGQg1ZYXgKT9vgRRCsXpUbkmw_imJCiDkmP6rsZnJq6kTKcDI9Wc20Uh8xM9_X-dyiWd_F_Ze5BrQw";
@@ -47,6 +50,13 @@ pub struct Deployment {
 /// What the deployment knows, and what a test changes about it.
 pub struct State {
     url: String,
+    /// The broker's own addresses, whose audience its tokens carry.
+    pub addresses: Vec<String>,
+    /// The identifiers of the user pool's resource servers, each with our scope.
+    pub resource_servers: Vec<String>,
+    /// Whether a sign-in for a resource is refused, as Cognito refuses it, when its
+    /// scope is another resource server's.
+    pub refuses_targets: bool,
     /// The metadata document.
     pub document: Value,
     /// What a path answers in place of what it should.
@@ -62,16 +72,20 @@ pub struct State {
     pub gives_refresh_token: bool,
     /// What is added to what the token endpoint answers.
     pub token_answer: Value,
-    /// What a request to the token endpoint waits for, until it is closed.
-    pub hold: Option<Arc<Semaphore>>,
+    /// A path, and what a request for it waits for, until it is closed.
+    pub hold: Option<(&'static str, Arc<Semaphore>)>,
     /// Whether the deployment is off the network.
     down: bool,
     /// Every path asked for, in order.
     pub asked: Vec<String>,
     /// Every request to the token endpoint, in order.
     pub token_requests: Vec<HashMap<String, String>>,
+    /// Every request to the revocation endpoint, in order.
+    pub revocations: Vec<HashMap<String, String>>,
     /// Every access token given.
     pub access_tokens: Vec<String>,
+    /// Every access token a call brought, in order.
+    pub brought: Vec<String>,
     /// The refresh tokens that hold.
     pub refresh_tokens: Vec<String>,
     /// The tunnels of whoever signed in, as the broker lists them.
@@ -79,6 +93,8 @@ pub struct State {
     /// Every registration code given.
     pub registration_codes: Vec<String>,
     codes: HashMap<String, HashMap<String, String>>,
+    /// What the sign-in of each refresh token asked for.
+    sign_ins: HashMap<String, HashMap<String, String>>,
     made: u32,
 }
 
@@ -95,13 +111,14 @@ impl Deployment {
         let state = Arc::new(Mutex::new(State {
             document: json!({
                 "client_id": CLIENT_ID,
-                "scope": SCOPE,
+                "scope": format!("{url}/broker"),
                 "authorization_server": {
                     "issuer": format!("{url}/us-east-1_Pool"),
                     "authorization_endpoint": format!("{url}/oauth2/authorize"),
                     "token_endpoint": format!("{url}/oauth2/token"),
+                    "revocation_endpoint": format!("{url}/oauth2/revoke"),
                     "jwks_uri": format!("{url}/us-east-1_Pool/.well-known/jwks.json"),
-                    "scopes_supported": [SCOPE],
+                    "scopes_supported": [format!("{url}/broker")],
                     "response_types_supported": ["code"],
                     "grant_types_supported": ["authorization_code", "refresh_token"],
                     "token_endpoint_auth_methods_supported": ["none"],
@@ -111,6 +128,9 @@ impl Deployment {
                 "a_member_of_a_later_release": {},
             }),
             url: url.clone(),
+            addresses: vec![url.clone()],
+            resource_servers: vec![url.clone()],
+            refuses_targets: true,
             answers: HashMap::new(),
             claims: json!({}),
             other_key: false,
@@ -122,11 +142,14 @@ impl Deployment {
             down: false,
             asked: Vec::new(),
             token_requests: Vec::new(),
+            revocations: Vec::new(),
             access_tokens: Vec::new(),
+            brought: Vec::new(),
             refresh_tokens: Vec::new(),
             tunnels: Vec::new(),
             registration_codes: Vec::new(),
             codes: HashMap::new(),
+            sign_ins: HashMap::new(),
             made: 0,
         }));
         let shared = Arc::clone(&state);
@@ -152,10 +175,10 @@ impl Deployment {
         self.state().down = true;
     }
 
-    /// Makes the token endpoint wait, until what this returns is closed.
-    pub fn hold(&self) -> Arc<Semaphore> {
+    /// Makes a path wait, until what this returns is closed.
+    pub fn hold(&self, path: &'static str) -> Arc<Semaphore> {
         let hold = Arc::new(Semaphore::new(0));
-        self.state().hold = Some(Arc::clone(&hold));
+        self.state().hold = Some((path, Arc::clone(&hold)));
         hold
     }
 
@@ -165,9 +188,13 @@ impl Deployment {
             let state = self.state();
             state.asked.iter().filter(|asked| *asked == path).count()
         };
-        while asked() < times {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        let waited = async {
+            while asked() < times {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let waited = timeout(Duration::from_secs(20), waited).await;
+        waited.unwrap_or_else(|_| panic!("{path} was not asked for {times} times"));
     }
 }
 
@@ -212,9 +239,9 @@ async fn answer(
                 (status, [(header::CONTENT_TYPE, *kind)], body).into_response()
             };
         }
-        state.hold.clone().filter(|_| uri.path() == "/oauth2/token")
+        state.hold.clone().filter(|(path, _)| uri.path() == *path)
     };
-    if let Some(hold) = hold {
+    if let Some((_, hold)) = hold {
         hold.acquire().await.unwrap_err();
     }
     let mut state = state.lock().unwrap();
@@ -229,6 +256,7 @@ async fn answer(
         ),
         (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
         (Method::POST, "/oauth2/token") => state.token(&body),
+        (Method::POST, "/oauth2/revoke") => state.revoke(&body),
         (method, "/tunnels") => state.call(&method, &headers, &body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
     }
@@ -269,20 +297,37 @@ impl State {
         if !registered
             || given("client_id") != CLIENT_ID
             || given("response_type") != "code"
-            || given("scope") != SCOPE
             || given("code_challenge_method") != "S256"
             || given("code_challenge").len() != 43
             || given("state").len() < 16
+            || asked
+                .get("resource")
+                .is_some_and(|it| Url::parse(it).is_err())
         {
             return oauth_error("invalid_request");
         }
-        self.made += 1;
-        let code = format!("code-{}", self.made);
         let mut to = redirect.unwrap();
-        to.query_pairs_mut()
-            .append_pair("code", &code)
-            .append_pair("state", given("state"));
-        self.codes.insert(code, asked);
+        to.query_pairs_mut().append_pair("state", given("state"));
+        let server = given("scope").strip_suffix("/broker");
+        let server = server.filter(|server| self.resource_servers.iter().any(|it| it == server));
+        let refused = match (server, asked.get("resource")) {
+            (None, _) => Some(("invalid_scope", "")),
+            // As Cognito has it (measured on 2026-12-03).
+            (Some(server), Some(resource)) if self.refuses_targets && server != resource => {
+                Some(("invalid_target", INVALID_TARGET))
+            }
+            _ => None,
+        };
+        if let Some((error, description)) = refused {
+            to.query_pairs_mut()
+                .append_pair("error", error)
+                .append_pair("error_description", description);
+        } else {
+            self.made += 1;
+            let code = format!("code-{}", self.made);
+            to.query_pairs_mut().append_pair("code", &code);
+            self.codes.insert(code, asked);
+        }
         (
             axum::http::StatusCode::FOUND,
             [(header::LOCATION, to.to_string())],
@@ -309,8 +354,9 @@ impl State {
                 {
                     return oauth_error("invalid_grant");
                 }
-                let refresh_token = self.gives_refresh_token.then(|| self.refresh_token());
-                self.tokens(refresh_token)
+                let refresh_token = self.gives_refresh_token;
+                let refresh_token = refresh_token.then(|| self.refresh_token(&code));
+                self.tokens(refresh_token, &code)
             }
             "refresh_token" => {
                 let held = self.refresh_tokens.iter();
@@ -318,21 +364,39 @@ impl State {
                 else {
                     return oauth_error("invalid_grant");
                 };
+                // What the sign-in was for, a renewal is for too.
+                let sign_in = self.sign_ins[given("refresh_token")].clone();
                 let refresh_token = self.rotates.then(|| {
                     self.refresh_tokens.remove(place);
-                    self.refresh_token()
+                    self.refresh_token(&sign_in)
                 });
-                self.tokens(refresh_token)
+                self.tokens(refresh_token, &sign_in)
             }
             _ => oauth_error("unsupported_grant_type"),
         }
+    }
+
+    /// The revocation endpoint. A token that does not hold is no error (RFC 7009,
+    /// section 2.2).
+    fn revoke(&mut self, body: &str) -> Response {
+        let asked = parameters(body);
+        self.revocations.push(asked.clone());
+        if asked.get("client_id").map(String::as_str) != Some(CLIENT_ID) {
+            return oauth_error("invalid_client");
+        }
+        let Some(token) = asked.get("token") else {
+            return oauth_error("invalid_request");
+        };
+        self.refresh_tokens.retain(|held| held != token);
+        ().into_response()
     }
 
     /// A call to the broker, past API Gateway.
     fn call(&mut self, method: &Method, headers: &HeaderMap, body: &str) -> Response {
         let token = headers.get(header::AUTHORIZATION);
         let token = token.and_then(|token| token.to_str().ok()?.strip_prefix("Bearer "));
-        if !token.is_some_and(|token| self.access_tokens.iter().any(|held| held == token)) {
+        self.brought.extend(token.map(str::to_owned));
+        if !token.is_some_and(|token| self.takes(token)) {
             return json_answer(401, &json!({"message": "Unauthorized"}));
         }
         match *method {
@@ -362,16 +426,34 @@ impl State {
         }
     }
 
-    fn refresh_token(&mut self) -> String {
+    /// Whether the pool made the token, for one of the broker's addresses. One that
+    /// a test made up has no claims, and is an app's own.
+    fn takes(&self, token: &str) -> bool {
+        let given = self.access_tokens.iter().any(|held| held == token);
+        given
+            && token.split('.').nth(1).is_none_or(|claims| {
+                let claims = BASE64_URL_SAFE_NO_PAD.decode(claims).unwrap();
+                let claims: Value = serde_json::from_slice(&claims).unwrap();
+                let audience = claims["aud"].as_str();
+                audience.is_some_and(|audience| self.addresses.iter().any(|own| own == audience))
+            })
+    }
+
+    fn refresh_token(&mut self, sign_in: &HashMap<String, String>) -> String {
         self.made += 1;
         let token = format!("refresh-token-{}", self.made);
+        self.sign_ins.insert(token.clone(), sign_in.clone());
         self.refresh_tokens.push(token.clone());
         token
     }
 
-    fn tokens(&mut self, refresh_token: Option<String>) -> Response {
+    fn tokens(
+        &mut self,
+        refresh_token: Option<String>,
+        sign_in: &HashMap<String, String>,
+    ) -> Response {
         let mut answer = json!({
-            "access_token": self.access_token(),
+            "access_token": self.access_token(sign_in),
             "expires_in": self.expires_in,
             "token_type": "Bearer",
         });
@@ -382,15 +464,15 @@ impl State {
         json_answer(200, &answer)
     }
 
-    /// An access token as the user pool makes one.
-    fn access_token(&mut self) -> String {
+    /// An access token as the user pool makes one for what a sign-in asked for.
+    fn access_token(&mut self, sign_in: &HashMap<String, String>) -> String {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let now = now.as_secs();
         self.made += 1;
         let mut claims = json!({
             "sub": "11111111-2222-3333-4444-555555555555",
             "token_use": "access",
-            "scope": SCOPE,
+            "scope": sign_in["scope"],
             "auth_time": now,
             "iss": format!("{}/us-east-1_Pool", self.url),
             "exp": now + self.expires_in,
@@ -400,6 +482,9 @@ impl State {
             "client_id": CLIENT_ID,
             "username": "a-person",
         });
+        if let Some(resource) = sign_in.get("resource") {
+            claims["aud"] = json!(resource);
+        }
         merge(&mut claims, &self.claims);
         let key = if self.other_key {
             OTHER_KEY_FILE

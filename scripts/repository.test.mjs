@@ -392,14 +392,20 @@ test("the test deployment is deployed by a push to main and nothing else", () =>
   const { on, jobs } = deployTest();
 
   assert.deepEqual(on, { push: { branches: ["main"] } });
-  assert.deepEqual(Object.keys(jobs), ["deploy"]);
+  assert.deepEqual(Object.keys(jobs), ["build", "deploy"]);
+  assert.equal(jobs.deploy.needs, "build");
 });
 
 test("the deploy holds what signing in to AWS needs and no more, and no stored key", () => {
   const { permissions, jobs } = deployTest();
 
-  assert.deepEqual(permissions, { contents: "read", "id-token": "write" });
-  assert.equal(jobs.deploy.permissions, undefined);
+  assert.deepEqual(permissions, { contents: "read" });
+  // Only the job that signs in may ask for GitHub's token.
+  assert.equal(jobs.build.permissions, undefined);
+  assert.deepEqual(jobs.deploy.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
   // With an environment the job's token is not the one the role lets in.
   assert.equal(jobs.deploy.environment, undefined);
   const text = JSON.stringify(deployTest());
@@ -417,6 +423,46 @@ test("the deploy holds what signing in to AWS needs and no more, and no stored k
   assert.doesNotMatch(text, /\d{12}:|arn:aws/);
 });
 
+test("the job that signs in to AWS builds nothing and runs no dependency's install script", () => {
+  const { jobs } = deployTest();
+
+  // The whole list, so that a step more is a decision.
+  assert.deepEqual(
+    jobs.deploy.steps
+      .map(({ run, uses }) => run ?? uses.split("@")[0])
+      .slice(1),
+    [
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node",
+      "pnpm install --frozen-lockfile --ignore-scripts --filter ./infra",
+      "actions/download-artifact",
+      "aws-actions/configure-aws-credentials",
+      ...runs().slice(2),
+    ],
+  );
+  assert.equal(runs().length, 4);
+  assert.doesNotMatch(
+    JSON.stringify(jobs.build),
+    /\bsecrets\b|configure-aws-credentials|id-token/i,
+  );
+});
+
+test("what the build hands to the deploy stays out of the checkout", () => {
+  const { jobs } = deployTest();
+  const step = (job, action) =>
+    job.steps.find(({ uses }) =>
+      uses?.startsWith(`actions/${action}-artifact@`),
+    ).with;
+  const up = step(jobs.build, "upload");
+  const down = step(jobs.deploy, "download");
+
+  assert.equal(down.name, up.name);
+  assert.equal(up["if-no-files-found"], "error");
+  // In the checkout it could take the place of the programs that run there.
+  assert.equal(down.path, "${{ runner.temp }}/build");
+});
+
 test("one deploy runs at a time, and none is cancelled or cut off", () => {
   const { concurrency, jobs } = deployTest();
 
@@ -427,31 +473,35 @@ test("one deploy runs at a time, and none is cancelled or cut off", () => {
   assert.doesNotMatch(jobs.deploy["runs-on"], /spot/);
 });
 
-test("the deploy is of the test deployment only, by the CDK app's own CLI", () => {
+test("the deploy is of the test deployment only, by the CDK app's own CLI, from what was built", () => {
   const deploys = runs().filter((run) => /\bcdk\b.*\bdeploy\b/.test(run));
 
   assert.equal(deploys.length, 1);
+  // Not `pnpm run`, which installs what is missing with its scripts.
   assert.match(
     deploys[0],
-    /^pnpm --filter \.\/infra run cdk deploy zae-tunnel-test --require-approval never --outputs-file \S+$/,
+    /^infra\/node_modules\/\.bin\/cdk deploy zae-tunnel-test --app "\$RUNNER_TEMP\/build\/infra\/cdk\.out" --require-approval never --outputs-file \S+$/,
   );
 });
 
 test("the run fails when a step fails, and when the live broker does not show the build", () => {
   const { jobs } = deployTest();
 
-  for (const step of [jobs.deploy, ...jobs.deploy.steps]) {
+  for (const step of Object.values(jobs).flatMap((job) => [
+    job,
+    ...job.steps,
+  ])) {
     assert.equal(step["continue-on-error"], undefined);
     assert.equal(step.if, undefined);
     assert.doesNotMatch(step.run ?? "", /\|/, step.run);
   }
   assert.match(
     runs().at(-1),
-    /^node infra\/check-build\.ts \S+ zae-tunnel-test packages\/zae-tunnel-cdk\/dist\/broker\.zip$/,
+    /^node infra\/check-build\.ts \S+ zae-tunnel-test "\$RUNNER_TEMP\/build\/packages\/zae-tunnel-cdk\/dist\/broker\.zip"$/,
   );
 });
 
-test("with the role's secret unset the deploy fails before it builds", () => {
+test("with the role's secret unset the deploy fails before it signs in", () => {
   const { jobs } = deployTest();
   const [first] = jobs.deploy.steps;
   const role = "${{ secrets.AWS_DEPLOY_ROLE_ARN }}";

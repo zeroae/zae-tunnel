@@ -1,5 +1,8 @@
 //! API Gateway, in front of the broker.
 
+// Each test program uses a part of it.
+#![allow(dead_code)]
+
 use serde_json::{Value, json};
 use zae_tunnel_broker::SignIn;
 
@@ -22,14 +25,15 @@ pub fn event(person: &str, method: &str, path: &str, body: &str) -> Value {
             "authorizer": {
                 "jwt": {
                     "claims": {
+                        "aud": "https://broker.example",
                         "client_id": "the-client",
                         "iss": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool",
-                        "scope": "zae-tunnel-test/broker",
+                        "scope": "https://broker.example/broker",
                         "sub": person,
                         "token_use": "access",
                         "username": person,
                     },
-                    "scopes": ["zae-tunnel-test/broker"],
+                    "scopes": ["https://broker.example/broker"],
                 },
             },
             "domainName": "broker.example",
@@ -57,6 +61,10 @@ pub fn sign_in() -> SignIn {
         issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
         address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
         client_id: "the-client".into(),
-        scope: "zae-tunnel-test/broker".into(),
+        addresses: vec![
+            "https://abcde12345.execute-api.us-east-1.amazonaws.com".into(),
+            "https://broker.example".into(),
+        ],
+        scope: "broker".into(),
     }
 }

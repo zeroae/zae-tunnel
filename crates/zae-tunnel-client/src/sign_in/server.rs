@@ -2,6 +2,7 @@
 
 use std::time::SystemTime;
 
+use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
     errors::{Error as JwtError, ErrorKind},
@@ -14,7 +15,8 @@ use oauth2::{
     basic::{BasicClient, BasicRequestTokenError, BasicTokenResponse, BasicTokenType},
 };
 use serde::Deserialize;
-use url::Url;
+use serde_json::{Value, json};
+use url::{Url, form_urlencoded};
 
 use super::store::Kept;
 use crate::{
@@ -40,6 +42,7 @@ struct Metadata {
     issuer: String,
     authorization_endpoint: String,
     token_endpoint: String,
+    revocation_endpoint: Option<String>,
     jwks_uri: String,
     response_types_supported: Vec<String>,
     #[serde(default)]
@@ -52,11 +55,15 @@ type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointN
 
 /// An authorization server that can be used safely.
 pub(super) struct Server {
+    /// The broker's URL, which a token for it names as its audience.
+    broker: String,
     client_id: String,
     scope: String,
     issuer: String,
     authorization_endpoint: Url,
     token_endpoint: Url,
+    /// Where a refresh token is revoked. A broker's first releases named none.
+    revocation_endpoint: Option<Url>,
     jwks_uri: Url,
 }
 
@@ -74,9 +81,11 @@ impl Server {
     ///
     /// - The issuer is as RFC 8414 wants one, and every address is `https`. Only a
     ///   broker on this machine may name addresses of this machine without it.
-    /// - The two endpoints are of one origin, as a user pool's are. Otherwise a broker
+    /// - The endpoints are of one origin, as a user pool's are. Otherwise a broker
     ///   could send a person to another server's sign-in and have the code, with its
-    ///   verifier, brought to itself.
+    ///   verifier, or the refresh token brought to itself.
+    /// - The authorization endpoint has no parameters of its own. One could ask for
+    ///   the token of another broker beside ours.
     /// - It takes the code grant of a public client with the S256 challenge.
     pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
         let url = broker.join("/.well-known/zae-tunnel");
@@ -104,15 +113,32 @@ impl Server {
             _ => Err(wrong(format!("{name} is not an https URL"))),
         };
         let issuer = address("issuer", &metadata.issuer)?;
-        if issuer.query().is_some() || issuer.fragment().is_some() {
-            return Err(wrong("issuer has more than a path".into()));
-        }
         let authorization_endpoint =
             address("authorization_endpoint", &metadata.authorization_endpoint)?;
+        for (name, url) in [
+            ("issuer", &issuer),
+            ("authorization_endpoint", &authorization_endpoint),
+        ] {
+            if url.query().is_some() || url.fragment().is_some() {
+                return Err(wrong(format!("{name} has more than a path")));
+            }
+        }
         let token_endpoint = address("token_endpoint", &metadata.token_endpoint)?;
         if authorization_endpoint.origin() != token_endpoint.origin() {
             return Err(wrong(
                 "authorization_endpoint and token_endpoint are not of one server".into(),
+            ));
+        }
+        let revocation_endpoint = metadata.revocation_endpoint;
+        let revocation_endpoint = revocation_endpoint
+            .map(|endpoint| address("revocation_endpoint", &endpoint))
+            .transpose()?;
+        if revocation_endpoint
+            .as_ref()
+            .is_some_and(|endpoint| endpoint.origin() != token_endpoint.origin())
+        {
+            return Err(wrong(
+                "revocation_endpoint and token_endpoint are not of one server".into(),
             ));
         }
         for (name, supported, needed) in [
@@ -137,10 +163,12 @@ impl Server {
             }
         }
         Ok(Server {
+            broker: broker.as_str().to_owned(),
             client_id,
             scope,
             authorization_endpoint,
             token_endpoint,
+            revocation_endpoint,
             jwks_uri: address("jwks_uri", &metadata.jwks_uri)?,
             issuer: metadata.issuer,
         })
@@ -161,6 +189,8 @@ impl Server {
             .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
             .authorize_url(CsrfToken::new_random)
             .add_scope(Scope::new(self.scope.clone()))
+            // RFC 8707: what the token is for.
+            .add_extra_param("resource", &self.broker)
             .set_pkce_challenge(challenge)
             .url();
         (address, state, verifier)
@@ -190,6 +220,35 @@ impl Server {
         let token = RefreshToken::new(token);
         let request = client.exchange_refresh_token(&token).request_async(http);
         self.tokens(request).await
+    }
+
+    /// Revokes a refresh token of this server's (RFC 7009).
+    pub(super) async fn revoke(&self, http: &Http, token: &str) -> Result<(), Error> {
+        let Some(endpoint) = &self.revocation_endpoint else {
+            return Err(Error::BrokerUnreachable(format!(
+                "{} names no revocation_endpoint",
+                self.broker
+            )));
+        };
+        let wrong = |why| Error::BrokerUnreachable(format!("{endpoint}: {why}"));
+        let body = form_urlencoded::Serializer::new(String::new())
+            .append_pair("token", token)
+            .append_pair("client_id", &self.client_id)
+            .finish();
+        let request = Request::post(endpoint.as_str())
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body.into_bytes());
+        let request = request.map_err(|error| wrong(error.to_string()))?;
+        let answer = http.send(request).await?;
+        if answer.status() == StatusCode::OK {
+            return Ok(());
+        }
+        let refusal: Refusal = serde_json::from_slice(answer.body()).unwrap_or_default();
+        let status = answer.status().as_u16();
+        Err(wrong(format!(
+            "answered {status} {}",
+            words(&refusal.error, None)
+        )))
     }
 
     /// A refresh token of this server's as it is kept.
@@ -238,7 +297,7 @@ impl Server {
     }
 
     /// Checks that the broker takes the access token: the user pool signed it, as an
-    /// access token for our client that carries our scope.
+    /// access token for our client and for this broker alone, that carries our scope.
     pub(super) async fn check(&self, http: &Http, token: &AccessToken) -> Result<(), Error> {
         let keys = http.get(self.jwks_uri.as_str()).await?;
         let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
@@ -252,6 +311,10 @@ impl Server {
                     Err("is another client's".to_owned())
                 } else if !claims.scope.split(' ').any(|scope| scope == self.scope) {
                     Err(format!("lacks the scope {}", self.scope))
+                } else if claims.aud.is_null() {
+                    Err("names no audience".to_owned())
+                } else if claims.aud != json!(self.broker) && claims.aud != json!([self.broker]) {
+                    Err(format!("names another audience than {}", self.broker))
                 } else {
                     Ok(())
                 }
@@ -277,11 +340,18 @@ impl Server {
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_required_spec_claims(&["exp", "iss"]);
         validation.set_issuer(&[&self.issuer]);
-        // A user pool's access token has no audience.
+        // One audience of several would do; the check wants no other.
         validation.validate_aud = false;
         let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
         Ok(token.claims)
     }
+}
+
+/// What the revocation endpoint answers a request it refuses.
+#[derive(Default, Deserialize)]
+struct Refusal {
+    #[serde(default)]
+    error: String,
 }
 
 /// The claims of a user pool's access token that the check reads.
@@ -293,4 +363,7 @@ struct Claims {
     scope: String,
     #[serde(default)]
     token_use: String,
+    /// One audience, or a list of them (RFC 7519, section 4.1.3).
+    #[serde(default)]
+    aud: Value,
 }
