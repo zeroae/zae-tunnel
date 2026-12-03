@@ -2,7 +2,7 @@
 
 What crosses between the agent and AWS's services, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
 
-These four were written by hand, from what the prototype of #18 printed and from the source of AWS's agent 3.3.5828.0. The recordings of a live run have the same format and can take their places.
+These four are of a live run on 2026-12-03, reporting the version 3.3.5828.0. To replace them, run it again as below.
 
 | File              | What crossed                                         |
 | ----------------- | ---------------------------------------------------- |
@@ -40,7 +40,8 @@ Meanwhile, with AWS credentials of the deployment's account in another terminal:
 node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
 aws ssm describe-instance-information --region us-east-1 \
   --filters "Key=InstanceIds,Values=$node" \
-  --query 'InstanceInformationList[].[PingStatus,AgentName,AgentVersion]'
+  --query 'InstanceInformationList[].[PingStatus,AgentVersion]'
+aws ssm get-connection-status --region us-east-1 --target "$node"
 aws ssm start-session --region us-east-1 --target "$node"
 ```
 
