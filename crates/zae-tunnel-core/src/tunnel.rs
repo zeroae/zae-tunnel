@@ -440,6 +440,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         }
     }
 
+    /// Whether the agent holds a grant for a mapping that has not run out, as far as this
+    /// client knows. A stream to any other needs [a further one](Tunnel::further_grant)
+    /// first.
+    pub fn holds_grant(&mut self, now: UnixMillis, mapping: &str) -> bool {
+        self.pass(now);
+        let date = self.clock.date();
+        let expires = self.grants.get(mapping);
+        expires.is_some_and(|expires| !ran_out(*expires, date))
+    }
+
     /// Sends the agent a further grant, which the broker gave the client for its key
     /// and for another mapping. [`Event::Granted`] or [`Event::GrantRefused`]
     /// answers each, in their order.

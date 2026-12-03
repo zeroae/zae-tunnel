@@ -238,6 +238,45 @@ fn a_stream_to_a_second_mapping_opens_after_a_further_grant_and_shares_the_sessi
     }
 }
 
+#[test]
+fn a_client_knows_which_mappings_its_agent_holds_a_grant_for_that_has_not_run_out() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let held = |cores: &mut TwoTunnels, mapping: &str| {
+        cores.client.tunnel.holds_grant(time(cores.now), mapping)
+    };
+    assert!(held(&mut cores, "web"));
+    assert!(!held(&mut cores, "db"));
+
+    // Not before the agent took it, and not if it did not.
+    let grant = Grant {
+        expires: EXPIRES - 60,
+        ..cores.grant_for("db")
+    };
+    assert_eq!(cores.further_grant(&broker().sign(&grant)), Ok(()));
+    assert!(!held(&mut cores, "db"));
+    cores.run();
+    assert!(held(&mut cores, "db"));
+    let expired = Grant {
+        expires: START / 1000,
+        ..cores.grant_for("ssh")
+    };
+    further_grant(&mut cores, &broker().sign(&expired));
+    assert!(!held(&mut cores, "ssh"));
+
+    // As long as its agent takes a stream by it.
+    cores.now = (EXPIRES - 60) * 1000 - 1;
+    assert!(held(&mut cores, "db"));
+    assert_opened(&mut cores, "db");
+    cores.now += 1;
+    assert!(!held(&mut cores, "db"));
+    assert_refused(&mut cores, "db", Refusal::GrantExpired);
+    assert!(held(&mut cores, "web"));
+
+    // An agent has the grants of others.
+    let now = time(cores.now);
+    assert!(!cores.agent.tunnel.holds_grant(now, "web"));
+}
+
 /// What came of a further grant, to two cores whose channel is open.
 fn further_grant(cores: &mut TwoTunnels, grant: &str) {
     cores.client.events.clear();
