@@ -48,6 +48,22 @@ test("every crate takes its version, licence and author from the workspace", () 
   }
 });
 
+test("the program and the client hold nothing that reads AWS credentials", () => {
+  for (const crate of ["zae-tunnel", "zae-tunnel-client"]) {
+    const tree = run(
+      ...["cargo", "tree", "--locked", "--package", crate, "--all-features"],
+      ...["--edges", "normal,build", "--target", "all", "--prefix", "none"],
+    );
+    const names = tree.split("\n").map((line) => line.split(" ")[0]);
+    assert.ok(names.includes("zae-tunnel-types"), crate);
+    assert.deepEqual(
+      names.filter((name) => /^(aws|rusoto)/.test(name)),
+      [],
+      crate,
+    );
+  }
+});
+
 test("every package is packed with the declared version, the licence and its holder", (t) => {
   const packed = mkdtempSync(join(tmpdir(), "zae-tunnel-pack-"));
   t.after(() => rmSync(packed, { recursive: true }));

@@ -102,6 +102,25 @@ async fn a_person_signs_in_with_only_the_brokers_url() {
     assert!(port.starts_with("http://127.0.0.1:") && port.ends_with("/callback"));
 }
 
+#[tokio::test]
+async fn each_sign_in_has_a_port_the_system_picks() {
+    let deployment = Deployment::start().await;
+    let (first, second) = (Machine::new(&deployment), Machine::new(&deployment));
+
+    // The second begins and ends while the first waits.
+    let browser = async |address: String| {
+        second.sign_in().await.unwrap();
+        get(&sign_in_at(&address).await).await
+    };
+    let (result, page) = first.sign_in_with(browser).await;
+    result.unwrap();
+    assert_eq!(page.status, 200, "{page:?}");
+
+    let requests = deployment.state().token_requests.clone();
+    assert_eq!(requests.len(), 2);
+    assert_ne!(requests[0]["redirect_uri"], requests[1]["redirect_uri"]);
+}
+
 async fn signed_in() -> (Deployment, Machine) {
     let deployment = Deployment::start().await;
     let machine = Machine::new(&deployment);

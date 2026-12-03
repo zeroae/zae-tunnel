@@ -196,7 +196,6 @@ async fn signing_out_removes_what_is_kept() {
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
 }
 
-/// On Windows the folder is the local profile folder, which no variable moves.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_sign_in_is_kept_in_the_users_own_configuration_folder() {
@@ -220,6 +219,38 @@ async fn a_sign_in_is_kept_in_the_users_own_configuration_folder() {
     assert_eq!(file.parent().unwrap(), home.path().join(folder));
     let mode = file.metadata().unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+/// No variable moves the local profile folder, so this is the real one.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_sign_in_is_kept_in_the_local_profile_folder() {
+    let local = std::env::var_os("LOCALAPPDATA").expect("there is a local profile folder");
+    let folder = Path::new(&local).join("zae-tunnel").join("sign-in");
+    let deployment = Deployment::start().await;
+    let port = deployment.url.rsplit_once(':').unwrap().1.to_owned();
+    // Only this deployment's, whatever else the person has signed in to.
+    let kept = || {
+        let files = files(&folder).into_iter();
+        files
+            .filter(|(file, _)| file.to_string_lossy().ends_with(&format!("-{port}.json")))
+            .count()
+    };
+    let home = tempfile::tempdir().unwrap();
+    let local = |command| {
+        let mut program = program(home.path(), &[command, &deployment.url]);
+        program.env_remove("ZAE_TUNNEL_CONFIG_DIR");
+        program
+    };
+
+    let run = sign_in_with(local("sign-in")).await;
+    let after_sign_in = kept();
+    let signed_out = local("sign-out").output().await.unwrap();
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(after_sign_in, 1);
+    assert!(signed_out.status.success(), "{signed_out:?}");
+    assert_eq!(kept(), 0);
 }
 
 #[tokio::test]
