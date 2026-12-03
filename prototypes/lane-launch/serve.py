@@ -308,14 +308,14 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lanes of spec #__SPEC__</title>
 <style>
-  :root { color-scheme: light dark; --bg:#fbfbfa; --fg:#18181b; --muted:#6b6b72; --card:#fff; --border:#e2e2e6; --primary:#2f5fe0;
-    --ok:#15803d; --warn:#b45309; --info:#2563eb; --bad:#b91c1c; --code:#f1f1f3; --radius:10px; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0b0b0c; --fg:#ededed; --muted:#9a9a9f; --card:#141416; --border:#2a2a2e;
-    --primary:#4f7df7; --ok:#4ade80; --warn:#f59e0b; --info:#60a5fa; --bad:#f87171; --code:#101012; } }
+  /* Dark only, in the colours of the first graph: the owner preferred them (2026-12-02). */
+  :root { color-scheme: dark; --bg:#0b0b0c; --fg:#ededed; --muted:#9a9a9f; --card:#141416; --border:#2a2a2e; --primary:#3b6ef5;
+    --ok:#4ade80; --warn:#f59e0b; --info:#3b82f6; --bad:#dc2626; --code:#101012; --radius:10px; }
   html { background: var(--bg); } body { margin: 16px auto; padding: 0 16px; max-width: 780px; color: var(--fg);
     font: 13px/1.4 system-ui, sans-serif; }
   a { color: inherit; text-decoration: none; } a:hover { text-decoration: underline; }
   .proto, .problem { font-size: 12px; border: 1px solid var(--warn); border-radius: var(--radius); padding: 6px 10px; margin-bottom: 10px; }
+  .proto { background: #2a1d05; color: #fbbf24; }
   .problem { border-color: var(--bad); }
   .summary { margin-bottom: 10px; color: var(--muted); } .summary b { color: var(--fg); font-size: 14px; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; color: var(--muted); font-size: 12px; align-items: center; }
