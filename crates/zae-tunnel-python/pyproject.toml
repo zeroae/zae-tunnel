@@ -1,6 +1,8 @@
 # The Python package `zae-tunnel`, built by maturin from this crate: the Rust client as
 # the extension module `zae_tunnel._native`, and the package `zae_tunnel` in `python/`.
 # Its version, licence, author and links are the workspace's, and its description the crate's.
+# The LICENSE beside it is a copy of the repository's, which maturin packs into the wheel,
+# as it looks no higher than this folder (tests/test_wheel.py holds the two the same).
 [build-system]
 requires = ["maturin>=1.9.4,<2"]
 build-backend = "maturin"
