@@ -58,6 +58,7 @@ import {
   deleteActivation,
   deregister,
   leftovers,
+  REGION,
   startSession,
   terminate,
 } from "./aws.mjs";
@@ -308,9 +309,10 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
         container,
         "sh",
         "-c",
-        'amazon-ssm-agent -register -id "$1" -code "$ZAE_ACTIVATION_CODE" -region us-east-1 -y',
+        'amazon-ssm-agent -register -id "$1" -code "$ZAE_ACTIVATION_CODE" -region "$2" -y',
         "register",
         registration.id,
+        REGION,
       ],
       { env: { ...process.env, ZAE_ACTIVATION_CODE: registration.code } },
     );
@@ -353,6 +355,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
       "ours-aws-agent": async (service) => {
         const { answer, end } = await begin(theirs, ports[service]);
         const client = startWithInput(
+          work,
           "our client",
           program("zae-tunnel-pairing"),
           answer,
@@ -374,7 +377,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
         const { answer, end } = await begin(ours, ports[service]);
         const client = start("AWS's client", awsClient, [
           answer,
-          "us-east-1",
+          REGION,
           "StartSession",
           "",
           JSON.stringify({
@@ -382,7 +385,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
             DocumentName: "AWS-StartPortForwardingSession",
             Parameters: { portNumber: [String(ports[service])] },
           }),
-          "https://ssm.us-east-1.amazonaws.com",
+          `https://ssm.${REGION}.amazonaws.com`,
         ]);
         const stop = () => client.stop().then(end);
         try {
@@ -502,13 +505,10 @@ async function download(url, file) {
 /**
  * Starts a program that reads its input once, through a shell that hands it a file: what
  * `start` starts has no input. The file is in the run's folder, which only this user
- * reads.
+ * reads and the teardown removes, also when the run is stopped.
  */
-function startWithInput(name, program, input, environment) {
-  const file = join(
-    mkdtempSync(join(tmpdir(), "zae-tunnel-pairing-")),
-    "input",
-  );
+function startWithInput(work, name, program, input, environment) {
+  const file = join(mkdtempSync(join(work, "input-")), "input");
   writeFileSync(file, input, { mode: 0o600 });
   const started = start(name, "sh", ["-c", 'exec "$0" < "$1"', program, file], {
     env: environment,

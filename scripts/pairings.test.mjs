@@ -293,6 +293,30 @@ test("a run that passed puts its results in the drift pull request's body, and o
   );
 });
 
+test("a pull request that is not the drift workflow's keeps its body, and the run is told as not finished", (t) => {
+  const other = { ...drift, number: 8, head: { ...drift.head, ref: "mine" } };
+  const fork = {
+    ...drift,
+    number: 9,
+    head: { ...drift.head, repo: { full_name: "someone/zae-tunnel" } },
+  };
+  for (const pull of [other, fork]) {
+    const github = aGitHub(t, { pulls: [pull] });
+    const { status, said, writes } = github.run("report.mjs", [
+      written(t),
+      String(pull.number),
+      "https://run",
+    ]);
+
+    assert.equal(status, 0, said);
+    assert.match(said, /not the drift workflow's pull request/);
+    assert.deepEqual(
+      writes.map(({ method, path }) => `${method} ${path}`),
+      ["POST /repos/zeroae/zae-tunnel/issues"],
+    );
+  }
+});
+
 test("a pairing that failed opens an issue for triage, and a later failure is a comment on it while it is open", (t) => {
   const github = aGitHub(t);
   const failed = results({
@@ -434,8 +458,13 @@ test("the pairings run every week, or by hand, one run at a time, and never on a
 test("the pairings build with no token, and hold AWS's credentials only for what was built, on a runner of GitHub's", () => {
   const { pins, build, run } = workflow().jobs;
 
+  // The pull request is read with the token, which in a private repository needs this.
+  assert.deepEqual(pins.permissions, {
+    contents: "read",
+    "pull-requests": "read",
+  });
+  assert.equal(build.permissions, undefined);
   for (const job of [pins, build]) {
-    assert.equal(job.permissions, undefined);
     assert.doesNotMatch(
       JSON.stringify(job),
       /\bsecrets\b|configure-aws-credentials|id-token/i,
@@ -445,8 +474,18 @@ test("the pairings build with no token, and hold AWS's credentials only for what
   assert.deepEqual(run.needs, ["pins", "build"]);
   assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
   assert.equal(run.environment, undefined);
-  // Docker and AWS's agent, on a machine that AWS cannot take back.
+  // Docker and AWS's agent, on a machine that AWS cannot take back, and the programs
+  // built for its architecture. The rest on the repository's runners while it has them.
   for (const job of [build, run]) assert.equal(job["runs-on"], "ubuntu-latest");
+  for (const [name, kind] of [
+    ["pins", "ci-fargate-spot"],
+    ["report", "ci-fargate"],
+  ]) {
+    assert.equal(
+      workflow().jobs[name]["runs-on"],
+      `\${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","${kind}","ci-cpu-2","arm64","ci-job-{0}-{1}-${name}-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}`,
+    );
+  }
   assert.doesNotMatch(
     JSON.stringify(run),
     /\b(cargo|pnpm|npm|rustup)\b|install-rust/,

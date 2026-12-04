@@ -101,7 +101,8 @@ const pulls = github("GET", `pulls?state=all&head=${owner}:${BRANCH}`);
 const open = pulls.find((it) => it.state === "open" && it.base.ref === "main");
 const pushed = push(branchHead());
 let { html_url: url, number } = open ?? {};
-// Whether the body was written, and the pairings' results with it are to be again.
+// Whether this run wrote the body. Writing it drops the pairings' results that were in
+// it, so the workflow then runs the pairings again (upstream-drift.yml, `pairings`).
 let written = false;
 if (!open) {
   const made = { title, body, head: BRANCH, base: "main" };

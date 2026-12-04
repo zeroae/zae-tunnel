@@ -24,9 +24,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The versions to run with. Only this job reads the pull request.
+  # The versions to run with: main's, or those at the head of the pull request given.
   pins:
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pins-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       aws-agent: ${{ steps.pins.outputs.aws-agent }}
@@ -45,7 +48,8 @@ jobs:
         run: node scripts/pairings/pins.mjs "$PULL_REQUEST"
 
   # The programs, built with those pins, as the examples' are: with no token and no
-  # secret. On a GitHub-hosted runner, as the run's is.
+  # secret. On a GitHub-hosted runner, so they are built for the run's machine: the
+  # repository's own runners are arm64, and the run's is not.
   build:
     needs: pins
     runs-on: ubuntu-latest
@@ -145,7 +149,7 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-report-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

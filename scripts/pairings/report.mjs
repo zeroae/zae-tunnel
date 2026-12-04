@@ -3,13 +3,16 @@
 //
 //   node scripts/pairings/report.mjs <results> <pull request number, or ""> <run URL>
 //
+// A pull request that the drift workflow did not open keeps its body: pins.mjs refused
+// it, and the run did not finish.
+//
 // <results> is the folder that run.mjs wrote `results.json` to; with none there, the
 // run did not finish. A failure is told once in an issue that is open: a later failure
 // is a comment on it.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOT, every, github } from "../upstream-drift/github.mjs";
-import { inWords, withResults } from "./parts.mjs";
+import { fromDrift, inWords, withResults } from "./parts.mjs";
 
 const TRIAGE = "triage:needs-triage";
 
@@ -23,8 +26,12 @@ const results = existsSync(file)
   : undefined;
 
 if (/^\d+$/.test(pull ?? "")) {
-  const { body } = github("GET", `pulls/${pull}`);
-  github("PATCH", `pulls/${pull}`, { body: withResults(body, results, run) });
+  try {
+    const { body } = fromDrift(github("GET", `pulls/${pull}`));
+    github("PATCH", `pulls/${pull}`, { body: withResults(body, results, run) });
+  } catch (error) {
+    console.log(`${error.message}: its body is left as it is`);
+  }
 }
 
 if (!results || results.failures.length > 0) {

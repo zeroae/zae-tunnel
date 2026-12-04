@@ -19,6 +19,23 @@ export const EXPECTED_SESSIONS = PAIRINGS.length * SERVICES.length;
 /** What a check moves each way. */
 export const BYTES = 1 << 20;
 
+/** The branch that the drift workflow opens its pull request from. */
+export const DRIFT = "upstream/drift";
+
+/**
+ * Refuses a pull request, as GitHub's API gives it, that the drift workflow did not open:
+ * one of another branch, or of a fork.
+ */
+export function fromDrift(pull) {
+  const { head, base } = pull;
+  if (head.ref !== DRIFT || head.repo?.full_name !== base.repo.full_name) {
+    throw new Error(
+      `#${pull.number} is not the drift workflow's pull request, from ${DRIFT}`,
+    );
+  }
+  return pull;
+}
+
 /** A version in AWS's numbering, and nothing else, as it goes into an address. */
 export function version(text, of) {
   if (!/^\d+(\.\d+){3}$/.test(text ?? "")) {

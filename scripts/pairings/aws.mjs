@@ -3,7 +3,8 @@
 // programs under test never get them.
 import { run } from "../examples/parts.mjs";
 
-const REGION = "us-east-1";
+/** The region of the test deployment, where the run's role is. */
+export const REGION = "us-east-1";
 
 /** The tag of an activation of the run's, and of the node of AWS's agent it registers. */
 export const TAG = "zae-tunnel-pairing";
