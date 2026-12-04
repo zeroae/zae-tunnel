@@ -70,7 +70,7 @@ mod single;
 mod smux;
 mod version;
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, num::NonZeroU64};
 
 use bytes::Bytes;
 
@@ -112,6 +112,8 @@ pub enum Input<'a> {
     /// Closes a stream, at both ends, once what was written has gone out. What was
     /// not read of it is lost.
     Close(StreamId),
+    /// How much the session sends from now on: see [`super::Input::RateCap`].
+    RateCap(Option<NonZeroU64>),
 }
 
 /// What comes out.
@@ -262,6 +264,9 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
             Input::Message(message) => {
                 self.session.handle(now, super::Input::Message(message));
             }
+            Input::RateCap(cap) => {
+                self.session.handle(now, super::Input::RateCap(cap));
+            }
             Input::Write { stream, bytes } => return self.write(now, stream, bytes),
             Input::Reading { stream, reading } => match &mut self.streams {
                 Some(Streams::Smux(smux)) => smux.reading(stream, reading),
@@ -365,12 +370,17 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
         if self.phase != Phase::Open {
             return;
         }
-        let size = self.session.settings.message_size.get().into();
+        let size = self.session.message_size();
+        // Under a cap, the frame that goes out is what another stream's waits for.
+        let payload = match self.session.is_capped() {
+            true => size,
+            false => usize::MAX,
+        };
         match &mut self.streams {
             Some(Streams::Smux(smux)) => {
                 self.session.reading = !smux.is_full();
-                while self.session.sending.has_room() {
-                    let bytes = smux.transmit(size);
+                while self.session.has_room() {
+                    let bytes = smux.transmit(size, payload);
                     if bytes.is_empty() {
                         break;
                     }

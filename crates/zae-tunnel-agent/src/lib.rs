@@ -7,11 +7,13 @@
 //! each to its broker, with its mappings. Those are the box's [`OwnList`], which nothing
 //! but a person at the box changes. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a mapping
-//! that the box turned [plain access](OwnList#plain-access) on for. A [`Service`] is AWS's, or what
-//! stands in for it in a test.
+//! that the box turned [plain access](OwnList#plain-access) on for. The box's
+//! [`Configuration`] is what else its person sets, as the most that a session sends. A
+//! [`Service`] is AWS's, or what stands in for it in a test.
 
 mod agent;
 mod clock;
+mod configuration;
 mod error;
 mod key;
 mod mappings;
@@ -27,6 +29,7 @@ mod tunnels;
 mod version;
 
 pub use agent::{Event, Lock, Report, Settings, run};
+pub use configuration::Configuration;
 pub use error::Error;
 pub use key::{NodeKey, NotAKey};
 pub use mappings::{OwnList, OwnListError};

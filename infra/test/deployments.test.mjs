@@ -145,6 +145,16 @@ test("a certificate that is not issued leaves nothing protected behind", () => {
   }
 });
 
+test("a grant lives two minutes in the test deployment and an hour in the real one", () => {
+  const minutes = ids.map((id) => {
+    const { Resources } = template(`zae-tunnel-${id}`);
+    const { Environment } = only(Resources, "AWS::Lambda::Function").Properties;
+    return Environment.Variables.ZAE_TUNNEL_GRANT_MINUTES;
+  });
+
+  assert.deepEqual(minutes, ["2", "60"]);
+});
+
 test("sign-in stays on Cognito's own address", () => {
   for (const name of ["zae-tunnel-test", "zae-tunnel-real"]) {
     const { Resources } = template(name);

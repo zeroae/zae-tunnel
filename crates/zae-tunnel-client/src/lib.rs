@@ -19,6 +19,7 @@ mod error;
 mod http;
 mod listen;
 mod once;
+mod rate;
 mod session;
 mod shared;
 #[cfg(feature = "sign-in")]
@@ -33,6 +34,7 @@ pub use error::Error;
 use http::Http;
 pub use listen::{ListenOptions, Listener};
 use once::Once;
+use rate::RateCap;
 use session::Session;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
@@ -76,18 +78,24 @@ type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Sen
 /// shares with its clones only. A client uses a session that another started once the
 /// broker has told it that the session is its person's, and the session lasts until the
 /// last of them is dropped, and the last of its streams.
+///
+/// A stream is open by a grant of the broker's, which lives for an hour or less. While it
+/// is open, the client gets a fresh one in time, with a token as each call of it needs one,
+/// also after the client itself was dropped. Where the broker gives none, the box closes
+/// the stream once the grant ran out. A client that has no stream open makes no calls.
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
 
 struct Inner {
-    broker: Broker,
-    http: Http,
-    access_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
+    broker: Arc<Broker>,
+    http: Arc<Http>,
+    access_token: Arc<dyn Fn() -> TokenFuture + Send + Sync>,
     /// The session to each tunnel.
     /// Why there is none is told of the mapping it was wanted for.
     sessions: Once<TunnelName, Arc<Session>, (MappingName, Error)>,
     /// The further grants that it asked for. Another client asks for its own.
     grants: Once<(SessionId, MappingName), (), Error>,
+    rate_cap: Arc<RateCap>,
 }
 
 impl Client {
@@ -102,12 +110,25 @@ impl Client {
         T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
     {
         Ok(Client(Arc::new(Inner {
-            broker: Broker::parse(broker)?,
-            http: Http::new()?,
-            access_token: Box::new(move || Box::pin(access_token())),
+            broker: Arc::new(Broker::parse(broker)?),
+            http: Arc::new(Http::new()?),
+            access_token: Arc::new(move || Box::pin(access_token())),
             sessions: Once::default(),
             grants: Once::default(),
+            rate_cap: Arc::default(),
         })))
+    }
+
+    /// One that calls the same broker with the same token, and keeps none of its sessions.
+    fn caller(&self) -> Client {
+        Client(Arc::new(Inner {
+            broker: self.0.broker.clone(),
+            http: self.0.http.clone(),
+            access_token: self.0.access_token.clone(),
+            sessions: Once::default(),
+            grants: Once::default(),
+            rate_cap: self.0.rate_cap.clone(),
+        }))
     }
 
     /// The broker's URL.

@@ -104,6 +104,15 @@ export interface BrokerProps {
   readonly registrationCodeLimit?: number;
 
   /**
+   * How long a grant lives, in whole minutes: up to an hour. A client gets a fresh one
+   * in time while it has a stream open. A person who loses access keeps what is open for
+   * no longer than this.
+   *
+   * @default Duration.hours(1)
+   */
+  readonly grantLife?: Duration;
+
+  /**
    * The lowest version of the agent that the deployment accepts, as `0.1.0`: a version
    * of zae-tunnel. An older agent says that a newer one is needed, and runs on.
    *
@@ -384,11 +393,17 @@ export class Broker extends Construct {
           resourceName: `${nodeRole.roleName}/`,
         }),
         ZAE_TUNNEL_LOWEST_AGENT_VERSION: agentVersion(props.lowestAgentVersion),
-        ZAE_TUNNEL_CODE_MINUTES: codeMinutes(props.registrationCodeLife),
+        ZAE_TUNNEL_CODE_MINUTES: minutes(
+          "registrationCodeLife",
+          props.registrationCodeLife ?? Duration.minutes(10),
+        ),
         ZAE_TUNNEL_CODE_LIMIT: codeLimit(props.registrationCodeLimit),
         // The first signs, and all are in the key set.
         ZAE_TUNNEL_GRANT_KEYS: signingKey.keyId,
-        ZAE_TUNNEL_GRANT_MINUTES: "60",
+        ZAE_TUNNEL_GRANT_MINUTES: minutes(
+          "grantLife",
+          props.grantLife ?? Duration.hours(1),
+        ),
         ZAE_TUNNEL_DOCUMENT: sessionDocument.ref,
       },
     });
@@ -611,11 +626,11 @@ function deploymentId(id: string): string {
   return deployment;
 }
 
-function codeMinutes(life = Duration.minutes(10)): string {
+function minutes(setting: string, life: Duration): string {
   const seconds = life.toSeconds();
   if (seconds < 60 || seconds > 3600 || seconds % 60 !== 0) {
     throw new Error(
-      `registrationCodeLife takes whole minutes, from 1 to 60, not ${life.toHumanString()}`,
+      `${setting} takes whole minutes, from 1 to 60, not ${life.toHumanString()}`,
     );
   }
   return String(seconds / 60);

@@ -345,10 +345,11 @@ impl Smux {
         count
     }
 
-    /// The next bytes to put into the channel, as many as it takes.
-    pub(super) fn transmit(&mut self, most: usize) -> Vec<u8> {
+    /// The next bytes to put into the channel, as many as it takes. No frame that begins
+    /// carries more than `payload`.
+    pub(super) fn transmit(&mut self, most: usize, payload: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
-        while bytes.len() < most && (!self.out.is_empty() || self.next_frame()) {
+        while bytes.len() < most && (!self.out.is_empty() || self.next_frame(payload)) {
             let count = self.out.len().min(most - bytes.len());
             bytes.extend(self.out.drain(..count));
         }
@@ -356,7 +357,7 @@ impl Smux {
     }
 
     /// Puts the next frame into `out`, if there is one.
-    fn next_frame(&mut self) -> bool {
+    fn next_frame(&mut self, payload: usize) -> bool {
         if mem::take(&mut self.nop) {
             self.put(NOP, StreamId(0), 0);
             return true;
@@ -374,7 +375,7 @@ impl Smux {
         if mem::take(&mut stream.opening) {
             self.put(SYN, id, 0);
         } else if !stream.unsent.is_empty() {
-            let length = stream.unsent.len().min(MAX_PAYLOAD);
+            let length = stream.unsent.len().min(MAX_PAYLOAD).min(payload);
             let payload: Vec<u8> = stream.unsent.drain(..length).collect();
             self.put(PSH, id, length as u16);
             self.out.extend(payload);

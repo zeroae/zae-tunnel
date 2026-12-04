@@ -17,7 +17,13 @@ use zae_tunnel_native::{
 };
 use zae_tunnel_types::Target;
 
-use crate::{Client, Error, error::words, session::Session, tunnels::target};
+use crate::{
+    Client, Error,
+    error::words,
+    rate::RateCap,
+    session::{Session, Use},
+    tunnels::target,
+};
 
 /// One stream of bytes to an app on a box, over which a program talks to it as over a
 /// connection of its own. What crosses the network is encrypted, and only the box can
@@ -28,13 +34,15 @@ use crate::{Client, Error, error::words, session::Session, tunnels::target};
 /// breaks it off. To be sure that the app has it, shut it down, and read to its end.
 ///
 /// Its errors are as those of a connection, and have an [`Error`] inside, if
-/// there is a name for what happened: `Refused` where the agent refuses the mapping, and
-/// `SessionLost`. [`Error::of`] gives it.
+/// there is a name for what happened: `Refused` where the agent refuses the mapping, or
+/// closes the stream as its grant ran out, and `SessionLost`. [`Error::of`] gives it.
 #[derive(Debug)]
 pub struct Stream {
     stream: driver::Stream,
     /// A client that is made meanwhile shares it.
     _session: Arc<Session>,
+    _rate_cap: Arc<RateCap>,
+    _use: Arc<Use>,
 }
 
 impl Client {
@@ -51,10 +59,14 @@ impl Client {
     /// Opens a stream to a mapping.
     pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
         let session = self.session(target).await?;
+        self.0.rate_cap.applies_to(&session);
         session.granted(self, &target.mapping).await?;
+        let (stream, its_use) = session.open(self, &target.mapping)?;
         Ok(Stream {
-            stream: session.open(&target.mapping)?,
+            stream,
             _session: session,
+            _rate_cap: self.0.rate_cap.clone(),
+            _use: its_use,
         })
     }
 }

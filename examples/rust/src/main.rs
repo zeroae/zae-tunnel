@@ -6,18 +6,28 @@
 //! It prints how many again at each line of its standard input. Once that ends, it opens a
 //! stream to each mapping, and prints how many at last.
 //!
+//! `zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>` holds one stream to
+//! such an app for so long, and prints how many sessions and further grants that took.
+//!
+//! `zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]`
+//! sends so many bytes to a mapping to the test app's `sink`, then has as many sent from one
+//! to its `source`, and prints how long each way took. `RATE_CAP` is the most bytes a second
+//! that it sends. What the box sends is under the cap of the box's configuration.
+//!
 //! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, num::NonZeroU64, path::PathBuf, process::ExitCode, time::Duration};
 
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 use zae_tunnel_client::{Error, SignIn};
-use zae_tunnel_rust_example::{Listening, show};
+use zae_tunnel_rust_example::{Listening, hold, show, transfer};
 
 const USAGE: &str = "\
 usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
-       zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...";
+       zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...
+       zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>
+       zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -26,11 +36,31 @@ async fn main() -> ExitCode {
         [listens, broker, tunnel, mappings @ ..] if listens == "listen" && !mappings.is_empty() => {
             listen(broker, tunnel, mappings).await
         }
-        [broker, tunnel, mapping] if broker != "listen" => connect(broker, tunnel, mapping).await,
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
+        [broker, tunnel, mapping] if broker != "listen" && broker != "hold" => {
+            connect(broker, tunnel, mapping).await
         }
+        [holds, broker, tunnel, mapping, seconds] if holds == "hold" => {
+            let Ok(seconds) = seconds.parse() else {
+                return usage();
+            };
+            hold_for(broker, tunnel, mapping, Duration::from_secs(seconds)).await
+        }
+        [
+            transfers,
+            broker,
+            tunnel,
+            sink,
+            source,
+            bytes,
+            rate_cap @ ..,
+        ] if transfers == "transfer" && rate_cap.len() <= 1 => {
+            let rate_cap = rate_cap.first().map(|cap| cap.parse::<NonZeroU64>());
+            let (Ok(bytes), Ok(rate_cap)) = (bytes.parse(), rate_cap.transpose()) else {
+                return usage();
+            };
+            transfer_to(broker, tunnel, [sink, source], bytes, rate_cap).await
+        }
+        _ => return usage(),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -41,6 +71,11 @@ async fn main() -> ExitCode {
     }
 }
 
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::FAILURE
+}
+
 async fn connect(broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
     let token = move || {
@@ -49,6 +84,33 @@ async fn connect(broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error>
     };
     let shown = show(broker, token, tunnel, mapping).await?;
     println!("{shown}");
+    Ok(())
+}
+
+async fn hold_for(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+    let sign_in = sign_in(broker)?;
+    let token = move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    };
+    println!("{}", hold(broker, token, tunnel, mapping, time).await?);
+    Ok(())
+}
+
+async fn transfer_to(
+    broker: &str,
+    tunnel: &str,
+    [sink, source]: [&str; 2],
+    bytes: u64,
+    rate_cap: Option<NonZeroU64>,
+) -> Result<(), Error> {
+    let sign_in = sign_in(broker)?;
+    let token = move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    };
+    let transferred = transfer(broker, token, tunnel, sink, source, bytes, rate_cap).await?;
+    println!("{transferred}");
     Ok(())
 }
 

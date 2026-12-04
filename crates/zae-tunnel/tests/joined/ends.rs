@@ -79,6 +79,8 @@ pub struct Inner {
     pub checked: Vec<Value>,
     /// What it answers the next call of a path, in place of what it should.
     pub refusals: HashMap<&'static str, (u16, Value)>,
+    /// It gives no further grant, as it does where the mapping is gone.
+    pub gives_no_more: bool,
     /// Whose each session is, and the key of its client.
     clients: HashMap<String, (String, PublicKey)>,
     /// How long a grant holds, from now.
@@ -166,6 +168,7 @@ impl Ends {
             further: Vec::new(),
             checked: Vec::new(),
             refusals: HashMap::new(),
+            gives_no_more: false,
             clients: HashMap::new(),
             grant_holds: 3600,
             grants: None,
@@ -499,6 +502,10 @@ async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
         return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
     }
     let client_key = *client_key;
+    if state.gives_no_more {
+        let refusal = json!({"error": "no_such_mapping", "message": "why"});
+        return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
+    }
     let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
     (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
 }

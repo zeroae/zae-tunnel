@@ -3,7 +3,7 @@
 use std::{
     fmt,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -23,7 +23,7 @@ use zae_tunnel_types::{
     FurtherGrant, GrantRequest, MappingName, SessionId, SessionRequest, StartedSession, Target,
 };
 
-use crate::{AccessToken, Client, Error, error::words};
+use crate::{AccessToken, Client, Error, error::words, rate::RateCaps};
 
 /// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
 /// client that this one was last checked against, and reports as its own.
@@ -36,6 +36,15 @@ pub(crate) struct Session {
     id: SessionId,
     /// No other client is to have it from now on.
     unshared: AtomicBool,
+    pub(crate) rate_caps: RateCaps,
+    uses: Mutex<Vec<Weak<Use>>>,
+}
+
+/// What a stream uses a session for, as long as a program has the stream.
+pub(crate) struct Use {
+    mapping: MappingName,
+    /// Who opened it, and calls the broker for it.
+    caller: Client,
 }
 
 impl Session {
@@ -69,14 +78,8 @@ impl Session {
         token: &AccessToken,
         mapping: MappingName,
     ) -> Result<(), Error> {
-        let request = GrantRequest {
-            session: self.id.clone(),
-            mapping,
-        };
-        let FurtherGrant { grant } = client
-            .call_with(token, Method::POST, "/grants", Some(json!(request)))
-            .await?;
-        if self.link.holds_grant(request.mapping.as_str()) {
+        let grant = self.fetch(client, token, &mapping).await?;
+        if self.link.holds_grant(mapping.as_str()) {
             return Ok(());
         }
         let given = self.link.further_grant(&grant).await;
@@ -85,6 +88,60 @@ impl Session {
             GrantError::Refused(reason) => Error::Refused(reason),
             GrantError::Lost(why) => Error::SessionLost(words(&why, None)),
         })
+    }
+
+    async fn fetch(
+        &self,
+        client: &Client,
+        token: &AccessToken,
+        mapping: &MappingName,
+    ) -> Result<String, Error> {
+        let request = GrantRequest {
+            session: self.id.clone(),
+            mapping: mapping.clone(),
+        };
+        let FurtherGrant { grant } = client
+            .call_with(token, Method::POST, "/grants", Some(json!(request)))
+            .await?;
+        Ok(grant)
+    }
+
+    /// Gives the agent a fresh grant for a mapping, where one of those who have a stream to
+    /// it gets one. Where none does, the core asks again.
+    async fn renew(&self, mapping: &str) {
+        for caller in self.callers(mapping) {
+            let fetched = async {
+                let token = caller.access_token().await?;
+                let mapping = mapping.parse().map_err(|_| stopped())?;
+                self.fetch(&caller, &token, &mapping).await
+            };
+            if let Ok(grant) = fetched.await {
+                // Its answer is the core's to act on.
+                let _ = self.link.further_grant(&grant).await;
+                return;
+            }
+        }
+    }
+
+    /// Those who have a stream to a mapping, each once.
+    fn callers(&self, mapping: &str) -> Vec<Client> {
+        let mut callers: Vec<Client> = Vec::new();
+        for its_use in self
+            .uses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            let Some(its_use) = its_use.upgrade() else {
+                continue;
+            };
+            let token = &its_use.caller.0.access_token;
+            let known = |it: &Client| Arc::ptr_eq(&it.0.access_token, token);
+            if its_use.mapping.as_str() == mapping && !callers.iter().any(known) {
+                callers.push(its_use.caller.clone());
+            }
+        }
+        callers
     }
 
     /// Whether it has ended.
@@ -102,9 +159,34 @@ impl Session {
         self.unshared.store(true, Ordering::Relaxed);
     }
 
-    /// Opens a stream to a mapping that the agent holds a grant for.
-    pub(crate) fn open(&self, mapping: &MappingName) -> Result<Stream, Error> {
-        self.link.open(mapping.as_str()).map_err(not_taken)
+    /// Sends at the cap that it has now.
+    pub(crate) fn cap(&self) {
+        self.rate_caps.cap(&self.link);
+    }
+
+    /// Opens a stream of a client's to a mapping that the agent holds a grant for.
+    pub(crate) fn open(
+        &self,
+        client: &Client,
+        mapping: &MappingName,
+    ) -> Result<(Stream, Arc<Use>), Error> {
+        let its_use = Arc::new(Use {
+            mapping: mapping.clone(),
+            caller: client.caller(),
+        });
+        // It is known before the core may ask for a grant for it.
+        let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
+        uses.retain(|known| known.strong_count() > 0);
+        uses.push(Arc::downgrade(&its_use));
+        drop(uses);
+        let stream = self.link.open(mapping.as_str()).map_err(not_taken)?;
+        Ok((stream, its_use))
+    }
+}
+
+impl fmt::Debug for Use {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Use").finish_non_exhaustive()
     }
 }
 
@@ -144,7 +226,7 @@ impl Client {
         &self,
         token: &AccessToken,
         target: &Target,
-    ) -> Result<Session, Error> {
+    ) -> Result<Arc<Session>, Error> {
         let version = VERSION.into();
         let (link, mut driver) = driver::session(Role::Client { version }, Settings::default());
         let request = SessionRequest {
@@ -174,12 +256,15 @@ impl Client {
                 Happened::Event(_) | Happened::Opened { .. } | Happened::Unused => {}
             }
         }
-        tokio::spawn(carry(driver, socket));
-        Ok(Session {
+        let session = Arc::new(Session {
             link,
             id: started.session,
             unshared: AtomicBool::new(false),
-        })
+            rate_caps: RateCaps::default(),
+            uses: Mutex::default(),
+        });
+        tokio::spawn(carry(driver, socket, Arc::downgrade(&session)));
+        Ok(session)
     }
 
     /// Opens the WebSocket at a session's stream address.
@@ -219,13 +304,18 @@ impl Client {
 }
 
 /// Carries a session until nobody uses it, or it is over.
-async fn carry(mut driver: Driver, mut socket: WebSocket) {
+async fn carry(mut driver: Driver, mut socket: WebSocket, session: Weak<Session>) {
     loop {
         match driver.next(Some(&mut socket)).await {
             Happened::Unused | Happened::Ended(_) => break,
             // A session goes on over another connection once there is something to ask
             // for one with.
             Happened::Reconnect => driver.handle(Input::Lost),
+            Happened::Event(Event::GrantNeeded { mapping }) => {
+                if let Some(session) = session.upgrade() {
+                    tokio::spawn(async move { session.renew(&mapping).await });
+                }
+            }
             Happened::Event(_) | Happened::Opened { .. } => {}
         }
     }

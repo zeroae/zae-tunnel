@@ -150,6 +150,8 @@ impl Server {
         (_link, mut driver): (Link, Driver),
         mut socket: WebSocket,
     ) {
+        let mut rate_cap = self.settings.configuration.rate_cap();
+        driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
         let mut mappings = self.mappings.clone();
         let mut listed = true;
         let mut asking: Option<Asking<'_>> = None;
@@ -184,6 +186,9 @@ impl Server {
                     // Who says what they are is gone, and the tunnel is about to stop.
                     listed = changed.is_ok();
                     self.list_anew(&driver, &mut mappings);
+                }
+                Ok(()) = rate_cap.changed() => {
+                    driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
                 }
                 Some(_) = streams.join_next() => {}
             }
