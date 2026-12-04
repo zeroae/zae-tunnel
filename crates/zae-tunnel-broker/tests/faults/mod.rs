@@ -146,31 +146,35 @@ struct Connector {
 }
 
 impl Connector {
-    /// What AWS answers of its managed nodes, asked for by their ids.
+    /// What AWS answers of its managed nodes, asked for by their ids or by the
+    /// activations they registered with.
     fn list(&self, request: &HttpRequest) -> HttpResponse {
         let body = request.body().bytes().unwrap_or_default();
         let body: Value = serde_json::from_slice(body).unwrap();
         let [filter] = &body["Filters"].as_array().unwrap()[..] else {
             panic!("{body}");
         };
-        assert_eq!(filter["Key"], "InstanceIds", "{body}");
+        let values = filter["Values"].as_array().unwrap();
+        let values: Vec<_> = values.iter().map(|it| it.as_str().unwrap()).collect();
         let nodes = self.nodes.lock().unwrap();
-        let listed = filter["Values"]
-            .as_array()
-            .unwrap()
+        let listed = nodes
             .iter()
-            .filter_map(|id| {
-                let activation = nodes.get(id.as_str().unwrap())?;
-                let mut node = json!({
-                    "InstanceId": id,
-                    "PingStatus": "Online",
-                    "ResourceType": "ManagedInstance",
-                });
-                if let Some(activation) = activation {
-                    node["ActivationId"] = json!(activation);
-                }
-                Some(node)
+            .filter(|(id, activation)| match filter["Key"].as_str() {
+                Some("InstanceIds") => values.contains(&id.as_str()),
+                Some("ActivationIds") => activation.as_deref().is_some_and(|a| values.contains(&a)),
+                _ => panic!("{body}"),
             });
+        let listed = listed.map(|(id, activation)| {
+            let mut node = json!({
+                "InstanceId": id,
+                "PingStatus": "Online",
+                "ResourceType": "ManagedInstance",
+            });
+            if let Some(activation) = activation {
+                node["ActivationId"] = json!(activation);
+            }
+            node
+        });
         let listed: Vec<_> = listed.collect();
         let body = json!({"InstanceInformationList": listed}).to_string();
         HttpResponse::new(StatusCode::try_from(200).unwrap(), SdkBody::from(body))

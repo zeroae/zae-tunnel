@@ -15,7 +15,10 @@ use aws_sdk_ssm::{
         deregister_managed_instance::DeregisterManagedInstanceError,
     },
     primitives::DateTime,
-    types::{Activation, DescribeActivationsFilter, DescribeActivationsFilterKeys, Tag},
+    types::{
+        Activation, DescribeActivationsFilter, DescribeActivationsFilterKeys,
+        InstanceInformationStringFilter, Tag,
+    },
 };
 use aws_smithy_async::time::SharedTimeSource;
 use aws_types::SdkConfig;
@@ -167,17 +170,50 @@ impl Tunnels {
         }
     }
 
-    /// Deregisters the managed node of a tunnel, or deletes the activation of a code that
-    /// no box has used, so that nothing registers with it.
+    /// Deregisters the managed node of a tunnel. A tunnel whose box has not reported may
+    /// still have one, which registered with its code and whose agent never ran: that
+    /// is deregistered, and then its activation is deleted, so that nothing registers
+    /// with it. A removal that fails midway finds the node again when it is done again,
+    /// since the activation goes last.
     pub(crate) async fn deregister(&self, record: &TunnelRecord) -> Result<(), Refusal> {
-        let Some(node) = record.node_id() else {
-            if let Some(activation) = record.activation_id.clone()
-                && !delete(self.ssm.clone(), activation).await
-            {
-                return Err(Refusal::Unavailable);
-            }
+        if let Some(node) = record.node_id() {
+            return self.deregister_node(node).await;
+        }
+        let Some(activation) = record.activation_id.clone() else {
             return Ok(());
         };
+        for node in self.registered_with(&activation).await? {
+            self.deregister_node(&node).await?;
+        }
+        match delete(self.ssm.clone(), activation).await {
+            true => Ok(()),
+            false => Err(Refusal::Unavailable),
+        }
+    }
+
+    /// The managed nodes that registered with an activation, as AWS says.
+    async fn registered_with(&self, activation: &str) -> Result<Vec<String>, Refusal> {
+        let with = InstanceInformationStringFilter::builder()
+            .key("ActivationIds")
+            .values(activation)
+            .build()
+            .map_err(failed("a filter"))?;
+        let listed: Result<Vec<_>, _> = self
+            .ssm
+            .describe_instance_information()
+            .filters(with)
+            .into_paginator()
+            .items()
+            .send()
+            .collect()
+            .await;
+        let listed = listed.map_err(failed("DescribeInstanceInformation"))?;
+        let listed = listed.into_iter();
+        let listed = listed.filter(|node| node.activation_id() == Some(activation));
+        Ok(listed.filter_map(|node| node.instance_id).collect())
+    }
+
+    async fn deregister_node(&self, node: &str) -> Result<(), Refusal> {
         let deregistered = self
             .ssm
             .deregister_managed_instance()

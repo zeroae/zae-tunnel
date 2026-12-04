@@ -358,3 +358,64 @@ async fn a_tunnel_whose_code_no_box_has_used_is_removed_with_its_code() {
     assert_eq!(names(&deployment, ALICE).await, Vec::<Value>::new());
     assert_eq!(deployment.ask(ALICE, "home").await.status, 201);
 }
+
+#[tokio::test]
+async fn a_tunnel_whose_box_registered_and_never_reported_is_removed_with_its_node() {
+    let deployment = Deployment::new().await;
+    let code = deployment.code(ALICE, "home").await;
+    // The box ran the registration, and its agent has not reported. The emulator lets
+    // nothing register, so the node is the stand-in's.
+    let node = "mi-0123456789abcdef0";
+    deployment.faults.list_node(node, Some(&code.activation_id));
+    // Another's, which the removal leaves alone.
+    let other = deployment.code(ALICE, "desk").await;
+    deployment
+        .faults
+        .list_node("mi-0fedcba9876543210", Some(&other.activation_id));
+
+    let answer = remove(&deployment, ALICE, "home").await;
+
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(deployment.faults.deregistered(), [node]);
+    let activations = deployment.activations().await;
+    let ids: Vec<_> = activations.iter().map(|it| it.activation_id()).collect();
+    assert!(!ids.contains(&Some(&*code.activation_id)), "{ids:?}");
+    assert_eq!(names(&deployment, ALICE).await, ["desk"]);
+    assert_eq!(deployment.ask(ALICE, "home").await.status, 201);
+}
+
+#[tokio::test]
+async fn the_removal_of_a_tunnel_whose_box_never_reported_that_fails_midway_is_done_when_asked_again()
+ {
+    for call in [
+        "DescribeInstanceInformation",
+        "DeregisterManagedInstance",
+        "DeleteActivation",
+    ] {
+        let deployment = Deployment::new().await;
+        let code = deployment.code(ALICE, "home").await;
+        let node = "mi-0123456789abcdef0";
+        deployment.faults.list_node(node, Some(&code.activation_id));
+        deployment.faults.set(call, Fault::Denied);
+
+        let answer = remove(&deployment, ALICE, "home").await;
+
+        assert_eq!(answer.status, 503, "{call} {answer:?}");
+        assert_eq!(answer.body["error"], "unavailable", "{call}");
+        deployment.faults.clear();
+        assert_eq!(
+            names(&deployment, ALICE).await,
+            Vec::<Value>::new(),
+            "{call}"
+        );
+
+        let answer = remove(&deployment, ALICE, "home").await;
+
+        assert_eq!(answer.status, 200, "{call} {answer:?}");
+        assert_eq!(deployment.faults.deregistered(), [node], "{call}");
+        let activations = deployment.activations().await;
+        let ids: Vec<_> = activations.iter().map(|it| it.activation_id()).collect();
+        assert!(!ids.contains(&Some(&*code.activation_id)), "{call} {ids:?}");
+        assert_eq!(deployment.ask(ALICE, "home").await.status, 201, "{call}");
+    }
+}
