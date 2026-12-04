@@ -9,19 +9,25 @@
 //! `zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>` holds one stream to
 //! such an app for so long, and prints how many sessions and further grants that took.
 //!
+//! `zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]`
+//! sends so many bytes to a mapping to the test app's `sink`, then has as many sent from one
+//! to its `source`, and prints how long each way took. `RATE_CAP` is the most bytes a second
+//! that it sends. What the box sends is under the cap of the box's configuration.
+//!
 //! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
-use std::{env, path::PathBuf, process::ExitCode, time::Duration};
+use std::{env, num::NonZeroU64, path::PathBuf, process::ExitCode, time::Duration};
 
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 use zae_tunnel_client::{Error, SignIn};
-use zae_tunnel_rust_example::{Listening, hold, show};
+use zae_tunnel_rust_example::{Listening, hold, show, transfer};
 
 const USAGE: &str = "\
 usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
        zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...
-       zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>";
+       zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>
+       zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -38,6 +44,21 @@ async fn main() -> ExitCode {
                 return usage();
             };
             hold_for(broker, tunnel, mapping, Duration::from_secs(seconds)).await
+        }
+        [
+            transfers,
+            broker,
+            tunnel,
+            sink,
+            source,
+            bytes,
+            rate_cap @ ..,
+        ] if transfers == "transfer" && rate_cap.len() <= 1 => {
+            let rate_cap = rate_cap.first().map(|cap| cap.parse::<NonZeroU64>());
+            let (Ok(bytes), Ok(rate_cap)) = (bytes.parse(), rate_cap.transpose()) else {
+                return usage();
+            };
+            transfer_to(broker, tunnel, [sink, source], bytes, rate_cap).await
         }
         _ => return usage(),
     };
@@ -73,6 +94,23 @@ async fn hold_for(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> 
         async move { sign_in.access_token().await }
     };
     println!("{}", hold(broker, token, tunnel, mapping, time).await?);
+    Ok(())
+}
+
+async fn transfer_to(
+    broker: &str,
+    tunnel: &str,
+    [sink, source]: [&str; 2],
+    bytes: u64,
+    rate_cap: Option<NonZeroU64>,
+) -> Result<(), Error> {
+    let sign_in = sign_in(broker)?;
+    let token = move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    };
+    let transferred = transfer(broker, token, tunnel, sink, source, bytes, rate_cap).await?;
+    println!("{transferred}");
     Ok(())
 }
 

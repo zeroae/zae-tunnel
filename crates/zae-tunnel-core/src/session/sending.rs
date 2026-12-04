@@ -134,12 +134,13 @@ impl Sending {
         self.heard = now;
     }
 
-    /// The message to send at a time.
-    pub(super) fn transmit(&mut self, now: u64) -> Option<Bytes> {
+    /// The message to send at a time, and whether it was sent before. One that was may
+    /// be sent `again` or not.
+    pub(super) fn transmit(&mut self, now: u64, again: bool) -> Option<(Bytes, bool)> {
         if self.paused {
             return None;
         }
-        let late = self.late().filter(|_| self.due() <= Some(now));
+        let late = self.late().filter(|_| again && self.due() <= Some(now));
         let sequence = match late {
             Some(sent) => {
                 self.sent.remove(&sent);
@@ -163,7 +164,7 @@ impl Sending {
         };
         kept.sent = Some(sent);
         self.sent.insert(sent);
-        Some(kept.message.clone())
+        Some((kept.message.clone(), late.is_some()))
     }
 
     /// When there is a message to send again.

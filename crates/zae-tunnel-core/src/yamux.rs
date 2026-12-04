@@ -489,12 +489,56 @@ impl Multiplexer {
     /// much that was. What waits on a stream is cut into frames here, so a caller
     /// that asks for no more than the channel takes lets a small write out soon.
     pub fn transmit(&mut self, buffer: &mut [u8]) -> usize {
+        self.fill(buffer, |mux, _| mux.next_frame(MAX_PAYLOAD))
+    }
+
+    /// As [`Multiplexer::transmit`], with no frame that goes out in part, so that a frame
+    /// that is to go [ahead](Multiplexer::transmit_ahead) of others waits for none.
+    pub(crate) fn transmit_whole(&mut self, buffer: &mut [u8]) -> usize {
+        self.fill(buffer, |mux, room| match room.checked_sub(frame::HEADER) {
+            None | Some(0) => false,
+            Some(payload) => mux.next_frame(payload.min(MAX_PAYLOAD)),
+        })
+    }
+
+    /// Likewise, with nothing of any stream but this one's bytes, and the frames that
+    /// carry no bytes.
+    pub(crate) fn transmit_ahead(&mut self, stream: Option<StreamId>, buffer: &mut [u8]) -> usize {
+        let has_data = stream.is_some_and(|stream| self.data.contains(&stream));
+        let has_control = self.ping.is_some() || self.go_away.is_some();
+        if !has_data && !has_control && self.answers.is_empty() && self.control.is_empty() {
+            return 0;
+        }
+        self.fill(buffer, |mux, room| {
+            let Some(payload) = room.checked_sub(frame::HEADER) else {
+                return false;
+            };
+            if mux.ended.is_some() {
+                return mux.next_frame(0);
+            }
+            if mux.next_answer() || mux.next_control() {
+                return true;
+            }
+            let Some(at) = mux.data.iter().position(|queued| Some(*queued) == stream) else {
+                return false;
+            };
+            payload > 0
+                && mux
+                    .data
+                    .remove(at)
+                    .is_some_and(|id| mux.data_frame(id, payload.min(MAX_PAYLOAD)))
+        })
+    }
+
+    /// Fills the buffer with what goes out, where `next` puts the next frame into `out`
+    /// for so much room, if there is one.
+    fn fill(&mut self, buffer: &mut [u8], next: impl Fn(&mut Self, usize) -> bool) -> usize {
         let mut written = 0;
         while written < buffer.len() {
             if self.out_sent == self.out.len() {
                 self.out.clear();
                 self.out_sent = 0;
-                if !self.next_frame() {
+                if !next(self, buffer.len() - written) {
                     break;
                 }
             }
@@ -507,14 +551,14 @@ impl Multiplexer {
         written
     }
 
-    /// Puts the next frame into `out`, if there is one.
-    fn next_frame(&mut self) -> bool {
+    /// Puts the next frame into `out`, if there is one, with a payload of at most so much.
+    fn next_frame(&mut self, most: usize) -> bool {
         if self.ended.is_some() {
             let go_away = self.go_away.take();
             return go_away
                 .is_some_and(|code| self.put(Header::new(frame::GO_AWAY, 0, 0, code.code())));
         }
-        self.next_answer() || self.next_control() || self.next_data()
+        self.next_answer() || self.next_control() || self.next_data(most)
     }
 
     fn put(&mut self, header: Header) -> bool {
@@ -557,37 +601,44 @@ impl Multiplexer {
         false
     }
 
-    fn next_data(&mut self) -> bool {
+    fn next_data(&mut self, most: usize) -> bool {
         while let Some(id) = self.data.pop_front() {
-            let Some(stream) = self.streams.get_mut(&id) else {
-                continue;
-            };
-            stream.in_data = false;
-            if stream.phase != Phase::Live {
-                continue;
+            if self.data_frame(id, most) {
+                return true;
             }
-            let window = stream.send_window as usize;
-            let length = stream.unsent.len().min(MAX_PAYLOAD).min(window);
-            stream.fin_sent = stream.finished && length == stream.unsent.len();
-            let flags = if stream.fin_sent { frame::FIN } else { 0 };
-            let header = Header::new(frame::DATA, flags, id.0, length as u32);
-            self.out.extend_from_slice(&header.bytes());
-            let (first, second) = stream.unsent.as_slices();
-            let first = &first[..length.min(first.len())];
-            self.out.extend_from_slice(first);
-            self.out.extend_from_slice(&second[..length - first.len()]);
-            stream.unsent.drain(..length);
-            stream.send_window -= length as u32;
-            if stream.blocked && stream.unsent.len() <= UNSENT / 2 {
-                stream.blocked = false;
-                stream.writable = true;
-                self.has_event(id);
-            }
-            self.wants_data(id);
-            self.forget_if_over(id);
-            return true;
         }
         false
+    }
+
+    /// Puts the next frame of a stream that left its queue into `out`, if it has one.
+    fn data_frame(&mut self, id: StreamId, most: usize) -> bool {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return false;
+        };
+        stream.in_data = false;
+        if stream.phase != Phase::Live {
+            return false;
+        }
+        let window = stream.send_window as usize;
+        let length = stream.unsent.len().min(most).min(window);
+        stream.fin_sent = stream.finished && length == stream.unsent.len();
+        let flags = if stream.fin_sent { frame::FIN } else { 0 };
+        let header = Header::new(frame::DATA, flags, id.0, length as u32);
+        self.out.extend_from_slice(&header.bytes());
+        let (first, second) = stream.unsent.as_slices();
+        let first = &first[..length.min(first.len())];
+        self.out.extend_from_slice(first);
+        self.out.extend_from_slice(&second[..length - first.len()]);
+        stream.unsent.drain(..length);
+        stream.send_window -= length as u32;
+        if stream.blocked && stream.unsent.len() <= UNSENT / 2 {
+            stream.blocked = false;
+            stream.writable = true;
+            self.has_event(id);
+        }
+        self.wants_data(id);
+        self.forget_if_over(id);
+        true
     }
 
     /// Ends the connection, of which nothing more comes in, and nothing goes out

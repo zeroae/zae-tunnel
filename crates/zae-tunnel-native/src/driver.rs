@@ -11,6 +11,7 @@ use std::{
     fmt,
     future::poll_fn,
     io,
+    num::NonZeroU64,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
@@ -209,6 +210,13 @@ impl Link {
         let id = self.shared.state().tunnel.open(now(), mapping)?;
         self.shared.wake.notify_one();
         Ok(Stream::new(self.shared.clone(), id))
+    }
+
+    /// The session's rate cap from now on, as [`Input::RateCap`] has it.
+    pub fn rate_cap(&self, cap: Option<NonZeroU64>) {
+        let mut state = self.shared.state();
+        state.tunnel.handle(now(), Input::RateCap(cap));
+        self.shared.wake.notify_one();
     }
 
     /// Whether the session has ended, or nothing carries it any more.

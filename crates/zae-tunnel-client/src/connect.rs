@@ -20,6 +20,7 @@ use zae_tunnel_types::Target;
 use crate::{
     Client, Error,
     error::words,
+    rate::RateCap,
     session::{Session, Use},
     tunnels::target,
 };
@@ -40,6 +41,7 @@ pub struct Stream {
     stream: driver::Stream,
     /// A client that is made meanwhile shares it.
     _session: Arc<Session>,
+    _rate_cap: Arc<RateCap>,
     _use: Arc<Use>,
 }
 
@@ -57,11 +59,13 @@ impl Client {
     /// Opens a stream to a mapping.
     pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
         let session = self.session(target).await?;
+        self.0.rate_cap.applies_to(&session);
         session.granted(self, &target.mapping).await?;
         let (stream, its_use) = session.open(self, &target.mapping)?;
         Ok(Stream {
             stream,
             _session: session,
+            _rate_cap: self.0.rate_cap.clone(),
             _use: its_use,
         })
     }

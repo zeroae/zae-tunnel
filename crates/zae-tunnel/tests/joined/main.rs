@@ -7,6 +7,7 @@ mod ends;
 use std::{
     collections::{HashMap, HashSet},
     io,
+    num::NonZeroU64,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -21,11 +22,11 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time::{Instant, sleep, timeout},
 };
-use zae_tunnel_agent::{Event, Settings};
+use zae_tunnel_agent::{Configuration, Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Listening, Shown, hold, show};
+use zae_tunnel_rust_example::{Listening, Shown, Transferred, hold, show, transfer};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -1482,4 +1483,193 @@ async fn a_port_is_gone_with_its_listener_and_what_was_connected_goes_on() {
     let gone = timeout(Duration::from_secs(20), gone).await;
     gone.expect("the port is there");
     echoes(&mut connection).await;
+}
+
+/// How long a transfer of this many bytes takes to the app's sink, and their content.
+async fn sends(client: &Client, bytes: usize) -> Duration {
+    let sent = payload(bytes);
+    let mut stream = client.connect("home", "sink").await.unwrap();
+    let began = Instant::now();
+    let head = format!("{bytes}\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(&sent).await.unwrap();
+    let report = read_to_end(stream).await.unwrap();
+    assert!(report.starts_with(head.trim_end().as_bytes()), "{report:?}");
+    began.elapsed()
+}
+
+fn per_second(bytes: u64) -> Option<NonZeroU64> {
+    NonZeroU64::new(bytes)
+}
+
+/// Whether a time is what a cap implies for so many bytes, which a busy machine makes
+/// longer, and the bytes that go at once shorter.
+#[track_caller]
+fn is_at(cap: u64, bytes: usize, took: Duration) {
+    let expected = Duration::from_millis(bytes as u64 * 1000 / cap);
+    let least = expected.saturating_sub(Duration::from_millis(150));
+    assert!(took >= least, "{took:?} and not {expected:?}");
+    assert!(took <= expected * 2, "{took:?} and not {expected:?}");
+}
+
+#[tokio::test]
+async fn a_client_sends_at_its_cap_which_it_changes_while_its_session_runs() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("sink").await;
+    let client = ends.another_client();
+    let uncapped = sends(&client, 600_000).await;
+
+    client.set_rate_cap(per_second(200_000));
+    is_at(200_000, 300_000, sends(&client, 300_000).await);
+    client.clone().set_rate_cap(per_second(400_000));
+    is_at(400_000, 600_000, sends(&client, 600_000).await);
+    client.set_rate_cap(None);
+    let lifted = sends(&client, 600_000).await;
+
+    for took in [uncapped, lifted] {
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+    assert_eq!(ends.state().asked.len(), 1);
+
+    // One that is set before there is a session.
+    let client = ends.another_client();
+    client.set_rate_cap(per_second(200_000));
+    is_at(200_000, 300_000, sends(&client, 300_000).await);
+}
+
+#[tokio::test]
+async fn a_session_that_clients_share_has_the_lowest_of_their_caps() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("sink").await;
+    let (first, second) = (ends.client_of("person-1"), ends.client_of("person-1"));
+    let uncapped = || async {
+        let took = sends(&first, 300_000).await;
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    };
+
+    first.set_rate_cap(per_second(10_000_000));
+    uncapped().await;
+    second.set_rate_cap(per_second(200_000));
+    uncapped().await;
+    let stream = second.connect("home", "sink").await.unwrap();
+    is_at(200_000, 300_000, sends(&first, 300_000).await);
+
+    // A client's cap lasts as long as it does, and its streams.
+    drop(second);
+    is_at(200_000, 300_000, sends(&first, 300_000).await);
+    drop(stream);
+    uncapped().await;
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// How long a transfer of this many bytes takes from the app's source.
+async fn receives(client: &Client, bytes: usize) -> Duration {
+    let mut stream = client.connect("home", "source").await.unwrap();
+    let began = Instant::now();
+    let head = format!("{bytes}\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let content = read_to_end(stream).await.unwrap();
+    assert_eq!(content.len(), bytes);
+    began.elapsed()
+}
+
+#[tokio::test]
+async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_session_runs() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    let configuration = Configuration::new(file.clone());
+    let ends = Ends::with(Settings {
+        configuration: configuration.clone(),
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("source").await;
+    ends.maps_to_app("sink").await;
+    let uncapped = receives(&ends.client, 600_000).await;
+
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    configuration.look();
+    is_at(200_000, 300_000, receives(&ends.client, 300_000).await);
+    // It is for what the box sends.
+    let the_other_way = sends(&ends.client, 600_000).await;
+    std::fs::write(&file, r#"{"rate_cap": 400000}"#).unwrap();
+    configuration.look();
+    is_at(400_000, 600_000, receives(&ends.client, 600_000).await);
+    // A session that starts now, to another client.
+    let another = ends.another_client();
+    is_at(400_000, 600_000, receives(&another, 600_000).await);
+    std::fs::remove_file(&file).unwrap();
+    configuration.look();
+    let lifted = receives(&ends.client, 600_000).await;
+
+    for took in [uncapped, the_other_way, lifted] {
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn the_example_times_a_transfer_each_way_under_the_caps_of_both_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    let configuration = Configuration::new(file);
+    configuration.look();
+    let ends = Ends::with(Settings {
+        configuration,
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("sink").await;
+    ends.maps_to_app("source").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let broker = ends.client.broker();
+
+    let capped = transfer(
+        broker,
+        token,
+        "home",
+        "sink",
+        "source",
+        300_000,
+        per_second(400_000),
+    );
+    let capped = capped.await.unwrap();
+
+    is_at(400_000, 300_000, capped.sent);
+    is_at(200_000, 300_000, capped.received);
+    let shown = capped.to_string();
+    let lines: Vec<_> = shown.lines().collect();
+    assert!(lines[0].starts_with("sent 300000 bytes in "), "{shown}");
+    assert!(lines[1].starts_with("received 300000 bytes in "), "{shown}");
+    assert!(lines[0].ends_with(" bytes a second"), "{shown}");
+    // To the sink, with no cap of the client's.
+    let uncapped = transfer(broker, token, "home", "sink", "source", 600_000, None);
+    let Transferred { sent, .. } = uncapped.await.unwrap();
+    assert!(sent < Duration::from_secs(1), "{sent:?}");
+    // What the source sends is checked: how much, and what.
+    let wrong = transfer(broker, token, "home", "sink", "sink", 1000, None).await;
+    assert!(matches!(wrong, Err(Error::SessionLost(_))), "{wrong:?}");
+    let app = app_of_ones_own(&ends).await;
+    tokio::spawn(async move {
+        let (mut connection, _) = app.accept().await.unwrap();
+        connection.write_all(&[0; 1000]).await.unwrap();
+    });
+    let wrong = transfer(broker, token, "home", "sink", "own", 1000, None).await;
+    assert!(matches!(wrong, Err(Error::SessionLost(_))), "{wrong:?}");
+}
+
+#[test]
+fn a_transfer_is_shown_with_its_rate_each_way() {
+    let transferred = Transferred {
+        bytes: 10_000_000,
+        sent: Duration::from_millis(10_020),
+        received: Duration::from_millis(9_950),
+    };
+
+    assert_eq!(
+        transferred.to_string(),
+        "sent 10000000 bytes in 10.02 s: 998004 bytes a second\n\
+         received 10000000 bytes in 9.95 s: 1005025 bytes a second"
+    );
 }

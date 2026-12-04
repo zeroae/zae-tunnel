@@ -784,3 +784,18 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
         "{listed}"
     );
 }
+
+#[tokio::test]
+async fn the_agent_reads_the_boxs_configuration_and_takes_up_a_change() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("agent.json");
+    std::fs::write(&file, r#"{"rate_cap": 1000000}"#).unwrap();
+
+    let mut agent = Agent::start(&aws, home.path());
+
+    let says = "this box: sends at most 1000000 bytes a second in a session";
+    agent.until(says).await;
+    std::fs::remove_file(&file).unwrap();
+    agent.until("this box: sends with no rate cap").await;
+}

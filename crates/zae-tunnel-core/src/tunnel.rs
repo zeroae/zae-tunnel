@@ -96,7 +96,7 @@ mod streams;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     mem,
-    num::NonZeroU16,
+    num::{NonZeroU16, NonZeroU64},
     time::Duration,
 };
 
@@ -200,6 +200,10 @@ pub enum Input<'a> {
     GrantKeys(Keys),
     /// The mappings the agent's tunnel has now. A stream that is open stays so.
     Mappings(BTreeSet<String>),
+    /// The [rate cap](session::Settings::rate_cap) from now on, for what all streams send
+    /// together. The tunnel layer's own messages, its pings and what makes room for the
+    /// other end to send are not under it.
+    RateCap(Option<NonZeroU64>),
 }
 
 /// What comes out.
@@ -448,6 +452,9 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 }
             }
             Input::GrantKeys(keys) => self.grant_keys(now, keys),
+            Input::RateCap(cap) => {
+                self.session.handle(now, session::Input::RateCap(cap));
+            }
             Input::Mappings(mappings) => {
                 if let Some(agent) = &mut self.agent {
                     agent.mappings = mappings;
@@ -1002,16 +1009,33 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
 
     /// Writes to the session what it has room for, and says whether there was any.
     fn transmit(&mut self, now: UnixMillis) -> bool {
+        self.session.pass(now);
         let mut any = self.flush(now);
         while self.unsent.is_empty()
             && let (Phase::Open(channel), Some(streams)) = (&mut self.phase, &mut self.streams)
         {
-            let count = streams.transmit(&mut self.buffer);
+            let (count, capped) = match self.session.is_capped() {
+                false => (streams.transmit(&mut self.buffer), false),
+                true => {
+                    let size = self.session.message_size();
+                    let piece = size.saturating_sub(noise::OVERHEAD).max(PIECE);
+                    let buffer = &mut self.buffer[..piece];
+                    match streams.transmit_ahead(buffer) {
+                        0 if self.session.has_room() => (streams.transmit_whole(buffer), true),
+                        count => (count, false),
+                    }
+                }
+            };
             if count == 0 {
                 break;
             }
             match channel.write(&self.buffer[..count]) {
-                Ok(message) => self.send(now, &message),
+                Ok(message) => {
+                    if capped {
+                        self.session.spend(message.len());
+                    }
+                    self.send(now, &message);
+                }
                 Err(_) => self.end(Error::Unreadable),
             }
             any = true;
@@ -1030,8 +1054,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         if self.unsent.is_empty() {
             return false;
         }
-        let write = session::Input::Write(&self.unsent);
-        let count = self.session.handle(now, write);
+        let count = self.session.write_uncapped(now, &self.unsent);
         self.unsent.advance(count);
         count > 0
     }

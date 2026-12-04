@@ -5,6 +5,7 @@ use std::{
     fmt,
     fs::{File, TryLockError},
     io,
+    num::NonZeroU64,
     path::Path,
     sync::Arc,
     time::Duration,
@@ -16,8 +17,8 @@ use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::{Mappings, TunnelId};
 
 use crate::{
-    Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node, server::Server,
-    tunnel::Tunnel, version::VERSION,
+    Configuration, Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node,
+    server::Server, tunnel::Tunnel, version::VERSION,
 };
 
 /// How long a stopped tunnel may take to say so to AWS's service.
@@ -43,6 +44,8 @@ pub struct Settings {
     pub refused: Duration,
     /// How long the service has to act on each step of a session's close.
     pub settle: Duration,
+    /// What the box's person sets.
+    pub configuration: Configuration,
     /// Of each session's core.
     pub tunnel: tunnel::Settings,
 }
@@ -60,6 +63,7 @@ impl Default for Settings {
             unreachable: Duration::from_secs(60),
             refused: Duration::from_secs(15 * 60),
             settle: Duration::from_secs(1),
+            configuration: Configuration::default(),
             tunnel: tunnel::Settings::default(),
         }
     }
@@ -106,6 +110,13 @@ pub enum Event {
     SessionClosed(String),
     /// Likewise, and it could not be closed.
     SessionNotClosed(Error),
+    /// The most bytes a second that each session sends to its client is another now, or
+    /// there is no such cap any more. It is told of the box, as the next two are.
+    RateCap(Option<NonZeroU64>),
+    /// The box's configuration cannot be read, and why. The last that could is used.
+    ConfigurationUnreadable(String),
+    /// It can be read again.
+    ConfigurationRead,
     /// AWS sent something that this agent does not act on.
     Ignored(String),
     /// AWS asks for another key of the node, which this agent does not make.
@@ -240,8 +251,11 @@ impl Running {
 }
 
 impl Agent<'_> {
-    /// Takes up the tunnels that are there now.
+    /// Takes up what the box's person set, and the tunnels that are there now.
     fn look(&mut self) {
+        for event in self.settings.configuration.look() {
+            (self.report)("this box", &event);
+        }
         let kept = match self.tunnels.list() {
             Ok(kept) => kept,
             // What runs, runs on.
@@ -368,6 +382,14 @@ impl fmt::Display for Event {
             }
             Event::SessionClosed(kind) => write!(f, "closed a session of type {kind}"),
             Event::SessionNotClosed(error) => write!(f, "a session is not closed: {error}"),
+            Event::RateCap(Some(cap)) => {
+                write!(f, "sends at most {cap} bytes a second in a session")
+            }
+            Event::RateCap(None) => f.write_str("sends with no rate cap"),
+            Event::ConfigurationUnreadable(why) => {
+                write!(f, "uses the configuration it had, if any: {why}")
+            }
+            Event::ConfigurationRead => f.write_str("its configuration can be read again"),
             Event::Ignored(kind) => write!(f, "ignored: {kind}"),
             Event::KeyRotationAsked => {
                 f.write_str("AWS asks for a new key of the node; this agent makes none")

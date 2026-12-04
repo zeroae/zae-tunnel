@@ -226,6 +226,18 @@ impl Streams {
         self.mux.transmit(buffer)
     }
 
+    /// The same under a cap, with no frame that goes out in part.
+    pub(super) fn transmit_whole(&mut self, buffer: &mut [u8]) -> usize {
+        self.mux.transmit_whole(buffer)
+    }
+
+    /// The same of what waits for no cap: the channel's own frames, and the tunnel
+    /// layer's own messages.
+    pub(super) fn transmit_ahead(&mut self, buffer: &mut [u8]) -> usize {
+        self.reserved.flush(&mut self.mux);
+        self.mux.transmit_ahead(self.reserved.stream(), buffer)
+    }
+
     /// The next thing that happened. The messages of the reserved stream may be
     /// left for later.
     pub(super) fn next(&mut self, messages: bool) -> Result<Option<Happened>, Error> {

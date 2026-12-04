@@ -8,6 +8,9 @@ use super::id::Id;
 /// Where the payload's length is, which is what AWS's header length counts.
 const HEADER_LENGTH: u32 = 116;
 
+/// The bytes before the payload.
+pub(crate) const HEADER: usize = HEADER_LENGTH as usize + 4;
+
 pub(crate) const ACKNOWLEDGE: &str = "acknowledge";
 pub(crate) const AGENT_SESSION_STATE: &str = "agent_session_state";
 pub(crate) const AGENT_TASK_COMPLETE: &str = "agent_task_complete";
@@ -46,7 +49,7 @@ pub(crate) struct Message<'a> {
 
 impl Message<'_> {
     pub(crate) fn encode(&self) -> Bytes {
-        let mut bytes = BytesMut::with_capacity(HEADER_LENGTH as usize + 4 + self.payload.len());
+        let mut bytes = BytesMut::with_capacity(HEADER + self.payload.len());
         bytes.put_u32(HEADER_LENGTH);
         bytes.put_slice(self.kind.as_bytes());
         bytes.put_bytes(b' ', 32 - self.kind.len());

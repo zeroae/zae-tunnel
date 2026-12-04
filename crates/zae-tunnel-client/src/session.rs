@@ -23,7 +23,7 @@ use zae_tunnel_types::{
     FurtherGrant, GrantRequest, MappingName, SessionId, SessionRequest, StartedSession, Target,
 };
 
-use crate::{AccessToken, Client, Error, error::words};
+use crate::{AccessToken, Client, Error, error::words, rate::RateCaps};
 
 /// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
 /// client that this one was last checked against, and reports as its own.
@@ -36,6 +36,7 @@ pub(crate) struct Session {
     id: SessionId,
     /// No other client is to have it from now on.
     unshared: AtomicBool,
+    pub(crate) rate_caps: RateCaps,
     uses: Mutex<Vec<Weak<Use>>>,
 }
 
@@ -158,6 +159,11 @@ impl Session {
         self.unshared.store(true, Ordering::Relaxed);
     }
 
+    /// Sends at the cap that it has now.
+    pub(crate) fn cap(&self) {
+        self.rate_caps.cap(&self.link);
+    }
+
     /// Opens a stream of a client's to a mapping that the agent holds a grant for.
     pub(crate) fn open(
         &self,
@@ -254,6 +260,7 @@ impl Client {
             link,
             id: started.session,
             unshared: AtomicBool::new(false),
+            rate_caps: RateCaps::default(),
             uses: Mutex::default(),
         });
         tokio::spawn(carry(driver, socket, Arc::downgrade(&session)));
