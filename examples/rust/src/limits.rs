@@ -14,8 +14,9 @@ use zae_tunnel_test_app::content;
 use crate::{echo_line, named, tap::Tap};
 
 /// How long a check waits for what it waits for, at most: a stream to end, a mapping to
-/// go.
-const LONGEST: Duration = Duration::from_secs(600);
+/// go. A grant of the test deployment runs out in two minutes, and the run gives each
+/// check a few minutes more than this (scripts/examples/full.mjs).
+const LONGEST: Duration = Duration::from_secs(300);
 
 /// What the many streams came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,7 +89,7 @@ where
     client.close().await;
     Ok(Streams {
         streams: count,
-        mappings: 2,
+        mappings: mappings.len(),
         bytes,
         intact,
         sessions: tap.sessions(),

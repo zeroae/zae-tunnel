@@ -70,14 +70,9 @@ where
     let mut to_sink = client.connect(tunnel, sink).await?;
     let mut from_source = client.connect(tunnel, source).await?;
 
-    let done = AtomicBool::new(false);
-    let transfers = async {
-        let both = tokio::try_join!(send(&mut to_sink, bytes), receive(&mut from_source, bytes));
-        done.store(true, Ordering::Relaxed);
-        both
-    };
-    let (transfers, delays) = tokio::join!(transfers, time_echoes(&mut echoing, &done));
-    let ((sent, received), delays) = (transfers?, delays?);
+    let transfers =
+        async { tokio::try_join!(send(&mut to_sink, bytes), receive(&mut from_source, bytes)) };
+    let ((sent, received), delays) = during(transfers, &mut echoing).await?;
     drop((echoing, to_sink, from_source));
     client.close().await;
 
@@ -164,6 +159,24 @@ where
     }
     let took = began.elapsed();
     Ok((took, received == bytes && hex(hash) == checksum(bytes)))
+}
+
+/// Does `work` and times small echoes until it is done. The first error of either ends
+/// both.
+async fn during<T, S>(
+    work: impl Future<Output = Result<T, Error>>,
+    echoing: &mut S,
+) -> Result<(T, Vec<Duration>), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let done = AtomicBool::new(false);
+    let work = async {
+        let worked = work.await;
+        done.store(true, Ordering::Relaxed);
+        worked
+    };
+    tokio::try_join!(work, time_echoes(echoing, &done))
 }
 
 /// Times small echoes, one at a time, at least [`ECHOES`] of them and until `done`.
@@ -291,6 +304,25 @@ mod tests {
         let ((), delays) = tokio::join!(transfers, time_echoes(&mut echo, &done));
 
         assert!(delays.unwrap().len() > ECHOES);
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_fails_ends_the_echoes_at_once() {
+        // An app that takes a connection and never answers.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut silent = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let failed = async { Err::<(), _>(Error::SessionLost("the sink is gone".into())) };
+
+        let ended = tokio::time::timeout(Duration::from_secs(5), during(failed, &mut silent));
+
+        let ended = ended.await.expect("it waited for the echoes");
+        assert_eq!(
+            ended.unwrap_err(),
+            Error::SessionLost("the sink is gone".into())
+        );
+        drop(listener);
     }
 
     #[test]

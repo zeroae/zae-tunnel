@@ -2,7 +2,10 @@
 // deployment. The run itself is proven by the workflow, after each merge to `main`.
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { checksOf, FULL_LIST, options } from "./examples/full.mjs";
 import {
@@ -286,7 +289,6 @@ test("a refused sign-in that is sent elsewhere on the page's site fails as refus
   );
 });
 
-// Last: once the run stops, nothing more is started in this process.
 test("the speed is enforced only with the switch: 40 MB/s each way, and an echo under 50 ms", () => {
   const fast = {
     sentBytesPerSecond: 40_000_000,
@@ -396,6 +398,134 @@ test("the stranger knows the tunnel's public key, from its private one", () => {
   assert.equal(publicKeyOf(alice.toString("base64")), x);
 });
 
+test("stopping a program stops its own children too, a stopped one included", {
+  timeout: 10_000,
+}, async () => {
+  // A shell whose child is stopped, as `asleep` stops its client.
+  const program = start(
+    "parent",
+    "sh",
+    ["-c", "sleep 300 & kill -STOP $!; echo $!; wait"],
+    { log: () => {} },
+  );
+  const child = Number(await program.line(/^\d+$/, 5_000));
+
+  await program.stop();
+
+  const alive = () => {
+    try {
+      process.kill(child, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let tries = 0; tries < 50 && alive(); tries += 1)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(alive(), false, `the child ${child} still runs`);
+});
+
+test("a program that runs too long is stopped with its own children", {
+  timeout: 10_000,
+}, async () => {
+  const pids = join(mkdtempSync(join(tmpdir(), "zae-run-")), "child");
+  await assert.rejects(
+    run("sh", ["-c", `sleep 300 & kill -STOP $!; echo $! > ${pids}; wait`], {
+      timeout: 1_000,
+    }),
+    /was stopped by SIGTERM/,
+  );
+  const child = Number(readFileSync(pids, "utf8"));
+  const alive = () => {
+    try {
+      process.kill(child, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let tries = 0; tries < 50 && alive(); tries += 1)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(alive(), false, `the child ${child} still runs`);
+});
+
+/** A program of the Rust example's, as a check sees it, that is ready or not, and exits so. */
+function fakeProgram(name, { ready = true, code = 0 } = {}) {
+  const program = {
+    name,
+    lines: [],
+    ended: false,
+    waited: false,
+    exit: undefined,
+    line: async () => {
+      if (!ready) throw new Error(`${name} printed no line /^ready$/`);
+      return "ready";
+    },
+    end() {
+      program.ended = true;
+    },
+    stop: async () => {},
+  };
+  program.exit = Promise.resolve(code).finally(() => {
+    program.waited = true;
+  });
+  return program;
+}
+
+const check = (name) => FULL_LIST.find((it) => it.name === name);
+
+test("the cap's check reports what failed first, and waits for every holder", async () => {
+  const holders = [];
+  const it = {
+    broker: "https://broker.example",
+    tunnel: "run-1",
+    log: () => {},
+    startRust: (label) => {
+      const third = holders.length === 2;
+      const holder = fakeProgram(label, { ready: !third, code: third ? 1 : 0 });
+      holders.push(holder);
+      return holder;
+    },
+    rust: async () => {
+      throw new Error("not reached");
+    },
+  };
+
+  await assert.rejects(check("cap").run(it, 60_000), /cap 3 printed no line/);
+
+  assert.equal(holders.length, 3);
+  assert.ok(holders.every((holder) => holder.ended && holder.waited));
+});
+
+test("the stranger's check passes only when the box says it let nobody in", async () => {
+  const work = mkdtempSync(join(tmpdir(), "zae-stranger-"));
+  const agent = [];
+  const it = {
+    work,
+    node: "mi-1",
+    document: "zae-tunnel-test-port",
+    registration: {
+      tunnel: "tunnel-1",
+      encryption_key: Buffer.alloc(32, 7).toString("base64"),
+    },
+    agentLines: () => agent,
+    startSessionOutside: async () => {},
+    rust: async () => "the box closed the session without a word",
+  };
+
+  await assert.rejects(
+    check("stranger").run(it, 60_000),
+    /the box did not say that it let nobody in/,
+  );
+  it.rust = async () => {
+    agent.push(
+      "run-1: let nobody into a session: not a client the broker vouched for: a grant that is not the broker's",
+    );
+    return "the box closed the session without a word";
+  };
+  await check("stranger").run(it, 60_000);
+});
+
 test("a program given its standard input reads what it is written, and its end", async () => {
   const program = start(
     "cat",
@@ -410,6 +540,7 @@ test("a program given its standard input reads what it is written, and its end",
   assert.equal(await program.exit, 0);
 });
 
+// Last: once the run stops, nothing more is started in this process.
 test("once the run is stopped, no program is started", async () => {
   refuseNew();
 

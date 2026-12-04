@@ -45,7 +45,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { freshPassword, nodeKnown, sessions, stackOutputs } from "./aws.mjs";
+import {
+  freshPassword,
+  nodeKnown,
+  sessions,
+  stackOutputs,
+  startSessionOutside,
+  terminateSession,
+} from "./aws.mjs";
 import { checksOf, MORE_MAPPINGS, options, runFull } from "./full.mjs";
 import {
   answersEcho,
@@ -249,6 +256,10 @@ async function main(argv) {
           log,
           check,
           onBox: (...args) => zae(box, ...args),
+          agentLines: () => agent.lines,
+          sessions,
+          terminateSession,
+          startSessionOutside,
           rust: async (args, { timeout = 300_000 } = {}) => {
             const { stdout } = await run(rust, args, { env: env(me), timeout });
             log(stdout.trim());

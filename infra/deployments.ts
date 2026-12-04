@@ -148,10 +148,11 @@ function sessionStarts(stack: Stack, broker: Broker): PolicyStatement[] {
  * a role that GitHub Actions assumes on `main`, with which the run gives that user a
  * fresh password and checks what AWS lists. The full list (#88) also acts as the
  * account's own credentials do: it starts a session as the broker may, the stranger's,
- * and ends one that the broker started.
+ * and ends one that the broker started, and no other.
  */
 function examples(stack: Stack, broker: Broker) {
   const pool = broker.node.findChild("UserPool") as UserPool;
+  const brokerRole = broker.node.findChild("BrokerRole") as Role;
   const scope = new Construct(stack, "Examples");
   testUser(scope, pool, EXAMPLES_USER);
   // A run of the examples' workflow on main, which deploy-test.yml starts after each
@@ -176,11 +177,19 @@ function examples(stack: Stack, broker: Broker) {
           resources: ["*"],
         }),
         ...sessionStarts(stack, broker),
+        // A session that the test broker's role started, and no other: AWS tags each
+        // session with the `aws:userid` of whoever started it, which for a role is
+        // its id, then the name of its session.
         new PolicyStatement({
           actions: ["ssm:TerminateSession"],
           resources: [
             stack.formatArn({ service: "ssm", resource: "session/*" }),
           ],
+          conditions: {
+            StringLike: {
+              "ssm:resourceTag/aws:ssmmessages:session-id": `${brokerRole.roleId}:*`,
+            },
+          },
         }),
       ],
     }),

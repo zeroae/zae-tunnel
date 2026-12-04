@@ -190,6 +190,26 @@ export async function stopAll() {
   await Promise.all([...running].map((stop) => stop()));
 }
 
+/**
+ * Sends SIGTERM to a program and to the children it started, which are in its process
+ * group, outside Windows: a child that outlives it, or that is stopped as `asleep`
+ * stops its client, is ended too, and so leaves no session behind. A stopped one takes
+ * the signal once it is continued.
+ */
+function terminate(child) {
+  if (!own.detached) {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    return;
+  }
+  for (const signal of ["SIGTERM", "SIGCONT"]) {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // The group is gone.
+    }
+  }
+}
+
 /** Starts a program, and keeps how to stop it until it has ended, output and all. */
 function spawnKept(name, program, args, { undoing = false, ...options }) {
   if (stopping && !undoing) {
@@ -201,9 +221,11 @@ function spawnKept(name, program, args, { undoing = false, ...options }) {
     child.on("close", () => resolve());
   });
   const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    // Its children too, which may have outlived it and hold its output open.
+    terminate(child);
     await closed;
   };
+  child.stopKept = stop;
   running.add(stop);
   closed.then(() => running.delete(stop));
   return child;
@@ -224,14 +246,16 @@ export function run(
       undoing,
       env,
       stdio: "pipe",
-      timeout,
     });
+    // Not spawn's own timeout, which signals the program alone.
+    const timer = setTimeout(() => child.stopKept(), timeout);
     const out = [];
     const err = [];
     child.stdout.on("data", (data) => out.push(data));
     child.stderr.on("data", (data) => err.push(data));
     child.on("error", reject);
     child.on("close", (code, signal) => {
+      clearTimeout(timer);
       const stdout = Buffer.concat(out).toString();
       const stderr = Buffer.concat(err).toString();
       if (code === 0) return resolve({ stdout, stderr });
@@ -323,7 +347,7 @@ export function start(
       });
     },
     async stop() {
-      if (ended === undefined) child.kill();
+      await child.stopKept();
       await exited;
     },
   };

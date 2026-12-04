@@ -7,10 +7,10 @@
 // The cap's runs first, while no other session is live, and two run in the background
 // while the rest run one after another: a quiet stream and a sleeping client, which take
 // the longest. `sessions` is how many sessions each starts, which the run's count of what
-// AWS lists must equal: that is the bill.
+// AWS lists must equal: that is the bill. What a check asks of AWS, and what the agent
+// printed, it has from `it`, which run.mjs sets up.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sessions, startSessionOutside, terminateSession } from "./aws.mjs";
 import {
   holdRecord,
   publicKeyOf,
@@ -39,10 +39,15 @@ export const MORE_MAPPINGS = ["echo-2", "gone"];
 
 const minutes = (count) => count * 60_000;
 
-/** The full list, in the order it runs. */
+/**
+ * The full list, in the order it runs. `minutes` is how long a check may take: past it,
+ * it fails, and the run goes on. Those in the background run beside the rest, so the
+ * job's own time is what the others take one after another (scripts/repository.test.mjs).
+ */
 export const FULL_LIST = [
   {
     name: "cap",
+    minutes: 12,
     title: 'the cap: the eleventh live session gets "cap reached"',
     // The eleventh is refused before one is started.
     sessions: CAP,
@@ -50,27 +55,30 @@ export const FULL_LIST = [
   },
   {
     name: "quiet",
+    minutes: 35,
     title: `a quiet stream: one that says nothing for ${QUIET_SECONDS / 60} minutes survives`,
     sessions: 1,
     background: true,
-    run: (it) =>
+    run: (it, limit) =>
       it.rust(["quiet", it.broker, it.tunnel, "echo", String(QUIET_SECONDS)], {
-        timeout: minutes(QUIET_SECONDS / 60 + 10),
+        timeout: limit,
       }),
   },
   {
     name: "asleep",
+    minutes: 25,
     title: `a sleeping client: suspended for ${ASLEEP_SECONDS / 60} minutes, it resumes with its streams`,
     sessions: 1,
     background: true,
-    run: (it) =>
+    run: (it, limit) =>
       it.rust(
         ["asleep", it.broker, it.tunnel, "echo", String(ASLEEP_SECONDS)],
-        { timeout: minutes(ASLEEP_SECONDS / 60 + 10) },
+        { timeout: limit },
       ),
   },
   {
     name: "rate",
+    minutes: 35,
     title:
       "the rate: 1 GB each way with a matching checksum, and a small echo meanwhile",
     sessions: 1,
@@ -78,31 +86,35 @@ export const FULL_LIST = [
   },
   {
     name: "streams",
+    minutes: 5,
     title: `many streams: ${STREAMS} at once to two mappings, over one session`,
     sessions: 1,
-    run: (it) =>
+    run: (it, limit) =>
       it.rust(
         ["streams", it.broker, it.tunnel, "echo", "echo-2", String(STREAMS)],
-        { timeout: minutes(10) },
+        { timeout: limit },
       ),
   },
   {
     name: "cut",
+    minutes: 10,
     title: `a network cut: ${CUT_SECONDS} s in the middle of a transfer, which completes intact`,
     sessions: 1,
-    run: (it) =>
+    run: (it, limit) =>
       it.rust(["cut", it.broker, it.tunnel, "echo", String(CUT_SECONDS)], {
-        timeout: minutes(15),
+        timeout: limit,
       }),
   },
   {
     name: "renewal",
+    minutes: 8,
     title: "renewal: a session outlasts a grant",
     sessions: 1,
     run: renewal,
   },
   {
     name: "lost",
+    minutes: 7,
     title:
       'a lost session: ended from outside, its streams end with "session lost", and the next connection works',
     // The one that is lost, and the next connection's.
@@ -111,22 +123,23 @@ export const FULL_LIST = [
   },
   {
     name: "expired",
+    minutes: 10,
     title:
       'an expired grant: with renewal withheld, the stream ends with "grant expired"',
     sessions: 1,
-    run: (it) =>
-      it.rust(["expired", it.broker, it.tunnel, "echo"], {
-        timeout: minutes(15),
-      }),
+    run: (it, limit) =>
+      it.rust(["expired", it.broker, it.tunnel, "echo"], { timeout: limit }),
   },
   {
     name: "stranger",
+    minutes: 5,
     title: "a stranger: a session with no grant gets a silent close",
     sessions: 1,
     run: stranger,
   },
   {
     name: "unknown",
+    minutes: 7,
     title:
       'an unknown mapping: a stream to one the box removed gets "mapping unknown"',
     sessions: 1,
@@ -180,7 +193,10 @@ export function checksOf(only) {
 export async function runFull(it, checks) {
   const behind = [];
   for (const check of checks) {
-    const checked = it.check(check.title, () => check.run(it));
+    const limit = minutes(check.minutes);
+    const checked = it.check(check.title, () =>
+      within(check.run(it, limit), limit, check.name),
+    );
     if (check.background) behind.push(checked);
     else await checked;
   }
@@ -211,33 +227,45 @@ async function exitedWell(program, timeout, what) {
  * broker refuses. One process holds one session per tunnel.
  */
 async function cap(it) {
-  const held = ["held", it.broker, it.tunnel, "echo"];
   const holders = [];
-  try {
-    for (let index = 1; index <= CAP; index += 1) {
-      const holder = it.startRust(`cap ${index}`, held, { stdin: true });
-      holders.push(holder);
-      await holder.line(/^ready$/, minutes(2));
-    }
-    // With no standard input, one that is let in ends at once.
-    const eleventh = await it.rust(held).then(
-      () => undefined,
-      (error) => error.message,
-    );
-    if (eleventh === undefined)
-      throw new Error(`the eleventh live session was let in`);
-    if (!/cap reached/.test(eleventh))
-      throw new Error(`the eleventh live session got: ${eleventh}`);
-    it.log(`the eleventh live session got: ${eleventh}`);
-  } finally {
-    for (const holder of holders) holder.end();
-    for (const [index, holder] of holders.entries())
-      await exitedWell(holder, minutes(2), `cap ${index + 1}`);
+  const failure = await tenAndAnEleventh(it, holders).then(
+    () => undefined,
+    (error) => error,
+  );
+  // Each one, before any failure is told: one that is still there holds a session.
+  for (const holder of holders) holder.end();
+  const ended = await Promise.allSettled(
+    holders.map((holder, index) =>
+      exitedWell(holder, minutes(2), `cap ${index + 1}`),
+    ),
+  );
+  const unended = ended.find(({ status }) => status === "rejected")?.reason;
+  // What failed first is told, and a holder's end only when nothing failed before.
+  if (failure && unended) it.log(unended.message);
+  if (failure ?? unended) throw failure ?? unended;
+}
+
+async function tenAndAnEleventh(it, holders) {
+  const held = ["held", it.broker, it.tunnel, "echo"];
+  for (let index = 1; index <= CAP; index += 1) {
+    const holder = it.startRust(`cap ${index}`, held, { stdin: true });
+    holders.push(holder);
+    await holder.line(/^ready$/, minutes(2));
   }
+  // With no standard input, one that is let in ends at once.
+  const eleventh = await it.rust(held).then(
+    () => undefined,
+    (error) => error.message,
+  );
+  if (eleventh === undefined)
+    throw new Error(`the eleventh live session was let in`);
+  if (!/cap reached/.test(eleventh))
+    throw new Error(`the eleventh live session got: ${eleventh}`);
+  it.log(`the eleventh live session got: ${eleventh}`);
 }
 
 /** 1 GB each way, the echo's median meanwhile, and the two numbers, recorded. */
-async function rate(it) {
+async function rate(it, limit) {
   const stdout = await it.rust(
     [
       "subset",
@@ -248,7 +276,7 @@ async function rate(it) {
       "source",
       String(RATE_BYTES),
     ],
-    { timeout: minutes(60) },
+    { timeout: limit },
   );
   Object.assign(it.record, subsetRecord(stdout));
   const problems = speedProblems(it.record, it.enforceSpeed);
@@ -256,10 +284,10 @@ async function rate(it) {
 }
 
 /** A stream held for longer than a grant lives, with further grants. */
-async function renewal(it) {
+async function renewal(it, limit) {
   const stdout = await it.rust(
     ["hold", it.broker, it.tunnel, "echo", String(HELD_SECONDS)],
-    { timeout: minutes(HELD_SECONDS / 60 + 5) },
+    { timeout: limit },
   );
   const held = holdRecord(stdout);
   it.record.furtherGrants = held.furtherGrants;
@@ -271,6 +299,7 @@ async function renewal(it) {
 
 /** A session ended from outside, with the account's own credentials. */
 async function lost(it) {
+  const { sessions, terminateSession } = it;
   const before = new Set(await sessions(it.node, it.since, "Active"));
   const program = it.startRust("lost", ["lost", it.broker, it.tunnel, "echo"]);
   try {
@@ -317,13 +346,24 @@ async function stranger(it) {
     ].join("\n"),
   );
   chmodSync(standIn, 0o755);
-  await startSessionOutside(it.node, it.document, plugin, answer);
+  const said = it.agentLines().length;
+  await it.startSessionOutside(it.node, it.document, plugin, answer);
   await it.rust([
     "stranger",
     answer,
     it.registration.tunnel,
     publicKeyOf(it.registration.encryption_key),
   ]);
+  // The close is the box's, and not one for another reason, as a token AWS refused.
+  const refused = it
+    .agentLines()
+    .slice(said)
+    .some((line) =>
+      /let nobody into a session: not a client the broker vouched for/.test(
+        line,
+      ),
+    );
+  if (!refused) throw new Error("the box did not say that it let nobody in");
 }
 
 /** A stream to a mapping that the box removed while the session held its grant. */

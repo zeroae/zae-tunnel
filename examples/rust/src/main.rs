@@ -121,7 +121,7 @@ async fn main() -> ExitCode {
         [command, broker, tunnel, mapping]
             if ["held", "lost", "expired", "unknown"].contains(&command.as_str()) =>
         {
-            ended(command, broker, tunnel, mapping).await
+            held_until_ended(command, broker, tunnel, mapping).await
         }
         [command, answer, tunnel, key] if command == "stranger" => {
             stranger(answer, tunnel, key).await
@@ -208,7 +208,12 @@ async fn asleep(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Re
 }
 
 /// `held`, `lost`, `expired` and `unknown`.
-async fn ended(command: &str, broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error> {
+async fn held_until_ended(
+    command: &str,
+    broker: &str,
+    tunnel: &str,
+    mapping: &str,
+) -> Result<(), Error> {
     let token = token(broker)?;
     match command {
         "held" => {

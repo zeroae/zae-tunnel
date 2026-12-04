@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
+import { FULL_LIST } from "./examples/full.mjs";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
@@ -459,17 +460,29 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
       /^\$\{\{ \(inputs\.system \|\| 'linux'\) != 'linux' && /,
     );
   }
-  const linuxAlone = jobs.run.steps[0];
+  // Before anything is built for a run that cannot be.
+  const linuxAlone = jobs.build.steps[0];
   assert.equal(
     linuxAlone.if,
-    "env.LIST == 'full' && (inputs.system || 'linux') != 'linux'",
+    "(github.event_name == 'schedule' || inputs.list == 'full') && (inputs.system || 'linux') != 'linux'",
   );
   assert.match(linuxAlone.run, /exit 1/);
-  // Long enough for the quiet stream's 25 minutes, and the rest.
+  // Long enough for every check of the full list, each within its own time, those in
+  // the background beside the rest, and 20 minutes to set up and tear down, so that a
+  // slow check fails before GitHub cuts off the teardown.
+  const [, full] = /&& (\d+) \|\| 20 \}\}$/.exec(jobs.run["timeout-minutes"]);
   assert.equal(
     jobs.run["timeout-minutes"],
-    "${{ (github.event_name == 'schedule' || inputs.list == 'full') && 75 || 20 }}",
+    `\${{ (github.event_name == 'schedule' || inputs.list == 'full') && ${full} || 20 }}`,
   );
+  const sum = (checks) =>
+    checks.reduce((total, { minutes }) => total + minutes, 0);
+  const behind = FULL_LIST.filter((check) => check.background);
+  const before = FULL_LIST.slice(0, FULL_LIST.indexOf(behind[0]));
+  const foreground = FULL_LIST.filter((check) => !check.background);
+  assert.ok(sum(foreground) + 20 <= Number(full), `${sum(foreground)} minutes`);
+  for (const check of behind)
+    assert.ok(sum(before) + check.minutes + 20 <= Number(full), check.name);
   assert.deepEqual(permissions, { contents: "read" });
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {
