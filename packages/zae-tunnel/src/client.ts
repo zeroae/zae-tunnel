@@ -296,6 +296,10 @@ export class Client {
   /**
    * Closes the client: its listeners take no more connections, and its sessions end,
    * with their streams. Each agent is told, and the broker asked to end the session.
+   *
+   * In Node a session's WebSocket keeps the process running, so a program that is done
+   * closes its client; one that exits without doing so leaves its sessions to the
+   * agents, which end each one after its own limit with no client.
    */
   async close(): Promise<void> {
     this.#closed = true;
