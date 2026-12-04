@@ -193,9 +193,9 @@ plain --document-name zae-tunnel-test-port           # nothing: the agent closes
 zae-tunnel mapping plain-access home echo on
 plain --document-name zae-tunnel-test-port           # hello
 plain --document-name AWS-StartPortForwardingSession \
-  --parameters portNumber=<the port of the test app's echo>      # hello
+  --parameters portNumber=<the port of the test app's echo>,localPortNumber=0   # hello
 plain --document-name AWS-StartPortForwardingSession \
-  --parameters portNumber=<another port of the box>              # nothing
+  --parameters portNumber=<another port of the box>,localPortNumber=0           # nothing
 zae-tunnel mapping plain-access home echo off
 plain --document-name zae-tunnel-test-port           # nothing
 ```
