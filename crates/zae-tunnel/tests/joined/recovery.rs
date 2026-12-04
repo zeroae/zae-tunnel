@@ -258,6 +258,21 @@ async fn a_session_is_kept_no_longer_than_an_idle_limit_after_its_last_stream() 
 }
 
 #[tokio::test]
+async fn a_client_with_no_idle_limit_keeps_its_session_after_its_last_stream() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let client = ends.another_client();
+    drop(client.connect("home", "echo").await.unwrap());
+
+    sleep(Duration::from_secs(3)).await;
+
+    assert_eq!(terminated(&ends), [] as [&str; 0]);
+    let mut stream = client.connect("home", "echo").await.unwrap();
+    assert!(answers(&mut stream).await);
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
 async fn a_client_that_closes_has_ended_its_sessions_and_what_they_carried() {
     let ends = Ends::start().await;
     let app = app_of_ones_own(&ends).await;
