@@ -321,15 +321,24 @@ export class Session {
    */
   async close(): Promise<void> {
     if (this.#closing === undefined) {
+      let goodbye!: (said: Promise<void>) => void;
+      // Closing the driver ends its streams, and the last of them may let go of the
+      // session, which closes it again: by then it is closing.
+      this.#closing = new Promise((resolve) => {
+        goodbye = resolve;
+      });
       this.#driver.close();
-      this.#closing = (async () => {
-        await Promise.race([this.#over, sleep(GOODBYE)]);
-        this.#driver.free();
-        this.#ended();
-        if (!this.#gone) await terminate(this.#caller, this.id);
-      })();
+      goodbye(this.#goodbye());
     }
     return this.#closing;
+  }
+
+  /** Waits a little for the agent to know, lets go of the core and has the broker end it. */
+  async #goodbye(): Promise<void> {
+    await Promise.race([this.#over, sleep(GOODBYE)]);
+    this.#driver.free();
+    this.#ended();
+    if (!this.#gone) await terminate(this.#caller, this.id);
   }
 
   /**

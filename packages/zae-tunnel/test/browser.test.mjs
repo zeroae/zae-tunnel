@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { closeBrowser, openPage, servePage } from "./browser.mjs";
-import { Deployment, TOKEN } from "./stand-in.mjs";
+import { Deployment, TOKEN, token } from "./stand-in.mjs";
 import { TestApp } from "./test-app.mjs";
 
 after(closeBrowser);
@@ -130,6 +130,31 @@ test("in a page, a WebSocket holds a live socket to the app", async (t) => {
     wasClean: true,
   });
   assert.equal(app.upgrades.length, 1);
+});
+
+test("in a page, a person's client that is closed has the broker end its session once", async (t) => {
+  const { deployment, page } = await ends(t);
+
+  await page.evaluate(
+    async ({ broker, token }) => {
+      const { Client } = await import("@zeroae/zae-tunnel");
+      const client = new Client(broker, () => token);
+      const { fetch, WebSocket } = client.mapping("home", "http");
+      await (await fetch("/source/10")).arrayBuffer();
+      const socket = new WebSocket("/websocket");
+      await new Promise((resolve) => socket.addEventListener("open", resolve));
+      const closed = new Promise((resolve) =>
+        socket.addEventListener("close", resolve),
+      );
+      socket.close(1000, "done");
+      await closed;
+      await client.close();
+    },
+    { broker: deployment.url, token: token("ana", "ana") },
+  );
+
+  assert.deepEqual(deployment.ended, ["session-1"]);
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
 });
 
 test("the page opens the session's WebSocket itself, with no signed headers", async (t) => {
