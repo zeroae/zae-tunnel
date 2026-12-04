@@ -85,6 +85,17 @@ impl OwnList {
         let lock = lock.map_err(OwnListError::Files)?;
         lock.lock().map_err(OwnListError::Files)?;
 
+        let changed = self.change_locked(change);
+        // To close it lets go of it only once every program that was started meanwhile
+        // has closed its own, too.
+        let _ = lock.unlock();
+        changed
+    }
+
+    fn change_locked<T>(
+        &self,
+        change: impl FnOnce(&mut Mappings) -> Result<T, MappingsError>,
+    ) -> Result<T, OwnListError> {
         let mut mappings = self.read_locked()?;
         let changed = change(&mut mappings).map_err(OwnListError::Refused)?;
         self.write(mappings).map_err(OwnListError::Files)?;

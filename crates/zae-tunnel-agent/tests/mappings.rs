@@ -432,3 +432,38 @@ fn a_list_of_a_tunnel_that_is_not_there_is_empty_and_is_not_made() {
     assert!(matches!(added, Err(OwnListError::Files(_))), "{added:?}");
     assert!(!home.path().join("tunnels").exists());
 }
+
+/// A program that is being started has for a moment whatever file is open here.
+#[cfg(unix)]
+#[test]
+fn a_change_that_is_made_is_served_though_programs_are_started_meanwhile() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("tunnels/id-of-home");
+    fs::create_dir_all(&folder).unwrap();
+    let tunnels = Tunnels::new(home.path().join("tunnels"));
+    let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
+    let done = AtomicBool::new(false);
+
+    let stale = thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !done.load(Ordering::SeqCst) {
+                    let mut program = std::process::Command::new("true");
+                    program.status().unwrap();
+                }
+            });
+        }
+        let agents = list();
+        let stale = (0..100).find(|_| {
+            list().change(|all| all.add(mapped("web", "8080"))).unwrap();
+            let served = agents.target("web").is_some();
+            let name = "web".parse().unwrap();
+            list().change(|all| all.remove(&name)).unwrap();
+            !served || agents.target("web").is_some()
+        });
+        done.store(true, Ordering::SeqCst);
+        stale
+    });
+
+    assert_eq!(stale, None);
+}
