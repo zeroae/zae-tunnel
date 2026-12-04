@@ -25,7 +25,7 @@ use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Listening, Shown, show};
+use zae_tunnel_rust_example::{Listening, Shown, hold, show};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -135,6 +135,28 @@ async fn the_example_shows_what_listening_starts() {
     let listening = Listening::start(ends.client.broker(), token, "hoem", &mappings, |_| {});
     let error = listening.await.err();
     assert_eq!(error, Some(Error::NoSuchMapping("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let time = Duration::from_secs(8);
+
+    let held = hold(ends.client.broker(), token, "home", "echo", time).await;
+
+    let held = held.unwrap();
+    assert!((7..=9).contains(&held.echoes), "{held:?}");
+    assert_eq!(held.count.sessions, 1);
+    assert!((2..=6).contains(&held.count.further_grants), "{held:?}");
+    let count = format!("further grants: {}", held.count.further_grants);
+    assert!(held.to_string().ends_with(&count), "{held}");
+
+    ends.state().gives_no_more = true;
+    let error = hold(ends.client.broker(), token, "home", "echo", time).await;
+    assert_eq!(error, Err(Error::Refused(Refusal::GrantExpired)));
 }
 
 #[tokio::test]
