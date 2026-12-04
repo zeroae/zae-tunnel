@@ -273,6 +273,21 @@ impl Multiplexer {
         true
     }
 
+    /// Gives up what a stream holds, and sends no more of it, nor its end. Says whether
+    /// it is there still: it is over if both ends had finished it.
+    pub(crate) fn mute(&mut self, stream: StreamId) -> bool {
+        let id = stream;
+        let Ok(stream) = self.live(id) else {
+            return false;
+        };
+        if stream.fin_sent && stream.peer_finished {
+            self.forget(id);
+            return false;
+        }
+        stream.mute();
+        true
+    }
+
     /// Asks the peer for a pong of this value. It takes the place of a ping that
     /// has no answer yet.
     pub fn ping(&mut self, value: u32) {

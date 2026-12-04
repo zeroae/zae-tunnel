@@ -98,8 +98,14 @@ impl Stream {
     /// Gives up what it holds.
     pub(super) fn reset(&mut self, phase: Phase) {
         self.phase = phase;
+        self.mute();
+    }
+
+    /// Gives up what it holds, and sends no more.
+    pub(super) fn mute(&mut self) {
         self.unread = VecDeque::new();
         self.unsent = VecDeque::new();
+        self.finished = self.fin_sent;
         self.readable = false;
         self.writable = false;
     }
