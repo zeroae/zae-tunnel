@@ -16,6 +16,8 @@ pub(super) struct Link {
     owed: Option<u64>,
     /// When the other end was last heard, or the connection began.
     quiet: u64,
+    /// When the other end was last heard, whatever connections began since.
+    heard: u64,
     /// A connection was dead, and the other end was not heard since.
     silent: bool,
 }
@@ -74,6 +76,7 @@ impl Link {
         self.wait = 0;
         self.silent = false;
         self.quiet = now;
+        self.heard = now;
         self.owed = (owes && self.up).then_some(now);
     }
 
@@ -90,6 +93,11 @@ impl Link {
     /// Since when the other end is quiet, where it owes nothing.
     pub(super) fn quiet(&self) -> Option<u64> {
         (self.up && self.owed.is_none()).then_some(self.quiet)
+    }
+
+    /// When the other end was last heard.
+    pub(super) fn heard_at(&self) -> u64 {
+        self.heard
     }
 
     /// When the driver is to be asked for a connection.

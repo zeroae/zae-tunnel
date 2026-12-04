@@ -401,6 +401,14 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         sent && self.unsent.is_empty() && self.session.is_answered()
     }
 
+    /// For how long the other end has not been heard, over whatever connections there
+    /// were meanwhile. An other end that is there is pinged, so what says nothing for long
+    /// is away, or keeps nothing of the session any more.
+    pub fn unheard(&mut self, now: UnixMillis) -> Duration {
+        self.pass(now);
+        Duration::from_millis(self.session.unheard())
+    }
+
     /// The way in for all but the streams. Take all that comes out after each call.
     pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) {
         self.pass(now);
