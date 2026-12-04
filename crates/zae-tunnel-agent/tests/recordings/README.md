@@ -4,14 +4,14 @@ What crosses between the agent and AWS's services, and between it and the broker
 
 These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04. To replace them, run it again as below.
 
-| File               | What crossed                                         |
-| ------------------ | ---------------------------------------------------- |
-| `register.jsonl`   | A registration                                       |
-| `code-used.jsonl`  | A registration with a code that was used             |
-| `online.jsonl`     | A run of the agent with one tunnel                   |
-| `session.jsonl`    | Such a run, in which somebody starts a shell session |
-| `report.jsonl`     | A report to the broker of a tunnel with one mapping  |
-| `deregister.jsonl` | The box's request to the broker to remove its tunnel |
+| File                 | What crossed                                                                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register.jsonl`     | A registration                                                                                                                                                                                                                  |
+| `code-used.jsonl`    | A registration with a code that was used                                                                                                                                                                                        |
+| `online.jsonl`       | A run of the agent with one tunnel                                                                                                                                                                                              |
+| `session.jsonl`      | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
+| `report.jsonl`       | A report to the broker of a tunnel with one mapping                                                                                                                                                                             |
+| `deregister.jsonl`   | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
 | `node-removed.jsonl` | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
 
 ## A live run
