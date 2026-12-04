@@ -1,7 +1,7 @@
 name: Probe 90 (throwaway)
 
-# Does AWS's agent run and register on a GitHub-hosted runner? A throwaway branch,
-# never merged (#90).
+# Does AWS's agent run and register in Docker on a GitHub-hosted runner, as
+# scripts/pairings/run.mjs runs it? A throwaway branch, never merged (#90).
 on:
   push:
     branches: [probe/90-aws-agent-runner]
@@ -14,28 +14,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - run: uname -a; cat /etc/os-release | head -3; id; systemctl --version | head -1
-      - run: |
-          curl -fsSL -o agent.deb https://s3.us-east-1.amazonaws.com/amazon-ssm-us-east-1/3.3.5828.0/debian_amd64/amazon-ssm-agent.deb
-          sudo dpkg -i agent.deb
-          sudo systemctl stop amazon-ssm-agent || true
-          amazon-ssm-agent -version || sudo amazon-ssm-agent -version
+      - run: docker version --format '{{.Server.Version}}'; which dpkg-deb aws
+      - run: curl -fsSL -o "$RUNNER_TEMP/agent.deb" https://s3.us-east-1.amazonaws.com/amazon-ssm-us-east-1/3.3.5828.0/debian_amd64/amazon-ssm-agent.deb
       - env:
           ACTIVATION: ${{ secrets.PROBE_90_ACTIVATION }}
         run: |
           read -r id code <<<"$ACTIVATION"
           echo "::add-mask::$code"
-          sudo amazon-ssm-agent -register -id "$id" -code "$code" -region us-east-1 -y
-          sudo systemctl start amazon-ssm-agent
+          image="ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
+          docker run --detach --rm --name agent --network host \
+            --volume "$RUNNER_TEMP/agent.deb:/tmp/amazon-ssm-agent.deb:ro" \
+            --volume /etc/ssl/certs:/etc/ssl/certs:ro "$image" sleep infinity
+          docker exec agent dpkg -i /tmp/amazon-ssm-agent.deb
+          ZAE_ACTIVATION_CODE="$code" docker exec --env ZAE_ACTIVATION_CODE agent sh -c \
+            'amazon-ssm-agent -register -id "$1" -code "$ZAE_ACTIVATION_CODE" -region us-east-1 -y' register "$id"
+          docker exec --detach agent amazon-ssm-agent
       - run: |
           nohup python3 -m http.server 8080 --bind 127.0.0.1 >http.log 2>&1 &
-          sleep 60
-          sudo cat /var/lib/amazon/ssm/registration; echo
-          sudo tail -n 60 /var/log/amazon/ssm/amazon-ssm-agent.log
+          sleep 45
+          docker exec agent tail -n 30 /var/log/amazon/ssm/amazon-ssm-agent.log
       - run: |
           # Held up so that a session can be tried from outside.
-          for i in $(seq 1 20); do sleep 60; echo "minute $i"; sudo grep -c -i -E "session|datachannel" /var/log/amazon/ssm/amazon-ssm-agent.log || true; done
+          for i in $(seq 1 20); do sleep 60; echo "minute $i"; done
       - if: always()
         run: |
-          sudo grep -i -E "error|session|registr|online|ssmmessages" /var/log/amazon/ssm/amazon-ssm-agent.log | tail -n 80
+          docker exec agent grep -i -E "error|session" /var/log/amazon/ssm/amazon-ssm-agent.log | tail -n 40 || true
           cat http.log || true
