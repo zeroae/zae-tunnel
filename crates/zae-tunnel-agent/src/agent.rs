@@ -41,6 +41,9 @@ pub struct Settings {
     pub unreachable: Duration,
     /// What it waits at most after a service that refused.
     pub refused: Duration,
+    /// How long the service refuses a session another channel before that session is taken
+    /// to have ended.
+    pub gone: Duration,
     /// How long the service has to act on each step of a session's close.
     pub settle: Duration,
     /// Of each session's core.
@@ -59,6 +62,7 @@ impl Default for Settings {
             retry: Duration::from_secs(1),
             unreachable: Duration::from_secs(60),
             refused: Duration::from_secs(15 * 60),
+            gone: Duration::from_secs(5 * 60),
             settle: Duration::from_secs(1),
             tunnel: tunnel::Settings::default(),
         }

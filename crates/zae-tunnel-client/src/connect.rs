@@ -3,7 +3,6 @@
 use std::{
     io,
     pin::Pin,
-    sync::Arc,
     task::{Context, Poll},
 };
 
@@ -17,7 +16,7 @@ use zae_tunnel_native::{
 };
 use zae_tunnel_types::Target;
 
-use crate::{Client, Error, error::words, session::Session, tunnels::target};
+use crate::{Client, Error, error::words, kept::Use, tunnels::target};
 
 /// One stream of bytes to an app on a box, over which a program talks to it as over a
 /// connection of its own. What crosses the network is encrypted, and only the box can
@@ -33,8 +32,7 @@ use crate::{Client, Error, error::words, session::Session, tunnels::target};
 #[derive(Debug)]
 pub struct Stream {
     stream: driver::Stream,
-    /// A client that is made meanwhile shares it.
-    _session: Arc<Session>,
+    _using: Use,
 }
 
 impl Client {
@@ -50,11 +48,11 @@ impl Client {
 
     /// Opens a stream to a mapping.
     pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
-        let session = self.session(target).await?;
-        session.granted(self, &target.mapping).await?;
+        let using = self.session(target).await?;
+        using.session.granted(self, &target.mapping).await?;
         Ok(Stream {
-            stream: session.open(&target.mapping)?,
-            _session: session,
+            stream: using.session.open(&target.mapping)?,
+            _using: using,
         })
     }
 }

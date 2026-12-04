@@ -1,12 +1,12 @@
 //! One tunnel, kept online.
 
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::{Arc, Mutex, PoisonError},
 };
 
 use tokio::{
-    sync::{Semaphore, watch},
+    sync::{Semaphore, oneshot, watch},
     task::JoinSet,
     time::sleep,
 };
@@ -33,8 +33,7 @@ use crate::{
 /// How many sessions of a tunnel are served at once. One more is closed.
 const SERVING: usize = 256;
 
-/// How many are closed at once, and how often each is tried, whether to serve it or to
-/// close it.
+/// How many are closed at once, and how often each is tried.
 const CLOSING: usize = 32;
 const ATTEMPTS: u32 = 4;
 
@@ -310,7 +309,10 @@ impl Tunnel {
                 }
                 self.turn_away(session_id, &session_type, sessions)
             }
-            control::Event::Closed { .. } => None,
+            control::Event::Closed { session_id } => {
+                sessions.over(&session_id);
+                None
+            }
             control::Event::Other(kind) => {
                 self.say(Event::Ignored(words(&kind)));
                 None
@@ -334,6 +336,7 @@ impl Tunnel {
             return self.turn_away(session_id, PORT, sessions);
         };
         sessions.remember(&session_id, Fate::Served);
+        let over = sessions.until_over(&session_id);
         let tunnel = self.clone();
         sessions.running.spawn(async move {
             let _permit = permit;
@@ -341,8 +344,11 @@ impl Tunnel {
                 session_id: session_id.clone(),
                 properties,
             };
-            let open = async |client_id: String| tunnel.channel(&session_id, &client_id).await;
-            match tunnel.server.serve(started, open).await {
+            let open = |client_id: String| {
+                let (tunnel, session_id) = (&tunnel, &session_id);
+                async move { tunnel.channel(session_id, &client_id).await }
+            };
+            match tunnel.server.serve(started, open, over).await {
                 Ok(()) => None,
                 Err(error) => {
                     tunnel.say(Event::SessionNotOpened(error));
@@ -359,25 +365,12 @@ impl Tunnel {
         session_id: &str,
         client_id: &str,
     ) -> Result<(WebSocket, String), Error> {
-        let mut backoff = Backoff::new(self.settings.retry);
-        let mut attempt = 1;
-        loop {
-            let channel = Channel::Data {
-                session_id,
-                client_id,
-            };
-            let opened = match self.node.token(&channel).await {
-                Ok(token) => self.node.open(&channel).await.map(|socket| (socket, token)),
-                Err(error) => Err(error),
-            };
-            match opened {
-                Err(error) if attempt < ATTEMPTS => {
-                    attempt += 1;
-                    wait(backoff.next(self.settings.longest(&error))).await;
-                }
-                opened => return opened,
-            }
-        }
+        let channel = Channel::Data {
+            session_id,
+            client_id,
+        };
+        let token = self.node.token(&channel).await?;
+        Ok((self.node.open(&channel).await?, token))
     }
 
     /// Closes a session that is not served, and gives what says so to AWS.
@@ -480,6 +473,8 @@ struct Sessions {
     known: VecDeque<(String, Fate)>,
     /// Each ends with the session, where that could not be served or closed.
     running: JoinSet<Option<String>>,
+    /// What tells those that are served that AWS says they are over.
+    served: HashMap<String, oneshot::Sender<()>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -494,6 +489,22 @@ impl Sessions {
             if let Ok(Some(not_taken_up)) = ended {
                 self.known.retain(|(known, _)| *known != not_taken_up);
             }
+        }
+    }
+
+    /// AWS says that a session is over.
+    fn over(&mut self, session_id: &str) {
+        self.served.remove(session_id);
+    }
+
+    /// Waits until AWS says that a session is over, or as long as the tunnel runs.
+    fn until_over(&mut self, session_id: &str) -> impl Future<Output = ()> + use<> {
+        self.served.retain(|_, served| !served.is_closed());
+        let (tell, told) = oneshot::channel();
+        self.served.insert(session_id.to_owned(), tell);
+        async {
+            // What is not told is dropped.
+            let _ = told.await;
         }
     }
 

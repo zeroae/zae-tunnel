@@ -442,7 +442,8 @@ impl State {
     /// Who answers a call that is about sessions, once API Gateway took its token.
     fn sessions(&mut self, path: &str, headers: &HeaderMap) -> Option<(String, &'static str)> {
         let sessions = self.sessions.clone()?;
-        let is_one = matches!(path, "/check" | "/sessions" | "/grants");
+        let calls = ["/check", "/sessions", "/grants", "/resume", "/terminate"];
+        let is_one = calls.contains(&path);
         (is_one && self.lets_in(headers)).then_some(sessions)
     }
 

@@ -744,7 +744,9 @@ fn how_long_an_end_was_not_heard_is_counted_over_its_connections() {
         let now = cores.now;
         cores.client.poll(now);
         cores.client.handle(now, Input::Disconnected);
-        cores.client.handle(now, Input::Connected { token: "token" });
+        cores
+            .client
+            .handle(now, Input::Connected { token: "token" });
         cores.client.outgoing.clear();
     }
     assert_eq!(unheard(&mut cores, End::Client), 40);

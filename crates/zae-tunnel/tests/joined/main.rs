@@ -3,6 +3,7 @@
 //! there is no AWS, and nothing that acts as its session service.
 
 mod ends;
+mod recovery;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -265,7 +266,7 @@ async fn clients_that_connect_at_the_same_time_share_a_session_and_the_next_afte
     let (stream, _, _) = connect().await;
     assert_eq!(ends.state().asked.len(), 1);
 
-    ends.cut();
+    ends.end_sessions();
     read_to_end(stream).await.unwrap_err();
     connect().await;
     assert_eq!(ends.state().asked.len(), 2);
@@ -514,7 +515,7 @@ async fn a_session_that_is_over_is_not_used_again() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
     let stream = ends.client.connect("home", "echo").await.unwrap();
-    ends.cut();
+    ends.end_sessions();
     read_to_end(stream).await.unwrap_err();
 
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
@@ -973,7 +974,7 @@ async fn a_stream_whose_session_is_gone_says_so_at_both_ends() {
     let mut had = [0; 5];
     connection.read_exact(&mut had).await.unwrap();
 
-    ends.cut();
+    ends.end_sessions();
 
     let error = read_to_end(stream).await.unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
@@ -1188,7 +1189,7 @@ async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
     connection.write_all(b"hello").await.unwrap();
     let mut answer = [0; 5];
     connection.read_exact(&mut answer).await.unwrap();
-    ends.cut();
+    ends.end_sessions();
     let lost = end_of(&mut connection).await;
     assert_eq!(lost, io::ErrorKind::ConnectionReset);
     let last = reported.all(3).await.pop().unwrap();
@@ -1249,7 +1250,7 @@ async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
     let (mut here, mut there) = through(&listener, &app).await;
     there.shutdown().await.unwrap();
     assert_eq!(here.read(&mut [0]).await.unwrap(), 0);
-    ends.cut();
+    ends.end_sessions();
     let lost = reported.all(1).await;
     assert!(matches!(lost[..], [Error::SessionLost(_)]), "{lost:?}");
     // Not every system tells of it before something is sent.

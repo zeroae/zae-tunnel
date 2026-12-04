@@ -472,7 +472,7 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
     let mut said = connected.says().await;
     assert_eq!(said, "refused: mapping unknown");
     // The broker's.
-    ends.cut();
+    ends.end_sessions();
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
     while said != "tunnel offline: why" {
         let refusal = (409, refusal.clone());
@@ -541,9 +541,12 @@ async fn connect_listens_where_it_is_told() {
 #[cfg(unix)]
 #[tokio::test]
 async fn connect_runs_until_it_is_stopped() {
-    let (deployment, home, _ends) = signed_in_with_an_agent().await;
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("http").await;
     let connect = ["connect", &*deployment.url, "home", "http"];
     let mut connected = Connected::start(program(home.path(), &connect)).await;
+    let answer = connected.fetch("/source/24").await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
 
     let pid = connected.program.id().unwrap().try_into().unwrap();
     let pid = rustix::process::Pid::from_raw(pid).unwrap();
@@ -555,6 +558,10 @@ async fn connect_runs_until_it_is_stopped() {
     let rest = connected.rest.next_line().await.unwrap();
     assert_eq!(rest.as_deref(), Some("Stopped."));
     TcpStream::connect(connected.address).await.unwrap_err();
+    // Its session is over.
+    let terminated = json!({"session": "session-1"});
+    assert_eq!(ends.state().terminated, [terminated]);
+    assert!(ends.state().served().is_empty());
 }
 
 #[tokio::test]

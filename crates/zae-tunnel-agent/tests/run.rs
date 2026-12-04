@@ -232,6 +232,81 @@ async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
     );
 }
 
+/// A box whose agent serves a session that no client has come to yet, with as long as a
+/// client has to come.
+async fn serving(aws: &Aws, settings: zae_tunnel_agent::Settings) -> Box {
+    let mut a_box = Box::new();
+    a_box.register(aws, "home").await;
+    a_box.start_on(aws.service(), settings);
+    a_box
+        .until(aws, "home", |event| *event == Event::Online)
+        .await;
+    aws.start_session("a@example.com-1", "Port");
+    let opened = |state: &Inner| state.asked("GET data-channel").len() == 2;
+    aws.until("its channel is open", opened).await;
+    a_box
+}
+
+fn refused(event: &Event) -> bool {
+    matches!(event, Event::SessionRefused(_))
+}
+
+#[tokio::test]
+async fn a_session_that_aws_says_is_closed_ends_at_once() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let mut a_box = serving(&aws, settings()).await;
+    let began = std::time::Instant::now();
+
+    let closed = json!({"MessageType": "channel_closed", "SessionId": "a@example.com-1"});
+    aws.say("channel_closed", closed);
+
+    a_box.until(&aws, "home", refused).await;
+    assert!(began.elapsed() < Duration::from_secs(5));
+    // It is over, so the agent says nothing more of it.
+    let said = aws.state().sessions["a@example.com-1"].clone();
+    assert!(!said.iter().any(|it| it == "Terminating"), "{said:?}");
+    a_box.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_whose_channel_aws_refuses_for_long_enough_has_ended() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let settings = zae_tunnel_agent::Settings {
+        gone: Duration::from_millis(300),
+        ..settings()
+    };
+    let mut a_box = serving(&aws, settings).await;
+    let began = std::time::Instant::now();
+
+    let refusal = json!({"__type": "ValidationException", "message": "no such session"});
+    aws.refuse("POST data-channel", 400, refusal);
+    aws.drop_channels();
+
+    a_box.until(&aws, "home", refused).await;
+    assert!(began.elapsed() < Duration::from_secs(8));
+    assert!(aws.state().asked("POST data-channel").len() >= 3);
+    a_box.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_whose_channel_cannot_be_reached_is_asked_for_again_and_again() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let settings = zae_tunnel_agent::Settings {
+        gone: Duration::from_millis(300),
+        ..settings()
+    };
+    let mut a_box = serving(&aws, settings).await;
+
+    aws.refuse("POST data-channel", 503, json!({}));
+    aws.drop_channels();
+
+    // For longer than a channel that is refused.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(aws.state().asked("POST data-channel").len() >= 4);
+    assert!(!a_box.events("home").iter().any(refused));
+    a_box.stop().await;
+}
+
 #[tokio::test]
 async fn a_session_is_taken_up_after_a_call_that_fails_and_one_that_cannot_be_is_told_of() {
     let aws = Aws::replay(&["register", "session", "report"]).await;

@@ -7,7 +7,11 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak},
+    pin::pin,
+    sync::{
+        Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -17,8 +21,9 @@ use zae_tunnel_types::{Target, TunnelName};
 
 use crate::{
     AccessToken, Client, Error,
+    backoff::turn_of,
     once::Once,
-    session::{Session, stopped},
+    session::{Session, closed, stopped},
 };
 
 /// What a session is shared by.
@@ -59,7 +64,8 @@ impl Client {
         loop {
             let token = self.access_token().await?;
             let Some(person) = person_of(&token) else {
-                return self.start(&token, target).await.map(Arc::new);
+                let turn = self.turn(&target.tunnel);
+                return self.start(token, target, &turn).await.map(Arc::new);
             };
             let key = Key {
                 runtime: runtime::Handle::current().id(),
@@ -69,21 +75,30 @@ impl Client {
             };
             let waiting = waiting(&key);
             let own = Arc::new(Mutex::new(None));
-            let mut starts = false;
+            let starts = AtomicBool::new(false);
             let starting = || {
-                starts = true;
+                starts.store(true, Ordering::Relaxed);
+                let turn = turn_of((key.broker.clone(), key.person.clone(), key.tunnel.clone()));
                 let (client, target) = (self.clone(), target.clone());
                 let (own, waiting) = (own.clone(), waiting.clone());
                 async move {
-                    let started = client.start(&token, &target).await.map(Arc::new);
+                    let started = client.start(token, &target, &turn).await.map(Arc::new);
                     *locked(&waiting) = started.as_ref().ok().cloned();
                     let there = started.as_ref().map(Arc::downgrade).map_err(|_| ());
                     *locked(&own) = Some(started);
                     there
                 }
             };
-            let there = SESSIONS.get(key.clone(), goes_on, starting).await;
-            if starts {
+            let mut getting = pin!(SESSIONS.get(key.clone(), goes_on, starting));
+            let there = tokio::select! {
+                there = &mut getting => there,
+                () = self.closed() => match starts.load(Ordering::Relaxed) {
+                    // It stops by itself.
+                    true => getting.await,
+                    false => return Err(closed()),
+                },
+            };
+            if starts.load(Ordering::Relaxed) {
                 return locked(&own).take().unwrap_or_else(|| Err(stopped()));
             }
             let there = there.and_then(Result::ok);
@@ -116,7 +131,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Whose a token says that it is.
-fn person_of(token: &AccessToken) -> Option<String> {
+pub(crate) fn person_of(token: &AccessToken) -> Option<String> {
     #[derive(Deserialize)]
     struct Claims {
         sub: String,
