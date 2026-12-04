@@ -12,6 +12,7 @@ These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for
 | `session.jsonl`    | Such a run, in which somebody starts a shell session |
 | `report.jsonl`     | A report to the broker of a tunnel with one mapping  |
 | `deregister.jsonl` | The box's request to the broker to remove its tunnel |
+| `node-removed.jsonl` | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
 
 ## A live run
 
