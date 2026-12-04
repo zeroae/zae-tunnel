@@ -62,8 +62,15 @@ export async function signInOnPage(address, username, password) {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,
   });
-  const back = isRedirect(posted) && new URL(posted.headers.get("location"));
-  if (!back || !["127.0.0.1", "[::1]", "localhost"].includes(back.hostname)) {
+  const back =
+    isRedirect(posted) && new URL(posted.headers.get("location"), url);
+  // Away from the page's own site, to the command line on this machine.
+  const loopback = ["127.0.0.1", "[::1]", "localhost"];
+  if (
+    !back ||
+    back.origin === url.origin ||
+    !loopback.includes(back.hostname)
+  ) {
     // Not the page's text: it may hold the name that was tried.
     throw new Error(
       `the sign-in was refused: the page answered ${posted.status}, not a redirect to this machine`,

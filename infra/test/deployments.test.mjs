@@ -362,13 +362,15 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
           ],
         },
       },
-      // A push to main and a run started by hand on main. Not a tag, nor a pull
-      // request, nor a job with an environment.
+      // A run of the examples' workflow on main. Not a tag, nor a pull request, nor
+      // a job with an environment, nor another workflow.
       Condition: {
         StringEquals: {
           [`${issuer}:aud`]: "sts.amazonaws.com",
           [`${issuer}:sub`]:
             "repo:zeroae@11018406/zae-tunnel@1480117930:ref:refs/heads/main",
+          [`${issuer}:job_workflow_ref`]:
+            "zeroae/zae-tunnel/.github/workflows/examples.yml@refs/heads/main",
         },
       },
     },

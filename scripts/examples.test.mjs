@@ -6,7 +6,9 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import {
   content,
+  refuseNew,
   report,
+  run,
   sessionsProblem,
   start,
   stopAll,
@@ -220,4 +222,65 @@ test("a program that a step started and left running is stopped with the rest", 
   await stopAll();
 
   assert.equal(left.running, false);
+});
+
+test("a program's last line is read before its exit is", async () => {
+  // More than a pipe holds before it, so that the exit can come while the line is in it.
+  const once = [
+    "-e",
+    "process.stdout.write(`${'x'.repeat(1 << 20)}\\ndone\\n`)",
+  ];
+  for (let time = 0; time < 20; time += 1) {
+    const quick = start("quick", process.execPath, once, { log: () => {} });
+    assert.equal(await quick.line(/^done$/, 10_000), "done");
+  }
+});
+
+test("a program that runs to its end is stopped with the rest too, and its output is in its failure", async () => {
+  const slow = ["-e", "console.log('a report'); setInterval(() => {}, 1000)"];
+  const running = run(process.execPath, slow, { timeout: 20_000 });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  await stopAll();
+
+  const late = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("it was not stopped")), 5_000),
+  );
+  await assert.rejects(
+    Promise.race([running, late]),
+    /was stopped by SIGTERM: \na report$/,
+  );
+});
+
+test("a refused sign-in that is sent elsewhere on the page's site fails as refused", async (t) => {
+  const site = await serve(t, (request, response) => {
+    if (request.method === "GET") {
+      return response.end(
+        '<form method="post" action="/login" id="primary-form"><input name="csrf" value="c"/></form>',
+      );
+    }
+    response.writeHead(302, { location: "/error?error=refused" });
+    response.end();
+  });
+
+  await assert.rejects(
+    signInOnPage(`${site}/login`, "run@example.invalid", "x"),
+    /^Error: the sign-in was refused: the page answered 302, not a redirect to this machine$/,
+  );
+});
+
+// Last: once the run stops, nothing more is started in this process.
+test("once the run is stopped, no program is started", async () => {
+  refuseNew();
+
+  assert.throws(
+    () => start("late", process.execPath, ["-e", ""], { log: () => {} }),
+    /^Error: the run is stopping: late is not started$/,
+  );
+  await assert.rejects(
+    run(process.execPath, ["-e", ""]),
+    /the run is stopping: .* is not started$/,
+  );
+  // The teardown's own programs still run.
+  await run(process.execPath, ["-e", ""], { undoing: true });
 });

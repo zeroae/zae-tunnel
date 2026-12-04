@@ -35,6 +35,7 @@ import { freshPassword, nodeKnown, sessions, stackOutputs } from "./aws.mjs";
 import {
   answersEcho,
   content,
+  refuseNew,
   report,
   run,
   sessionsProblem,
@@ -83,6 +84,9 @@ async function main([folder]) {
     });
   const zae = (folder, ...args) =>
     run(program("zae-tunnel"), args, { env: env(folder) });
+  // What the teardown runs, which a run that is stopping still lets start.
+  const undo = (folder, ...args) =>
+    run(program("zae-tunnel"), args, { env: env(folder), undoing: true });
 
   const teardown = new Teardown();
   teardown.add("removing the run's folder", () =>
@@ -92,6 +96,8 @@ async function main([folder]) {
   teardown.add("stopping the programs still running", stopAll);
   const stopped = (signal) => {
     log(`stopped by ${signal}: removing what the run made`);
+    // What main goes on with meanwhile starts nothing, and what it started is stopped.
+    refuseNew();
     stopAll()
       .then(() => teardown.run(log))
       .finally(() => process.exit(1));
@@ -136,11 +142,11 @@ async function main([folder]) {
     await signInOnPage(address, outputs.ExamplesUser, password);
     await signingIn.line(/^Signed in to /, 30_000);
     await signingIn.stop();
-    teardown.add("signing out", () => zae(me, "sign-out", broker));
+    teardown.add("signing out", () => undo(me, "sign-out", broker));
 
     // 2. What an earlier run left: the test user is the run's alone.
     const tunnels = async () =>
-      tunnelNames((await zae(me, "tunnels", broker)).stdout);
+      tunnelNames((await undo(me, "tunnels", broker)).stdout);
     for (const left of await tunnels()) {
       log(`removing ${left}, which an earlier run left`);
       await zae(me, "remove", broker, left);
@@ -158,7 +164,7 @@ async function main([folder]) {
     ).stdout.trim();
     teardown.add(`removing ${name}`, async () => {
       if ((await tunnels()).includes(name))
-        await zae(me, "remove", broker, name);
+        await undo(me, "remove", broker, name);
       if ((await tunnels()).includes(name))
         throw new Error(`${name} is still listed`);
     });

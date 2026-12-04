@@ -44,6 +44,9 @@ usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
        zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]
        zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>";
 
+/// The commands, none of which is a broker's URL.
+const COMMANDS: [&str; 5] = ["listen", "hold", "transfer", "cut", "subset"];
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let arguments: Vec<_> = env::args().skip(1).collect();
@@ -57,7 +60,7 @@ async fn main() -> ExitCode {
             };
             run_subset(broker, tunnel, [echo, sink, source], bytes).await
         }
-        [broker, tunnel, mapping] if !["listen", "hold", "cut"].contains(&broker.as_str()) => {
+        [broker, tunnel, mapping] if !COMMANDS.contains(&broker.as_str()) => {
             connect(broker, tunnel, mapping).await
         }
         [cuts, broker, tunnel, mapping, seconds @ ..] if cuts == "cut" && seconds.len() <= 1 => {

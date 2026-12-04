@@ -1,24 +1,30 @@
-name: The examples' short subset, by hand
+name: The examples' short subset
 
-# The short subset that every merge to main runs after its deploy
-# (.github/workflows/deploy-test.yml, the jobs examples-build and examples), against the
-# test deployment as it is, on the runner chosen. Its jobs' steps are the same as
-# those, as scripts/repository.test.mjs checks. Run it on main: the role lets in no
-# other branch.
+# The short subset of the examples against the test deployment as it is
+# (scripts/examples/run.mjs). deploy-test.yml starts it on Linux after each deploy to
+# main; start it by hand on main for Windows or macOS. Its run's role lets in a job of
+# this workflow on main alone, and the deploy role lets in none: its programs are
+# built from dependencies.
 on:
   workflow_dispatch:
     inputs:
-      runner:
-        description: The runner, and so the system
+      system:
+        description: The system it runs on
         type: choice
-        default: windows-latest
+        default: linux
         options:
-          - ubuntu-latest
-          - windows-latest
-          - macos-latest
+          - linux
+          - windows
+          - macos
 
 permissions:
   contents: read
+
+# One run at a time: each gives the test user a fresh password, and removes the tunnels
+# an earlier run left. One that waits gives way to a newer one; none that runs is cut off.
+concurrency:
+  group: examples
+  cancel-in-progress: false
 
 # Bash on Windows too, as the steps are written.
 defaults:
@@ -26,8 +32,9 @@ defaults:
     shell: bash
 
 jobs:
+  # The programs, built as the deploy's are: with no token and no secret.
   build:
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.system != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,16 +58,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The run, with the role of the test deployment's that lets in this workflow alone.
   run:
     needs: build
     permissions:
       contents: read
       id-token: write
-    runs-on: ${{ inputs.runner }}
+    # Not a Spot one, which AWS may take back while the run's tunnel is up.
+    runs-on: ${{ inputs.system != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-run-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 20
-    concurrency:
-      group: examples
-      cancel-in-progress: false
     steps:
       - name: The role to run with is set
         env:
@@ -73,6 +79,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The run needs a recent Node: Headers.getSetCookie and others.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
       - run: scripts/check-toolset.sh node aws curl tar
       # Not into the checkout, where it could take the place of what runs below.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

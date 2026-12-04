@@ -404,38 +404,65 @@ test("the test deployment is deployed by a push to main and nothing else", () =>
   const { on, jobs } = deployTest();
 
   assert.deepEqual(on, { push: { branches: ["main"] } });
-  assert.deepEqual(Object.keys(jobs), [
-    "build",
-    "deploy",
-    "examples-build",
-    "examples",
-  ]);
+  assert.deepEqual(Object.keys(jobs), ["build", "deploy", "examples"]);
   assert.equal(jobs.deploy.needs, "build");
 });
 
-const examplesByHand = () => parse(read(".github/workflows/examples.yml"));
+const examplesRun = () => parse(read(".github/workflows/examples.yml"));
 const steps = (job) =>
   job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
 
-test("the short subset of the examples runs after each deploy, and holds AWS's credentials only once it has built", () => {
-  const { jobs } = deployTest();
-  const build = jobs["examples-build"];
-  const run = jobs.examples;
+test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
+  const { examples } = deployTest().jobs;
 
-  assert.deepEqual(run.needs, ["deploy", "examples-build"]);
-  assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
-  assert.equal(run.environment, undefined);
+  assert.equal(examples.needs, "deploy");
+  assert.deepEqual(examples.permissions, { actions: "write" });
+  assert.deepEqual(examples.steps, [
+    {
+      env: { GH_TOKEN: "${{ github.token }}" },
+      run: 'gh workflow run examples.yml --repo "$GITHUB_REPOSITORY" --ref main -f system=linux',
+    },
+  ]);
+});
+
+test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, one at a time", () => {
+  const { on, permissions, concurrency, defaults, jobs } = examplesRun();
+
+  // A run started by the deploy's GitHub token: of all events, only this one starts
+  // another workflow.
+  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
+  const { system } = on.workflow_dispatch.inputs;
+  assert.deepEqual(system.options, ["linux", "windows", "macos"]);
+  assert.equal(system.default, "linux");
+  assert.deepEqual(permissions, { contents: "read" });
+  // One that waits gives way to a newer one; none that runs is cut off.
+  assert.deepEqual(concurrency, {
+    group: "examples",
+    "cancel-in-progress": false,
+  });
+  assert.equal(defaults.run.shell, "bash");
+  assert.deepEqual(Object.keys(jobs), ["build", "run"]);
+  assert.doesNotMatch(jobs.run["runs-on"], /spot/);
+});
+
+test("the examples' run builds with no token, and holds AWS's credentials only for what was built", () => {
+  const { build, run } = examplesRun().jobs;
+
   assert.equal(build.permissions, undefined);
   assert.doesNotMatch(
     JSON.stringify(build),
     /\bsecrets\b|configure-aws-credentials|id-token/i,
   );
+  assert.equal(run.needs, "build");
+  assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
+  // With an environment its token's subject is not the one the role lets in.
+  assert.equal(run.environment, undefined);
   // It runs the programs that were built, and builds and installs nothing itself.
   assert.doesNotMatch(
     JSON.stringify(run),
     /\b(cargo|pnpm|npm|rustup)\b|install-rust/,
   );
-  assert.deepEqual(
+  assert.equal(
     steps(run).at(-1),
     'node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
   );
@@ -448,12 +475,10 @@ test("the short subset of the examples runs after each deploy, and holds AWS's c
     uses?.startsWith("aws-actions/configure-aws-credentials@"),
   ).with;
   assert.equal(signIn["role-to-assume"], "${{ steps.role.outputs.arn }}");
-  assert.doesNotMatch(run["runs-on"], /spot/);
 });
 
 test("the run's role is the test deployment's examples role, in the deploy role's account, and the account's id is masked", () => {
-  const { jobs } = deployTest();
-  const step = jobs.examples.steps.find(({ id }) => id === "role");
+  const step = examplesRun().jobs.run.steps.find(({ id }) => id === "role");
   const output = mkdtempSync(join(tmpdir(), "zae-tunnel-role-"));
   const file = join(output, "output");
   writeFileSync(file, "");
@@ -474,34 +499,6 @@ test("the run's role is the test deployment's examples role, in the deploy role'
     written,
     "arn=arn:aws:iam::123456789012:role/PowerUserPB-zae-tunnel-test-examples-us-east-1\n",
   );
-});
-
-test("the short subset can be run by hand on Linux, Windows and macOS, with the steps that run after a merge", () => {
-  const { on, jobs, defaults, permissions } = examplesByHand();
-  const afterMerge = deployTest().jobs;
-
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
-  assert.deepEqual(on.workflow_dispatch.inputs.runner.options, [
-    "ubuntu-latest",
-    "windows-latest",
-    "macos-latest",
-  ]);
-  assert.deepEqual(permissions, { contents: "read" });
-  assert.equal(defaults.run.shell, "bash");
-  assert.deepEqual(Object.keys(jobs), ["build", "run"]);
-  assert.equal(jobs.run.needs, "build");
-  assert.deepEqual(jobs.run.permissions, afterMerge.examples.permissions);
-  assert.deepEqual(jobs.build.steps, afterMerge["examples-build"].steps);
-  assert.deepEqual(jobs.run.steps, afterMerge.examples.steps);
-});
-
-test("one run of the examples at a time, after a merge or by hand, and none is cancelled", () => {
-  for (const job of [deployTest().jobs.examples, examplesByHand().jobs.run]) {
-    assert.deepEqual(job.concurrency, {
-      group: "examples",
-      "cancel-in-progress": false,
-    });
-  }
 });
 
 test("the deploy holds what signing in to AWS needs and no more, and no stored key", () => {

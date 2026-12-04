@@ -81,12 +81,41 @@ const AUDIENCE = "sts.amazonaws.com";
 // gh api repos/zeroae/zae-tunnel/actions/oidc/customization/sub
 const REPOSITORY = "repo:zeroae@11018406/zae-tunnel@1480117930";
 
-for (const [what, sub] of [
-  ["a push to main", `${REPOSITORY}:ref:refs/heads/main`],
-  ["a release tag", `${REPOSITORY}:ref:refs/tags/v0.1.0`],
+// The workflow a job runs in, as GitHub names it in the token: measured on 2026-12-04,
+// a job of an ordinary workflow holds its own file at its ref.
+const WORKFLOWS = "zeroae/zae-tunnel/.github/workflows";
+const DEPLOY = `${WORKFLOWS}/deploy-test.yml@refs/heads/main`;
+const MAIN = `${REPOSITORY}:ref:refs/heads/main`;
+
+test("the test deployment's deploy on main may assume the deploy role", () => {
+  assert.ok(lets({ aud: AUDIENCE, sub: MAIN, job_workflow_ref: DEPLOY }));
+});
+
+// Its jobs run what dependencies built, so it must reach no further than its own role.
+for (const [what, sub, workflow] of [
+  [
+    "the examples' run on main",
+    MAIN,
+    `${WORKFLOWS}/examples.yml@refs/heads/main`,
+  ],
+  ["another workflow on main", MAIN, `${WORKFLOWS}/checks.yml@refs/heads/main`],
+  ["a job with no workflow named", MAIN, undefined],
+  [
+    "the deploy's workflow file in another repository",
+    MAIN,
+    `zeroae/other/.github/workflows/deploy-test.yml@refs/heads/main`,
+  ],
+  [
+    "a release tag, until a workflow that deploys a release is named",
+    `${REPOSITORY}:ref:refs/tags/v0.1.0`,
+    `${WORKFLOWS}/examples.yml@refs/tags/v0.1.0`,
+  ],
 ]) {
-  test(`${what} may assume the deploy role`, () => {
-    assert.ok(lets({ aud: AUDIENCE, sub }), sub);
+  test(`${what} may not assume the deploy role`, () => {
+    assert.equal(
+      lets({ aud: AUDIENCE, sub, job_workflow_ref: workflow }),
+      false,
+    );
   });
 }
 
@@ -141,7 +170,7 @@ for (const [what, sub, aud = AUDIENCE] of [
   ],
 ]) {
   test(`${what} may not assume the deploy role`, () => {
-    assert.equal(lets({ aud, sub }), false, sub);
+    assert.equal(lets({ aud, sub, job_workflow_ref: DEPLOY }), false, sub);
   });
 }
 

@@ -23,7 +23,7 @@ import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
 import { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
-import { ISSUER, REPOSITORY } from "./github-actions.ts";
+import { ISSUER, REPOSITORY, WORKFLOWS } from "./github-actions.ts";
 
 /** The user that the run of the examples signs in as. No message is sent to it. */
 const EXAMPLES_USER = "examples@example.invalid";
@@ -142,9 +142,10 @@ function examples(stack: Stack, broker: Broker) {
   const role = new Role(scope, "Role", {
     roleName: name,
     permissionsBoundary: boundary(scope),
-    // A push to main and a run started by hand on main. The subject of a tag's ends
-    // in its ref, a pull request's in `:pull_request` and that of a job with an
-    // environment in its name.
+    // A run of the examples' workflow on main, which deploy-test.yml starts after each
+    // deploy. The subject of a tag's ends in its ref, a pull request's in
+    // `:pull_request` and that of a job with an environment in its name. The deploy
+    // role lets in no job of this workflow, whose programs dependencies built.
     assumedBy: new WebIdentityPrincipal(
       stack.formatArn({
         service: "iam",
@@ -156,6 +157,7 @@ function examples(stack: Stack, broker: Broker) {
         StringEquals: {
           [`${ISSUER}:aud`]: "sts.amazonaws.com",
           [`${ISSUER}:sub`]: `${REPOSITORY}:ref:refs/heads/main`,
+          [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/examples.yml@refs/heads/main`,
         },
       },
     ),

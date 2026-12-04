@@ -112,13 +112,61 @@ export function withoutAws(environment, more = {}) {
  */
 const own = { detached: process.platform !== "win32", windowsHide: true };
 
+/** The programs that `run` and `start` started and that still run, each to be stopped. */
+const running = new Set();
+
+/** Whether the run is stopping, so that nothing more is started. */
+let stopping = false;
+
+/**
+ * From now on, `run` and `start` start nothing, but what the teardown runs (`undoing`):
+ * the run is stopping.
+ */
+export function refuseNew() {
+  stopping = true;
+}
+
+/** Stops every program that `run` and `start` started. */
+export async function stopAll() {
+  await Promise.all([...running].map((stop) => stop()));
+}
+
+/** Starts a program, and keeps how to stop it until it has ended, output and all. */
+function spawnKept(name, program, args, { undoing = false, ...options }) {
+  if (stopping && !undoing) {
+    throw new Error(`the run is stopping: ${name} is not started`);
+  }
+  const child = spawn(program, args, { ...own, ...options });
+  const closed = new Promise((resolve) => {
+    child.on("error", resolve);
+    child.on("close", () => resolve());
+  });
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
+  };
+  running.add(stop);
+  closed.then(() => running.delete(stop));
+  return child;
+}
+
 /**
  * Runs a program to its end, and returns what it printed. It fails with what it printed
- * on its standard error when it exits with other than 0.
+ * when it exits with other than 0: its standard error, then its standard output.
  */
-export function run(program, args, { env, input, timeout = 120_000 } = {}) {
+export function run(
+  program,
+  args,
+  { env, input, timeout = 120_000, undoing } = {},
+) {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { ...own, env, stdio: "pipe", timeout });
+    const name = `${program} ${args[0] ?? ""}`;
+    const child = spawnKept(name, program, args, {
+      undoing,
+      env,
+      stdio: "pipe",
+      timeout,
+    });
     const out = [];
     const err = [];
     child.stdout.on("data", (data) => out.push(data));
@@ -129,18 +177,11 @@ export function run(program, args, { env, input, timeout = 120_000 } = {}) {
       const stderr = Buffer.concat(err).toString();
       if (code === 0) return resolve({ stdout, stderr });
       const why = signal ? `was stopped by ${signal}` : `exited with ${code}`;
-      reject(new Error(`${program} ${args[0] ?? ""} ${why}: ${stderr.trim()}`));
+      const printed = [stderr.trim(), stdout.trim()].join("\n");
+      reject(new Error(`${name} ${why}: ${printed}`));
     });
     child.stdin.end(input);
   });
-}
-
-/** The programs that `start` started and that still run. */
-const running = new Set();
-
-/** Stops every program that `start` started. */
-export async function stopAll() {
-  await Promise.all([...running].map((program) => program.stop()));
 }
 
 /**
@@ -148,8 +189,7 @@ export async function stopAll() {
  * and kept, and `line(pattern)` waits for one that matches.
  */
 export function start(name, program, args, { env, log = console.error } = {}) {
-  const child = spawn(program, args, {
-    ...own,
+  const child = spawnKept(name, program, args, {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -161,7 +201,8 @@ export function start(name, program, args, { env, log = console.error } = {}) {
       ended = error.message;
       resolve();
     });
-    child.on("exit", (code, signal) => {
+    // Not `exit`, which can come before the last of what it printed is read.
+    child.on("close", (code, signal) => {
       ended = `it exited with ${signal ?? code}`;
       resolve();
     });
@@ -214,8 +255,6 @@ export function start(name, program, args, { env, log = console.error } = {}) {
       await exited;
     },
   };
-  running.add(started);
-  exited.then(() => running.delete(started));
   return started;
 }
 
