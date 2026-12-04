@@ -25,6 +25,8 @@ pub enum Error {
     Unreadable,
     /// The other end sent something the tunnel layer does not allow.
     Violation(&'static str),
+    /// One of the ends ended it, as [`Tunnel::close`](super::Tunnel::close) does.
+    Closed,
     /// The streams of the channel are over.
     Streams(yamux::Error),
 }
@@ -40,6 +42,7 @@ impl fmt::Display for Error {
             Error::Stranger(why) => write!(formatter, "not a client the broker vouched for: {why}"),
             Error::Unreadable => write!(formatter, "a message that cannot be read"),
             Error::Violation(what) => write!(formatter, "the other end sent {what}"),
+            Error::Closed => write!(formatter, "the session was ended"),
             Error::Streams(error) => write!(formatter, "{error}"),
         }
     }

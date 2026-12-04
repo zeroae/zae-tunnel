@@ -76,7 +76,8 @@
 //! The channel and its streams outlive a connection. The core pings an other end
 //! that is quiet, says when the connection is dead ([`Event::Reconnect`]), and goes on
 //! where it was on the next ([`Input::Connected`]). Only with the session itself do the
-//! streams end ([`Event::SessionLost`]). How soon a driver may start another session is
+//! streams end ([`Event::SessionLost`]), as they do when the client ends it
+//! ([`Tunnel::close`]). How soon a driver may start another session is
 //! for a [`Backoff`](crate::Backoff) to say.
 //!
 //! A stream to another mapping needs a further grant first
@@ -233,7 +234,8 @@ pub enum Event {
     Reset(StreamId),
     /// The agent refused a stream that this client opened, and that is over.
     Refused { stream: StreamId, reason: Refusal },
-    /// The session is gone, and the stream with it. What came in can still be read.
+    /// The session is gone or was ended, and the stream with it. What came in can still
+    /// be read.
     SessionLost(StreamId),
     /// The connection closed or is dead, and another is wanted now, as
     /// [`session::Event::Reconnect`] says.
@@ -268,6 +270,8 @@ pub struct Tunnel<R> {
     peer_version: Option<String>,
     /// When the session was open, by the time that has passed.
     began: Option<u64>,
+    /// Since when the client ends it, by the time that has passed.
+    closing: Option<u64>,
     /// The client has another connection, and says so to an agent that has stopped
     /// sending, whether or not it has anything to send.
     resumed: bool,
@@ -281,8 +285,8 @@ pub struct Tunnel<R> {
     /// Once the channel is open, and after it has ended.
     streams: Option<Streams>,
     events: VecDeque<Event>,
-    /// Why the channel ended, to be put out after all else. The client has the
-    /// agent's refusal first, if it comes by its answer in time.
+    /// Why the channel ended, to be put out after all else. Where the other end is to
+    /// know, it does first, if it comes by its answer in time.
     ended: Option<Error>,
 }
 
@@ -366,6 +370,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             asked: VecDeque::new(),
             peer_version: None,
             began: None,
+            closing: None,
             resumed: false,
             incoming: BytesMut::new(),
             unsent: BytesMut::new(),
@@ -399,7 +404,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// The way in for all but the streams. Take all that comes out after each call.
     pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) {
         self.pass(now);
-        if matches!(self.phase, Phase::Ended) && !self.is_refusing() {
+        if matches!(self.phase, Phase::Ended) && !self.is_parting() {
             return;
         }
         match input {
@@ -520,6 +525,28 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         }
     }
 
+    /// Ends the session, in the client's role, with all that its streams hold.
+    /// [`Event::Ended`] comes once the agent knows, or when that takes too long.
+    pub fn close(&mut self, now: UnixMillis) {
+        self.pass(now);
+        if self.agent.is_some() || matches!(self.phase, Phase::Ended) {
+            return;
+        }
+        if let (Phase::Open(channel), Some(streams)) = (&mut self.phase, &mut self.streams) {
+            streams.go_away();
+            loop {
+                let count = streams.transmit(&mut self.buffer);
+                let message = channel.write(&self.buffer[..count]);
+                let Some(message) = message.ok().filter(|_| count > 0) else {
+                    break;
+                };
+                self.unsent.extend_from_slice(&message);
+            }
+            self.closing = Some(self.clock.elapsed());
+        }
+        self.end(Error::Closed);
+    }
+
     /// Refuses a stream that the agent's core let through, for what only its driver knows.
     /// It is over, and the client is told the reason.
     pub fn refuse(
@@ -597,11 +624,11 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             match streams.map(|streams| streams.next(messages)) {
                 Some(Ok(Some(happened))) => self.happened(happened),
                 Some(Err(error)) if open => self.end(error),
-                _ if self.is_refusing() => return None,
+                _ if self.is_parting() => return None,
                 _ => {
                     let error = self.ended.take()?;
                     if let Some(streams) = &mut self.streams {
-                        if let Error::Session(_) = error {
+                        if let Error::Session(_) | Error::Closed = error {
                             let lost = streams.all().map(Event::SessionLost);
                             self.events.extend(lost);
                         }
@@ -712,13 +739,13 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         [session, own, ping].into_iter().flatten().min()
     }
 
-    /// When the channel has to be open, or a further grant's key known, by the time
-    /// that has passed.
+    /// When the channel has to be open, a further grant's key known, or the other end
+    /// told of the end, by the time that has passed.
     fn deadline(&self) -> Option<u64> {
         let began = match self.phase {
-            Phase::Ended if !self.is_refusing() => None,
+            Phase::Ended if !self.is_parting() => None,
             Phase::Open(_) => self.checking.as_ref().map(|(_, since)| *since),
-            _ => self.began,
+            _ => self.closing.or(self.began),
         };
         let timeout = u64::try_from(self.handshake_timeout.as_millis());
         Some(began?.saturating_add(timeout.unwrap_or(u64::MAX)))
@@ -730,7 +757,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         let deadline = self.deadline();
         if deadline.is_some_and(|deadline| deadline <= self.clock.elapsed()) {
             match self.phase {
-                // The client did not take its refusal.
+                // The other end did not take it.
                 Phase::Ended => self.abandon(),
                 Phase::Open(_) => self.end(Error::KeysTimedOut),
                 _ => self.end(Error::TimedOut),
@@ -743,17 +770,22 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         matches!(self.phase, Phase::Ended) && self.ended.is_none() && self.events.is_empty()
     }
 
-    /// Whether the channel ended and the client does not have the agent's refusal.
-    fn is_refusing(&self) -> bool {
-        let refused = matches!(self.ended, Some(Error::Refused(_)));
+    /// Whether the channel ended and the other end does not know: the client does not
+    /// have the agent's refusal, or the agent that the client ended it.
+    fn is_parting(&self) -> bool {
+        let tells = match self.ended {
+            Some(Error::Refused(_)) => self.agent.is_some(),
+            Some(Error::Closed) => self.closing.is_some(),
+            _ => false,
+        };
         let has_it = self.unsent.is_empty() && self.session.is_answered();
-        refused && self.agent.is_some() && !has_it
+        tells && !has_it
     }
 
     fn take(&mut self, now: UnixMillis, event: session::Event) {
         if matches!(self.phase, Phase::Ended) {
-            // The refusal of a client takes a connection too.
-            if event == session::Event::Reconnect && self.is_refusing() {
+            // What the other end is to know takes a connection too.
+            if event == session::Event::Reconnect && self.is_parting() {
                 self.events.push_back(Event::Reconnect);
             }
             return;
@@ -953,11 +985,12 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         self.phase = Phase::Ended;
         // What came in before the session ended comes out, and nothing of a channel
         // that went wrong.
-        if let (Some(streams), false) = (&mut self.streams, matches!(error, Error::Session(_))) {
+        let ended = matches!(error, Error::Session(_) | Error::Closed);
+        if let (Some(streams), false) = (&mut self.streams, ended) {
             streams.abandon();
         }
         self.ended = Some(error);
-        if !self.is_refusing() {
+        if !self.is_parting() {
             self.abandon();
         }
     }

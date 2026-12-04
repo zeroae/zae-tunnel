@@ -641,8 +641,100 @@ fn a_peer_that_goes_away_ends_the_channel() {
     let (mut raw, _) = raw_client_open();
     raw.mux.go_away();
     raw.run();
-    let why = Error::Streams(yamux::Error::GoAway(yamux::GoAway::Normal));
-    assert_eq!(raw.core.events, [Event::Ended(why)]);
+    assert_eq!(raw.core.events, [Event::Ended(Error::Closed)]);
+}
+
+#[test]
+fn a_client_that_ends_the_session_tells_the_agent_and_both_lose_their_streams() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = assert_opened(&mut cores, "web");
+    for end in [End::Client, End::Agent] {
+        cores.core(end).held.insert(stream);
+        cores.core(end).events.clear();
+    }
+    cores.write_to(End::Client, stream, b"the last words");
+    cores.write_to(End::Agent, stream, b"the last words");
+    cores.run();
+
+    let now = cores.now;
+    cores.client.close(now);
+    assert_eq!(cores.client.events, []);
+    cores.run();
+
+    for end in [End::Client, End::Agent] {
+        let core = cores.core(end);
+        let ended = [Event::SessionLost(stream), Event::Ended(Error::Closed)];
+        assert_eq!(core.events, ended, "{end:?}");
+        assert_eq!((core.outgoing.len(), core.next_call), (0, None));
+        assert_eq!(core.write(now, stream, b"."), Err(CallError::NoChannel));
+        core.read(now, stream);
+        assert_eq!(core.read[&stream], b"the last words", "{end:?}");
+    }
+}
+
+#[test]
+fn a_client_ends_the_session_once_the_agent_knows_or_when_that_takes_too_long() {
+    // Long after the channel opened.
+    let mut cores = TwoTunnels::open(Settings::default());
+    cores.now += 60_000;
+    let now = cores.now;
+    cores.client.handle(now, Input::Disconnected);
+    cores.client.events.clear();
+    cores.client.close(now);
+    cores.client.outgoing.clear();
+    assert_eq!(cores.client.events, []);
+    let connected = Input::Connected { token: "token" };
+    cores.client.handle(now, connected);
+    cores.now += 500;
+    cores.client.poll(cores.now);
+    cores.run();
+    for end in [End::Client, End::Agent] {
+        let events = &cores.core(end).events;
+        assert_eq!(events[..], [Event::Ended(Error::Closed)], "{end:?}");
+    }
+
+    let mut cores = TwoTunnels::open(Settings::default());
+    let now = cores.now + 60_000;
+    cores.client.close(now);
+    cores.client.poll(now + 14_999);
+    let ended = Event::Ended(Error::Closed);
+    assert!(!cores.client.events.contains(&ended));
+    cores.client.poll(now + 15_000);
+    assert!(cores.client.events.contains(&ended));
+    assert_eq!(cores.client.next_call, None);
+}
+
+#[test]
+fn a_session_whose_channel_is_not_open_ends_at_once_and_an_agent_ends_none() {
+    let mut cores = TwoTunnels::new(Settings::default());
+    cores.grant();
+    cores.connect();
+    cores.client.close(cores.now);
+    assert_eq!(cores.client.events, [Event::Ended(Error::Closed)]);
+    cores.client.close(cores.now);
+    assert_eq!(cores.client.events.len(), 1);
+
+    let mut cores = TwoTunnels::open(Settings::default());
+    cores.agent.close(cores.now);
+    cores.run();
+    assert_opened(&mut cores, "web");
+}
+
+#[test]
+fn what_a_client_had_not_sent_does_not_keep_a_session_that_it_ends() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = assert_opened(&mut cores, "web");
+    cores.agent.held.insert(stream);
+    let more = payload(4 << 20);
+    let taken = cores.client.write(cores.now, stream, &more).unwrap();
+    assert!(taken < more.len());
+
+    cores.client.close(cores.now);
+    cores.run();
+
+    let ended = Event::Ended(Error::Closed);
+    assert_eq!(cores.agent.events.last(), Some(&ended));
+    assert_eq!(cores.client.events.last(), Some(&ended));
 }
 
 #[test]
