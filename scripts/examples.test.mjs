@@ -1,0 +1,223 @@
+// The run of the examples against the test deployment: the parts of it that need no
+// deployment. The run itself is proven by the workflow, after each merge to `main`.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import {
+  content,
+  report,
+  sessionsProblem,
+  start,
+  stopAll,
+  subsetRecord,
+  Teardown,
+  testAppPorts,
+  tunnelNames,
+  withoutAws,
+} from "./examples/parts.mjs";
+import { signInOnPage } from "./examples/sign-in.mjs";
+
+/** Serves `handle` on loopback until the test ends. */
+async function serve(t, handle) {
+  const server = createServer(handle);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+const body = async (request) => {
+  const parts = [];
+  for await (const part of request) parts.push(part);
+  return Buffer.concat(parts).toString();
+};
+
+/**
+ * A stand-in for managed login, in the shape the test deployment's had on 2026-12-04,
+ * and for the command line's loopback address, which keeps the codes it is given.
+ */
+async function managedLogin(t, password) {
+  const codes = [];
+  const loopback = await serve(t, (request, response) => {
+    codes.push(new URL(request.url, "http://x").searchParams.get("code"));
+    response.end("signed in");
+  });
+  const query = (url) => new URL(url, "http://x").search;
+  const site = await serve(t, async (request, response) => {
+    const path = new URL(request.url, "http://x").pathname;
+    if (request.method === "GET" && path === "/oauth2/authorize") {
+      response.writeHead(302, {
+        location: `/login${query(request.url)}`,
+        "set-cookie": "XSRF-TOKEN=the-cookie; Path=/; Secure; HttpOnly",
+      });
+      return response.end();
+    }
+    if (request.method === "GET" && path === "/login") {
+      const action = `/login${query(request.url)}`.replaceAll("&", "&amp;");
+      return response.end(
+        `<html><form method="post" action="${action}" id="primary-form" novalidate="">` +
+          '<input type="hidden" name="csrf" value="a+b/c="/>' +
+          '<input name="username" type="email" value=""/>' +
+          '<input name="password" type="password" value=""/>' +
+          '<input type="hidden" name="cognitoAsfData" value=""/></form></html>',
+      );
+    }
+    if (request.method === "POST" && path === "/login") {
+      const form = new URLSearchParams(await body(request));
+      const fair =
+        request.headers.cookie === "XSRF-TOKEN=the-cookie" &&
+        form.get("csrf") === "a+b/c=" &&
+        form.get("username") === "run@example.invalid" &&
+        form.get("password") === password &&
+        new URL(request.url, "http://x").searchParams.get("state") === "s";
+      if (!fair) return response.end("<p>Incorrect username or password.</p>");
+      response.writeHead(302, {
+        location: `${loopback}/callback?code=the-code&state=s`,
+      });
+      return response.end();
+    }
+    response.writeHead(404).end();
+  });
+  return {
+    codes,
+    address: `${site}/oauth2/authorize?response_type=code&state=s`,
+  };
+}
+
+test("the run signs in on the managed login page, and hands the code to the command line", async (t) => {
+  const { codes, address } = await managedLogin(t, "the password");
+
+  await signInOnPage(address, "run@example.invalid", "the password");
+
+  assert.deepEqual(codes, ["the-code"]);
+});
+
+test("a refused sign-in fails, and does not show the page's words", async (t) => {
+  const { codes, address } = await managedLogin(t, "the password");
+
+  await assert.rejects(
+    signInOnPage(address, "run@example.invalid", "another"),
+    /^Error: the sign-in was refused: the page answered 200, not a redirect to this machine$/,
+  );
+  assert.deepEqual(codes, []);
+});
+
+test("the content is the test app's: numbers of eight bytes, least significant first, cut off", () => {
+  const numbers = [0, 1, 2].flatMap((n) => [n, 0, 0, 0, 0, 0, 0, 0]);
+
+  assert.deepEqual([...content(20)], numbers.slice(0, 20));
+  assert.equal(content(65 * 1024 + 3).length, 65 * 1024 + 3);
+  assert.equal(content(800).readBigUInt64LE(792), 99n);
+  // As the test app reports what it received: the count and the SHA-256 in hex.
+  assert.equal(
+    report(Buffer.from("abc")),
+    "3 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n",
+  );
+});
+
+test("the run reads the test app's ports and the tunnels that are listed", () => {
+  const lines = [
+    "echo 127.0.0.1:9000",
+    "source 127.0.0.1:40123",
+    "sink 127.0.0.1:40124",
+    "http 127.0.0.1:40125",
+  ];
+  assert.deepEqual(testAppPorts(lines), {
+    echo: 9000,
+    source: 40123,
+    sink: 40124,
+    http: 40125,
+  });
+
+  assert.deepEqual(tunnelNames("You have no tunnels.\n"), []);
+  assert.deepEqual(
+    tunnelNames(
+      "home\n  echo  127.0.0.1:9000\nrun-abc\n  not registered yet: its code holds for 9 minutes more\n",
+    ),
+    ["home", "run-abc"],
+  );
+});
+
+test("the record has what the Rust example's short subset printed", () => {
+  // As `Subset`'s Display in examples/rust/src/subset.rs prints it.
+  const printed = [
+    "sessions started: 1",
+    "bytes echoed: 65536",
+    "echo delay, the median of 20 during the transfers: 41 ms",
+    "sent 8388608 bytes in 1.20 s: 6990507 bytes a second, checksum matches: yes",
+    "received 8388608 bytes in 0.90 s: 9320676 bytes a second, checksum matches: yes",
+  ].join("\n");
+
+  assert.deepEqual(subsetRecord(printed), {
+    sessions: 1,
+    echoDelayMs: 41,
+    sentBytesPerSecond: 6990507,
+    receivedBytesPerSecond: 9320676,
+  });
+});
+
+test("the run fails when it started other than the expected number of sessions", () => {
+  assert.equal(sessionsProblem(2, 2), undefined);
+  assert.equal(
+    sessionsProblem(3, 2),
+    "the run started 3 sessions, and 2 were expected",
+  );
+  assert.equal(
+    sessionsProblem(1, 2),
+    "the run started 1 sessions, and 2 were expected",
+  );
+});
+
+test("the teardown runs every step, last first, once, and fails with the first failure", async () => {
+  const ran = [];
+  const teardown = new Teardown();
+  teardown.add("first", () => ran.push("first"));
+  teardown.add("second", () => {
+    ran.push("second");
+    throw new Error("the second failed");
+  });
+  teardown.add("third", async () => ran.push("third"));
+  const logged = [];
+
+  await assert.rejects(
+    teardown.run((line) => logged.push(line)),
+    /the second failed/,
+  );
+  await assert.rejects(teardown.run(), /the second failed/);
+
+  assert.deepEqual(ran, ["third", "second", "first"]);
+  assert.deepEqual(logged, [
+    "third",
+    "second",
+    "second failed: the second failed",
+    "first",
+  ]);
+});
+
+test("the programs under test get none of AWS's credentials", () => {
+  const environment = {
+    PATH: "/bin",
+    AWS_ACCESS_KEY_ID: "a",
+    AWS_SECRET_ACCESS_KEY: "b",
+    AWS_SESSION_TOKEN: "c",
+    aws_profile: "d",
+  };
+
+  assert.deepEqual(withoutAws(environment, { ZAE_TUNNEL_CONFIG_DIR: "/x" }), {
+    PATH: "/bin",
+    ZAE_TUNNEL_CONFIG_DIR: "/x",
+  });
+});
+
+test("a program that a step started and left running is stopped with the rest", async (t) => {
+  const forever = ["-e", "console.log('up'); setInterval(() => {}, 1000)"];
+  const left = start("left", process.execPath, forever, { log: () => {} });
+  // So that the suite ends whatever the test finds.
+  t.after(() => left.stop());
+  await left.line(/^up$/, 10_000);
+
+  await stopAll();
+
+  assert.equal(left.running, false);
+});

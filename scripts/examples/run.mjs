@@ -1,0 +1,345 @@
+#!/usr/bin/env node
+// The short subset of the examples, against the test deployment: the run that every
+// merge to `main` makes after its deploy, and that can be started by hand on Windows
+// and macOS (.github/workflows/examples.yml).
+//
+//   node scripts/examples/run.mjs <folder of the programs>
+//
+// The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
+// built for this machine. AWS's command line is signed in as the role the workflow
+// assumes, or as a person of the account by hand. The run:
+//
+// 1. gives the test user a fresh password and signs in with it, on the hosted page;
+// 2. removes any tunnel that an earlier run left, as one that was stopped mid-way;
+// 3. registers a fresh tunnel, with the agent as an ordinary process here, and maps
+//    the test app's services;
+// 4. runs the Rust example's short subset, and the command line's example: `zae-tunnel
+//    connect` and an unmodified `curl` through its port;
+// 5. removes the tunnel, also when a check failed, and checks that nothing is left: no
+//    tunnel, no managed node and no live session;
+// 6. counts the sessions it started from what AWS lists, and fails when the number is
+//    not the expected one.
+//
+// The rate and the echo's delay are printed and added to the run's summary, and not
+// enforced. A failed check or step makes it exit with 1.
+import {
+  appendFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { freshPassword, nodeKnown, sessions, stackOutputs } from "./aws.mjs";
+import {
+  answersEcho,
+  content,
+  report,
+  run,
+  sessionsProblem,
+  sha256,
+  start,
+  stopAll,
+  subsetRecord,
+  Teardown,
+  testAppPorts,
+  tunnelNames,
+  withoutAws,
+} from "./parts.mjs";
+import { signInOnPage } from "./sign-in.mjs";
+
+const STACK = "zae-tunnel-test";
+
+/** What the Rust example and `curl` move each way. */
+const RUST_BYTES = 8 << 20;
+const CURL_BYTES = 4 << 20;
+
+/** One session for the Rust example's subset, and one for the command line's port. */
+const EXPECTED_SESSIONS = 2;
+
+/** How long AWS may take to list what the run did, or to forget a node. */
+const SETTLING = 120_000;
+
+const log = (line) => console.error(line);
+const record = {};
+
+async function main([folder]) {
+  if (!folder)
+    throw new Error(
+      "usage: node scripts/examples/run.mjs <folder of the programs>",
+    );
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const program = (name) => join(folder, `${name}${exe}`);
+  const work = mkdtempSync(join(tmpdir(), "zae-tunnel-examples-"));
+  const me = join(work, "me");
+  const box = join(work, "box");
+  // A browser that is never there: the run signs in on the page itself.
+  const browser = join(work, "no-browser");
+  const env = (folder) =>
+    withoutAws(process.env, {
+      ZAE_TUNNEL_CONFIG_DIR: folder,
+      ZAE_TUNNEL_BROWSER: browser,
+    });
+  const zae = (folder, ...args) =>
+    run(program("zae-tunnel"), args, { env: env(folder) });
+
+  const teardown = new Teardown();
+  teardown.add("removing the run's folder", () =>
+    rmSync(work, { recursive: true, force: true }),
+  );
+  // Last of all, any program that a step left running.
+  teardown.add("stopping the programs still running", stopAll);
+  const stopped = (signal) => {
+    log(`stopped by ${signal}: removing what the run made`);
+    stopAll()
+      .then(() => teardown.run(log))
+      .finally(() => process.exit(1));
+  };
+  process.once("SIGINT", stopped);
+  process.once("SIGTERM", stopped);
+
+  const failures = [];
+  const check = async (name, body) => {
+    try {
+      await body();
+      log(`ok: ${name}`);
+    } catch (error) {
+      log(`FAILED: ${name}: ${error.message}`);
+      failures.push(name);
+    }
+  };
+
+  try {
+    const outputs = await stackOutputs(STACK);
+    const broker = outputs.BrokerUrl;
+    log(`the broker: ${broker}`);
+
+    // 1. Sign in.
+    const password = await freshPassword(
+      outputs.ExamplesUserPoolId,
+      outputs.ExamplesUser,
+    );
+    const signingIn = start(
+      "sign-in",
+      program("zae-tunnel"),
+      ["sign-in", broker],
+      {
+        env: env(me),
+        log: (line) =>
+          log(
+            line.replace(/([?&](code|state|code_challenge)=)[^&\s]+/g, "$1…"),
+          ),
+      },
+    );
+    const address = await signingIn.line(/^https:\/\//, 30_000);
+    await signInOnPage(address, outputs.ExamplesUser, password);
+    await signingIn.line(/^Signed in to /, 30_000);
+    await signingIn.stop();
+    teardown.add("signing out", () => zae(me, "sign-out", broker));
+
+    // 2. What an earlier run left: the test user is the run's alone.
+    const tunnels = async () =>
+      tunnelNames((await zae(me, "tunnels", broker)).stdout);
+    for (const left of await tunnels()) {
+      log(`removing ${left}, which an earlier run left`);
+      await zae(me, "remove", broker, left);
+    }
+
+    // 3. A fresh tunnel, and the test app behind it.
+    const app = start("test-app", program("zae-tunnel-test-app"), [], { log });
+    teardown.add("stopping the test app", () => app.stop());
+    await app.line(/^http /, 30_000);
+    const ports = testAppPorts(app.lines);
+
+    const name = `run-${Date.now().toString(36)}`;
+    const code = (
+      await zae(me, "registration-code", broker, name)
+    ).stdout.trim();
+    teardown.add(`removing ${name}`, async () => {
+      if ((await tunnels()).includes(name))
+        await zae(me, "remove", broker, name);
+      if ((await tunnels()).includes(name))
+        throw new Error(`${name} is still listed`);
+    });
+    await run(program("zae-tunnel"), ["register"], {
+      env: env(box),
+      input: `${code}\n`,
+    });
+    const registration = readdirSync(join(box, "tunnels")).map((id) =>
+      JSON.parse(
+        readFileSync(join(box, "tunnels", id, "registration.json"), "utf8"),
+      ),
+    )[0];
+    const node = registration.instance_id;
+    const since = new Date(Date.now() - 60_000);
+    log(`registered ${name} as node ${node}`);
+    for (const service of ["echo", "sink", "source", "http"]) {
+      await zae(box, "mapping", "add", name, service, String(ports[service]));
+    }
+    const agent = start("agent", program("zae-tunnel"), ["run"], {
+      env: env(box),
+      log,
+    });
+    teardown.add("stopping the agent", () => agent.stop());
+    await agent.line(new RegExp(`^${name}: online$`), 120_000);
+
+    const appAnswers = async () => {
+      if (!app.running || !(await answersEcho(ports.echo))) {
+        throw new Error("the test app does not answer");
+      }
+    };
+
+    // 4. The examples.
+    await check("the Rust example's short subset", async () => {
+      await appAnswers();
+      const { stdout } = await run(
+        program("zae-tunnel-rust-example"),
+        ["subset", broker, name, "echo", "sink", "source", String(RUST_BYTES)],
+        { env: env(me), timeout: 300_000 },
+      );
+      log(stdout.trim());
+      Object.assign(record, subsetRecord(stdout));
+    });
+
+    await check(
+      "the command line's example: `zae-tunnel connect` and `curl`",
+      async () => {
+        await appAnswers();
+        const port = start(
+          "connect",
+          program("zae-tunnel"),
+          ["connect", broker, name, "http"],
+          {
+            env: env(me),
+            log,
+          },
+        );
+        try {
+          const listening = await port.line(/^127\.0\.0\.1:\d+$/, 30_000);
+          const at = `http://${listening}`;
+          const expected = content(CURL_BYTES);
+          const curl = (...args) =>
+            run("curl", [
+              "--fail",
+              "--silent",
+              "--show-error",
+              "--max-time",
+              "120",
+              ...args,
+            ]);
+
+          const file = join(work, "source");
+          const began = Date.now();
+          await curl("--output", file, `${at}/source/${CURL_BYTES}`);
+          record.curlReceivedBytesPerSecond = Math.round(
+            CURL_BYTES / ((Date.now() - began) / 1000),
+          );
+          if (sha256(readFileSync(file)) !== sha256(expected)) {
+            throw new Error("what curl received is not the test app's content");
+          }
+          const { stdout } = await curl(
+            "--data-binary",
+            `@${file}`,
+            `${at}/sink`,
+          );
+          if (stdout !== report(expected)) {
+            throw new Error(
+              `the test app's sink reported ${JSON.stringify(stdout)}`,
+            );
+          }
+        } finally {
+          await port.stop();
+        }
+      },
+    );
+
+    // 5. Nothing is left. Removing the tunnel checks that it is no longer listed.
+    await check(
+      "nothing is left: no tunnel, no managed node and no live session",
+      async () => {
+        await teardown.run(log);
+        const left = await settled(async () => {
+          const problems = [];
+          if (await nodeKnown(node))
+            problems.push(`AWS still knows the node ${node}`);
+          const live = await sessions(node, since, "Active");
+          if (live.length > 0)
+            problems.push(`sessions are live: ${live.join(", ")}`);
+          return problems;
+        });
+        if (left.length > 0) throw new Error(left.join("; "));
+      },
+    );
+
+    // 6. The sessions it started.
+    await check(`the run started ${EXPECTED_SESSIONS} sessions`, async () => {
+      let started = 0;
+      await settled(async () => {
+        const ids = new Set([
+          ...(await sessions(node, since, "Active")),
+          ...(await sessions(node, since, "History")),
+        ]);
+        started = ids.size;
+        return started < EXPECTED_SESSIONS ? ["not all are listed yet"] : [];
+      });
+      record.sessions = started;
+      const problem = sessionsProblem(started, EXPECTED_SESSIONS);
+      if (problem) throw new Error(problem);
+    });
+  } catch (error) {
+    log(`FAILED: ${error.message}`);
+    failures.push(error.message);
+  } finally {
+    // Once more where a step failed before the check of what is left: it runs once.
+    const undone = await teardown.run(log).then(
+      () => true,
+      () => false,
+    );
+    if (!undone && failures.length === 0)
+      failures.push("removing what the run made");
+  }
+
+  // What the record holds is not enforced.
+  summarize(failures);
+  return failures.length === 0 ? 0 : 1;
+}
+
+/** Asks again until `problems` finds none, or AWS has had time to settle. */
+async function settled(problems) {
+  const until = Date.now() + SETTLING;
+  for (;;) {
+    const found = await problems();
+    if (found.length === 0 || Date.now() > until) return found;
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  }
+}
+
+function summarize(failures) {
+  const rows = [
+    ["Sessions started (AWS's list)", record.sessions],
+    ["Rust: echo delay, median during the transfers (ms)", record.echoDelayMs],
+    ["Rust: sent (bytes a second)", record.sentBytesPerSecond],
+    ["Rust: received (bytes a second)", record.receivedBytesPerSecond],
+    ["curl: received (bytes a second)", record.curlReceivedBytesPerSecond],
+  ];
+  const lines = [
+    `### The short subset on ${process.platform}: ${failures.length === 0 ? "passed" : "failed"}`,
+    "",
+    ...failures.map((failure) => `- failed: ${failure}`),
+    "",
+    "| Recorded, not enforced | |",
+    "| --- | --: |",
+    ...rows.map(([name, value]) => `| ${name} | ${value ?? "–"} |`),
+    "",
+  ];
+  console.log(lines.join("\n"));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+  }
+}
+
+process.exitCode = await main(process.argv.slice(2)).catch((error) => {
+  log(error.message);
+  return 1;
+});

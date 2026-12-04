@@ -1,0 +1,91 @@
+// Signs a person in on Cognito's managed login page, as a person in a browser does, with
+// no browser: the page is a form that the server renders, and its answer is a redirect.
+//
+// Measured against the test deployment on 2026-12-04, with managed login's newer
+// version: the address that `zae-tunnel sign-in` opens redirects to `/login`, whose
+// form `primary-form` posts `csrf`, `username`, `password` and an empty
+// `cognitoAsfData` with the cookies of the first answer, and the post's answer is a
+// 302 to the client's loopback address with the code.
+
+/** How long any one request may take. */
+const PATIENCE = 30_000;
+
+/**
+ * Signs `username` in at `address`, the authorization request that the command line
+ * printed, and hands the code to the command line's loopback address.
+ */
+export async function signInOnPage(address, username, password) {
+  const cookies = new Map();
+  const ask = async (url, init = {}) => {
+    const answer = await fetch(url, {
+      ...init,
+      redirect: "manual",
+      signal: AbortSignal.timeout(PATIENCE),
+      headers: {
+        ...init.headers,
+        cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; "),
+      },
+    });
+    for (const cookie of answer.headers.getSetCookie()) {
+      const [pair] = cookie.split(";");
+      const at = pair.indexOf("=");
+      cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+    }
+    return answer;
+  };
+
+  let url = new URL(address);
+  let answer = await ask(url);
+  for (let hops = 0; isRedirect(answer) && hops < 5; hops += 1) {
+    url = new URL(answer.headers.get("location"), url);
+    answer = await ask(url);
+  }
+  if (answer.status !== 200) {
+    throw new Error(`the sign-in page answered ${answer.status} at ${url}`);
+  }
+  const page = await answer.text();
+  const form = /<form\b[^>]*\bid="primary-form"[^>]*>/.exec(page)?.[0];
+  const action = form && attribute(form, "action");
+  const csrf = /<input\b[^>]*\bname="csrf"[^>]*>/.exec(page)?.[0];
+  if (!action || !csrf) {
+    throw new Error(`the sign-in page at ${url} has no form to sign in with`);
+  }
+
+  const body = new URLSearchParams({
+    csrf: attribute(csrf, "value") ?? "",
+    username,
+    password,
+    cognitoAsfData: "",
+  });
+  const posted = await ask(new URL(action, url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  const back = isRedirect(posted) && new URL(posted.headers.get("location"));
+  if (!back || !["127.0.0.1", "[::1]", "localhost"].includes(back.hostname)) {
+    // Not the page's text: it may hold the name that was tried.
+    throw new Error(
+      `the sign-in was refused: the page answered ${posted.status}, not a redirect to this machine`,
+    );
+  }
+  if (!back.searchParams.has("code")) {
+    const error = back.searchParams.get("error") ?? "no code";
+    throw new Error(`the sign-in gave the command line no code: ${error}`);
+  }
+  const handed = await fetch(back, { signal: AbortSignal.timeout(PATIENCE) });
+  await handed.arrayBuffer();
+}
+
+const isRedirect = (answer) => answer.status >= 300 && answer.status < 400;
+
+/** An attribute of an HTML tag, with its entities read. */
+function attribute(tag, name) {
+  const value = new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
+  return value
+    ?.replaceAll("&quot;", '"')
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}

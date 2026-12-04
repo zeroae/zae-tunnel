@@ -24,7 +24,7 @@ const ids = ["test", "real"];
 
 /** The roles of a deployment's stack, which a managed policy each is for. */
 const roles = {
-  test: ["node", "broker", "session-check"],
+  test: ["node", "broker", "session-check", "examples"],
   real: ["node", "broker"],
 };
 
@@ -301,4 +301,95 @@ test("a role of the test deployment's alone may start the sessions that its brok
   assert.deepEqual(Outputs.SessionCheckRoleArn.Value, {
     "Fn::GetAtt": [id, "Arn"],
   });
+});
+
+test("the run of the examples signs in as a user of the test deployment's alone, whom nobody is sent a message for", () => {
+  const users = (name) =>
+    Object.values(template(name).Resources).filter(
+      ({ Type }) => Type === "AWS::Cognito::UserPoolUser",
+    );
+  const { Resources, Outputs } = template("zae-tunnel-test");
+  const [pool] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::Cognito::UserPool",
+  );
+
+  assert.equal(users("zae-tunnel-real").length, 0);
+  const [user] = users("zae-tunnel-test");
+  assert.deepEqual(user.Properties, {
+    UserPoolId: { Ref: pool },
+    Username: "examples@example.invalid",
+    UserAttributes: [
+      { Name: "email", Value: "examples@example.invalid" },
+      { Name: "email_verified", Value: "true" },
+    ],
+    MessageAction: "SUPPRESS",
+  });
+  assert.equal(Outputs.ExamplesUser.Value, "examples@example.invalid");
+  assert.deepEqual(Outputs.ExamplesUserPoolId.Value, { Ref: pool });
+});
+
+test("the run's role is GitHub Actions' on main alone, and may set the test user's password and read what it checks", () => {
+  const { Resources } = template("zae-tunnel-test");
+  const named = (type, name) =>
+    Object.entries(Resources).find(
+      ([, { Type, Properties }]) =>
+        Type === type &&
+        (Properties.RoleName ?? Properties.ManagedPolicyName) === name,
+    );
+  const name = "PowerUserPB-zae-tunnel-test-examples-us-east-1";
+  const [, role] = named("AWS::IAM::Role", name);
+  const [policyId, policy] = named("AWS::IAM::ManagedPolicy", name);
+  const [pool] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::Cognito::UserPool",
+  );
+  const issuer = "token.actions.githubusercontent.com";
+
+  assert.deepEqual(role.Properties.AssumeRolePolicyDocument.Statement, [
+    {
+      Action: "sts:AssumeRoleWithWebIdentity",
+      Effect: "Allow",
+      Principal: {
+        Federated: {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              { Ref: "AWS::Partition" },
+              ":iam::",
+              { Ref: "AWS::AccountId" },
+              `:oidc-provider/${issuer}`,
+            ],
+          ],
+        },
+      },
+      // A push to main and a run started by hand on main. Not a tag, nor a pull
+      // request, nor a job with an environment.
+      Condition: {
+        StringEquals: {
+          [`${issuer}:aud`]: "sts.amazonaws.com",
+          [`${issuer}:sub`]:
+            "repo:zeroae@11018406/zae-tunnel@1480117930:ref:refs/heads/main",
+        },
+      },
+    },
+  ]);
+  assert.deepEqual(role.Properties.ManagedPolicyArns, [{ Ref: policyId }]);
+  assert.deepEqual(policy.Properties.PolicyDocument.Statement, [
+    {
+      Action: "cognito-idp:AdminSetUserPassword",
+      Effect: "Allow",
+      Resource: { "Fn::GetAtt": [pool, "Arn"] },
+    },
+    {
+      Action: "cloudformation:DescribeStacks",
+      Effect: "Allow",
+      Resource: { Ref: "AWS::StackId" },
+    },
+    // Neither takes a resource of its own.
+    {
+      Action: ["ssm:DescribeInstanceInformation", "ssm:DescribeSessions"],
+      Effect: "Allow",
+      Resource: "*",
+    },
+  ]);
 });

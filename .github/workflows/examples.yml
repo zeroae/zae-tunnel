@@ -1,0 +1,99 @@
+name: The examples' short subset, by hand
+
+# The short subset that every merge to main runs after its deploy
+# (.github/workflows/deploy-test.yml, the jobs examples-build and examples), against the
+# test deployment as it is, on the runner chosen. Its jobs' steps are the same as
+# those, as scripts/repository.test.mjs checks. Run it on main: the role lets in no
+# other branch.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: The runner, and so the system
+        type: choice
+        default: windows-latest
+        options:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+
+permissions:
+  contents: read
+
+# Bash on Windows too, as the steps are written.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git tar
+      - run: scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
+      # One file, since an artifact keeps no file's mode. In the folder of the programs,
+      # since Git's tar on Windows reads a drive letter as a host.
+      - run: |
+          exe=""
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=.exe; fi
+          cd target/release
+          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: examples
+          path: target/release/examples.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  run:
+    needs: build
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    concurrency:
+      group: examples
+      cancel-in-progress: false
+    steps:
+      - name: The role to run with is set
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [[ -z "$ROLE" ]]; then
+            echo "::error::The repository secret AWS_DEPLOY_ROLE_ARN is not set. infra/README.md says how to set it."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh node aws curl tar
+      # Not into the checkout, where it could take the place of what runs below.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: examples
+          path: ${{ runner.temp }}/examples
+      - run: |
+          cd "$RUNNER_TEMP/examples"
+          tar -xf examples.tar
+      # The run's role is the test deployment's own (infra/deployments.ts), in the
+      # account of the role that deploys it. The account's id is masked before it shows.
+      - id: role
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          account="${ROLE#*::}"
+          echo "::add-mask::${account%%:*}"
+          echo "arn=${ROLE%%:role/*}:role/PowerUserPB-zae-tunnel-test-examples-us-east-1" >>"$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: node scripts/examples/run.mjs "$RUNNER_TEMP/examples"

@@ -2,11 +2,11 @@
 
 The CDK app for zae-tunnel's own two deployments, test and real, and for what GitHub Actions and our own tests need. The published construct is a package of its own, in `packages/zae-tunnel-cdk`.
 
-| Stack                       | What it is                                                                                       |
-| --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable, and its grants live two minutes   |
-| `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address |
-| `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                        |
+| Stack                       | What it is                                                                                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable, and its grants live two minutes. It holds the user and the role of the run of the examples |
+| `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address                                                          |
+| `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                                                                                 |
 
 All are in us-east-1. The two deployments share no name and no tag, and neither broker can start a session to the other's tunnels. The account is the one you are signed in to. It is bootstrapped for CDK and holds the permissions boundary `ZAEPowerUserBoundary`.
 
@@ -257,6 +257,24 @@ The role knows this repository by the ids in its token's subject, so one that is
 
 ```sh
 gh api repos/zeroae/zae-tunnel/actions/oidc/customization/sub --jq .sub_claim_prefix
+```
+
+## The run of the examples
+
+After each deploy, the job `examples` of [`deploy-test.yml`](../.github/workflows/deploy-test.yml) runs the short subset of the examples against the test deployment, with [`scripts/examples/run.mjs`](../scripts/examples/run.mjs): it signs in, registers a fresh tunnel with the agent as an ordinary process on the runner, runs the Rust example's short subset and `zae-tunnel connect` with `curl`, removes the tunnel, checks that AWS lists no managed node and no live session for it, and fails when AWS lists other than the two sessions it expects. It also removes, as it starts, any tunnel that an earlier run left, as one whose runner was lost. The rate and the echo's delay are in the run's summary, and not enforced. [`examples.yml`](../.github/workflows/examples.yml) runs the same by hand, on Linux, Windows or macOS, with the deployment as it is; start it on `main`.
+
+The test deployment holds what the run needs, and nothing of it is stored in GitHub:
+
+- the user `examples@example.invalid`, to whom nothing is sent. Each run gives it a fresh password, which only that run knows, and signs in with it on the hosted page by script, since a token with our scope and audience comes only from there;
+- the role `PowerUserPB-zae-tunnel-test-examples-us-east-1`, which GitHub Actions may assume for a push to `main` and a run started by hand on `main`, and nothing else. It may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes. The run finds it in the account of `AWS_DEPLOY_ROLE_ARN`.
+
+**The run's job holds the role's credentials while it runs programs built from dependencies.** They are built in another job, which can ask for no token, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What they could reach is what the role allows: another user's password in the test pool, and what SSM lists.
+
+To run it from a machine, with the AWS credentials of a person of the account:
+
+```sh
+cargo build --release -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
+AWS_PROFILE=<your profile> node scripts/examples/run.mjs target/release
 ```
 
 ## The real deployment

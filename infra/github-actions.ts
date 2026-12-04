@@ -8,14 +8,14 @@ import {
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
 
 /** GitHub Actions' sign-in provider, which the account already holds. */
-const ISSUER = "token.actions.githubusercontent.com";
+export const ISSUER = "token.actions.githubusercontent.com";
 
 /**
  * How the subject of every token of this repository's begins. GitHub gives a
  * repository made since July 2026 a subject that holds its owner's id and its own,
  * so that a later owner or repository of the same name is another subject.
  */
-const REPOSITORY = "repo:zeroae@11018406/zae-tunnel@1480117930";
+export const REPOSITORY = "repo:zeroae@11018406/zae-tunnel@1480117930";
 
 /** What GitHub Actions needs in our account. It is deployed by hand. */
 export function githubActions(app: App): void {
