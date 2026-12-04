@@ -8,11 +8,13 @@
 //! it gives [`Client::new`] the broker's URL, and [`Client::connect`] or
 //! [`Client::listen`] is all there is.
 
+mod cut;
 mod listening;
 mod tap;
 
 use std::{fmt, io};
 
+pub use cut::{Cut, cut};
 pub use listening::{Count, Listening};
 use tap::Tap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
@@ -65,6 +67,7 @@ where
     };
     let receive = reader.read_exact(&mut answer);
     tokio::try_join!(send, receive).map_err(named)?;
+    client.close().await;
     if answer != payload.as_bytes() {
         return Err(Error::SessionLost("the app sent something else".into()));
     }

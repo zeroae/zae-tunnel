@@ -26,7 +26,7 @@ use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Listening, Shown, show};
+use zae_tunnel_rust_example::{Cut, Listening, Shown, cut, show};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -100,6 +100,43 @@ async fn the_example_shows_what_crossed() {
     ends.state().refusals.insert("/sessions", (409, refusal));
     let error = show(ends.client.broker(), token, "home", "echo").await;
     assert_eq!(error, Err(Error::TunnelOffline("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_shows_a_transfer_that_a_cut_leaves_intact() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let seconds = Duration::from_secs(3);
+
+    let shown = cut(
+        ends.client.broker(),
+        token,
+        "home",
+        "echo",
+        seconds,
+        4 << 20,
+    )
+    .await;
+
+    let shown = shown.unwrap();
+    assert!(shown.resumes >= 1, "{shown:?}");
+    let expected = Cut {
+        cut: seconds,
+        sessions: 1,
+        sent: 4 << 20,
+        intact: true,
+        stayed_open: true,
+        ..shown
+    };
+    assert_eq!(shown, expected);
+    assert!(
+        shown
+            .to_string()
+            .ends_with("the connection stayed open: yes")
+    );
+    // The example ended its session as it was done.
+    assert_eq!(ends.state().terminated, [json!({"session": "session-1"})]);
 }
 
 #[tokio::test]

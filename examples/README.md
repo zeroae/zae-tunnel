@@ -80,3 +80,19 @@ sessions started: 1, further grants: 1
 ```
 
 `zae-tunnel connect "$URL" home http` opens one such port from the command line, and prints where it is.
+
+### A network that carries nothing
+
+With `cut` it sends 64 MiB through such a port to `echo`, and once a quarter is back, its tap carries nothing for so many seconds, 60 by default, and drops the client's WebSocket, as a network that changes does. The client resumes its session when it can, and the transfer goes on. It exits with 1 when it started a second session, or when what came back is not what it sent:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example cut "$URL" home echo 60
+seconds the network carried nothing: 60
+sessions started: 1
+sessions resumed: 1
+bytes sent: 67108864
+all came back as they were sent: yes
+the connection stayed open: yes
+```
+
+The number of resumes can be more than one: the client asks again while the network carries nothing, and those asks are counted when it carries them.

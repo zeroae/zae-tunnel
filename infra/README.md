@@ -110,26 +110,60 @@ lowest 0.1.0
 
 ### How many sessions a broker started
 
-The broker keeps a record of each session that it starts, and leaves it when the session ends. To count those of a tunnel's owner, with the AWS credentials of a person of the account and `$box` the folder of the box:
+AWS lists the sessions to a node, those that are live and those that ended. The broker's records do not count them: a client that ends its session has the broker remove the record. To list those of a box since `$since`, with the AWS credentials of a person of the account and `$box` the folder of the box:
 
 ```bash
-tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
-owner=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
-  --key-condition-expression 'id = :id' \
-  --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
-  --query 'Items[0].pk.S' --output text)
-starts() {
-  aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --consistent-read \
-    --key-condition-expression 'pk = :pk AND begins_with(sk, :sk)' \
-    --filter-expression 'tunnel = :tunnel' \
-    --expression-attribute-values "$(jq -nc --arg pk "$owner" --arg tunnel "$tunnel" \
-      '{":pk": {S: $pk}, ":sk": {S: "session#"}, ":tunnel": {S: $tunnel}}')" \
-    --select COUNT --query Count --output text
+node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# Active for the live ones, History for those that ended.
+sessions() {
+  aws ssm describe-sessions --region us-east-1 --state "$1" \
+    --filters key=Target,value="$node" key=InvokedAfter,value="$since" \
+    --query 'Sessions[].[SessionId, Status, StartDate]' --output text
 }
+starts() { { sessions Active; sessions History; } | sort -u | wc -l; }
 starts
 ```
 
-The difference between two counts is the number of sessions that were started between them.
+The difference between two counts is the number of sessions that were started between them. AWS can take a minute to list one that ended as such.
+
+### What a client keeps
+
+A client keeps its session through a network that carries nothing for a while, and a machine that sleeps, and ends it when it is done. With `$URL`, `$box`, `$me`, the test app's `echo` mapped on the box, and `sessions` and `starts` as above:
+
+```bash
+# A minute in which this machine's network carries nothing, in the middle of 64 MiB that
+# go to echo and back: sessions started 1, resumed 1 or more, all came back over a
+# connection that stayed open. It exits with 1 otherwise.
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example cut "$URL" home echo 60
+sleep 60; starts                                   # 1
+sessions Active                                    # none: the example ended it
+
+# A client stopped for less than 20 minutes goes on with its streams.
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel connect "$URL" home echo &   # prints its port, $port
+connect=$!
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+coproc nc 127.0.0.1 "$port"
+echo before >&"${COPROC[1]}"; read -r -u "${COPROC[0]}" line; echo "$line"   # before
+kill -STOP $connect; sleep 600; kill -CONT $connect
+echo after >&"${COPROC[1]}"; read -r -u "${COPROC[0]}" line; echo "$line"    # after
+starts                                             # 1
+
+# A session ended from outside loses its streams, and the port stays: the next
+# connection opens another session.
+aws ssm terminate-session --region us-east-1 \
+  --session-id "$(sessions Active | cut -f1)"
+wait $COPROC_PID                                   # nc ends; connect prints: session lost: ...
+echo again | nc -q 5 127.0.0.1 "$port"             # again
+sleep 60; starts                                   # 2
+
+# A client that is stopped ends its session.
+kill -INT $connect; wait $connect                  # Stopped.
+sessions Active                                    # none
+```
+
+On the box, `zae-tunnel run` has closed the connections to echo of each session that ended.
 
 ### Which sessions a broker may start
 
