@@ -8,6 +8,20 @@ fn a_command_with_too_few_arguments_prints_the_usage() {
         &["subset", "https://broker.example", "home"][..],
         &["transfer", "https://broker.example", "home"],
         &["hold", "https://broker.example", "home"],
+        &[
+            "streams",
+            "https://broker.example",
+            "home",
+            "echo",
+            "echo-2",
+        ],
+        &["quiet", "https://broker.example", "home", "echo"],
+        &["asleep", "https://broker.example", "home", "echo"],
+        &["held", "https://broker.example", "home"],
+        &["lost", "https://broker.example", "home"],
+        &["expired", "https://broker.example", "home"],
+        &["unknown", "https://broker.example", "home"],
+        &["stranger", "answer.json", "tunnel-1"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_zae-tunnel-rust-example"))
             .args(arguments)

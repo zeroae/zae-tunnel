@@ -1,7 +1,11 @@
 //! What stands between a client and its broker on this machine, and keeps a copy of what
-//! the client's WebSocket carries. It can stand for a network that carries nothing.
+//! the client's WebSocket carries. It can stand for a network that carries nothing, and
+//! for a broker that gives no further grant.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{
+    Arc, Mutex, MutexGuard, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
 use axum::{
     Router,
@@ -31,6 +35,8 @@ struct Shared {
     seen: Mutex<Seen>,
     /// Whether the network carries nothing.
     held: watch::Sender<bool>,
+    /// Whether the client's asks for a further grant are refused.
+    withholding: AtomicBool,
 }
 
 #[derive(Default)]
@@ -40,6 +46,8 @@ struct Seen {
     /// And further grants, and resumes.
     further_grants: usize,
     resumes: usize,
+    /// How many asks for a further grant were refused.
+    withheld: usize,
     /// Where the last one's stream is, and its token.
     stream_url: String,
     token: String,
@@ -60,6 +68,7 @@ impl Tap {
             http: Http::new("zae-tunnel-rust-example").map_err(|it| failed(it.to_string()))?,
             seen: Mutex::default(),
             held: watch::channel(false).0,
+            withholding: AtomicBool::new(false),
         });
         let app = Router::new()
             .route("/stream", get(stream))
@@ -83,6 +92,16 @@ impl Tap {
 
     pub fn resumes(&self) -> usize {
         self.0.seen().resumes
+    }
+
+    /// Refuses the client's asks for a further grant from now on, as a broker would that
+    /// cannot be reached, or passes them on again. A grant that is not renewed runs out.
+    pub fn withhold_grants(&self, withheld: bool) {
+        self.0.withholding.store(withheld, Ordering::Relaxed);
+    }
+
+    pub fn grants_withheld(&self) -> usize {
+        self.0.seen().withheld
     }
 
     /// Has nothing cross from now on, or everything again. The connections that there
@@ -136,6 +155,11 @@ async fn call(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let Ok(passed) = passed.body(body.to_bytes().to_vec()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
+    if path == "/grants" && shared.withholding.load(Ordering::Relaxed) {
+        shared.seen().withheld += 1;
+        let refused = json!({"error": "unavailable", "message": "the tap withholds grants"});
+        return (StatusCode::SERVICE_UNAVAILABLE, refused.to_string()).into_response();
+    }
     match path.as_str() {
         "/sessions" => shared.seen().sessions += 1,
         "/grants" => shared.seen().further_grants += 1,
@@ -219,4 +243,44 @@ async fn carry(shared: Arc<Shared>, mut near: axum::extract::ws::WebSocket, mut 
         }
     }
     far.close().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::routing::post;
+
+    use super::*;
+
+    /// A broker that gives a further grant to whoever asks.
+    async fn granting() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route("/grants", post(|| async { r#"{"grant":"g"}"# }));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        format!("http://{address}")
+    }
+
+    async fn ask(tap: &Tap) -> StatusCode {
+        let client = Http::new("test").unwrap();
+        let request = http::Request::post(format!("{}/grants", tap.url()))
+            .body(b"{}".to_vec())
+            .unwrap();
+        client.exchange(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn a_tap_that_withholds_grants_refuses_each_ask_and_counts_it() {
+        let tap = Tap::start(&granting().await).await.unwrap();
+
+        let passed = ask(&tap).await;
+        tap.withhold_grants(true);
+        let withheld = [ask(&tap).await, ask(&tap).await];
+        tap.withhold_grants(false);
+        let again = ask(&tap).await;
+
+        assert_eq!(passed, StatusCode::OK);
+        assert_eq!(withheld, [StatusCode::SERVICE_UNAVAILABLE; 2]);
+        assert_eq!(again, StatusCode::OK);
+        assert_eq!((tap.grants_withheld(), tap.further_grants()), (2, 2));
+    }
 }
