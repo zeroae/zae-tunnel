@@ -133,6 +133,28 @@ async fn a_client_asks_again_for_another_connection_until_there_is_one() {
     assert_eq!(ends.state().asked.len(), 1);
 }
 
+/// A broker that does not take the access token for now, as when it has just run out
+/// and the app is getting another, does not lose the session: the agent still has it.
+#[tokio::test]
+async fn a_client_asks_again_for_another_connection_after_the_broker_does_not_take_its_token() {
+    for status in [401, 403] {
+        let ends = Ends::start().await;
+        ends.maps_to_app("echo").await;
+        let mut stream = ends.client.connect("home", "echo").await.unwrap();
+        assert!(answers(&mut stream).await);
+
+        let refused = json!({"message": "Unauthorized"});
+        ends.state().refusals.insert("/resume", (status, refused));
+        ends.drop_connections();
+
+        assert!(answers(&mut stream).await, "after {status}");
+        let state = ends.state();
+        assert_eq!(state.resumed.len(), 2);
+        assert_eq!(state.asked.len(), 1);
+        assert_eq!(state.terminated, [] as [Value; 0]);
+    }
+}
+
 #[tokio::test]
 async fn a_session_that_the_broker_does_not_have_any_more_is_lost_and_a_fresh_one_starts() {
     let ends = Ends::start().await;

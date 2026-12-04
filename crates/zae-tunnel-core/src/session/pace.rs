@@ -30,8 +30,12 @@ impl Pace {
     pub(super) fn set(&mut self, cap: Option<NonZeroU64>, now: u64) {
         if cap != self.cap {
             self.cap = cap;
-            // What is left to wait for is by the old one.
-            self.paid = self.paid.min(now.saturating_mul(NANOS));
+            // What is left to wait for is by the old one, and still waited for. With no
+            // cap nothing is owed, and what is sent is not counted, so a cap set again
+            // owes nothing from before.
+            if cap.is_none() {
+                self.paid = self.paid.min(now.saturating_mul(NANOS));
+            }
         }
     }
 

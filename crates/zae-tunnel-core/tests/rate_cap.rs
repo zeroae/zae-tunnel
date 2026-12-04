@@ -172,17 +172,21 @@ fn carry_for(cores: &mut TwoCores, from: End, millis: u64) -> Meter {
 fn a_cap_is_changed_while_a_session_runs() {
     for end in ENDS {
         let mut cores = TwoCores::open(settings(100_000));
+        let mut before = 100_000;
         for cap in [100_000, MB, 20_000, MB] {
             let now = cores.now;
             let input = Input::RateCap(NonZeroU64::new(cap));
             cores.core(end).handle(now, input);
             let meter = carry_for(&mut cores, end, 5000);
             meter.is_within(cap, 1024 + HEADER);
+            // What the last piece under the cap before still owed is waited for first.
+            let owed = cap * (1024 + HEADER) / before;
             assert!(
-                meter.bytes() >= 5 * cap - 2000,
+                meter.bytes() >= 5 * cap - 2000 - owed,
                 "{} at {cap}",
                 meter.bytes()
             );
+            before = cap;
         }
 
         let now = cores.now;
@@ -194,6 +198,38 @@ fn a_cap_is_changed_while_a_session_runs() {
         cores.run();
         cores.core(end).handle(now, Input::RateCap(cap(MB)));
         carry_for(&mut cores, end, 1000).is_within(MB, 1024 + HEADER);
+    }
+}
+
+/// What an end owes under its old cap is still waited for under a new one: a change
+/// of cap lets nothing go at once that neither cap would. With no cap, nothing is owed.
+#[test]
+fn a_new_cap_waits_for_what_was_owed_under_the_old_one() {
+    for end in ENDS {
+        let mut cores = TwoCores::open(settings(1000));
+        let began = cores.now;
+        assert_eq!(cores.write(end, &[7; 1024]), 1024);
+        cores.run();
+
+        let now = cores.now;
+        cores.core(end).handle(now, Input::RateCap(cap(2000)));
+        assert_eq!(cores.write(end, b"next"), 0);
+        let meter = carry_for(&mut cores, end, 3000);
+        // The first piece is paid for at the old cap, less what may be made up for.
+        let (first, _) = meter.sent[0];
+        let owed = (1024 + HEADER) * 1000 / 1000 - ALLOWANCE;
+        assert!(
+            first - began >= owed,
+            "the next piece went after {} ms",
+            first - began
+        );
+        meter.is_within(2000, 1024 + HEADER);
+
+        let now = cores.now;
+        assert!(cores.write(end, &[7; 1024]) < 1024);
+        cores.core(end).handle(now, Input::RateCap(None));
+        cores.core(end).handle(now, Input::RateCap(cap(1000)));
+        assert!(cores.write(end, &[7; 1024]) > 0);
     }
 }
 

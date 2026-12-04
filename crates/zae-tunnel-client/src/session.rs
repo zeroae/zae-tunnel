@@ -468,10 +468,12 @@ impl Carried {
         let resumed = self.caller.call(Method::POST, "/resume", request).await;
         let ResumedSession { stream_url, token } = match resumed {
             Ok(resumed) => resumed,
-            Err(Error::SessionLost(_) | Error::SignInNeeded(_)) => {
+            Err(Error::SessionLost(_)) => {
                 self.gone.store(true, Ordering::Relaxed);
                 return Err(NotReopened::Gone);
             }
+            // A token that does not hold now, as one that ran out while the app gets
+            // another, may hold later; the agent keeps the session until `AWAY`.
             Err(_) => return Err(NotReopened::NotNow),
         };
         let socket = self.caller.open_stream(&stream_url).await;
