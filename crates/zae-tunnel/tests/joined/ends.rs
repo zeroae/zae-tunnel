@@ -88,6 +88,8 @@ pub struct Inner {
     pub refusals: HashMap<&'static str, (u16, Value)>,
     /// It gives no further grant, as it does where the mapping is gone.
     pub gives_no_more: bool,
+    /// The mappings of the tunnel, as the box last told them, which it lists.
+    listed: Value,
     /// Whose each session is, and the key of its client.
     clients: HashMap<String, (String, PublicKey)>,
     /// How long a grant holds, from now.
@@ -191,6 +193,7 @@ impl Ends {
             terminated: Vec::new(),
             refusals: HashMap::new(),
             gives_no_more: false,
+            listed: json!([]),
             clients: HashMap::new(),
             grant_holds: 3600,
             grants: None,
@@ -299,7 +302,9 @@ impl Ends {
 
     /// What the agent's look at the list tells.
     pub fn tell(&self) {
-        self.mappings.send_replace(Some(self.list.read().unwrap()));
+        let mappings = self.list.read().unwrap();
+        self.state().listed = json!(mappings);
+        self.mappings.send_replace(Some(mappings));
     }
 
     /// What crossed so far.
@@ -465,6 +470,7 @@ impl Broker {
 
     async fn start(&self) -> String {
         let app = Router::new()
+            .route("/tunnels", get(tunnels))
             .route("/check", post(check))
             .route("/sessions", post(session))
             .route("/grants", post(further))
@@ -590,6 +596,27 @@ impl Watch for Tap {
     fn closed(&self, _: bool) {}
 }
 
+/// Who asks, if their token holds.
+fn person(headers: &HeaderMap) -> Option<&str> {
+    let bearer = headers["authorization"].to_str().unwrap();
+    match bearer.rsplit_once('.') {
+        None if bearer == "Bearer the-access-token" => Some("owner-1"),
+        Some((_, person)) if person != "nobody" => Some(person),
+        _ => None,
+    }
+}
+
+/// The one tunnel, of whoever asks.
+async fn tunnels(State(broker): State<Broker>, headers: HeaderMap) -> Response {
+    if person(&headers).is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mappings = broker.state().listed.clone();
+    json!({"tunnels": [{"name": "home", "mappings": mappings}]})
+        .to_string()
+        .into_response()
+}
+
 /// Who asks, and what, or what they are answered in place of what they should be.
 fn asked(
     state: &mut Inner,
@@ -597,11 +624,8 @@ fn asked(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<(String, Value), Response> {
-    let bearer = headers["authorization"].to_str().unwrap();
-    let person = match bearer.rsplit_once('.') {
-        None if bearer == "Bearer the-access-token" => "owner-1",
-        Some((_, person)) if person != "nobody" => person,
-        _ => return Err(StatusCode::UNAUTHORIZED.into_response()),
+    let Some(person) = person(headers) else {
+        return Err(StatusCode::UNAUTHORIZED.into_response());
     };
     let asked: Value = serde_json::from_slice(body).unwrap();
     match path {
