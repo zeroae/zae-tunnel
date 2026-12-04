@@ -38,6 +38,7 @@ use session::Session;
 pub use sign_in::SignIn;
 pub use tunnels::RegistrationCode;
 pub use zae_tunnel_core::grant::Refusal;
+use zae_tunnel_types::SessionId;
 pub use zae_tunnel_types::{Host, LocalTarget, Mapping, MappingName, Mappings, Tunnel, TunnelName};
 
 /// An access token for the broker. It is a secret, and is not in what `Debug` prints.
@@ -85,6 +86,8 @@ struct Inner {
     /// The session to each tunnel.
     /// Why there is none is told of the mapping it was wanted for.
     sessions: Once<TunnelName, Arc<Session>, (MappingName, Error)>,
+    /// The further grants that it asked for. Another client asks for its own.
+    grants: Once<(SessionId, MappingName), (), Error>,
 }
 
 impl Client {
@@ -103,6 +106,7 @@ impl Client {
             http: Http::new()?,
             access_token: Box::new(move || Box::pin(access_token())),
             sessions: Once::default(),
+            grants: Once::default(),
         })))
     }
 

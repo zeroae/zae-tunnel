@@ -81,6 +81,14 @@ impl Client {
         Ok(tunnels)
     }
 
+    /// Asks whether the person has a mapping, which starts no session.
+    pub(crate) async fn check(&self, target: &Target) -> Result<(), Error> {
+        let _: Target = self
+            .call(Method::POST, "/check", Some(json!(target)))
+            .await?;
+        Ok(())
+    }
+
     /// Calls the broker as the person.
     pub(crate) async fn call<A: DeserializeOwned>(
         &self,

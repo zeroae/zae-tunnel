@@ -1,6 +1,12 @@
 //! The session to a tunnel, which all streams to its mappings share.
 
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use ::http::{Method, Request, StatusCode};
 use serde_json::json;
@@ -17,7 +23,7 @@ use zae_tunnel_types::{
     FurtherGrant, GrantRequest, MappingName, SessionId, SessionRequest, StartedSession, Target,
 };
 
-use crate::{AccessToken, Client, Error, error::words, once::Once};
+use crate::{AccessToken, Client, Error, error::words};
 
 /// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
 /// client that this one was last checked against, and reports as its own.
@@ -28,8 +34,8 @@ pub(crate) struct Session {
     link: Link,
     /// What the broker calls it.
     id: SessionId,
-    /// The further grants that were asked for.
-    grants: Once<MappingName, (), Error>,
+    /// No other client is to have it from now on.
+    unshared: AtomicBool,
 }
 
 impl Session {
@@ -50,7 +56,8 @@ impl Session {
                 session.ask(&client, &token, mapping).await
             }
         };
-        let granted = self.grants.get(mapping.clone(), |()| held(), ask).await;
+        let key = (self.id.clone(), mapping.clone());
+        let granted = client.0.grants.get(key, |()| held(), ask).await;
         granted.unwrap_or_else(|| Err(stopped()))
     }
 
@@ -83,6 +90,16 @@ impl Session {
     /// Whether it has ended.
     pub(crate) fn is_over(&self) -> bool {
         self.link.is_over()
+    }
+
+    /// Whether it goes on, for other clients of the person's too.
+    pub(crate) fn is_shared(&self) -> bool {
+        !self.is_over() && !self.unshared.load(Ordering::Relaxed)
+    }
+
+    /// Whoever has it keeps it, and the next client starts another.
+    pub(crate) fn share_no_more(&self) {
+        self.unshared.store(true, Ordering::Relaxed);
     }
 
     /// Opens a stream to a mapping that the agent holds a grant for.
@@ -161,7 +178,7 @@ impl Client {
         Ok(Session {
             link,
             id: started.session,
-            grants: Once::default(),
+            unshared: AtomicBool::new(false),
         })
     }
 
@@ -242,7 +259,7 @@ fn not_taken(error: CallError) -> Error {
     }
 }
 
-fn stopped() -> Error {
+pub(crate) fn stopped() -> Error {
     Error::SessionLost("the program stopped it".into())
 }
 

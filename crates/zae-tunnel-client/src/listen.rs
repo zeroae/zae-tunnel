@@ -7,8 +7,6 @@ use std::{
     time::Duration,
 };
 
-use ::http::Method;
-use serde_json::json;
 use tokio::{
     net::{TcpListener, TcpStream},
     task::{self, AbortHandle},
@@ -119,9 +117,7 @@ impl Client {
         options: ListenOptions,
     ) -> Result<Listener, Error> {
         let target = target(tunnel, mapping)?;
-        let _: Target = self
-            .call(Method::POST, "/check", Some(json!(target)))
-            .await?;
+        self.check(&target).await?;
         let address = SocketAddr::new(options.address, options.port);
         let unavailable = |error| Error::PortUnavailable(format!("{address}: {error}"));
         let listener = TcpListener::bind(address).await.map_err(unavailable)?;

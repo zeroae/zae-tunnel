@@ -7,7 +7,10 @@ mod ends;
 use std::{
     collections::{HashMap, HashSet},
     io,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -297,34 +300,144 @@ async fn a_client_uses_no_session_that_the_broker_does_not_give_it() {
     let eve = ends.client_with(token("ann", "eve"));
     eve.connect("home", "echo").await.unwrap();
     assert_eq!(ends.state().asked.len(), 10);
-    let further = || json!({"session": "session-1", "mapping": "echo"});
-    assert_eq!(ends.state().further, [further()]);
+    let further = json!({"session": "session-1", "mapping": "echo"});
     let nobody = ends.client_with(token("ann", "nobody"));
     let error = nobody.connect("home", "echo").await.unwrap_err();
     assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
 
-    // That changes nothing for the person, nor for the next of their clients.
-    let next = ends.client_of("ann");
-    next.connect("home", "echo").await.unwrap();
     ann.connect("home", "echo").await.unwrap();
     assert_eq!(ends.state().asked.len(), 10);
-    assert_eq!(ends.state().further, [further(), further()]);
+    // What the broker was asked for by whoever it knows, and nothing for `nobody`.
+    assert_eq!(ends.state().further, [further]);
 }
 
 #[tokio::test]
-async fn a_session_that_another_client_lied_itself_into_the_place_of_is_shared_with_nobody() {
+async fn a_session_that_the_broker_does_not_give_makes_room_for_one_that_is_shared() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
     let eve = ends.client_with(token("ann", "eve"));
-    eve.connect("home", "echo").await.unwrap();
+    let mut stream = eve.connect("home", "echo").await.unwrap();
 
+    // One after the other, and at the same time.
     let ann = ends.client_of("ann");
     ann.connect("home", "echo").await.unwrap();
-    ann.connect("home", "echo").await.unwrap();
+    let [a, b] = ["ann", "ann"].map(|person| ends.client_of(person));
+    let both = tokio::join!(a.connect("home", "echo"), b.connect("home", "echo"));
 
-    // Her own, which she keeps.
+    both.0.unwrap();
+    both.1.unwrap();
     assert_eq!(ends.state().asked.len(), 2);
-    assert_eq!(ends.state().further.len(), 1);
+    let further = |session: &str| json!({"session": session, "mapping": "echo"});
+    let expected = ["session-1", "session-2", "session-2"].map(further);
+    assert_eq!(ends.state().further, expected);
+    // Whoever has the other goes on with it.
+    stream.write_all(b"hello").await.unwrap();
+    stream.read_exact(&mut [0; 5]).await.unwrap();
+    eve.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn a_session_to_a_tunnel_that_had_the_name_before_is_not_joined() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
+    first.connect("home", "echo").await.unwrap();
+    let refusal = || (404, json!({"error": "no_such_mapping", "message": "why"}));
+
+    // The broker has the mapping, and not for the session's tunnel.
+    ends.state().refusals.insert("/grants", refusal());
+    second.connect("home", "echo").await.unwrap();
+
+    assert_eq!(ends.state().asked.len(), 2);
+    let checked = json!({"tunnel": "home", "mapping": "echo"});
+    assert_eq!(ends.state().checked, [checked]);
+
+    // It has it for neither.
+    let third = ends.client_of("ann");
+    for path in ["/grants", "/check"] {
+        ends.state().refusals.insert(path, refusal());
+    }
+    let error = third.connect("home", "another").await.unwrap_err();
+    assert_eq!(error, Error::NoSuchMapping("why".into()));
+    third.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn a_client_that_waits_for_a_session_is_not_stopped_by_what_stops_another() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    let signed_out = Arc::new(AtomicBool::new(false));
+    let out = signed_out.clone();
+    let first = Client::new(ends.client.broker(), move || {
+        let out = out.load(Ordering::SeqCst);
+        std::future::ready(match out {
+            true => Err(Error::SignInNeeded("why".into())),
+            false => Ok(AccessToken::new(token("ann", "ann"))),
+        })
+    });
+    let first = first.unwrap();
+    let second = ends.client_of("ann");
+    first.connect("home", "echo").await.unwrap();
+    second.connect("home", "echo").await.unwrap();
+
+    signed_out.store(true, Ordering::SeqCst);
+    let [a, b] = [&first, &second].map(|client| client.connect("home", "sink"));
+    let (a, b) = tokio::join!(a, b);
+
+    assert_eq!(a.unwrap_err(), Error::SignInNeeded("why".into()));
+    b.unwrap();
+
+    // Nor by its own token, which is not what it was when the wait began.
+    let calls = AtomicUsize::new(0);
+    let late = Client::new(ends.client.broker(), move || {
+        let holds = calls.fetch_add(1, Ordering::SeqCst) > 0;
+        let is = if holds { "bob" } else { "nobody" };
+        std::future::ready(Ok(AccessToken::new(token("bob", is))))
+    });
+    let late = late.unwrap();
+    let first = ends.client_of("bob");
+    let [a, b] = [&first, &late].map(|client| client.connect("home", "echo"));
+    let (a, b) = tokio::join!(a, b);
+    a.unwrap();
+    b.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+
+    // Nor does it ask for a session of whoever it was when the wait began.
+    let further = ends.state().further.clone();
+    let calls = AtomicUsize::new(0);
+    let turned = Client::new(ends.client.broker(), move || {
+        let before = calls.fetch_add(1, Ordering::SeqCst) == 0;
+        let person = if before { "bob" } else { "carol" };
+        std::future::ready(Ok(AccessToken::new(token(person, person))))
+    });
+    turned.unwrap().connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 3);
+    assert_eq!(ends.state().further, further);
+}
+
+#[tokio::test]
+async fn a_session_is_there_for_whoever_waited_for_it_though_its_starter_is_gone() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    // Which of the two is told first is a matter of chance.
+    for round in 1..=20 {
+        let person = format!("ann-{round}");
+        let [first, second] = [&person, &person].map(|person| ends.client_of(person));
+        let starting = tokio::spawn(async move { first.connect("home", "echo").await.is_ok() });
+        while ends.state().asked.len() < round {
+            tokio::task::yield_now().await;
+        }
+        let waiting = tokio::spawn(async move { second.connect("home", "echo").await.map(drop) });
+        tokio::task::yield_now().await;
+
+        starting.abort();
+
+        waiting.await.unwrap().unwrap();
+        assert_eq!(ends.state().asked.len(), round);
+    }
 }
 
 #[tokio::test]
@@ -361,8 +474,10 @@ async fn what_stops_one_clients_start_is_not_told_to_another() {
     assert_eq!(ends.state().asked.len(), 2);
 
     // It has no part in the session until the broker says so.
-    let refusal = json!({"error": "no_such_mapping", "message": "why"});
-    ends.state().refusals.insert("/grants", (404, refusal));
+    for path in ["/grants", "/check"] {
+        let refusal = json!({"error": "no_such_mapping", "message": "why"});
+        ends.state().refusals.insert(path, (404, refusal));
+    }
     let error = first.connect("home", "echo").await.unwrap_err();
     assert_eq!(error, Error::NoSuchMapping("why".into()));
     first.connect("home", "echo").await.unwrap();
