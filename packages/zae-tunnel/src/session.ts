@@ -50,7 +50,11 @@ export class Session {
    * Starts a session, with a grant for a mapping. It is there once the agent has let
    * the client in.
    */
-  static async start(caller: Caller, target: Target): Promise<Session> {
+  static async start(
+    caller: Caller,
+    target: Target,
+    idleLimit: number | null = null,
+  ): Promise<Session> {
     const token = await caller.accessToken();
     const core = await Core.client();
     let started: Started;
@@ -117,7 +121,22 @@ export class Session {
     const it = new Session(caller, started.session, driver);
     session = it;
     for (const happened of early) it.#happened(happened);
+    if (idleLimit !== null) it.#idle(idleLimit);
     return it;
+  }
+
+  /** Ends it once it has held no stream for so many milliseconds. */
+  #idle(limit: number): void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const streams = (count: number) => {
+      clearTimeout(timer);
+      if (count > 0) return;
+      timer = setTimeout(() => this.close(), limit);
+      timer.unref?.();
+    };
+    this.#driver.onStreams = streams;
+    this.#over.then(() => clearTimeout(timer));
+    streams(0);
   }
 
   /** Whether it has ended. */

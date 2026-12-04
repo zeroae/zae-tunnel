@@ -79,6 +79,8 @@ export class Driver {
   #freed = false;
   /** The core said that the channel ended: nothing follows. */
   #coreEnded = false;
+  /** Called with how many streams it holds, whenever that changes. */
+  onStreams: (count: number) => void = () => {};
 
   constructor(core: Core, happened: (happened: Happened) => void) {
     this.core = core;
@@ -220,6 +222,7 @@ export class Driver {
     const id = this.core.open(mapping);
     const stream = new DriverStream(this, id);
     this.#streams.set(id, stream);
+    this.onStreams(this.#streams.size);
     this.wake();
     return stream;
   }
@@ -267,7 +270,7 @@ export class Driver {
   }
 
   forget(stream: number): void {
-    this.#streams.delete(stream);
+    if (this.#streams.delete(stream)) this.onStreams(this.#streams.size);
     if (!this.#freed) this.core.forget(stream);
     this.#freeIfDone();
   }

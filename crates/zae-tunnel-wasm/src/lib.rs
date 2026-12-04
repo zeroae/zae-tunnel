@@ -13,6 +13,9 @@
 //!
 //! A core is in the client's role, as the package's is, or in the agent's, as a test
 //! of the package has at the other end of its sessions.
+//!
+//! Above a stream of a core, the module has HTTP/1.1 and WebSocket in the client's
+//! role ([`http`]), for the package's `fetch` and `WebSocket` stand-ins.
 
 use std::{
     cell::RefCell,
@@ -33,6 +36,8 @@ use zae_tunnel_core::{
     },
 };
 use zae_tunnel_types::{MappingName, Tunnel as Listed, TunnelName};
+
+pub mod http;
 
 /// What `upstream/aws-client/version.txt` pins: the version of AWS's client that the
 /// session layer was last checked against, and reports as its own, as the Rust client's

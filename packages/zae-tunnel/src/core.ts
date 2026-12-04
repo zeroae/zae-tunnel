@@ -33,6 +33,26 @@ interface Exports {
   zt_backoff_next(backoff: number, now: number): number;
   zt_backoff_opened(backoff: number, now: number): void;
   zt_backoff_ended(backoff: number, now: number): void;
+  zt_exchange(length: number): number;
+  zt_exchange_free(exchange: number): void;
+  zt_exchange_write(exchange: number, length: number): number;
+  zt_exchange_finish(exchange: number): number;
+  zt_exchange_to_send(exchange: number): number;
+  zt_exchange_sent(exchange: number, count: number): void;
+  zt_exchange_receive(exchange: number, length: number): number;
+  zt_exchange_receive_end(exchange: number): void;
+  zt_exchange_next(exchange: number): number;
+  zt_websocket(length: number): number;
+  zt_websocket_free(socket: number): void;
+  zt_websocket_to_send(socket: number): number;
+  zt_websocket_sent(socket: number, count: number): void;
+  zt_websocket_receive(socket: number, length: number): number;
+  zt_websocket_receive_end(socket: number): void;
+  zt_websocket_send(socket: number, binary: number, length: number): number;
+  zt_websocket_buffered(socket: number): number;
+  zt_websocket_close(socket: number, code: number, length: number): number;
+  zt_websocket_finished(socket: number): number;
+  zt_websocket_next(socket: number): number;
 }
 
 let loading: Promise<Exports> | undefined;
@@ -88,7 +108,7 @@ function give(wasm: Exports, data: Uint8Array | string): number {
 }
 
 /** A copy of what the module's output buffer holds. */
-function taken(wasm: Exports): Uint8Array {
+function taken(wasm: Exports): Uint8Array<ArrayBuffer> {
   const at = wasm.zt_output();
   const length = wasm.zt_output_len();
   return new Uint8Array(wasm.memory.buffer, at, length).slice();
@@ -381,5 +401,250 @@ export class Backoff {
 
   ended(): void {
     this.#wasm.zt_backoff_ended(this.#backoff, now());
+  }
+}
+
+/** A request's head, as an exchange takes it. */
+export interface RequestHead {
+  method: string;
+  /** An absolute URL: the request line has its path and query. */
+  url: string;
+  /** Each value's characters are bytes, as a `ByteString`'s are. */
+  headers: [string, string][];
+  /** None, one of a length not known yet, or one of this many bytes. */
+  body: null | "chunked" | number;
+}
+
+/** The head of a response. */
+export interface ResponseHead {
+  status: number;
+  reason: string;
+  headers: [string, string][];
+}
+
+/** What came back of an exchange. */
+export type ExchangeEvent =
+  | { head: ResponseHead }
+  | { body: Uint8Array<ArrayBuffer> }
+  | { end: true };
+
+/**
+ * One request and its response over a stream of their own: HTTP/1.1 in the client's
+ * role, which the core's module speaks (crates/zae-tunnel-http). It does no I/O: its
+ * owner moves the bytes between it and the stream.
+ */
+export class Exchange {
+  #wasm: Exports;
+  #exchange: number;
+
+  private constructor(wasm: Exports, exchange: number) {
+    this.#wasm = wasm;
+    this.#exchange = exchange;
+  }
+
+  /** Asks for a response. It fails with why where the request cannot be sent. */
+  static async make(head: RequestHead): Promise<Exchange> {
+    const wasm = await module();
+    const exchange = wasm.zt_exchange(give(wasm, JSON.stringify(head)));
+    if (exchange === 0) throw new HttpError(takenText(wasm));
+    return new Exchange(wasm, exchange);
+  }
+
+  free(): void {
+    if (this.#exchange !== 0) this.#wasm.zt_exchange_free(this.#exchange);
+    this.#exchange = 0;
+  }
+
+  /** Takes what fits of the body, and says how much that was. */
+  write(bytes: Uint8Array): number {
+    const taken = this.#wasm.zt_exchange_write(
+      this.#exchange,
+      give(this.#wasm, bytes),
+    );
+    if (taken < 0) throw new HttpError(takenText(this.#wasm));
+    return taken;
+  }
+
+  /** The body is whole. */
+  finish(): void {
+    if (this.#wasm.zt_exchange_finish(this.#exchange) < 0) {
+      throw new HttpError(takenText(this.#wasm));
+    }
+  }
+
+  /** The bytes to write to the stream. */
+  toSend(): Uint8Array {
+    if (this.#wasm.zt_exchange_to_send(this.#exchange) === 0) return EMPTY;
+    return taken(this.#wasm);
+  }
+
+  sent(count: number): void {
+    this.#wasm.zt_exchange_sent(this.#exchange, count);
+  }
+
+  /** Takes what fits of bytes read from the stream, and says how many. */
+  receive(bytes: Uint8Array): number {
+    return this.#wasm.zt_exchange_receive(
+      this.#exchange,
+      give(this.#wasm, bytes),
+    );
+  }
+
+  receiveEnd(): void {
+    this.#wasm.zt_exchange_receive_end(this.#exchange);
+  }
+
+  /** What came back next, or nothing until more is received. */
+  next(): ExchangeEvent | undefined {
+    const wasm = this.#wasm;
+    switch (wasm.zt_exchange_next(this.#exchange)) {
+      case 0:
+        return undefined;
+      case 1:
+        return { head: takenJson(wasm) as ResponseHead };
+      case 2:
+        return { body: taken(wasm) };
+      case 3:
+        return { end: true };
+      default:
+        throw new HttpError(takenText(wasm));
+    }
+  }
+}
+
+const EMPTY = new Uint8Array(0);
+
+/** What HTTP does not allow, of the app's or the peer's. */
+export class HttpError extends TypeError {}
+
+/** What came in on a WebSocket. */
+export type SocketEvent =
+  | { open: { protocol: string | null } }
+  | { text: string }
+  | { binary: Uint8Array<ArrayBuffer> }
+  | { pong: true }
+  | { closed: { code: number | null; reason: string } };
+
+/** Why a WebSocket failed: where the app did not open it, the status it answered. */
+export class SocketError extends HttpError {
+  constructor(
+    why: string,
+    readonly status: number | null,
+  ) {
+    super(why);
+  }
+}
+
+/**
+ * One WebSocket over a stream of its own, in the client's role, which the core's module
+ * speaks (crates/zae-tunnel-http). Its masks come from the binding's randomness. It does
+ * no I/O: its owner moves the bytes between it and the stream.
+ */
+export class Socket {
+  #wasm: Exports;
+  #socket: number;
+
+  private constructor(wasm: Exports, socket: number) {
+    this.#wasm = wasm;
+    this.#socket = socket;
+  }
+
+  /** Asks for a WebSocket. It fails with why where it cannot be asked for. */
+  static async make(
+    head: Omit<RequestHead, "body" | "method">,
+    protocols: string[],
+  ): Promise<Socket> {
+    const wasm = await module();
+    const asked = JSON.stringify({ ...head, method: "GET", protocols });
+    const socket = wasm.zt_websocket(give(wasm, asked));
+    if (socket === 0) throw new HttpError(takenText(wasm));
+    return new Socket(wasm, socket);
+  }
+
+  free(): void {
+    if (this.#socket !== 0) this.#wasm.zt_websocket_free(this.#socket);
+    this.#socket = 0;
+  }
+
+  toSend(): Uint8Array {
+    if (this.#wasm.zt_websocket_to_send(this.#socket) === 0) return EMPTY;
+    return taken(this.#wasm);
+  }
+
+  sent(count: number): void {
+    this.#wasm.zt_websocket_sent(this.#socket, count);
+  }
+
+  receive(bytes: Uint8Array): number {
+    return this.#wasm.zt_websocket_receive(
+      this.#socket,
+      give(this.#wasm, bytes),
+    );
+  }
+
+  receiveEnd(): void {
+    this.#wasm.zt_websocket_receive_end(this.#socket);
+  }
+
+  /** Takes a whole message, while what waits leaves room for it. */
+  send(message: string | Uint8Array): "taken" | "full" | "not open" {
+    const binary = typeof message === "string" ? 0 : 1;
+    const length = give(this.#wasm, message);
+    switch (this.#wasm.zt_websocket_send(this.#socket, binary, length)) {
+      case 0:
+        return "taken";
+      case 1:
+        return "full";
+      default:
+        return "not open";
+    }
+  }
+
+  /** The bytes of messages taken that have not all gone out. */
+  buffered(): number {
+    return this.#wasm.zt_websocket_buffered(this.#socket);
+  }
+
+  /** Closes it, with a code and a reason or none. */
+  close(code: number | undefined, reason: string): void {
+    const length = give(this.#wasm, reason);
+    const closed = this.#wasm.zt_websocket_close(
+      this.#socket,
+      code ?? -1,
+      length,
+    );
+    if (closed < 0) throw new HttpError(takenText(this.#wasm));
+  }
+
+  /** Whether nothing more comes in or goes out. */
+  finished(): boolean {
+    return this.#wasm.zt_websocket_finished(this.#socket) === 1;
+  }
+
+  next(): SocketEvent | undefined {
+    const wasm = this.#wasm;
+    switch (wasm.zt_websocket_next(this.#socket)) {
+      case 0:
+        return undefined;
+      case 1:
+        return { open: takenJson(wasm) as { protocol: string | null } };
+      case 2:
+        return { text: takenText(wasm) };
+      case 3:
+        return { binary: taken(wasm) };
+      case 4:
+        return { pong: true };
+      case 5:
+        return {
+          closed: takenJson(wasm) as { code: number | null; reason: string },
+        };
+      default: {
+        const { why, status } = takenJson(wasm) as {
+          why: string;
+          status: number | null;
+        };
+        throw new SocketError(why, status);
+      }
+    }
   }
 }

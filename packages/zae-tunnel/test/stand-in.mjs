@@ -301,6 +301,11 @@ export class Deployment {
     this.mappings.set(name, app.address().port);
   }
 
+  /** Adds a mapping to a port of this machine, as a command at the box does. */
+  mapsTo(name, port) {
+    this.mappings.set(name, port);
+  }
+
   /** The connections of each session are lost, and it goes on. */
   dropConnections() {
     for (const served of this.served.values()) served.ws.terminate();

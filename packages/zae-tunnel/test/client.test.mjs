@@ -42,7 +42,7 @@ test("an owner's tunnels are listed with their mappings", async (t) => {
   ]);
 });
 
-test("the client lists, listens and connects, and offers no other management call", () => {
+test("the client lists, listens, connects and stands in for fetch and WebSocket, and offers no other management call", () => {
   const calls = Object.getOwnPropertyNames(Client.prototype).filter(
     (name) => name !== "constructor",
   );
@@ -51,6 +51,7 @@ test("the client lists, listens and connects, and offers no other management cal
     "close",
     "connect",
     "listen",
+    "mapping",
     "tunnels",
   ]);
   assert.deepEqual(Object.keys(zaeTunnel).sort(), [

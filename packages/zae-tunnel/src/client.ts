@@ -2,10 +2,13 @@
 
 import { type AccessToken, Caller } from "./broker.js";
 import { Backoff, badName, now, readTunnels } from "./core.js";
+import type { DriverStream } from "./driver.js";
 import { isTunnelError, TunnelError, words } from "./errors.js";
+import { tunnelFetch } from "./fetch.js";
 import { type Listener, type ListenOptions, listen } from "./listen.js";
 import { Session } from "./session.js";
-import { TunnelStream } from "./stream.js";
+import type { TunnelStream } from "./stream.js";
+import { type TunnelWebSocket, webSocketClass } from "./websocket.js";
 
 /** A mapping of a tunnel, by their names. */
 export interface Target {
@@ -21,6 +24,46 @@ export interface Tunnel {
   /** Its mappings, as its box last reported them. */
   mappings: { name: string; host: string; port: number }[];
 }
+
+/**
+ * Stand-ins for `fetch` and `WebSocket` that reach the app a mapping leads to, in
+ * plain HTTP/1.1. Each request and each WebSocket has a stream of its own, in the
+ * client's session to the tunnel.
+ */
+export interface Mapping {
+  readonly tunnel: string;
+  readonly mapping: string;
+  /**
+   * As the global `fetch`, to the app on the box. A URL that names no host is taken
+   * against `http://localhost/`; one that does names the `host` that the app is sent.
+   * Errors of the tunnel are {@link TunnelError}s, by their names.
+   */
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+  /**
+   * As the global `WebSocket`, to the app on the box. A URL that names no host is taken
+   * against `ws://localhost/`. Where one fails, its `error` event's `error` says why.
+   */
+  readonly WebSocket: typeof TunnelWebSocket;
+}
+
+/** How a client keeps its sessions. */
+export interface ClientOptions {
+  /**
+   * How long, in milliseconds, a session to a tunnel is kept once its last stream has
+   * closed; `null` keeps it until the client is closed. A session costs its owner a fee
+   * each time one starts, and counts against their live sessions while it lasts.
+   *
+   * @default 30 minutes in a page, `null` elsewhere
+   */
+  idleLimit?: number | null;
+}
+
+/** How long a page keeps a session that holds no stream, by default. */
+const PAGE_IDLE_LIMIT = 30 * 60_000;
+
+/** Whether this runs in a page, whose tab may be left open and forgotten. */
+const inPage = (): boolean =>
+  typeof (globalThis as { document?: unknown }).document === "object";
 
 /** A mapping, by its tunnel's name and its own, as names that can be. */
 export async function target(tunnel: string, mapping: string): Promise<Target> {
@@ -44,6 +87,8 @@ export class Client {
   #close!: () => void;
   /** How long to wait before the next session to each tunnel, which outlives them. */
   #backoffs = new Map<string, Promise<Backoff>>();
+  /** How long a session that holds no stream is kept, or `null` for as long as the client. */
+  readonly idleLimit: number | null;
 
   /**
    * A client of the broker at `broker`, an `https` URL with no path. `accessToken` is
@@ -52,8 +97,22 @@ export class Client {
    * its name if it is a {@link TunnelError}, and as `sign-in needed` if not. Nothing is
    * sent before a call needs it.
    */
-  constructor(broker: string, accessToken: AccessToken) {
+  constructor(
+    broker: string,
+    accessToken: AccessToken,
+    options: ClientOptions = {},
+  ) {
     this.#caller = new Caller(broker, accessToken);
+    const idleLimit = options.idleLimit;
+    if (
+      idleLimit !== undefined &&
+      idleLimit !== null &&
+      !(Number.isFinite(idleLimit) && idleLimit >= 0)
+    ) {
+      throw new TypeError("idleLimit is a number of milliseconds, or null");
+    }
+    this.idleLimit =
+      idleLimit === undefined ? (inPage() ? PAGE_IDLE_LIMIT : null) : idleLimit;
     this.#closing = new Promise((resolve) => {
       this.#close = resolve;
     });
@@ -123,11 +182,33 @@ export class Client {
     return this.#open(await target(tunnel, mapping));
   }
 
-  /** Opens a stream to a mapping. */
+  /**
+   * The `fetch` and `WebSocket` stand-ins of a mapping of a tunnel, by their names. A
+   * page uses them in place of the browser's, and a program in Node can too. Nothing is
+   * asked of the broker before one is used.
+   */
+  mapping(tunnel: string, mapping: string): Mapping {
+    const stream = async () => this.#stream(await target(tunnel, mapping));
+    return {
+      tunnel,
+      mapping,
+      fetch: (input, init) => tunnelFetch(stream, input, init),
+      WebSocket: webSocketClass(stream),
+    };
+  }
+
+  /** Opens a stream to a mapping, as Node's duplex stream. */
   async #open(named: Target): Promise<TunnelStream> {
+    // Node's alone, which a page does not load.
+    const { TunnelStream } = await import("./stream.js");
+    return new TunnelStream(await this.#stream(named));
+  }
+
+  /** Opens a stream to a mapping. */
+  async #stream(named: Target): Promise<DriverStream> {
     const session = await this.#session(named);
     await session.granted(named.mapping);
-    return new TunnelStream(session.open(named.mapping));
+    return session.open(named.mapping);
   }
 
   /** The session to a mapping's tunnel, which is started if there is none. */
@@ -192,7 +273,7 @@ export class Client {
       this.#isClosed();
     }
     try {
-      const session = await Session.start(this.#caller, named);
+      const session = await Session.start(this.#caller, named, this.idleLimit);
       turn.opened();
       session.over.then(() => turn.ended());
       return session;
