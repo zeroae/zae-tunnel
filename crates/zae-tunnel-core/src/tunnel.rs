@@ -143,6 +143,27 @@ pub enum Role {
     },
 }
 
+impl Role {
+    /// Which end it is of the session under it.
+    fn session(&self) -> session::Role {
+        match self.clone() {
+            Role::Client { version } => session::Role::Client { version },
+            Role::Agent {
+                version,
+                instance_id,
+                session_id,
+                properties,
+                ..
+            } => session::Role::Agent {
+                version,
+                instance_id,
+                session_id,
+                properties,
+            },
+        }
+    }
+}
+
 /// What a tunnel's session does that its driver may change. There is no setting
 /// that sends anything unencrypted.
 #[derive(Clone, Debug)]
@@ -311,49 +332,83 @@ enum Phase {
     Ended,
 }
 
-impl<R: FnMut(&mut [u8])> Tunnel<R> {
-    /// `random` is the source of randomness for as long as the session lives.
-    pub fn new(role: Role, settings: Settings, mut random: R) -> Tunnel<R> {
-        let ephemeral = Ephemeral::random(&mut random);
-        let mut client_key = None;
-        let mut agent = None;
-        let (role, phase) = match role {
-            Role::Client { version } => {
-                let key = SecretKey::random(&mut random);
-                client_key = Some(key.public());
-                let phase = Phase::Ready {
-                    key,
-                    ephemeral,
-                    granted: None,
-                };
-                (session::Role::Client { version }, phase)
+/// What an end has that the other has not, as it begins.
+struct End {
+    phase: Phase,
+    client_key: Option<PublicKey>,
+    agent: Option<Agent>,
+}
+
+impl End {
+    fn new(role: Role, random: &mut impl FnMut(&mut [u8])) -> End {
+        let ephemeral = Ephemeral::random(random);
+        match role {
+            Role::Client { .. } => {
+                let key = SecretKey::random(random);
+                End {
+                    client_key: Some(key.public()),
+                    phase: Phase::Ready {
+                        key,
+                        ephemeral,
+                        granted: None,
+                    },
+                    agent: None,
+                }
             }
             Role::Agent {
-                version,
-                instance_id,
-                session_id,
-                properties,
                 tunnel,
                 key,
                 grant_keys,
                 mappings,
-            } => {
-                let role = session::Role::Agent {
-                    version,
-                    instance_id,
-                    session_id,
-                    properties,
-                };
-                agent = Some(Agent::new(tunnel, grant_keys, mappings));
-                let handshake = Handshake::agent(&key, ephemeral);
-                (role, Phase::Listening(handshake))
-            }
-        };
+                ..
+            } => End {
+                phase: Phase::Listening(Handshake::agent(&key, ephemeral)),
+                client_key: None,
+                agent: Some(Agent::new(tunnel, grant_keys, mappings)),
+            },
+        }
+    }
+}
+
+impl<R: FnMut(&mut [u8])> Tunnel<R> {
+    /// `random` is the source of randomness for as long as the session lives.
+    pub fn new(role: Role, settings: Settings, mut random: R) -> Tunnel<R> {
+        let session = role.session();
+        let end = End::new(role, &mut random);
+        let session = Session::new(session, settings.session.clone(), random);
+        Tunnel::on(session, end, &settings)
+    }
+
+    /// One that went on as it arrived, and whose client reported a version if it is open.
+    pub(crate) fn arrived(
+        now: UnixMillis,
+        mut session: Session<R>,
+        role: Role,
+        settings: Settings,
+        peer_version: Option<String>,
+    ) -> Tunnel<R> {
+        session.arrived();
+        session.settle(settings.session.clone());
+        let end = End::new(role, session.random());
+        let mut tunnel = Tunnel::on(session, end, &settings);
+        tunnel.pass(now);
+        if let Some(peer_version) = peer_version {
+            tunnel.take(now, session::Event::Open { peer_version });
+        }
+        tunnel
+    }
+
+    fn on(session: Session<R>, end: End, settings: &Settings) -> Tunnel<R> {
+        let End {
+            phase,
+            client_key,
+            agent,
+        } = end;
         // So much that a message of the channel fills one of the session's.
         let message_size: usize = settings.session.message_size.get().into();
         let piece = message_size.saturating_sub(noise::OVERHEAD).max(PIECE);
         Tunnel {
-            session: Session::new(role, settings.session, random),
+            session,
             handshake_timeout: settings.handshake_timeout,
             ping_in_use: settings.ping_in_use,
             ping_idle: settings.ping_idle,

@@ -14,7 +14,7 @@ use zae_tunnel_core::{
 };
 
 /// More turns than any test needs, so that one that would not end fails.
-const MANY: usize = 100_000;
+pub const MANY: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum End {

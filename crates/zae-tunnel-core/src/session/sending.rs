@@ -44,6 +44,11 @@ impl Sent {
     }
 }
 
+/// How many messages of a size are made past the highest number acknowledged.
+fn window(message_size: NonZeroU16) -> i64 {
+    (WINDOW / i64::from(message_size.get())).max(1)
+}
+
 pub(super) struct Sending {
     /// How many messages may be made past the highest number acknowledged.
     window: i64,
@@ -72,7 +77,7 @@ pub(super) struct Sending {
 impl Sending {
     pub(super) fn new(message_size: NonZeroU16, early: Option<usize>) -> Sending {
         Sending {
-            window: (WINDOW / i64::from(message_size.get())).max(1),
+            window: window(message_size),
             early,
             highest: -1,
             next: 0,
@@ -84,6 +89,11 @@ impl Sending {
             heard: 0,
             burst: (0, 0),
         }
+    }
+
+    /// The most bytes that a message carries, from here on.
+    pub(super) fn resize(&mut self, message_size: NonZeroU16) {
+        self.window = window(message_size);
     }
 
     /// Whether there is room for another message. The window is not counted from

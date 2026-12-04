@@ -150,6 +150,22 @@ pub enum Event {
     Ended(Error),
 }
 
+/// Whether what a client says first is a plain session's, once there is enough of it: the
+/// head of a smux frame that opens a stream or keeps the session alive. The first message
+/// of a client with the tunnel layer is longer than those four bytes can say that one is,
+/// as it holds a grant.
+pub(crate) fn begins(first: &[u8]) -> Option<bool> {
+    smux::begins(first)
+}
+
+impl<R: FnMut(&mut [u8])> Session<R> {
+    /// Whether an agent's session is multiplexed, if it is a plain one, with a client of
+    /// this version.
+    pub(crate) fn multiplexes(&self, client_version: &str) -> bool {
+        self.forwards && version::client_multiplexes(client_version)
+    }
+}
+
 enum Streams {
     Smux(Smux),
     Single(Single),
@@ -187,6 +203,26 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
             phase: Phase::Handshake,
             ended: None,
         }
+    }
+
+    /// One that went on as it arrived, and whose client reported a version if it is open.
+    pub(crate) fn arrived(
+        mut session: Session<R>,
+        peer_version: Option<String>,
+    ) -> PlainSession<R> {
+        session.arrived();
+        let mut plain = PlainSession {
+            session,
+            streams: None,
+            keep_alive: None,
+            events: VecDeque::new(),
+            phase: Phase::Handshake,
+            ended: None,
+        };
+        if let Some(peer_version) = peer_version {
+            plain.opened(peer_version);
+        }
+        plain
     }
 
     /// The id of this end: see [`Session::client_id`].

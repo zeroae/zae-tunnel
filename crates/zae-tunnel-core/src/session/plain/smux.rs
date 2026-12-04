@@ -12,7 +12,22 @@ use std::{
     mem,
 };
 
+use bytes::{Buf, Bytes, BytesMut};
+
 use super::{Event, StreamId};
+
+/// The first frames that a client sends: each is empty, of any stream.
+const FIRST: [[u8; 4]; 2] = [[VERSION, SYN, 0, 0], [VERSION, NOP, 0, 0]];
+
+/// Whether what a client says first begins as a connection of this does, once there is
+/// enough of it.
+pub(super) fn begins(first: &[u8]) -> Option<bool> {
+    let count = first.len().min(4);
+    if !FIRST.iter().any(|frame| frame[..count] == first[..count]) {
+        return Some(false);
+    }
+    (count == 4).then_some(true)
+}
 
 /// How long a header is.
 const HEADER: usize = 8;
@@ -33,6 +48,10 @@ const UNSENT: usize = 64 * 1024;
 /// AWS's.
 const UNREAD: usize = 4 << 20;
 
+/// The most of a stream that is read at once, so that a driver which reads once holds
+/// little of it.
+const PIECE: usize = 16 * 1024;
+
 /// The most streams that are open at once.
 const STREAMS: usize = 256;
 
@@ -42,7 +61,7 @@ const REFUSED: usize = 1024;
 #[derive(Default)]
 struct Stream {
     /// What came in and was not read yet.
-    unread: Vec<u8>,
+    unread: BytesMut,
     /// Whether what comes in is put out.
     reading: bool,
     /// What waits to go out.
@@ -207,9 +226,14 @@ impl Smux {
                     return Some(Event::Opened(id));
                 }
                 if stream.reading && !stream.unread.is_empty() {
-                    let bytes = mem::take(&mut stream.unread);
-                    self.unread -= bytes.len();
-                    let bytes = bytes.into();
+                    let count = stream.unread.len().min(PIECE);
+                    // A copy keeps nothing of what is not read.
+                    let bytes = Bytes::copy_from_slice(&stream.unread[..count]);
+                    stream.unread.advance(count);
+                    if stream.unread.is_empty() {
+                        stream.unread = BytesMut::new();
+                    }
+                    self.unread -= count;
                     return Some(Event::Bytes { stream: id, bytes });
                 }
                 if stream.blocked && stream.unsent.len() <= UNSENT / 2 {

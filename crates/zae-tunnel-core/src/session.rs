@@ -110,6 +110,9 @@ const HANDSHAKE: usize = 16 * 1024;
 /// 64 KiB.
 const LONG: usize = 128 * 1024;
 
+/// How many of a client's first bytes tell what it speaks.
+const FIRST: usize = 4;
+
 /// The most that waits to be put out, beside what is written and what is read.
 const WAITING: usize = 4096;
 
@@ -263,6 +266,13 @@ enum Phase {
     Ended,
 }
 
+/// What a client says first.
+pub(crate) enum First {
+    Flag,
+    /// As many bytes as came in, of as many as tell what it speaks.
+    Bytes(Vec<u8>),
+}
+
 /// What comes out, with what only a plain session has a use for.
 enum Next {
     Output(Output),
@@ -305,6 +315,47 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             out: VecDeque::new(),
             ended: None,
         }
+    }
+
+    /// One of an agent's whose client may speak either, and that reads nothing before that
+    /// is known.
+    pub(crate) fn arriving(role: Role, settings: Settings, random: R) -> Session<R> {
+        Session {
+            flags: true,
+            reading: false,
+            ..Session::new(role, settings, random)
+        }
+    }
+
+    /// It is known what the client speaks, so what it says is read.
+    pub(crate) fn arrived(&mut self) {
+        self.reading = true;
+    }
+
+    /// Goes on as one with these settings, and that has no use for flags.
+    pub(crate) fn settle(&mut self, settings: Settings) {
+        self.sending.resize(settings.message_size);
+        self.settings = settings;
+        self.flags = false;
+    }
+
+    /// What the client says first, as far as it came in and while nothing of it is read.
+    pub(crate) fn first(&self) -> Option<First> {
+        let mut bytes = Vec::new();
+        for unread in self.receiving.unread() {
+            match unread {
+                Unread::Flag(_) if bytes.is_empty() => return Some(First::Flag),
+                Unread::Bytes(more) if bytes.len() < FIRST => {
+                    bytes.extend(more.iter().take(FIRST - bytes.len()));
+                }
+                _ => break,
+            }
+        }
+        (!bytes.is_empty()).then_some(First::Bytes(bytes))
+    }
+
+    pub(crate) fn random(&mut self) -> &mut R {
+        &mut self.random
     }
 
     /// The id of this end, which the first frame of each connection carries. An

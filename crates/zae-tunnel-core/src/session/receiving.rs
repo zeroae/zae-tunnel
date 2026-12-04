@@ -74,6 +74,11 @@ impl Receiving {
         self.unread.push_back((unread, length));
     }
 
+    /// What waits to be read, in order.
+    pub(super) fn unread(&self) -> impl Iterator<Item = &Unread> {
+        self.unread.iter().map(|(unread, _)| unread)
+    }
+
     pub(super) fn read(&mut self) -> Option<Unread> {
         let (unread, length) = self.unread.pop_front()?;
         self.unread_bytes -= length;

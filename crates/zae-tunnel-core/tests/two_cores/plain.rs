@@ -42,8 +42,12 @@ pub struct Core {
 
 impl Core {
     pub fn new(role: Role, random: Random) -> Core {
+        Core::of(PlainSession::new(role, Settings::default(), random))
+    }
+
+    pub fn of(session: PlainSession<Random>) -> Core {
         Core {
-            session: PlainSession::new(role, Settings::default(), random),
+            session,
             outgoing: Vec::new(),
             events: Vec::new(),
             bytes: BTreeMap::new(),

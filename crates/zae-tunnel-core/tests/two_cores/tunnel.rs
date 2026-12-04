@@ -136,8 +136,12 @@ pub struct Core {
 
 impl Core {
     pub fn new(role: Role, settings: Settings, random: Random) -> Core {
+        Core::of(Tunnel::new(role, settings, random))
+    }
+
+    pub fn of(tunnel: Tunnel<Random>) -> Core {
         Core {
-            tunnel: Tunnel::new(role, settings, random),
+            tunnel,
             outgoing: Vec::new(),
             events: Vec::new(),
             read: BTreeMap::new(),
@@ -240,9 +244,16 @@ pub struct TwoTunnels {
 
 impl TwoTunnels {
     pub fn new(settings: Settings) -> TwoTunnels {
+        TwoTunnels::of(
+            Core::new(client_role(), settings.clone(), random(1)),
+            Core::new(agent_role(), settings, random(2)),
+        )
+    }
+
+    pub fn of(client: Core, agent: Core) -> TwoTunnels {
         TwoTunnels {
-            client: Core::new(client_role(), settings.clone(), random(1)),
-            agent: Core::new(agent_role(), settings, random(2)),
+            client,
+            agent,
             now: START,
             sent: Vec::new(),
             stream: None,

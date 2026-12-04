@@ -12,7 +12,7 @@ use two_cores::{
 };
 use zae_tunnel_core::session::{
     self, Role,
-    plain::{Error, Event, Input, StreamId},
+    plain::{Error, Event, Input, Output, StreamId},
 };
 
 #[test]
@@ -592,4 +592,36 @@ fn streams_go_on_after_a_connection_is_lost() {
 
     assert!(cores.agent.bytes[&stream] == bytes);
     assert!(cores.client.bytes[&stream] == bytes);
+}
+
+#[test]
+fn a_driver_that_reads_once_gets_no_more_than_a_piece_of_what_waits() {
+    let mut cores = TwoPlain::open();
+    let stream = cores.open_stream();
+    cores.reading(End::Agent, stream, false);
+    let sent = payload(60_000);
+    cores.write(End::Client, stream, &sent);
+    cores.run();
+    assert_eq!(cores.agent.bytes.get(&stream), None);
+
+    let mut read = Vec::new();
+    while read.len() < sent.len() {
+        let now = time(cores.now);
+        let agent = &mut cores.agent.session;
+        let reading = |reading| Input::Reading { stream, reading };
+        agent.handle(now, reading(true));
+        let bytes = loop {
+            match agent.poll(now) {
+                Output::Event(Event::Bytes { bytes, .. }) => break bytes,
+                Output::Wait(_) => panic!("nothing more than {}", read.len()),
+                _ => {}
+            }
+        };
+        assert!(bytes.len() <= 16 * 1024, "{}", bytes.len());
+        read.extend(bytes);
+        agent.handle(now, reading(false));
+        let next = agent.poll(now);
+        assert!(matches!(next, Output::Wait(_)), "{next:?}");
+    }
+    assert!(read == sent);
 }
