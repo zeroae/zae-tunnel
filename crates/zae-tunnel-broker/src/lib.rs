@@ -212,6 +212,35 @@
 //! another: the call is `unavailable`, and the record says that nobody knows. A session
 //! that AWS gave and the broker then cannot record is terminated.
 //!
+//! Each start that AWS is asked for is paid for, so three caps, settings of the deployment,
+//! keep a client that starts sessions in a loop from running up a bill:
+//!
+//! - an owner's live sessions: a session holds its place from its start until the broker
+//!   learns that it ended, by a call to terminate it or to resume it, or from AWS. AWS does
+//!   not tell the broker when it ends one, as it does a session that is idle for its
+//!   timeout, so the broker asks AWS which of the owner's sessions ended when it finds the
+//!   places all taken. A start whose outcome nobody knows holds its place for a minute;
+//! - the sessions that an owner starts in a day;
+//! - the sessions that the deployment starts in a day, of all its owners.
+//!
+//! A start counts for a day from when AWS is asked for it. A resume and a further grant
+//! start nothing, and count for nothing; neither does a start that AWS does not make. Past a
+//! cap the call is refused before AWS is asked, with the seconds to wait, as `retry_after`
+//! and as the header of RFC 9110. An owner past the cap on live sessions is asked to wait a
+//! minute, or to end one:
+//!
+//! ```json
+//! {
+//!   "error": "cap_reached",
+//!   "message": "you can have 10 live sessions: end one, or ask again in 1 minute",
+//!   "retry_after": 60
+//! }
+//! ```
+//!
+//! AWS starts at most a few sessions a second in an account and region. When it answers that
+//! it starts no more for now, the broker asks again a few times within a second, and then
+//! answers `busy`, which starts nothing and counts for nothing.
+//!
 //! ## `POST /grants`
 //!
 //! Gives a further grant within a session of the caller's, and starts nothing:
@@ -231,8 +260,8 @@
 //!
 //! The grant is as the first one was, for this mapping: the client's key and the protocol
 //! are the session's, so it is of use to nobody else, and in no other session. What the
-//! caller did not start is `no_such_session`, in one answer, whether it is not there or
-//! someone else's. A mapping that the session's tunnel does not have is `no_such_mapping`,
+//! caller did not start is `no_such_session`, in one answer, whether it is not there,
+//! someone else's, or one that the broker learned ended. A mapping that the session's tunnel does not have is `no_such_mapping`,
 //! and so is every mapping of a tunnel that is gone, whatever has its name since.
 //!
 //! ## `POST /resume`
@@ -378,13 +407,14 @@
 //! | `invalid_request`      | 400    | The body is not what the call takes                |
 //! | `invalid_name`         | 400    | The name is not one a tunnel can have              |
 //! | `name_taken`           | 409    | The caller already uses the name                   |
-//! | `cap_reached`          | 429    | The caller gets no more codes for now              |
+//! | `cap_reached`          | 429    | The caller, or the deployment, has reached a cap   |
 //! | `no_such_mapping`      | 404    | The caller has no such mapping of such a tunnel    |
 //! | `no_such_session`      | 404    | The caller has no such session                     |
 //! | `no_such_tunnel`       | 404    | The caller has no tunnel of this name              |
 //! | `tunnel_offline`       | 409    | The tunnel's agent is not running, or never was    |
 //! | `protocol_unsupported` | 409    | The client and the agent share no protocol         |
 //! | `not_found`            | 404    | There is no such call, or no such address          |
+//! | `busy`                 | 503    | AWS starts no more sessions for now: try again     |
 //! | `unavailable`          | 503    | AWS did not do its part, or not in time: try again |
 //!
 //! API Gateway refuses a call before the broker sees it with a body of its own, which
@@ -397,6 +427,7 @@
 mod answer;
 mod aws;
 mod caller;
+mod counts;
 mod grant_keys;
 mod reports;
 mod sessions;
@@ -465,6 +496,12 @@ pub struct Settings {
     pub document: String,
     /// How long a grant lives.
     pub grant_life: Duration,
+    /// How many live sessions an owner has at most.
+    pub live_limit: NonZeroU32,
+    /// How many sessions an owner starts in a day at most.
+    pub start_limit: NonZeroU32,
+    /// How many sessions the deployment starts in a day at most, of all its owners.
+    pub deployment_start_limit: NonZeroU32,
 }
 
 /// The broker's handler.
@@ -746,9 +783,9 @@ impl Broker {
 }
 
 /// How long a call may take: longer than the longest run of calls to AWS, which is
-/// five, so that a name that comes to nothing is freed, and a session that is given to
-/// nobody is ended. The Lambda has longer still,
-/// so that the caller is told.
+/// five, and the waits of a start that AWS answers it starts no more for now, so that a
+/// name that comes to nothing is freed, and a session that is given to nobody is ended.
+/// The Lambda has longer still, so that the caller is told.
 const LONGEST: Duration = Duration::from_secs(26);
 
 /// More than any call needs but a report.

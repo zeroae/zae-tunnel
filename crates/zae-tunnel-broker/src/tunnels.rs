@@ -29,7 +29,7 @@ use zae_tunnel_types::{
 
 use crate::{
     Settings,
-    answer::Refusal,
+    answer::{Cap, Refusal},
     aws::{self, OPERATION, failed, number, text},
 };
 
@@ -356,9 +356,9 @@ impl Tunnels {
                     // There are more than the limit once it was lowered.
                     let limit = self.settings.code_limit.get();
                     let first = held.get(held.len().saturating_sub(limit as usize));
+                    let life = self.settings.code_life;
                     return Err(Refusal::CapReached {
-                        limit,
-                        life: self.settings.code_life,
+                        cap: Cap::Codes { limit, life },
                         wait: first.map_or(0, expires).saturating_sub(now).max(1),
                     });
                 }

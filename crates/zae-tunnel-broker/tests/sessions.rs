@@ -887,13 +887,15 @@ async fn a_resume_or_termination_that_is_not_asked_for_as_one_is_refused_with_th
     }
 }
 
-/// The calls to AWS that a start makes, in their order but for the first two and the two
-/// after, which are made at the same time.
-const CALLS: [&str; 6] = [
+/// The calls to AWS that a start makes, in their order but for the first two, which are made
+/// at the same time, and the three after, which are too. The counts of a start are two
+/// calls of one name, one of the owner's and one of the deployment's.
+const CALLS: [&str; 7] = [
     "Query",
     "GetPublicKey",
     "Sign",
     "PutItem",
+    "UpdateItem ADD",
     "StartSession",
     "UpdateItem SET",
 ];

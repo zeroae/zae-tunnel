@@ -101,6 +101,7 @@ impl Caller {
                 reason: message,
                 retry_after: Duration::from_secs(wait),
             },
+            (_, "busy") => Error::Busy(message),
             (_, "tunnel_offline") => Error::TunnelOffline(message),
             // One of the tunnel, as one of its mappings is.
             (_, "no_such_mapping" | "no_such_tunnel") => Error::NoSuchMapping(message),

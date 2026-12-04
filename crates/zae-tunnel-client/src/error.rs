@@ -25,6 +25,9 @@ pub enum Error {
         /// How long to wait before asking again, as the broker said it.
         retry_after: Duration,
     },
+    /// AWS starts no more sessions in the account for now, as it limits how many start
+    /// each second. It is not the deployment's cap.
+    Busy(String),
     /// The tunnel's agent is not running, or does not answer.
     TunnelOffline(String),
     /// The person has no such mapping of such a tunnel, or no such tunnel, as far as the
@@ -50,6 +53,7 @@ impl Error {
             Error::NameTaken(_) => "name taken",
             Error::InvalidName(_) => "invalid name",
             Error::CapReached { .. } => "cap reached",
+            Error::Busy(_) => "busy",
             Error::TunnelOffline(_) => "tunnel offline",
             Error::NoSuchMapping(_) => "no such mapping",
             Error::Refused(_) => "refused",
@@ -74,6 +78,7 @@ impl fmt::Display for Error {
             | Error::NameTaken(reason)
             | Error::InvalidName(reason)
             | Error::CapReached { reason, .. }
+            | Error::Busy(reason)
             | Error::TunnelOffline(reason)
             | Error::NoSuchMapping(reason)
             | Error::PortUnavailable(reason)

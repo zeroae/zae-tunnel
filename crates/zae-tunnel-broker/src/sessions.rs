@@ -9,26 +9,46 @@ use aws_sdk_ssm::{
         resume_session::ResumeSessionOutput,
         start_session::{StartSessionError, StartSessionOutput},
     },
+    types::{SessionFilter, SessionFilterKey, SessionState},
 };
 use aws_smithy_async::time::SharedTimeSource;
 use aws_types::SdkConfig;
+use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
 use zae_tunnel_grant::Grant;
 use zae_tunnel_types::{
-    Kept, MappingName, Owner, Protocol, ResumedSession, SessionId, SessionRecord, SessionRequest,
-    StartedSession, TunnelId, TunnelRecord,
+    CountedSession, Kept, MappingName, Owner, Protocol, ResumedSession, SessionCounts, SessionId,
+    SessionRecord, SessionRequest, StartedSession, TunnelId, TunnelRecord,
 };
 
 use crate::{
     Settings,
-    answer::{Offline, Refusal},
+    answer::{Cap, Offline, Refusal},
     aws::{self, OPERATION, failed, text},
+    counts::{self, Counts, Room},
     grant_keys::GrantKeys,
 };
 
 /// How long the table keeps the record of a start whose outcome nobody knows. A session
 /// that AWS started and no client opened ends by itself well before.
 const KEPT_UNKNOWN: Duration = Duration::from_hours(24);
+
+/// How long a start waits before each time it is made again, when AWS answers that it
+/// starts no more for now: it starts 3 a second in an account and region. With these the
+/// longest run of calls to AWS that a start makes stays within what the broker has.
+const THROTTLED: [Duration; 3] = [
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+    Duration::from_millis(400),
+];
+
+/// How long a start may be under way, longer than any call to the broker takes. After it a
+/// session that no client was given holds no place.
+const UNDER_WAY: u64 = 60;
+
+/// How long a client is asked to wait when it has as many live sessions as it may. A place
+/// is free once its session ends, which the broker may learn only from AWS.
+const LIVE_WAIT: u64 = 60;
 
 /// The most protocols that a client or an agent offers, and the longest name of one.
 const MOST_PROTOCOLS: usize = 16;
@@ -45,6 +65,7 @@ pub(crate) struct Sessions {
     clock: SharedTimeSource,
     dynamodb: aws_sdk_dynamodb::Client,
     ssm: aws_sdk_ssm::Client,
+    counts: Counts,
 }
 
 /// Why AWS gave no session.
@@ -57,10 +78,12 @@ enum NotStarted {
 
 impl Sessions {
     pub(crate) fn new(config: &SdkConfig, settings: Settings) -> Sessions {
+        let dynamodb = aws_sdk_dynamodb::Client::new(config);
         Sessions {
+            counts: Counts::new(settings.table.clone(), dynamodb.clone()),
             settings,
             clock: config.time_source().unwrap_or_default(),
-            dynamodb: aws_sdk_dynamodb::Client::new(config),
+            dynamodb,
             ssm: aws_sdk_ssm::Client::new(config),
         }
     }
@@ -110,19 +133,23 @@ impl Sessions {
             protocol: protocol.clone(),
             expires: (now + self.settings.grant_life).as_secs(),
         };
-        let (grant, written) = tokio::join!(grant_keys.sign(&grant), self.write(&record));
-        let grant = match written.and(grant) {
+        let (grant, written, counted) = tokio::join!(
+            grant_keys.sign(&grant),
+            self.write(&record),
+            self.count(owner, &record),
+        );
+        let grant = match counted.and(written).and(grant) {
             Ok(grant) => grant,
             Err(refusal) => {
-                // It may have been written all the same.
-                self.forget(&record).await;
+                // It may have been written and counted all the same.
+                self.give_back(&record).await;
                 return Err(refusal);
             }
         };
         let session = match self.open(&record).await {
             Ok(session) => session,
             Err(NotStarted::Refused(refusal)) => {
-                self.forget(&record).await;
+                self.give_back(&record).await;
                 return Err(refusal);
             }
             // The record stays, and says that there may be one.
@@ -225,9 +252,121 @@ impl Sessions {
         Ok(())
     }
 
+    /// Counts a start of the owner's, and of the deployment's, and gives its session a place
+    /// among the owner's live ones, if each cap allows it. What a cap refuses may be counted
+    /// by the others all the same.
+    async fn count(&self, owner: &Owner, record: &SessionRecord) -> Result<(), Refusal> {
+        let session = CountedSession::of(record).to_string();
+        let counted = timeout(OPERATION, async {
+            let (owners, deployments) = tokio::join!(
+                self.count_owners(owner, &session),
+                self.count_deployments(&session),
+            );
+            owners.and(deployments)
+        });
+        counted.await.unwrap_or_else(|_| {
+            tracing::error!("the sessions were not counted within {OPERATION:?}");
+            Err(Refusal::Unavailable)
+        })
+    }
+
+    async fn count_owners(&self, owner: &Owner, session: &str) -> Result<(), Refusal> {
+        let key = SessionCounts::key(owner);
+        let live = self.settings.live_limit.get();
+        let starts = self.settings.start_limit.get();
+        let sets = [(LIVE, live), (STARTS, starts)];
+        while let Some(full) = self.counts.add(key.clone(), &sets, session).await? {
+            let now = self.now().as_secs();
+            match counts::room(&full[STARTS], starts, now) {
+                Room::Made(out) => self.counts.remove(key.clone(), &[STARTS], out).await?,
+                Room::After(wait) => {
+                    let cap = Cap::Starts(starts);
+                    return Err(Refusal::CapReached { cap, wait });
+                }
+                Room::Left if full[LIVE].len() >= live as usize => {
+                    let over = self.over(owner, &full[LIVE]).await?;
+                    if over.is_empty() {
+                        let cap = Cap::Live(live);
+                        let wait = LIVE_WAIT;
+                        return Err(Refusal::CapReached { cap, wait });
+                    }
+                    self.counts.remove(key.clone(), &[LIVE], over).await?;
+                }
+                // Another call has made room since.
+                Room::Left => {}
+            }
+        }
+        Ok(())
+    }
+
+    async fn count_deployments(&self, session: &str) -> Result<(), Refusal> {
+        let key = SessionCounts::deployment();
+        let starts = self.settings.deployment_start_limit.get();
+        let sets = [(STARTS, starts)];
+        while let Some(full) = self.counts.add(key.clone(), &sets, session).await? {
+            let now = self.now().as_secs();
+            match counts::room(&full[STARTS], starts, now) {
+                Room::Made(out) => self.counts.remove(key.clone(), &[STARTS], out).await?,
+                Room::After(wait) => {
+                    let cap = Cap::DeploymentStarts(starts);
+                    return Err(Refusal::CapReached { cap, wait });
+                }
+                Room::Left => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Those of an owner's places whose sessions are over, and whose records are removed.
+    /// A session is over when AWS lists it among those that ended, and when no client was
+    /// given it once its start can be under way no more. The broker is not told when AWS
+    /// ends a session, as it does one that is idle for its timeout.
+    async fn over(&self, owner: &Owner, live: &[String]) -> Result<Vec<String>, Refusal> {
+        let records = self.records(owner).await?;
+        let now = self.now().as_secs();
+        let mut over = Vec::new();
+        let mut asked = JoinSet::new();
+        for member in live {
+            let Some(counted) = CountedSession::read(member) else {
+                over.push(member.clone());
+                continue;
+            };
+            let record = records.iter().find(|record| record.id == counted.session);
+            match record.and_then(|record| Some((record, record.aws_id()?))) {
+                Some((record, aws_id)) => {
+                    let ended = has_ended(self.ssm.clone(), aws_id.to_owned());
+                    let record = record.clone();
+                    asked.spawn(async move { ended.await.then_some(record) });
+                }
+                None if counted.started + UNDER_WAY <= now => over.push(member.clone()),
+                None => {}
+            }
+        }
+        for record in asked.join_all().await.into_iter().flatten() {
+            self.forget(&record).await;
+            over.push(CountedSession::of(&record).to_string());
+        }
+        Ok(over)
+    }
+
     /// Ends every session to a tunnel that a client was given, of the owner whose items are
     /// under `partition`, and removes their records.
     pub(crate) async fn end_all(&self, partition: &str, tunnel: &TunnelId) -> Result<(), Refusal> {
+        let mut ended = Ok(());
+        for record in self.records_under(partition).await? {
+            if record.tunnel == *tunnel && record.aws_id().is_some() {
+                ended = ended.and(self.terminate(&record).await);
+            }
+        }
+        ended
+    }
+
+    /// An owner's records of sessions.
+    async fn records(&self, owner: &Owner) -> Result<Vec<SessionRecord>, Refusal> {
+        self.records_under(&TunnelRecord::partition(owner)).await
+    }
+
+    async fn records_under(&self, partition: &str) -> Result<Vec<SessionRecord>, Refusal> {
         let items: Result<Vec<_>, _> = self
             .dynamodb
             .query()
@@ -243,14 +382,24 @@ impl Sessions {
             .collect()
             .await;
         let records = serde_dynamo::from_items(items.map_err(failed("Query"))?);
-        let records: Vec<SessionRecord> = records.map_err(failed("a record"))?;
-        let mut ended = Ok(());
-        for record in records {
-            if record.tunnel == *tunnel && record.aws_id().is_some() {
-                ended = ended.and(self.terminate(&record).await);
-            }
-        }
-        ended
+        records.map_err(failed("a record"))
+    }
+
+    /// Counts no more a session that AWS was not asked for, or did not start, and removes
+    /// its record. When that fails, its start counts for a day, and its place goes when the
+    /// owner's are all taken, a minute after the start.
+    async fn give_back(&self, record: &SessionRecord) {
+        let session = vec![CountedSession::of(record).to_string()];
+        let deployments = SessionCounts::deployment();
+        // Why each fails is logged, and the caller has an answer already.
+        let (_, _) = tokio::join!(
+            self.forget_counted(record, &[LIVE, STARTS]),
+            self.counts.remove(deployments, &[STARTS], session),
+        );
+    }
+
+    fn now(&self) -> Duration {
+        aws::now(&self.clock)
     }
 
     async fn write(&self, record: &SessionRecord) -> Result<(), Refusal> {
@@ -267,22 +416,36 @@ impl Sessions {
 
     /// Asks AWS for the session, and returns its id, its stream's address and the token.
     /// It asks once: were it to ask again because an answer was lost, AWS would start
-    /// another.
+    /// another. Only when AWS answers that it starts no more for now, and so started none,
+    /// does it ask again, a few times.
     async fn open(&self, record: &SessionRecord) -> Result<(String, String, String), NotStarted> {
         let once = TimeoutConfig::builder().operation_attempt_timeout(OPERATION);
         let once = Config::builder()
             .retry_config(RetryConfig::disabled())
             .timeout_config(once.operation_timeout(OPERATION).build());
-        let started = self
-            .ssm
-            .start_session()
-            .target(&record.node)
-            .document_name(&self.settings.document)
-            .reason(record.id.as_str())
-            .customize()
-            .config_override(once)
-            .send()
-            .await;
+        let mut waits = THROTTLED.into_iter();
+        let started = loop {
+            let started = self
+                .ssm
+                .start_session()
+                .target(&record.node)
+                .document_name(&self.settings.document)
+                .reason(record.id.as_str())
+                .customize()
+                .config_override(once.clone())
+                .send()
+                .await;
+            match started {
+                Err(error) if is_throttled(&error) => match waits.next() {
+                    Some(wait) => tokio::time::sleep(wait).await,
+                    None => {
+                        tracing::warn!("StartSession: {}", DisplayErrorContext(error));
+                        return Err(NotStarted::Refused(Refusal::Busy));
+                    }
+                },
+                started => break started,
+            }
+        };
         match started {
             Ok(StartSessionOutput {
                 session_id: Some(id),
@@ -349,9 +512,15 @@ impl Sessions {
         }
     }
 
-    /// Removes the record of a session that is not there. When that fails, it goes by
-    /// itself if it never had AWS's id.
+    /// Removes the record of a session that is not there, and then its place among its
+    /// owner's live ones. When that fails, the record goes by itself if it never had AWS's
+    /// id, and the place goes when the owner's are all taken, as its record is gone.
     async fn forget(&self, record: &SessionRecord) {
+        let _ = self.forget_counted(record, &[LIVE]).await;
+    }
+
+    /// The same, and it removes the session from these sets of its owner's.
+    async fn forget_counted(&self, record: &SessionRecord, sets: &[&str]) -> Result<(), Refusal> {
         let deleted = self
             .dynamodb
             .delete_item()
@@ -360,6 +529,43 @@ impl Sessions {
             .key("sk", text(&record.key.sk));
         if let Err(error) = deleted.send().await {
             tracing::warn!("DeleteItem: {}", DisplayErrorContext(error));
+        }
+        let session = vec![CountedSession::of(record).to_string()];
+        self.counts
+            .remove(SessionCounts::of(record), sets, session)
+            .await
+    }
+}
+
+/// The set of an owner's sessions that hold a place.
+const LIVE: &str = "live";
+/// The set of sessions started in the last day.
+const STARTS: &str = "starts";
+
+/// Whether AWS lists a session, by its own id, among those that ended. When it cannot be
+/// asked, the session is taken to go on.
+async fn has_ended(ssm: aws_sdk_ssm::Client, aws_id: String) -> bool {
+    let filter = SessionFilter::builder()
+        .key(SessionFilterKey::SessionId)
+        .value(&aws_id)
+        .build();
+    let Ok(filter) = filter else {
+        return false;
+    };
+    let ended = ssm
+        .describe_sessions()
+        .state(SessionState::History)
+        .filters(filter)
+        .send()
+        .await;
+    match ended {
+        Ok(ended) => ended
+            .sessions()
+            .iter()
+            .any(|session| session.session_id() == Some(&aws_id)),
+        Err(error) => {
+            tracing::warn!("DescribeSessions: {}", DisplayErrorContext(error));
+            false
         }
     }
 }
@@ -370,6 +576,13 @@ impl Sessions {
 fn is_over<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
     let code = error.as_service_error().and_then(|error| error.code());
     matches!(code, Some("DoesNotExistException" | "ValidationException"))
+}
+
+/// Whether AWS answers that it was asked too often, by the codes that the SDK itself
+/// retries for. It started nothing then.
+fn is_throttled<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    let code = error.as_service_error().and_then(|error| error.code());
+    matches!(code, Some("ThrottlingException" | "Throttling"))
 }
 
 fn is_offline(error: &StartSessionError) -> bool {

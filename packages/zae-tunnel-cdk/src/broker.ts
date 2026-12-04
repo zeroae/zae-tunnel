@@ -104,6 +104,30 @@ export interface BrokerProps {
   readonly registrationCodeLimit?: number;
 
   /**
+   * How many live sessions an owner has at most: up to 100. A session holds its place
+   * from its start until it ends.
+   *
+   * @default 10
+   */
+  readonly liveSessionLimit?: number;
+
+  /**
+   * How many sessions an owner starts in a day at most: up to 5000. Each start is paid
+   * for, and counts for a day from when it was asked for.
+   *
+   * @default 200
+   */
+  readonly sessionStartLimit?: number;
+
+  /**
+   * How many sessions the deployment starts in a day at most, of all its owners: up to
+   * 5000.
+   *
+   * @default 1000
+   */
+  readonly deploymentSessionStartLimit?: number;
+
+  /**
    * How long a grant lives, in whole minutes: up to an hour. A client gets a fresh one
    * in time while it has a stream open. A person who loses access keeps what is open for
    * no longer than this.
@@ -348,6 +372,8 @@ export class Broker extends Construct {
             "ssm:DescribeActivations",
             // With which activation a node was registered.
             "ssm:DescribeInstanceInformation",
+            // Which of an owner's sessions ended, which AWS tells nobody.
+            "ssm:DescribeSessions",
           ],
           resources: ["*"],
         }),
@@ -415,6 +441,21 @@ export class Broker extends Construct {
           props.grantLife ?? Duration.hours(1),
         ),
         ZAE_TUNNEL_DOCUMENT: sessionDocument.ref,
+        ZAE_TUNNEL_LIVE_SESSION_LIMIT: limit(
+          "liveSessionLimit",
+          props.liveSessionLimit ?? 10,
+          100,
+        ),
+        ZAE_TUNNEL_START_LIMIT: limit(
+          "sessionStartLimit",
+          props.sessionStartLimit ?? 200,
+          MOST_STARTS,
+        ),
+        ZAE_TUNNEL_DEPLOYMENT_START_LIMIT: limit(
+          "deploymentSessionStartLimit",
+          props.deploymentSessionStartLimit ?? 1000,
+          MOST_STARTS,
+        ),
       },
     });
 
@@ -654,6 +695,21 @@ function codeLimit(limit = 10): string {
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
     throw new Error(
       `registrationCodeLimit takes a whole number, from 1 to 1000, not ${limit}`,
+    );
+  }
+  return String(limit);
+}
+
+/**
+ * The most starts a cap on starts in a day takes. They are counted in one item of the
+ * table, which has a size.
+ */
+const MOST_STARTS = 5000;
+
+function limit(setting: string, limit: number, most: number): string {
+  if (!Number.isInteger(limit) || limit < 1 || limit > most) {
+    throw new Error(
+      `${setting} takes a whole number, from 1 to ${most}, not ${limit}`,
     );
   }
   return String(limit);
