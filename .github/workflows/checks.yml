@@ -1,6 +1,10 @@
 name: Checks
 
-on: pull_request
+on:
+  pull_request:
+  # Main's runs fill the Rust caches that every pull request starts from.
+  push:
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,8 +36,13 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc gpg dpkg-deb
+        run: scripts/check-toolset.sh git curl cc tar gpg dpkg-deb
       - run: scripts/install-rust.sh
+      # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
+      # A pull request reads main's and saves none, so the caches stay few.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The broker's tests run it, on Linux only, and fail without it.
       - if: matrix.os == 'linux'
         run: scripts/install-aws-emulator.sh
@@ -62,6 +71,11 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/install-rust.sh
+      # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
+      # A pull request reads main's and saves none, so the caches stay few.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p zae-tunnel --test installed --locked --no-run
       # Nobody is logged in here, so nothing else starts the user's systemd manager.
       # First with lingering off, and then with it on, which it leaves on.
@@ -82,6 +96,11 @@ jobs:
           persist-credentials: false
       - run: scripts/check-toolset.sh git curl cc tar
       - run: scripts/install-rust.sh
+      # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
+      # A pull request reads main's and saves none, so the caches stay few.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
