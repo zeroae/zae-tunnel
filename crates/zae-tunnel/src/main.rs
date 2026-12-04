@@ -27,6 +27,13 @@
 //! `mapping list` shows. A list that cannot be read, as after an edit by hand, is not
 //! written over; the agent says so, and serves the last one it could read.
 //!
+//! The agent sends as fast as it can, unless a person at the box writes `agent.json` in
+//! the folder named below, as in `{"rate_cap": 1000000}`: the most bytes a second that it
+//! sends in each session, over all of the session's connections together. It takes up a
+//! change within seconds, in the sessions that are open too, and prints a line for it.
+//! While it cannot read the file it says so, and the last cap that it could read holds.
+//! What the other end sends is under that end's own cap, as `connect --rate-cap` sets it.
+//!
 //! `service install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
 //!
@@ -120,7 +127,8 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
-    Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
+    Configuration, Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels,
+    recording::Recorder,
 };
 use zae_tunnel_client::{Client, Error, ListenOptions, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
@@ -129,6 +137,9 @@ const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
+
+/// The box's configuration, in the configuration folder.
+const CONFIGURATION: &str = "agent.json";
 
 /// How long the agent waits for its lock, and between two attempts.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -424,11 +435,15 @@ async fn run_tunnels(
         // The tunnels run on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
     };
+    let settings = Settings {
+        configuration: Configuration::new(folder.join(CONFIGURATION)),
+        ..Settings::default()
+    };
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
     zae_tunnel_agent::run(
         &tunnels(folder),
         &service,
-        &Settings::default(),
+        &settings,
         Arc::new(report),
         stop,
     )

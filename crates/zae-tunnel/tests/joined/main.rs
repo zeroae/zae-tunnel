@@ -22,7 +22,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time::{Instant, sleep, timeout},
 };
-use zae_tunnel_agent::{Event, Settings};
+use zae_tunnel_agent::{Configuration, Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
@@ -1560,4 +1560,50 @@ async fn a_session_that_clients_share_has_the_lowest_of_their_caps() {
     drop(stream);
     uncapped().await;
     assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// How long a transfer of this many bytes takes from the app's source.
+async fn receives(client: &Client, bytes: usize) -> Duration {
+    let mut stream = client.connect("home", "source").await.unwrap();
+    let began = Instant::now();
+    let head = format!("{bytes}\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let content = read_to_end(stream).await.unwrap();
+    assert_eq!(content.len(), bytes);
+    began.elapsed()
+}
+
+#[tokio::test]
+async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_session_runs() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    let configuration = Configuration::new(file.clone());
+    let ends = Ends::with(Settings {
+        configuration: configuration.clone(),
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("source").await;
+    ends.maps_to_app("sink").await;
+    let uncapped = receives(&ends.client, 600_000).await;
+
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    configuration.look();
+    is_at(200_000, 300_000, receives(&ends.client, 300_000).await);
+    // It is for what the box sends.
+    let the_other_way = sends(&ends.client, 600_000).await;
+    std::fs::write(&file, r#"{"rate_cap": 400000}"#).unwrap();
+    configuration.look();
+    is_at(400_000, 600_000, receives(&ends.client, 600_000).await);
+    // A session that starts now, to another client.
+    let another = ends.another_client();
+    is_at(400_000, 600_000, receives(&another, 600_000).await);
+    std::fs::remove_file(&file).unwrap();
+    configuration.look();
+    let lifted = receives(&ends.client, 600_000).await;
+
+    for took in [uncapped, the_other_way, lifted] {
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+    assert_eq!(ends.state().asked.len(), 2);
 }
