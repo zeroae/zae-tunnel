@@ -278,6 +278,29 @@ async fn why_there_is_no_further_grant_reaches_the_caller_by_its_name() {
 }
 
 #[tokio::test]
+async fn more_streams_than_a_session_has_is_its_own_error_and_the_session_goes_on() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let mut streams = Vec::new();
+    let error = loop {
+        match ends.client.connect("home", "echo").await {
+            Ok(stream) => streams.push(stream),
+            Err(error) => break error,
+        }
+    };
+
+    assert!(streams.len() >= 200, "{}", streams.len());
+    assert_eq!(error.name(), "too many streams");
+    for stream in [0, streams.len() - 1] {
+        let stream = &mut streams[stream];
+        stream.write_all(b"hello").await.unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.unwrap();
+    }
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
 async fn a_grant_that_ran_out_is_not_used_again() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;

@@ -201,6 +201,9 @@ fn not_taken(error: CallError) -> Error {
         // As the agent would say of a grant.
         CallError::Unsupported => Error::Refused(Refusal::ProtocolUnsupported),
         CallError::UnusableGrant => unusable(),
+        CallError::TooManyStreams => {
+            Error::TooManyStreams("the session to the tunnel can have no more at once".into())
+        }
         error => Error::SessionLost(error.to_string()),
     }
 }
