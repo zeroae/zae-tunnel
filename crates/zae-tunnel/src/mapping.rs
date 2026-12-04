@@ -1,13 +1,13 @@
 //! The mappings of the tunnels that are registered on this box, which a person at the box
 //! decides.
 
-use std::fmt;
+use std::{collections::BTreeSet, fmt};
 
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use zae_tunnel_agent::{FindError, OwnListError, Registration, Tunnels};
 use zae_tunnel_types::{LocalTarget, Mapping, MappingName, Mappings, MappingsError, TunnelId};
 
-use crate::plain;
+use crate::plain as printable;
 
 #[derive(Subcommand)]
 pub enum Commands {
@@ -30,6 +30,24 @@ pub enum Commands {
         #[command(flatten)]
         mapping: Named,
     },
+    /// Turn plain access to a mapping on or off
+    ///
+    /// Plain access skips the encryption and the grant. A plain session is what AWS's own
+    /// client opens, as with `aws ssm start-session`. While plain access to a mapping is
+    /// on, AWS can read and alter what such a session carries to it, and whoever your AWS
+    /// account lets start a session to this box reaches its target. It is off until you
+    /// turn it on here, and off again for a mapping that is removed. Nothing else turns it
+    /// on.
+    ///
+    /// A session that the deployment's own session document starts leads to the one
+    /// mapping with plain access. Where several have it, a session names one by its
+    /// target: `portNumber`, and `host` where that is not this box, as in AWS's documents
+    /// AWS-StartPortForwardingSession and AWS-StartPortForwardingSessionToRemoteHost.
+    PlainAccess {
+        #[command(flatten)]
+        mapping: Named,
+        switch: Switch,
+    },
     /// List the tunnels of this box and their mappings
     List {
         /// The tunnel's name, for that one alone
@@ -39,6 +57,12 @@ pub enum Commands {
 
 const TARGET: &str = "Where it leads: a port of this box, or a host and a port, as in 8080, \
                       localhost:3000, 192.168.1.10:22 or [::1]:8080";
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
+}
 
 #[derive(clap::Args)]
 pub struct Named {
@@ -82,9 +106,13 @@ pub fn run(
                 }
                 failed => failed.to_string(),
             })?;
+            let plain = match plain(tunnels, &tunnel)?.contains(&name) {
+                true => " Plain access to it is on.",
+                false => "",
+            };
             let next = next();
             Ok(format!(
-                "Changed {name} of {tunnel} from {before} to {target}.\n{next}"
+                "Changed {name} of {tunnel} from {before} to {target}.{plain}\n{next}"
             ))
         }
         Commands::Remove { mapping } => {
@@ -93,6 +121,29 @@ pub fn run(
             let before = removed.map_err(|failed| failed.to_string())?;
             Ok(format!(
                 "Removed {name} from {tunnel}, which led to {before}."
+            ))
+        }
+        Commands::PlainAccess { mapping, switch } => {
+            let Named { tunnel, name } = mapping;
+            let on = matches!(switch, Switch::On);
+            let set = set_plain(tunnels, &tunnel, &name, on);
+            let target = set.map_err(|failed| failed.to_string())?;
+            if !on {
+                return Ok(format!("Plain access to {name} of {tunnel} is off."));
+            }
+            let several = match plain(tunnels, &tunnel)?.len() {
+                1 => String::new(),
+                count => format!(
+                    "{count} mappings of {tunnel} have plain access: a plain session has to \
+                     name one by the port of its target.\n"
+                ),
+            };
+            let next = next();
+            Ok(format!(
+                "Plain access to {name} of {tunnel} is on. It skips the encryption and the \
+                 grant: AWS can read and alter what a plain session carries, and whoever your \
+                 AWS account lets start a session to this box reaches {target}.\n{several}\
+                 To turn it off: zae-tunnel mapping plain-access {tunnel} {name} off\n{next}"
             ))
         }
         Commands::List { tunnel: None } => list(tunnels),
@@ -134,7 +185,32 @@ fn change<T>(
 ) -> Result<T, Failed> {
     let (id, _) = tunnels.find(tunnel)?;
     let changed = tunnels.mappings(&id).change(change);
-    changed.map_err(|error| match error {
+    changed.map_err(|error| failed(tunnel, error))
+}
+
+/// Turns plain access to a mapping on or off, and gives the mapping's target.
+fn set_plain(
+    tunnels: &Tunnels,
+    tunnel: &str,
+    name: &MappingName,
+    on: bool,
+) -> Result<LocalTarget, Failed> {
+    let (id, _) = tunnels.find(tunnel)?;
+    let set = tunnels.mappings(&id).set_plain(name, on);
+    set.map_err(|error| failed(tunnel, error))
+}
+
+/// The mappings that have plain access, of the tunnel that a person calls this.
+fn plain(tunnels: &Tunnels, tunnel: &str) -> Result<BTreeSet<MappingName>, String> {
+    let (id, _) = tunnels
+        .find(tunnel)
+        .map_err(|error| Failed::from(error).to_string())?;
+    let plain = tunnels.mappings(&id).read_plain();
+    plain.map_err(|error| error.to_string())
+}
+
+fn failed(tunnel: &str, error: OwnListError) -> Failed {
+    match error {
         OwnListError::Refused(MappingsError::Taken(Mapping { name, target })) => Failed::Taken(
             format!("{tunnel} has a mapping {name} already, to {target}"),
         ),
@@ -146,7 +222,7 @@ fn change<T>(
             "nothing is changed: {why}\nMend the file, or remove it to start with no mappings."
         )),
         OwnListError::Files(error) => Failed::Other(format!("nothing is changed: {error}")),
-    })
+    }
 }
 
 /// Every tunnel of this box with its mappings, by name.
@@ -172,7 +248,7 @@ fn list(tunnels: &Tunnels) -> Result<String, String> {
                     };
                     listed(tunnels, id, heading)
                 }
-                Err(why) => vec![plain(id.as_str()), format!("  not readable: {why}")],
+                Err(why) => vec![printable(id.as_str()), format!("  not readable: {why}")],
             };
             (name, lines)
         })
@@ -185,8 +261,9 @@ fn list(tunnels: &Tunnels) -> Result<String, String> {
 /// One tunnel with its mappings.
 fn listed(tunnels: &Tunnels, id: &TunnelId, heading: String) -> Vec<String> {
     let mut all = vec![heading];
-    match tunnels.mappings(id).read() {
-        Ok(mappings) => all.extend(lines(&mappings)),
+    let list = tunnels.mappings(id);
+    match list.read().and_then(|all| Ok((all, list.read_plain()?))) {
+        Ok((mappings, plain)) => all.extend(with_plain(&mappings, &plain)),
         Err(error) => all.push(format!("  not readable: {error}")),
     }
     all
@@ -199,8 +276,8 @@ impl From<FindError> for Failed {
                 let ids = ids.iter().map(|(id, broker)| {
                     format!(
                         "\n  {}  registered with {}",
-                        plain(id.as_str()),
-                        plain(broker)
+                        printable(id.as_str()),
+                        printable(broker)
                     )
                 });
                 let ids: String = ids.collect();
@@ -223,10 +300,16 @@ impl fmt::Display for Failed {
 
 /// What is said of mappings, each on a line.
 pub fn lines(mappings: &Mappings) -> Vec<String> {
-    let lines: Vec<_> = mappings
-        .iter()
-        .map(|it: Mapping| format!("  {it}"))
-        .collect();
+    with_plain(mappings, &BTreeSet::new())
+}
+
+/// Likewise, where some have plain access.
+fn with_plain(mappings: &Mappings, plain: &BTreeSet<MappingName>) -> Vec<String> {
+    let line = |it: Mapping| match plain.contains(&it.name) {
+        true => format!("  {it}  plain access"),
+        false => format!("  {it}"),
+    };
+    let lines: Vec<_> = mappings.iter().map(line).collect();
     match lines.is_empty() {
         true => vec!["  no mappings".into()],
         false => lines,
