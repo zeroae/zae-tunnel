@@ -31,6 +31,8 @@ pub enum Error {
     NoSuchMapping(String),
     /// The tunnel's agent refuses the client, or a stream of its, for this reason.
     Refused(Refusal),
+    /// This machine does not give a listener the port, or the address, it is to have.
+    PortUnavailable(String),
     /// The session has as many streams open as it can.
     TooManyStreams(String),
     /// The session that carried the stream is over, or was before there was one.
@@ -50,6 +52,7 @@ impl Error {
             Error::TunnelOffline(_) => "tunnel offline",
             Error::NoSuchMapping(_) => "no such mapping",
             Error::Refused(_) => "refused",
+            Error::PortUnavailable(_) => "port unavailable",
             Error::TooManyStreams(_) => "too many streams",
             Error::SessionLost(_) => "session lost",
         }
@@ -67,6 +70,7 @@ impl fmt::Display for Error {
             | Error::CapReached { reason, .. }
             | Error::TunnelOffline(reason)
             | Error::NoSuchMapping(reason)
+            | Error::PortUnavailable(reason)
             | Error::TooManyStreams(reason)
             | Error::SessionLost(reason) => reason,
             Error::Refused(reason) => reason,

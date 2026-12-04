@@ -15,6 +15,7 @@ mod broker;
 mod connect;
 mod error;
 mod http;
+mod listen;
 mod once;
 mod session;
 #[cfg(feature = "sign-in")]
@@ -27,6 +28,7 @@ use broker::Broker;
 pub use connect::Stream;
 pub use error::Error;
 use http::Http;
+pub use listen::{ListenOptions, Listener};
 use once::Once;
 use session::Session;
 #[cfg(feature = "sign-in")]
