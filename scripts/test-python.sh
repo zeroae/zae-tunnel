@@ -13,6 +13,9 @@ source "$root/scripts/python-venv.sh"
 venv="$root/target/python"
 
 python_venv "$venv" "${1:-}"
+# What a checkout holds once the package has run from python/: the build leaves it
+# out, as tests/test_wheel.py checks.
+"$venv_bin/python" -m compileall -q "$root/crates/zae-tunnel-python/python"
 "$venv_bin/maturin" build --quiet --locked \
   --manifest-path "$root/crates/zae-tunnel-python/Cargo.toml" --out "$venv/wheels"
 wheel="$(echo "$venv"/wheels/zae_tunnel-*.whl)"
