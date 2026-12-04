@@ -12,7 +12,7 @@ use tokio::{
     net::TcpStream,
     sync::{Mutex as AsyncMutex, watch},
     task::JoinSet,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout},
 };
 use zae_tunnel_core::{
     grant::{Keys, Refusal},
@@ -40,6 +40,10 @@ const ATTEMPTS: u32 = 4;
 
 /// How long the target of a stream has to take what came in before the session ended.
 const DRAINING: Duration = Duration::from_secs(10);
+
+/// The longest that the agent waits before it looks again at how long a session's client
+/// was not heard. A timer does not run while the machine sleeps.
+const LOOK: Duration = Duration::from_secs(60);
 
 /// What serves a tunnel's sessions, each of which a client started.
 ///
@@ -204,8 +208,16 @@ impl Server {
         let mut asking: Option<Asking<'_>> = None;
         let mut streams = JoinSet::new();
         let mut open = false;
+        let away = sleep(self.settings.unheard.min(LOOK));
+        let mut away = pin!(away);
         let ended = loop {
             tokio::select! {
+                () = &mut away => match self.settings.unheard.checked_sub(driver.unheard()) {
+                    Some(left) if !left.is_zero() => {
+                        away.as_mut().reset(Instant::now() + left.min(LOOK));
+                    }
+                    _ => break None,
+                },
                 happened = connection.next(&mut driver) => match happened {
                     Happened::Event(tunnel::Event::Open { .. }) => {
                         open = true;
@@ -220,7 +232,7 @@ impl Server {
                         let list = self.list.clone();
                         streams.spawn(async move { carry(stream, &list, &mapping).await });
                     }
-                    Happened::Ended(error) => break error,
+                    Happened::Ended(error) => break Some(error),
                 },
                 keys = async { asking.as_mut().expect("it is there").await }, if asking.is_some() => {
                     asking = None;
@@ -241,8 +253,11 @@ impl Server {
                 Some(_) = streams.join_next() => {}
             }
         };
-        let over = matches!(&ended, tunnel::Error::Session(error) if is_over(error));
-        let why = words(&ended.to_string());
+        let over = matches!(&ended, Some(tunnel::Error::Session(error)) if is_over(error));
+        let why = match &ended {
+            Some(error) => words(&error.to_string()),
+            None => "its client was not heard from for too long".into(),
+        };
         self.say(match open {
             true => Event::SessionEnded(why),
             false => Event::SessionRefused(why),

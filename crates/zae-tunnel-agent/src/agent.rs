@@ -45,6 +45,11 @@ pub struct Settings {
     /// How long the service refuses a session another channel before that session is taken
     /// to have ended.
     pub gone: Duration,
+    /// How long the client of a session with the tunnel layer may not be heard before the
+    /// agent ends the session. A client that is there pings, and gives a session up after
+    /// 25 minutes of not hearing the agent; one may be suspended for less than 20 minutes
+    /// and come back.
+    pub unheard: Duration,
     /// How long the service has to act on each step of a session's close.
     pub settle: Duration,
     /// What the box's person sets.
@@ -66,6 +71,7 @@ impl Default for Settings {
             unreachable: Duration::from_secs(60),
             refused: Duration::from_secs(15 * 60),
             gone: Duration::from_secs(5 * 60),
+            unheard: Duration::from_secs(20 * 60),
             settle: Duration::from_secs(1),
             configuration: Configuration::default(),
             tunnel: tunnel::Settings::default(),

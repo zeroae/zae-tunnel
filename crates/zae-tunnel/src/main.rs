@@ -135,12 +135,14 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Two more are for the agent's own tests, with `register` and `run`:
+//! Three more are for tests of the agent, with `register` and `run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
 //! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
+//! - `ZAE_TUNNEL_UNHEARD` is for how many seconds the client of a session may not be
+//!   heard before the agent ends the session, in place of 20 minutes.
 
 mod mapping;
 mod service;
@@ -171,6 +173,7 @@ const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
+const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
 
 /// The box's configuration, in the configuration folder.
 const CONFIGURATION: &str = "agent.json";
@@ -512,14 +515,16 @@ async fn run_tunnels(
     stop: impl Future<Output = ()>,
 ) -> Result<String, String> {
     let service = service()?;
+    let unheard = unheard()?;
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
     };
-    let settings = Settings {
+    let mut settings = Settings {
         configuration: Configuration::new(folder.join(CONFIGURATION)),
         ..Settings::default()
     };
+    settings.unheard = unheard.unwrap_or(settings.unheard);
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
     zae_tunnel_agent::run(
         &tunnels(folder),
@@ -572,6 +577,20 @@ fn service() -> Result<Service, String> {
         service = service.recorded(recorder.map_err(failed)?);
     }
     Ok(service)
+}
+
+/// How long a session's client may not be heard, where a test says.
+fn unheard() -> Result<Option<Duration>, String> {
+    let Some(seconds) = variable(UNHEARD) else {
+        return Ok(None);
+    };
+    let seconds = seconds.to_str().and_then(|seconds| seconds.parse().ok());
+    match seconds {
+        Some(seconds) if seconds > 0 => Ok(Some(Duration::from_secs(seconds))),
+        _ => Err(format!(
+            "{UNHEARD} is no whole number of seconds above zero"
+        )),
+    }
 }
 
 fn tunnels(folder: &Path) -> Tunnels {

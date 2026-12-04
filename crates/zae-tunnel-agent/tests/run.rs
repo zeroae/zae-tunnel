@@ -322,6 +322,28 @@ async fn a_session_whose_channel_aws_refuses_for_long_enough_has_ended() {
 }
 
 #[tokio::test]
+async fn a_session_whose_client_is_not_heard_from_for_long_enough_is_ended_and_aws_told() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let settings = zae_tunnel_agent::Settings {
+        unheard: Duration::from_millis(300),
+        ..settings()
+    };
+    let mut a_box = serving(&aws, settings).await;
+    let began = std::time::Instant::now();
+
+    let why = Event::SessionRefused("its client was not heard from for too long".into());
+    a_box.until(&aws, "home", |event| *event == why).await;
+    // Well before its handshake would have taken too long.
+    assert!(began.elapsed() < Duration::from_secs(5));
+    let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
+    aws.until("AWS is told", |state| {
+        state.sessions.get("a@example.com-1").is_some_and(ended)
+    })
+    .await;
+    a_box.stop().await;
+}
+
+#[tokio::test]
 async fn a_session_whose_channel_cannot_be_reached_is_asked_for_again_and_again() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let settings = zae_tunnel_agent::Settings {
