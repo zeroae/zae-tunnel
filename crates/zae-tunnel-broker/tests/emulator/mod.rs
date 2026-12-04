@@ -220,6 +220,9 @@ impl Deployment {
             other_grant_keys: Vec::new(),
             document: create_document(&ssm, &id).await,
             grant_life: Duration::from_secs(3600),
+            live_limit: NonZeroU32::new(10).unwrap(),
+            start_limit: NonZeroU32::new(200).unwrap(),
+            deployment_start_limit: NonZeroU32::new(1000).unwrap(),
         };
         Deployment {
             broker: broker(&config, settings.clone()),
@@ -240,6 +243,15 @@ impl Deployment {
     /// Deploys the broker again with another limit on an owner's codes.
     pub fn limit_codes(&mut self, limit: u32) {
         self.settings.code_limit = NonZeroU32::new(limit).unwrap();
+        self.broker = broker(&self.config, self.settings.clone());
+    }
+
+    /// Deploys the broker again with other caps on sessions: on an owner's live ones, on
+    /// those an owner starts in a day, and on those the deployment starts in a day.
+    pub fn limit_sessions(&mut self, live: u32, starts: u32, deployment_starts: u32) {
+        self.settings.live_limit = NonZeroU32::new(live).unwrap();
+        self.settings.start_limit = NonZeroU32::new(starts).unwrap();
+        self.settings.deployment_start_limit = NonZeroU32::new(deployment_starts).unwrap();
         self.broker = broker(&self.config, self.settings.clone());
     }
 

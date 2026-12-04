@@ -97,6 +97,60 @@ const NESTED: &str = r#"{"content":"{\"DocumentContent\":{\"sessionType\":\"Inte
 /// A document says what it likes here.
 const NO_OBJECT: &str = r#"{"content":"{\"DocumentContent\":{\"sessionType\":\"Port\",\"properties\":[1]},\"SessionId\":\"a@example.com-3\"}"}"#;
 
+/// As AWS's service sent it for a session with `AWS-StartPortForwardingSession`, cut to
+/// what is read: the document names its parameters, and the start gives their values.
+fn forwarding(given: &str) -> String {
+    let content = json!({
+        "DocumentContent": {
+            "sessionType": "Port",
+            "parameters": {
+                "portNumber": {"type": "String", "default": "80"},
+                "localPortNumber": {"type": "String", "default": "0"},
+                "host": {"type": "String", "default": "localhost"},
+            },
+            "properties": {
+                "type": "LocalPortForwarding",
+                "portNumber": "{{ portNumber }}",
+                "localPortNumber": "{{localPortNumber}}",
+                "host": "{{ host }}",
+                "note": "to {{ host }}:{{ portNumber }}, not {{ ssm:/a/parameter }}",
+            },
+        },
+        "Parameters": serde_json::from_str::<Value>(given).unwrap(),
+        "SessionId": "a@example.com-4",
+    });
+    json!({"content": content.to_string()}).to_string()
+}
+
+#[test]
+fn an_agent_puts_a_sessions_parameters_in_what_its_document_says_of_its_port() {
+    let read =
+        |given: &str| match control::Event::read(framed("interactive_shell", &forwarding(given))) {
+            Some(control::Event::Started { properties, .. }) => properties,
+            event => panic!("{event:?}"),
+        };
+    let expected = |port: &str, local: &str, host: &str| {
+        BTreeMap::from([
+            ("type".to_owned(), "LocalPortForwarding".to_owned()),
+            ("portNumber".to_owned(), port.to_owned()),
+            ("localPortNumber".to_owned(), local.to_owned()),
+            ("host".to_owned(), host.to_owned()),
+            (
+                "note".to_owned(),
+                format!("to {host}:{port}, not {{{{ ssm:/a/parameter }}}}"),
+            ),
+        ])
+    };
+
+    // As text, and as the list of one text that AWS's command line sends.
+    let given = r#"{"portNumber": "39000", "localPortNumber": "0"}"#;
+    assert_eq!(read(given), expected("39000", "0", "localhost"));
+    let given = r#"{"portNumber": ["39000"], "localPortNumber": ["4000"], "host": ["db"]}"#;
+    assert_eq!(read(given), expected("39000", "4000", "db"));
+    // What is not given is the document's default.
+    assert_eq!(read("{}"), expected("80", "0", "localhost"));
+}
+
 #[test]
 fn an_agent_is_told_what_a_sessions_document_says_of_its_port() {
     let read = |payload| match control::Event::read(framed("interactive_shell", payload)) {

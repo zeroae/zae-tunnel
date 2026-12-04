@@ -199,3 +199,27 @@ async fn an_answer_that_is_not_the_brokers_is_broker_unreachable_and_shows_no_to
     let error = client.tunnels().await.unwrap_err();
     assert!(matches!(error, Error::BrokerUnreachable(_)), "{error}");
 }
+
+#[tokio::test]
+async fn an_owner_removes_a_tunnel_by_its_name_through_the_broker() {
+    let (deployment, client) = client().await;
+    client.registration_code("home").await.unwrap();
+    client.registration_code("desk").await.unwrap();
+
+    client.remove("home").await.unwrap();
+
+    let tunnels = client.tunnels().await.unwrap();
+    let names: Vec<_> = tunnels.iter().map(|tunnel| tunnel.name.as_str()).collect();
+    assert_eq!(names, ["desk"]);
+    let error = client.remove("home").await.unwrap_err();
+    assert_eq!(
+        error,
+        Error::NoSuchMapping("you have no tunnel named home".into())
+    );
+    assert_eq!(error.name(), "no such mapping");
+    // Nothing is sent for a name that no tunnel can have.
+    let asked = deployment.state().asked.len();
+    let error = client.remove("Home").await.unwrap_err();
+    assert!(matches!(error, Error::InvalidName(_)), "{error}");
+    assert_eq!(deployment.state().asked.len(), asked);
+}

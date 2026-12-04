@@ -50,6 +50,9 @@ pub fn broker_with(sign_in: SignIn, aws: impl HttpConnector + 'static) -> Broker
         other_grant_keys: Vec::new(),
         document: "a-document".into(),
         grant_life: Duration::from_secs(3600),
+        live_limit: NonZeroU32::new(10).unwrap(),
+        start_limit: NonZeroU32::new(200).unwrap(),
+        deployment_start_limit: NonZeroU32::new(1000).unwrap(),
     };
     Broker::new(sign_in, "the-build".into(), &config, settings)
 }

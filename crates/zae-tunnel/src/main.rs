@@ -10,11 +10,24 @@
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
-//!   closes any other. Why it did is in the line that it prints, and not for the caller.
+//!   closes any other that this box turned no plain access on for. Why it did is in the
+//!   line that it prints, and not for the caller. Once AWS refuses a tunnel's node, it
+//!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
+//!   says so, and removes its keys. A node that AWS no longer knows at all, as after its
+//!   owner removed the tunnel while the agent was stopped, cannot ask the broker: the
+//!   agent says so and names `zae-tunnel unregister` for it, and keeps trying.
+//! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this box through its broker,
+//!   which ends its sessions and frees its name, and then removes its keys. The agent
+//!   that runs it stops serving it within seconds. Where the broker does not answer, the
+//!   tunnel is kept, and a second run, or `remove` where its owner is signed in, finishes.
+//!   Where AWS no longer knows the tunnel's node, the broker cannot be told, and only its
+//!   keys are removed; if the tunnel is still listed, its owner runs `remove`.
 //! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
 //!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
 //!   lists this box's tunnels and their mappings, or those of the one it is given.
+//! - `zae-tunnel mapping plain-access <TUNNEL> <NAME> <on|off>` turns plain access to a
+//!   mapping on or off. **Plain access skips the encryption and the grant**, as below.
 //! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
@@ -26,6 +39,32 @@
 //! Where two tunnels of one name are registered here, each is called by its id, which
 //! `mapping list` shows. A list that cannot be read, as after an edit by hand, is not
 //! written over; the agent says so, and serves the last one it could read.
+//!
+//! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
+//! access to a mapping is on, AWS can read and alter what such a session carries to it, and
+//! whoever the AWS account lets start a session to the box reaches its target. It is off
+//! until the command turns it on, and off again for a mapping that is removed. Nothing else
+//! turns it on: the broker has no way to, and is not told of it. A change of the target
+//! leaves it as it was. Turned off, it ends the plain sessions that it let in. A session
+//! of any other kind than AWS's `Port` is closed whether it is on or off.
+//!
+//! A plain session names its mapping with the properties that its document has for it,
+//! whose `type` has to be `LocalPortForwarding`:
+//!
+//! - `portNumber` `1` with no `host` is what the deployment's own document says, which
+//!   leaves the caller nothing to choose. It names the mapping that has plain access,
+//!   where one alone has it.
+//! - Any other `portNumber`, and the `host` where there is one, names the mapping with that
+//!   target, as in AWS's documents `AWS-StartPortForwardingSession` and
+//!   `AWS-StartPortForwardingSessionToRemoteHost`. Without a `host` it is a port of this
+//!   box. One that names no mapping with plain access leads nowhere.
+//!
+//! The agent sends as fast as it can, unless a person at the box writes `agent.json` in
+//! the folder named below, as in `{"rate_cap": 1000000}`: the most bytes a second that it
+//! sends in each session, over all of the session's connections together. It takes up a
+//! change within seconds, in the sessions that are open too, and prints a line for it.
+//! While it cannot read the file it says so, and the last cap that it could read holds.
+//! What the other end sends is under that end's own cap, as `connect --rate-cap` sets it.
 //!
 //! `service install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
@@ -63,13 +102,21 @@
 //!   and how long it holds on its standard error. The code is a secret while it holds.
 //! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its mappings.
 //!   One that no box has registered yet is listed while its code holds.
+//! - `zae-tunnel remove <BROKER> <TUNNEL>` removes a tunnel of the person's. Its sessions
+//!   end at once, its box can serve it no more and stops, and its name is free. A tunnel
+//!   whose code no box has used is removed with its code.
 //! - `zae-tunnel connect <BROKER> <TUNNEL> <MAPPING>` opens a port of this machine that
 //!   leads to a mapping, until it is stopped. The first line of its standard output is
 //!   where it listens, as in `127.0.0.1:40123`. It prints what ends a connection on its
 //!   standard error, by the error's name. Any program on this machine can use the port,
 //!   whoever runs it, and reaches the app on the box as whoever is signed in. The port is
 //!   at `127.0.0.1` and the system picks it, unless `--port` and `--address` say otherwise.
-//!   No session is started before the first connection, which the others share.
+//!   `--rate-cap` is the most bytes a second that it sends to the box, with no limit by
+//!   default.
+//!   No session is started before the first connection, which the others share. The
+//!   session is kept until the command is stopped, through a network that drops for a
+//!   while or a machine that sleeps, and then it is ended. After one that ended or could
+//!   not start, the next waits, longer each time up to a minute.
 //!
 //! A command that fails says why and exits with 1. Those of the second kind print an
 //! error of `zae_tunnel_client::Error` by its name, as in `sign-in needed: not signed
@@ -92,12 +139,14 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Two more are for the agent's own tests, with `register` and `run`:
+//! Three more are for tests of the agent, with `register` and `run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
 //! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
+//! - `ZAE_TUNNEL_UNHEARD` is for how many seconds the client of a session may not be
+//!   heard before the agent ends the session, in place of 20 minutes.
 
 mod mapping;
 mod service;
@@ -107,6 +156,7 @@ use std::{
     ffi::OsString,
     io::{self, BufRead, IsTerminal, Read, Write},
     net::IpAddr,
+    num::NonZeroU64,
     path::{Path, PathBuf},
     pin::pin,
     process::{Command, ExitCode, Stdio},
@@ -117,7 +167,8 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
-    Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
+    Configuration, Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels,
+    UnregisterError, Unregistered, recording::Recorder,
 };
 use zae_tunnel_client::{Client, Error, ListenOptions, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
@@ -126,6 +177,10 @@ const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
+const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
+
+/// The box's configuration, in the configuration folder.
+const CONFIGURATION: &str = "agent.json";
 
 /// How long the agent waits for its lock, and between two attempts.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -162,6 +217,15 @@ enum Commands {
     },
     /// Run the tunnels that are registered on this box, until stopped
     Run,
+    /// Remove a tunnel of this box through its broker, which ends its sessions, and
+    /// then its keys
+    ///
+    /// Where AWS no longer knows the tunnel's node, as after its owner removed it, its
+    /// broker cannot be told, and only its keys are removed.
+    Unregister {
+        /// The tunnel's name, or its id
+        tunnel: String,
+    },
     /// Decide what the tunnels of this box lead to
     #[command(subcommand)]
     Mapping(mapping::Commands),
@@ -184,6 +248,13 @@ enum Commands {
     },
     /// List your tunnels and their mappings
     Tunnels(Deployment),
+    /// Remove a tunnel of yours: its sessions end, and its box serves it no more
+    Remove {
+        #[command(flatten)]
+        deployment: Deployment,
+        /// The tunnel's name
+        tunnel: String,
+    },
     /// Open a port of this machine that leads to a mapping, until stopped
     ///
     /// Any program on this machine can use the port, whoever runs it, and reaches the app
@@ -202,6 +273,9 @@ enum Commands {
         /// machine over the network can use the port too
         #[arg(long, default_value = "127.0.0.1")]
         address: IpAddr,
+        /// The most bytes a second to send to the box, over all connections together
+        #[arg(long, value_name = "BYTES")]
+        rate_cap: Option<NonZeroU64>,
     },
 }
 
@@ -249,6 +323,7 @@ async fn run(command: Commands) -> Result<String, String> {
             register().await
         }
         Commands::Run => run_in_foreground().await,
+        Commands::Unregister { tunnel } => unregister(&tunnel).await,
         Commands::Mapping(command) => {
             let folder = folder()?;
             let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
@@ -289,15 +364,22 @@ async fn run(command: Commands) -> Result<String, String> {
             let lines = tunnels.iter().flat_map(lines);
             Ok(lines.collect::<Vec<_>>().join("\n"))
         }
+        Commands::Remove { deployment, tunnel } => {
+            let broker = deployment.broker;
+            let removed = client(&broker)?.remove(&tunnel).await;
+            removed.map_err(|error| advice(&error, &broker))?;
+            Ok(format!("Removed {tunnel}. Its sessions have ended."))
+        }
         Commands::Connect {
             deployment,
             tunnel,
             mapping,
             port,
             address,
+            rate_cap,
         } => {
             let options = ListenOptions::default().port(port).address(address);
-            connect(deployment.broker, &tunnel, &mapping, options).await
+            connect(deployment.broker, &tunnel, &mapping, options, rate_cap).await
         }
     }
 }
@@ -308,8 +390,10 @@ async fn connect(
     tunnel: &str,
     mapping: &str,
     options: ListenOptions,
+    rate_cap: Option<NonZeroU64>,
 ) -> Result<String, String> {
     let client = client(&broker)?;
+    client.set_rate_cap(rate_cap);
     let said = broker.clone();
     let report = move |error| {
         // The connections that come do not depend on somebody who reads this.
@@ -336,6 +420,9 @@ async fn connect(
     let written = writeln!(io::stdout(), "{address}");
     written.map_err(|error| format!("the output cannot be written: {error}"))?;
     stop.await;
+    // What it connected ends with its session, which is not left live in the account.
+    drop(listener);
+    client.close().await;
     farewell()
 }
 
@@ -371,6 +458,40 @@ async fn register() -> Result<String, String> {
         _ => "To bring it online: zae-tunnel run",
     };
     Ok(format!("Registered {}.\n{next}", registration.name))
+}
+
+async fn unregister(called: &str) -> Result<String, String> {
+    let tunnels = tunnels(&folder()?);
+    let removed = zae_tunnel_agent::unregister(called, &tunnels, &service()?).await;
+    let removed = removed.map_err(|error| match &error {
+        UnregisterError::Broker(_) => {
+            // The name, in case another owner's tunnel on this box has its id.
+            let name = tunnels.find(called).map(|(_, it)| it);
+            let (broker, name) = match &name {
+                Ok(it) => (plain(&it.broker), it.name.as_str()),
+                Err(_) => ("<BROKER>".into(), called),
+            };
+            format!(
+                "{error}\nTry again, or remove it where you are signed in: zae-tunnel \
+                 remove {broker} {name}"
+            )
+        }
+        _ => error.to_string(),
+    })?;
+    Ok(match removed {
+        Unregistered::ThroughBroker(registration) => format!(
+            "Removed {}. Its broker ended its sessions, and its keys are gone from this box.",
+            registration.name
+        ),
+        Unregistered::NodeUnknown(registration) => format!(
+            "Removed {name} from this box. AWS no longer knows its node, as after its owner \
+             removed it through its broker, so its broker could not be told, and its keys \
+             are gone from this box.\nIf it is still listed, its owner removes it where they \
+             are signed in: zae-tunnel remove {broker} {name}",
+            name = registration.name,
+            broker = plain(&registration.broker),
+        ),
+    })
 }
 
 /// The registration code that a person pastes, or another program writes.
@@ -411,15 +532,21 @@ async fn run_tunnels(
     stop: impl Future<Output = ()>,
 ) -> Result<String, String> {
     let service = service()?;
+    let unheard = unheard()?;
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
     };
+    let mut settings = Settings {
+        configuration: Configuration::new(folder.join(CONFIGURATION)),
+        ..Settings::default()
+    };
+    settings.unheard = unheard.unwrap_or(settings.unheard);
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
     zae_tunnel_agent::run(
         &tunnels(folder),
         &service,
-        &Settings::default(),
+        &settings,
         Arc::new(report),
         stop,
     )
@@ -467,6 +594,20 @@ fn service() -> Result<Service, String> {
         service = service.recorded(recorder.map_err(failed)?);
     }
     Ok(service)
+}
+
+/// How long a session's client may not be heard, where a test says.
+fn unheard() -> Result<Option<Duration>, String> {
+    let Some(seconds) = variable(UNHEARD) else {
+        return Ok(None);
+    };
+    let seconds = seconds.to_str().and_then(|seconds| seconds.parse().ok());
+    match seconds {
+        Some(seconds) if seconds > 0 => Ok(Some(Duration::from_secs(seconds))),
+        _ => Err(format!(
+            "{UNHEARD} is no whole number of seconds above zero"
+        )),
+    }
 }
 
 fn tunnels(folder: &Path) -> Tunnels {

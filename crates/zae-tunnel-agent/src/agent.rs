@@ -1,10 +1,11 @@
 //! All of the tunnels of a person on this box, in one process.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     fs::{File, TryLockError},
     io,
+    num::NonZeroU64,
     path::Path,
     sync::Arc,
     time::Duration,
@@ -16,8 +17,8 @@ use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::{Mappings, TunnelId};
 
 use crate::{
-    Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node, server::Server,
-    tunnel::Tunnel, version::VERSION,
+    Configuration, Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node,
+    server::Server, tunnel::Tunnel, version::VERSION,
 };
 
 /// How long a stopped tunnel may take to say so to AWS's service.
@@ -41,8 +42,18 @@ pub struct Settings {
     pub unreachable: Duration,
     /// What it waits at most after a service that refused.
     pub refused: Duration,
+    /// How long the service refuses a session another channel before that session is taken
+    /// to have ended.
+    pub gone: Duration,
+    /// How long the client of a session with the tunnel layer may not be heard before the
+    /// agent ends the session. A client that is there pings, and gives a session up after
+    /// 25 minutes of not hearing the agent; one may be suspended for less than 20 minutes
+    /// and come back.
+    pub unheard: Duration,
     /// How long the service has to act on each step of a session's close.
     pub settle: Duration,
+    /// What the box's person sets.
+    pub configuration: Configuration,
     /// Of each session's core.
     pub tunnel: tunnel::Settings,
 }
@@ -59,7 +70,10 @@ impl Default for Settings {
             retry: Duration::from_secs(1),
             unreachable: Duration::from_secs(60),
             refused: Duration::from_secs(15 * 60),
+            gone: Duration::from_secs(5 * 60),
+            unheard: Duration::from_secs(20 * 60),
             settle: Duration::from_secs(1),
+            configuration: Configuration::default(),
             tunnel: tunnel::Settings::default(),
         }
     }
@@ -83,6 +97,14 @@ pub enum Event {
     Offline(Error),
     /// Its registration is gone from this box, and the agent runs it no more.
     Removed,
+    /// AWS no longer knows its node, as after its owner removed it through its broker
+    /// while the agent was stopped, and so its broker cannot be asked. The agent keeps
+    /// trying. It holds what the tunnel is called, for `zae-tunnel unregister`, which
+    /// removes it from the box.
+    NodeUnknown(String),
+    /// Its owner removed it through its broker, as the broker says once AWS refuses its
+    /// node. The agent runs it no more, and removes its registration from this box.
+    RemovedThroughBroker,
     /// What this box keeps of it cannot be read, and why.
     Unreadable(String),
     /// The box's list of its mappings cannot be read, and why. It is served by the last
@@ -92,6 +114,9 @@ pub enum Event {
     MappingsRead,
     /// A client of the tunnel's owner has a session open.
     SessionOpen,
+    /// A plain session has this mapping open to it, with no encryption and no grant, since
+    /// the box turned plain access to it on.
+    PlainSessionOpen(String),
     /// Somebody started a session and is let nowhere, and why. Only a client that the
     /// broker vouched for is told that.
     SessionRefused(String),
@@ -106,6 +131,13 @@ pub enum Event {
     SessionClosed(String),
     /// Likewise, and it could not be closed.
     SessionNotClosed(Error),
+    /// The most bytes a second that each session sends to its client is another now, or
+    /// there is no such cap any more. It is told of the box, as the next two are.
+    RateCap(Option<NonZeroU64>),
+    /// The box's configuration cannot be read, and why. The last that could is used.
+    ConfigurationUnreadable(String),
+    /// It can be read again.
+    ConfigurationRead,
     /// AWS sent something that this agent does not act on.
     Ignored(String),
     /// AWS asks for another key of the node, which this agent does not make.
@@ -166,6 +198,7 @@ pub async fn run(
         running: HashMap::new(),
         unreadable: HashMap::new(),
         unlisted: None,
+        removed: HashSet::new(),
     };
     let mut stop = std::pin::pin!(stop);
     loop {
@@ -188,6 +221,8 @@ struct Agent<'a> {
     unreadable: HashMap<TunnelId, String>,
     /// Likewise of their folder.
     unlisted: Option<String>,
+    /// Those that were removed through their broker, and are still there.
+    removed: HashSet<TunnelId>,
 }
 
 struct Running {
@@ -200,6 +235,8 @@ struct Running {
     unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
     stop: watch::Sender<bool>,
+    /// Whether its owner removed it through its broker.
+    removed: watch::Receiver<bool>,
     task: JoinHandle<()>,
 }
 
@@ -240,8 +277,12 @@ impl Running {
 }
 
 impl Agent<'_> {
-    /// Takes up the tunnels that are there now.
+    /// Takes up what the box's person set, and the tunnels that are there now.
     fn look(&mut self) {
+        for event in self.settings.configuration.look() {
+            (self.report)("this box", &event);
+        }
+        self.forget_removed();
         let kept = match self.tunnels.list() {
             Ok(kept) => kept,
             // What runs, runs on.
@@ -250,6 +291,7 @@ impl Agent<'_> {
         self.unlisted = None;
         let gone = |id: &TunnelId| !kept.iter().any(|(kept, _)| kept == id);
         self.unreadable.retain(|id, _| !gone(id));
+        self.removed.retain(|id| !gone(id));
         self.running.retain(|id, running| {
             let gone = gone(id);
             if gone {
@@ -273,6 +315,26 @@ impl Agent<'_> {
         }
     }
 
+    /// Stops the tunnels that were removed through their broker, and removes their
+    /// registrations. One whose registration stays is not started again.
+    fn forget_removed(&mut self) {
+        let removed = self.running.iter().filter(|(_, it)| *it.removed.borrow());
+        let removed: Vec<_> = removed.map(|(id, _)| id.clone()).collect();
+        for id in removed {
+            let Some(running) = self.running.remove(&id) else {
+                continue;
+            };
+            let name = running.registration.name.as_str();
+            (self.report)(name, &Event::RemovedThroughBroker);
+            if let Err(error) = self.tunnels.remove(&id) {
+                let why = format!("its registration could not be removed: {error}");
+                (self.report)(name, &Event::Unreadable(why.clone()));
+                self.unreadable.insert(id.clone(), why);
+                self.removed.insert(id);
+            }
+        }
+    }
+
     fn unlisted(&mut self, why: String) {
         if self.unlisted.as_ref() != Some(&why) {
             (self.report)("the tunnels", &Event::Unreadable(why.clone()));
@@ -282,6 +344,9 @@ impl Agent<'_> {
 
     /// Starts a tunnel, unless it runs as it is registered.
     fn start(&mut self, id: &TunnelId, registration: Registration) -> Result<(), String> {
+        if self.removed.contains(id) {
+            return Ok(());
+        }
         if let Some(running) = self.running.get_mut(id)
             && running.registration == registration
             && !running.task.is_finished()
@@ -317,13 +382,15 @@ impl Agent<'_> {
             changed,
         ));
         let (stop, stopped) = watch::channel(false);
+        let (removing, removed) = watch::channel(false);
         let mut running = Running {
             registration,
             list,
             mappings,
             unreadable,
             stop,
-            task: tokio::spawn(tunnel.run(stopped)),
+            removed,
+            task: tokio::spawn(tunnel.run(stopped, removing)),
         };
         // Before the tunnel does anything.
         running.look(&self.report);
@@ -350,12 +417,24 @@ impl fmt::Display for Event {
             Event::Online => f.write_str("online"),
             Event::Offline(error) => write!(f, "offline: {error}"),
             Event::Removed => f.write_str("no longer registered on this box"),
+            Event::NodeUnknown(called) => write!(
+                f,
+                "AWS no longer knows its node, as after its owner removed it through its \
+                 broker. To remove it from this box: zae-tunnel unregister {called}"
+            ),
+            Event::RemovedThroughBroker => {
+                f.write_str("removed through its broker, and served no more")
+            }
             Event::Unreadable(why) => write!(f, "does not run: {why}"),
             Event::MappingsUnreadable(why) => {
                 write!(f, "serves the mappings it had, if any: {why}")
             }
             Event::MappingsRead => f.write_str("its mappings can be read again"),
             Event::SessionOpen => f.write_str("a session is open"),
+            Event::PlainSessionOpen(mapping) => write!(
+                f,
+                "a plain session to mapping {mapping} is open, with no encryption and no grant"
+            ),
             Event::SessionRefused(why) => write!(f, "let nobody into a session: {why}"),
             Event::SessionEnded(why) => write!(f, "a session ended: {why}"),
             Event::SessionNotOpened(error) => write!(f, "a session is not served: {error}"),
@@ -368,6 +447,14 @@ impl fmt::Display for Event {
             }
             Event::SessionClosed(kind) => write!(f, "closed a session of type {kind}"),
             Event::SessionNotClosed(error) => write!(f, "a session is not closed: {error}"),
+            Event::RateCap(Some(cap)) => {
+                write!(f, "sends at most {cap} bytes a second in a session")
+            }
+            Event::RateCap(None) => f.write_str("sends with no rate cap"),
+            Event::ConfigurationUnreadable(why) => {
+                write!(f, "uses the configuration it had, if any: {why}")
+            }
+            Event::ConfigurationRead => f.write_str("its configuration can be read again"),
             Event::Ignored(kind) => write!(f, "ignored: {kind}"),
             Event::KeyRotationAsked => {
                 f.write_str("AWS asks for a new key of the node; this agent makes none")

@@ -25,12 +25,18 @@ use tokio::sync::Notify;
 pub enum Fault {
     /// AWS refuses it, and says why.
     Refused,
+    /// AWS does not let the broker make it, and says so.
+    Denied,
     /// It reaches AWS, and nothing comes back.
     NoAnswer,
     /// The first time it reaches AWS, and what comes back is lost.
     LostOnce,
     /// It reaches AWS, and what comes back is lost, however often it is made again.
     Lost,
+    /// AWS answers that it was asked too often, which AWS's emulator never does.
+    Throttled,
+    /// The same, the first time.
+    ThrottledOnce,
     /// Nothing, but `reached` is told of it.
     None,
     /// The first time it waits for `release` before it goes on, and `reached` is told
@@ -50,6 +56,7 @@ pub struct Faults {
     reached: Arc<Notify>,
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+    deregistered: Arc<Mutex<Vec<String>>>,
 }
 
 impl Faults {
@@ -60,11 +67,18 @@ impl Faults {
             reached: Arc::default(),
             released: Arc::default(),
             nodes: Arc::default(),
+            deregistered: Arc::default(),
         }
     }
 
+    /// The listed nodes that were deregistered, in their order.
+    pub fn deregistered(&self) -> Vec<String> {
+        self.deregistered.lock().unwrap().clone()
+    }
+
     /// Lists a managed node, with the activation it registered with. The emulator lets
-    /// nothing register, so the listing of nodes is this one's alone.
+    /// nothing register, so the listing of nodes is this one's alone, and so is
+    /// deregistering one.
     pub fn list_node(&self, node: &str, activation: Option<&str>) {
         let activation = activation.map(str::to_owned);
         self.nodes
@@ -116,6 +130,7 @@ impl HttpClient for Faults {
             reached: Arc::clone(&self.reached),
             released: Arc::clone(&self.released),
             nodes: Arc::clone(&self.nodes),
+            deregistered: Arc::clone(&self.deregistered),
         })
     }
 }
@@ -127,37 +142,56 @@ struct Connector {
     reached: Arc<Notify>,
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+    deregistered: Arc<Mutex<Vec<String>>>,
 }
 
 impl Connector {
-    /// What AWS answers of its managed nodes, asked for by their ids.
+    /// What AWS answers of its managed nodes, asked for by their ids or by the
+    /// activations they registered with.
     fn list(&self, request: &HttpRequest) -> HttpResponse {
         let body = request.body().bytes().unwrap_or_default();
         let body: Value = serde_json::from_slice(body).unwrap();
         let [filter] = &body["Filters"].as_array().unwrap()[..] else {
             panic!("{body}");
         };
-        assert_eq!(filter["Key"], "InstanceIds", "{body}");
+        let values = filter["Values"].as_array().unwrap();
+        let values: Vec<_> = values.iter().map(|it| it.as_str().unwrap()).collect();
         let nodes = self.nodes.lock().unwrap();
-        let listed = filter["Values"]
-            .as_array()
-            .unwrap()
+        let listed = nodes
             .iter()
-            .filter_map(|id| {
-                let activation = nodes.get(id.as_str().unwrap())?;
-                let mut node = json!({
-                    "InstanceId": id,
-                    "PingStatus": "Online",
-                    "ResourceType": "ManagedInstance",
-                });
-                if let Some(activation) = activation {
-                    node["ActivationId"] = json!(activation);
-                }
-                Some(node)
+            .filter(|(id, activation)| match filter["Key"].as_str() {
+                Some("InstanceIds") => values.contains(&id.as_str()),
+                Some("ActivationIds") => activation.as_deref().is_some_and(|a| values.contains(&a)),
+                _ => panic!("{body}"),
             });
+        let listed = listed.map(|(id, activation)| {
+            let mut node = json!({
+                "InstanceId": id,
+                "PingStatus": "Online",
+                "ResourceType": "ManagedInstance",
+            });
+            if let Some(activation) = activation {
+                node["ActivationId"] = json!(activation);
+            }
+            node
+        });
         let listed: Vec<_> = listed.collect();
         let body = json!({"InstanceInformationList": listed}).to_string();
         HttpResponse::new(StatusCode::try_from(200).unwrap(), SdkBody::from(body))
+    }
+
+    /// Deregisters a listed node, as AWS does, and answers as AWS does one that is not.
+    fn deregister(&self, request: &HttpRequest) -> HttpResponse {
+        let body = request.body().bytes().unwrap_or_default();
+        let body: Value = serde_json::from_slice(body).unwrap();
+        let node = body["InstanceId"].as_str().unwrap();
+        if self.nodes.lock().unwrap().remove(node).is_none() {
+            let body = json!({"__type": "InvalidInstanceId", "message": "no such node"});
+            let status = StatusCode::try_from(400).unwrap();
+            return HttpResponse::new(status, SdkBody::from(body.to_string()));
+        }
+        self.deregistered.lock().unwrap().push(node.to_owned());
+        HttpResponse::new(StatusCode::try_from(200).unwrap(), SdkBody::from("{}"))
     }
 }
 
@@ -169,9 +203,25 @@ impl HttpConnector for Connector {
             None if name == "DescribeInstanceInformation" => {
                 HttpConnectorFuture::ready(Ok(self.list(&request)))
             }
+            None if name == "DeregisterManagedInstance" => {
+                HttpConnectorFuture::ready(Ok(self.deregister(&request)))
+            }
             None => self.aws.call(request),
-            Some(Fault::Refused) => {
-                let body = format!(r#"{{"__type":"ValidationException","message":"{SECRET}"}}"#);
+            Some(fault @ (Fault::Refused | Fault::Denied)) => {
+                let code = match fault {
+                    Fault::Denied => "AccessDeniedException",
+                    _ => "ValidationException",
+                };
+                let body = format!(r#"{{"__type":"{code}","message":"{SECRET}"}}"#);
+                let status = StatusCode::try_from(400).unwrap();
+                let answer = HttpResponse::new(status, SdkBody::from(body));
+                HttpConnectorFuture::ready(Ok(answer))
+            }
+            Some(fault @ (Fault::Throttled | Fault::ThrottledOnce)) => {
+                if let Fault::ThrottledOnce = fault {
+                    faults.remove(&*name);
+                }
+                let body = r#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#;
                 let status = StatusCode::try_from(400).unwrap();
                 let answer = HttpResponse::new(status, SdkBody::from(body));
                 HttpConnectorFuture::ready(Ok(answer))

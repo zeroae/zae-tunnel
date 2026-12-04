@@ -60,6 +60,10 @@ impl Reserved {
         self.stream.is_some()
     }
 
+    pub(super) fn stream(&self) -> Option<StreamId> {
+        self.stream
+    }
+
     pub(super) fn is(&self, stream: StreamId) -> bool {
         self.stream == Some(stream)
     }

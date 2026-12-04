@@ -4,7 +4,7 @@ The CDK app for zae-tunnel's own two deployments, test and real, and for what Gi
 
 | Stack                       | What it is                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable                                    |
+| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable, and its grants live two minutes   |
 | `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address |
 | `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                        |
 
@@ -110,26 +110,60 @@ lowest 0.1.0
 
 ### How many sessions a broker started
 
-The broker keeps a record of each session that it starts, and leaves it when the session ends. To count those of a tunnel's owner, with the AWS credentials of a person of the account and `$box` the folder of the box:
+AWS lists the sessions to a node, those that are live and those that ended. The broker's records do not count them: a client that ends its session has the broker remove the record. To list those of a box since `$since`, with the AWS credentials of a person of the account and `$box` the folder of the box:
 
 ```bash
-tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
-owner=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
-  --key-condition-expression 'id = :id' \
-  --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
-  --query 'Items[0].pk.S' --output text)
-starts() {
-  aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --consistent-read \
-    --key-condition-expression 'pk = :pk AND begins_with(sk, :sk)' \
-    --filter-expression 'tunnel = :tunnel' \
-    --expression-attribute-values "$(jq -nc --arg pk "$owner" --arg tunnel "$tunnel" \
-      '{":pk": {S: $pk}, ":sk": {S: "session#"}, ":tunnel": {S: $tunnel}}')" \
-    --select COUNT --query Count --output text
+node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# Active for the live ones, History for those that ended.
+sessions() {
+  aws ssm describe-sessions --region us-east-1 --state "$1" \
+    --filters key=Target,value="$node" key=InvokedAfter,value="$since" \
+    --query 'Sessions[].[SessionId, Status, StartDate]' --output text
 }
+starts() { { sessions Active; sessions History; } | sort -u | wc -l; }
 starts
 ```
 
-The difference between two counts is the number of sessions that were started between them.
+The difference between two counts is the number of sessions that were started between them. AWS can take a minute to list one that ended as such.
+
+### What a client keeps
+
+A client keeps its session through a network that carries nothing for a while, and a machine that sleeps, and ends it when it is done. With `$URL`, `$box`, `$me`, the test app's `echo` mapped on the box, and `sessions` and `starts` as above:
+
+```bash
+# A minute in which this machine's network carries nothing, in the middle of 64 MiB that
+# go to echo and back: sessions started 1, resumed 1 or more, all came back over a
+# connection that stayed open. It exits with 1 otherwise.
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example cut "$URL" home echo 60
+sleep 60; starts                                   # 1
+sessions Active                                    # none: the example ended it
+
+# A client stopped for less than 20 minutes goes on with its streams.
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel connect "$URL" home echo &   # prints its port, $port
+connect=$!
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+coproc nc 127.0.0.1 "$port"
+echo before >&"${COPROC[1]}"; read -r -u "${COPROC[0]}" line; echo "$line"   # before
+kill -STOP $connect; sleep 600; kill -CONT $connect
+echo after >&"${COPROC[1]}"; read -r -u "${COPROC[0]}" line; echo "$line"    # after
+starts                                             # 1
+
+# A session ended from outside loses its streams, and the port stays: the next
+# connection opens another session.
+aws ssm terminate-session --region us-east-1 \
+  --session-id "$(sessions Active | cut -f1)"
+wait $COPROC_PID                                   # nc ends; connect prints: session lost: ...
+echo again | nc -q 5 127.0.0.1 "$port"             # again
+sleep 60; starts                                   # 2
+
+# A client that is stopped ends its session.
+kill -INT $connect; wait $connect                  # Stopped.
+sessions Active                                    # none
+```
+
+On the box, `zae-tunnel run` has closed the connections to echo of each session that ended.
 
 ### Which sessions a broker may start
 
@@ -166,6 +200,41 @@ aws ssm terminate-session --region us-east-1 --session-id <that SessionId>
 ```
 
 A check whose first call starts a session, or whose last one is refused, says that the statement is not what the broker needs. A tag can take AWS longer than that to see, so call again before you conclude.
+
+### What a plain session reaches
+
+A box closes a plain session, as AWS's own client opens one, unless a person there turned plain access on for a mapping. Plain access skips the encryption and the grant. To check, with the AWS credentials of a person who may start sessions, AWS's Session Manager plugin, and a registered tunnel `home` whose folder is `$box` and whose agent runs:
+
+```bash
+node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+export ZAE_TUNNEL_CONFIG_DIR=$box
+zae-tunnel mapping add home echo <the port of the test app's echo>
+
+# Opens a session with the deployment's document, sends a line to the port that AWS's
+# client opens, and prints what comes back. The session ends after 30 seconds.
+plain() (
+  coproc client { timeout 30 aws ssm start-session --region us-east-1 --target "$node" "$@" 2>&1; }
+  while read -r line <&"${client[0]}"; do
+    printf '%s\n' "$line" >&2
+    [[ $line =~ Port\ ([0-9]+)\ opened ]] && port=${BASH_REMATCH[1]}
+    [[ $line == Waiting* ]] && break
+  done
+  printf 'hello\n' | timeout 25 nc 127.0.0.1 "$port"
+  cat <&"${client[0]}" >&2
+)
+
+plain --document-name zae-tunnel-test-port           # nothing: the agent closes it after 15 s
+zae-tunnel mapping plain-access home echo on
+plain --document-name zae-tunnel-test-port           # hello
+plain --document-name AWS-StartPortForwardingSession \
+  --parameters portNumber=<the port of the test app's echo>,localPortNumber=0   # hello
+plain --document-name AWS-StartPortForwardingSession \
+  --parameters portNumber=<another port of the box>,localPortNumber=0           # nothing
+zae-tunnel mapping plain-access home echo off
+plain --document-name zae-tunnel-test-port           # nothing
+```
+
+The agent prints a line for each: `let nobody into a session` or `a plain session to mapping echo is open`.
 
 ## The role GitHub Actions deploys with
 

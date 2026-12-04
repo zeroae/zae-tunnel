@@ -1,0 +1,122 @@
+//! The broker's calls, as a person's.
+
+use std::{pin::Pin, time::Duration};
+
+use ::http::{HeaderValue, Method, Request, StatusCode, header};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::Value;
+use zae_tunnel_core::grant::Refusal as Refused;
+
+use crate::{AccessToken, Error, broker::Broker, error::words, http::Http};
+
+type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Send>>;
+
+/// What calls a broker, as whoever its access token is of.
+pub(crate) struct Caller {
+    pub(crate) broker: Broker,
+    pub(crate) http: Http,
+    access_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
+}
+
+/// What the broker answers a call it refuses.
+#[derive(Default, Deserialize)]
+struct Refusal {
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    message: String,
+    /// The seconds to wait, of a refusal that ends.
+    #[serde(default)]
+    retry_after: Option<u64>,
+}
+
+impl Caller {
+    pub(crate) fn new<F, T>(broker: &str, access_token: F) -> Result<Caller, Error>
+    where
+        F: Fn() -> T + Send + Sync + 'static,
+        T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
+    {
+        Ok(Caller {
+            broker: Broker::parse(broker)?,
+            http: Http::new()?,
+            access_token: Box::new(move || Box::pin(access_token())),
+        })
+    }
+
+    pub(crate) async fn access_token(&self) -> Result<AccessToken, Error> {
+        (self.access_token)().await
+    }
+
+    /// Calls the broker as the person.
+    pub(crate) async fn call<A: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<A, Error> {
+        let token = self.access_token().await?;
+        self.call_with(&token, method, path, body).await
+    }
+
+    /// Calls the broker as the person of a token.
+    pub(crate) async fn call_with<A: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<A, Error> {
+        let mut bearer = HeaderValue::try_from(format!("Bearer {}", token.secret()))
+            .map_err(|_| Error::SignInNeeded("what the app gave is no access token".into()))?;
+        bearer.set_sensitive(true);
+        let url = self.broker.join(path);
+        let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
+        let mut request = Request::builder()
+            .method(method)
+            .uri(&url)
+            .header(header::AUTHORIZATION, bearer);
+        if body.is_some() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        let body = body.map(|body| body.to_string().into_bytes());
+        let request = request.body(body.unwrap_or_default());
+        let request = request.map_err(|error| wrong(error.to_string()))?;
+        let answer = self.http.exchange(request).await?;
+        if answer.status().is_success() {
+            return serde_json::from_slice(answer.body())
+                .map_err(|error| wrong(words(&error.to_string(), None)));
+        }
+        // API Gateway's own has no `error`.
+        let refusal: Refusal = serde_json::from_slice(answer.body()).unwrap_or_default();
+        let message = words(&refusal.message, None);
+        Err(match (answer.status(), &*refusal.error) {
+            // The token does not hold, or does not carry the broker's scope.
+            (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => Error::SignInNeeded(format!(
+                "{} does not take the access token",
+                self.broker.as_str()
+            )),
+            (_, "name_taken") => Error::NameTaken(message),
+            (_, "invalid_name") => Error::InvalidName(message),
+            (_, "cap_reached") if let Some(wait) = refusal.retry_after => Error::CapReached {
+                reason: message,
+                retry_after: Duration::from_secs(wait),
+            },
+            (_, "busy") => Error::Busy(message),
+            (_, "tunnel_offline") => Error::TunnelOffline(message),
+            // One of the tunnel, as one of its mappings is.
+            (_, "no_such_mapping" | "no_such_tunnel") => Error::NoSuchMapping(message),
+            // It is gone, and its record with it.
+            (_, "no_such_session") => Error::SessionLost(message),
+            // The agent would say the same.
+            (_, "protocol_unsupported") => Error::Refused(Refused::ProtocolUnsupported),
+            (status, error) => {
+                let why = if error.is_empty() {
+                    message
+                } else {
+                    words(error, Some(&message))
+                };
+                wrong(format!("answered {} {why}", status.as_u16()))
+            }
+        })
+    }
+}

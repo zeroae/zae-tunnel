@@ -104,6 +104,39 @@ export interface BrokerProps {
   readonly registrationCodeLimit?: number;
 
   /**
+   * How many live sessions an owner has at most: up to 100. A session holds its place
+   * from its start until it ends.
+   *
+   * @default 10
+   */
+  readonly liveSessionLimit?: number;
+
+  /**
+   * How many sessions an owner starts in a day at most: up to 5000. Each start is paid
+   * for, and counts for a day from when it was asked for.
+   *
+   * @default 200
+   */
+  readonly sessionStartLimit?: number;
+
+  /**
+   * How many sessions the deployment starts in a day at most, of all its owners: up to
+   * 5000.
+   *
+   * @default 1000
+   */
+  readonly deploymentSessionStartLimit?: number;
+
+  /**
+   * How long a grant lives, in whole minutes: up to an hour. A client gets a fresh one
+   * in time while it has a stream open. A person who loses access keeps what is open for
+   * no longer than this.
+   *
+   * @default Duration.hours(1)
+   */
+  readonly grantLife?: Duration;
+
+  /**
    * The lowest version of the agent that the deployment accepts, as `0.1.0`: a version
    * of zae-tunnel. An older agent says that a newer one is needed, and runs on.
    *
@@ -136,6 +169,8 @@ const LOWEST_AGENT_VERSION = "0.1.0";
 
 /** The path of an agent's report. */
 const REPORT = "/report";
+/** The path at which a tunnel's agent removes it. */
+const DEREGISTER = "/deregister";
 
 /** API Gateway takes 10 scopes for a route, and AWS's own address has one. */
 const MOST_DOMAINS = 9;
@@ -227,14 +262,14 @@ export class Broker extends Construct {
           ],
           resources: ["*"],
         }),
-        // The report, and no other call. The API is made below.
+        // The report and the removal, and no other call. The API is made below.
         new iam.PolicyStatement({
           actions: ["execute-api:Invoke"],
-          resources: [
+          resources: [REPORT, DEREGISTER].map((path) =>
             Lazy.string({
-              produce: () => api.arnForExecuteApi("POST", REPORT, "$default"),
+              produce: () => api.arnForExecuteApi("POST", path, "$default"),
             }),
-          ],
+          ),
         }),
       ],
     });
@@ -248,7 +283,8 @@ export class Broker extends Construct {
         description: "A zae-tunnel session",
         sessionType: "Port",
         // The port means nothing: a stream names its mapping to the agent, which
-        // decides. A literal leaves the caller no parameter to set.
+        // decides. A literal leaves the caller no parameter to set. The agent takes
+        // the port 1 of a plain session for the one mapping with plain access.
         properties: { type: "LocalPortForwarding", portNumber: "1" },
       },
     });
@@ -301,7 +337,7 @@ export class Broker extends Construct {
         // Only those that this role itself started: AWS tags each session with the
         // `aws:userid` of whoever did.
         new iam.PolicyStatement({
-          actions: ["ssm:TerminateSession"],
+          actions: ["ssm:ResumeSession", "ssm:TerminateSession"],
           resources: [arn("session/*")],
           conditions: {
             StringEquals: {
@@ -312,6 +348,14 @@ export class Broker extends Construct {
         new iam.PolicyStatement({
           actions: ["kms:GetPublicKey", "kms:Sign"],
           resources: [signingKey.keyArn],
+        }),
+        // A removed tunnel's node, and only this deployment's.
+        new iam.PolicyStatement({
+          actions: ["ssm:DeregisterManagedInstance"],
+          resources: [arn("managed-instance/*")],
+          conditions: {
+            StringEquals: { [`ssm:resourceTag/${DEPLOYMENT_TAG}`]: deployment },
+          },
         }),
         // Only activations that carry this deployment's tag. This call and the next
         // three have no resource to name.
@@ -326,8 +370,11 @@ export class Broker extends Construct {
           actions: [
             "ssm:DeleteActivation",
             "ssm:DescribeActivations",
-            // With which activation a node was registered.
+            // With which activation a node was registered, and which node registered
+            // with the code of a tunnel that is removed.
             "ssm:DescribeInstanceInformation",
+            // Which of an owner's sessions ended, which AWS tells nobody.
+            "ssm:DescribeSessions",
           ],
           resources: ["*"],
         }),
@@ -383,12 +430,33 @@ export class Broker extends Construct {
           resourceName: `${nodeRole.roleName}/`,
         }),
         ZAE_TUNNEL_LOWEST_AGENT_VERSION: agentVersion(props.lowestAgentVersion),
-        ZAE_TUNNEL_CODE_MINUTES: codeMinutes(props.registrationCodeLife),
+        ZAE_TUNNEL_CODE_MINUTES: minutes(
+          "registrationCodeLife",
+          props.registrationCodeLife ?? Duration.minutes(10),
+        ),
         ZAE_TUNNEL_CODE_LIMIT: codeLimit(props.registrationCodeLimit),
         // The first signs, and all are in the key set.
         ZAE_TUNNEL_GRANT_KEYS: signingKey.keyId,
-        ZAE_TUNNEL_GRANT_MINUTES: "60",
+        ZAE_TUNNEL_GRANT_MINUTES: minutes(
+          "grantLife",
+          props.grantLife ?? Duration.hours(1),
+        ),
         ZAE_TUNNEL_DOCUMENT: sessionDocument.ref,
+        ZAE_TUNNEL_LIVE_SESSION_LIMIT: limit(
+          "liveSessionLimit",
+          props.liveSessionLimit ?? 10,
+          100,
+        ),
+        ZAE_TUNNEL_START_LIMIT: limit(
+          "sessionStartLimit",
+          props.sessionStartLimit ?? 200,
+          MOST_STARTS,
+        ),
+        ZAE_TUNNEL_DEPLOYMENT_START_LIMIT: limit(
+          "deploymentSessionStartLimit",
+          props.deploymentSessionStartLimit ?? 1000,
+          MOST_STARTS,
+        ),
       },
     });
 
@@ -445,13 +513,16 @@ export class Broker extends Construct {
     // An agent has its node's AWS identity, and no person's token. API Gateway takes
     // the signature of any identity of the account that may invoke the route, so the
     // broker itself refuses each that is no node.
-    api.addRoutes({
-      path: REPORT,
-      methods: [apigateway.HttpMethod.POST],
-      integration,
-      authorizer: new HttpIamAuthorizer(),
-      authorizationScopes: [],
-    });
+    const signed = new HttpIamAuthorizer();
+    for (const path of [REPORT, DEREGISTER]) {
+      api.addRoutes({
+        path,
+        methods: [apigateway.HttpMethod.POST],
+        integration,
+        authorizer: signed,
+        authorizationScopes: [],
+      });
+    }
     // AWS's own address stays open beside them: it checks the same token, and
     // whoever was given it before a domain was added still has only that.
     this.domainNames = domains.map(({ domainName, certificate }) => {
@@ -610,11 +681,11 @@ function deploymentId(id: string): string {
   return deployment;
 }
 
-function codeMinutes(life = Duration.minutes(10)): string {
+function minutes(setting: string, life: Duration): string {
   const seconds = life.toSeconds();
   if (seconds < 60 || seconds > 3600 || seconds % 60 !== 0) {
     throw new Error(
-      `registrationCodeLife takes whole minutes, from 1 to 60, not ${life.toHumanString()}`,
+      `${setting} takes whole minutes, from 1 to 60, not ${life.toHumanString()}`,
     );
   }
   return String(seconds / 60);
@@ -625,6 +696,21 @@ function codeLimit(limit = 10): string {
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
     throw new Error(
       `registrationCodeLimit takes a whole number, from 1 to 1000, not ${limit}`,
+    );
+  }
+  return String(limit);
+}
+
+/**
+ * The most starts a cap on starts in a day takes. They are counted in one item of the
+ * table, which has a size.
+ */
+const MOST_STARTS = 5000;
+
+function limit(setting: string, limit: number, most: number): string {
+  if (!Number.isInteger(limit) || limit < 1 || limit > most) {
+    throw new Error(
+      `${setting} takes a whole number, from 1 to ${most}, not ${limit}`,
     );
   }
   return String(limit);

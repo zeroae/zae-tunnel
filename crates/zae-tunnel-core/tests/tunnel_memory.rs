@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use counting::{HELD, MOST};
 use two_cores::{
     time,
-    tunnel::{Broker, RawChannel, broker, raw_grant},
+    tunnel::{Broker, EXPIRES, RawChannel, broker, raw_grant},
 };
 use zae_tunnel_core::{
     session,
@@ -161,7 +161,8 @@ fn memory_is_bounded() {
                 raw.core.poll(raw.now);
             }
         }
-        assert_eq!(raw.core.next_call, None);
+        // But for its grant.
+        assert_eq!(raw.core.next_call, Some(EXPIRES * 1000));
         assert_eq!(raw.core.outgoing.len(), 0);
     });
     // Of each stream what waits to go out, and of the session what is on its way.

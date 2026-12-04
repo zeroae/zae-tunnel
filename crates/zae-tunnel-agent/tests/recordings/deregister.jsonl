@@ -1,0 +1,2 @@
+{"exchange":2,"host":"<host>","request":{"body":{"tunnel":"<tunnel>"},"headers":{"authorization":"AWS4-HMAC-SHA256 Credential=<Credential>/<Date>/us-east-1/execute-api/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-security-token, Signature=<Signature>","content-type":"application/json","x-amz-date":"<x-amz-date>","x-amz-security-token":"<x-amz-security-token>"},"method":"POST","path":"/deregister"}}
+{"answer":{"body":{"tunnel":"<tunnel>"},"content-type":"application/json","status":200},"exchange":2}

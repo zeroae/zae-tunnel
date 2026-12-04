@@ -5,6 +5,8 @@ mod replay;
 
 use std::{fs, time::Duration};
 
+use tokio::time::timeout;
+
 use boxes::{Box, impatient, settings};
 use replay::{Aws, Inner, carrying, code};
 use serde_json::json;
@@ -126,6 +128,9 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
+    // A plain session is a port's only, too.
+    a_box.add("home", "echo", "9000");
+    a_box.plain_access("home", "echo");
     a_box.start(&aws);
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
@@ -159,6 +164,34 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
     a_box.stop().await;
     let opened = aws.state().asked("GET data-channel").len();
     assert_eq!(opened, 6);
+}
+
+#[tokio::test]
+async fn a_session_that_plain_access_may_let_in_ends_where_its_client_never_opens_it() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.plain_access("home", "echo");
+    let mut settings = settings();
+    settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
+    a_box.start_on(aws.service(), settings);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+
+    aws.start_session("a@example.com-1", "Port");
+
+    let refused = Event::SessionRefused("the handshake took too long".into());
+    let told = a_box.until(&aws, "home", |event| *event == refused);
+    // In about the time that is set, and not the default.
+    timeout(Duration::from_secs(8), told).await.unwrap();
+    let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
+    aws.until("it ends", |state| {
+        state.sessions.get("a@example.com-1").is_some_and(ended)
+    })
+    .await;
+    a_box.stop().await;
 }
 
 #[tokio::test]
@@ -230,6 +263,103 @@ async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
         said[3..said.len() - 1].iter().all(|it| it == "open"),
         "{said:?}"
     );
+}
+
+/// A box whose agent serves a session that no client has come to yet, with as long as a
+/// client has to come.
+async fn serving(aws: &Aws, settings: zae_tunnel_agent::Settings) -> Box {
+    let mut a_box = Box::new();
+    a_box.register(aws, "home").await;
+    a_box.start_on(aws.service(), settings);
+    a_box
+        .until(aws, "home", |event| *event == Event::Online)
+        .await;
+    aws.start_session("a@example.com-1", "Port");
+    let opened = |state: &Inner| state.asked("GET data-channel").len() == 2;
+    aws.until("its channel is open", opened).await;
+    a_box
+}
+
+fn refused(event: &Event) -> bool {
+    matches!(event, Event::SessionRefused(_))
+}
+
+#[tokio::test]
+async fn a_session_that_aws_says_is_closed_ends_at_once() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let mut a_box = serving(&aws, settings()).await;
+    let began = std::time::Instant::now();
+
+    let closed = json!({"MessageType": "channel_closed", "SessionId": "a@example.com-1"});
+    aws.say("channel_closed", closed);
+
+    a_box.until(&aws, "home", refused).await;
+    assert!(began.elapsed() < Duration::from_secs(5));
+    // It is over, so the agent says nothing more of it.
+    let said = aws.state().sessions["a@example.com-1"].clone();
+    assert!(!said.iter().any(|it| it == "Terminating"), "{said:?}");
+    a_box.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_whose_channel_aws_refuses_for_long_enough_has_ended() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let settings = zae_tunnel_agent::Settings {
+        gone: Duration::from_millis(300),
+        ..settings()
+    };
+    let mut a_box = serving(&aws, settings).await;
+    let began = std::time::Instant::now();
+
+    let refusal = json!({"__type": "ValidationException", "message": "no such session"});
+    aws.refuse("POST data-channel", 400, refusal);
+    aws.drop_channels();
+
+    a_box.until(&aws, "home", refused).await;
+    assert!(began.elapsed() < Duration::from_secs(8));
+    assert!(aws.state().asked("POST data-channel").len() >= 3);
+    a_box.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_whose_client_is_not_heard_from_for_long_enough_is_ended_and_aws_told() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let settings = zae_tunnel_agent::Settings {
+        unheard: Duration::from_millis(300),
+        ..settings()
+    };
+    let mut a_box = serving(&aws, settings).await;
+    let began = std::time::Instant::now();
+
+    let why = Event::SessionRefused("its client was not heard from for too long".into());
+    a_box.until(&aws, "home", |event| *event == why).await;
+    // Well before its handshake would have taken too long.
+    assert!(began.elapsed() < Duration::from_secs(5));
+    let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
+    aws.until("AWS is told", |state| {
+        state.sessions.get("a@example.com-1").is_some_and(ended)
+    })
+    .await;
+    a_box.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_whose_channel_cannot_be_reached_is_asked_for_again_and_again() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let settings = zae_tunnel_agent::Settings {
+        gone: Duration::from_millis(300),
+        ..settings()
+    };
+    let mut a_box = serving(&aws, settings).await;
+
+    aws.refuse("POST data-channel", 503, json!({}));
+    aws.drop_channels();
+
+    // For longer than a channel that is refused.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(aws.state().asked("POST data-channel").len() >= 4);
+    assert!(!a_box.events("home").iter().any(refused));
+    a_box.stop().await;
 }
 
 #[tokio::test]

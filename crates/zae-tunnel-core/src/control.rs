@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{
     UnixMillis,
@@ -26,7 +26,8 @@ pub enum Event {
         session_id: String,
         /// The kind of session its document asks for, as `Port`.
         session_type: String,
-        /// The texts that its document has for the session, as of a port.
+        /// The texts that its document has for the session, as of a port, with the
+        /// values of its parameters in them.
         properties: BTreeMap<String, String>,
     },
     /// A session of this node is closed.
@@ -48,7 +49,10 @@ impl Event {
                 Some(Event::Started {
                     session_id: started.session_id,
                     session_type: document.session_type,
-                    properties: texts(document.properties),
+                    properties: texts(
+                        document.properties,
+                        &given(started.parameters, document.parameters),
+                    ),
                 })
             }
             message::CHANNEL_CLOSED => {
@@ -124,6 +128,9 @@ struct Task {
 struct Started {
     session_id: String,
     document_content: Document,
+    /// The values that the session was started with, by parameter.
+    #[serde(default)]
+    parameters: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -132,17 +139,62 @@ struct Document {
     session_type: String,
     #[serde(default)]
     properties: Value,
+    /// The parameters that it takes, each with its default.
+    #[serde(default)]
+    parameters: Map<String, Value>,
 }
 
-fn texts(properties: Value) -> BTreeMap<String, String> {
+/// The value of each parameter: the one that the session was started with, or the
+/// document's default. AWS's command line gives a value as a list of one text.
+fn given(started: Map<String, Value>, declared: Map<String, Value>) -> BTreeMap<String, String> {
+    let text = |value: &Value| match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(values) => match values.as_slice() {
+            [Value::String(text)] => Some(text.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let defaults = declared.iter().filter_map(|(name, declared)| {
+        let default = declared.get("default").and_then(text)?;
+        Some((name.clone(), default))
+    });
+    let started = started
+        .iter()
+        .filter_map(|(name, value)| Some((name.clone(), text(value)?)));
+    defaults.chain(started).collect()
+}
+
+/// The texts of a document's properties, each `{{ name }}` in them replaced with that
+/// parameter's value, as AWS's agent does. What names no parameter stays as it is.
+fn texts(properties: Value, given: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let Value::Object(properties) = properties else {
         return BTreeMap::new();
     };
     let text = |(name, value)| match value {
-        Value::String(text) => Some((name, text)),
+        Value::String(text) => Some((name, filled(&text, given))),
         _ => None,
     };
     properties.into_iter().filter_map(text).collect()
+}
+
+fn filled(text: &str, given: &BTreeMap<String, String>) -> String {
+    let mut filled = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let Some(length) = rest[start..].find("}}") else {
+            break;
+        };
+        let reference = &rest[start..start + length + 2];
+        filled.push_str(&rest[..start]);
+        match given.get(reference[2..reference.len() - 2].trim()) {
+            Some(value) => filled.push_str(value),
+            None => filled.push_str(reference),
+        }
+        rest = &rest[start + length + 2..];
+    }
+    filled.push_str(rest);
+    filled
 }
 
 #[derive(Deserialize)]

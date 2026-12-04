@@ -16,8 +16,13 @@ pub use mapping::{
     NotATarget,
 };
 pub use name::{NotAName, TunnelName};
-pub use record::{CountedCode, Kept, Key, Owner, SessionRecord, TunnelRecord};
+pub use record::{
+    CountedCode, CountedSession, Kept, Key, Owner, SessionCounts, SessionRecord, TunnelRecord,
+};
 pub use report::{Reported, TunnelReport};
-pub use session::{FurtherGrant, GrantRequest, SessionId, SessionRequest, StartedSession, Target};
-pub use tunnel::{Tunnel, TunnelId};
+pub use session::{
+    FurtherGrant, GrantRequest, KnownSession, ResumedSession, SessionId, SessionRequest,
+    StartedSession, Target,
+};
+pub use tunnel::{Deregistration, Removal, Tunnel, TunnelId};
 pub use zae_tunnel_grant::{Protocol, PublicKey};

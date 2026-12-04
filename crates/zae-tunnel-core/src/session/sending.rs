@@ -44,6 +44,11 @@ impl Sent {
     }
 }
 
+/// How many messages of a size are made past the highest number acknowledged.
+fn window(message_size: NonZeroU16) -> i64 {
+    (WINDOW / i64::from(message_size.get())).max(1)
+}
+
 pub(super) struct Sending {
     /// How many messages may be made past the highest number acknowledged.
     window: i64,
@@ -72,7 +77,7 @@ pub(super) struct Sending {
 impl Sending {
     pub(super) fn new(message_size: NonZeroU16, early: Option<usize>) -> Sending {
         Sending {
-            window: (WINDOW / i64::from(message_size.get())).max(1),
+            window: window(message_size),
             early,
             highest: -1,
             next: 0,
@@ -84,6 +89,11 @@ impl Sending {
             heard: 0,
             burst: (0, 0),
         }
+    }
+
+    /// The most bytes that a message carries, from here on.
+    pub(super) fn resize(&mut self, message_size: NonZeroU16) {
+        self.window = window(message_size);
     }
 
     /// Whether there is room for another message. The window is not counted from
@@ -134,12 +144,13 @@ impl Sending {
         self.heard = now;
     }
 
-    /// The message to send at a time.
-    pub(super) fn transmit(&mut self, now: u64) -> Option<Bytes> {
+    /// The message to send at a time, and whether it was sent before. One that was may
+    /// be sent `again` or not.
+    pub(super) fn transmit(&mut self, now: u64, again: bool) -> Option<(Bytes, bool)> {
         if self.paused {
             return None;
         }
-        let late = self.late().filter(|_| self.due() <= Some(now));
+        let late = self.late().filter(|_| again && self.due() <= Some(now));
         let sequence = match late {
             Some(sent) => {
                 self.sent.remove(&sent);
@@ -163,7 +174,7 @@ impl Sending {
         };
         kept.sent = Some(sent);
         self.sent.insert(sent);
-        Some(kept.message.clone())
+        Some((kept.message.clone(), late.is_some()))
     }
 
     /// When there is a message to send again.

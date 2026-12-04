@@ -1,6 +1,7 @@
 //! The core: the protocol library with no I/O that every client and the agent
 //! are built on (ADR 0004).
 
+pub mod arrival;
 mod backoff;
 mod clock;
 pub mod control;

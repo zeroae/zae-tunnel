@@ -2,15 +2,17 @@
 
 What crosses between the agent and AWS's services, and between it and the broker, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
 
-These are of a live run on 2026-12-03, reporting the version 3.3.5828.0. To replace them, run it again as below.
+These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04. To replace them, run it again as below.
 
-| File              | What crossed                                         |
-| ----------------- | ---------------------------------------------------- |
-| `register.jsonl`  | A registration                                       |
-| `code-used.jsonl` | A registration with a code that was used             |
-| `online.jsonl`    | A run of the agent with one tunnel                   |
-| `session.jsonl`   | Such a run, in which somebody starts a shell session |
-| `report.jsonl`    | A report to the broker of a tunnel with one mapping  |
+| File                 | What crossed                                                                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register.jsonl`     | A registration                                                                                                                                                                                                                  |
+| `code-used.jsonl`    | A registration with a code that was used                                                                                                                                                                                        |
+| `online.jsonl`       | A run of the agent with one tunnel                                                                                                                                                                                              |
+| `session.jsonl`      | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
+| `report.jsonl`       | A report to the broker of a tunnel with one mapping                                                                                                                                                                             |
+| `deregister.jsonl`   | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
+| `node-removed.jsonl` | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
 
 ## A live run
 
@@ -47,6 +49,12 @@ for run in online session; do
   jq -sc "$reports | select(.exchange | IN(\$reports[]) | not)" $out/$run.jsonl > $out/part
   mv $out/part $out/$run.jsonl
 done
+
+# Last, as it removes the tunnel. Its credentials are asked for as in `online.jsonl`, so
+# only the call to the broker is kept.
+ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/all.jsonl zae-tunnel unregister home
+removal='map(select(.request.path == "/deregister").exchange) as $removal | .[]'
+jq -sc "$removal | select(.exchange | IN(\$removal[]))" $out/all.jsonl > $out/deregister.jsonl
 ```
 
 Meanwhile, with AWS credentials of the deployment's account in another terminal:

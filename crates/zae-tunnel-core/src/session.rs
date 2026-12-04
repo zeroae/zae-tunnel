@@ -65,6 +65,9 @@
 //! attached and does the same. It keeps what it has until it hears from a client, or
 //! that the session ended.
 //!
+//! Under a [rate cap](Settings::rate_cap) a write takes what may go out now, and
+//! [`Event::Writable`] comes when more may.
+//!
 //! Every buffer is bounded. A write takes what fits. An end that says with
 //! [`Input::Reading`] that it does not read makes the other end stop: what there
 //! is no room for is not acknowledged, and the other end sends it again.
@@ -74,6 +77,7 @@ pub(crate) mod id;
 pub(crate) mod json;
 mod link;
 pub(crate) mod message;
+mod pace;
 pub mod plain;
 mod receiving;
 mod refusal;
@@ -81,7 +85,7 @@ mod sending;
 
 use std::{
     collections::{BTreeMap, VecDeque},
-    num::NonZeroU16,
+    num::{NonZeroU16, NonZeroU64},
     time::Duration,
 };
 
@@ -99,6 +103,7 @@ use json::{
 use link::Link;
 pub use message::Received;
 use message::{Message, payload};
+use pace::Pace;
 use receiving::{EARLY, Receiving, Unread};
 pub use refusal::{Refusal, RefusalFrames, terminating};
 use sending::Sending;
@@ -109,6 +114,9 @@ const HANDSHAKE: usize = 16 * 1024;
 /// The bytes of a message that is longer than any: AWS's service carries none of
 /// 64 KiB.
 const LONG: usize = 128 * 1024;
+
+/// How many of a client's first bytes tell what it speaks.
+const FIRST: usize = 4;
 
 /// The most that waits to be put out, beside what is written and what is read.
 const WAITING: usize = 4096;
@@ -150,6 +158,11 @@ pub struct Settings {
     /// How long what was sent may go unanswered, with nothing heard from the other
     /// end, before the connection is dead. With none, only the driver says so.
     pub answer_timeout: Option<Duration>,
+    /// The most bytes a second that the session sends of what is written to it, with the
+    /// headers of its messages, until [`Input::RateCap`] says otherwise. What is sent
+    /// again counts too. The handshake and what acknowledges the other end's messages do
+    /// not, and wait for nothing. With no cap nothing is limited.
+    pub rate_cap: Option<NonZeroU64>,
 }
 
 impl Default for Settings {
@@ -160,6 +173,7 @@ impl Default for Settings {
             message_size: const { NonZeroU16::new(1024).unwrap() },
             handshake_timeout: Duration::from_secs(15),
             answer_timeout: None,
+            rate_cap: None,
         }
     }
 }
@@ -182,6 +196,8 @@ pub enum Input<'a> {
     /// begins with it on. What comes in while it is off waits, as far as there is
     /// room, and comes out when the session ends if not before.
     Reading(bool),
+    /// The [rate cap](Settings::rate_cap) from now on. What was taken before goes out.
+    RateCap(Option<NonZeroU64>),
 }
 
 /// What comes out.
@@ -239,6 +255,7 @@ pub struct Session<R> {
     /// The version the agent said it has, in the client's role.
     peer_version: Option<String>,
     sending: Sending,
+    pace: Pace,
     /// A write was not taken whole, and nothing said since that more can be.
     cut_short: bool,
     receiving: Receiving,
@@ -261,6 +278,13 @@ enum Phase {
     Handshake,
     Open,
     Ended,
+}
+
+/// What a client says first.
+pub(crate) enum First {
+    Flag,
+    /// As many bytes as came in, of as many as tell what it speaks.
+    Bytes(Vec<u8>),
 }
 
 /// What comes out, with what only a plain session has a use for.
@@ -295,6 +319,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             partial: Vec::new(),
             peer_version: None,
             sending: Sending::new(settings.message_size, early),
+            pace: Pace::new(settings.rate_cap),
             cut_short: false,
             settings,
             receiving: Receiving::default(),
@@ -305,6 +330,47 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             out: VecDeque::new(),
             ended: None,
         }
+    }
+
+    /// One of an agent's whose client may speak either, and that reads nothing before that
+    /// is known.
+    pub(crate) fn arriving(role: Role, settings: Settings, random: R) -> Session<R> {
+        Session {
+            flags: true,
+            reading: false,
+            ..Session::new(role, settings, random)
+        }
+    }
+
+    /// It is known what the client speaks, so what it says is read.
+    pub(crate) fn arrived(&mut self) {
+        self.reading = true;
+    }
+
+    /// Goes on as one with these settings, and that has no use for flags.
+    pub(crate) fn settle(&mut self, settings: Settings) {
+        self.sending.resize(settings.message_size);
+        self.settings = settings;
+        self.flags = false;
+    }
+
+    /// What the client says first, as far as it came in and while nothing of it is read.
+    pub(crate) fn first(&self) -> Option<First> {
+        let mut bytes = Vec::new();
+        for unread in self.receiving.unread() {
+            match unread {
+                Unread::Flag(_) if bytes.is_empty() => return Some(First::Flag),
+                Unread::Bytes(more) if bytes.len() < FIRST => {
+                    bytes.extend(more.iter().take(FIRST - bytes.len()));
+                }
+                _ => break,
+            }
+        }
+        (!bytes.is_empty()).then_some(First::Bytes(bytes))
+    }
+
+    pub(crate) fn random(&mut self) -> &mut R {
+        &mut self.random
     }
 
     /// The id of this end, which the first frame of each connection carries. An
@@ -327,10 +393,18 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             Input::Disconnected => self.disconnected(),
             Input::Lost => self.end(Error::Lost),
             Input::Message(bytes) => self.received(bytes),
-            Input::Write(bytes) => return self.write(bytes),
+            Input::Write(bytes) => return self.write(bytes, true),
             Input::Reading(reading) => self.reading = reading,
+            Input::RateCap(cap) => self.pace.set(cap, self.clock.elapsed()),
         }
         0
+    }
+
+    /// Takes a write as [`Input::Write`] does, of what the cap is not for, or was
+    /// [counted](Session::spend) before.
+    pub(crate) fn write_uncapped(&mut self, now: UnixMillis, bytes: &[u8]) -> usize {
+        self.pass(now);
+        self.write(bytes, false)
     }
 
     /// The one way out: call it until it says to wait, and again at the time it
@@ -359,6 +433,10 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         if let Some(error) = self.ended.take() {
             return Next::Output(Output::Event(Event::Ended(error)));
         }
+        if self.cut_short && self.phase == Phase::Open && self.has_room() {
+            self.cut_short = false;
+            return Next::Output(Output::Event(Event::Writable));
+        }
         let now = self.clock.elapsed();
         if self.silent_at().is_some_and(|at| at <= now) {
             self.silent(now);
@@ -367,13 +445,21 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             return Next::Output(Output::Event(Event::Reconnect));
         }
         if self.link.is_up()
-            && let Some(message) = self.sending.transmit(now)
+            && let Some(message) = self.transmit(now)
         {
             self.link.sent(now);
             return Next::Output(Output::Send(Frame::Binary(message)));
         }
         let resend = self.sending.due().filter(|_| self.link.is_up());
-        let next = [self.deadline(), self.silent_at(), self.link.due(), resend];
+        let paid = self.pace.due(now).filter(|_| self.link.is_up());
+        let resend = resend.max(resend.and(paid));
+        let next = [
+            self.deadline(),
+            self.silent_at(),
+            self.link.due(),
+            resend,
+            paid,
+        ];
         let next = next.into_iter().flatten().min();
         Next::Output(Output::Wait(next.map(|at| self.clock.when(at))))
     }
@@ -385,6 +471,11 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             return None;
         }
         Some(self.clock.elapsed().saturating_sub(self.link.quiet()?))
+    }
+
+    /// For how many milliseconds the other end has not been heard.
+    pub(crate) fn unheard(&self) -> u64 {
+        self.clock.elapsed().saturating_sub(self.link.heard_at())
     }
 
     /// Says again that the last message came in, so that an agent which has stopped
@@ -450,7 +541,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
     }
 
     /// Does what is due at a time.
-    fn pass(&mut self, now: UnixMillis) {
+    pub(crate) fn pass(&mut self, now: UnixMillis) {
         self.clock.set(now);
         let deadline = self.deadline();
         if deadline.is_some_and(|deadline| deadline <= self.clock.elapsed()) {
@@ -458,20 +549,68 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         }
     }
 
-    fn write(&mut self, bytes: &[u8]) -> usize {
+    /// Takes as much of the bytes as there is room for, of those that the cap is for or
+    /// of others.
+    fn write(&mut self, bytes: &[u8], capped: bool) -> usize {
         if self.phase != Phase::Open {
             return 0;
         }
         let mut taken = 0;
-        for piece in bytes.chunks(self.settings.message_size.get().into()) {
-            if !self.sending.has_room() {
+        for piece in bytes.chunks(self.message_size()) {
+            let room = match capped {
+                true => self.has_room(),
+                false => self.sending.has_room(),
+            };
+            if !room {
                 self.cut_short = true;
                 break;
             }
             self.send_stream(payload::OUTPUT, piece);
+            if capped {
+                self.spend(piece.len());
+            }
             taken += piece.len();
         }
         taken
+    }
+
+    /// The most bytes that one message carries now.
+    pub(crate) fn message_size(&self) -> usize {
+        let size = self.settings.message_size.get();
+        let piece = u16::try_from(self.pace.piece()).unwrap_or(u16::MAX);
+        size.min(piece).into()
+    }
+
+    /// Whether there is room for a message that the cap is for. Under a cap there is
+    /// none for what would only wait here, and be ahead of what is not to wait.
+    pub(crate) fn has_room(&self) -> bool {
+        let now = self.clock.elapsed();
+        let goes = !self.is_capped()
+            || self.link.is_up()
+                && !self.sending.is_paused()
+                && self.pace.due(now).is_none()
+                && self.sending.due().is_none_or(|due| due > now);
+        goes && self.sending.has_room()
+    }
+
+    pub(crate) fn is_capped(&self) -> bool {
+        self.pace.is_capped()
+    }
+
+    /// The cap counts a message of this payload.
+    pub(crate) fn spend(&mut self, payload: usize) {
+        let now = self.clock.elapsed();
+        self.pace.spend(message::HEADER + payload, now);
+    }
+
+    /// The message to send now. One that is sent again waits for the cap.
+    fn transmit(&mut self, now: u64) -> Option<Bytes> {
+        let again = self.pace.due(now).is_none();
+        let (message, again) = self.sending.transmit(now, again)?;
+        if again {
+            self.pace.spend(message.len(), now);
+        }
+        Some(message)
     }
 
     fn connected(&mut self, token: &str) {
@@ -614,10 +753,6 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             let now = self.clock.elapsed();
             self.sending.acknowledged(acknowledge.sequence, now);
         }
-        if self.cut_short && self.sending.has_room() {
-            self.cut_short = false;
-            self.out.push_back(Output::Event(Event::Writable));
-        }
     }
 
     /// Takes the next message of the stream.
@@ -731,7 +866,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
             Some(reason) => {
                 // The end of the session would keep the answer back.
                 let now = self.clock.elapsed();
-                while let Some(message) = self.sending.transmit(now) {
+                while let Some((message, _)) = self.sending.transmit(now, true) {
                     self.out.push_back(Output::Send(Frame::Binary(message)));
                 }
                 self.end(Error::HandshakeFailed(reason));

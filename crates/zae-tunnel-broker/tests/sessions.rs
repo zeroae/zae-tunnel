@@ -653,13 +653,249 @@ async fn a_further_grant_that_aws_does_not_sign_tells_the_caller_nothing_of_it()
     }
 }
 
-/// The calls to AWS that a start makes, in their order but for the first two and the two
-/// after, which are made at the same time.
-const CALLS: [&str; 6] = [
+/// Asks for a new stream address and token of a session.
+async fn resume(deployment: &Deployment, person: &str, session: &str) -> Answer {
+    let request = json!({"session": session});
+    deployment.call(person, "POST", "/resume", &request).await
+}
+
+#[tokio::test]
+async fn a_resume_gives_the_owner_a_new_token_for_the_session_and_starts_nothing() {
+    let deployment = online().await;
+    let answer = start(&deployment, ALICE, &request("home", "web")).await;
+    let session = answer.body["session"].as_str().unwrap();
+    let before = deployment.session_records(ALICE).await;
+
+    let resumed = resume(&deployment, ALICE, session).await;
+
+    assert_eq!(resumed.status, 200, "{resumed:?}");
+    // What opens its stream, and nothing else: the grant and the keys stay as they are.
+    let members: Vec<_> = resumed.body.as_object().unwrap().keys().collect();
+    assert_eq!(members, ["stream_url", "token"]);
+    let aws_id = before[0].aws_id().unwrap();
+    let url = resumed.body["stream_url"].as_str().unwrap();
+    assert!(url.starts_with("wss://") && url.contains(aws_id), "{url}");
+    let token = resumed.body["token"].as_str().unwrap();
+    assert!(!token.is_empty());
+    assert_ne!(resumed.body["token"], answer.body["token"]);
+    // As many as before, and as they were.
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
+    assert_eq!(deployment.session_records(ALICE).await, before);
+    // The token is this answer's alone.
+    let stored = format!("{:?}", deployment.query(ALICE).await);
+    assert!(!stored.contains(token), "{stored}");
+
+    // However often.
+    let again = resume(&deployment, ALICE, session).await;
+    assert_eq!(again.status, 200, "{again:?}");
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
+}
+
+/// Has a session ended.
+async fn terminate(deployment: &Deployment, person: &str, session: &str) -> Answer {
+    let request = json!({"session": session});
+    deployment
+        .call(person, "POST", "/terminate", &request)
+        .await
+}
+
+#[tokio::test]
+async fn a_termination_ends_the_owners_session_and_leaves_another_as_it_is() {
+    let deployment = online().await;
+    let session = started(&deployment, ALICE, "home").await;
+    let other = started(&deployment, ALICE, "home").await;
+
+    let answer = terminate(&deployment, ALICE, &session).await;
+
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(answer.body, json!({"session": session}));
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
+    let record = deployment.session_records(ALICE).await.remove(0);
+    assert_eq!(record.id.as_str(), other);
+    let active = deployment.active_sessions().await;
+    assert_eq!(active[0].session_id(), record.aws_id());
+
+    // It is none of the caller's any more.
+    for answer in [
+        resume(&deployment, ALICE, &session).await,
+        terminate(&deployment, ALICE, &session).await,
+        further(&deployment, ALICE, &session, "web").await,
+    ] {
+        assert_eq!(answer.status, 404, "{answer:?}");
+        assert_eq!(answer.body["error"], "no_such_session");
+    }
+    let answer = resume(&deployment, ALICE, &other).await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+}
+
+#[tokio::test]
+async fn a_session_that_is_not_the_callers_is_neither_resumed_nor_ended_with_one_answer() {
+    let deployment = online().await;
+    let node = deployment.node().await;
+    deployment.reported(BOB, "home", &node).await;
+    let alices = started(&deployment, ALICE, "home").await;
+    let bobs = started(&deployment, BOB, "home").await;
+    // Nobody was given one that nobody knows the outcome of.
+    deployment.faults.set("StartSession", Fault::LostOnce);
+    start(&deployment, ALICE, &request("home", "web")).await;
+    let records = deployment.session_records(ALICE).await;
+    let unknown = records.iter().find(|record| record.aws_id().is_none());
+    let unknown = unknown.unwrap().id.to_string();
+
+    let mut refused = Vec::new();
+    for session in [
+        &*bobs,
+        &unknown,
+        "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "",
+        // More than a key of the table's can be.
+        &"a".repeat(1025),
+    ] {
+        refused.push(resume(&deployment, ALICE, session).await);
+        refused.push(terminate(&deployment, ALICE, session).await);
+    }
+    // Whatever a caller says of who they are.
+    for path in ["/resume", "/terminate"] {
+        let body = json!({"session": bobs, "owner": BOB}).to_string();
+        let mut event = event(ALICE, "POST", path, &body);
+        event["headers"]["x-owner"] = BOB.into();
+        event["rawQueryString"] = format!("owner={BOB}&sub={BOB}").into();
+        refused.push(deployment.event(&event).await);
+    }
+
+    for answer in &refused {
+        assert_eq!(answer.status, 404, "{answer:?}");
+        assert_eq!(answer.body["error"], "no_such_session");
+        assert_eq!(answer, &refused[0]);
+    }
+    assert_eq!(sessions(&deployment, ALICE).await, (3, 2));
+    assert_eq!(deployment.session_records(BOB).await.len(), 1);
+    // They are there for who has them.
+    for (person, session) in [(ALICE, alices), (BOB, bobs)] {
+        let answer = resume(&deployment, person, &session).await;
+        assert_eq!(answer.status, 200, "{answer:?}");
+        let answer = terminate(&deployment, person, &session).await;
+        assert_eq!(answer.status, 200, "{answer:?}");
+    }
+    assert_eq!(deployment.active_sessions().await.len(), 1);
+}
+
+/// Ends a session with the account's own credentials, as the broker never learns of.
+async fn end_outside(deployment: &Deployment) {
+    let session = deployment.active_sessions().await.remove(0);
+    let ended = deployment.ssm.terminate_session();
+    let ended = ended.session_id(session.session_id().unwrap()).send().await;
+    ended.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_that_ended_is_not_resumed_and_its_record_goes() {
+    let deployment = online().await;
+    let session = started(&deployment, ALICE, "home").await;
+    end_outside(&deployment).await;
+
+    let answer = resume(&deployment, ALICE, &session).await;
+
+    assert_eq!(answer.status, 404, "{answer:?}");
+    assert_eq!(answer.body["error"], "no_such_session");
+    assert_eq!(sessions(&deployment, ALICE).await, (0, 0));
+}
+
+#[tokio::test]
+async fn a_session_that_ended_is_terminated_again_and_its_record_goes() {
+    let deployment = online().await;
+    let session = started(&deployment, ALICE, "home").await;
+    end_outside(&deployment).await;
+
+    let answer = terminate(&deployment, ALICE, &session).await;
+
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(sessions(&deployment, ALICE).await, (0, 0));
+}
+
+#[tokio::test]
+async fn a_resume_or_termination_that_aws_refuses_tells_the_caller_nothing_of_it() {
+    for (path, call) in [
+        ("/resume", "Query"),
+        ("/resume", "ResumeSession"),
+        ("/terminate", "Query"),
+        ("/terminate", "TerminateSession"),
+    ] {
+        let deployment = online().await;
+        let session = started(&deployment, ALICE, "home").await;
+        let request = json!({"session": session});
+        for fault in [Fault::Denied, Fault::Lost] {
+            deployment.faults.set(call, fault);
+
+            let answer = deployment.call(ALICE, "POST", path, &request).await;
+
+            assert_eq!(answer.status, 503, "{path} {call} {answer:?}");
+            assert_eq!(answer.body["error"], "unavailable");
+            for internal in SECRET.split(", ").chain([call, "Exception"]) {
+                assert!(!answer.body.to_string().contains(internal), "{answer:?}");
+            }
+            deployment.faults.clear();
+            assert_eq!(deployment.session_records(ALICE).await.len(), 1, "{call}");
+        }
+        // It can be asked for again, and to no harm where an answer was lost.
+        deployment.faults.set(call, Fault::LostOnce);
+        let answer = deployment.call(ALICE, "POST", path, &request).await;
+        assert_eq!(answer.status, 200, "{path} {call} {answer:?}");
+        let left = if path == "/resume" { (1, 1) } else { (0, 0) };
+        assert_eq!(sessions(&deployment, ALICE).await, left, "{path} {call}");
+    }
+}
+
+#[tokio::test]
+async fn a_termination_whose_record_could_not_be_removed_is_one_all_the_same() {
+    let deployment = online().await;
+    let session = started(&deployment, ALICE, "home").await;
+    deployment.faults.set("DeleteItem", Fault::Denied);
+
+    let answer = terminate(&deployment, ALICE, &session).await;
+
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(sessions(&deployment, ALICE).await, (0, 1));
+    // The record goes when the session is next asked about.
+    deployment.faults.clear();
+    let answer = resume(&deployment, ALICE, &session).await;
+    assert_eq!(answer.body["error"], "no_such_session", "{answer:?}");
+    assert_eq!(sessions(&deployment, ALICE).await, (0, 0));
+}
+
+#[tokio::test]
+async fn a_resume_or_termination_that_is_not_asked_for_as_one_is_refused_with_the_reason() {
+    let deployment = Deployment::new().await;
+    for (body, reason) in [
+        ("", "EOF"),
+        (r#"["one"]"#, "expected a map"),
+        ("{}", "`session`"),
+        (r#"{"session":1}"#, "expected a string"),
+        (
+            &json!({"session": "one", "more": "a".repeat(5000)}).to_string(),
+            "4096 bytes",
+        ),
+    ] {
+        for path in ["/resume", "/terminate"] {
+            let event = event(ALICE, "POST", path, body);
+            let answer = deployment.event(&event).await;
+            assert_eq!(answer.status, 400, "{body:.40} {answer:?}");
+            assert_eq!(answer.body["error"], "invalid_request");
+            let message = answer.body["message"].as_str().unwrap();
+            assert!(message.contains(reason), "{body:.40} {message}");
+        }
+    }
+}
+
+/// The calls to AWS that a start makes, in their order but for the first two, which are made
+/// at the same time, and the three after, which are too. The counts of a start are two
+/// calls of one name, one of the owner's and one of the deployment's.
+const CALLS: [&str; 7] = [
     "Query",
     "GetPublicKey",
     "Sign",
     "PutItem",
+    "UpdateItem ADD",
     "StartSession",
     "UpdateItem SET",
 ];

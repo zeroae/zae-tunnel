@@ -103,6 +103,18 @@ impl Agent {
         assert!(found.await.is_ok(), "no {line:?} in {lines:?}");
         lines
     }
+
+    /// Starts a session to its one tunnel once its control channel is open: it says that
+    /// the tunnel is online before then, and a session that is started in between reaches
+    /// nobody.
+    async fn start_session(&mut self, aws: &Aws, tunnel: &str) {
+        self.until(&format!("{tunnel}: online")).await;
+        aws.until("its control channel is open", |state| {
+            !state.online.is_empty()
+        })
+        .await;
+        aws.start_session("a@example.com-1", "Port");
+    }
 }
 
 #[tokio::test]
@@ -254,6 +266,91 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
     aws.assert_as_recorded();
 }
 
+#[tokio::test]
+async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_stops_it() {
+    let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent.until("home: online").await;
+
+    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        "Removed home. Its broker ended its sessions, and its keys are gone from this box.\n"
+    );
+    assert_eq!(aws.state().asked("POST deregister").len(), 1);
+    assert!(!home.path().join("tunnels/id-of-home").exists());
+    agent.until("home: no longer registered on this box").await;
+    aws.until("it is offline", |state| state.online.is_empty())
+        .await;
+
+    let again = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+    assert!(!again.succeeded);
+    assert_eq!(
+        again.stderr,
+        "no tunnel named home is registered on this box\n"
+    );
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+/// As after its owner removed it through its broker while its agent was stopped.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_box() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent
+        .until(
+            "home: AWS no longer knows its node, as after its owner removed it through its \
+             broker. To remove it from this box: zae-tunnel unregister home",
+        )
+        .await;
+    agent.program.kill().await.unwrap();
+
+    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        "Removed home from this box. AWS no longer knows its node, as after its owner \
+         removed it through its broker, so its broker could not be told, and its keys are \
+         gone from this box.\nIf it is still listed, its owner removes it where they are \
+         signed in: zae-tunnel remove https://broker.example home\n"
+    );
+    assert_eq!(run.stderr, "");
+    assert!(aws.state().asked("POST deregister").is_empty());
+    assert!(!home.path().join("tunnels/id-of-home").exists());
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_tunnel_whose_broker_does_not_remove_it_is_kept_and_what_to_do_is_said() {
+    let aws = Aws::replay(&["register", "online"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let busy = json!({"error": "unavailable", "message": "try again"});
+    aws.refuse("POST deregister", 503, busy);
+
+    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+
+    assert!(!run.succeeded);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        "the tunnel is kept, since its broker did not remove it: the broker cannot be \
+         reached: answered 503 unavailable\nTry again, or remove it where you are signed \
+         in: zae-tunnel remove https://broker.example home\n"
+    );
+    let kept = home.path().join("tunnels/id-of-home/registration.json");
+    assert!(kept.exists());
+    aws.assert_as_recorded();
+}
+
 /// As one does that looks whether an agent runs.
 #[tokio::test]
 async fn an_agent_starts_though_another_process_has_its_lock_for_a_moment() {
@@ -347,6 +444,40 @@ async fn a_session_is_closed_and_a_recording_holds_no_secret() {
     for secret in &aws.state().secrets {
         assert!(!printed.contains(secret), "{secret} is in {printed}");
         assert!(!recorded.contains(secret), "{secret} is in {recorded}");
+    }
+}
+
+#[tokio::test]
+async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let mut command = program(&aws, home.path(), &["run"]);
+    command.env("ZAE_TUNNEL_UNHEARD", "1");
+    let mut agent = Agent::of(&mut command);
+
+    agent.start_session(&aws, "home").await;
+
+    // Well before its handshake would have taken too long.
+    let line = "home: let nobody into a session: its client was not heard from for too long";
+    let began = std::time::Instant::now();
+    agent.until(line).await;
+    assert!(
+        began.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        began.elapsed()
+    );
+    agent.program.kill().await.unwrap();
+
+    for wrong in ["0", "twenty", "-1"] {
+        let mut program = program(&aws, home.path(), &["run"]);
+        program.env("ZAE_TUNNEL_UNHEARD", wrong);
+        let run = with_input(program, "").await;
+        assert!(!run.succeeded, "{wrong}");
+        assert_eq!(
+            run.stderr,
+            "ZAE_TUNNEL_UNHEARD is no whole number of seconds above zero\n"
+        );
     }
 }
 
@@ -657,6 +788,82 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
 }
 
 #[tokio::test]
+async fn a_person_at_the_box_turns_plain_access_to_one_mapping_on_and_off() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["add", "home", "echo", "9000"]).await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    let asked = aws.state().asked.len();
+    let off = "home\n  echo  127.0.0.1:9000\n  web  127.0.0.1:8080\n";
+    assert_eq!(said(&aws, home, &["list"]).await, off);
+
+    let next = "To serve it: zae-tunnel run\n";
+    assert_eq!(
+        said(&aws, home, &["plain-access", "home", "echo", "on"]).await,
+        format!(
+            "Plain access to echo of home is on. It skips the encryption and the grant: AWS \
+             can read and alter what a plain session carries, and whoever your AWS account \
+             lets start a session to this box reaches 127.0.0.1:9000.\n\
+             To turn it off: zae-tunnel mapping plain-access home echo off\n{next}"
+        )
+    );
+    let on = "home\n  echo  127.0.0.1:9000  plain access\n  web  127.0.0.1:8080\n";
+    assert_eq!(said(&aws, home, &["list"]).await, on);
+    assert_eq!(said(&aws, home, &["list", "home"]).await, on);
+    assert_eq!(
+        said(&aws, home, &["change", "home", "echo", "9001"]).await,
+        format!(
+            "Changed echo of home from 127.0.0.1:9000 to 127.0.0.1:9001. Plain access to it \
+             is on.\n{next}"
+        )
+    );
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        on.replace("9000", "9001")
+    );
+    // Then the deployment's own document names neither.
+    let two = said(&aws, home, &["plain-access", "home", "web", "on"]).await;
+    let says = "2 mappings of home have plain access: a plain session has to name one by the \
+                port of its target.\n";
+    assert!(two.contains(says), "{two}");
+    said(&aws, home, &["plain-access", "home", "web", "off"]).await;
+    assert_eq!(
+        said(&aws, home, &["plain-access", "home", "echo", "off"]).await,
+        "Plain access to echo of home is off.\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        off.replace("9000", "9001")
+    );
+
+    assert_eq!(
+        refused(&aws, home, &["plain-access", "home", "ssh", "on"]).await,
+        "home has no mapping ssh\n"
+    );
+    for arguments in [
+        &["plain-access", "home", "web"][..],
+        &["plain-access", "home", "web", "yes"],
+        &["add", "home", "db", "5432", "--plain-access"],
+    ] {
+        refused(&aws, home, arguments).await;
+    }
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        off.replace("9000", "9001")
+    );
+    // The switch says what it gives up, where a person looks it up.
+    let help = said(&aws, home, &["plain-access", "--help"]).await;
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for part in ["skips the encryption and the grant", "off until"] {
+        assert!(help.contains(part), "{help}");
+    }
+    // Nothing of it is asked of anybody.
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
 async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
@@ -783,4 +990,19 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
         listed.starts_with("desk\n  no mappings\nhome\n  not readable: "),
         "{listed}"
     );
+}
+
+#[tokio::test]
+async fn the_agent_reads_the_boxs_configuration_and_takes_up_a_change() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("agent.json");
+    std::fs::write(&file, r#"{"rate_cap": 1000000}"#).unwrap();
+
+    let mut agent = Agent::start(&aws, home.path());
+
+    let says = "this box: sends at most 1000000 bytes a second in a session";
+    agent.until(says).await;
+    std::fs::remove_file(&file).unwrap();
+    agent.until("this box: sends with no rate cap").await;
 }

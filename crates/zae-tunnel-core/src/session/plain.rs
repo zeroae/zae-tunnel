@@ -70,7 +70,7 @@ mod single;
 mod smux;
 mod version;
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, num::NonZeroU64};
 
 use bytes::Bytes;
 
@@ -112,6 +112,8 @@ pub enum Input<'a> {
     /// Closes a stream, at both ends, once what was written has gone out. What was
     /// not read of it is lost.
     Close(StreamId),
+    /// How much the session sends from now on: see [`super::Input::RateCap`].
+    RateCap(Option<NonZeroU64>),
 }
 
 /// What comes out.
@@ -148,6 +150,22 @@ pub enum Event {
     Reconnect,
     /// The session has ended, and all its streams. Nothing follows.
     Ended(Error),
+}
+
+/// Whether what a client says first is a plain session's, once there is enough of it: the
+/// head of a smux frame that opens a stream or keeps the session alive. The first message
+/// of a client with the tunnel layer is longer than those four bytes can say that one is,
+/// as it holds a grant.
+pub(crate) fn begins(first: &[u8]) -> Option<bool> {
+    smux::begins(first)
+}
+
+impl<R: FnMut(&mut [u8])> Session<R> {
+    /// Whether an agent's session is multiplexed, if it is a plain one, with a client of
+    /// this version.
+    pub(crate) fn multiplexes(&self, client_version: &str) -> bool {
+        self.forwards && version::client_multiplexes(client_version)
+    }
 }
 
 enum Streams {
@@ -189,6 +207,26 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
         }
     }
 
+    /// One that went on as it arrived, and whose client reported a version if it is open.
+    pub(crate) fn arrived(
+        mut session: Session<R>,
+        peer_version: Option<String>,
+    ) -> PlainSession<R> {
+        session.arrived();
+        let mut plain = PlainSession {
+            session,
+            streams: None,
+            keep_alive: None,
+            events: VecDeque::new(),
+            phase: Phase::Handshake,
+            ended: None,
+        };
+        if let Some(peer_version) = peer_version {
+            plain.opened(peer_version);
+        }
+        plain
+    }
+
     /// The id of this end: see [`Session::client_id`].
     pub fn client_id(&self) -> String {
         self.session.client_id()
@@ -225,6 +263,9 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
             }
             Input::Message(message) => {
                 self.session.handle(now, super::Input::Message(message));
+            }
+            Input::RateCap(cap) => {
+                self.session.handle(now, super::Input::RateCap(cap));
             }
             Input::Write { stream, bytes } => return self.write(now, stream, bytes),
             Input::Reading { stream, reading } => match &mut self.streams {
@@ -329,12 +370,17 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
         if self.phase != Phase::Open {
             return;
         }
-        let size = self.session.settings.message_size.get().into();
+        let size = self.session.message_size();
+        // Under a cap, the frame that goes out is what another stream's waits for.
+        let payload = match self.session.is_capped() {
+            true => size,
+            false => usize::MAX,
+        };
         match &mut self.streams {
             Some(Streams::Smux(smux)) => {
                 self.session.reading = !smux.is_full();
-                while self.session.sending.has_room() {
-                    let bytes = smux.transmit(size);
+                while self.session.has_room() {
+                    let bytes = smux.transmit(size, payload);
                     if bytes.is_empty() {
                         break;
                     }

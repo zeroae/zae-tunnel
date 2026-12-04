@@ -136,8 +136,12 @@ pub struct Core {
 
 impl Core {
     pub fn new(role: Role, settings: Settings, random: Random) -> Core {
+        Core::of(Tunnel::new(role, settings, random))
+    }
+
+    pub fn of(tunnel: Tunnel<Random>) -> Core {
         Core {
-            tunnel: Tunnel::new(role, settings, random),
+            tunnel,
             outgoing: Vec::new(),
             events: Vec::new(),
             read: BTreeMap::new(),
@@ -184,6 +188,11 @@ impl Core {
 
     pub fn reset(&mut self, now: u64, stream: StreamId) {
         self.tunnel.reset(time(now), stream);
+        self.poll(now);
+    }
+
+    pub fn close(&mut self, now: u64) {
+        self.tunnel.close(time(now));
         self.poll(now);
     }
 
@@ -240,9 +249,16 @@ pub struct TwoTunnels {
 
 impl TwoTunnels {
     pub fn new(settings: Settings) -> TwoTunnels {
+        TwoTunnels::of(
+            Core::new(client_role(), settings.clone(), random(1)),
+            Core::new(agent_role(), settings, random(2)),
+        )
+    }
+
+    pub fn of(client: Core, agent: Core) -> TwoTunnels {
         TwoTunnels {
-            client: Core::new(client_role(), settings.clone(), random(1)),
-            agent: Core::new(agent_role(), settings, random(2)),
+            client,
+            agent,
             now: START,
             sent: Vec::new(),
             stream: None,
@@ -251,8 +267,17 @@ impl TwoTunnels {
 
     /// Two cores whose channel is open.
     pub fn open(settings: Settings) -> TwoTunnels {
+        TwoTunnels::open_until(EXPIRES, settings)
+    }
+
+    /// The same, with a grant that ends then.
+    pub fn open_until(expires: u64, settings: Settings) -> TwoTunnels {
         let mut cores = TwoTunnels::new(settings);
-        cores.grant();
+        let grant = Grant {
+            expires,
+            ..grant(cores.client.tunnel.client_key().unwrap())
+        };
+        cores.grant_with(&broker().sign(&grant));
         cores.connect();
         cores.run();
         for core in [&mut cores.client, &mut cores.agent] {

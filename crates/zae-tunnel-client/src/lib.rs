@@ -8,34 +8,46 @@
 //! A client [connects](Client::connect) to a mapping of a tunnel, which gives one stream
 //! of bytes to the app on the box. It [listens](Client::listen) on a port of the machine
 //! that leads to a mapping, for software that knows nothing of any tunnel. It
-//! [lists](Client::tunnels) its person's tunnels with their mappings, and gets a
-//! [registration code](Client::registration_code) for a new one. The calls are made
+//! [lists](Client::tunnels) its person's tunnels with their mappings, gets a
+//! [registration code](Client::registration_code) for a new one, and
+//! [removes](Client::remove) one. The calls are made
 //! within a Tokio runtime with its I/O and time enabled. Each of the broker's ends within
 //! 30 seconds of getting the token.
 
+mod backoff;
 mod broker;
+mod caller;
 mod connect;
 mod error;
 mod http;
+mod kept;
 mod listen;
 mod once;
+mod rate;
 mod session;
 mod shared;
 #[cfg(feature = "sign-in")]
 mod sign_in;
 mod tunnels;
 
-use std::{fmt, pin::Pin, sync::Arc};
+use std::{
+    collections::HashMap,
+    fmt,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
 
-use broker::Broker;
+use backoff::Turn;
+use caller::Caller;
 pub use connect::Stream;
 pub use error::Error;
-use http::Http;
+use kept::{Had, Kept};
 pub use listen::{ListenOptions, Listener};
 use once::Once;
-use session::Session;
+use rate::RateCap;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
+use tokio::sync::watch;
 pub use tunnels::RegistrationCode;
 pub use zae_tunnel_core::grant::Refusal;
 use zae_tunnel_types::SessionId;
@@ -62,13 +74,15 @@ impl fmt::Debug for AccessToken {
     }
 }
 
-type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Send>>;
-
 /// A person's client of one broker. It holds no AWS credentials.
 ///
 /// It uses one session for each tunnel, which is paid for once, however many streams to
 /// however many of the tunnel's mappings it has. It starts the session for the first of
-/// them, and keeps it until it is dropped. A clone is the same client.
+/// them, and keeps it through a network that drops for a while or a machine that sleeps,
+/// until it is dropped or [closed](Client::close), or for as long as an
+/// [idle limit](Client::idle_limit) says. A clone is the same client. After a session
+/// that could not start or was short-lived, the next waits, longer each time up to a
+/// minute, as do those of the person's other clients for the same tunnel.
 ///
 /// Clients that a program makes apart share their sessions too, if they are of one broker
 /// and one person, and are used in one Tokio runtime. Who the person is, the access token
@@ -76,18 +90,40 @@ type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Sen
 /// shares with its clones only. A client uses a session that another started once the
 /// broker has told it that the session is its person's, and the session lasts until the
 /// last of them is dropped, and the last of its streams.
+///
+/// A stream is open by a grant of the broker's, which lives for an hour or less. While it
+/// is open, the client gets a fresh one in time, with a token as each call of it needs one,
+/// also after the client itself was dropped. Where the broker gives none, the box closes
+/// the stream once the grant ran out. A client that has no stream open makes no calls.
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
 
 struct Inner {
-    broker: Broker,
-    http: Http,
-    access_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
+    caller: Arc<Caller>,
     /// The session to each tunnel.
     /// Why there is none is told of the mapping it was wanted for.
-    sessions: Once<TunnelName, Arc<Session>, (MappingName, Error)>,
+    sessions: Once<TunnelName, Arc<Kept>, (MappingName, Error)>,
     /// The further grants that it asked for. Another client asks for its own.
     grants: Once<(SessionId, MappingName), (), Error>,
+    /// Its turns where no token says whose they are.
+    turns: Mutex<HashMap<TunnelName, Turn>>,
+    idle_limit: Mutex<Option<Duration>>,
+    had: Mutex<Vec<Had>>,
+    /// How many starts are under way.
+    starting: watch::Sender<usize>,
+    closed: watch::Sender<bool>,
+    rate_cap: Arc<RateCap>,
+}
+
+impl Inner {
+    fn had(&self) -> MutexGuard<'_, Vec<Had>> {
+        self.had.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn idle_limit(&self) -> MutexGuard<'_, Option<Duration>> {
+        let limit = self.idle_limit.lock();
+        limit.unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Client {
@@ -102,22 +138,41 @@ impl Client {
         T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
     {
         Ok(Client(Arc::new(Inner {
-            broker: Broker::parse(broker)?,
-            http: Http::new()?,
-            access_token: Box::new(move || Box::pin(access_token())),
+            caller: Arc::new(Caller::new(broker, access_token)?),
             sessions: Once::default(),
             grants: Once::default(),
+            turns: Mutex::default(),
+            idle_limit: Mutex::default(),
+            had: Mutex::default(),
+            starting: watch::channel(0).0,
+            closed: watch::channel(false).0,
+            rate_cap: Arc::default(),
         })))
+    }
+
+    /// This client, which keeps a session for so long after the last stream that it had
+    /// of it, and no longer. Without a limit, which is the default, it keeps a session
+    /// until it is dropped or [closed](Client::close). It is for the sessions that the
+    /// client has from now on.
+    pub fn idle_limit(self, limit: Duration) -> Client {
+        *self.0.idle_limit() = Some(limit);
+        self
     }
 
     /// The broker's URL.
     pub fn broker(&self) -> &str {
-        self.0.broker.as_str()
+        self.0.caller.broker.as_str()
+    }
+
+    fn turn(&self, tunnel: &TunnelName) -> Turn {
+        let turns = self.0.turns.lock();
+        let mut turns = turns.unwrap_or_else(PoisonError::into_inner);
+        turns.entry(tunnel.clone()).or_default().clone()
     }
 
     /// The access token a call to the broker made now would carry.
     pub async fn access_token(&self) -> Result<AccessToken, Error> {
-        (self.0.access_token)().await
+        self.0.caller.access_token().await
     }
 }
 

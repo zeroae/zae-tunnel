@@ -113,6 +113,12 @@ impl Box {
         self.list(name).change(|all| all.add(mapping)).unwrap();
     }
 
+    /// Turns plain access to one on, as the command does.
+    pub fn plain_access(&self, name: &str, mapping: &str) {
+        let mapping = mapping.parse().unwrap();
+        self.list(name).set_plain(&mapping, true).unwrap();
+    }
+
     pub fn events(&self, name: &str) -> Vec<Event> {
         let events = self.events.lock().unwrap();
         let of = events.iter().filter(|(of, _)| of == name);

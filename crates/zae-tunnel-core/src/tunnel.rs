@@ -76,15 +76,20 @@
 //! The channel and its streams outlive a connection. The core pings an other end
 //! that is quiet, says when the connection is dead ([`Event::Reconnect`]), and goes on
 //! where it was on the next ([`Input::Connected`]). Only with the session itself do the
-//! streams end ([`Event::SessionLost`]). How soon a driver may start another session is
+//! streams end ([`Event::SessionLost`]), as they do when the client ends it
+//! ([`Tunnel::close`]). How soon a driver may start another session is
 //! for a [`Backoff`](crate::Backoff) to say.
 //!
 //! A stream to another mapping needs a further grant first
-//! ([`Tunnel::further_grant`]). Every buffer is bounded, and a stream that is not
-//! read holds up no other.
+//! ([`Tunnel::further_grant`]). A grant ends, and by its own clock the agent's core then
+//! closes the streams that lead to its mapping. While one is open, the client's core asks
+//! for a fresh grant in time ([`Event::GrantNeeded`]).
+//!
+//! Every buffer is bounded, and a stream that is not read holds up no other.
 
 mod agent;
 mod error;
+mod given;
 mod noise;
 mod reserved;
 mod streams;
@@ -92,7 +97,7 @@ mod streams;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     mem,
-    num::NonZeroU16,
+    num::{NonZeroU16, NonZeroU64},
     time::Duration,
 };
 
@@ -105,8 +110,9 @@ use crate::{
     grant::{Fault, Grant, Keys, Protocol, PublicKey, Refusal},
     session::{self, Frame, Session},
 };
-use agent::{Agent, GRANTS, ran_out};
+use agent::{Agent, GRANTS};
 pub use error::{CallError, Error, Stranger};
+use given::Given;
 pub use noise::SecretKey;
 use noise::{Channel, Ephemeral, Handshake};
 use streams::{Happened, Streams};
@@ -141,6 +147,27 @@ pub enum Role {
         /// The mappings the tunnel has, by their names.
         mappings: BTreeSet<String>,
     },
+}
+
+impl Role {
+    /// Which end it is of the session under it.
+    fn session(&self) -> session::Role {
+        match self.clone() {
+            Role::Client { version } => session::Role::Client { version },
+            Role::Agent {
+                version,
+                instance_id,
+                session_id,
+                properties,
+                ..
+            } => session::Role::Agent {
+                version,
+                instance_id,
+                session_id,
+                properties,
+            },
+        }
+    }
 }
 
 /// What a tunnel's session does that its driver may change. There is no setting
@@ -195,6 +222,10 @@ pub enum Input<'a> {
     GrantKeys(Keys),
     /// The mappings the agent's tunnel has now. A stream that is open stays so.
     Mappings(BTreeSet<String>),
+    /// The [rate cap](session::Settings::rate_cap) from now on, for what all streams send
+    /// together. The tunnel layer's own messages, its pings and what makes room for the
+    /// other end to send are not under it.
+    RateCap(Option<NonZeroU64>),
 }
 
 /// What comes out.
@@ -220,6 +251,10 @@ pub enum Event {
     GrantKeysNeeded,
     /// A client opened a stream to a mapping, for the agent's driver to connect.
     Opened { stream: StreamId, mapping: String },
+    /// A client's core needs a fresh grant for a mapping, for [`Tunnel::further_grant`]: the
+    /// one that its agent holds runs out, and a stream to the mapping is open. It comes
+    /// again while there is none.
+    GrantNeeded { mapping: String },
     /// The agent took a further grant, so a stream to its mapping can be opened.
     Granted { mapping: String },
     /// The agent refused a further grant, which changes nothing else.
@@ -231,9 +266,12 @@ pub enum Event {
     Writable(StreamId),
     /// The other end reset a stream, which is over.
     Reset(StreamId),
-    /// The agent refused a stream that this client opened, and that is over.
+    /// The agent refused a stream that this client opened, and that is over: at once, or
+    /// as its mapping's grant ran out ([`Refusal::GrantExpired`]). An agent's core says it
+    /// too, and only of a stream it had let through whose grant then ran out.
     Refused { stream: StreamId, reason: Refusal },
-    /// The session is gone, and the stream with it. What came in can still be read.
+    /// The session is gone or was ended, and the stream with it. What came in can still
+    /// be read.
     SessionLost(StreamId),
     /// The connection closed or is dead, and another is wanted now, as
     /// [`session::Event::Reconnect`] says.
@@ -259,15 +297,17 @@ pub struct Tunnel<R> {
     /// The further grant that waits for the key it names, in the agent's role, and
     /// since when by the time that has passed. The messages that follow it wait.
     checking: Option<(Vec<u8>, u64)>,
-    /// The mappings that the agent holds a grant for, and when each grant runs out, in
-    /// Unix seconds. The client's only, as the next is.
-    grants: BTreeMap<String, u64>,
-    /// The same of the further grants that the agent has not answered.
+    /// The mappings that the agent holds a grant for. The client's only, as the next is.
+    grants: BTreeMap<String, Given>,
+    /// The mappings of the further grants that the agent has not answered, and when each
+    /// grant runs out, in Unix seconds.
     asked: VecDeque<(String, u64)>,
     /// The version the other end said it has, once the session is open.
     peer_version: Option<String>,
     /// When the session was open, by the time that has passed.
     began: Option<u64>,
+    /// Since when the client ends it, by the time that has passed.
+    closing: Option<u64>,
     /// The client has another connection, and says so to an agent that has stopped
     /// sending, whether or not it has anything to send.
     resumed: bool,
@@ -281,8 +321,11 @@ pub struct Tunnel<R> {
     /// Once the channel is open, and after it has ended.
     streams: Option<Streams>,
     events: VecDeque<Event>,
-    /// Why the channel ended, to be put out after all else. The client has the
-    /// agent's refusal first, if it comes by its answer in time.
+    /// The streams that the agent closed. They are told of first, so that a client that
+    /// takes what is sent as slowly as it can holds none of them open.
+    closed: VecDeque<StreamId>,
+    /// Why the channel ended, to be put out after all else. Where the other end is to
+    /// know, it does first, if it comes by its answer in time.
     ended: Option<Error>,
 }
 
@@ -311,49 +354,83 @@ enum Phase {
     Ended,
 }
 
-impl<R: FnMut(&mut [u8])> Tunnel<R> {
-    /// `random` is the source of randomness for as long as the session lives.
-    pub fn new(role: Role, settings: Settings, mut random: R) -> Tunnel<R> {
-        let ephemeral = Ephemeral::random(&mut random);
-        let mut client_key = None;
-        let mut agent = None;
-        let (role, phase) = match role {
-            Role::Client { version } => {
-                let key = SecretKey::random(&mut random);
-                client_key = Some(key.public());
-                let phase = Phase::Ready {
-                    key,
-                    ephemeral,
-                    granted: None,
-                };
-                (session::Role::Client { version }, phase)
+/// What an end has that the other has not, as it begins.
+struct End {
+    phase: Phase,
+    client_key: Option<PublicKey>,
+    agent: Option<Agent>,
+}
+
+impl End {
+    fn new(role: Role, random: &mut impl FnMut(&mut [u8])) -> End {
+        let ephemeral = Ephemeral::random(random);
+        match role {
+            Role::Client { .. } => {
+                let key = SecretKey::random(random);
+                End {
+                    client_key: Some(key.public()),
+                    phase: Phase::Ready {
+                        key,
+                        ephemeral,
+                        granted: None,
+                    },
+                    agent: None,
+                }
             }
             Role::Agent {
-                version,
-                instance_id,
-                session_id,
-                properties,
                 tunnel,
                 key,
                 grant_keys,
                 mappings,
-            } => {
-                let role = session::Role::Agent {
-                    version,
-                    instance_id,
-                    session_id,
-                    properties,
-                };
-                agent = Some(Agent::new(tunnel, grant_keys, mappings));
-                let handshake = Handshake::agent(&key, ephemeral);
-                (role, Phase::Listening(handshake))
-            }
-        };
+                ..
+            } => End {
+                phase: Phase::Listening(Handshake::agent(&key, ephemeral)),
+                client_key: None,
+                agent: Some(Agent::new(tunnel, grant_keys, mappings)),
+            },
+        }
+    }
+}
+
+impl<R: FnMut(&mut [u8])> Tunnel<R> {
+    /// `random` is the source of randomness for as long as the session lives.
+    pub fn new(role: Role, settings: Settings, mut random: R) -> Tunnel<R> {
+        let session = role.session();
+        let end = End::new(role, &mut random);
+        let session = Session::new(session, settings.session.clone(), random);
+        Tunnel::on(session, end, &settings)
+    }
+
+    /// One that went on as it arrived, and whose client reported a version if it is open.
+    pub(crate) fn arrived(
+        now: UnixMillis,
+        mut session: Session<R>,
+        role: Role,
+        settings: Settings,
+        peer_version: Option<String>,
+    ) -> Tunnel<R> {
+        session.arrived();
+        session.settle(settings.session.clone());
+        let end = End::new(role, session.random());
+        let mut tunnel = Tunnel::on(session, end, &settings);
+        tunnel.pass(now);
+        if let Some(peer_version) = peer_version {
+            tunnel.take(now, session::Event::Open { peer_version });
+        }
+        tunnel
+    }
+
+    fn on(session: Session<R>, end: End, settings: &Settings) -> Tunnel<R> {
+        let End {
+            phase,
+            client_key,
+            agent,
+        } = end;
         // So much that a message of the channel fills one of the session's.
         let message_size: usize = settings.session.message_size.get().into();
         let piece = message_size.saturating_sub(noise::OVERHEAD).max(PIECE);
         Tunnel {
-            session: Session::new(role, settings.session, random),
+            session,
             handshake_timeout: settings.handshake_timeout,
             ping_in_use: settings.ping_in_use,
             ping_idle: settings.ping_idle,
@@ -366,12 +443,14 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             asked: VecDeque::new(),
             peer_version: None,
             began: None,
+            closing: None,
             resumed: false,
             incoming: BytesMut::new(),
             unsent: BytesMut::new(),
             buffer: vec![0; piece],
             streams: None,
             events: VecDeque::new(),
+            closed: VecDeque::new(),
             ended: None,
         }
     }
@@ -396,10 +475,18 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         sent && self.unsent.is_empty() && self.session.is_answered()
     }
 
+    /// For how long the other end has not been heard, over whatever connections there
+    /// were meanwhile. An other end that is there is pinged, so what says nothing for long
+    /// is away, or keeps nothing of the session any more.
+    pub fn unheard(&mut self, now: UnixMillis) -> Duration {
+        self.pass(now);
+        Duration::from_millis(self.session.unheard())
+    }
+
     /// The way in for all but the streams. Take all that comes out after each call.
     pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) {
         self.pass(now);
-        if matches!(self.phase, Phase::Ended) && !self.is_refusing() {
+        if matches!(self.phase, Phase::Ended) && !self.is_parting() {
             return;
         }
         match input {
@@ -426,12 +513,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                     let Some(read) = usable(grant) else {
                         return self.end(Error::UnusableGrant);
                     };
-                    self.grants = BTreeMap::from([(read.mapping, read.expires)]);
+                    let given = Given::new(read.expires, &self.clock);
+                    self.grants = BTreeMap::from([(read.mapping, given)]);
                     *granted = Some((grant.into(), tunnel_key));
                     self.ask(now);
                 }
             }
             Input::GrantKeys(keys) => self.grant_keys(now, keys),
+            Input::RateCap(cap) => {
+                self.session.handle(now, session::Input::RateCap(cap));
+            }
             Input::Mappings(mappings) => {
                 if let Some(agent) = &mut self.agent {
                     agent.mappings = mappings;
@@ -445,22 +536,25 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// first.
     pub fn holds_grant(&mut self, now: UnixMillis, mapping: &str) -> bool {
         self.pass(now);
-        let date = self.clock.date();
-        let expires = self.grants.get(mapping);
-        expires.is_some_and(|expires| !ran_out(*expires, date))
+        let given = self.grants.get(mapping);
+        given.is_some_and(|given| !given.ran_out(&self.clock))
     }
 
     /// Sends the agent a further grant, which the broker gave the client for its key
-    /// and for another mapping. [`Event::Granted`] or [`Event::GrantRefused`]
-    /// answers each, in their order.
+    /// and for another mapping, or a fresh one for a mapping, which keeps its streams open
+    /// for longer. [`Event::Granted`] or [`Event::GrantRefused`] answers each, in their
+    /// order.
     pub fn further_grant(&mut self, now: UnixMillis, grant: &str) -> Result<(), CallError> {
         let asked = self.asked.len();
         self.client_streams(now)?;
         let Some(read) = usable(grant) else {
             return Err(CallError::UnusableGrant);
         };
-        let date = self.clock.date();
-        self.grants.retain(|_, expires| !ran_out(*expires, date));
+        let (clock, streams) = (&self.clock, &self.streams);
+        self.grants.retain(|mapping, given| {
+            let used = |streams: &Streams| !streams.to(mapping).is_empty();
+            !given.ran_out(clock) || streams.as_ref().is_some_and(used)
+        });
         // What the agent holds if it takes them all.
         let unanswered = self.asked.iter().map(|(mapping, _)| mapping);
         let mut held: BTreeSet<_> = self.grants.keys().chain(unanswered).collect();
@@ -477,7 +571,11 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// refuse it, as [`Event::Refused`] then says, and does where it has not yet taken
     /// the further grant for the mapping, as [`Event::Granted`] says that it did.
     pub fn open(&mut self, now: UnixMillis, mapping: &str) -> Result<StreamId, CallError> {
-        self.client_streams(now)?.open(mapping)
+        let stream = self.client_streams(now)?.open(mapping)?;
+        if let Some(given) = self.grants.get_mut(mapping) {
+            given.wake(&self.clock);
+        }
+        Ok(stream)
     }
 
     /// Takes what fits of the bytes and says how much that was. If it was not all
@@ -518,6 +616,28 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         if let Ok(streams) = self.open_streams(now) {
             streams.reset(stream);
         }
+    }
+
+    /// Ends the session, in the client's role, with all that its streams hold.
+    /// [`Event::Ended`] comes once the agent knows, or when that takes too long.
+    pub fn close(&mut self, now: UnixMillis) {
+        self.pass(now);
+        if self.agent.is_some() || matches!(self.phase, Phase::Ended) {
+            return;
+        }
+        if let (Phase::Open(channel), Some(streams)) = (&mut self.phase, &mut self.streams) {
+            streams.go_away();
+            loop {
+                let count = streams.transmit(&mut self.buffer);
+                let message = channel.write(&self.buffer[..count]);
+                let Some(message) = message.ok().filter(|_| count > 0) else {
+                    break;
+                };
+                self.unsent.extend_from_slice(&message);
+            }
+            self.closing = Some(self.clock.elapsed());
+        }
+        self.end(Error::Closed);
     }
 
     /// Refuses a stream that the agent's core let through, for what only its driver knows.
@@ -562,6 +682,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         if self.is_over() {
             return Output::Wait(None);
         }
+        if let Some(stream) = self.closed.pop_front() {
+            let reason = Refusal::GrantExpired;
+            return Output::Event(Event::Refused { stream, reason });
+        }
         self.transmit(now);
         loop {
             match self.session.poll(now) {
@@ -597,11 +721,11 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             match streams.map(|streams| streams.next(messages)) {
                 Some(Ok(Some(happened))) => self.happened(happened),
                 Some(Err(error)) if open => self.end(error),
-                _ if self.is_refusing() => return None,
+                _ if self.is_parting() => return None,
                 _ => {
                     let error = self.ended.take()?;
                     if let Some(streams) = &mut self.streams {
-                        if let Error::Session(_) = error {
+                        if let Error::Session(_) | Error::Closed = error {
                             let lost = streams.all().map(Event::SessionLost);
                             self.events.extend(lost);
                         }
@@ -639,8 +763,11 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 let (mapping, runs_out) = asked.ok_or(Error::Violation("an answer to no grant"))?;
                 self.events.push_back(match body {
                     [] => {
-                        let expires = self.grants.entry(mapping.clone()).or_default();
-                        *expires = runs_out.max(*expires);
+                        let known = self.grants.get(&mapping);
+                        if known.is_none_or(|known| known.expires() < runs_out) {
+                            let given = Given::new(runs_out, &self.clock);
+                            self.grants.insert(mapping.clone(), given);
+                        }
                         Event::Granted { mapping }
                     }
                     _ => {
@@ -649,7 +776,15 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                     }
                 });
             }
-            (reserved::REFUSED, None) => self.events.extend(streams.refused(body)?),
+            (reserved::REFUSED, None) => {
+                if let Some((event, reason, mapping)) = streams.refused(body)? {
+                    // By the agent's clock, which is the one that counts.
+                    if reason == Refusal::GrantExpired {
+                        self.grants.remove(&mapping);
+                    }
+                    self.events.push_back(event);
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -660,7 +795,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         let (Some(streams), Some(agent)) = (&mut self.streams, &mut self.agent) else {
             return Ok(());
         };
-        match agent.admit(grant, self.clock.date()) {
+        match agent.admit(grant, &self.clock) {
             Err(Error::Stranger(Stranger::Grant(Fault::UnknownKey))) if ask => {
                 self.events.push_back(Event::GrantKeysNeeded);
                 self.checking = Some((grant.into(), self.clock.elapsed()));
@@ -675,10 +810,11 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         let (Some(streams), Some(agent)) = (&mut self.streams, &self.agent) else {
             return;
         };
-        match agent.refusal(name, self.clock.date()) {
+        match agent.refusal(name, &self.clock) {
             Some(reason) => streams.refuse(stream, reason),
             None => {
-                let mapping = String::from_utf8_lossy(name).into();
+                let mapping: String = String::from_utf8_lossy(name).into();
+                streams.leads(stream, &mapping);
                 self.events.push_back(Event::Opened { stream, mapping });
                 // The rest may have come in with the name.
                 self.events.push_back(Event::Readable(stream));
@@ -707,18 +843,28 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// When to be called again, where the session has this to say of it, and the other
     /// end is to be pinged in so many milliseconds.
     fn until(&self, session: Option<UnixMillis>, ping: Option<u64>) -> Option<UnixMillis> {
-        let own = self.deadline().map(|at| self.clock.when(at));
+        let own = [self.deadline(), self.grants_due()].into_iter().flatten();
+        let own = own.min().map(|at| self.clock.when(at));
         let ping = ping.map(|left| self.clock.when(self.clock.elapsed().saturating_add(left)));
         [session, own, ping].into_iter().flatten().min()
     }
 
-    /// When the channel has to be open, or a further grant's key known, by the time
-    /// that has passed.
+    /// When there is something to do about a grant, by the time that has passed.
+    fn grants_due(&self) -> Option<u64> {
+        match (&self.phase, &self.agent) {
+            (Phase::Open(_), Some(agent)) => agent.next_run_out(),
+            (Phase::Open(_), None) => self.grants.values().filter_map(Given::due).min(),
+            _ => None,
+        }
+    }
+
+    /// When the channel has to be open, a further grant's key known, or the other end
+    /// told of the end, by the time that has passed.
     fn deadline(&self) -> Option<u64> {
         let began = match self.phase {
-            Phase::Ended if !self.is_refusing() => None,
+            Phase::Ended if !self.is_parting() => None,
             Phase::Open(_) => self.checking.as_ref().map(|(_, since)| *since),
-            _ => self.began,
+            _ => self.closing.or(self.began),
         };
         let timeout = u64::try_from(self.handshake_timeout.as_millis());
         Some(began?.saturating_add(timeout.unwrap_or(u64::MAX)))
@@ -730,10 +876,49 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         let deadline = self.deadline();
         if deadline.is_some_and(|deadline| deadline <= self.clock.elapsed()) {
             match self.phase {
-                // The client did not take its refusal.
+                // The other end did not take it.
                 Phase::Ended => self.abandon(),
                 Phase::Open(_) => self.end(Error::KeysTimedOut),
                 _ => self.end(Error::TimedOut),
+            }
+        }
+        self.close_run_out();
+        self.renew();
+    }
+
+    /// Asks for the fresh grants that are due, in the client's role.
+    fn renew(&mut self) {
+        let (Phase::Open(_), Some(streams)) = (&self.phase, &self.streams) else {
+            return;
+        };
+        for (mapping, given) in &mut self.grants {
+            if !given.is_due(&self.clock) {
+                continue;
+            }
+            if streams.to(mapping).is_empty() {
+                given.rest();
+                continue;
+            }
+            given.wait(&self.clock);
+            if !self.asked.iter().any(|(asked, _)| asked == mapping) {
+                let mapping = mapping.clone();
+                self.events.push_back(Event::GrantNeeded { mapping });
+            }
+        }
+    }
+
+    /// Closes the streams of the mappings whose grants ran out, in the agent's role.
+    fn close_run_out(&mut self) {
+        let (Phase::Open(_), Some(streams), Some(agent)) =
+            (&self.phase, &mut self.streams, &mut self.agent)
+        else {
+            return;
+        };
+        let reason = Refusal::GrantExpired;
+        for mapping in agent.run_out(&self.clock) {
+            for stream in streams.to(&mapping) {
+                streams.close(stream, reason);
+                self.closed.push_back(stream);
             }
         }
     }
@@ -743,17 +928,22 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         matches!(self.phase, Phase::Ended) && self.ended.is_none() && self.events.is_empty()
     }
 
-    /// Whether the channel ended and the client does not have the agent's refusal.
-    fn is_refusing(&self) -> bool {
-        let refused = matches!(self.ended, Some(Error::Refused(_)));
+    /// Whether the channel ended and the other end does not know: the client does not
+    /// have the agent's refusal, or the agent that the client ended it.
+    fn is_parting(&self) -> bool {
+        let tells = match self.ended {
+            Some(Error::Refused(_)) => self.agent.is_some(),
+            Some(Error::Closed) => self.closing.is_some(),
+            _ => false,
+        };
         let has_it = self.unsent.is_empty() && self.session.is_answered();
-        refused && self.agent.is_some() && !has_it
+        tells && !has_it
     }
 
     fn take(&mut self, now: UnixMillis, event: session::Event) {
         if matches!(self.phase, Phase::Ended) {
-            // The refusal of a client takes a connection too.
-            if event == session::Event::Reconnect && self.is_refusing() {
+            // What the other end is to know takes a connection too.
+            if event == session::Event::Reconnect && self.is_parting() {
                 self.events.push_back(Event::Reconnect);
             }
             return;
@@ -879,7 +1069,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     ) -> Result<(), Error> {
         let agent = self.agent.as_mut().ok_or(Error::Unreadable)?;
         agent.client = handshake.peer();
-        let reason = match agent.admit(&grant, self.clock.date()) {
+        let reason = match agent.admit(&grant, &self.clock) {
             Err(Error::Stranger(Stranger::Grant(Fault::UnknownKey))) if ask => {
                 self.events.push_back(Event::GrantKeysNeeded);
                 self.phase = Phase::Checking { handshake, grant };
@@ -914,16 +1104,33 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
 
     /// Writes to the session what it has room for, and says whether there was any.
     fn transmit(&mut self, now: UnixMillis) -> bool {
+        self.session.pass(now);
         let mut any = self.flush(now);
         while self.unsent.is_empty()
             && let (Phase::Open(channel), Some(streams)) = (&mut self.phase, &mut self.streams)
         {
-            let count = streams.transmit(&mut self.buffer);
+            let (count, capped) = match self.session.is_capped() {
+                false => (streams.transmit(&mut self.buffer), false),
+                true => {
+                    let size = self.session.message_size();
+                    let piece = size.saturating_sub(noise::OVERHEAD).max(PIECE);
+                    let buffer = &mut self.buffer[..piece];
+                    match streams.transmit_ahead(buffer) {
+                        0 if self.session.has_room() => (streams.transmit_whole(buffer), true),
+                        count => (count, false),
+                    }
+                }
+            };
             if count == 0 {
                 break;
             }
             match channel.write(&self.buffer[..count]) {
-                Ok(message) => self.send(now, &message),
+                Ok(message) => {
+                    if capped {
+                        self.session.spend(message.len());
+                    }
+                    self.send(now, &message);
+                }
                 Err(_) => self.end(Error::Unreadable),
             }
             any = true;
@@ -942,8 +1149,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         if self.unsent.is_empty() {
             return false;
         }
-        let write = session::Input::Write(&self.unsent);
-        let count = self.session.handle(now, write);
+        let count = self.session.write_uncapped(now, &self.unsent);
         self.unsent.advance(count);
         count > 0
     }
@@ -953,11 +1159,12 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         self.phase = Phase::Ended;
         // What came in before the session ended comes out, and nothing of a channel
         // that went wrong.
-        if let (Some(streams), false) = (&mut self.streams, matches!(error, Error::Session(_))) {
+        let ended = matches!(error, Error::Session(_) | Error::Closed);
+        if let (Some(streams), false) = (&mut self.streams, ended) {
             streams.abandon();
         }
         self.ended = Some(error);
-        if !self.is_refusing() {
+        if !self.is_parting() {
             self.abandon();
         }
     }

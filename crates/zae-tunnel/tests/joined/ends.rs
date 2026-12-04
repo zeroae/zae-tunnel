@@ -1,9 +1,12 @@
 //! Both ends of a session, and the broker between them.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap, HashSet},
     net::SocketAddr,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -23,8 +26,9 @@ use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::{
+    io::{DuplexStream, copy_bidirectional, duplex},
     net::{TcpListener, TcpStream},
-    sync::watch,
+    sync::{Mutex as AsyncMutex, mpsc, oneshot, watch},
     time::{sleep, timeout},
 };
 use tokio_tungstenite::tungstenite::handshake::server;
@@ -74,11 +78,16 @@ pub struct Inner {
     /// The number of the key that it signs with, and of those that it shows.
     pub signs_with: u8,
     pub shows: Vec<u8>,
-    /// The further grants that it was asked for, and the checks, likewise.
+    /// The further grants that it was asked for, the checks, and the sessions to resume and
+    /// to end, likewise.
     pub further: Vec<Value>,
     pub checked: Vec<Value>,
+    pub resumed: Vec<Value>,
+    pub terminated: Vec<Value>,
     /// What it answers the next call of a path, in place of what it should.
     pub refusals: HashMap<&'static str, (u16, Value)>,
+    /// It gives no further grant, as it does where the mapping is gone.
+    pub gives_no_more: bool,
     /// Whose each session is, and the key of its client.
     clients: HashMap<String, (String, PublicKey)>,
     /// How long a grant holds, from now.
@@ -87,11 +96,26 @@ pub struct Inner {
     pub grants: Option<String>,
     /// Where its sessions' streams are.
     streams: Option<SocketAddr>,
+    /// What the document of each session that is started from now on says of the port.
+    properties: BTreeMap<String, String>,
     /// What is told of the agent.
     pub events: Vec<Event>,
     crossed: Crossed,
-    /// Ends every session's connection.
-    cut: watch::Sender<u32>,
+    /// The sessions that an agent serves, and those that are over.
+    served: HashMap<String, Served>,
+    over: HashSet<String>,
+    /// Drops every connection of a session's.
+    drops: watch::Sender<u32>,
+    /// Nothing crosses them.
+    held: watch::Sender<bool>,
+}
+
+/// A session that an agent serves.
+struct Served {
+    /// Its further connections.
+    connections: mpsc::UnboundedSender<WebSocket>,
+    /// Tells the agent that it is over, once that is dropped.
+    _over: oneshot::Sender<()>,
 }
 
 /// What crossed the client's socket, both ways: each message's own bytes, which are
@@ -163,14 +187,21 @@ impl Ends {
             shows: vec![1],
             further: Vec::new(),
             checked: Vec::new(),
+            resumed: Vec::new(),
+            terminated: Vec::new(),
             refusals: HashMap::new(),
+            gives_no_more: false,
             clients: HashMap::new(),
             grant_holds: 3600,
             grants: None,
             streams: None,
+            properties: BTreeMap::new(),
             events: Vec::new(),
             crossed: Crossed::default(),
-            cut: watch::channel(0).0,
+            served: HashMap::new(),
+            over: HashSet::new(),
+            drops: watch::channel(0).0,
+            held: watch::channel(false).0,
         })));
         let url = broker.start().await;
 
@@ -261,6 +292,11 @@ impl Ends {
         self.list.change(|all| all.remove(&name)).unwrap();
     }
 
+    /// Turns plain access to a mapping on or off, as a command at the box does.
+    pub fn plain_access(&self, name: &str, on: bool) {
+        self.list.set_plain(&name.parse().unwrap(), on).unwrap();
+    }
+
     /// What the agent's look at the list tells.
     pub fn tell(&self) {
         self.mappings.send_replace(Some(self.list.read().unwrap()));
@@ -297,18 +333,72 @@ impl Ends {
             let tunnel_key = SecretKey::new(KEY).public();
             driver.handle(Input::Grant { grant, tunnel_key });
         }
-        let address = self.state().streams.unwrap();
-        let connection = TcpStream::connect(address).await.unwrap();
-        let url = self.state().stream("session-of-a-stranger");
-        let opened = tokio_tungstenite::client_async(url, connection).await;
-        let socket = WebSocket::client(opened.unwrap().0.into_inner()).await;
+        let socket = self.stranger().await;
         driver.handle(Input::Connected { token: "a-token" });
         (link, driver, socket)
     }
 
-    /// The connection of each session is gone.
-    pub fn cut(&self) {
-        self.state().cut.send_modify(|cut| *cut += 1);
+    /// The client's end of a session that somebody started without the broker, with a
+    /// document that has these properties.
+    pub async fn session_with(&self, properties: &[(&str, &str)]) -> WebSocket {
+        self.documents_say(properties);
+        self.stranger().await
+    }
+
+    /// The document of each session that is started from now on has these properties.
+    pub fn documents_say(&self, properties: &[(&str, &str)]) {
+        let properties = properties.iter();
+        let properties = properties.map(|(name, value)| ((*name).into(), (*value).into()));
+        self.state().properties = properties.collect();
+    }
+
+    async fn stranger(&self) -> WebSocket {
+        let address = self.state().streams.unwrap();
+        let connection = TcpStream::connect(address).await.unwrap();
+        // Each is a session of its own, which the stand-in does not take for another's
+        // further connection.
+        static STARTED: AtomicU64 = AtomicU64::new(0);
+        let session = format!(
+            "session-of-a-stranger-{}",
+            STARTED.fetch_add(1, Ordering::Relaxed)
+        );
+        let url = self.state().stream(&session);
+        let opened = tokio_tungstenite::client_async(url, connection).await;
+        WebSocket::client(opened.unwrap().0.into_inner()).await
+    }
+
+    /// Each session ends, as one does that somebody ends in the account.
+    pub fn end_sessions(&self) {
+        let mut state = self.state();
+        let sessions: Vec<_> = state.served.keys().cloned().collect();
+        sessions.iter().for_each(|session| state.end(session));
+        state.drops.send_modify(|drops| *drops += 1);
+    }
+
+    /// The connections of each session are lost, and it goes on.
+    pub fn drop_connections(&self) {
+        self.state().drops.send_modify(|drops| *drops += 1);
+    }
+
+    /// Nothing crosses the connections that there are, or any other until `release`, when
+    /// those that there were are lost.
+    pub fn hold(&self) {
+        self.state().held.send_replace(true);
+    }
+
+    pub fn release(&self) {
+        self.state().held.send_replace(false);
+    }
+
+    /// Waits until something is so.
+    pub async fn until(&self, what: &str, so: impl Fn(&Inner) -> bool) {
+        let becomes = async {
+            while !so(&self.state()) {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let becomes = timeout(PATIENCE, becomes).await;
+        becomes.unwrap_or_else(|_| panic!("not {what}"));
     }
 }
 
@@ -341,6 +431,21 @@ impl Inner {
         signed(&input, &signature.to_bytes().into())
     }
 
+    /// What crossed so far.
+    pub fn crossed(&self) -> &Crossed {
+        &self.crossed
+    }
+
+    /// The sessions that an agent serves.
+    pub fn served(&self) -> Vec<&String> {
+        self.served.keys().collect()
+    }
+
+    fn end(&mut self, session: &str) {
+        self.served.remove(session);
+        self.over.insert(session.to_owned());
+    }
+
     /// Where a session of the stand-in has its stream.
     pub fn stream(&self, session: &str) -> String {
         let streams = self.streams.unwrap();
@@ -363,6 +468,8 @@ impl Broker {
             .route("/check", post(check))
             .route("/sessions", post(session))
             .route("/grants", post(further))
+            .route("/resume", post(resume))
+            .route("/terminate", post(terminate))
             .route("/.well-known/jwks.json", get(keys))
             .with_state(self.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -371,7 +478,7 @@ impl Broker {
         url
     }
 
-    /// Hands the WebSocket of each session to the agent.
+    /// Hands the WebSockets of each session to the agent.
     async fn serve_streams(&self, server: Arc<Server>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         self.state().streams = Some(listener.local_addr().unwrap());
@@ -386,27 +493,85 @@ impl Broker {
                         session = path.rsplit('/').next().unwrap_or_default().to_owned();
                         Ok::<server::Response, server::ErrorResponse>(response)
                     };
+                    let connection = broker.relayed(connection);
                     let accepted = tokio_tungstenite::accept_hdr_async(connection, path).await;
-                    // Nothing follows the request before its answer.
-                    let connection = accepted.unwrap().into_inner();
-                    let tap = Tap(broker.clone());
-                    let socket = WebSocket::server(connection).await.watched(Box::new(tap));
-                    if broker.state().unserved {
-                        return std::future::pending().await;
-                    }
-                    let mut cut = broker.state().cut.subscribe();
-                    cut.mark_unchanged();
-                    let started = Started {
-                        session_id: session,
-                        properties: Default::default(),
+                    // Nothing follows the request before its answer. It may be lost.
+                    let Ok(accepted) = accepted else {
+                        return;
                     };
-                    let open = async |_| Ok((socket, "the-agents-token".to_owned()));
-                    tokio::select! {
-                        _ = server.serve(started, open) => {}
-                        _ = cut.changed() => {}
-                    }
+                    let tap = Tap(broker.clone());
+                    let socket = WebSocket::server(accepted.into_inner()).await;
+                    broker.connected(&server, session, socket.watched(Box::new(tap)));
                 });
             }
+        });
+    }
+
+    /// A connection, which the test can hold or lose.
+    fn relayed(&self, mut connection: TcpStream) -> DuplexStream {
+        let (near, mut far) = duplex(64 * 1024);
+        let mut drops = self.state().drops.subscribe();
+        let mut held = self.state().held.subscribe();
+        tokio::spawn(async move {
+            let _ = held.wait_for(|held| !held).await;
+            drops.mark_unchanged();
+            tokio::select! {
+                _ = copy_bidirectional(&mut connection, &mut far) => return,
+                _ = drops.changed() => return,
+                _ = held.wait_for(|held| *held) => {}
+            }
+            let _ = held.wait_for(|held| !held).await;
+        });
+        near
+    }
+
+    /// Gives an agent a session's first connection, or a further one.
+    fn connected(&self, server: &Arc<Server>, session: String, socket: WebSocket) {
+        let mut state = self.state();
+        if state.unserved {
+            tokio::spawn(async move {
+                let _socket = socket;
+                std::future::pending::<()>().await;
+            });
+            return;
+        }
+        if let Some(served) = state.served.get(&session) {
+            let _ = served.connections.send(socket);
+            return;
+        }
+        if state.over.contains(&session) {
+            return;
+        }
+        let (connections, next) = mpsc::unbounded_channel();
+        connections.send(socket).unwrap_or_else(|_| unreachable!());
+        let next = Arc::new(AsyncMutex::new(next));
+        let open = move |_| {
+            let next = next.clone();
+            async move {
+                let socket = next.lock().await.recv().await;
+                let gone = zae_tunnel_agent::Error::Unreachable("it is over".into());
+                let socket = socket.ok_or(gone)?;
+                Ok((socket, "the-agents-token".to_owned()))
+            }
+        };
+        let (tell, told) = oneshot::channel();
+        let served = Served {
+            connections,
+            _over: tell,
+        };
+        state.served.insert(session.clone(), served);
+        let started = Started {
+            session_id: session.clone(),
+            properties: state.properties.clone(),
+        };
+        let (broker, server) = (self.clone(), server.clone());
+        tokio::spawn(async move {
+            let over = async {
+                let _ = told.await;
+            };
+            let _ = server.serve(started, open, over).await;
+            // The agent's last message has AWS end it.
+            broker.state().end(&session);
         });
     }
 }
@@ -442,6 +607,8 @@ fn asked(
     match path {
         "/sessions" => &mut state.asked,
         "/grants" => &mut state.further,
+        "/resume" => &mut state.resumed,
+        "/terminate" => &mut state.terminated,
         _ => &mut state.checked,
     }
     .push(asked.clone());
@@ -473,8 +640,53 @@ async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
         return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
     }
     let client_key = *client_key;
+    if state.gives_no_more {
+        let refusal = json!({"error": "no_such_mapping", "message": "why"});
+        return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
+    }
     let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
     (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
+}
+
+/// The session that a call is about, if it is the caller's and there.
+fn known(
+    broker: &Broker,
+    path: &'static str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<String, Response> {
+    let mut state = broker.state();
+    let (person, asked) = asked(&mut state, path, headers, body)?;
+    let session = asked["session"].as_str().unwrap();
+    let owner = state.clients.get(session).map(|(owner, _)| owner);
+    if owner == Some(&person) && !state.over.contains(session) {
+        return Ok(session.to_owned());
+    }
+    let refusal = json!({"error": "no_such_session", "message": "why"});
+    Err((StatusCode::NOT_FOUND, refusal.to_string()).into_response())
+}
+
+async fn resume(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
+    match known(&broker, "/resume", &headers, &body) {
+        Ok(session) => {
+            let stream_url = broker.state().stream(&session);
+            let token = format!("a-further-token-of-{session}");
+            json!({"stream_url": stream_url, "token": token})
+                .to_string()
+                .into_response()
+        }
+        Err(refusal) => refusal,
+    }
+}
+
+async fn terminate(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
+    match known(&broker, "/terminate", &headers, &body) {
+        Ok(session) => {
+            broker.state().end(&session);
+            json!({"session": session}).to_string().into_response()
+        }
+        Err(refusal) => refusal,
+    }
 }
 
 async fn session(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {

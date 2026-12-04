@@ -1,0 +1,103 @@
+//! The connections that a session is carried over, one after the other.
+
+use std::{
+    future::{Future, pending},
+    pin::Pin,
+    time::Duration,
+};
+
+use tokio::time::timeout;
+use zae_tunnel_core::tunnel::Input;
+
+use crate::{
+    WebSocket,
+    driver::{Driver, Happened},
+};
+
+/// How long another connection may take to open.
+const OPENING: Duration = Duration::from_secs(15);
+
+/// Why there is no other connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotReopened {
+    /// There may be one later. The core says when to ask again.
+    NotNow,
+    /// The session is gone.
+    Gone,
+}
+
+/// Another connection that is open, and its token.
+pub type Reopened = Result<(WebSocket, String), NotReopened>;
+
+type Reopening<'a> = Pin<Box<dyn Future<Output = Reopened> + Send + 'a>>;
+
+/// A session's connection, and the next where that is lost.
+pub struct Connection<'a> {
+    socket: Option<WebSocket>,
+    reopen: Box<dyn FnMut(Duration) -> Reopening<'a> + Send + 'a>,
+    opening: Option<Reopening<'a>>,
+}
+
+impl<'a> Connection<'a> {
+    /// `reopen` asks for the next, and is given for how long the other end has not been
+    /// heard.
+    pub fn new<O, F>(socket: WebSocket, mut reopen: O) -> Connection<'a>
+    where
+        O: FnMut(Duration) -> F + Send + 'a,
+        F: Future<Output = Reopened> + Send + 'a,
+    {
+        Connection {
+            socket: Some(socket),
+            reopen: Box::new(move |unheard| {
+                let opening = timeout(OPENING, reopen(unheard));
+                Box::pin(async { opening.await.unwrap_or(Err(NotReopened::NotNow)) })
+            }),
+            opening: None,
+        }
+    }
+
+    /// Carries the session as [`Driver::next`] does, over one connection after the other,
+    /// so that it never gives [`Happened::Reconnect`].
+    pub async fn next(&mut self, driver: &mut Driver) -> Happened {
+        loop {
+            let opening = async {
+                match &mut self.opening {
+                    Some(opening) => opening.await,
+                    None => pending().await,
+                }
+            };
+            let reopened = tokio::select! {
+                happened = driver.next(self.socket.as_mut()) => match happened {
+                    Happened::Reconnect => {
+                        self.let_go();
+                        self.opening = Some((self.reopen)(driver.unheard()));
+                        continue;
+                    }
+                    happened => return happened,
+                },
+                reopened = opening => reopened,
+            };
+            self.opening = None;
+            match reopened {
+                Ok((socket, token)) => {
+                    self.socket = Some(socket);
+                    driver.handle(Input::Connected { token: &token });
+                }
+                Err(NotReopened::NotNow) => driver.handle(Input::Disconnected),
+                Err(NotReopened::Gone) => driver.handle(Input::Lost),
+            }
+        }
+    }
+
+    /// The WebSocket that there is. It may be of no more use.
+    pub fn into_socket(self) -> Option<WebSocket> {
+        self.socket
+    }
+
+    /// Nobody waits for the goodbye of one that may be dead.
+    fn let_go(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            tokio::spawn(socket.close());
+        }
+    }
+}

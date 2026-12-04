@@ -215,8 +215,9 @@ impl Aws {
 
     /// Starts a session to each node.
     pub fn start_session(&self, id: &str, session_type: &str) {
+        let properties = json!({"type": "LocalPortForwarding", "portNumber": "1"});
         let content = json!({
-            "DocumentContent": {"sessionType": session_type},
+            "DocumentContent": {"sessionType": session_type, "properties": properties},
             "SessionId": id,
         });
         let payload = json!({"schemaVersion": 1, "content": content.to_string()});
@@ -293,6 +294,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
             let mut path = parts.uri.path().split('/');
             let path = match parts.uri.path() {
                 "/report" => "report",
+                "/deregister" => "deregister",
                 _ => path.nth(2).unwrap_or_default(),
             };
             format!("{} {path}", parts.method)
@@ -530,7 +532,7 @@ impl Inner {
         }
         let expected = match parts.uri.path() {
             "/" => "ssm",
-            "/report" => "execute-api",
+            "/report" | "/deregister" => "execute-api",
             _ => "ssmmessages",
         };
         if service != expected {
@@ -630,6 +632,9 @@ impl Inner {
                 if text("InstanceId") != node {
                     return Err("the node is another".into());
                 }
+            }
+            "POST deregister" => {
+                names.insert("tunnel", json!(text("tunnel")));
             }
             "POST report" => {
                 let lowest = self.lowest.as_deref();

@@ -1,5 +1,5 @@
 //! What stands between a client and its broker on this machine, and keeps a copy of what
-//! the client's WebSocket carries.
+//! the client's WebSocket carries. It can stand for a network that carries nothing.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -16,7 +16,7 @@ use axum::{
 use http::{HeaderMap, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::watch};
 use zae_tunnel_client::Error;
 use zae_tunnel_native::{Frame, Http, Incoming, WebSocket, ask_for_websocket};
 
@@ -29,14 +29,17 @@ struct Shared {
     broker: String,
     http: Http,
     seen: Mutex<Seen>,
+    /// Whether the network carries nothing.
+    held: watch::Sender<bool>,
 }
 
 #[derive(Default)]
 struct Seen {
     /// How many sessions the client asked for.
     sessions: usize,
-    /// And further grants.
+    /// And further grants, and resumes.
     further_grants: usize,
+    resumes: usize,
     /// Where the last one's stream is, and its token.
     stream_url: String,
     token: String,
@@ -56,6 +59,7 @@ impl Tap {
             broker: broker.trim_end_matches('/').to_owned(),
             http: Http::new("zae-tunnel-rust-example").map_err(|it| failed(it.to_string()))?,
             seen: Mutex::default(),
+            held: watch::channel(false).0,
         });
         let app = Router::new()
             .route("/stream", get(stream))
@@ -77,6 +81,16 @@ impl Tap {
         self.0.seen().further_grants
     }
 
+    pub fn resumes(&self) -> usize {
+        self.0.seen().resumes
+    }
+
+    /// Has nothing cross from now on, or everything again. The connections that there
+    /// were are lost then, as a network drops them that changed.
+    pub fn hold(&self, held: bool) {
+        self.0.held.send_replace(held);
+    }
+
     pub fn token(&self) -> String {
         self.0.seen().token.clone()
     }
@@ -90,11 +104,23 @@ impl Shared {
     fn seen(&self) -> MutexGuard<'_, Seen> {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Returns once the network carries something.
+    async fn carries(&self) {
+        // Its other end is here.
+        let _ = self.held.subscribe().wait_for(|held| !held).await;
+    }
+
+    /// Returns once the network carries nothing.
+    async fn holds(&self) {
+        let _ = self.held.subscribe().wait_for(|held| *held).await;
+    }
 }
 
 /// Passes a call on to the broker. The stream of a session that it starts is at the
 /// tap.
 async fn call(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    shared.carries().await;
     let (asked, body) = request.into_parts();
     let path = asked.uri.path().to_owned();
     let Ok(body) = body.collect().await else {
@@ -113,6 +139,7 @@ async fn call(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     match path.as_str() {
         "/sessions" => shared.seen().sessions += 1,
         "/grants" => shared.seen().further_grants += 1,
+        "/resume" => shared.seen().resumes += 1,
         _ => {}
     }
     let answer = match shared.http.exchange(passed).await {
@@ -143,6 +170,7 @@ async fn stream(
 ) -> Response {
     // The client's key is of its own WebSocket, and nothing else of it is for the other.
     drop(headers);
+    shared.carries().await;
     let url = shared.seen().stream_url.replacen("ws", "http", 1);
     let opened = async {
         let mut request = http::Request::get(url).body(Vec::new()).ok()?;
@@ -159,6 +187,10 @@ async fn carry(shared: Arc<Shared>, mut near: axum::extract::ws::WebSocket, mut 
     let keep = |bytes: &[u8]| shared.seen().crossed.push(bytes.to_vec());
     loop {
         tokio::select! {
+            () = shared.holds() => {
+                shared.carries().await;
+                break;
+            }
             message = near.recv() => {
                 let frame = match message {
                     Some(Ok(Message::Text(text))) => Frame::Text(text.to_string()),

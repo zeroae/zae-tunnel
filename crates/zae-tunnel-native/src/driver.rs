@@ -11,6 +11,7 @@ use std::{
     fmt,
     future::poll_fn,
     io,
+    num::NonZeroU64,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
@@ -32,11 +33,14 @@ use crate::{Incoming, Turn, WebSocket};
 
 /// The longest that a driver sleeps at once. A timer does not run while the machine
 /// sleeps, so this is how late the core can have the time after it wakes.
-const STEP: Duration = Duration::from_secs(5);
+pub(crate) const STEP: Duration = Duration::from_secs(5);
 
 /// How long a session that nobody uses any more stays, at most, for the other end to
 /// take what it was sent.
 const LINGER: Duration = Duration::from_secs(10);
+
+/// How long a client that ends its session waits, at most, for the agent to know.
+const GOODBYE: Duration = Duration::from_secs(2);
 
 /// The time, as a core takes it.
 pub fn now() -> UnixMillis {
@@ -53,12 +57,19 @@ pub fn random(bytes: &mut [u8]) {
 
 /// A session's core, its driver, and a first link to it.
 pub fn session(role: Role, settings: Settings) -> (Link, Driver) {
+    of(Tunnel::new(role, settings, random))
+}
+
+/// The driver of a core, and a first link to it.
+pub(crate) fn of(tunnel: Tunnel<fn(&mut [u8])>) -> (Link, Driver) {
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
-            tunnel: Tunnel::new(role, settings, random),
+            tunnel,
             streams: HashMap::new(),
             granting: VecDeque::new(),
             users: 0,
+            cut: false,
+            closing: None,
             ended: None,
         }),
         wake: Notify::new(),
@@ -80,7 +91,7 @@ pub struct Driver {
 /// What a driver's caller acts on.
 #[derive(Debug)]
 pub enum Happened {
-    /// What the core says of the channel, or of the broker's keys.
+    /// What the core says of the channel, or wants of the broker.
     Event(Event),
     /// A client opened a stream to this mapping.
     Opened { stream: Stream, mapping: String },
@@ -99,9 +110,22 @@ impl Driver {
         self.shared.state().tunnel.client_id()
     }
 
+    /// For how long the other end has not been heard, as [`Tunnel::unheard`] says.
+    pub fn unheard(&self) -> Duration {
+        self.shared.state().tunnel.unheard(now())
+    }
+
+    /// Ends the session, in the client's role, as [`Link::close`] does.
+    pub fn close(&self) {
+        self.shared.close();
+    }
+
     /// What its caller knows and the core is to know.
     pub fn handle(&self, input: Input<'_>) {
-        self.shared.state().tunnel.handle(now(), input);
+        let mut state = self.shared.state();
+        state.cut &= !matches!(input, Input::Connected { .. });
+        state.tunnel.handle(now(), input);
+        drop(state);
         self.shared.wake.notify_one();
     }
 
@@ -111,6 +135,8 @@ impl Driver {
     pub async fn next(&mut self, mut socket: Option<&mut WebSocket>) -> Happened {
         let shared = self.shared.clone();
         loop {
+            // What it was is of no more use.
+            socket = socket.filter(|_| !shared.state().cut);
             let mut lost = false;
             let woken = shared.wake.notified();
             let until = match self.take(socket.as_deref_mut()) {
@@ -129,8 +155,9 @@ impl Driver {
                 }
             }
             if lost || socket.as_deref().is_some_and(WebSocket::is_stuck) {
-                shared.state().tunnel.handle(now(), Input::Disconnected);
-                socket = None;
+                let mut state = shared.state();
+                state.cut = true;
+                state.tunnel.handle(now(), Input::Disconnected);
             }
         }
     }
@@ -161,6 +188,12 @@ impl Driver {
                     break;
                 }
             }
+        }
+        if let Some(since) = state.closing {
+            let Some(left) = GOODBYE.checked_sub(since.elapsed()) else {
+                return Err(Happened::Ended(Error::Closed));
+            };
+            return Ok(until.min(left));
         }
         if state.users > 0 {
             self.unused = None;
@@ -209,6 +242,19 @@ impl Link {
         let id = self.shared.state().tunnel.open(now(), mapping)?;
         self.shared.wake.notify_one();
         Ok(Stream::new(self.shared.clone(), id))
+    }
+
+    /// Ends the session at once, in the client's role, with all that its streams hold.
+    /// Its driver has [`Happened::Ended`] once the agent knows, or soon where it does not.
+    pub fn close(&self) {
+        self.shared.close();
+    }
+
+    /// The session's rate cap from now on, as [`Input::RateCap`] has it.
+    pub fn rate_cap(&self, cap: Option<NonZeroU64>) {
+        let mut state = self.shared.state();
+        state.tunnel.handle(now(), Input::RateCap(cap));
+        self.shared.wake.notify_one();
     }
 
     /// Whether the session has ended, or nothing carries it any more.
@@ -505,6 +551,10 @@ struct State {
     granting: VecDeque<oneshot::Sender<Result<(), Refusal>>>,
     /// How many links and streams there are.
     users: usize,
+    /// The connection was lost, and there is no other.
+    cut: bool,
+    /// Since when this end ends the session.
+    closing: Option<Instant>,
     /// Why the session ended.
     ended: Option<String>,
 }
@@ -557,6 +607,16 @@ impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn close(&self) {
+        let mut state = self.state();
+        if state.closing.is_none() {
+            state.closing = Some(Instant::now());
+            state.tunnel.close(now());
+            state.end("this end closed it");
+            self.wake.notify_one();
+        }
+    }
 }
 
 impl State {
@@ -571,7 +631,7 @@ impl State {
             }
             Event::Granted { .. } => return self.answered(Ok(())),
             Event::GrantRefused { reason, .. } => return self.answered(Err(reason)),
-            Event::Open { .. } | Event::GrantKeysNeeded => {
+            Event::Open { .. } | Event::GrantKeysNeeded | Event::GrantNeeded { .. } => {
                 return Some(Next::Happened(Happened::Event(event)));
             }
             Event::Readable(stream) | Event::Writable(stream) => (stream, None),

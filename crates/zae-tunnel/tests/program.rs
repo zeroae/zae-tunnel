@@ -19,7 +19,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     net::TcpStream,
     process::{Child, ChildStderr, ChildStdout, Command},
-    time::timeout,
+    time::{Instant, timeout},
 };
 
 /// The program with nothing of this process's environment, so with no AWS
@@ -318,6 +318,30 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert_eq!(listed.stderr, "");
 }
 
+#[tokio::test]
+async fn an_owner_removes_a_tunnel_through_the_broker_from_any_machine() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+    for name in ["home", "desk"] {
+        let code = run(home.path(), &["registration-code", url, name]).await;
+        assert!(code.succeeded, "{code:?}");
+    }
+
+    let removed = run(home.path(), &["remove", url, "home"]).await;
+
+    assert!(removed.succeeded, "{removed:?}");
+    assert_eq!(removed.stdout, "Removed home. Its sessions have ended.\n");
+    let listed = run(home.path(), &["tunnels", url]).await;
+    assert!(listed.stdout.starts_with("desk\n"), "{listed:?}");
+    let again = run(home.path(), &["remove", url, "home"]).await;
+    assert!(!again.succeeded);
+    assert_eq!(again.stdout, "");
+    assert_eq!(
+        again.stderr,
+        "no such mapping: you have no tunnel named home\n"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn an_output_that_cannot_be_written_is_a_failure_and_no_panic() {
@@ -472,7 +496,7 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
     let mut said = connected.says().await;
     assert_eq!(said, "refused: mapping unknown");
     // The broker's.
-    ends.cut();
+    ends.end_sessions();
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
     while said != "tunnel offline: why" {
         let refusal = (409, refusal.clone());
@@ -486,6 +510,28 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
     ends.state().refusals.clear();
     let answer = connected.fetch("/source/24").await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+}
+
+#[tokio::test]
+async fn connect_prints_a_cap_and_aws_s_limit_on_starts_by_name() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("http").await;
+    let arguments = ["connect", &deployment.url, "home", "http"];
+    let mut connected = Connected::start(program(home.path(), &arguments)).await;
+    connected.says().await;
+    let reason = "you can have 10 live sessions: end one, or ask again in 1 minute";
+    let capped = json!({"error": "cap_reached", "message": reason, "retry_after": 60});
+    let busy = json!({"error": "busy", "message": "why"});
+
+    for (status, refusal, expected) in [
+        (503, busy, "busy: why".to_owned()),
+        (429, capped, format!("cap reached: {reason}")),
+    ] {
+        ends.state().refusals.insert("/sessions", (status, refusal));
+        connected.fetch("/").await.unwrap_err();
+        assert_eq!(connected.says().await, expected);
+    }
+    assert!(connected.program.try_wait().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -538,12 +584,46 @@ async fn connect_listens_where_it_is_told() {
     );
 }
 
+#[tokio::test]
+async fn connect_sends_at_the_cap_it_is_told() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("sink").await;
+    let connect = ["connect", &*deployment.url, "home", "sink"];
+    for none in ["0", "-1", "1MB", ""] {
+        let cap = format!("--rate-cap={none}");
+        let refused = run(home.path(), &[&connect[..], &[&cap]].concat()).await;
+        assert!(!refused.succeeded, "{refused:?}");
+        assert!(refused.stderr.contains("--rate-cap"), "{refused:?}");
+    }
+
+    let capped = [&connect[..], &["--rate-cap", "200000"]].concat();
+    let connected = Connected::start(program(home.path(), &capped)).await;
+    let mut connection = TcpStream::connect(connected.address).await.unwrap();
+    let began = Instant::now();
+    connection.write_all(b"300000\n").await.unwrap();
+    connection.write_all(&[7; 300_000]).await.unwrap();
+    let mut report = String::new();
+    let read = connection.read_to_string(&mut report);
+    timeout(Duration::from_secs(20), read)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(report.starts_with("300000 "), "{report}");
+    // As 300,000 bytes take at 200,000 a second, but for those that go at once.
+    let took = began.elapsed();
+    assert!(took > Duration::from_millis(1350), "{took:?}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn connect_runs_until_it_is_stopped() {
-    let (deployment, home, _ends) = signed_in_with_an_agent().await;
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("http").await;
     let connect = ["connect", &*deployment.url, "home", "http"];
     let mut connected = Connected::start(program(home.path(), &connect)).await;
+    let answer = connected.fetch("/source/24").await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
 
     let pid = connected.program.id().unwrap().try_into().unwrap();
     let pid = rustix::process::Pid::from_raw(pid).unwrap();
@@ -555,6 +635,10 @@ async fn connect_runs_until_it_is_stopped() {
     let rest = connected.rest.next_line().await.unwrap();
     assert_eq!(rest.as_deref(), Some("Stopped."));
     TcpStream::connect(connected.address).await.unwrap_err();
+    // Its session is over.
+    let terminated = json!({"session": "session-1"});
+    assert_eq!(ends.state().terminated, [terminated]);
+    assert!(ends.state().served().is_empty());
 }
 
 #[tokio::test]
@@ -572,6 +656,8 @@ async fn the_help_says_what_the_commands_do() {
         "registration-code",
         "tunnels",
         "connect",
+        "remove",
+        "unregister",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
     ] {
@@ -583,6 +669,7 @@ async fn the_help_says_what_the_commands_do() {
         "status",
         "registration-code",
         "tunnels",
+        "remove",
     ] {
         let help = run(home.path(), &[command, "--help"]).await;
         assert!(help.stdout.contains("<BROKER>"), "{help:?}");
@@ -592,6 +679,7 @@ async fn the_help_says_what_the_commands_do() {
         "<BROKER> <TUNNEL> <MAPPING>",
         "--port",
         "--address",
+        "--rate-cap",
         "Any program on this machine can use the port",
     ] {
         assert!(help.stdout.contains(said), "{said} in {help:?}");

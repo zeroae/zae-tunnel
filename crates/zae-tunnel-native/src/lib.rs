@@ -8,11 +8,15 @@ mod broker;
 #[cfg(feature = "driver")]
 mod carry;
 #[cfg(feature = "driver")]
+mod connection;
+#[cfg(feature = "driver")]
 pub mod driver;
 #[cfg(feature = "files")]
 pub mod files;
 #[cfg(feature = "http")]
 mod https;
+#[cfg(feature = "driver")]
+pub mod plain;
 #[cfg(feature = "driver")]
 mod websocket;
 
@@ -20,6 +24,8 @@ mod websocket;
 pub use broker::{Broker, NotABroker, is_this_machine};
 #[cfg(feature = "driver")]
 pub use carry::carry;
+#[cfg(feature = "driver")]
+pub use connection::{Connection, NotReopened, Reopened};
 #[cfg(feature = "http")]
 pub use https::{Http, Unreachable};
 #[cfg(feature = "driver")]

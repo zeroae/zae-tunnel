@@ -12,7 +12,22 @@ use std::{
     mem,
 };
 
+use bytes::{Buf, Bytes, BytesMut};
+
 use super::{Event, StreamId};
+
+/// The first frames that a client sends: each is empty, of any stream.
+const FIRST: [[u8; 4]; 2] = [[VERSION, SYN, 0, 0], [VERSION, NOP, 0, 0]];
+
+/// Whether what a client says first begins as a connection of this does, once there is
+/// enough of it.
+pub(super) fn begins(first: &[u8]) -> Option<bool> {
+    let count = first.len().min(4);
+    if !FIRST.iter().any(|frame| frame[..count] == first[..count]) {
+        return Some(false);
+    }
+    (count == 4).then_some(true)
+}
 
 /// How long a header is.
 const HEADER: usize = 8;
@@ -33,6 +48,10 @@ const UNSENT: usize = 64 * 1024;
 /// AWS's.
 const UNREAD: usize = 4 << 20;
 
+/// The most of a stream that is read at once, so that a driver which reads once holds
+/// little of it.
+const PIECE: usize = 16 * 1024;
+
 /// The most streams that are open at once.
 const STREAMS: usize = 256;
 
@@ -42,7 +61,7 @@ const REFUSED: usize = 1024;
 #[derive(Default)]
 struct Stream {
     /// What came in and was not read yet.
-    unread: Vec<u8>,
+    unread: BytesMut,
     /// Whether what comes in is put out.
     reading: bool,
     /// What waits to go out.
@@ -207,9 +226,14 @@ impl Smux {
                     return Some(Event::Opened(id));
                 }
                 if stream.reading && !stream.unread.is_empty() {
-                    let bytes = mem::take(&mut stream.unread);
-                    self.unread -= bytes.len();
-                    let bytes = bytes.into();
+                    let count = stream.unread.len().min(PIECE);
+                    // A copy keeps nothing of what is not read.
+                    let bytes = Bytes::copy_from_slice(&stream.unread[..count]);
+                    stream.unread.advance(count);
+                    if stream.unread.is_empty() {
+                        stream.unread = BytesMut::new();
+                    }
+                    self.unread -= count;
                     return Some(Event::Bytes { stream: id, bytes });
                 }
                 if stream.blocked && stream.unsent.len() <= UNSENT / 2 {
@@ -321,10 +345,11 @@ impl Smux {
         count
     }
 
-    /// The next bytes to put into the channel, as many as it takes.
-    pub(super) fn transmit(&mut self, most: usize) -> Vec<u8> {
+    /// The next bytes to put into the channel, as many as it takes. No frame that begins
+    /// carries more than `payload`.
+    pub(super) fn transmit(&mut self, most: usize, payload: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
-        while bytes.len() < most && (!self.out.is_empty() || self.next_frame()) {
+        while bytes.len() < most && (!self.out.is_empty() || self.next_frame(payload)) {
             let count = self.out.len().min(most - bytes.len());
             bytes.extend(self.out.drain(..count));
         }
@@ -332,7 +357,7 @@ impl Smux {
     }
 
     /// Puts the next frame into `out`, if there is one.
-    fn next_frame(&mut self) -> bool {
+    fn next_frame(&mut self, payload: usize) -> bool {
         if mem::take(&mut self.nop) {
             self.put(NOP, StreamId(0), 0);
             return true;
@@ -350,7 +375,7 @@ impl Smux {
         if mem::take(&mut stream.opening) {
             self.put(SYN, id, 0);
         } else if !stream.unsent.is_empty() {
-            let length = stream.unsent.len().min(MAX_PAYLOAD);
+            let length = stream.unsent.len().min(MAX_PAYLOAD).min(payload);
             let payload: Vec<u8> = stream.unsent.drain(..length).collect();
             self.put(PSH, id, length as u16);
             self.out.extend(payload);

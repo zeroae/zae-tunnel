@@ -63,6 +63,17 @@ $ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example "$URL" home ghost   # the br
 refused: mapping unknown
 ```
 
+### Holding a stream
+
+With `hold` it holds one stream to `echo` for so many seconds, has bytes echoed over it once a second, and counts what its client asked the broker for. A grant of the test deployment lives two minutes, so a stream that is up for five needs fresh ones:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example hold "$URL" home echo 300
+echoes: 301, sessions started: 1, further grants: 4
+```
+
+A client asks for a fresh grant when half of the last one's time is over, about once a minute here. Where none is given, the box closes the stream two minutes after the last, and the program prints `refused: grant expired`.
+
 ### Listening
 
 With `listen` it opens a port of this machine for each mapping it is given. Any program on the machine can use the ports. It also counts the sessions and the further grants that its client asked the broker for: once at the start, again at each line of its standard input, and once more when that has ended (Ctrl+D) and it has opened a stream to each mapping with `Client::connect`. Here the box has a mapping to the test app's `http` too:
@@ -80,3 +91,34 @@ sessions started: 1, further grants: 1
 ```
 
 `zae-tunnel connect "$URL" home http` opens one such port from the command line, and prints where it is.
+
+### A rate cap
+
+With `transfer` it sends so many bytes to the test app's `sink` and then has as many sent from its `source`, one stream each, and prints how long each way took, without the start of the session. Its last argument is the most bytes a second that its client sends (`Client::set_rate_cap`). The box sends under a cap of its own, which a person at the box writes in `agent.json` in the box's configuration folder and the agent takes up within seconds. Here each end sends at most 1 MB a second, so 10 MB take about ten seconds each way:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home sink 9002          # the test app has --sink 9002 --source 9003
+$ ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home source 9003
+$ echo '{"rate_cap": 1000000}' > "$box/agent.json"                         # the agent prints: this box: sends at most 1000000 bytes a second in a session
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example transfer "$URL" home sink source 10000000 1000000
+sent 10000000 bytes in 10.02 s: 998004 bytes a second
+received 10000000 bytes in 9.95 s: 1005025 bytes a second
+```
+
+A cap lets a session send a tenth of a second's worth at once, after a pause, so a time is a little under what the cap implies. Without the last argument and the file, each way takes as long as the network does. `zae-tunnel connect --rate-cap 1000000` caps what a port of the command line's sends.
+
+### A network that carries nothing
+
+With `cut` it sends 64 MiB through such a port to `echo`, and once a quarter is back, its tap carries nothing for so many seconds, 60 by default, and drops the client's WebSocket, as a network that changes does. The client resumes its session when it can, and the transfer goes on. It exits with 1 when it started a second session, or when what came back is not what it sent:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example cut "$URL" home echo 60
+seconds the network carried nothing: 60
+sessions started: 1
+sessions resumed: 1
+bytes sent: 67108864
+all came back as they were sent: yes
+the connection stayed open: yes
+```
+
+The number of resumes can be more than one: the client asks again while the network carries nothing, and those asks are counted when it carries them.

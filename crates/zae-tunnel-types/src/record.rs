@@ -36,7 +36,7 @@ pub struct Key {
 /// How long the table keeps an item. It is the attribute `kept` of every item, the one
 /// that DynamoDB's own expiry reads: a time, in seconds since 1970, after which
 /// DynamoDB removes the item, or what keeps it there for good: a tunnel's managed node,
-/// or what AWS calls a session.
+/// what AWS calls a session, or [`SessionCounts::KEPT`].
 ///
 /// DynamoDB passes over an item whose attribute is not a number. So writing the node
 /// is all it takes to keep a registered tunnel, and it leaves no time behind.
@@ -88,6 +88,10 @@ pub struct TunnelRecord {
     /// as [`TunnelReport`](crate::TunnelReport) has it. None is taken that it sent before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reported: Option<u64>,
+    /// Whether the tunnel is being removed. From then on nothing is started, granted or
+    /// reported for it, and the item holds its name until the removal is done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 impl TunnelRecord {
@@ -172,7 +176,8 @@ impl fmt::Display for CountedCode {
 /// when nothing is heard of it for its idle timeout. It can be told from others by its
 /// `Reason`, which is this session's id.
 ///
-/// Whoever learns that a session ended deletes its item.
+/// Whoever learns that a session ended deletes its item, and its place among
+/// [`SessionCounts`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionRecord {
     #[serde(flatten)]
@@ -211,5 +216,78 @@ impl SessionRecord {
             Kept::For(id) => Some(id),
             Kept::Until(_) => None,
         }
+    }
+}
+
+/// What sessions are counted in, for the caps of a deployment: an item of each owner's,
+/// beside their tunnels, and one of the deployment's. Each member of their sets is a
+/// session, written as [`CountedSession`] is.
+///
+/// An owner's has the set of strings `live`, with each of their sessions that holds a
+/// place: from when AWS is about to be asked to start it until the broker learns that it
+/// ended. Both have the set `starts`, with each session that AWS was asked to start, for a
+/// day from then, whether or not it lasts.
+///
+/// They are kept for good, and each set holds no more than a cap: whoever finds one full
+/// removes what no longer counts.
+pub struct SessionCounts;
+
+impl SessionCounts {
+    /// What `kept` holds in each.
+    pub const KEPT: &str = "counts";
+
+    /// The key of an owner's.
+    pub fn key(owner: &Owner) -> Key {
+        SessionCounts::in_partition(TunnelRecord::partition(owner))
+    }
+
+    /// The key of the owner's whose session this is.
+    pub fn of(session: &SessionRecord) -> Key {
+        SessionCounts::in_partition(session.key.pk.clone())
+    }
+
+    /// The key of the deployment's, which is no owner's.
+    pub fn deployment() -> Key {
+        SessionCounts::in_partition("deployment".into())
+    }
+
+    fn in_partition(pk: String) -> Key {
+        Key {
+            pk,
+            sk: "session-counts".into(),
+        }
+    }
+}
+
+/// A session, as it is counted: its `started`, `#` and its id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CountedSession {
+    /// When it was asked for, in seconds since 1970.
+    pub started: u64,
+    pub session: SessionId,
+}
+
+impl CountedSession {
+    /// The session of a record.
+    pub fn of(record: &SessionRecord) -> CountedSession {
+        CountedSession {
+            started: record.started,
+            session: record.id.clone(),
+        }
+    }
+
+    /// The session that a member of a set is.
+    pub fn read(text: &str) -> Option<CountedSession> {
+        let (started, session) = text.split_once('#')?;
+        Some(CountedSession {
+            started: started.parse().ok()?,
+            session: SessionId::new(session),
+        })
+    }
+}
+
+impl fmt::Display for CountedSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}#{}", self.started, self.session)
     }
 }

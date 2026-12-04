@@ -1,17 +1,18 @@
 //! The mappings of a tunnel, which its box decides.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     fs::{self, File, TryLockError},
     io,
+    num::NonZeroU16,
     path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
-use zae_tunnel_types::{LocalTarget, Mappings, MappingsError};
+use zae_tunnel_types::{Host, LocalTarget, MappingName, Mappings, MappingsError};
 
 use crate::error::words;
 
@@ -21,22 +22,65 @@ const MAPPINGS: &str = "mappings.json";
 /// What whoever reads or writes that file holds meanwhile.
 const LOCK: &str = "mappings.lock";
 
+/// What a session's document says a port is for, where a client has connections to carry
+/// to it.
+const FORWARDING: &str = "LocalPortForwarding";
+
+/// The port of a deployment's own session document, which is no port of a box.
+const NO_PORT: &str = "1";
+
+/// The box itself, by the names that a target has for it.
+const THIS_BOX: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
+
 /// The box's own list of a tunnel's mappings: the one that the tunnel is served by,
 /// whatever the broker's copy says.
 ///
 /// It is a file that only its user can read, and that nothing but a command on the box
 /// writes.
+///
+/// # Plain access
+///
+/// It also says to which mappings a plain session leads, as AWS's own client opens one.
+/// **Plain access skips the encryption and the grant**: AWS can read and alter what such
+/// a session carries, and whoever the AWS account lets start a session to the box reaches
+/// the mapping. It is off for a mapping until [`set_plain`](OwnList::set_plain) turns it
+/// on, and again after the mapping was removed. No list of [`Mappings`] holds it, so
+/// neither a report to the broker nor anything that the broker says or adds does.
+///
+/// A plain session names its mapping with the properties that its document, of type
+/// `Port`, has for the session. Their `type` has to be `LocalPortForwarding`.
+///
+/// - A `portNumber` of `1` and no `host`, which is what a deployment's own session
+///   document says, name the one mapping of the tunnel that has plain access.
+/// - Any other `portNumber`, with the `host` if there is one, names the mapping with that
+///   target, as in AWS's own documents `AWS-StartPortForwardingSession` and
+///   `AWS-StartPortForwardingSessionToRemoteHost`. With no host it is a port of the box,
+///   whose names `127.0.0.1`, `localhost` and `::1` are one here.
+///
+/// Only a mapping with plain access is named, and only where one alone is. Nothing that a
+/// session says is connected to: that is the mapping's own target.
 #[derive(Debug)]
 pub struct OwnList {
     folder: PathBuf,
-    /// The last that was read.
-    last: Mutex<Mappings>,
+    /// The last that was read. It gives no plain access after one that could not be.
+    last: Mutex<Kept>,
 }
 
 /// What the file holds.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Kept {
     mappings: Mappings,
+    /// Those with plain access.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    plain: BTreeSet<MappingName>,
+}
+
+impl Kept {
+    /// What says nothing of a mapping that is not there.
+    fn tidy(&mut self) {
+        let Kept { mappings, plain } = self;
+        plain.retain(|name| mappings.target(name.as_str()).is_some());
+    }
 }
 
 /// Why a list is not read, or not changed.
@@ -59,15 +103,27 @@ impl OwnList {
 
     /// The list as it stands now. It is empty where none was made.
     pub fn read(&self) -> Result<Mappings, OwnListError> {
-        let _lock = match self.lock() {
-            Ok(lock) => {
-                // Without it what is read is still whole, where the system has none.
-                let _ = lock.lock_shared();
-                Some(lock)
-            }
-            Err(_) => None,
-        };
-        self.read_locked()
+        let _lock = self.lock_shared();
+        Ok(self.read_locked()?.mappings)
+    }
+
+    /// The mappings that have plain access, as the list stands now.
+    pub fn read_plain(&self) -> Result<BTreeSet<MappingName>, OwnListError> {
+        let _lock = self.lock_shared();
+        Ok(self.read_locked()?.plain)
+    }
+
+    /// Turns plain access to a mapping on or off, and returns the mapping's target.
+    pub fn set_plain(&self, name: &MappingName, on: bool) -> Result<LocalTarget, OwnListError> {
+        self.change_kept(|kept| {
+            let target = kept.mappings.target(name.as_str()).cloned();
+            let target = target.ok_or_else(|| MappingsError::Missing(name.clone()))?;
+            match on {
+                true => kept.plain.insert(name.clone()),
+                false => kept.plain.remove(name),
+            };
+            Ok(target)
+        })
     }
 
     /// Changes the list. The file is replaced at once, whole, and no other change comes
@@ -75,6 +131,13 @@ impl OwnList {
     pub fn change<T>(
         &self,
         change: impl FnOnce(&mut Mappings) -> Result<T, MappingsError>,
+    ) -> Result<T, OwnListError> {
+        self.change_kept(|kept| change(&mut kept.mappings))
+    }
+
+    fn change_kept<T>(
+        &self,
+        change: impl FnOnce(&mut Kept) -> Result<T, MappingsError>,
     ) -> Result<T, OwnListError> {
         // It makes no folder, which is the tunnel's registration's.
         let mut options = File::options();
@@ -94,35 +157,68 @@ impl OwnList {
 
     fn change_locked<T>(
         &self,
-        change: impl FnOnce(&mut Mappings) -> Result<T, MappingsError>,
+        change: impl FnOnce(&mut Kept) -> Result<T, MappingsError>,
     ) -> Result<T, OwnListError> {
-        let mut mappings = self.read_locked()?;
-        let changed = change(&mut mappings).map_err(OwnListError::Refused)?;
-        self.write(mappings).map_err(OwnListError::Files)?;
+        let mut kept = self.read_locked()?;
+        let changed = change(&mut kept).map_err(OwnListError::Refused)?;
+        kept.tidy();
+        self.write(&kept).map_err(OwnListError::Files)?;
         Ok(changed)
     }
 
     /// Where to connect for a mapping, by the list as it stands now. The name may be any
     /// text. This is what a driver asks for a stream that its core lets through.
     pub fn target(&self, name: &str) -> Option<LocalTarget> {
-        self.served().target(name).cloned()
+        self.served().mappings.target(name).cloned()
     }
 
     /// The names of the mappings that there are now, which a core takes.
     pub fn names(&self) -> BTreeSet<String> {
-        self.served().names()
+        self.served().mappings.names()
+    }
+
+    /// The mapping that a plain session leads to whose document has these properties, if
+    /// it leads to any: see [Plain access](OwnList#plain-access).
+    pub fn plain_mapping(&self, properties: &BTreeMap<String, String>) -> Option<MappingName> {
+        let named = Named::read(properties)?;
+        let Kept { mappings, plain } = self.served();
+        let mut all = plain.into_iter().filter(|name| {
+            let target = mappings.target(name.as_str());
+            target.is_some_and(|target| named.is(target))
+        });
+        let one = all.next()?;
+        all.next().is_none().then_some(one)
+    }
+
+    /// Where to connect for a plain session that led to a mapping, by the list as it
+    /// stands now. There is nowhere once the mapping has no plain access, or a target that
+    /// is another than the session named.
+    pub fn plain_target(
+        &self,
+        name: &MappingName,
+        properties: &BTreeMap<String, String>,
+    ) -> Option<LocalTarget> {
+        let named = Named::read(properties)?;
+        let Kept { mappings, plain } = self.served();
+        let target = mappings.target(name.as_str())?;
+        let leads = plain.contains(name) && named.is(target);
+        leads.then(|| target.clone())
     }
 
     /// The list as it stands now, or the last good one where that cannot be read.
-    fn served(&self) -> Mappings {
-        match self.look() {
-            Some(Ok(mappings)) => mappings,
+    fn served(&self) -> Kept {
+        match self.look_kept() {
+            Some(Ok(kept)) => kept,
             Some(Err(_)) | None => self.last().clone(),
         }
     }
 
     /// The list as it stands now, with no wait: `None` while it is being changed.
     pub(crate) fn look(&self) -> Option<Result<Mappings, OwnListError>> {
+        Some(self.look_kept()?.map(|kept| kept.mappings))
+    }
+
+    fn look_kept(&self) -> Option<Result<Kept, OwnListError>> {
         let _lock = match self.lock() {
             Ok(lock) => match lock.try_lock_shared() {
                 Err(TryLockError::WouldBlock) => return None,
@@ -133,6 +229,13 @@ impl OwnList {
         Some(self.read_locked())
     }
 
+    fn lock_shared(&self) -> Option<File> {
+        let lock = self.lock().ok()?;
+        // Without it what is read is still whole, where the system has none.
+        let _ = lock.lock_shared();
+        Some(lock)
+    }
+
     /// The file that whoever reads holds, so that nobody changes the list meanwhile: not
     /// every system replaces a file that somebody reads. It is there once there was a
     /// change.
@@ -140,35 +243,89 @@ impl OwnList {
         File::open(self.folder.join(LOCK))
     }
 
-    fn read_locked(&self) -> Result<Mappings, OwnListError> {
+    fn read_locked(&self) -> Result<Kept, OwnListError> {
+        let read = self.read_file();
+        let mut last = self.last();
+        match &read {
+            Ok(kept) => last.clone_from(kept),
+            Err(_) => last.plain.clear(),
+        }
+        read
+    }
+
+    fn read_file(&self) -> Result<Kept, OwnListError> {
         let file = self.folder.join(MAPPINGS);
         let unreadable =
             |why: String| OwnListError::Unreadable(format!("{}: {why}", file.display()));
-        let mappings = match fs::read(&file) {
-            Ok(text) => {
-                let kept = serde_json::from_slice::<Kept>(&text);
-                let kept = kept.map_err(|error| {
-                    let why = words(&error.to_string());
-                    unreadable(format!("not a list of mappings of this release: {why}"))
-                })?;
-                kept.mappings
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Mappings::default(),
+        let mut kept = match fs::read(&file) {
+            Ok(text) => serde_json::from_slice::<Kept>(&text).map_err(|error| {
+                let why = words(&error.to_string());
+                unreadable(format!("not a list of mappings of this release: {why}"))
+            })?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Kept::default(),
             Err(error) => return Err(unreadable(error.to_string())),
         };
-        self.last().clone_from(&mappings);
-        Ok(mappings)
+        kept.tidy();
+        Ok(kept)
     }
 
-    fn write(&self, mappings: Mappings) -> io::Result<()> {
+    fn write(&self, kept: &Kept) -> io::Result<()> {
         let mut draft = Draft::new(&self.folder)?;
-        draft.write(&serde_json::to_vec(&Kept { mappings })?)?;
+        draft.write(&serde_json::to_vec(kept)?)?;
         draft.keep(&self.folder.join(MAPPINGS))
     }
 
-    fn last(&self) -> MutexGuard<'_, Mappings> {
+    fn last(&self) -> MutexGuard<'_, Kept> {
         self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// What a plain session's properties name.
+enum Named {
+    /// The one mapping that has plain access.
+    Only,
+    Target {
+        /// The box itself where there is none.
+        host: Option<Host>,
+        port: NonZeroU16,
+    },
+}
+
+impl Named {
+    fn read(properties: &BTreeMap<String, String>) -> Option<Named> {
+        let property = |name: &str| properties.get(name).map(String::as_str);
+        if property("type") != Some(FORWARDING) {
+            return None;
+        }
+        let host = property("host").filter(|host| !host.is_empty());
+        let port = property("portNumber")?;
+        if host.is_none() && port == NO_PORT {
+            return Some(Named::Only);
+        }
+        let host: Option<Host> = host.map(str::parse).transpose().ok()?;
+        let digits = port.bytes().all(|byte| byte.is_ascii_digit());
+        Some(Named::Target {
+            host: host.filter(|host| !is_this_box(host)),
+            port: digits.then(|| port.parse().ok())??,
+        })
+    }
+
+    fn is(&self, target: &LocalTarget) -> bool {
+        match self {
+            Named::Only => true,
+            Named::Target { host, port } => {
+                let host = match host {
+                    Some(host) => target.host == *host,
+                    None => is_this_box(&target.host),
+                };
+                host && target.port == *port
+            }
+        }
+    }
+}
+
+fn is_this_box(host: &Host) -> bool {
+    THIS_BOX.contains(&host.as_str())
 }
 
 impl fmt::Display for OwnListError {

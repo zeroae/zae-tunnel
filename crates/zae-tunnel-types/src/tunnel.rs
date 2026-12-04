@@ -4,6 +4,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Mappings, TunnelName, mapping::copy};
 
+/// What an owner asks the broker to remove a tunnel with, by its name, and what the
+/// broker answers once it is gone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Removal {
+    pub tunnel: TunnelName,
+}
+
+/// What a tunnel's box asks the broker to remove it with, by its id, as a node knows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deregistration {
+    pub tunnel: TunnelId,
+}
+
 /// A tunnel, as the broker lists it to its owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tunnel {

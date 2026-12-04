@@ -4,7 +4,7 @@ mod boxes;
 mod replay;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 use zae_tunnel_agent::{Event, OwnList, OwnListError, Settings, Tunnels};
 use zae_tunnel_core::tunnel::Input;
-use zae_tunnel_types::{MappingsError, TunnelId};
+use zae_tunnel_types::{LocalTarget, MappingsError, TunnelId};
 
 /// The mappings of each report that the broker was sent.
 fn reported(aws: &Aws) -> Vec<Value> {
@@ -466,4 +466,266 @@ fn a_change_that_is_made_is_served_though_programs_are_started_meanwhile() {
     });
 
     assert_eq!(stale, None);
+}
+
+/// Where a plain session leads whose document says this of the port.
+fn plain(list: &OwnList, properties: &[(&str, &str)]) -> Option<String> {
+    let name = list.plain_mapping(&says(properties))?;
+    let target = leads_on(list, name.as_str(), properties)?;
+    Some(format!("{name} {target}"))
+}
+
+/// Where one leads that led to a mapping before.
+fn leads_on(list: &OwnList, name: &str, properties: &[(&str, &str)]) -> Option<String> {
+    let name = name.parse().unwrap();
+    let target = list.plain_target(&name, &says(properties))?;
+    Some(target.to_string())
+}
+
+fn says(properties: &[(&str, &str)]) -> BTreeMap<String, String> {
+    let text = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
+    properties.iter().map(text).collect()
+}
+
+/// What the deployment's own session document says.
+const OURS: [(&str, &str); 2] = [("type", "LocalPortForwarding"), ("portNumber", "1")];
+
+fn switch(a_box: &Box, name: &str, on: bool) -> Result<LocalTarget, OwnListError> {
+    a_box.list("home").set_plain(&name.parse().unwrap(), on)
+}
+
+#[tokio::test]
+async fn a_plain_session_leads_to_a_mapping_only_while_its_switch_is_on() {
+    let aws = Aws::replay(&["register"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.add("home", "web", "8080");
+    let list = a_box.list("home");
+    let on = |list: &OwnList| -> Vec<String> {
+        let on = list.read_plain().unwrap().into_iter();
+        on.map(|name| name.to_string()).collect()
+    };
+    assert_eq!(plain(&list, &OURS), None);
+    assert!(on(&list).is_empty());
+
+    switch(&a_box, "echo", true).unwrap();
+    assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
+    assert_eq!(on(&list), ["echo"]);
+    // It opens no other, and the mappings are as they were.
+    assert_eq!(leads_on(&list, "web", &OURS), None);
+    let names: Vec<_> = list
+        .read()
+        .unwrap()
+        .iter()
+        .map(|it| it.name.to_string())
+        .collect();
+    assert_eq!(names, ["echo", "web"]);
+
+    switch(&a_box, "echo", false).unwrap();
+    assert_eq!(plain(&list, &OURS), None);
+    assert_eq!(leads_on(&list, "echo", &OURS), None);
+    assert!(on(&list).is_empty());
+    let missing = switch(&a_box, "ssh", true);
+    let refused = matches!(
+        missing,
+        Err(OwnListError::Refused(MappingsError::Missing(_)))
+    );
+    assert!(refused, "{missing:?}");
+}
+
+#[tokio::test]
+async fn a_plain_session_names_one_mapping_that_has_plain_access_or_none() {
+    let aws = Aws::replay(&["register"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.add("home", "nas", "192.168.1.10:22");
+    a_box.add("home", "ssh", "[::1]:22");
+    a_box.add("home", "web", "8080");
+    for name in ["echo", "nas", "ssh"] {
+        switch(&a_box, name, true).unwrap();
+    }
+    let list = a_box.list("home");
+    let of = |port: &str, host: Option<&str>| {
+        let mut properties = vec![("type", "LocalPortForwarding"), ("portNumber", port)];
+        properties.extend(host.map(|host| ("host", host)));
+        plain(&list, &properties)
+    };
+
+    for (port, host, leads) in [
+        ("9000", None, Some("echo 127.0.0.1:9000")),
+        ("9000", Some(""), Some("echo 127.0.0.1:9000")),
+        ("9000", Some("LOCALHOST"), Some("echo 127.0.0.1:9000")),
+        ("22", None, Some("ssh [::1]:22")),
+        ("22", Some("192.168.1.10"), Some("nas 192.168.1.10:22")),
+        // Which of them is not said.
+        ("1", None, None),
+        // Of a target of this kind there is none.
+        ("22", Some("192.168.1.11"), None),
+        ("9000", Some("192.168.1.10"), None),
+        ("1", Some("localhost"), None),
+        ("23", None, None),
+        // It is off.
+        ("8080", None, None),
+        // These are no ports, and this is no host.
+        ("", None, None),
+        ("0", None, None),
+        ("+9000", None, None),
+        ("74536", None, None),
+        ("echo", None, None),
+        ("9000", Some("http://nas/"), None),
+    ] {
+        let led = of(port, host);
+        assert_eq!(led.as_deref(), leads, "{port} {host:?}");
+    }
+    for properties in [
+        &[][..],
+        &[("type", "LocalPortForwarding")],
+        &[("portNumber", "9000")],
+        &[("type", "RemotePortForwarding"), ("portNumber", "9000")],
+    ] {
+        assert_eq!(plain(&list, properties), None, "{properties:?}");
+    }
+
+    // Two that lead to one place are not told apart either.
+    a_box.add("home", "again", "localhost:9000");
+    assert_eq!(of("9000", None).as_deref(), Some("echo 127.0.0.1:9000"));
+    switch(&a_box, "again", true).unwrap();
+    assert_eq!(of("9000", None), None);
+}
+
+#[tokio::test]
+async fn a_plain_session_goes_on_to_the_target_that_it_named() {
+    let aws = Aws::replay(&["register"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.add("home", "web", "8080");
+    switch(&a_box, "echo", true).unwrap();
+    let list = a_box.list("home");
+    let named = [("type", "LocalPortForwarding"), ("portNumber", "9000")];
+    let leads = |name, properties: &[_]| leads_on(&list, name, properties);
+    assert_eq!(leads("echo", &named).as_deref(), Some("127.0.0.1:9000"));
+    assert_eq!(leads("web", &named), None);
+
+    // Another that has the switch on stops no session that led to this one before.
+    switch(&a_box, "web", true).unwrap();
+    assert_eq!(plain(&list, &OURS), None);
+    assert_eq!(leads("echo", &OURS).as_deref(), Some("127.0.0.1:9000"));
+
+    a_box
+        .list("home")
+        .change(|all| all.change(mapped("echo", "9001")))
+        .unwrap();
+    assert_eq!(leads("echo", &OURS).as_deref(), Some("127.0.0.1:9001"));
+    assert_eq!(leads("echo", &named), None);
+}
+
+#[tokio::test]
+async fn plain_access_is_off_again_for_a_mapping_that_was_removed_and_stays_on_for_a_changed_one() {
+    let aws = Aws::replay(&["register"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    switch(&a_box, "echo", true).unwrap();
+    let list = a_box.list("home");
+
+    let moved = mapped("echo", "9001");
+    a_box.list("home").change(|all| all.change(moved)).unwrap();
+    assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9001"));
+
+    let name = "echo".parse().unwrap();
+    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    assert_eq!(plain(&list, &OURS), None);
+    let kept = fs::read_to_string(file(&a_box, "home")).unwrap();
+    assert_eq!(kept, r#"{"mappings":[]}"#);
+    a_box.add("home", "echo", "9000");
+    assert_eq!(plain(&list, &OURS), None);
+
+    // A name that a hand left there is no mapping's that is added later.
+    write(&a_box, "home", r#"{"mappings":[],"plain":["echo"]}"#);
+    a_box.add("home", "echo", "9000");
+    assert_eq!(plain(&list, &OURS), None);
+}
+
+#[tokio::test]
+async fn a_list_that_cannot_be_read_gives_no_plain_access() {
+    let aws = Aws::replay(&["register"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    switch(&a_box, "echo", true).unwrap();
+    let list = a_box.list("home");
+    assert!(plain(&list, &OURS).is_some());
+    let good = fs::read_to_string(file(&a_box, "home")).unwrap();
+
+    let no_names = good.replace(r#"["echo"]"#, r#"["No Name"]"#);
+    for text in BROKEN.into_iter().chain([&*no_names]) {
+        write(&a_box, "home", text);
+        assert_eq!(plain(&list, &OURS), None, "{text}");
+        assert_eq!(leads_on(&list, "echo", &OURS), None, "{text}");
+        // The mapping itself is served as it was.
+        assert_eq!(target(&list, "echo").as_deref(), Some("127.0.0.1:9000"));
+        // Nor does one that is being changed then.
+        let held = file(&a_box, "home").with_file_name("mappings.lock");
+        let held = fs::File::open(held).unwrap();
+        held.lock().unwrap();
+        assert_eq!(plain(&list, &OURS), None, "{text}");
+        held.unlock().unwrap();
+    }
+
+    write(&a_box, "home", &good);
+    assert!(plain(&list, &OURS).is_some());
+}
+
+#[tokio::test]
+async fn nothing_that_crosses_to_the_broker_or_from_it_has_the_switch() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.add("home", "web", "8080");
+    switch(&a_box, "echo", true).unwrap();
+    // All that a broker could say of it, in all that it answers.
+    let on = json!({"name": "web", "host": "127.0.0.1", "port": 8080, "plain": true});
+    let answer = json!({
+        "lowest_agent_version": "0.0.1",
+        "plain": ["web"],
+        "mappings": [on],
+        "add": on,
+    });
+    aws.refuse("POST report", 200, answer);
+
+    a_box.start(&aws);
+    let list = a_box.list("home");
+    aws.until("it reports", |state| !state.asked("POST report").is_empty())
+        .await;
+    // Nothing is reported for the switch alone, for as long as several looks take.
+    switch(&a_box, "web", true).unwrap();
+    sleep(Duration::from_millis(500)).await;
+    switch(&a_box, "web", false).unwrap();
+    assert_eq!(reported(&aws).len(), 1);
+    // What the broker says of a mapping has no switch where it is taken as one.
+    let mapping = serde_json::from_value(on).unwrap();
+    a_box
+        .list("home")
+        .change(|all| all.change(mapping))
+        .unwrap();
+    a_box.add("home", "ssh", "22");
+    aws.until("it reports again", |state| {
+        state.asked("POST report").len() > 1
+    })
+    .await;
+    a_box.stop().await;
+
+    assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
+    assert_eq!(leads_on(&list, "web", &OURS), None);
+    for report in aws.state().asked("POST report") {
+        assert!(
+            !report.body.to_string().contains("plain"),
+            "{}",
+            report.body
+        );
+    }
 }

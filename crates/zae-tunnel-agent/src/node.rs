@@ -1,12 +1,15 @@
 //! A managed node, as AWS's service knows this box for one tunnel.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::{Broker, WebSocket};
-use zae_tunnel_types::{Mappings, PublicKey, Reported, TunnelReport};
+use zae_tunnel_types::{Deregistration, Mappings, PublicKey, Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, NodeKey, NotAKey, Registration,
@@ -16,6 +19,11 @@ use crate::{
     sign::Identity,
 };
 
+/// What AWS calls its refusal of a node's own key, which it answers once it no longer
+/// knows the node: it was deregistered, as when its owner removed its tunnel through its
+/// broker. Measured on 2026-12-04, in `tests/recordings/node-removed.jsonl`.
+const NODE_UNKNOWN: &str = "AccessDeniedException";
+
 pub(crate) struct Node {
     service: Service,
     registration: Registration,
@@ -24,6 +32,11 @@ pub(crate) struct Node {
     /// The public half of the tunnel's encryption key.
     public_key: PublicKey,
     credentials: Mutex<Option<Credentials>>,
+    /// Those that AWS refused last. They are for asking the tunnel's broker whether it
+    /// has the tunnel still, which a node that AWS no longer knows has no others for.
+    refused: Mutex<Option<Credentials>>,
+    /// Whether AWS refused the node's own key the last time it was asked for credentials.
+    unknown: AtomicBool,
 }
 
 /// The node's role's, which AWS gives for an hour.
@@ -51,7 +64,15 @@ impl Node {
             public_key: encryption_key.map_err(not_a_key)?.public(),
             registration,
             credentials: Mutex::new(None),
+            refused: Mutex::new(None),
+            unknown: AtomicBool::new(false),
         })
+    }
+
+    /// Whether AWS no longer knows the node, as it said the last time it was asked for
+    /// credentials. Nothing the node signs is then taken, by AWS or by the tunnel's broker.
+    pub(crate) fn unknown(&self) -> bool {
+        self.unknown.load(Ordering::Relaxed)
     }
 
     pub(crate) fn instance_id(&self) -> &str {
@@ -117,6 +138,20 @@ impl Node {
         reported.await
     }
 
+    /// Asks the tunnel's broker to remove it.
+    pub(crate) async fn deregister(&self) -> Result<(), Error> {
+        let credentials = self.credentials().await?;
+        let removal = Deregistration {
+            tunnel: self.registration.tunnel.clone(),
+        };
+        let region = &self.registration.region;
+        let identity = credentials.identity();
+        let removed = self
+            .service
+            .deregister(&self.broker, region, &identity, &removal);
+        removed.await
+    }
+
     async fn call(
         &self,
         operation: &str,
@@ -149,6 +184,19 @@ impl Node {
         }
     }
 
+    /// The role's credentials, or else those that AWS refused last, while their time
+    /// lasts.
+    pub(crate) async fn credentials_for_broker(&self) -> Result<Credentials, Error> {
+        let error = match self.credentials().await {
+            Ok(credentials) => return Ok(credentials),
+            Err(error) => error,
+        };
+        match &*self.refused.lock().await {
+            Some(refused) if refused.given.elapsed() < refused.lifetime => Ok(refused.clone()),
+            _ => Err(error),
+        }
+    }
+
     async fn role(&self) -> Result<Credentials, Error> {
         let identity = Identity::Node {
             instance_id: self.instance_id(),
@@ -156,7 +204,10 @@ impl Node {
         };
         let body = json!({"Fingerprint": self.registration.fingerprint});
         let operation = "RequestManagedInstanceRoleToken";
-        let answer = self.call(operation, Some(identity), body).await?;
+        let answer = self.call(operation, Some(identity), body).await;
+        let unknown = matches!(&answer, Err(Error::Refused { kind, .. }) if kind == NODE_UNKNOWN);
+        self.unknown.store(unknown, Ordering::Relaxed);
+        let answer = answer?;
         let text = |name: &str| {
             let text = answer[name].as_str().map(str::to_owned);
             text.ok_or_else(|| Error::Unexpected(format!("{operation} gives no {name}")))
@@ -180,7 +231,10 @@ impl Node {
     ) -> Result<T, Error> {
         if matches!(answer, Err(Error::Refused { .. })) {
             let mut kept = self.credentials.lock().await;
-            kept.take_if(|it| it.session_token == credentials.session_token);
+            if let Some(refused) = kept.take_if(|it| it.session_token == credentials.session_token)
+            {
+                *self.refused.lock().await = Some(refused);
+            }
         }
         answer
     }

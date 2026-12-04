@@ -212,6 +212,35 @@
 //! another: the call is `unavailable`, and the record says that nobody knows. A session
 //! that AWS gave and the broker then cannot record is terminated.
 //!
+//! Each start that AWS is asked for is paid for, so three caps, settings of the deployment,
+//! keep a client that starts sessions in a loop from running up a bill:
+//!
+//! - an owner's live sessions: a session holds its place from its start until the broker
+//!   learns that it ended, by a call to terminate it or to resume it, or from AWS. AWS does
+//!   not tell the broker when it ends one, as it does a session that is idle for its
+//!   timeout, so the broker asks AWS which of the owner's sessions ended when it finds the
+//!   places all taken. A start whose outcome nobody knows holds its place for a minute;
+//! - the sessions that an owner starts in a day;
+//! - the sessions that the deployment starts in a day, of all its owners.
+//!
+//! A start counts for a day from when AWS is asked for it. A resume and a further grant
+//! start nothing, and count for nothing; neither does a start that AWS does not make. Past a
+//! cap the call is refused before AWS is asked, with the seconds to wait, as `retry_after`
+//! and as the header of RFC 9110. An owner past the cap on live sessions is asked to wait a
+//! minute, or to end one:
+//!
+//! ```json
+//! {
+//!   "error": "cap_reached",
+//!   "message": "you can have 10 live sessions: end one, or ask again in 1 minute",
+//!   "retry_after": 60
+//! }
+//! ```
+//!
+//! AWS starts at most a few sessions a second in an account and region. When it answers that
+//! it starts no more for now, the broker asks again a few times within a second, and then
+//! answers `busy`, which starts nothing and counts for nothing.
+//!
 //! ## `POST /grants`
 //!
 //! Gives a further grant within a session of the caller's, and starts nothing:
@@ -231,13 +260,67 @@
 //!
 //! The grant is as the first one was, for this mapping: the client's key and the protocol
 //! are the session's, so it is of use to nobody else, and in no other session. What the
-//! caller did not start is `no_such_session`, in one answer, whether it is not there or
-//! someone else's. A mapping that the session's tunnel does not have is `no_such_mapping`,
+//! caller did not start is `no_such_session`, in one answer, whether it is not there,
+//! someone else's, or one that the broker learned ended. A mapping that the session's tunnel does not have is `no_such_mapping`,
 //! and so is every mapping of a tunnel that is gone, whatever has its name since.
 //!
-//! # An agent's call
+//! ## `POST /resume`
 //!
-//! An agent has no token. It signs its call with the credentials that AWS gives the
+//! Gives what opens the stream of a session of the caller's again, as after a lost
+//! connection, and starts nothing:
+//!
+//! ```json
+//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11"}
+//! ```
+//!
+//! It is answered with status 200:
+//!
+//! ```json
+//! {
+//!   "stream_url": "wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/...",
+//!   "token": "AAEAAZ..."
+//! }
+//! ```
+//!
+//! Both are AWS's, and the broker keeps and logs neither. A session that AWS says ended
+//! is `no_such_session` from then on, as is one that the caller did not start, and one
+//! whose tunnel is removed, which the broker ends.
+//!
+//! ## `POST /terminate`
+//!
+//! Ends a session of the caller's. It is asked for with the session, as a resume is, and
+//! answered with status 200 and the same:
+//!
+//! ```json
+//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11"}
+//! ```
+//!
+//! One that ended already is answered so too, and is `no_such_session` after that.
+//!
+//! ## `POST /remove`
+//!
+//! Removes a tunnel of the caller's, by its name, and is answered with status 200 and
+//! the same:
+//!
+//! ```json
+//! {"tunnel": "home"}
+//! ```
+//!
+//! From the first step on, nothing is started or granted for the tunnel, no session of it
+//! is resumed and its box reports nothing. Then the broker ends the tunnel's sessions, and
+//! deregisters its managed node. Where no box has reported, it deregisters the node that
+//! registered with the tunnel's registration code, if one did, and deletes the code's
+//! activation. Last it deletes the tunnel's record, and its name is free. What
+//! the caller does not have is `no_such_tunnel`, in one answer, whether it is not there or
+//! someone else's. A call that fails midway is `unavailable`, and leaves the tunnel as one
+//! that nothing is done for: asked again, the broker does what is left.
+//!
+//! The broker ends the sessions that it started, and may end no other. A plain session that
+//! somebody started with AWS's own client ends when the tunnel's agent stops serving it.
+//!
+//! # An agent's calls
+//!
+//! An agent has no token. It signs each call with the credentials that AWS gives the
 //! tunnel's managed node (Signature Version 4, for the service `execute-api` in the
 //! broker's region), and API Gateway says who signed.
 //!
@@ -292,6 +375,20 @@
 //! The same node may report another key, which takes the place of the one before: whoever
 //! has what proves the node has the tunnel's private key beside it.
 //!
+//! The report of a tunnel that is removed, or being removed, is `not_your_tunnel`.
+//!
+//! ## `POST /deregister`
+//!
+//! Removes the tunnel of the node that signs it, as `POST /remove` does, by the tunnel's id
+//! as its registration code has it, and is answered with status 200 and the same:
+//!
+//! ```json
+//! {"tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11"}
+//! ```
+//!
+//! It is signed as a report is, and `not_a_node` and `not_your_tunnel` are as for a report.
+//! A tunnel that is gone, as after it was removed, is `not_your_tunnel`.
+//!
 //! # Errors
 //!
 //! A call that is refused is answered with a name to act on, which does not change,
@@ -311,24 +408,27 @@
 //! | `invalid_request`      | 400    | The body is not what the call takes                |
 //! | `invalid_name`         | 400    | The name is not one a tunnel can have              |
 //! | `name_taken`           | 409    | The caller already uses the name                   |
-//! | `cap_reached`          | 429    | The caller gets no more codes for now              |
+//! | `cap_reached`          | 429    | The caller, or the deployment, has reached a cap   |
 //! | `no_such_mapping`      | 404    | The caller has no such mapping of such a tunnel    |
 //! | `no_such_session`      | 404    | The caller has no such session                     |
+//! | `no_such_tunnel`       | 404    | The caller has no tunnel of this name              |
 //! | `tunnel_offline`       | 409    | The tunnel's agent is not running, or never was    |
 //! | `protocol_unsupported` | 409    | The client and the agent share no protocol         |
 //! | `not_found`            | 404    | There is no such call, or no such address          |
+//! | `busy`                 | 503    | AWS starts no more sessions for now: try again     |
 //! | `unavailable`          | 503    | AWS did not do its part, or not in time: try again |
 //!
 //! API Gateway refuses a call before the broker sees it with a body of its own, which
 //! has a `message` and no `error`: 401 for a token that does not hold or is for
-//! another broker, 403 for one that does not carry the scope, and 403 for a report that
-//! is not signed, or by somebody who may not make it.
+//! another broker, 403 for one that does not carry the scope, and 403 for an agent's call
+//! that is not signed, or by somebody who may not make it.
 //!
 //! [`RegistrationCode`]: zae_tunnel_types::RegistrationCode
 
 mod answer;
 mod aws;
 mod caller;
+mod counts;
 mod grant_keys;
 mod reports;
 mod sessions;
@@ -350,7 +450,10 @@ use serde_json::{Map, Value, json};
 use sessions::Sessions;
 use tokio::time::timeout;
 use tunnels::Tunnels;
-use zae_tunnel_types::{FurtherGrant, GrantRequest, SessionRequest, Target, TunnelReport};
+use zae_tunnel_types::{
+    Deregistration, FurtherGrant, GrantRequest, KnownSession, Removal, SessionRecord,
+    SessionRequest, Target, TunnelRecord, TunnelReport,
+};
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -394,6 +497,12 @@ pub struct Settings {
     pub document: String,
     /// How long a grant lives.
     pub grant_life: Duration,
+    /// How many live sessions an owner has at most.
+    pub live_limit: NonZeroU32,
+    /// How many sessions an owner starts in a day at most.
+    pub start_limit: NonZeroU32,
+    /// How many sessions the deployment starts in a day at most, of all its owners.
+    pub deployment_start_limit: NonZeroU32,
 }
 
 /// The broker's handler.
@@ -451,7 +560,11 @@ impl Broker {
             (&Method::POST, "/check") => self.check(request).await,
             (&Method::POST, "/sessions") => self.start(request).await,
             (&Method::POST, "/grants") => self.grant(request).await,
+            (&Method::POST, "/resume") => self.resume(request).await,
+            (&Method::POST, "/terminate") => self.terminate(request).await,
+            (&Method::POST, "/remove") => self.remove(request).await,
             (&Method::POST, "/report") => self.report(request).await,
+            (&Method::POST, "/deregister") => self.deregister(request).await,
             _ => Err(Refusal::NotFound),
         }
     }
@@ -495,10 +608,26 @@ impl Broker {
         );
         let tunnel = tunnel?.ok_or(Refusal::NoSuchMapping)?;
         ready?;
+        let (name, id) = (tunnel.name.clone(), tunnel.id.clone());
         let started = self
             .sessions
             .start(&caller.owner, tunnel, request, &self.grant_keys);
-        Ok(json(StatusCode::CREATED, &started.await?))
+        let started = started.await?;
+        // A removal that began meanwhile either sees the session's record, and ends the
+        // session, or is seen here.
+        let tunnel = self.tunnels.registered(&caller.owner, &name).await;
+        let still = tunnel.and_then(|tunnel| match tunnel {
+            Some(tunnel) if tunnel.id == id => Ok(()),
+            _ => Err(Refusal::NoSuchMapping),
+        });
+        if let Err(refusal) = still {
+            let session = self.sessions.known(&caller.owner, &started.session).await;
+            if let Ok(Some(session)) = session {
+                let _ = self.sessions.terminate(&session).await;
+            }
+            return Err(refusal);
+        }
+        Ok(json(StatusCode::CREATED, &started))
     }
 
     /// Grants a further mapping to the client of a session, and starts nothing.
@@ -527,6 +656,63 @@ impl Broker {
         Ok(json(StatusCode::CREATED, &further))
     }
 
+    /// Gives what opens the stream of a session again, and starts nothing.
+    async fn resume(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let session = self.known(request).await?;
+        let tunnel = self
+            .tunnels
+            .registered(&caller.owner, &session.name)
+            .await?;
+        // The name may be another tunnel's since.
+        if tunnel.is_none_or(|tunnel| tunnel.id != session.tunnel) {
+            // Whoever is told that it is not there would leave it there.
+            let _ = self.sessions.terminate(&session).await;
+            return Err(Refusal::NoSuchSession);
+        }
+        let resumed = self.sessions.resume(&session).await?;
+        Ok(json(StatusCode::OK, &resumed))
+    }
+
+    /// Ends a session.
+    async fn terminate(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let session = self.known(request).await?;
+        self.sessions.terminate(&session).await?;
+        let session = session.id;
+        Ok(json(StatusCode::OK, &KnownSession { session }))
+    }
+
+    /// Removes a tunnel of the caller's.
+    async fn remove(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let Removal { tunnel: name } = body(request, LARGEST_BODY)?;
+        let record = self.tunnels.owned(&caller.owner, &name).await?;
+        let record = record.ok_or_else(|| Refusal::NoSuchTunnel(name.clone()))?;
+        self.removal(record).await?;
+        Ok(json(StatusCode::OK, &Removal { tunnel: name }))
+    }
+
+    /// Removes a tunnel: nothing is started, granted or reported for it from the first
+    /// step on, its sessions end, its node is deregistered, and then its name is free. A
+    /// removal that fails midway is done again from the start.
+    async fn removal(&self, record: TunnelRecord) -> Result<(), Refusal> {
+        if !self.tunnels.mark_removed(&record).await? {
+            // Another call has removed it.
+            return Ok(());
+        }
+        self.sessions.end_all(&record.key.pk, &record.id).await?;
+        self.tunnels.deregister(&record).await?;
+        self.tunnels.forget(&record).await
+    }
+
+    /// The caller's session that a call is about.
+    async fn known(&self, request: &Request) -> Result<SessionRecord, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let KnownSession { session } = body(request, LARGEST_BODY)?;
+        let known = self.sessions.known(&caller.owner, &session).await?;
+        known.ok_or(Refusal::NoSuchSession)
+    }
+
     /// Records what a tunnel's agent reports.
     async fn report(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let node = Node::of(request, &self.node_identity)?;
@@ -536,6 +722,19 @@ impl Broker {
         let record = record.ok_or(Refusal::NotYourTunnel)?;
         let reported = self.reports.take(&node, record, report).await?;
         Ok(json(StatusCode::OK, &reported))
+    }
+
+    /// Removes the tunnel of the node that signed the call.
+    async fn deregister(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let node = Node::of(request, &self.node_identity)?;
+        let Deregistration { tunnel } = body(request, LARGEST_BODY)?;
+        let record = self.tunnels.by_id(&tunnel).await?;
+        let record = record.ok_or(Refusal::NotYourTunnel)?;
+        if !self.reports.registered(&node, &record).await? {
+            return Err(Refusal::NotYourTunnel);
+        }
+        self.removal(record).await?;
+        Ok(json(StatusCode::OK, &Deregistration { tunnel }))
     }
 
     /// The keys that grants are signed with.
@@ -585,9 +784,9 @@ impl Broker {
 }
 
 /// How long a call may take: longer than the longest run of calls to AWS, which is
-/// five, so that a name that comes to nothing is freed, and a session that is given to
-/// nobody is ended. The Lambda has longer still,
-/// so that the caller is told.
+/// five, and the waits of a start that AWS answers it starts no more for now, so that a
+/// name that comes to nothing is freed, and a session that is given to nobody is ended.
+/// The Lambda has longer still, so that the caller is told.
 const LONGEST: Duration = Duration::from_secs(26);
 
 /// More than any call needs but a report.

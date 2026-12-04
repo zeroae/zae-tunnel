@@ -86,7 +86,10 @@ function policies(resources, role) {
     return PolicyDocument.Statement;
   }).map(({ Effect, Resource, ...statement }) => {
     assert.equal(Effect, "Allow");
-    return { ...statement, Resource: text(Resource) };
+    const resource = Array.isArray(Resource)
+      ? Resource.map(text)
+      : text(Resource);
+    return { ...statement, Resource: resource };
   });
 }
 
@@ -113,9 +116,9 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, the key set, the agents' reports, and the methods of
-    // everything else.
-    "AWS::ApiGatewayV2::Route": 9,
+    // The metadata document, the key set, the agents' reports and removals, and the
+    // methods of everything else.
+    "AWS::ApiGatewayV2::Route": 10,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -450,7 +453,7 @@ test("an origin no browser would send, or that names more than one page's, is re
   deployment({ props: { pageOrigins } });
 });
 
-test("every route needs a token of ours, or for an agent's report a signature, but the metadata document's and the key set's", () => {
+test("every route needs a token of ours, or for an agent's calls a signature, but the metadata document's and the key set's", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
@@ -474,6 +477,7 @@ test("every route needs a token of ours, or for an agent's report a signature, b
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
       ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
       ["POST /report", "AWS_IAM", undefined, undefined],
+      ["POST /deregister", "AWS_IAM", undefined, undefined],
     ],
   );
   assert.equal(authorizer.AuthorizerType, "JWT");
@@ -733,6 +737,9 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     // One hour.
     ZAE_TUNNEL_GRANT_MINUTES: "60",
     ZAE_TUNNEL_DOCUMENT: "{SessionDocument}",
+    ZAE_TUNNEL_LIVE_SESSION_LIMIT: "10",
+    ZAE_TUNNEL_START_LIMIT: "200",
+    ZAE_TUNNEL_DEPLOYMENT_START_LIMIT: "1000",
   });
 });
 
@@ -764,6 +771,27 @@ test("a registration code holds for as many minutes as are given", () => {
   }
 });
 
+test("a grant lives for as many minutes as are given", () => {
+  const minutes = (grantLife) =>
+    only(
+      deployment({ props: { grantLife } }).resources,
+      "AWS::Lambda::Function",
+    ).Environment.Variables.ZAE_TUNNEL_GRANT_MINUTES;
+
+  assert.equal(minutes(Duration.minutes(1)), "1");
+  assert.equal(minutes(Duration.seconds(120)), "2");
+  assert.equal(minutes(Duration.hours(1)), "60");
+  for (const refused of [
+    Duration.seconds(0),
+    Duration.seconds(59),
+    Duration.seconds(90),
+    Duration.minutes(61),
+    Duration.days(1),
+  ]) {
+    assert.throws(() => minutes(refused), /^Error: grantLife /);
+  }
+});
+
 test("an owner gets as many registration codes as are given", () => {
   const limit = (registrationCodeLimit) =>
     only(
@@ -785,6 +813,59 @@ test("an owner gets as many registration codes as are given", () => {
     Token.asNumber({ Ref: "AWS::NoValue" }),
   ]) {
     assert.throws(() => limit(refused), /^Error: registrationCodeLimit /);
+  }
+});
+
+test("the caps on sessions are the ones given", () => {
+  const caps = (props) => {
+    const told = only(deployment({ props }).resources, "AWS::Lambda::Function")
+      .Environment.Variables;
+    return [
+      told.ZAE_TUNNEL_LIVE_SESSION_LIMIT,
+      told.ZAE_TUNNEL_START_LIMIT,
+      told.ZAE_TUNNEL_DEPLOYMENT_START_LIMIT,
+    ];
+  };
+
+  assert.deepEqual(caps({}), ["10", "200", "1000"]);
+  assert.deepEqual(
+    caps({
+      liveSessionLimit: 1,
+      sessionStartLimit: 1,
+      deploymentSessionStartLimit: 1,
+    }),
+    ["1", "1", "1"],
+  );
+  assert.deepEqual(
+    caps({
+      liveSessionLimit: 100,
+      sessionStartLimit: 5000,
+      deploymentSessionStartLimit: 5000,
+    }),
+    ["100", "5000", "5000"],
+  );
+  for (const [setting, most] of [
+    ["liveSessionLimit", 100],
+    ["sessionStartLimit", 5000],
+    ["deploymentSessionStartLimit", 5000],
+  ]) {
+    for (const refused of [
+      0,
+      -1,
+      1.5,
+      most + 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      // Not known before the deploy.
+      Token.asNumber({ Ref: "AWS::NoValue" }),
+    ]) {
+      assert.throws(
+        () => caps({ [setting]: refused }),
+        new RegExp(
+          `^Error: ${setting} takes a whole number, from 1 to ${most},`,
+        ),
+      );
+    }
   }
 });
 
@@ -920,7 +1001,7 @@ test("the broker's role may do what the broker does and nothing more", () => {
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:document/{SessionDocument}",
     },
     {
-      Action: "ssm:TerminateSession",
+      Action: ["ssm:ResumeSession", "ssm:TerminateSession"],
       Resource:
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:session/*",
       // IAM's own, for who calls.
@@ -935,6 +1016,14 @@ test("the broker's role may do what the broker does and nothing more", () => {
       Resource: "{SigningKey.Arn}",
     },
     {
+      Action: "ssm:DeregisterManagedInstance",
+      Resource:
+        "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:managed-instance/*",
+      Condition: {
+        StringEquals: { "ssm:resourceTag/zae-tunnel-deployment": "test" },
+      },
+    },
+    {
       Action: "ssm:CreateActivation",
       Resource: "*",
       Condition: {
@@ -946,6 +1035,8 @@ test("the broker's role may do what the broker does and nothing more", () => {
         "ssm:DeleteActivation",
         "ssm:DescribeActivations",
         "ssm:DescribeInstanceInformation",
+        // Which of an owner's sessions ended, which AWS tells nobody.
+        "ssm:DescribeSessions",
       ],
       Resource: "*",
     },
@@ -974,7 +1065,7 @@ const NODE_ACTIONS = [
   "ssmmessages:OpenDataChannel",
 ];
 
-test("the node role holds only the heartbeat, the four channel actions and the report", () => {
+test("the node role holds only the heartbeat, the four channel actions and the agent's two calls", () => {
   const { resources } = deployment();
   const role = only(resources, "AWS::IAM::Role", /NodeRole/);
 
@@ -984,11 +1075,13 @@ test("the node role holds only the heartbeat, the four channel actions and the r
   });
   assert.deepEqual(policies(resources, role), [
     { Action: NODE_ACTIONS, Resource: "*" },
-    // The one route of this API.
+    // The report and the removal, and no other route of this API.
     {
       Action: "execute-api:Invoke",
-      Resource:
+      Resource: [
         "arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/$default/POST/report",
+        "arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/$default/POST/deregister",
+      ],
     },
   ]);
 });
@@ -1193,6 +1286,36 @@ test("a broker's role reaches only its own deployment's tunnels", () => {
         );
       }
     }
+  }
+});
+
+test("a broker's role deregisters only its own deployment's nodes", () => {
+  const ids = ["test", "test-2"];
+  for (const [i, resources] of sideBySide(ids).entries()) {
+    const role = only(resources, "AWS::IAM::Role", /BrokerRole/);
+    const deregistering = policies(resources, role).filter(({ Action }) =>
+      [Action]
+        .flat()
+        .some((action) => /^(ssm:(Deregister.*|\*)|\*)$/.test(action)),
+    );
+    assert.deepEqual(
+      deregistering.map(({ Action, Resource, Condition }) => [
+        Action,
+        Resource,
+        Condition,
+      ]),
+      [
+        [
+          "ssm:DeregisterManagedInstance",
+          "arn:{AWS::Partition}:ssm:us-east-1:111122223333:managed-instance/*",
+          {
+            StringEquals: {
+              "ssm:resourceTag/zae-tunnel-deployment": ids[i],
+            },
+          },
+        ],
+      ],
+    );
   }
 });
 
