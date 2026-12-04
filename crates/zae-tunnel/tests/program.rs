@@ -4,14 +4,21 @@
 #[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
-use std::{path::Path, process::Stdio, time::Duration};
+// The agent at the other end of a session.
+#[allow(dead_code)]
+#[path = "joined/ends.rs"]
+mod ends;
 
+use std::{net::SocketAddr, path::Path, process::Stdio, time::Duration};
+
+use ends::Ends;
 use serde_json::json;
 use stand_in::{Deployment, files, get, sign_in_at};
 use tempfile::TempDir;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
-    process::Command,
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
+    net::TcpStream,
+    process::{Child, ChildStderr, ChildStdout, Command},
     time::timeout,
 };
 
@@ -376,6 +383,180 @@ async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
     }
 }
 
+/// `connect` as it runs, and where it says that it listens.
+struct Connected {
+    address: SocketAddr,
+    /// What it prints for a person.
+    said: Lines<BufReader<ChildStderr>>,
+    /// What it prints besides.
+    rest: Lines<BufReader<ChildStdout>>,
+    program: Child,
+}
+
+impl Connected {
+    async fn start(mut program: Command) -> Connected {
+        let mut program = program.spawn().unwrap();
+        let mut lines = BufReader::new(program.stdout.take().unwrap()).lines();
+        let line = timeout(Duration::from_secs(20), lines.next_line()).await;
+        let line = line.expect("it prints no address").unwrap();
+        let mut said = BufReader::new(program.stderr.take().unwrap()).lines();
+        let Some(line) = line else {
+            panic!("no address: {:?}", said.next_line().await);
+        };
+        Connected {
+            address: line.parse().unwrap(),
+            said,
+            rest: lines,
+            program,
+        }
+    }
+
+    /// The next line that it prints for a person.
+    async fn says(&mut self) -> String {
+        let line = timeout(Duration::from_secs(20), self.said.next_line()).await;
+        let line = line.expect("it says nothing more").unwrap();
+        line.expect("it is gone")
+    }
+
+    /// What an HTTP client that knows nothing of any tunnel gets.
+    async fn fetch(&self, path: &str) -> std::io::Result<String> {
+        let mut connection = TcpStream::connect(self.address).await?;
+        let request = format!("GET {path} HTTP/1.1\r\nhost: app\r\nconnection: close\r\n\r\n");
+        connection.write_all(request.as_bytes()).await?;
+        let mut answer = String::new();
+        let read = timeout(
+            Duration::from_secs(20),
+            connection.read_to_string(&mut answer),
+        );
+        read.await.expect("it has no end")?;
+        Ok(answer)
+    }
+}
+
+/// Somebody who is signed in to a deployment, and an agent of their tunnel's.
+async fn signed_in_with_an_agent() -> (Deployment, TempDir, Ends) {
+    let (deployment, home) = signed_in().await;
+    let ends = Ends::start().await;
+    let broker = ends.client.broker().to_owned();
+    deployment.state().sessions = Some((broker, "the-access-token"));
+    (deployment, home, ends)
+}
+
+#[tokio::test]
+async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("http").await;
+    let arguments = ["connect", &deployment.url, "home", "http"];
+
+    let mut connected = Connected::start(program(home.path(), &arguments)).await;
+
+    assert!(connected.address.ip().is_loopback());
+    let said = connected.says().await;
+    assert!(said.contains("the mapping http of home"), "{said}");
+    assert!(
+        said.contains("Any program on this machine can use it"),
+        "{said}"
+    );
+    assert_eq!(ends.state().asked.len(), 0);
+
+    for _ in 0..2 {
+        let answer = connected.fetch("/source/24").await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+        assert!(answer.contains("\u{1}\0\0\0\0\0\0\0\u{2}"), "{answer}");
+    }
+    assert_eq!(ends.state().asked.len(), 1);
+
+    // An error's name, and the agent's reason.
+    ends.unmaps("http");
+    connected.fetch("/").await.unwrap_err();
+    let mut said = connected.says().await;
+    assert_eq!(said, "refused: mapping unknown");
+    // The broker's.
+    ends.cut();
+    let refusal = json!({"error": "tunnel_offline", "message": "why"});
+    while said != "tunnel offline: why" {
+        let refusal = (409, refusal.clone());
+        ends.state().refusals.insert("/sessions", refusal);
+        connected.fetch("/").await.unwrap_err();
+        said = connected.says().await;
+    }
+    // It runs on.
+    assert!(connected.program.try_wait().unwrap().is_none());
+    ends.maps_to_app("http").await;
+    ends.state().refusals.clear();
+    let answer = connected.fetch("/source/24").await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+}
+
+#[tokio::test]
+async fn connect_fails_at_once_for_a_mapping_that_is_not_the_callers() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    let none = json!({"error": "no_such_mapping", "message": "you have none"});
+    ends.state().refusals.insert("/check", (404, none));
+    deployment.state().asked.clear();
+    let connect = ["connect", &*deployment.url, "hoem", "http"];
+
+    let misspelt = run(home.path(), &connect).await;
+
+    assert!(!misspelt.succeeded, "{misspelt:?}");
+    assert_eq!(misspelt.stdout, "");
+    assert_eq!(misspelt.stderr, "no such mapping: you have none\n");
+    let checked = json!({"tunnel": "hoem", "mapping": "http"});
+    assert_eq!(ends.state().checked, [checked]);
+    assert_eq!(ends.state().asked.len(), 0);
+    assert!(!deployment.state().asked.iter().any(|it| it == "/sessions"));
+
+    let signed_out = run(home.path(), &["sign-out", &deployment.url]).await;
+    assert!(signed_out.succeeded, "{signed_out:?}");
+    let run = run(home.path(), &connect).await;
+    assert!(!run.succeeded, "{run:?}");
+    assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+    let next = format!("zae-tunnel sign-in {}", deployment.url);
+    assert!(run.stderr.contains(&next), "{run:?}");
+}
+
+#[tokio::test]
+async fn connect_listens_where_it_is_told() {
+    let (deployment, home, _ends) = signed_in_with_an_agent().await;
+    let connect = ["connect", &*deployment.url, "home", "http"];
+    let first = Connected::start(program(home.path(), &connect)).await;
+    let port = first.address.port().to_string();
+
+    let taken = run(home.path(), &[&connect[..], &["--port", &port]].concat()).await;
+    assert!(!taken.succeeded, "{taken:?}");
+    assert!(taken.stderr.starts_with("port unavailable: "), "{taken:?}");
+
+    let Connected { mut program, .. } = first;
+    program.kill().await.unwrap();
+    let everywhere = [&connect[..], &["--port", &port, "--address", "0.0.0.0"]].concat();
+    let mut everywhere = Connected::start(self::program(home.path(), &everywhere)).await;
+    assert_eq!(everywhere.address.to_string(), format!("0.0.0.0:{port}"));
+    let said = everywhere.says().await;
+    assert!(
+        said.contains("whoever reaches it over the network"),
+        "{said}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn connect_runs_until_it_is_stopped() {
+    let (deployment, home, _ends) = signed_in_with_an_agent().await;
+    let connect = ["connect", &*deployment.url, "home", "http"];
+    let mut connected = Connected::start(program(home.path(), &connect)).await;
+
+    let pid = connected.program.id().unwrap().try_into().unwrap();
+    let pid = rustix::process::Pid::from_raw(pid).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+
+    let ended = timeout(Duration::from_secs(20), connected.program.wait()).await;
+    let ended = ended.expect("it does not stop").unwrap();
+    assert!(ended.success(), "{ended}");
+    let rest = connected.rest.next_line().await.unwrap();
+    assert_eq!(rest.as_deref(), Some("Stopped."));
+    TcpStream::connect(connected.address).await.unwrap_err();
+}
+
 #[tokio::test]
 async fn the_help_says_what_the_commands_do() {
     let home = tempfile::tempdir().unwrap();
@@ -390,6 +571,7 @@ async fn the_help_says_what_the_commands_do() {
         "status",
         "registration-code",
         "tunnels",
+        "connect",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
     ] {
@@ -404,5 +586,14 @@ async fn the_help_says_what_the_commands_do() {
     ] {
         let help = run(home.path(), &[command, "--help"]).await;
         assert!(help.stdout.contains("<BROKER>"), "{help:?}");
+    }
+    let help = run(home.path(), &["connect", "--help"]).await;
+    for said in [
+        "<BROKER> <TUNNEL> <MAPPING>",
+        "--port",
+        "--address",
+        "Any program on this machine can use the port",
+    ] {
+        assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
 }
