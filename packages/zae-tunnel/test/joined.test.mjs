@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { Client } from "../dist/index.js";
 import { Deployment, TOKEN } from "./stand-in.mjs";
 
-async function ends(t) {
+async function ends(t, options) {
   const deployment = await Deployment.start();
-  const client = new Client(deployment.url, () => TOKEN);
+  const client = new Client(deployment.url, () => TOKEN, options);
   t.after(async () => {
     await client.close();
     await deployment.stop();
@@ -360,4 +360,68 @@ test("a connection that ends what it sends, and then closes before it read all, 
   // With its stream let go of, the session has none, and ends at its idle limit.
   await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
+});
+
+/** How long a stream takes to echo so many bytes, in milliseconds. */
+async function echoes(stream, bytes) {
+  const sent = Buffer.alloc(bytes, 7);
+  const began = performance.now();
+  assert.deepEqual(await echo(stream, sent), sent);
+  return performance.now() - began;
+}
+
+/**
+ * Whether a time is what a cap implies for so many bytes, as the Rust crate's test has
+ * it: a busy machine makes it longer, up to twice, and what goes at once, the core's
+ * allowance of 100 ms and its first message, shorter by up to 150 ms.
+ */
+function isAt(cap, bytes, took) {
+  const expected = (bytes * 1000) / cap;
+  assert.ok(took >= expected - 150, `${took} ms and not ${expected} ms`);
+  assert.ok(took <= expected * 2, `${took} ms and not ${expected} ms`);
+}
+
+test("a client sends no more a second than the rate cap it was made with", async (t) => {
+  const { client } = await ends(t, { rateCap: 200_000 });
+  const stream = await client.connect("home", "echo");
+
+  isAt(200_000, 300_000, await echoes(stream, 300_000));
+});
+
+test("a client changes its rate cap while its session runs, and lifts it", async (t) => {
+  const { deployment, client } = await ends(t);
+  const stream = await client.connect("home", "echo");
+  const uncapped = await echoes(stream, 600_000);
+
+  client.setRateCap(200_000);
+  isAt(200_000, 300_000, await echoes(stream, 300_000));
+  client.setRateCap(400_000);
+  isAt(400_000, 600_000, await echoes(stream, 600_000));
+  client.setRateCap(null);
+  const lifted = await echoes(stream, 600_000);
+
+  for (const took of [uncapped, lifted]) assert.ok(took < 1000, `${took} ms`);
+  assert.equal(deployment.asked["/sessions"].length, 1);
+
+  // One that is set before there is a session.
+  const another = new Client(deployment.url, () => TOKEN);
+  t.after(() => another.close());
+  another.setRateCap(200_000);
+  const capped = await another.connect("home", "echo");
+  isAt(200_000, 300_000, await echoes(capped, 300_000));
+  // Before the deployment stops, which its goodbye would wait for.
+  await another.close();
+});
+
+test("a rate cap is a whole number of bytes a second, or null", async (t) => {
+  const { client } = await ends(t, { rateCap: 1_000_000 });
+  for (const wrong of [0, -1, 1.5, Number.NaN, Infinity, "100", 2 ** 64]) {
+    assert.throws(
+      () => new Client(client.broker, () => TOKEN, { rateCap: wrong }),
+      TypeError,
+    );
+    assert.throws(() => client.setRateCap(wrong), TypeError);
+  }
+  assert.equal(client.rateCap, 1_000_000);
+  assert.equal(new Client(client.broker, () => TOKEN).rateCap, null);
 });

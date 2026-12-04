@@ -242,6 +242,13 @@ export class Driver {
     );
   }
 
+  /** The rate cap from now on, in bytes a second, or none. */
+  rateCap(bytesPerSecond: number | null): void {
+    if (this.#freed) return;
+    this.core.rateCap(bytesPerSecond);
+    this.wake();
+  }
+
   /** Ends the session, in the client's role, with all that its streams hold. */
   close(): void {
     if (this.#freed || this.ended !== undefined) return;

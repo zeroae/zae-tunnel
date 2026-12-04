@@ -52,6 +52,9 @@ test("the client lists, listens, connects and stands in for fetch and WebSocket,
     "connect",
     "listen",
     "mapping",
+    // Its rate cap, which is an option of the library and asks nothing of the broker.
+    "rateCap",
+    "setRateCap",
     "tunnels",
   ]);
   assert.deepEqual(Object.keys(zaeTunnel).sort(), [

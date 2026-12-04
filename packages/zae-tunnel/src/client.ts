@@ -57,6 +57,15 @@ export interface ClientOptions {
    * @default 30 minutes in a page, `null` elsewhere
    */
   idleLimit?: number | null;
+  /**
+   * The most bytes a second, a whole number, that the client sends in each of its
+   * sessions, across all of a session's streams, or `null` for as many as it can. It is
+   * for what goes to the box; what the box sends is under a cap of the box's own.
+   * {@link Client.setRateCap} changes it while the sessions run.
+   *
+   * @default null
+   */
+  rateCap?: number | null;
 }
 
 /** How long a page keeps a session that holds no stream, by default. */
@@ -65,6 +74,17 @@ const PAGE_IDLE_LIMIT = 30 * 60_000;
 /** Whether this runs in a page, whose tab may be left open and forgotten. */
 const inPage = (): boolean =>
   typeof (globalThis as { document?: unknown }).document === "object";
+
+/** A rate cap, as the core takes it: a whole number of bytes a second, or none. */
+function rateCap(bytesPerSecond: number | null): number | null {
+  if (
+    bytesPerSecond !== null &&
+    !(Number.isSafeInteger(bytesPerSecond) && bytesPerSecond > 0)
+  ) {
+    throw new TypeError("rateCap is a whole number of bytes a second, or null");
+  }
+  return bytesPerSecond;
+}
 
 /** A mapping, by its tunnel's name and its own, as names that can be. */
 export async function target(tunnel: string, mapping: string): Promise<Target> {
@@ -90,6 +110,7 @@ export class Client {
   #backoffs = new Map<string, Promise<Backoff>>();
   /** How long a session that holds no stream is kept, or `null` for as long as the client. */
   readonly idleLimit: number | null;
+  #rateCap: number | null;
 
   /**
    * A client of the broker at `broker`, an `https` URL with no path. `accessToken` is
@@ -114,6 +135,7 @@ export class Client {
     }
     this.idleLimit =
       idleLimit === undefined ? (inPage() ? PAGE_IDLE_LIMIT : null) : idleLimit;
+    this.#rateCap = rateCap(options.rateCap ?? null);
     this.#closing = new Promise((resolve) => {
       this.#close = resolve;
     });
@@ -198,6 +220,27 @@ export class Client {
     };
   }
 
+  /** The most bytes a second that it sends in each of its sessions, or `null`. */
+  get rateCap(): number | null {
+    return this.#rateCap;
+  }
+
+  /**
+   * Sends no more than this many bytes a second in each of its sessions from now on, or
+   * as many as it can with `null`, as {@link ClientOptions.rateCap} says. The sessions
+   * that run take it at once, with their streams.
+   */
+  setRateCap(bytesPerSecond: number | null): void {
+    this.#rateCap = rateCap(bytesPerSecond);
+    for (const { session } of this.#sessions.values()) {
+      // One that is starting takes it once it has; its start is the caller's to know of.
+      session.then(
+        (started) => started.rateCap(this.#rateCap),
+        () => {},
+      );
+    }
+  }
+
   /** Opens a stream to a mapping, as Node's duplex stream. */
   async #open(named: Target): Promise<TunnelStream> {
     // Node's alone, which a page does not load.
@@ -274,7 +317,12 @@ export class Client {
       this.#isClosed();
     }
     try {
-      const session = await Session.start(this.#caller, named, this.idleLimit);
+      const session = await Session.start(
+        this.#caller,
+        named,
+        this.idleLimit,
+        this.#rateCap,
+      );
       turn.opened();
       session.over.then(() => turn.ended());
       return session;

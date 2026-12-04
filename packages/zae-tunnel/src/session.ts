@@ -54,9 +54,11 @@ export class Session {
     caller: Caller,
     target: Target,
     idleLimit: number | null = null,
+    rateCap: number | null = null,
   ): Promise<Session> {
     const token = await caller.accessToken();
     const core = await Core.client();
+    if (rateCap !== null) core.rateCap(rateCap);
     let started: Started;
     try {
       started = await caller.callWith<Started>(token, "POST", "/sessions", {
@@ -278,6 +280,11 @@ export class Session {
     );
     if (typeof grant !== "string") throw unusable();
     return grant;
+  }
+
+  /** Sends no more than this many bytes a second from now on, or as many as it can. */
+  rateCap(bytesPerSecond: number | null): void {
+    this.#driver.rateCap(bytesPerSecond);
   }
 
   /** Opens a stream to a mapping that the agent holds a grant for. */
