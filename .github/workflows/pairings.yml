@@ -1,0 +1,173 @@
+name: The pairings against the real service
+
+# Our session layer with AWS's agent and client, through AWS's own service
+# (scripts/pairings/run.mjs): every week as a canary, with main's pins, so that a change
+# on AWS's side with no release is noticed within a week; and on a pull request that the
+# drift workflow opened, with its pins, which upstream-drift.yml starts. Never on an
+# ordinary pull request. Its run's role lets in a job of this workflow on main alone.
+on:
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: The number of a pull request that the drift workflow opened, whose pins to run with and whose body gets the results. With none, main's pins.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One run at a time: each removes the tunnels and the nodes that an earlier run left.
+concurrency:
+  group: pairings
+  cancel-in-progress: false
+
+jobs:
+  # The versions to run with: main's, or those at the head of the pull request given.
+  pins:
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pins-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      aws-agent: ${{ steps.pins.outputs.aws-agent }}
+      aws-client: ${{ steps.pins.outputs.aws-client }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - id: pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ inputs.pull-request }}
+        run: node scripts/pairings/pins.mjs "$PULL_REQUEST"
+
+  # The programs, built with those pins, as the examples' are: with no token and no
+  # secret. On a GitHub-hosted runner, so they are built for the run's machine: the
+  # repository's own runners are arm64, and the run's is not.
+  build:
+    needs: pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git tar
+      - run: scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # What our agent reports, and what our client says it is, follows the pins.
+      - env:
+          AWS_AGENT: ${{ needs.pins.outputs.aws-agent }}
+          AWS_CLIENT: ${{ needs.pins.outputs.aws-client }}
+        run: |
+          printf '%s\n' "$AWS_AGENT" >upstream/aws-agent/version.txt
+          printf '%s\n' "$AWS_CLIENT" >upstream/aws-client/version.txt
+      - run: cargo build --release --locked -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-pairing
+      # One file, since an artifact keeps no file's mode.
+      - run: |
+          cd target/release
+          tar -cf pairings.tar zae-tunnel zae-tunnel-test-app zae-tunnel-pairing
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pairings
+          path: target/release/pairings.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # The run, with the test deployment's role that lets in this workflow alone. On a
+  # GitHub-hosted runner, which runs AWS's agent in Docker (#90), and is never Spot.
+  run:
+    needs: [pins, build]
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: The role to run with is set
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [[ -z "$ROLE" ]]; then
+            echo "::error::The repository secret AWS_DEPLOY_ROLE_ARN is not set. infra/README.md says how to set it."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: scripts/check-toolset.sh node aws docker dpkg-deb tar
+      # Not into the checkout, where it could take the place of what runs below.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pairings
+          path: ${{ runner.temp }}/pairings
+      - run: |
+          cd "$RUNNER_TEMP/pairings"
+          tar -xf pairings.tar
+      # The run's role is the test deployment's own (infra/deployments.ts), in the
+      # account of the role that deploys it. The account's id is masked before it shows.
+      - id: role
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          account="${ROLE#*::}"
+          echo "::add-mask::${account%%:*}"
+          echo "arn=${ROLE%%:role/*}:role/PowerUserPB-zae-tunnel-test-pairings-us-east-1" >>"$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - env:
+          AWS_AGENT: ${{ needs.pins.outputs.aws-agent }}
+          AWS_CLIENT: ${{ needs.pins.outputs.aws-client }}
+        run: node scripts/pairings/run.mjs "$RUNNER_TEMP/pairings" "$RUNNER_TEMP/results" "$AWS_AGENT" "$AWS_CLIENT"
+      # What the report tells, failed or not.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Into the pull request's body, and an issue for triage when a pairing failed or the
+  # run did not finish. On main alone, as the run's role is.
+  report:
+    needs: [pins, build, run]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-report-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git gh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      # With none, the run did not finish: the report says so.
+      - if: ${{ needs.run.result != 'skipped' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: results
+          path: ${{ runner.temp }}/results
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ inputs.pull-request }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/pairings/report.mjs "$RUNNER_TEMP/results" "$PULL_REQUEST" "$RUN"

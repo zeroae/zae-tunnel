@@ -1,0 +1,18 @@
+[package]
+name = "zae-tunnel-pairing"
+description = "Our session layer as a client in a plain session, for the pairings with AWS's agent: a test program, never shipped"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "time"] }
+zae-tunnel-core = { path = "../zae-tunnel-core" }
+zae-tunnel-native = { path = "../zae-tunnel-native", features = ["driver"] }

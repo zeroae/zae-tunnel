@@ -121,6 +121,7 @@ impl Server {
                         }
                         None => break None,
                     },
+                    Happened::Open => {}
                     Happened::Reconnect => driver.handle(plain::Input::Lost),
                     Happened::Ended(error) => break Some(error),
                 },

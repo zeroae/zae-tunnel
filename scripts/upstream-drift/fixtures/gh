@@ -7,7 +7,9 @@ const state = JSON.parse(readFileSync(process.env.GH_STATE, "utf8"));
 const flag = (name) => args.includes(name) && args[args.indexOf(name) + 1];
 const url = new URL(args.at(-1), "https://api.github.com");
 const method = flag("--method") || "GET";
-const [, owner, repository, kind, number] = url.pathname.split("/").slice(1);
+const [, owner, repository, kind, number, sub] = url.pathname
+  .split("/")
+  .slice(1);
 const list = state[kind];
 const is = (key, of) => {
   const wanted = url.searchParams.get(key);
@@ -19,7 +21,16 @@ if (command !== "api" || `${owner}/${repository}` !== "zeroae/zae-tunnel") {
 
 const input = () => JSON.parse(readFileSync(0, "utf8"));
 let answer;
-if (method === "GET") {
+if (method === "GET" && kind === "contents") {
+  // A file at a commit, as the state holds it at "<commit>:<path>".
+  const path = url.pathname.split("/contents/")[1];
+  const text = state.contents?.[`${url.searchParams.get("ref")}:${path}`];
+  if (text === undefined) throw new Error(`no such file: ${path}`);
+  answer = { content: Buffer.from(text).toString("base64") };
+} else if (method === "GET" && number) {
+  answer = list.find((it) => String(it.number) === number);
+  if (!answer) throw new Error(`no such ${kind}: ${number}`);
+} else if (method === "GET") {
   // To GitHub a pull request is an issue too.
   const pulls = state.pulls.map((it) => ({ ...it, pull_request: {} }));
   const listed = kind === "issues" ? [...list, ...pulls] : list;
@@ -39,7 +50,9 @@ if (method === "GET") {
 } else {
   const made = input();
   state.writes.push({ method, path: url.pathname, ...made });
-  if (method === "POST") {
+  if (method === "POST" && sub === "comments") {
+    answer = { id: state.writes.length, ...made };
+  } else if (method === "POST") {
     answer = {
       number: 100 + state.writes.length,
       state: "open",

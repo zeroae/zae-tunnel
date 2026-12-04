@@ -4,7 +4,7 @@ import {
   CfnOutput,
   CfnParameter,
   Duration,
-  type Stack,
+  Stack,
   Token,
 } from "aws-cdk-lib";
 import {
@@ -17,6 +17,7 @@ import {
   ManagedPolicy,
   PolicyStatement,
   Role,
+  ServicePrincipal,
   WebIdentityPrincipal,
 } from "aws-cdk-lib/aws-iam";
 import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
@@ -27,6 +28,22 @@ import { ISSUER, REPOSITORY, WORKFLOWS } from "./github-actions.ts";
 
 /** The user that the run of the examples signs in as. No message is sent to it. */
 const EXAMPLES_USER = "examples@example.invalid";
+
+/** The user that the pairings' run signs in as, so that it and the examples' run
+ * never remove each other's tunnels. No message is sent to it. */
+const PAIRINGS_USER = "pairings@example.invalid";
+
+/**
+ * The tag of an activation of the pairings' run, and of the node of AWS's agent that
+ * registers with it (scripts/pairings/aws.mjs).
+ */
+const PAIRING_TAG = "zae-tunnel-pairing";
+
+/** The tag of a deployment's own, with its id, on each of its tunnels' nodes. */
+const DEPLOYMENT_TAG = "zae-tunnel-deployment";
+
+/** AWS's own document for a session to a port, which both of AWS's ends use. */
+const PORT_DOCUMENT = "AWS-StartPortForwardingSession";
 
 /** Where the page that the tests open in a browser is served. */
 const TEST_PAGE = "http://localhost:8080";
@@ -43,6 +60,7 @@ export function deployments(app: App): void {
   });
   sessionCheck(stack, broker);
   examples(stack, broker);
+  pairings(stack, broker, "test");
   real(app);
 }
 
@@ -125,43 +143,11 @@ function sessionCheck(stack: Stack, broker: Broker): void {
 function examples(stack: Stack, broker: Broker) {
   const pool = broker.node.findChild("UserPool") as UserPool;
   const scope = new Construct(stack, "Examples");
-  new CfnUserPoolUser(scope, "User", {
-    userPoolId: pool.userPoolId,
-    username: EXAMPLES_USER,
-    userAttributes: [
-      { name: "email", value: EXAMPLES_USER },
-      // Signing in by email needs it, and nothing is sent to check it.
-      { name: "email_verified", value: "true" },
-    ],
-    messageAction: "SUPPRESS",
-  });
-  const name = NAME_FORMAT.replace(
-    "{name}",
-    `${stack.stackName}-examples-${stack.region}`,
-  );
-  const role = new Role(scope, "Role", {
-    roleName: name,
-    permissionsBoundary: boundary(scope),
-    // A run of the examples' workflow on main, which deploy-test.yml starts after each
-    // deploy. The subject of a tag's ends in its ref, a pull request's in
-    // `:pull_request` and that of a job with an environment in its name. The deploy
-    // role lets in no job of this workflow, whose programs dependencies built.
-    assumedBy: new WebIdentityPrincipal(
-      stack.formatArn({
-        service: "iam",
-        region: "",
-        resource: "oidc-provider",
-        resourceName: ISSUER,
-      }),
-      {
-        StringEquals: {
-          [`${ISSUER}:aud`]: "sts.amazonaws.com",
-          [`${ISSUER}:sub`]: `${REPOSITORY}:ref:refs/heads/main`,
-          [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/examples.yml@refs/heads/main`,
-        },
-      },
-    ),
-  });
+  testUser(scope, pool, EXAMPLES_USER);
+  // A run of the examples' workflow on main, which deploy-test.yml starts after each
+  // deploy. The deploy role lets in no job of this workflow, whose programs
+  // dependencies built.
+  const { role, name } = runRole(scope, "examples", "examples.yml");
   role.addManagedPolicy(
     new ManagedPolicy(scope, "Policy", {
       managedPolicyName: name,
@@ -184,6 +170,194 @@ function examples(stack: Stack, broker: Broker) {
   );
   new CfnOutput(stack, "ExamplesUser", { value: EXAMPLES_USER });
   new CfnOutput(stack, "ExamplesUserPoolId", { value: pool.userPoolId });
+}
+
+/**
+ * What the pairings' run needs (.github/workflows/pairings.yml): a user of the test
+ * deployment's to sign in as, as the examples' run has; the role that AWS's agent
+ * registers with, on a machine of the run's; and a role that GitHub Actions assumes in
+ * that workflow on `main`, with which the run gives the user a fresh password, registers
+ * AWS's agent, starts sessions to both agents and checks what AWS lists. Only our tests
+ * need these, so they are here and not in the construct.
+ */
+function pairings(stack: Stack, broker: Broker, deployment: string) {
+  const pool = broker.node.findChild("UserPool") as UserPool;
+  const scope = new Construct(stack, "Pairings");
+  testUser(scope, pool, PAIRINGS_USER);
+  const ssm = (resource: string, account = stack.account) =>
+    stack.formatArn({ service: "ssm", resource, account });
+
+  // As small as the construct's own node role, without the call to the broker: AWS's
+  // agent registers, stays online and serves sessions with it (#90, measured with the
+  // test deployment's node role on 2026-12-04).
+  const nodeName = NAME_FORMAT.replace(
+    "{name}",
+    `${stack.stackName}-pairings-node-${stack.region}`,
+  );
+  const nodeScope = new Construct(scope, "Node");
+  const node = new Role(nodeScope, "Role", {
+    roleName: nodeName,
+    permissionsBoundary: boundary(nodeScope),
+    assumedBy: new ServicePrincipal("ssm.amazonaws.com", {
+      conditions: { StringEquals: { "aws:SourceAccount": stack.account } },
+    }),
+  });
+  node.addManagedPolicy(
+    new ManagedPolicy(nodeScope, "Policy", {
+      managedPolicyName: nodeName,
+      statements: [
+        new PolicyStatement({
+          actions: [
+            "ssm:UpdateInstanceInformation",
+            "ssmmessages:CreateControlChannel",
+            "ssmmessages:CreateDataChannel",
+            "ssmmessages:OpenControlChannel",
+            "ssmmessages:OpenDataChannel",
+          ],
+          resources: ["*"],
+        }),
+      ],
+    }),
+  );
+
+  const { role, name } = runRole(scope, "pairings", "pairings.yml");
+  const tagged = { Null: { [`ssm:resourceTag/${PAIRING_TAG}`]: "false" } };
+  const tagging = { Null: { [`aws:RequestTag/${PAIRING_TAG}`]: "false" } };
+  const checked = {
+    BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" },
+  };
+  role.addManagedPolicy(
+    new ManagedPolicy(scope, "Policy", {
+      managedPolicyName: name,
+      statements: [
+        new PolicyStatement({
+          actions: ["cognito-idp:AdminSetUserPassword"],
+          resources: [pool.userPoolArn],
+        }),
+        new PolicyStatement({
+          actions: ["cloudformation:DescribeStacks"],
+          resources: [stack.stackId],
+        }),
+        // None of these takes a resource of its own.
+        new PolicyStatement({
+          actions: [
+            "ssm:DeleteActivation",
+            "ssm:DescribeActivations",
+            "ssm:DescribeInstanceInformation",
+            "ssm:DescribeSessions",
+          ],
+          resources: ["*"],
+        }),
+        // An activation for AWS's agent, with the run's tag and the node role above
+        // alone. Tagging it needs the second, on the role it is given, as the
+        // construct's broker found.
+        new PolicyStatement({
+          actions: ["ssm:CreateActivation"],
+          resources: ["*"],
+          conditions: tagging,
+        }),
+        new PolicyStatement({
+          actions: ["ssm:AddTagsToResource"],
+          resources: [node.roleArn],
+          conditions: tagging,
+        }),
+        new PolicyStatement({
+          actions: ["iam:PassRole"],
+          resources: [node.roleArn],
+          conditions: {
+            StringEquals: { "iam:PassedToService": "ssm.amazonaws.com" },
+          },
+        }),
+        // The node of AWS's agent, and no other.
+        new PolicyStatement({
+          actions: ["ssm:DeregisterManagedInstance"],
+          resources: [ssm("managed-instance/*")],
+          conditions: tagged,
+        }),
+        // Sessions to that node and to the test deployment's own, with AWS's document
+        // for a port alone. Our agent serves only a mapping with plain access.
+        new PolicyStatement({
+          actions: ["ssm:StartSession"],
+          resources: [ssm("managed-instance/*")],
+          conditions: { ...tagged, ...checked },
+        }),
+        new PolicyStatement({
+          actions: ["ssm:StartSession"],
+          resources: [ssm("managed-instance/*")],
+          conditions: {
+            StringEquals: {
+              [`ssm:resourceTag/${DEPLOYMENT_TAG}`]: deployment,
+            },
+            ...checked,
+          },
+        }),
+        new PolicyStatement({
+          actions: ["ssm:StartSession"],
+          resources: [ssm(`document/${PORT_DOCUMENT}`, "")],
+        }),
+        // Only those that this role itself started.
+        new PolicyStatement({
+          actions: ["ssm:TerminateSession"],
+          resources: [ssm("session/*")],
+          conditions: {
+            StringEquals: {
+              "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}",
+            },
+          },
+        }),
+      ],
+    }),
+  );
+  new CfnOutput(stack, "PairingsUser", { value: PAIRINGS_USER });
+  new CfnOutput(stack, "PairingsUserPoolId", { value: pool.userPoolId });
+  new CfnOutput(stack, "PairingsNodeRole", { value: node.roleName });
+}
+
+/** A user of a test deployment's that a run signs in as. No message is sent to it. */
+function testUser(scope: Construct, pool: UserPool, username: string) {
+  new CfnUserPoolUser(scope, "User", {
+    userPoolId: pool.userPoolId,
+    username,
+    userAttributes: [
+      { name: "email", value: username },
+      // Signing in by email needs it, and nothing is sent to check it.
+      { name: "email_verified", value: "true" },
+    ],
+    messageAction: "SUPPRESS",
+  });
+}
+
+/**
+ * The role of a run that GitHub Actions starts in one workflow of ours, on `main`. The
+ * subject of a tag's ends in its ref, a pull request's in `:pull_request` and that of a
+ * job with an environment in its name.
+ */
+function runRole(scope: Construct, run: string, workflow: string) {
+  const stack = Stack.of(scope);
+  const name = NAME_FORMAT.replace(
+    "{name}",
+    `${stack.stackName}-${run}-${stack.region}`,
+  );
+  const role = new Role(scope, "Role", {
+    roleName: name,
+    permissionsBoundary: boundary(scope),
+    assumedBy: new WebIdentityPrincipal(
+      stack.formatArn({
+        service: "iam",
+        region: "",
+        resource: "oidc-provider",
+        resourceName: ISSUER,
+      }),
+      {
+        StringEquals: {
+          [`${ISSUER}:aud`]: "sts.amazonaws.com",
+          [`${ISSUER}:sub`]: `${REPOSITORY}:ref:refs/heads/main`,
+          [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/${workflow}@refs/heads/main`,
+        },
+      },
+    ),
+  });
+  return { role, name };
 }
 
 function deployment(stack: Stack, id: string, settings?: BrokerProps): Broker {

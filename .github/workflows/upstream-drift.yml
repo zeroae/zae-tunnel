@@ -67,6 +67,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       url: ${{ steps.open.outputs.url }}
+      number: ${{ steps.open.outputs.number }}
+      written: ${{ steps.open.outputs.written }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +88,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/upstream-drift/pull-request.mjs "$RUNNER_TEMP/proposal"
+
+  # The pairings with the pins it proposes, whose results go in its body: once each
+  # time the body is written. Their workflow holds what the run needs of AWS; this one
+  # holds nothing of AWS's, and starts it with a token that may only do that.
+  pairings:
+    needs: [read, pull-request]
+    if: needs.read.outputs.changed == 'true' && github.ref == 'refs/heads/main' && needs.pull-request.outputs.written == 'true'
+    permissions:
+      actions: write
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pairings-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ needs.pull-request.outputs.number }}
+        run: gh workflow run pairings.yml --repo "$GITHUB_REPOSITORY" --ref main -f pull-request="$PULL_REQUEST"
 
   issue:
     needs: [read, pull-request]
