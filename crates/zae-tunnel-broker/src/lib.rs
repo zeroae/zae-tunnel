@@ -212,6 +212,29 @@
 //! another: the call is `unavailable`, and the record says that nobody knows. A session
 //! that AWS gave and the broker then cannot record is terminated.
 //!
+//! ## `POST /grants`
+//!
+//! Gives a further grant within a session of the caller's, and starts nothing:
+//!
+//! ```json
+//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11", "mapping": "ssh"}
+//! ```
+//!
+//! - `session` is what the broker called the session as it started it.
+//! - `mapping` is one of the tunnel that the session is to, as its box last reported.
+//!
+//! It is answered with status 201:
+//!
+//! ```json
+//! {"grant": "eyJhbGciOiJFUzI1NiIs..."}
+//! ```
+//!
+//! The grant is as the first one was, for this mapping: the client's key and the protocol
+//! are the session's, so it is of use to nobody else, and in no other session. What the
+//! caller did not start is `no_such_session`, in one answer, whether it is not there or
+//! someone else's. A mapping that the session's tunnel does not have is `no_such_mapping`,
+//! and so is every mapping of a tunnel that is gone, whatever has its name since.
+//!
 //! # An agent's call
 //!
 //! An agent has no token. It signs its call with the credentials that AWS gives the
@@ -290,6 +313,7 @@
 //! | `name_taken`           | 409    | The caller already uses the name                   |
 //! | `cap_reached`          | 429    | The caller gets no more codes for now              |
 //! | `no_such_mapping`      | 404    | The caller has no such mapping of such a tunnel    |
+//! | `no_such_session`      | 404    | The caller has no such session                     |
 //! | `tunnel_offline`       | 409    | The tunnel's agent is not running, or never was    |
 //! | `protocol_unsupported` | 409    | The client and the agent share no protocol         |
 //! | `not_found`            | 404    | There is no such call, or no such address          |
@@ -326,7 +350,7 @@ use serde_json::{Map, Value, json};
 use sessions::Sessions;
 use tokio::time::timeout;
 use tunnels::Tunnels;
-use zae_tunnel_types::{SessionRequest, Target, TunnelReport};
+use zae_tunnel_types::{FurtherGrant, GrantRequest, SessionRequest, Target, TunnelReport};
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -426,6 +450,7 @@ impl Broker {
             (&Method::POST, "/tunnels") => self.register(request, asked).await,
             (&Method::POST, "/check") => self.check(request).await,
             (&Method::POST, "/sessions") => self.start(request).await,
+            (&Method::POST, "/grants") => self.grant(request).await,
             (&Method::POST, "/report") => self.report(request).await,
             _ => Err(Refusal::NotFound),
         }
@@ -474,6 +499,32 @@ impl Broker {
             .sessions
             .start(&caller.owner, tunnel, request, &self.grant_keys);
         Ok(json(StatusCode::CREATED, &started.await?))
+    }
+
+    /// Grants a further mapping to the client of a session, and starts nothing.
+    async fn grant(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let GrantRequest { session, mapping } = body(request, LARGEST_BODY)?;
+        let session = self.sessions.known(&caller.owner, &session).await?;
+        let session = session.ok_or(Refusal::NoSuchSession)?;
+        let tunnel = self
+            .tunnels
+            .registered(&caller.owner, &session.name)
+            .await?;
+        // The name may be another tunnel's since.
+        let tunnel = tunnel.filter(|tunnel| tunnel.id == session.tunnel);
+        let mapped = tunnel.is_some_and(|tunnel| tunnel.has(&mapping));
+        if !mapped {
+            return Err(Refusal::NoSuchMapping);
+        }
+        let owner = &caller.owner;
+        let grant = self
+            .sessions
+            .grant(owner, session, mapping, &self.grant_keys);
+        let further = FurtherGrant {
+            grant: grant.await?,
+        };
+        Ok(json(StatusCode::CREATED, &further))
     }
 
     /// Records what a tunnel's agent reports.

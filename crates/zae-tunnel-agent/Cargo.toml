@@ -11,23 +11,19 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.22"
-bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["alloc", "std"] }
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 gethostname = "1.1.0"
 getrandom = { version = "0.4", features = ["std", "sys_rng"] }
 http = "1"
-reqwest = { version = "0.13.5", default-features = false }
 ring = "0.17"
 rsa = { version = "0.10.0", default-features = false, features = ["encoding"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
-tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake", "stream"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
 zae-tunnel-core = { path = "../zae-tunnel-core" }
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "files", "http"] }
+zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "driver", "files"] }
 zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]

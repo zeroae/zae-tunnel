@@ -101,9 +101,14 @@ impl EncryptionKey {
         BASE64_STANDARD.encode(self.0)
     }
 
+    /// The key, as a core takes it.
+    pub(crate) fn secret(&self) -> SecretKey {
+        SecretKey::new(self.0)
+    }
+
     /// The public half.
     pub(crate) fn public(&self) -> zae_tunnel_types::PublicKey {
-        SecretKey::new(self.0).public()
+        self.secret().public()
     }
 }
 

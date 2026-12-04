@@ -1,4 +1,6 @@
-use std::{fmt, time::Duration};
+use std::{fmt, io, time::Duration};
+
+use zae_tunnel_core::grant::Refusal;
 
 /// The errors of every client, under the same names in every language. Each holds
 /// its reason, in words for a person; none holds a token.
@@ -23,6 +25,18 @@ pub enum Error {
         /// How long to wait before asking again, as the broker said it.
         retry_after: Duration,
     },
+    /// The tunnel's agent is not running, or does not answer.
+    TunnelOffline(String),
+    /// The person has no such mapping of such a tunnel, as far as the broker knows.
+    NoSuchMapping(String),
+    /// The tunnel's agent refuses the client, or a stream of its, for this reason.
+    Refused(Refusal),
+    /// This machine does not give a listener the port, or the address, it is to have.
+    PortUnavailable(String),
+    /// The session has as many streams open as it can.
+    TooManyStreams(String),
+    /// The session that carried the stream is over, or was before there was one.
+    SessionLost(String),
 }
 
 impl Error {
@@ -35,18 +49,37 @@ impl Error {
             Error::NameTaken(_) => "name taken",
             Error::InvalidName(_) => "invalid name",
             Error::CapReached { .. } => "cap reached",
+            Error::TunnelOffline(_) => "tunnel offline",
+            Error::NoSuchMapping(_) => "no such mapping",
+            Error::Refused(_) => "refused",
+            Error::PortUnavailable(_) => "port unavailable",
+            Error::TooManyStreams(_) => "too many streams",
+            Error::SessionLost(_) => "session lost",
         }
+    }
+
+    /// The error that one of a [`Stream`](crate::Stream)'s has inside.
+    pub fn of(error: &io::Error) -> Option<&Error> {
+        error.get_ref()?.downcast_ref()
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Error::SignInNeeded(reason)
-        | Error::BrokerUnreachable(reason)
-        | Error::SignOutIncomplete(reason)
-        | Error::NameTaken(reason)
-        | Error::InvalidName(reason)
-        | Error::CapReached { reason, .. }) = self;
+        let reason: &dyn fmt::Display = match self {
+            Error::SignInNeeded(reason)
+            | Error::BrokerUnreachable(reason)
+            | Error::SignOutIncomplete(reason)
+            | Error::NameTaken(reason)
+            | Error::InvalidName(reason)
+            | Error::CapReached { reason, .. }
+            | Error::TunnelOffline(reason)
+            | Error::NoSuchMapping(reason)
+            | Error::PortUnavailable(reason)
+            | Error::TooManyStreams(reason)
+            | Error::SessionLost(reason) => reason,
+            Error::Refused(reason) => reason,
+        };
         write!(f, "{}: {reason}", self.name())
     }
 }

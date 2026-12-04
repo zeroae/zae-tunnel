@@ -5,14 +5,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
-use zae_tunnel_native::Broker;
+use zae_tunnel_native::{Broker, WebSocket};
 use zae_tunnel_types::{Mappings, PublicKey, Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, NodeKey, NotAKey, Registration,
     clock::Moment,
     key::EncryptionKey,
-    service::{Call, Channel, Service, WebSocket},
+    service::{Call, Channel, Service},
     sign::Identity,
 };
 

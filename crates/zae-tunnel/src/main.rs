@@ -9,7 +9,8 @@
 //! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
-//!   each.
+//!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
+//!   closes any other. Why it did is in the line that it prints, and not for the caller.
 //! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
 //!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
@@ -62,6 +63,13 @@
 //!   and how long it holds on its standard error. The code is a secret while it holds.
 //! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its mappings.
 //!   One that no box has registered yet is listed while its code holds.
+//! - `zae-tunnel connect <BROKER> <TUNNEL> <MAPPING>` opens a port of this machine that
+//!   leads to a mapping, until it is stopped. The first line of its standard output is
+//!   where it listens, as in `127.0.0.1:40123`. It prints what ends a connection on its
+//!   standard error, by the error's name. Any program on this machine can use the port,
+//!   whoever runs it, and reaches the app on the box as whoever is signed in. The port is
+//!   at `127.0.0.1` and the system picks it, unless `--port` and `--address` say otherwise.
+//!   No session is started before the first connection, which the others share.
 //!
 //! A command that fails says why and exits with 1. Those of the second kind print an
 //! error of `zae_tunnel_client::Error` by its name, as in `sign-in needed: not signed
@@ -98,7 +106,9 @@ use std::{
     env,
     ffi::OsString,
     io::{self, BufRead, IsTerminal, Read, Write},
+    net::IpAddr,
     path::{Path, PathBuf},
+    pin::pin,
     process::{Command, ExitCode, Stdio},
     sync::Arc,
     thread,
@@ -109,7 +119,7 @@ use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
     Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels, recording::Recorder,
 };
-use zae_tunnel_client::{Client, Error, SignIn, Tunnel};
+use zae_tunnel_client::{Client, Error, ListenOptions, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
 
 const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
@@ -174,6 +184,25 @@ enum Commands {
     },
     /// List your tunnels and their mappings
     Tunnels(Deployment),
+    /// Open a port of this machine that leads to a mapping, until stopped
+    ///
+    /// Any program on this machine can use the port, whoever runs it, and reaches the app
+    /// on the box as you.
+    Connect {
+        #[command(flatten)]
+        deployment: Deployment,
+        /// The tunnel's name
+        tunnel: String,
+        /// The mapping's name
+        mapping: String,
+        /// The port to listen on, in place of one that the system picks
+        #[arg(long, default_value_t = 0, hide_default_value = true)]
+        port: u16,
+        /// The address to listen at. At any but a loopback address, whoever reaches this
+        /// machine over the network can use the port too
+        #[arg(long, default_value = "127.0.0.1")]
+        address: IpAddr,
+    },
 }
 
 #[derive(Args)]
@@ -260,7 +289,54 @@ async fn run(command: Commands) -> Result<String, String> {
             let lines = tunnels.iter().flat_map(lines);
             Ok(lines.collect::<Vec<_>>().join("\n"))
         }
+        Commands::Connect {
+            deployment,
+            tunnel,
+            mapping,
+            port,
+            address,
+        } => {
+            let options = ListenOptions::default().port(port).address(address);
+            connect(deployment.broker, &tunnel, &mapping, options).await
+        }
     }
+}
+
+/// Listens for a mapping, until the program is to stop.
+async fn connect(
+    broker: String,
+    tunnel: &str,
+    mapping: &str,
+    options: ListenOptions,
+) -> Result<String, String> {
+    let client = client(&broker)?;
+    let said = broker.clone();
+    let report = move |error| {
+        // The connections that come do not depend on somebody who reads this.
+        let _ = writeln!(io::stderr(), "{}", advice(&error, &said));
+    };
+    let options = options.on_error(report);
+    let farewell = || Ok("Stopped.".into());
+    // From here on, so before anybody is told of the port.
+    let mut stop = pin!(stopped());
+    let listener = tokio::select! {
+        biased;
+        () = &mut stop => return farewell(),
+        listener = client.listen(tunnel, mapping, options) => listener,
+    };
+    let listener = listener.map_err(|error| advice(&error, &broker))?;
+    let address = listener.local_addr();
+    let who = match address.ip().is_loopback() {
+        true => "Any program on this machine",
+        false => "Any program on this machine, and whoever reaches it over the network,",
+    };
+    eprintln!(
+        "This port leads to the mapping {mapping} of {tunnel}. {who} can use it. To stop: Ctrl+C"
+    );
+    let written = writeln!(io::stdout(), "{address}");
+    written.map_err(|error| format!("the output cannot be written: {error}"))?;
+    stop.await;
+    farewell()
 }
 
 async fn register() -> Result<String, String> {

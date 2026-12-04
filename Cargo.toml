@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*", "examples/test-app"]
+members = ["crates/*", "examples/rust", "examples/test-app"]
 resolver = "3"
 
 # The one declaration of the version, the licence and the author. A crate

@@ -1,9 +1,8 @@
 //! One tunnel, kept online.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, PoisonError},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use tokio::{
@@ -12,8 +11,12 @@ use tokio::{
     time::sleep,
 };
 use zae_tunnel_core::{
-    UnixMillis, control,
+    control,
     session::{Frame, Refusal},
+};
+use zae_tunnel_native::{
+    Incoming, WebSocket,
+    driver::{now, random},
 };
 use zae_tunnel_types::{Mappings, TunnelName, TunnelReport};
 
@@ -22,28 +25,37 @@ use crate::{
     clock::{Backoff, Moment, wait},
     error::words,
     node::{Node, platform},
-    service::{Channel, Incoming, WebSocket},
+    server::{Server, Started},
+    service::Channel,
     version::needed,
 };
 
-/// How many sessions of a tunnel are closed at once, and how often each is tried.
+/// How many sessions of a tunnel are served at once. One more is closed.
+const SERVING: usize = 256;
+
+/// How many are closed at once, and how often each is tried, whether to serve it or to
+/// close it.
 const CLOSING: usize = 32;
 const ATTEMPTS: u32 = 4;
+
+/// The type of the sessions that are served.
+const PORT: &str = "Port";
 
 /// How many reports in a row fail before it is told, where the broker refuses none.
 /// AWS can take a while to list a new node.
 const LASTS: u32 = 3;
 
-/// How many sessions a tunnel remembers, so that it closes each once, if it can.
-const REMEMBERED: usize = 256;
+/// How many sessions a tunnel remembers, so that it takes up each once, if it can.
+const REMEMBERED: usize = 1024;
 
 /// What a caller is told of a session that is not served.
-const NOT_SERVED: &str = "This tunnel takes no sessions.";
+const NOT_SERVED: &str = "This tunnel does not take this session.";
 
 /// What runs a tunnel.
 pub(crate) struct Tunnel {
     name: TunnelName,
     node: Node,
+    server: Server,
     settings: Settings,
     report: Report,
     /// The mappings that it has now, once the box's list was looked at.
@@ -51,6 +63,7 @@ pub(crate) struct Tunnel {
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
     beaten: watch::Sender<bool>,
+    serving: Arc<Semaphore>,
     closing: Semaphore,
 }
 
@@ -66,6 +79,7 @@ impl Tunnel {
     pub(crate) fn new(
         name: TunnelName,
         node: Node,
+        server: Server,
         settings: Settings,
         report: Report,
         mappings: watch::Receiver<Option<Mappings>>,
@@ -73,11 +87,13 @@ impl Tunnel {
         Tunnel {
             name,
             node,
+            server,
             settings,
             report,
             mappings,
             state: Mutex::default(),
             beaten: watch::channel(false).0,
+            serving: Arc::new(Semaphore::new(SERVING)),
             closing: Semaphore::new(CLOSING),
         }
     }
@@ -253,7 +269,7 @@ impl Tunnel {
                                 if let Some(frame) = self.handle(event, sessions)
                                     && let Err(error) = socket.send(frame).await
                                 {
-                                    return Some(error);
+                                    return Some(error.into());
                                 }
                             }
                             None => self.say(Event::Ignored("an unreadable message".into())),
@@ -269,7 +285,7 @@ impl Tunnel {
                 }
                 None if heard.elapsed() >= self.settings.quiet => {
                     if let Err(error) = socket.ping().await {
-                        return Some(error);
+                        return Some(error.into());
                     }
                     pinged = Some(Moment::now());
                 }
@@ -284,33 +300,15 @@ impl Tunnel {
             control::Event::Started {
                 session_id,
                 session_type,
+                properties,
             } => {
-                let failed = control::failed(
-                    now(),
-                    self.node.instance_id(),
-                    &session_id,
-                    NOT_SERVED,
-                    &mut random,
-                );
-                // What is not acknowledged is said again. One that is open still is
-                // closed then.
-                sessions.forget_those_not_closed();
-                if sessions.remember(&session_id) {
-                    let tunnel = self.clone();
-                    sessions.closing.spawn(async move {
-                        match tunnel.close(&session_id).await {
-                            Ok(()) => {
-                                tunnel.say(Event::SessionClosed(words(&session_type)));
-                                None
-                            }
-                            Err(error) => {
-                                tunnel.say(Event::SessionNotClosed(error));
-                                Some(session_id)
-                            }
-                        }
-                    });
+                // What is not acknowledged is said again. One that could not be taken up
+                // is taken up then.
+                sessions.forget_those_not_taken_up();
+                if session_type == PORT {
+                    return self.take_up(session_id, properties, sessions);
                 }
-                Some(failed)
+                self.turn_away(session_id, &session_type, sessions)
             }
             control::Event::Closed { .. } => None,
             control::Event::Other(kind) => {
@@ -318,6 +316,102 @@ impl Tunnel {
                 None
             }
         }
+    }
+
+    /// Serves a session, whatever its caller is. Its channel is all that answers it.
+    fn take_up(
+        self: &Arc<Tunnel>,
+        session_id: String,
+        properties: BTreeMap<String, String>,
+        sessions: &mut Sessions,
+    ) -> Option<Frame> {
+        match sessions.fate(&session_id) {
+            Some(Fate::Served) => return None,
+            Some(Fate::TurnedAway) => return self.turn_away(session_id, PORT, sessions),
+            None => {}
+        }
+        let Ok(permit) = self.serving.clone().try_acquire_owned() else {
+            return self.turn_away(session_id, PORT, sessions);
+        };
+        sessions.remember(&session_id, Fate::Served);
+        let tunnel = self.clone();
+        sessions.running.spawn(async move {
+            let _permit = permit;
+            let started = Started {
+                session_id: session_id.clone(),
+                properties,
+            };
+            let open = async |client_id: String| tunnel.channel(&session_id, &client_id).await;
+            match tunnel.server.serve(started, open).await {
+                Ok(()) => None,
+                Err(error) => {
+                    tunnel.say(Event::SessionNotOpened(error));
+                    Some(session_id)
+                }
+            }
+        });
+        None
+    }
+
+    /// Opens a session's channel, with the token for it.
+    async fn channel(
+        &self,
+        session_id: &str,
+        client_id: &str,
+    ) -> Result<(WebSocket, String), Error> {
+        let mut backoff = Backoff::new(self.settings.retry);
+        let mut attempt = 1;
+        loop {
+            let channel = Channel::Data {
+                session_id,
+                client_id,
+            };
+            let opened = match self.node.token(&channel).await {
+                Ok(token) => self.node.open(&channel).await.map(|socket| (socket, token)),
+                Err(error) => Err(error),
+            };
+            match opened {
+                Err(error) if attempt < ATTEMPTS => {
+                    attempt += 1;
+                    wait(backoff.next(self.settings.longest(&error))).await;
+                }
+                opened => return opened,
+            }
+        }
+    }
+
+    /// Closes a session that is not served, and gives what says so to AWS.
+    fn turn_away(
+        self: &Arc<Tunnel>,
+        session_id: String,
+        session_type: &str,
+        sessions: &mut Sessions,
+    ) -> Option<Frame> {
+        let failed = control::failed(
+            now(),
+            self.node.instance_id(),
+            &session_id,
+            NOT_SERVED,
+            &mut random,
+        );
+        if sessions.fate(&session_id).is_none() {
+            sessions.remember(&session_id, Fate::TurnedAway);
+            let tunnel = self.clone();
+            let session_type = words(session_type);
+            sessions.running.spawn(async move {
+                match tunnel.close(&session_id).await {
+                    Ok(()) => {
+                        tunnel.say(Event::SessionClosed(session_type));
+                        None
+                    }
+                    Err(error) => {
+                        tunnel.say(Event::SessionNotClosed(error));
+                        Some(session_id)
+                    }
+                }
+            });
+        }
+        Some(failed)
     }
 
     /// Closes a session that is not served, so that its caller does not wait.
@@ -383,45 +477,41 @@ impl Tunnel {
 /// A tunnel's sessions.
 #[derive(Default)]
 struct Sessions {
-    known: VecDeque<String>,
-    /// Each ends with the session, where that could not be closed.
-    closing: JoinSet<Option<String>>,
+    known: VecDeque<(String, Fate)>,
+    /// Each ends with the session, where that could not be served or closed.
+    running: JoinSet<Option<String>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    Served,
+    TurnedAway,
 }
 
 impl Sessions {
-    fn forget_those_not_closed(&mut self) {
-        while let Some(closed) = self.closing.try_join_next() {
-            if let Ok(Some(not_closed)) = closed {
-                self.known.retain(|known| *known != not_closed);
+    fn forget_those_not_taken_up(&mut self) {
+        while let Some(ended) = self.running.try_join_next() {
+            if let Ok(Some(not_taken_up)) = ended {
+                self.known.retain(|(known, _)| *known != not_taken_up);
             }
         }
     }
 
-    /// Whether the session is a new one.
-    fn remember(&mut self, session_id: &str) -> bool {
-        if self.known.iter().any(|known| known == session_id) {
-            return false;
-        }
+    /// What became of a session, if it is known.
+    fn fate(&self, session_id: &str) -> Option<Fate> {
+        let known = self.known.iter().find(|(known, _)| known == session_id);
+        known.map(|(_, fate)| *fate)
+    }
+
+    fn remember(&mut self, session_id: &str, fate: Fate) {
         if self.known.len() == REMEMBERED {
             self.known.pop_front();
         }
-        self.known.push_back(session_id.to_owned());
-        true
+        self.known.push_back((session_id.to_owned(), fate));
     }
 }
 
 async fn stopped(stop: &mut watch::Receiver<bool>) {
     // An end that is gone says no more, which is a stop too.
     let _ = stop.wait_for(|stop| *stop).await;
-}
-
-fn random(bytes: &mut [u8]) {
-    getrandom::fill(bytes).expect("the system has randomness");
-}
-
-fn now() -> UnixMillis {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    let millis = since.unwrap_or_default().as_millis();
-    let millis = u64::try_from(millis).unwrap_or_default();
-    UnixMillis::new(millis.max(1)).expect("it is not zero")
 }

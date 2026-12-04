@@ -61,6 +61,9 @@ pub struct State {
     pub document: Value,
     /// What a path answers in place of what it should.
     pub answers: HashMap<&'static str, (u16, &'static str, String)>,
+    /// The broker that answers what is asked of sessions, at a URL with no path, and the
+    /// token that it takes.
+    pub sessions: Option<(String, &'static str)>,
     /// What is changed in the claims of the next access tokens.
     pub claims: Value,
     /// Whether the next access tokens are signed with a key that is not the pool's.
@@ -134,6 +137,7 @@ impl Deployment {
             resource_servers: vec![url.clone()],
             refuses_targets: true,
             answers: HashMap::new(),
+            sessions: None,
             claims: json!({}),
             other_key: false,
             expires_in: 3600,
@@ -250,7 +254,11 @@ async fn answer(
     {
         hold.acquire().await.unwrap_err();
     }
-    let answer = done(&state, method, &uri, &headers, &body);
+    let sessions = state.lock().unwrap().sessions(uri.path(), &headers);
+    let answer = match sessions {
+        Some((broker, token)) => post(&broker, uri.path(), token, &body).await,
+        None => done(&state, method, &uri, &headers, &body),
+    };
     if let Some(hold) = &hold
         && holds_answer
     {
@@ -283,6 +291,23 @@ fn done(
         (method, "/tunnels") => state.call(&method, headers, body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
     }
+}
+
+/// What another broker answers.
+async fn post(broker: &str, path: &str, token: &str, body: &str) -> Response {
+    let host = broker.strip_prefix("http://").unwrap();
+    let mut connection = TcpStream::connect(host).await.unwrap();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nhost: {host}\r\nauthorization: Bearer {token}\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len(),
+    );
+    connection.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    connection.read_to_string(&mut answer).await.unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    json_answer(status, &serde_json::from_str(body).unwrap())
 }
 
 fn json_answer(status: u16, body: &Value) -> Response {
@@ -414,12 +439,24 @@ impl State {
         ().into_response()
     }
 
-    /// A call to the broker, past API Gateway.
-    fn call(&mut self, method: &Method, headers: &HeaderMap, body: &str) -> Response {
+    /// Who answers a call that is about sessions, once API Gateway took its token.
+    fn sessions(&mut self, path: &str, headers: &HeaderMap) -> Option<(String, &'static str)> {
+        let sessions = self.sessions.clone()?;
+        let is_one = matches!(path, "/check" | "/sessions" | "/grants");
+        (is_one && self.lets_in(headers)).then_some(sessions)
+    }
+
+    /// Whether API Gateway lets a call to the broker past.
+    fn lets_in(&mut self, headers: &HeaderMap) -> bool {
         let token = headers.get(header::AUTHORIZATION);
         let token = token.and_then(|token| token.to_str().ok()?.strip_prefix("Bearer "));
         self.brought.extend(token.map(str::to_owned));
-        if !token.is_some_and(|token| self.takes(token)) {
+        token.is_some_and(|token| self.takes(token))
+    }
+
+    /// A call to the broker.
+    fn call(&mut self, method: &Method, headers: &HeaderMap, body: &str) -> Response {
+        if !self.lets_in(headers) {
             return json_answer(401, &json!({"message": "Unauthorized"}));
         }
         match *method {

@@ -11,12 +11,13 @@ use std::{
 };
 
 use tokio::{sync::watch, task::JoinHandle, time::timeout};
+use zae_tunnel_core::tunnel;
 use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::{Mappings, TunnelId};
 
 use crate::{
-    Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node, tunnel::Tunnel,
-    version::VERSION,
+    Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node, server::Server,
+    tunnel::Tunnel, version::VERSION,
 };
 
 /// How long a stopped tunnel may take to say so to AWS's service.
@@ -42,6 +43,8 @@ pub struct Settings {
     pub refused: Duration,
     /// How long the service has to act on each step of a session's close.
     pub settle: Duration,
+    /// Of each session's core.
+    pub tunnel: tunnel::Settings,
 }
 
 impl Default for Settings {
@@ -57,6 +60,7 @@ impl Default for Settings {
             unreachable: Duration::from_secs(60),
             refused: Duration::from_secs(15 * 60),
             settle: Duration::from_secs(1),
+            tunnel: tunnel::Settings::default(),
         }
     }
 }
@@ -86,6 +90,18 @@ pub enum Event {
     MappingsUnreadable(String),
     /// The list can be read again.
     MappingsRead,
+    /// A client of the tunnel's owner has a session open.
+    SessionOpen,
+    /// Somebody started a session and is let nowhere, and why. Only a client that the
+    /// broker vouched for is told that.
+    SessionRefused(String),
+    /// A session that was open has ended, and why.
+    SessionEnded(String),
+    /// AWS did not open the channel of one that was to be served.
+    SessionNotOpened(Error),
+    /// The broker's keys cannot be had, and why. A grant that names one that is not known
+    /// waits for them.
+    KeysUnknown(Error),
     /// Somebody started a session of this type, and the agent closed it.
     SessionClosed(String),
     /// Likewise, and it could not be closed.
@@ -178,7 +194,7 @@ struct Running {
     registration: Registration,
     /// The box's list of its mappings, and what it is told of it: nothing before the
     /// first look at that.
-    list: OwnList,
+    list: Arc<OwnList>,
     mappings: watch::Sender<Option<Mappings>>,
     /// What was said of a list that cannot be read, so that it is said once.
     unreadable: Option<String>,
@@ -281,12 +297,21 @@ impl Agent<'_> {
                 let current = before.mappings.borrow().clone();
                 (before.list, before.unreadable, current)
             }
-            None => (self.tunnels.mappings(id), None, None),
+            None => (Arc::new(self.tunnels.mappings(id)), None, None),
         };
         let (mappings, changed) = watch::channel(current);
+        let server = Server::new(
+            &registration,
+            self.service.clone(),
+            self.settings.clone(),
+            self.report.clone(),
+            list.clone(),
+            changed.clone(),
+        )?;
         let tunnel = Arc::new(Tunnel::new(
             registration.name.clone(),
             node,
+            server,
             self.settings.clone(),
             self.report.clone(),
             changed,
@@ -330,6 +355,17 @@ impl fmt::Display for Event {
                 write!(f, "serves the mappings it had, if any: {why}")
             }
             Event::MappingsRead => f.write_str("its mappings can be read again"),
+            Event::SessionOpen => f.write_str("a session is open"),
+            Event::SessionRefused(why) => write!(f, "let nobody into a session: {why}"),
+            Event::SessionEnded(why) => write!(f, "a session ended: {why}"),
+            Event::SessionNotOpened(error) => write!(f, "a session is not served: {error}"),
+            Event::KeysUnknown(error) => {
+                write!(
+                    f,
+                    "cannot get its broker's keys: {}",
+                    error.by("the broker")
+                )
+            }
             Event::SessionClosed(kind) => write!(f, "closed a session of type {kind}"),
             Event::SessionNotClosed(error) => write!(f, "a session is not closed: {error}"),
             Event::Ignored(kind) => write!(f, "ignored: {kind}"),

@@ -80,6 +80,11 @@ impl Stream {
         }
     }
 
+    /// Whether all that its caller gave it went out.
+    pub(super) fn is_sent(&self) -> bool {
+        self.unsent.is_empty() && self.finished == self.fin_sent
+    }
+
     /// How much more than it may the peer could send, with a whole window of this
     /// size.
     pub(super) fn window_read(&self, window: u32) -> u32 {

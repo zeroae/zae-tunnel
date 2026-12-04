@@ -3618,6 +3618,7 @@ dependencies = [
  "http",
  "http-body-util",
  "jsonwebtoken",
+ "p256",
  "ring",
  "rpassword",
  "rsa",
@@ -3626,6 +3627,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "url",
  "webbrowser",
  "windows-registry",
@@ -3633,6 +3635,9 @@ dependencies = [
  "zae-tunnel-agent",
  "zae-tunnel-client",
  "zae-tunnel-core",
+ "zae-tunnel-native",
+ "zae-tunnel-rust-example",
+ "zae-tunnel-test-app",
  "zae-tunnel-types",
 ]
 
@@ -3642,14 +3647,11 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "bytes",
  "chrono",
- "futures-util",
  "gethostname",
  "getrandom 0.4.3",
  "http",
  "http-body-util",
- "reqwest",
  "ring",
  "rsa",
  "semver",
@@ -3658,7 +3660,6 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
- "tokio-tungstenite",
  "uuid",
  "zae-tunnel-core",
  "zae-tunnel-native",
@@ -3717,6 +3718,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "zae-tunnel-core",
  "zae-tunnel-native",
  "zae-tunnel-types",
 ]
@@ -3768,12 +3770,32 @@ dependencies = [
 name = "zae-tunnel-native"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "futures-util",
+ "getrandom 0.4.3",
  "http",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
  "tempfile",
+ "tokio",
+ "tokio-tungstenite",
  "url",
+ "zae-tunnel-core",
+]
+
+[[package]]
+name = "zae-tunnel-rust-example"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "dirs",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "tokio",
+ "zae-tunnel-client",
+ "zae-tunnel-native",
 ]
 
 [[package]]

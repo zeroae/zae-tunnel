@@ -73,6 +73,10 @@ impl Reserved {
         self.unsent.len() < UNSENT
     }
 
+    pub(super) fn is_sent(&self) -> bool {
+        self.unsent.is_empty()
+    }
+
     /// Sends a message, unless it is too long.
     pub(super) fn send(&mut self, kind: u8, body: &[u8]) -> bool {
         let Ok(length) = u16::try_from(body.len()) else {

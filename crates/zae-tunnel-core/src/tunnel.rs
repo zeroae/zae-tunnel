@@ -382,6 +382,20 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         self.client_key
     }
 
+    /// The id of this end, which the first frame of each connection carries. An agent's
+    /// driver asks the service for the channel with it.
+    pub fn client_id(&self) -> String {
+        self.session.client_id()
+    }
+
+    /// Whether the other end has all that this one was given to send, as it acknowledged
+    /// or as a stream that was reset no longer needs. While it does not, a driver that
+    /// lets go of a session that it is done with loses something.
+    pub fn is_delivered(&self) -> bool {
+        let sent = self.streams.as_ref().is_none_or(Streams::is_sent);
+        sent && self.unsent.is_empty() && self.session.is_answered()
+    }
+
     /// The way in for all but the streams. Take all that comes out after each call.
     pub fn handle(&mut self, now: UnixMillis, input: Input<'_>) {
         self.pass(now);
@@ -424,6 +438,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 }
             }
         }
+    }
+
+    /// Whether the agent holds a grant for a mapping that has not run out, as far as this
+    /// client knows. A stream to any other needs [a further one](Tunnel::further_grant)
+    /// first.
+    pub fn holds_grant(&mut self, now: UnixMillis, mapping: &str) -> bool {
+        self.pass(now);
+        let date = self.clock.date();
+        let expires = self.grants.get(mapping);
+        expires.is_some_and(|expires| !ran_out(*expires, date))
     }
 
     /// Sends the agent a further grant, which the broker gave the client for its key
@@ -494,6 +518,25 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         if let Ok(streams) = self.open_streams(now) {
             streams.reset(stream);
         }
+    }
+
+    /// Refuses a stream that the agent's core let through, for what only its driver knows.
+    /// It is over, and the client is told the reason.
+    pub fn refuse(
+        &mut self,
+        now: UnixMillis,
+        stream: StreamId,
+        reason: Refusal,
+    ) -> Result<(), CallError> {
+        if self.agent.is_none() {
+            return Err(CallError::NotTheAgent);
+        }
+        let streams = self.open_streams(now)?;
+        if !streams.all().any(|open| open == stream) {
+            return Err(CallError::NoStream);
+        }
+        streams.refuse(stream, reason);
+        Ok(())
     }
 
     /// The streams, for what only the client does.

@@ -2,8 +2,11 @@
 //! asked of it, and over which the agent takes no session's bytes. Its messages are
 //! framed as a session's are.
 
+use std::collections::BTreeMap;
+
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     UnixMillis,
@@ -23,6 +26,8 @@ pub enum Event {
         session_id: String,
         /// The kind of session its document asks for, as `Port`.
         session_type: String,
+        /// The texts that its document has for the session, as of a port.
+        properties: BTreeMap<String, String>,
     },
     /// A session of this node is closed.
     Closed { session_id: String },
@@ -39,9 +44,11 @@ impl Event {
                 let task: Task = serde_json::from_slice(&message.payload).ok()?;
                 // A document inside a document, as text.
                 let started: Started = serde_json::from_str(&task.content).ok()?;
+                let document = started.document_content;
                 Some(Event::Started {
                     session_id: started.session_id,
-                    session_type: started.document_content.session_type,
+                    session_type: document.session_type,
+                    properties: texts(document.properties),
                 })
             }
             message::CHANNEL_CLOSED => {
@@ -123,6 +130,19 @@ struct Started {
 #[serde(rename_all = "camelCase")]
 struct Document {
     session_type: String,
+    #[serde(default)]
+    properties: Value,
+}
+
+fn texts(properties: Value) -> BTreeMap<String, String> {
+    let Value::Object(properties) = properties else {
+        return BTreeMap::new();
+    };
+    let text = |(name, value)| match value {
+        Value::String(text) => Some((name, text)),
+        _ => None,
+    };
+    properties.into_iter().filter_map(text).collect()
 }
 
 #[derive(Deserialize)]

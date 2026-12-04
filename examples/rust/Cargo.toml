@@ -1,0 +1,20 @@
+[package]
+name = "zae-tunnel-rust-example"
+description = "A Rust program that connects to an app on a box, and what it shows of that"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+dirs = "7.0.0"
+http = "1"
+http-body-util = "0.1"
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "time"] }
+zae-tunnel-client = { path = "../../crates/zae-tunnel-client" }
+zae-tunnel-native = { path = "../../crates/zae-tunnel-native", features = ["driver"] }

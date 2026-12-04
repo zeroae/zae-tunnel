@@ -423,6 +423,14 @@ impl Deployment {
         self.change(code, person, "protocols", all).await;
     }
 
+    /// Reports the mappings of a tunnel's box.
+    pub async fn report_mappings(&self, code: &RegistrationCode, person: &str, names: &[&str]) {
+        let mapping = |name: &&str| json!({"name": name, "host": "127.0.0.1", "port": 8080});
+        let mappings: Vec<_> = names.iter().map(mapping).collect();
+        let mappings = serde_dynamo::to_attribute_value(mappings).unwrap();
+        self.change(code, person, "mappings", mappings).await;
+    }
+
     /// Sets a member of a tunnel's record.
     pub async fn change(
         &self,

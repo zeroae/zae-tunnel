@@ -5,9 +5,10 @@ use std::{fmt, time::Duration};
 use ::http::{HeaderValue, Method, Request, StatusCode, header};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use zae_tunnel_types::{Tunnel, TunnelName};
+use zae_tunnel_core::grant::Refusal as Refused;
+use zae_tunnel_types::{MappingName, Target, Tunnel, TunnelName};
 
-use crate::{Client, Error, error::words};
+use crate::{AccessToken, Client, Error, error::words};
 
 /// A registration code: what a person pastes on a box to register one tunnel. It is
 /// a secret while it holds, and is not in what `Debug` prints.
@@ -67,7 +68,7 @@ impl Client {
         if code.code.is_empty() || !code.code.bytes().all(part) {
             return Err(Error::BrokerUnreachable(format!(
                 "{} answered no registration code",
-                self.broker.as_str()
+                self.0.broker.as_str()
             )));
         }
         Ok(code)
@@ -80,18 +81,37 @@ impl Client {
         Ok(tunnels)
     }
 
+    /// Asks whether the person has a mapping, which starts no session.
+    pub(crate) async fn check(&self, target: &Target) -> Result<(), Error> {
+        let _: Target = self
+            .call(Method::POST, "/check", Some(json!(target)))
+            .await?;
+        Ok(())
+    }
+
     /// Calls the broker as the person.
-    async fn call<A: DeserializeOwned>(
+    pub(crate) async fn call<A: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
         body: Option<Value>,
     ) -> Result<A, Error> {
         let token = self.access_token().await?;
+        self.call_with(&token, method, path, body).await
+    }
+
+    /// Calls the broker as the person of a token.
+    pub(crate) async fn call_with<A: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<A, Error> {
         let mut bearer = HeaderValue::try_from(format!("Bearer {}", token.secret()))
             .map_err(|_| Error::SignInNeeded("what the app gave is no access token".into()))?;
         bearer.set_sensitive(true);
-        let url = self.broker.join(path);
+        let url = self.0.broker.join(path);
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
         let mut request = Request::builder()
             .method(method)
@@ -103,7 +123,7 @@ impl Client {
         let body = body.map(|body| body.to_string().into_bytes());
         let request = request.body(body.unwrap_or_default());
         let request = request.map_err(|error| wrong(error.to_string()))?;
-        let answer = self.http.exchange(request).await?;
+        let answer = self.0.http.exchange(request).await?;
         if answer.status().is_success() {
             return serde_json::from_slice(answer.body())
                 .map_err(|error| wrong(words(&error.to_string(), None)));
@@ -115,7 +135,7 @@ impl Client {
             // The token does not hold, or does not carry the broker's scope.
             (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => Error::SignInNeeded(format!(
                 "{} does not take the access token",
-                self.broker.as_str()
+                self.0.broker.as_str()
             )),
             (_, "name_taken") => Error::NameTaken(message),
             (_, "invalid_name") => Error::InvalidName(message),
@@ -123,6 +143,12 @@ impl Client {
                 reason: message,
                 retry_after: Duration::from_secs(wait),
             },
+            (_, "tunnel_offline") => Error::TunnelOffline(message),
+            (_, "no_such_mapping") => Error::NoSuchMapping(message),
+            // It is gone, and its record with it.
+            (_, "no_such_session") => Error::SessionLost(message),
+            // The agent would say the same.
+            (_, "protocol_unsupported") => Error::Refused(Refused::ProtocolUnsupported),
             (status, error) => {
                 let why = if error.is_empty() {
                     message
@@ -133,4 +159,17 @@ impl Client {
             }
         })
     }
+}
+
+/// A mapping, by its tunnel's name and its own.
+pub(crate) fn target(tunnel: &str, mapping: &str) -> Result<Target, Error> {
+    let invalid = |name: &str, why: String| Error::InvalidName(format!("{name:?}: {why}"));
+    Ok(Target {
+        tunnel: tunnel
+            .parse::<TunnelName>()
+            .map_err(|error| invalid(tunnel, error.to_string()))?,
+        mapping: mapping
+            .parse::<MappingName>()
+            .map_err(|error| invalid(mapping, error.to_string()))?,
+    })
 }
