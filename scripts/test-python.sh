@@ -13,12 +13,10 @@ source "$root/scripts/python-venv.sh"
 venv="$root/target/python"
 
 python_venv "$venv" "${1:-}"
-rm -rf "$venv/wheels"
 "$venv_bin/maturin" build --quiet --locked \
   --manifest-path "$root/crates/zae-tunnel-python/Cargo.toml" --out "$venv/wheels"
 wheel="$(echo "$venv"/wheels/zae_tunnel-*.whl)"
-"$venv_bin/python" -m pip install --quiet --disable-pip-version-check --no-deps \
-  --force-reinstall "$wheel"
+"$venv_bin/python" -m pip install --quiet --disable-pip-version-check --no-deps "$wheel"
 cargo build --quiet --locked -p zae-tunnel --example stand_in
 
 exe=""
