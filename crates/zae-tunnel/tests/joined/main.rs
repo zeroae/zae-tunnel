@@ -26,7 +26,7 @@ use zae_tunnel_agent::{Configuration, Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Listening, Shown, hold, show};
+use zae_tunnel_rust_example::{Listening, Shown, Transferred, hold, show, transfer};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -1606,4 +1606,70 @@ async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_sessi
         assert!(took < Duration::from_secs(1), "{took:?}");
     }
     assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn the_example_times_a_transfer_each_way_under_the_caps_of_both_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    let configuration = Configuration::new(file);
+    configuration.look();
+    let ends = Ends::with(Settings {
+        configuration,
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("sink").await;
+    ends.maps_to_app("source").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let broker = ends.client.broker();
+
+    let capped = transfer(
+        broker,
+        token,
+        "home",
+        "sink",
+        "source",
+        300_000,
+        per_second(400_000),
+    );
+    let capped = capped.await.unwrap();
+
+    is_at(400_000, 300_000, capped.sent);
+    is_at(200_000, 300_000, capped.received);
+    let shown = capped.to_string();
+    let lines: Vec<_> = shown.lines().collect();
+    assert!(lines[0].starts_with("sent 300000 bytes in "), "{shown}");
+    assert!(lines[1].starts_with("received 300000 bytes in "), "{shown}");
+    assert!(lines[0].ends_with(" bytes a second"), "{shown}");
+    // To the sink, with no cap of the client's.
+    let uncapped = transfer(broker, token, "home", "sink", "source", 600_000, None);
+    let Transferred { sent, .. } = uncapped.await.unwrap();
+    assert!(sent < Duration::from_secs(1), "{sent:?}");
+    // What the source sends is checked: how much, and what.
+    let wrong = transfer(broker, token, "home", "sink", "sink", 1000, None).await;
+    assert!(matches!(wrong, Err(Error::SessionLost(_))), "{wrong:?}");
+    let app = app_of_ones_own(&ends).await;
+    tokio::spawn(async move {
+        let (mut connection, _) = app.accept().await.unwrap();
+        connection.write_all(&[0; 1000]).await.unwrap();
+    });
+    let wrong = transfer(broker, token, "home", "sink", "own", 1000, None).await;
+    assert!(matches!(wrong, Err(Error::SessionLost(_))), "{wrong:?}");
+}
+
+#[test]
+fn a_transfer_is_shown_with_its_rate_each_way() {
+    let transferred = Transferred {
+        bytes: 10_000_000,
+        sent: Duration::from_millis(10_020),
+        received: Duration::from_millis(9_950),
+    };
+
+    assert_eq!(
+        transferred.to_string(),
+        "sent 10000000 bytes in 10.02 s: 998004 bytes a second\n\
+         received 10000000 bytes in 9.95 s: 1005025 bytes a second"
+    );
 }

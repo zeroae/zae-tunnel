@@ -12,6 +12,7 @@
 mod holding;
 mod listening;
 mod tap;
+mod transfer;
 
 use std::{fmt, io};
 
@@ -19,6 +20,7 @@ pub use holding::{Held, hold};
 pub use listening::{Count, Listening};
 use tap::Tap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
+pub use transfer::{Transferred, transfer};
 use zae_tunnel_client::{AccessToken, Client, Error};
 
 /// How many lines the known payload has.
