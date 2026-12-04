@@ -733,6 +733,9 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     // One hour.
     ZAE_TUNNEL_GRANT_MINUTES: "60",
     ZAE_TUNNEL_DOCUMENT: "{SessionDocument}",
+    ZAE_TUNNEL_LIVE_SESSION_LIMIT: "10",
+    ZAE_TUNNEL_START_LIMIT: "200",
+    ZAE_TUNNEL_DEPLOYMENT_START_LIMIT: "1000",
   });
 });
 
@@ -806,6 +809,59 @@ test("an owner gets as many registration codes as are given", () => {
     Token.asNumber({ Ref: "AWS::NoValue" }),
   ]) {
     assert.throws(() => limit(refused), /^Error: registrationCodeLimit /);
+  }
+});
+
+test("the caps on sessions are the ones given", () => {
+  const caps = (props) => {
+    const told = only(deployment({ props }).resources, "AWS::Lambda::Function")
+      .Environment.Variables;
+    return [
+      told.ZAE_TUNNEL_LIVE_SESSION_LIMIT,
+      told.ZAE_TUNNEL_START_LIMIT,
+      told.ZAE_TUNNEL_DEPLOYMENT_START_LIMIT,
+    ];
+  };
+
+  assert.deepEqual(caps({}), ["10", "200", "1000"]);
+  assert.deepEqual(
+    caps({
+      liveSessionLimit: 1,
+      sessionStartLimit: 1,
+      deploymentSessionStartLimit: 1,
+    }),
+    ["1", "1", "1"],
+  );
+  assert.deepEqual(
+    caps({
+      liveSessionLimit: 100,
+      sessionStartLimit: 5000,
+      deploymentSessionStartLimit: 5000,
+    }),
+    ["100", "5000", "5000"],
+  );
+  for (const [setting, most] of [
+    ["liveSessionLimit", 100],
+    ["sessionStartLimit", 5000],
+    ["deploymentSessionStartLimit", 5000],
+  ]) {
+    for (const refused of [
+      0,
+      -1,
+      1.5,
+      most + 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      // Not known before the deploy.
+      Token.asNumber({ Ref: "AWS::NoValue" }),
+    ]) {
+      assert.throws(
+        () => caps({ [setting]: refused }),
+        new RegExp(
+          `^Error: ${setting} takes a whole number, from 1 to ${most},`,
+        ),
+      );
+    }
   }
 });
 
@@ -967,6 +1023,8 @@ test("the broker's role may do what the broker does and nothing more", () => {
         "ssm:DeleteActivation",
         "ssm:DescribeActivations",
         "ssm:DescribeInstanceInformation",
+        // Which of an owner's sessions ended, which AWS tells nobody.
+        "ssm:DescribeSessions",
       ],
       Resource: "*",
     },

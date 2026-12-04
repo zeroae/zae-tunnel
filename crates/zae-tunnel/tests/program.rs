@@ -489,6 +489,28 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
 }
 
 #[tokio::test]
+async fn connect_prints_a_cap_and_aws_s_limit_on_starts_by_name() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("http").await;
+    let arguments = ["connect", &deployment.url, "home", "http"];
+    let mut connected = Connected::start(program(home.path(), &arguments)).await;
+    connected.says().await;
+    let reason = "you can have 10 live sessions: end one, or ask again in 1 minute";
+    let capped = json!({"error": "cap_reached", "message": reason, "retry_after": 60});
+    let busy = json!({"error": "busy", "message": "why"});
+
+    for (status, refusal, expected) in [
+        (503, busy, "busy: why".to_owned()),
+        (429, capped, format!("cap reached: {reason}")),
+    ] {
+        ends.state().refusals.insert("/sessions", (status, refusal));
+        connected.fetch("/").await.unwrap_err();
+        assert_eq!(connected.says().await, expected);
+    }
+    assert!(connected.program.try_wait().unwrap().is_none());
+}
+
+#[tokio::test]
 async fn connect_fails_at_once_for_a_mapping_that_is_not_the_callers() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
     let none = json!({"error": "no_such_mapping", "message": "you have none"});

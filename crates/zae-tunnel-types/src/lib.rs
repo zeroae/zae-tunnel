@@ -16,7 +16,9 @@ pub use mapping::{
     NotATarget,
 };
 pub use name::{NotAName, TunnelName};
-pub use record::{CountedCode, Kept, Key, Owner, SessionRecord, TunnelRecord};
+pub use record::{
+    CountedCode, CountedSession, Kept, Key, Owner, SessionCounts, SessionRecord, TunnelRecord,
+};
 pub use report::{Reported, TunnelReport};
 pub use session::{
     FurtherGrant, GrantRequest, KnownSession, ResumedSession, SessionId, SessionRequest,

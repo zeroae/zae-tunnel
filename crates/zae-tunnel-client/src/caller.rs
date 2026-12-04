@@ -101,6 +101,7 @@ impl Caller {
                 reason: message,
                 retry_after: Duration::from_secs(wait),
             },
+            (_, "busy") => Error::Busy(message),
             (_, "tunnel_offline") => Error::TunnelOffline(message),
             (_, "no_such_mapping") => Error::NoSuchMapping(message),
             // It is gone, and its record with it.

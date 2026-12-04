@@ -39,23 +39,28 @@ An owner gets at most `registrationCodeLimit` codes within one code's life, coun
 
 For each session the broker starts, it records in the table, beside its owner's tunnels: which tunnel and node it is to, the client's public key, when it was asked for, and AWS's id for it. It holds no token. A start whose outcome AWS never told leaves a record for a day. The grant that goes with a session lives for `grantLife`. A further one, for the same mapping before that one runs out or for another mapping of the tunnel within the session, is given to whom the record names alone, and starts nothing. A client that has a stream open gets one in time, and the box closes the streams of a mapping whose grant ran out. To whom the record names alone, too, the broker resumes the session, which gives a new stream address and token and starts nothing, or ends it and removes the record.
 
+Each session that starts is paid for, so the broker caps them: an owner has at most `liveSessionLimit` live sessions and starts at most `sessionStartLimit` in a day, and the deployment starts at most `deploymentSessionStartLimit` in a day, of all its owners. Past a cap it refuses with `cap_reached` before AWS is asked, and says when to ask again. It counts them in the table, in an item of each owner's and one of the deployment's, which stay; a start counts for a day. A session holds its place until the broker learns that it ended: when its owner ends it, or when the broker finds the places all taken and asks Systems Manager which of the owner's sessions ended (`DescribeSessions`), since Systems Manager tells nobody when it ends an idle one. When Systems Manager answers that it starts no more sessions for now, the broker asks again within a second, and then answers `busy`.
+
 ## Settings
 
 All are optional.
 
-| Setting                 | What it is                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `domains`               | Domain names for the broker, each with its certificate                            |
-| `pageRedirects`         | The addresses a browser client's page may be sent back to after sign-in           |
-| `pageOrigins`           | The origins whose pages may call the broker                                       |
-| `registrationCodeLife`  | How long a registration code can be used: 10 minutes, or up to an hour            |
-| `registrationCodeLimit` | How many codes an owner gets within one code's life: 10, or up to 1000            |
-| `grantLife`             | How long a grant lives: an hour, or less in whole minutes                         |
-| `lowestAgentVersion`    | The lowest version of the agent it accepts, as `0.1.0`: what this release needs   |
-| `disposable`            | `true` for a deployment meant to be thrown away                                   |
-| `roleNameFormat`        | The format of role names, such as `PowerUserPB-{name}`                            |
-| `policyNameFormat`      | The format of policy names. Every policy is a managed policy; no role has another |
-| `permissionsBoundary`   | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
+| Setting                       | What it is                                                                        |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| `domains`                     | Domain names for the broker, each with its certificate                            |
+| `pageRedirects`               | The addresses a browser client's page may be sent back to after sign-in           |
+| `pageOrigins`                 | The origins whose pages may call the broker                                       |
+| `registrationCodeLife`        | How long a registration code can be used: 10 minutes, or up to an hour            |
+| `registrationCodeLimit`       | How many codes an owner gets within one code's life: 10, or up to 1000            |
+| `liveSessionLimit`            | How many live sessions an owner has: 10, or up to 100                             |
+| `sessionStartLimit`           | How many sessions an owner starts in a day: 200, or up to 5000                    |
+| `deploymentSessionStartLimit` | How many sessions the deployment starts in a day: 1000, or up to 5000             |
+| `grantLife`                   | How long a grant lives: an hour, or less in whole minutes                         |
+| `lowestAgentVersion`          | The lowest version of the agent it accepts, as `0.1.0`: what this release needs   |
+| `disposable`                  | `true` for a deployment meant to be thrown away                                   |
+| `roleNameFormat`              | The format of role names, such as `PowerUserPB-{name}`                            |
+| `policyNameFormat`            | The format of policy names. Every policy is a managed policy; no role has another |
+| `permissionsBoundary`         | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
 
 In a format, `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
 
