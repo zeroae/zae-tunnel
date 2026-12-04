@@ -235,6 +235,38 @@
 //! someone else's. A mapping that the session's tunnel does not have is `no_such_mapping`,
 //! and so is every mapping of a tunnel that is gone, whatever has its name since.
 //!
+//! ## `POST /resume`
+//!
+//! Gives what opens the stream of a session of the caller's again, as after a lost
+//! connection, and starts nothing:
+//!
+//! ```json
+//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11"}
+//! ```
+//!
+//! It is answered with status 200:
+//!
+//! ```json
+//! {
+//!   "stream_url": "wss://ssmmessages.us-east-1.amazonaws.com/v1/data-channel/...",
+//!   "token": "AAEAAZ..."
+//! }
+//! ```
+//!
+//! Both are AWS's, and the broker keeps and logs neither. A session that AWS says ended
+//! is `no_such_session` from then on, as is one that the caller did not start.
+//!
+//! ## `POST /terminate`
+//!
+//! Ends a session of the caller's. It is asked for with the session, as a resume is, and
+//! answered with status 200 and the same:
+//!
+//! ```json
+//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11"}
+//! ```
+//!
+//! One that ended already is answered so too, and is `no_such_session` after that.
+//!
 //! # An agent's call
 //!
 //! An agent has no token. It signs its call with the credentials that AWS gives the
@@ -350,7 +382,9 @@ use serde_json::{Map, Value, json};
 use sessions::Sessions;
 use tokio::time::timeout;
 use tunnels::Tunnels;
-use zae_tunnel_types::{FurtherGrant, GrantRequest, SessionRequest, Target, TunnelReport};
+use zae_tunnel_types::{
+    FurtherGrant, GrantRequest, KnownSession, SessionRecord, SessionRequest, Target, TunnelReport,
+};
 
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
@@ -451,6 +485,8 @@ impl Broker {
             (&Method::POST, "/check") => self.check(request).await,
             (&Method::POST, "/sessions") => self.start(request).await,
             (&Method::POST, "/grants") => self.grant(request).await,
+            (&Method::POST, "/resume") => self.resume(request).await,
+            (&Method::POST, "/terminate") => self.terminate(request).await,
             (&Method::POST, "/report") => self.report(request).await,
             _ => Err(Refusal::NotFound),
         }
@@ -525,6 +561,29 @@ impl Broker {
             grant: grant.await?,
         };
         Ok(json(StatusCode::CREATED, &further))
+    }
+
+    /// Gives what opens the stream of a session again, and starts nothing.
+    async fn resume(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let session = self.known(request).await?;
+        let resumed = self.sessions.resume(&session).await?;
+        Ok(json(StatusCode::OK, &resumed))
+    }
+
+    /// Ends a session.
+    async fn terminate(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let session = self.known(request).await?;
+        self.sessions.terminate(&session).await?;
+        let session = session.id;
+        Ok(json(StatusCode::OK, &KnownSession { session }))
+    }
+
+    /// The caller's session that a call is about.
+    async fn known(&self, request: &Request) -> Result<SessionRecord, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let KnownSession { session } = body(request, LARGEST_BODY)?;
+        let known = self.sessions.known(&caller.owner, &session).await?;
+        known.ok_or(Refusal::NoSuchSession)
     }
 
     /// Records what a tunnel's agent reports.

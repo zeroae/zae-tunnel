@@ -1,19 +1,22 @@
-//! Starting sessions, and their records.
+//! Starting, resuming and ending sessions, and their records.
 
 use std::time::Duration;
 
 use aws_sdk_ssm::{
     config::{Config, retry::RetryConfig, timeout::TimeoutConfig},
-    error::{DisplayErrorContext, SdkError},
-    operation::start_session::{StartSessionError, StartSessionOutput},
+    error::{DisplayErrorContext, ProvideErrorMetadata, SdkError},
+    operation::{
+        resume_session::ResumeSessionOutput,
+        start_session::{StartSessionError, StartSessionOutput},
+    },
 };
 use aws_smithy_async::time::SharedTimeSource;
 use aws_types::SdkConfig;
 use uuid::Uuid;
 use zae_tunnel_grant::Grant;
 use zae_tunnel_types::{
-    Kept, MappingName, Owner, Protocol, SessionId, SessionRecord, SessionRequest, StartedSession,
-    TunnelRecord,
+    Kept, MappingName, Owner, Protocol, ResumedSession, SessionId, SessionRecord, SessionRequest,
+    StartedSession, TunnelRecord,
 };
 
 use crate::{
@@ -188,6 +191,40 @@ impl Sessions {
         grant_keys.sign(&grant).await
     }
 
+    /// What opens a session's stream again. AWS gives it as often as it is asked, and starts
+    /// nothing.
+    pub(crate) async fn resume(&self, session: &SessionRecord) -> Result<ResumedSession, Refusal> {
+        let id = session.aws_id().ok_or(Refusal::NoSuchSession)?;
+        let resumed = self.ssm.resume_session().session_id(id).send().await;
+        match resumed {
+            Ok(ResumeSessionOutput {
+                stream_url: Some(stream_url),
+                token_value: Some(token),
+                ..
+            }) if !token.is_empty() => Ok(ResumedSession { stream_url, token }),
+            Err(error) if !is_over(&error) => Err(failed("ResumeSession")(error)),
+            // It ended. Were it there all the same, whoever is told that it is not would
+            // leave it there.
+            _ => {
+                let _ = self.terminate(session).await;
+                Err(Refusal::NoSuchSession)
+            }
+        }
+    }
+
+    /// Ends a session, whether or not it had ended, and removes its record.
+    pub(crate) async fn terminate(&self, session: &SessionRecord) -> Result<(), Refusal> {
+        let id = session.aws_id().ok_or(Refusal::NoSuchSession)?;
+        let ended = self.ssm.terminate_session().session_id(id).send().await;
+        if let Err(error) = ended
+            && !is_over(&error)
+        {
+            return Err(failed("TerminateSession")(error));
+        }
+        self.forget(session).await;
+        Ok(())
+    }
+
     async fn write(&self, record: &SessionRecord) -> Result<(), Refusal> {
         let item = serde_dynamo::to_item(record).map_err(failed("a record"))?;
         self.dynamodb
@@ -297,6 +334,14 @@ impl Sessions {
             tracing::warn!("DeleteItem: {}", DisplayErrorContext(error));
         }
     }
+}
+
+/// Whether AWS refuses to act on a session, which has AWS's own id, because it ended.
+/// Beside what its reference names there is what it says of a session whose state is not
+/// the one that the call is for.
+fn is_over<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    let code = error.as_service_error().and_then(|error| error.code());
+    matches!(code, Some("DoesNotExistException" | "ValidationException"))
 }
 
 fn is_offline(error: &StartSessionError) -> bool {

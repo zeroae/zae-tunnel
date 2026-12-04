@@ -69,6 +69,27 @@ impl fmt::Debug for FurtherGrant {
     }
 }
 
+/// What a client asks the broker to resume a session with, and to terminate one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownSession {
+    pub session: SessionId,
+}
+
+/// What opens a session's stream again. It is in no `Debug` print, as that of a started
+/// session is not.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumedSession {
+    /// The address of the session's WebSocket, which may be another than before.
+    pub stream_url: String,
+    pub token: String,
+}
+
+impl fmt::Debug for ResumedSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResumedSession").finish_non_exhaustive()
+    }
+}
+
 /// What the broker calls a session.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
