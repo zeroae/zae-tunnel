@@ -18,11 +18,7 @@ use zae_tunnel_native::{
 use zae_tunnel_types::Target;
 
 use crate::{
-    Client, Error,
-    error::words,
-    rate::RateCap,
-    session::{Session, Use},
-    tunnels::target,
+    Client, Error, error::words, kept::Using, rate::RateCap, session::Use, tunnels::target,
 };
 
 /// One stream of bytes to an app on a box, over which a program talks to it as over a
@@ -39,8 +35,7 @@ use crate::{
 #[derive(Debug)]
 pub struct Stream {
     stream: driver::Stream,
-    /// A client that is made meanwhile shares it.
-    _session: Arc<Session>,
+    _using: Using,
     _rate_cap: Arc<RateCap>,
     _use: Arc<Use>,
 }
@@ -58,13 +53,13 @@ impl Client {
 
     /// Opens a stream to a mapping.
     pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
-        let session = self.session(target).await?;
-        self.0.rate_cap.applies_to(&session);
-        session.granted(self, &target.mapping).await?;
-        let (stream, its_use) = session.open(self, &target.mapping)?;
+        let using = self.session(target).await?;
+        self.0.rate_cap.applies_to(&using.session);
+        using.session.granted(self, &target.mapping).await?;
+        let (stream, its_use) = using.session.open(self, &target.mapping)?;
         Ok(Stream {
             stream,
-            _session: session,
+            _using: using,
             _rate_cap: self.0.rate_cap.clone(),
             _use: its_use,
         })

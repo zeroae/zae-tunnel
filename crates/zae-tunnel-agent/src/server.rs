@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeMap,
     future::Future,
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -20,20 +20,23 @@ use zae_tunnel_core::{
     tunnel::{self, Input, Role},
 };
 use zae_tunnel_native::{
-    Broker, WebSocket,
+    Broker, Connection, NotReopened, Reopened, WebSocket,
     driver::{self, Driver, Happened, Link, Stream},
 };
 use zae_tunnel_types::{LocalTarget, Mappings};
 
 use crate::{
     AGENT_VERSION, Error, Event, NotAKey, OwnList, Registration, Report, Service, Settings,
-    clock::{Backoff, wait},
+    clock::{Backoff, Moment, wait},
     error::words,
     key::EncryptionKey,
 };
 
 /// How long a connection to a mapping's target may take.
 const CONNECTING: Duration = Duration::from_secs(10);
+
+/// How often a session's first channel is tried.
+const ATTEMPTS: u32 = 4;
 
 /// How long the target of a stream has to take what came in before the session ended.
 const DRAINING: Duration = Duration::from_secs(10);
@@ -109,23 +112,52 @@ impl Server {
     }
 
     /// Serves a session until it ends. `open` is given the id that the session's channel
-    /// is asked for with, and gives the channel and its token. `Err` is where it could
-    /// not.
-    pub async fn serve<O, F>(&self, started: Started, open: O) -> Result<(), Error>
+    /// is asked for with, and gives the channel and its token, and others after it.
+    /// `over` is done once AWS says elsewhere that the session ended. `Err` is where it
+    /// had no channel.
+    pub async fn serve<O, F>(
+        &self,
+        started: Started,
+        open: O,
+        over: impl Future<Output = ()> + Send,
+    ) -> Result<(), Error>
     where
-        O: FnOnce(String) -> F,
-        F: Future<Output = Result<(WebSocket, String), Error>>,
+        O: Fn(String) -> F + Send + Sync,
+        F: Future<Output = Result<(WebSocket, String), Error>> + Send,
     {
         if self.list.plain_mapping(&started.properties).is_some() {
-            return self.serve_either(started, open).await;
+            return self.serve_either(started, open, over).await;
         }
         let role = self.role(&started);
         let (link, driver) = driver::session(role, self.settings.tunnel.clone());
-        let (socket, token) = open(driver.client_id()).await?;
+        let (socket, token) = self.first_channel(&open, driver.client_id()).await?;
         driver.handle(Input::Connected { token: &token });
-        self.serve_tunnel(started.session_id, (link, driver), socket)
+        self.serve_tunnel(started.session_id, (link, driver), socket, &open, over)
             .await;
         Ok(())
+    }
+
+    /// The session's first channel, tried a few times.
+    pub(crate) async fn first_channel<O, F>(
+        &self,
+        open: &O,
+        client_id: String,
+    ) -> Result<(WebSocket, String), Error>
+    where
+        O: Fn(String) -> F,
+        F: Future<Output = Result<(WebSocket, String), Error>>,
+    {
+        let mut backoff = Backoff::new(self.settings.retry);
+        let mut attempt = 1;
+        loop {
+            match open(client_id.clone()).await {
+                Err(error) if attempt < ATTEMPTS => {
+                    attempt += 1;
+                    wait(backoff.next(self.settings.longest(&error))).await;
+                }
+                opened => return opened,
+            }
+        }
     }
 
     /// The agent's end of a session with the tunnel layer.
@@ -142,16 +174,31 @@ impl Server {
         }
     }
 
-    /// Serves a session with the tunnel layer until it ends.
-    pub(crate) async fn serve_tunnel(
+    /// Serves a session with the tunnel layer until it ends, over the channel it has and
+    /// those that `open` gives after it.
+    pub(crate) async fn serve_tunnel<O, F>(
         &self,
         session_id: String,
         // The link keeps the session, which ends when its client or AWS ends it.
         (_link, mut driver): (Link, Driver),
-        mut socket: WebSocket,
-    ) {
+        socket: WebSocket,
+        open: &O,
+        over: impl Future<Output = ()> + Send,
+    ) where
+        O: Fn(String) -> F + Send + Sync,
+        F: Future<Output = Result<(WebSocket, String), Error>> + Send,
+    {
         let mut rate_cap = self.settings.configuration.rate_cap();
         driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
+        let client_id = driver.client_id();
+        let refused = Mutex::new(None);
+        let mut connection = Connection::new(socket, |_| {
+            let opening = open(client_id.clone());
+            async { self.reopened(opening.await, &refused) }
+        });
+        let mut over = pin!(over);
+        let mut told = false;
+
         let mut mappings = self.mappings.clone();
         let mut listed = true;
         let mut asking: Option<Asking<'_>> = None;
@@ -159,7 +206,7 @@ impl Server {
         let mut open = false;
         let ended = loop {
             tokio::select! {
-                happened = driver.next(Some(&mut socket)) => match happened {
+                happened = connection.next(&mut driver) => match happened {
                     Happened::Event(tunnel::Event::Open { .. }) => {
                         open = true;
                         self.say(Event::SessionOpen);
@@ -168,19 +215,20 @@ impl Server {
                         let asked = self.known().asked;
                         asking = Some(Box::pin(self.ask_for_keys(asked)));
                     }
-                    Happened::Event(_) | Happened::Unused => {}
+                    Happened::Event(_) | Happened::Unused | Happened::Reconnect => {}
                     Happened::Opened { stream, mapping } => {
                         let list = self.list.clone();
                         streams.spawn(async move { carry(stream, &list, &mapping).await });
                     }
-                    // A session goes on over another connection once there is something
-                    // to ask for one with.
-                    Happened::Reconnect => driver.handle(Input::Lost),
                     Happened::Ended(error) => break error,
                 },
                 keys = async { asking.as_mut().expect("it is there").await }, if asking.is_some() => {
                     asking = None;
                     driver.handle(Input::GrantKeys(keys));
+                }
+                () = &mut over, if !told => {
+                    told = true;
+                    driver.handle(Input::Lost);
                 }
                 changed = mappings.changed(), if listed => {
                     // Who says what they are is gone, and the tunnel is about to stop.
@@ -201,23 +249,24 @@ impl Server {
         });
         // The streams know, and have what came in.
         drop(driver);
-        self.end(&session_id, socket, over, streams).await;
+        self.end(&session_id, connection.into_socket(), over, streams)
+            .await;
     }
 
-    /// Ends a session, whose streams have what came in. AWS is told of it, unless it is
-    /// over.
+    /// Ends a session, whose streams have what came in. AWS is told of it over its
+    /// channel, unless it is over or has none.
     pub(crate) async fn end(
         &self,
         session_id: &str,
-        mut socket: WebSocket,
+        socket: Option<WebSocket>,
         over: bool,
         mut streams: JoinSet<()>,
     ) {
         let drained = async { while streams.join_next().await.is_some() {} };
         let ended = async {
-            if over {
+            let Some(mut socket) = socket.filter(|_| !over) else {
                 return;
-            }
+            };
             let frame = session::terminating(driver::now(), session_id, &mut driver::random);
             if socket.send(frame).await.is_ok() {
                 sleep(self.settings.settle).await;
@@ -225,6 +274,32 @@ impl Server {
             socket.close().await;
         };
         tokio::join!(timeout(DRAINING, drained), ended).0.ok();
+    }
+
+    /// What came of asking for another channel, where `refused` says since when AWS has
+    /// refused one. It may be what says that the session ended while the box was away.
+    fn reopened(
+        &self,
+        opened: Result<(WebSocket, String), Error>,
+        refused: &Mutex<Option<Moment>>,
+    ) -> Reopened {
+        let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let error = match opened {
+            Ok(opened) => {
+                *refused = None;
+                return Ok(opened);
+            }
+            Err(error) => error,
+        };
+        if !matches!(error, Error::Refused { .. }) {
+            *refused = None;
+            return Err(NotReopened::NotNow);
+        }
+        let since = refused.get_or_insert_with(Moment::now);
+        Err(match since.elapsed() >= self.settings.gone {
+            true => NotReopened::Gone,
+            false => NotReopened::NotNow,
+        })
     }
 
     /// Gives a session's core the mappings that there are now.

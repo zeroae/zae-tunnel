@@ -4,6 +4,7 @@
 
 mod ends;
 mod plain;
+mod recovery;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -27,7 +28,7 @@ use zae_tunnel_agent::{Configuration, Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Listening, Shown, Transferred, hold, show, transfer};
+use zae_tunnel_rust_example::{Cut, Listening, Shown, Transferred, cut, hold, show, transfer};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -101,6 +102,43 @@ async fn the_example_shows_what_crossed() {
     ends.state().refusals.insert("/sessions", (409, refusal));
     let error = show(ends.client.broker(), token, "home", "echo").await;
     assert_eq!(error, Err(Error::TunnelOffline("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_shows_a_transfer_that_a_cut_leaves_intact() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let seconds = Duration::from_secs(3);
+
+    let shown = cut(
+        ends.client.broker(),
+        token,
+        "home",
+        "echo",
+        seconds,
+        4 << 20,
+    )
+    .await;
+
+    let shown = shown.unwrap();
+    assert!(shown.resumes >= 1, "{shown:?}");
+    let expected = Cut {
+        cut: seconds,
+        sessions: 1,
+        sent: 4 << 20,
+        intact: true,
+        stayed_open: true,
+        ..shown
+    };
+    assert_eq!(shown, expected);
+    assert!(
+        shown
+            .to_string()
+            .ends_with("the connection stayed open: yes")
+    );
+    // The example ended its session as it was done.
+    assert_eq!(ends.state().terminated, [json!({"session": "session-1"})]);
 }
 
 #[tokio::test]
@@ -289,7 +327,7 @@ async fn clients_that_connect_at_the_same_time_share_a_session_and_the_next_afte
     let (stream, _, _) = connect().await;
     assert_eq!(ends.state().asked.len(), 1);
 
-    ends.cut();
+    ends.end_sessions();
     read_to_end(stream).await.unwrap_err();
     connect().await;
     assert_eq!(ends.state().asked.len(), 2);
@@ -538,7 +576,7 @@ async fn a_session_that_is_over_is_not_used_again() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
     let stream = ends.client.connect("home", "echo").await.unwrap();
-    ends.cut();
+    ends.end_sessions();
     read_to_end(stream).await.unwrap_err();
 
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
@@ -1121,7 +1159,7 @@ async fn a_stream_whose_session_is_gone_says_so_at_both_ends() {
     let mut had = [0; 5];
     connection.read_exact(&mut had).await.unwrap();
 
-    ends.cut();
+    ends.end_sessions();
 
     let error = read_to_end(stream).await.unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
@@ -1336,7 +1374,7 @@ async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
     connection.write_all(b"hello").await.unwrap();
     let mut answer = [0; 5];
     connection.read_exact(&mut answer).await.unwrap();
-    ends.cut();
+    ends.end_sessions();
     let lost = end_of(&mut connection).await;
     assert_eq!(lost, io::ErrorKind::ConnectionReset);
     let last = reported.all(3).await.pop().unwrap();
@@ -1397,7 +1435,7 @@ async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
     let (mut here, mut there) = through(&listener, &app).await;
     there.shutdown().await.unwrap();
     assert_eq!(here.read(&mut [0]).await.unwrap(), 0);
-    ends.cut();
+    ends.end_sessions();
     let lost = reported.all(1).await;
     assert!(matches!(lost[..], [Error::SessionLost(_)]), "{lost:?}");
     // Not every system tells of it before something is sent.

@@ -14,6 +14,12 @@
 //! to its `source`, and prints how long each way took. `RATE_CAP` is the most bytes a second
 //! that it sends. What the box sends is under the cap of the box's configuration.
 //!
+//! `zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]` sends 64 MiB
+//! through a listener for a mapping to an app that sends back what it gets, and has its
+//! own network carry nothing for so many seconds, 60 by default, once a quarter is back.
+//! It prints how many sessions were started and resumed, and whether all came back over a
+//! connection that stayed open.
+//!
 //! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
@@ -27,7 +33,8 @@ const USAGE: &str = "\
 usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
        zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...
        zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>
-       zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]";
+       zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]
+       zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -36,8 +43,15 @@ async fn main() -> ExitCode {
         [listens, broker, tunnel, mappings @ ..] if listens == "listen" && !mappings.is_empty() => {
             listen(broker, tunnel, mappings).await
         }
-        [broker, tunnel, mapping] if broker != "listen" && broker != "hold" => {
+        [broker, tunnel, mapping] if !["listen", "hold", "cut"].contains(&broker.as_str()) => {
             connect(broker, tunnel, mapping).await
+        }
+        [cuts, broker, tunnel, mapping, seconds @ ..] if cuts == "cut" && seconds.len() <= 1 => {
+            let seconds = seconds.first().map_or(Ok(60), |seconds| seconds.parse());
+            let Ok(seconds) = seconds else {
+                return usage();
+            };
+            cut(broker, tunnel, mapping, Duration::from_secs(seconds)).await
         }
         [holds, broker, tunnel, mapping, seconds] if holds == "hold" => {
             let Ok(seconds) = seconds.parse() else {
@@ -85,6 +99,21 @@ async fn connect(broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error>
     let shown = show(broker, token, tunnel, mapping).await?;
     println!("{shown}");
     Ok(())
+}
+
+async fn cut(broker: &str, tunnel: &str, mapping: &str, seconds: Duration) -> Result<(), Error> {
+    let sign_in = sign_in(broker)?;
+    let token = move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    };
+    let cut = zae_tunnel_rust_example::cut(broker, token, tunnel, mapping, seconds, 64 << 20);
+    let cut = cut.await?;
+    println!("{cut}");
+    match cut.sessions == 1 && cut.intact && cut.stayed_open {
+        true => Ok(()),
+        false => Err(Error::SessionLost("the transfer did not go on".into())),
+    }
 }
 
 async fn hold_for(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {

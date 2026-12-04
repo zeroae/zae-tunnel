@@ -106,3 +106,19 @@ received 10000000 bytes in 9.95 s: 1005025 bytes a second
 ```
 
 A cap lets a session send a tenth of a second's worth at once, after a pause, so a time is a little under what the cap implies. Without the last argument and the file, each way takes as long as the network does. `zae-tunnel connect --rate-cap 1000000` caps what a port of the command line's sends.
+
+### A network that carries nothing
+
+With `cut` it sends 64 MiB through such a port to `echo`, and once a quarter is back, its tap carries nothing for so many seconds, 60 by default, and drops the client's WebSocket, as a network that changes does. The client resumes its session when it can, and the transfer goes on. It exits with 1 when it started a second session, or when what came back is not what it sent:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example cut "$URL" home echo 60
+seconds the network carried nothing: 60
+sessions started: 1
+sessions resumed: 1
+bytes sent: 67108864
+all came back as they were sent: yes
+the connection stayed open: yes
+```
+
+The number of resumes can be more than one: the client asks again while the network carries nothing, and those asks are counted when it carries them.

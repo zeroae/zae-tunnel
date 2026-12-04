@@ -85,10 +85,13 @@ where
     if received != bytes {
         return Err(else_sent());
     }
+    let received = began.elapsed();
+    drop(stream);
+    client.close().await;
     Ok(Transferred {
         bytes,
         sent,
-        received: began.elapsed(),
+        received,
     })
 }
 

@@ -25,6 +25,8 @@ use tokio::sync::Notify;
 pub enum Fault {
     /// AWS refuses it, and says why.
     Refused,
+    /// AWS does not let the broker make it, and says so.
+    Denied,
     /// It reaches AWS, and nothing comes back.
     NoAnswer,
     /// The first time it reaches AWS, and what comes back is lost.
@@ -170,8 +172,12 @@ impl HttpConnector for Connector {
                 HttpConnectorFuture::ready(Ok(self.list(&request)))
             }
             None => self.aws.call(request),
-            Some(Fault::Refused) => {
-                let body = format!(r#"{{"__type":"ValidationException","message":"{SECRET}"}}"#);
+            Some(fault @ (Fault::Refused | Fault::Denied)) => {
+                let code = match fault {
+                    Fault::Denied => "AccessDeniedException",
+                    _ => "ValidationException",
+                };
+                let body = format!(r#"{{"__type":"{code}","message":"{SECRET}"}}"#);
                 let status = StatusCode::try_from(400).unwrap();
                 let answer = HttpResponse::new(status, SdkBody::from(body));
                 HttpConnectorFuture::ready(Ok(answer))

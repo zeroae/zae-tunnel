@@ -473,6 +473,11 @@ impl<R: FnMut(&mut [u8])> Session<R> {
         Some(self.clock.elapsed().saturating_sub(self.link.quiet()?))
     }
 
+    /// For how many milliseconds the other end has not been heard.
+    pub(crate) fn unheard(&self) -> u64 {
+        self.clock.elapsed().saturating_sub(self.link.heard_at())
+    }
+
     /// Says again that the last message came in, so that an agent which has stopped
     /// sending hears that the client is there.
     pub(crate) fn acknowledge_again(&mut self) {

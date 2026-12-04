@@ -48,6 +48,8 @@ where
         }
         echoes += 1;
     }
+    drop(stream);
+    client.close().await;
     let count = Count {
         sessions: tap.sessions(),
         further_grants: tap.further_grants(),

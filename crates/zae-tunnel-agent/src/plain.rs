@@ -1,7 +1,7 @@
 //! What serves a session that the box lets in without the tunnel layer: see
 //! [Plain access](crate::OwnList#plain-access).
 
-use std::future::Future;
+use std::{future::Future, pin::pin};
 
 use tokio::{
     task::JoinSet,
@@ -26,10 +26,15 @@ use crate::{
 impl Server {
     /// Serves a session whose document names a mapping that has plain access, until it
     /// ends. Its client may have a grant all the same.
-    pub(crate) async fn serve_either<O, F>(&self, started: Started, open: O) -> Result<(), Error>
+    pub(crate) async fn serve_either<O, F>(
+        &self,
+        started: Started,
+        open: O,
+        over: impl Future<Output = ()> + Send,
+    ) -> Result<(), Error>
     where
-        O: FnOnce(String) -> F,
-        F: Future<Output = Result<(WebSocket, String), Error>>,
+        O: Fn(String) -> F + Send + Sync,
+        F: Future<Output = Result<(WebSocket, String), Error>> + Send,
     {
         let role = session::Role::Agent {
             version: AGENT_VERSION.into(),
@@ -42,11 +47,12 @@ impl Server {
             ..session::Settings::default()
         };
         let mut arriving = Arriving::new(role, settings);
-        let (mut socket, token) = open(arriving.client_id()).await?;
+        let (mut socket, token) = self.first_channel(&open, arriving.client_id()).await?;
         arriving.handle(arrival::Input::Connected { token: &token });
 
         let named = || self.list.plain_mapping(&started.properties);
         let mut look = self.looks();
+        let mut over = pin!(over);
         let mapping = loop {
             tokio::select! {
                 event = arriving.next(&mut socket) => match event {
@@ -56,11 +62,17 @@ impl Server {
                     arrival::Event::Ended(error) => {
                         self.say(Event::SessionRefused(words(&error.to_string())));
                         let streams = JoinSet::new();
-                        self.end(&started.session_id, socket, is_over(&error), streams)
+                        self.end(&started.session_id, Some(socket), is_over(&error), streams)
                             .await;
                         return Ok(());
                     }
                 },
+                () = &mut over => {
+                    self.say(Event::SessionRefused("AWS ended it".into()));
+                    self.end(&started.session_id, Some(socket), true, JoinSet::new())
+                        .await;
+                    return Ok(());
+                }
                 _ = look.tick() => if named().is_none() {
                     break None;
                 }
@@ -68,14 +80,15 @@ impl Server {
         };
         match mapping {
             Some(mapping) => {
-                self.serve_plain(started, mapping, arriving.into_plain(), socket)
+                self.serve_plain(started, mapping, arriving.into_plain(), socket, over)
                     .await;
             }
             // It waits no longer for a client to say what it has no grant for.
             None => {
                 let role = self.role(&started);
                 let tunnel = arriving.into_tunnel(role, self.settings.tunnel.clone());
-                self.serve_tunnel(started.session_id, tunnel, socket).await;
+                self.serve_tunnel(started.session_id, tunnel, socket, &open, over)
+                    .await;
             }
         }
         Ok(())
@@ -88,6 +101,7 @@ impl Server {
         mapping: MappingName,
         mut driver: Driver,
         mut socket: WebSocket,
+        over: impl Future<Output = ()> + Send,
     ) {
         self.say(Event::PlainSessionOpen(mapping.as_str().to_owned()));
         let target = || self.list.plain_target(&mapping, &started.properties);
@@ -95,8 +109,11 @@ impl Server {
         let mut rate_cap = self.settings.configuration.rate_cap();
         driver.handle(plain::Input::RateCap(*rate_cap.borrow_and_update()));
         let mut streams = JoinSet::new();
+        let mut over = pin!(over);
         let ended = loop {
             tokio::select! {
+                // AWS says that it ended.
+                () = &mut over => break Some(plain::Error::Session(session::Error::Lost)),
                 happened = driver.next(&mut socket) => match happened {
                     Happened::Opened(stream) => match target() {
                         Some(target) => {
@@ -124,7 +141,8 @@ impl Server {
         let over = matches!(&ended, Some(plain::Error::Session(error)) if is_over(error));
         // The streams know, and have what came in.
         drop(driver);
-        self.end(&started.session_id, socket, over, streams).await;
+        self.end(&started.session_id, Some(socket), over, streams)
+            .await;
     }
 
     /// When to look again at what the box decides, from now.

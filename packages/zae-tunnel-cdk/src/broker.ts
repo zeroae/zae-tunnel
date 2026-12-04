@@ -311,7 +311,7 @@ export class Broker extends Construct {
         // Only those that this role itself started: AWS tags each session with the
         // `aws:userid` of whoever did.
         new iam.PolicyStatement({
-          actions: ["ssm:TerminateSession"],
+          actions: ["ssm:ResumeSession", "ssm:TerminateSession"],
           resources: [arn("session/*")],
           conditions: {
             StringEquals: {

@@ -6,28 +6,47 @@ use std::{
         Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use ::http::{Method, Request, StatusCode};
 use serde_json::json;
+use tokio::time::timeout;
 use zae_tunnel_core::{
     grant::Refusal,
     session,
     tunnel::{self, CallError, Event, Input, PROTOCOLS, Role, Settings},
 };
 use zae_tunnel_native::{
-    WebSocket, ask_for_websocket,
+    Connection, NotReopened, Reopened, WebSocket, ask_for_websocket,
     driver::{self, Driver, GrantError, Happened, Link, Stream},
 };
 use zae_tunnel_types::{
-    FurtherGrant, GrantRequest, MappingName, SessionId, SessionRequest, StartedSession, Target,
+    FurtherGrant, GrantRequest, KnownSession, MappingName, ResumedSession, SessionId,
+    SessionRequest, StartedSession, Target,
 };
 
-use crate::{AccessToken, Client, Error, error::words, rate::RateCaps};
+use crate::{
+    AccessToken, Client, Error,
+    backoff::Turn,
+    caller::Caller,
+    error::words,
+    kept::{Alive, Kept, Life, Using},
+    rate::RateCaps,
+    shared::person_of,
+};
 
 /// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
 /// client that this one was last checked against, and reports as its own.
 const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
+
+/// How long the agent may not be heard before its session is lost. AWS ends one that
+/// nothing crosses after 20 minutes, and keeps for good one whose client pings an agent
+/// that has started anew.
+const AWAY: Duration = Duration::from_secs(25 * 60);
+
+/// How long the broker may take to end a session.
+const TERMINATING: Duration = Duration::from_secs(5);
 
 /// A session that is open. It lasts while it is kept, or one of its streams.
 pub(crate) struct Session {
@@ -36,6 +55,7 @@ pub(crate) struct Session {
     id: SessionId,
     /// No other client is to have it from now on.
     unshared: AtomicBool,
+    life: Arc<Life>,
     pub(crate) rate_caps: RateCaps,
     uses: Mutex<Vec<Weak<Use>>>,
 }
@@ -44,7 +64,7 @@ pub(crate) struct Session {
 pub(crate) struct Use {
     mapping: MappingName,
     /// Who opened it, and calls the broker for it.
-    caller: Client,
+    caller: Arc<Caller>,
 }
 
 impl Session {
@@ -78,7 +98,7 @@ impl Session {
         token: &AccessToken,
         mapping: MappingName,
     ) -> Result<(), Error> {
-        let grant = self.fetch(client, token, &mapping).await?;
+        let grant = self.fetch(&client.0.caller, token, &mapping).await?;
         if self.link.holds_grant(mapping.as_str()) {
             return Ok(());
         }
@@ -92,7 +112,7 @@ impl Session {
 
     async fn fetch(
         &self,
-        client: &Client,
+        caller: &Caller,
         token: &AccessToken,
         mapping: &MappingName,
     ) -> Result<String, Error> {
@@ -100,7 +120,7 @@ impl Session {
             session: self.id.clone(),
             mapping: mapping.clone(),
         };
-        let FurtherGrant { grant } = client
+        let FurtherGrant { grant } = caller
             .call_with(token, Method::POST, "/grants", Some(json!(request)))
             .await?;
         Ok(grant)
@@ -124,8 +144,8 @@ impl Session {
     }
 
     /// Those who have a stream to a mapping, each once.
-    fn callers(&self, mapping: &str) -> Vec<Client> {
-        let mut callers: Vec<Client> = Vec::new();
+    fn callers(&self, mapping: &str) -> Vec<Arc<Caller>> {
+        let mut callers: Vec<Arc<Caller>> = Vec::new();
         for its_use in self
             .uses
             .lock()
@@ -135,8 +155,7 @@ impl Session {
             let Some(its_use) = its_use.upgrade() else {
                 continue;
             };
-            let token = &its_use.caller.0.access_token;
-            let known = |it: &Client| Arc::ptr_eq(&it.0.access_token, token);
+            let known = |it: &Arc<Caller>| Arc::ptr_eq(it, &its_use.caller);
             if its_use.mapping.as_str() == mapping && !callers.iter().any(known) {
                 callers.push(its_use.caller.clone());
             }
@@ -159,6 +178,15 @@ impl Session {
         self.unshared.store(true, Ordering::Relaxed);
     }
 
+    pub(crate) fn life(&self) -> &Arc<Life> {
+        &self.life
+    }
+
+    /// Ends it at once, whoever uses it.
+    pub(crate) fn close(&self) {
+        self.link.close();
+    }
+
     /// Sends at the cap that it has now.
     pub(crate) fn cap(&self) {
         self.rate_caps.cap(&self.link);
@@ -172,7 +200,7 @@ impl Session {
     ) -> Result<(Stream, Arc<Use>), Error> {
         let its_use = Arc::new(Use {
             mapping: mapping.clone(),
-            caller: client.caller(),
+            caller: client.0.caller.clone(),
         });
         // It is known before the core may ask for a grant for it.
         let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
@@ -199,20 +227,30 @@ impl fmt::Debug for Session {
 impl Client {
     /// The session to a mapping's tunnel. If the client has none, it joins that of another
     /// client of the person's, or starts one, with a grant for the mapping.
-    pub(crate) async fn session(&self, target: &Target) -> Result<Arc<Session>, Error> {
+    pub(crate) async fn session(&self, target: &Target) -> Result<Using, Error> {
         let join = || {
             let (client, target) = (self.clone(), target.clone());
+            let starting = self.starting();
             async move {
+                let _starting = starting;
                 let joined = client.join(&target).await;
-                joined.map_err(|why| (target.mapping, why))
+                let kept = joined.map(|session| client.keep(session));
+                kept.map_err(|why| (target.mapping, why))
             }
         };
-        let goes_on = |session: &Arc<Session>| !session.is_over();
+        let goes_on = |kept: &Arc<Kept>| kept.goes_on();
         loop {
+            if self.is_closed() {
+                return Err(closed());
+            }
             let sessions = &self.0.sessions;
             let joined = sessions.get(target.tunnel.clone(), goes_on, join).await;
             match joined.unwrap_or_else(|| Err((target.mapping.clone(), stopped()))) {
-                Ok(session) => return Ok(session),
+                Ok(kept) => {
+                    if let Some(using) = kept.using() {
+                        return Ok(using);
+                    }
+                }
                 // It is true of the mapping that somebody else wanted.
                 Err((mapping, Error::NoSuchMapping(_))) if mapping != target.mapping => {}
                 Err((_, why)) => return Err(why),
@@ -220,63 +258,135 @@ impl Client {
         }
     }
 
-    /// Starts a session, with a grant for a mapping. It is there once the agent has let
-    /// the client in, and lasts while it is kept, or one of its streams.
+    /// Starts a session, with a grant for a mapping, when its turn has come. It is there
+    /// once the agent has let the client in, and lasts while it is kept, or one of its
+    /// streams.
     pub(crate) async fn start(
         &self,
-        token: &AccessToken,
+        token: AccessToken,
         target: &Target,
+        turn: &Turn,
     ) -> Result<Arc<Session>, Error> {
+        let waited = tokio::select! {
+            waited = turn.come() => waited,
+            () = self.closed() => return Err(closed()),
+        };
+        let token = match waited {
+            false => token,
+            // The one before may have run out, and somebody else signed in.
+            true => {
+                let current = self.access_token().await?;
+                if person_of(&current) != person_of(&token) {
+                    return Err(Error::SignInNeeded("another person signed in".into()));
+                }
+                current
+            }
+        };
         let version = VERSION.into();
-        let (link, mut driver) = driver::session(Role::Client { version }, Settings::default());
+        let (link, driver) = driver::session(Role::Client { version }, Settings::default());
         let request = SessionRequest {
             target: target.clone(),
             client_key: link.client_key().expect("a client's core has a key"),
             protocols: PROTOCOLS.to_vec(),
         };
-        let started: StartedSession = self
-            .call_with(token, Method::POST, "/sessions", Some(json!(request)))
+        let opened = self.open_session(&token, request, driver).await;
+        match &opened {
+            Ok(_) => turn.opened(),
+            // Nothing was started, for a reason that is not the tunnel's.
+            Err(Error::SignInNeeded(_) | Error::NoSuchMapping(_)) => {}
+            Err(_) => turn.ended(),
+        }
+        let (id, driver, socket) = opened?;
+        let life = Life::new();
+        let session = Arc::new(Session {
+            link,
+            id: id.clone(),
+            unshared: AtomicBool::new(false),
+            life: life.clone(),
+            rate_caps: RateCaps::default(),
+            uses: Mutex::default(),
+        });
+        let carried = Carried {
+            caller: self.0.caller.clone(),
+            id,
+            session: Arc::downgrade(&session),
+            gone: AtomicBool::new(false),
+            turn: turn.clone(),
+            alive: Alive(life),
+        };
+        tokio::spawn(carried.run(driver, socket));
+        Ok(session)
+    }
+
+    /// Has the broker start a session, and the agent let the client in.
+    async fn open_session(
+        &self,
+        token: &AccessToken,
+        request: SessionRequest,
+        mut driver: Driver,
+    ) -> Result<(SessionId, Driver, WebSocket), Error> {
+        let caller = &self.0.caller;
+        let request = Some(json!(request));
+        let started: StartedSession = caller
+            .call_with(token, Method::POST, "/sessions", request)
             .await?;
         driver.handle(Input::Grant {
             grant: &started.grant,
             tunnel_key: started.tunnel_key,
         });
-        let mut socket = self.open_stream(&started.stream_url).await?;
-        driver.handle(Input::Connected {
-            token: &started.token,
-        });
-        loop {
-            match driver.next(Some(&mut socket)).await {
-                Happened::Event(Event::Open { .. }) => break,
-                Happened::Reconnect => {
-                    let why = "the connection closed before the agent answered";
-                    return Err(Error::SessionLost(why.into()));
+        let let_in = async {
+            let mut socket = caller.open_stream(&started.stream_url).await?;
+            driver.handle(Input::Connected {
+                token: &started.token,
+            });
+            loop {
+                match driver.next(Some(&mut socket)).await {
+                    Happened::Event(Event::Open { .. }) => return Ok(socket),
+                    Happened::Reconnect => {
+                        let why = "the connection closed before the agent answered";
+                        return Err(Error::SessionLost(why.into()));
+                    }
+                    Happened::Ended(error) => return Err(ended(error)),
+                    Happened::Event(_) | Happened::Opened { .. } | Happened::Unused => {}
                 }
-                Happened::Ended(error) => return Err(ended(error)),
-                Happened::Event(_) | Happened::Opened { .. } | Happened::Unused => {}
+            }
+        };
+        let opened = tokio::select! {
+            opened = let_in => opened,
+            () = self.closed() => Err(closed()),
+        };
+        match opened {
+            Ok(socket) => Ok((started.session, driver, socket)),
+            Err(error) => {
+                caller.terminate(&started.session).await;
+                Err(error)
             }
         }
-        let session = Arc::new(Session {
-            link,
-            id: started.session,
-            unshared: AtomicBool::new(false),
-            rate_caps: RateCaps::default(),
-            uses: Mutex::default(),
-        });
-        tokio::spawn(carry(driver, socket, Arc::downgrade(&session)));
-        Ok(session)
+    }
+}
+
+impl Caller {
+    /// Has the broker end a session, as far as that can be done.
+    async fn terminate(&self, session: &SessionId) {
+        let request = KnownSession {
+            session: session.clone(),
+        };
+        let request = Some(json!(request));
+        let terminated = self.call::<KnownSession>(Method::POST, "/terminate", request);
+        // AWS ends one that nothing crosses.
+        let _ = timeout(TERMINATING, terminated).await;
     }
 
     /// Opens the WebSocket at a session's stream address.
     async fn open_stream(&self, stream_url: &str) -> Result<WebSocket, Error> {
         let wrong = |why: &str| {
-            let broker = self.0.broker.as_str();
+            let broker = self.broker.as_str();
             Error::BrokerUnreachable(format!("{broker} answered {why}"))
         };
         // It is reached with TLS, unless it is on this machine, as its broker is.
         let url = match stream_url.split_once("://") {
             Some(("wss", rest)) => format!("https://{rest}"),
-            Some(("ws", rest)) if self.0.broker.is_this_machine() => format!("http://{rest}"),
+            Some(("ws", rest)) if self.broker.is_this_machine() => format!("http://{rest}"),
             _ => return Err(wrong("no address of a session's stream")),
         };
         let parsed = url::Url::parse(&url);
@@ -289,7 +399,6 @@ impl Client {
         ask_for_websocket(&mut request);
         let lost = Error::SessionLost;
         let (answer, socket) = self
-            .0
             .http
             .websocket(request)
             .await
@@ -303,24 +412,73 @@ impl Client {
     }
 }
 
-/// Carries a session until nobody uses it, or it is over.
-async fn carry(mut driver: Driver, mut socket: WebSocket, session: Weak<Session>) {
-    loop {
-        match driver.next(Some(&mut socket)).await {
-            Happened::Unused | Happened::Ended(_) => break,
-            // A session goes on over another connection once there is something to ask
-            // for one with.
-            Happened::Reconnect => driver.handle(Input::Lost),
-            Happened::Event(Event::GrantNeeded { mapping }) => {
-                if let Some(session) = session.upgrade() {
-                    tokio::spawn(async move { session.renew(&mapping).await });
+/// What carries a session.
+struct Carried {
+    caller: Arc<Caller>,
+    id: SessionId,
+    session: Weak<Session>,
+    /// The broker says that the person does not have it.
+    gone: AtomicBool,
+    turn: Turn,
+    alive: Alive,
+}
+
+impl Carried {
+    /// Carries the session until nobody uses it, it is closed or it is gone, and has the
+    /// broker end it.
+    async fn run(self, mut driver: Driver, socket: WebSocket) {
+        let mut connection = Connection::new(socket, |unheard| self.resume(unheard));
+        loop {
+            match connection.next(&mut driver).await {
+                Happened::Unused => driver.close(),
+                Happened::Ended(_) => break,
+                Happened::Event(Event::GrantNeeded { mapping }) => {
+                    if let Some(session) = self.session.upgrade() {
+                        tokio::spawn(async move { session.renew(&mapping).await });
+                    }
                 }
+                Happened::Event(_) | Happened::Opened { .. } | Happened::Reconnect => {}
             }
-            Happened::Event(_) | Happened::Opened { .. } => {}
         }
+        drop(driver);
+        self.turn.ended();
+        let goodbye = async {
+            if let Some(socket) = connection.into_socket() {
+                socket.close().await;
+            }
+        };
+        let end = async {
+            if !self.gone.load(Ordering::Relaxed) {
+                self.caller.terminate(&self.id).await;
+            }
+        };
+        tokio::join!(goodbye, end);
+        drop(self.alive);
     }
-    drop(driver);
-    socket.close().await;
+
+    /// Opens another connection of the session.
+    async fn resume(&self, unheard: Duration) -> Reopened {
+        if unheard >= AWAY {
+            return Err(NotReopened::Gone);
+        }
+        let request = KnownSession {
+            session: self.id.clone(),
+        };
+        let request = Some(json!(request));
+        let resumed = self.caller.call(Method::POST, "/resume", request).await;
+        let ResumedSession { stream_url, token } = match resumed {
+            Ok(resumed) => resumed,
+            Err(Error::SessionLost(_) | Error::SignInNeeded(_)) => {
+                self.gone.store(true, Ordering::Relaxed);
+                return Err(NotReopened::Gone);
+            }
+            Err(_) => return Err(NotReopened::NotNow),
+        };
+        let socket = self.caller.open_stream(&stream_url).await;
+        socket
+            .map(|socket| (socket, token))
+            .map_err(|_| NotReopened::NotNow)
+    }
 }
 
 /// Why the agent did not let the client in.
@@ -347,6 +505,10 @@ fn not_taken(error: CallError) -> Error {
         }
         error => Error::SessionLost(error.to_string()),
     }
+}
+
+pub(crate) fn closed() -> Error {
+    Error::SessionLost("the client is closed".into())
 }
 
 pub(crate) fn stopped() -> Error {

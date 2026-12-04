@@ -941,7 +941,7 @@ test("the broker's role may do what the broker does and nothing more", () => {
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:document/{SessionDocument}",
     },
     {
-      Action: "ssm:TerminateSession",
+      Action: ["ssm:ResumeSession", "ssm:TerminateSession"],
       Resource:
         "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:session/*",
       // IAM's own, for who calls.

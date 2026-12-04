@@ -51,6 +51,12 @@ async fn no_registration_code_no_signature_and_nothing_that_opens_a_session_is_l
     });
     let started = deployment.call(ALICE, "POST", "/sessions", &request).await;
     assert_eq!(started.status, 201, "{started:?}");
+    let known = json!({"session": started.body["session"]});
+    let resumed = deployment.call(ALICE, "POST", "/resume", &known).await;
+    assert_eq!(resumed.status, 200, "{resumed:?}");
+    deployment.faults.set("ResumeSession", Fault::Denied);
+    let denied = deployment.call(ALICE, "POST", "/resume", &known).await;
+    assert_eq!(denied.status, 503, "{denied:?}");
     deployment.faults.set("UpdateItem SET", Fault::Refused);
     deployment.faults.set("TerminateSession", Fault::Refused);
     let refused = deployment.call(ALICE, "POST", "/sessions", &request).await;
@@ -84,10 +90,17 @@ async fn no_registration_code_no_signature_and_nothing_that_opens_a_session_is_l
     assert!(logged.contains("TerminateSession: "), "{logged}");
     let opens = |member: &str| started.body[member].as_str().unwrap().to_owned();
     let opens = ["token", "grant", "stream_url"].map(opens);
+    let opens_again = |member: &str| resumed.body[member].as_str().unwrap().to_owned();
+    let opens_again = ["token", "stream_url"].map(opens_again);
     let codes = [code.activation_code.clone(), code.secret()];
     // What a node's call is signed with, which API Gateway passes on.
     let signed = ["a-credential", "a-session-token"].map(str::to_owned);
-    for secret in codes.iter().chain(&opens).chain(&signed) {
+    for secret in codes
+        .iter()
+        .chain(&opens)
+        .chain(&opens_again)
+        .chain(&signed)
+    {
         assert!(!logged.contains(secret), "{secret} is logged");
     }
 }

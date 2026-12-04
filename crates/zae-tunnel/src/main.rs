@@ -100,7 +100,10 @@
 //!   at `127.0.0.1` and the system picks it, unless `--port` and `--address` say otherwise.
 //!   `--rate-cap` is the most bytes a second that it sends to the box, with no limit by
 //!   default.
-//!   No session is started before the first connection, which the others share.
+//!   No session is started before the first connection, which the others share. The
+//!   session is kept until the command is stopped, through a network that drops for a
+//!   while or a machine that sleeps, and then it is ended. After one that ended or could
+//!   not start, the next waits, longer each time up to a minute.
 //!
 //! A command that fails says why and exits with 1. Those of the second kind print an
 //! error of `zae_tunnel_client::Error` by its name, as in `sign-in needed: not signed
@@ -378,6 +381,9 @@ async fn connect(
     let written = writeln!(io::stdout(), "{address}");
     written.map_err(|error| format!("the output cannot be written: {error}"))?;
     stop.await;
+    // What it connected ends with its session, which is not left live in the account.
+    drop(listener);
+    client.close().await;
     farewell()
 }
 

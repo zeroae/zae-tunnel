@@ -3,10 +3,11 @@
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use zae_tunnel_types::{
-    CountedCode, FurtherGrant, GrantRequest, Host, Kept, LocalTarget, Mapping, MappingName,
-    Mappings, MappingsError, NotACode, NotAHost, NotAMappingName, NotAName, NotATarget, Owner,
-    Protocol, PublicKey, RegistrationCode, Reported, SessionId, SessionRecord, SessionRequest,
-    StartedSession, Target, Tunnel, TunnelId, TunnelName, TunnelRecord, TunnelReport,
+    CountedCode, FurtherGrant, GrantRequest, Host, Kept, KnownSession, LocalTarget, Mapping,
+    MappingName, Mappings, MappingsError, NotACode, NotAHost, NotAMappingName, NotAName,
+    NotATarget, Owner, Protocol, PublicKey, RegistrationCode, Reported, ResumedSession, SessionId,
+    SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId, TunnelName,
+    TunnelRecord, TunnelReport,
 };
 
 #[test]
@@ -365,6 +366,21 @@ fn a_further_grant_is_asked_for_by_session_and_mapping_and_is_in_no_debug_print(
     let grant: FurtherGrant = serde_json::from_value(json.clone()).unwrap();
     assert_eq!(serde_json::to_value(&grant).unwrap(), json);
     assert!(!format!("{grant:?}").contains("a.signed.grant"));
+}
+
+#[test]
+fn what_opens_a_resumed_session_is_in_no_debug_print() {
+    let json = json!({"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11"});
+    let request: KnownSession = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&request).unwrap(), json);
+
+    let json = json!({"stream_url": "wss://example.com/stream", "token": "a-token"});
+    let resumed: ResumedSession = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&resumed).unwrap(), json);
+    let printed = format!("{resumed:?}");
+    for secret in ["a-token", "wss://"] {
+        assert!(!printed.contains(secret), "{printed}");
+    }
 }
 
 fn mapping(name: &str, target: &str) -> Mapping {

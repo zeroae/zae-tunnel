@@ -191,6 +191,11 @@ impl Core {
         self.poll(now);
     }
 
+    pub fn close(&mut self, now: u64) {
+        self.tunnel.close(time(now));
+        self.poll(now);
+    }
+
     /// Reads what there is of a stream.
     pub fn read(&mut self, now: u64, stream: StreamId) {
         let mut buffer = [0; 4096];

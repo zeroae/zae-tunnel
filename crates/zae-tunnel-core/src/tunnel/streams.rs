@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     grant::Refusal,
-    yamux::{self, Limits, Multiplexer, Read, StreamId},
+    yamux::{self, GoAway, Limits, Multiplexer, Read, StreamId},
 };
 
 /// What happened to a stream.
@@ -126,6 +126,11 @@ impl Streams {
     /// it answers with will do.
     pub(super) fn ping(&mut self) {
         self.mux.ping(0);
+    }
+
+    /// Tells the other end that they are over.
+    pub(super) fn go_away(&mut self) {
+        self.mux.go_away();
     }
 
     /// Takes what the other end says of the messages it takes.
@@ -248,7 +253,11 @@ impl Streams {
         if messages && let Some(message) = self.reserved.next(&mut self.mux)? {
             return Ok(Some(Happened::Message(message)));
         }
-        let Some(event) = self.mux.next_event().map_err(Error::Streams)? else {
+        let event = self.mux.next_event().map_err(|error| match error {
+            yamux::Error::GoAway(GoAway::Normal) => Error::Closed,
+            error => Error::Streams(error),
+        })?;
+        let Some(event) = event else {
             return Ok(None);
         };
         let event = match event {
