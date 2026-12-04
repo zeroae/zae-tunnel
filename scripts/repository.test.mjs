@@ -434,15 +434,42 @@ test("after each deploy, the deploy starts the examples' own workflow, and holds
   ]);
 });
 
-test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, one at a time", () => {
+test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, or every week, one at a time", () => {
   const { on, permissions, concurrency, defaults, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
-  // another workflow.
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
-  const { system } = on.workflow_dispatch.inputs;
+  // another workflow. And the full list's, every week.
+  assert.deepEqual(Object.keys(on), ["workflow_dispatch", "schedule"]);
+  const { system, list } = on.workflow_dispatch.inputs;
   assert.deepEqual(system.options, ["linux", "windows", "macos"]);
   assert.equal(system.default, "linux");
+  assert.deepEqual(list.options, ["subset", "full"]);
+  assert.equal(list.default, "subset");
+  assert.equal(on.schedule.length, 1);
+  // A day of the week, once a week.
+  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
+  // A scheduled run has no inputs: it runs the full list, on Linux.
+  assert.equal(
+    jobs.run.env.LIST,
+    "${{ github.event_name == 'schedule' && 'full' || inputs.list }}",
+  );
+  for (const job of [jobs.build, jobs.run]) {
+    assert.match(
+      job["runs-on"],
+      /^\$\{\{ \(inputs\.system \|\| 'linux'\) != 'linux' && /,
+    );
+  }
+  const linuxAlone = jobs.run.steps[0];
+  assert.equal(
+    linuxAlone.if,
+    "env.LIST == 'full' && (inputs.system || 'linux') != 'linux'",
+  );
+  assert.match(linuxAlone.run, /exit 1/);
+  // Long enough for the quiet stream's 25 minutes, and the rest.
+  assert.equal(
+    jobs.run["timeout-minutes"],
+    "${{ (github.event_name == 'schedule' || inputs.list == 'full') && 75 || 20 }}",
+  );
   assert.deepEqual(permissions, { contents: "read" });
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {
@@ -473,7 +500,14 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
   );
   assert.equal(
     steps(run).at(-1),
-    'node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
+    [
+      'if [[ "$LIST" == full ]]; then',
+      '  node scripts/examples/run.mjs --full "$RUNNER_TEMP/examples"',
+      "else",
+      '  node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
+      "fi",
+      "",
+    ].join("\n"),
   );
   const download = run.steps.find(({ uses }) =>
     uses?.startsWith("actions/download-artifact@"),

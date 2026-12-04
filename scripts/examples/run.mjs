@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// The short subset of the examples, against the test deployment: the run that every
-// merge to `main` makes after its deploy, and that can be started by hand on Windows
-// and macOS (.github/workflows/examples.yml).
+// The examples against the test deployment (.github/workflows/examples.yml): the short
+// subset, which every merge to `main` runs after its deploy and which can be started by
+// hand on Windows and macOS, or the full list (`--full`, ./full.mjs), which runs every
+// week and on request, on Linux.
 //
-//   node scripts/examples/run.mjs <folder of the programs>
+//   node scripts/examples/run.mjs [--full [--only <check>,...] [--enforce-speed]] <folder>
 //
 // The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
 // built for this machine; `python`, the Python package installed for it
@@ -24,14 +25,16 @@
 //    listens and connects through the npm package; and the browser example, whose page
 //    in headless Chromium signs in on the hosted page, holds a WebSocket and moves
 //    100 MB each way through `fetch`, at http://localhost:8080, which the test
-//    deployment lists;
+//    deployment lists; or the full list's checks;
 // 5. removes the tunnel, also when a check failed, and checks that nothing is left: no
 //    tunnel, no managed node and no live session;
 // 6. counts the sessions it started from what AWS lists, and fails when the number is
 //    not the expected one.
 //
 // The rate and the echo's delay are printed and added to the run's summary, and not
-// enforced. A failed check or step makes it exit with 1.
+// enforced, unless `--enforce-speed` asks for that, as the owner's own machine does
+// before a release. A failed check or step makes it exit with 1. `--only` runs some of
+// the full list's checks, for one who works on them.
 import {
   appendFileSync,
   mkdtempSync,
@@ -43,6 +46,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { freshPassword, nodeKnown, sessions, stackOutputs } from "./aws.mjs";
+import { checksOf, MORE_MAPPINGS, options, runFull } from "./full.mjs";
 import {
   answersEcho,
   content,
@@ -76,7 +80,7 @@ const BROWSER_BYTES = 100 << 20;
  * command line's port, one for the Node example's port and stream, and one for the
  * browser example's tab.
  */
-const EXPECTED_SESSIONS = 5;
+const SUBSET_SESSIONS = 5;
 
 const PYTHON_EXAMPLE = fileURLToPath(
   new URL("../../examples/python/example.py", import.meta.url),
@@ -88,11 +92,16 @@ const SETTLING = 120_000;
 const log = (line) => console.error(line);
 const record = {};
 
-async function main([folder]) {
-  if (!folder)
-    throw new Error(
-      "usage: node scripts/examples/run.mjs <folder of the programs>",
-    );
+async function main(argv) {
+  const { folder, full, enforceSpeed, only } = options(argv);
+  const checks = full ? checksOf(only) : [];
+  const expected = full
+    ? checks.reduce((sum, check) => sum + check.sessions, 0)
+    : SUBSET_SESSIONS;
+  record.list = full
+    ? `the full list${only ? `: ${only.join(", ")}` : ""}`
+    : "the short subset";
+  record.speedEnforced = enforceSpeed;
   const exe = process.platform === "win32" ? ".exe" : "";
   const program = (name) => join(folder, `${name}${exe}`);
   const work = mkdtempSync(join(tmpdir(), "zae-tunnel-examples-"));
@@ -206,6 +215,9 @@ async function main([folder]) {
     for (const service of ["echo", "sink", "source", "http"]) {
       await zae(box, "mapping", "add", name, service, String(ports[service]));
     }
+    for (const mapping of full ? MORE_MAPPINGS : []) {
+      await zae(box, "mapping", "add", name, mapping, String(ports.echo));
+    }
     const agent = start("agent", program("zae-tunnel"), ["run"], {
       env: env(box),
       log,
@@ -220,131 +232,174 @@ async function main([folder]) {
     };
 
     // 4. The examples.
-    await check("the Rust example's short subset", async () => {
+    if (full) {
+      const rust = program("zae-tunnel-rust-example");
       await appAnswers();
-      const { stdout } = await run(
-        program("zae-tunnel-rust-example"),
-        ["subset", broker, name, "echo", "sink", "source", String(RUST_BYTES)],
-        { env: env(me), timeout: 300_000 },
+      await runFull(
+        {
+          broker,
+          tunnel: name,
+          node,
+          since,
+          registration,
+          document: outputs.SessionDocument,
+          work,
+          record,
+          enforceSpeed,
+          log,
+          check,
+          onBox: (...args) => zae(box, ...args),
+          rust: async (args, { timeout = 300_000 } = {}) => {
+            const { stdout } = await run(rust, args, { env: env(me), timeout });
+            log(stdout.trim());
+            return stdout;
+          },
+          startRust: (label, args, { stdin = false } = {}) =>
+            start(label, rust, args, { env: env(me), log, stdin }),
+        },
+        checks,
       );
-      log(stdout.trim());
-      Object.assign(record, subsetRecord(stdout));
-    });
-
-    await check(
-      "the Python example: listen and connect under asyncio",
-      async () => {
-        await appAnswers();
-        const python = process.platform === "win32" ? "python" : "python3";
-        const { stdout } = await run(
-          python,
-          [PYTHON_EXAMPLE, broker, name, "echo"],
-          {
-            env: { ...env(me), PYTHONPATH: join(folder, "python") },
-            timeout: 120_000,
-          },
-        );
-        log(stdout.trim());
-      },
-    );
-
-    await check(
-      "the command line's example: `zae-tunnel connect` and `curl`",
-      async () => {
-        await appAnswers();
-        const port = start(
-          "connect",
-          program("zae-tunnel"),
-          ["connect", broker, name, "http"],
-          {
-            env: env(me),
-            log,
-          },
-        );
-        try {
-          const listening = await port.line(/^127\.0\.0\.1:\d+$/, 30_000);
-          const at = `http://${listening}`;
-          const expected = content(CURL_BYTES);
-          const curl = (...args) =>
-            run("curl", [
-              "--fail",
-              "--silent",
-              "--show-error",
-              "--max-time",
-              "120",
-              ...args,
-            ]);
-
-          const file = join(work, "source");
-          const began = Date.now();
-          await curl("--output", file, `${at}/source/${CURL_BYTES}`);
-          record.curlReceivedBytesPerSecond = Math.round(
-            CURL_BYTES / ((Date.now() - began) / 1000),
-          );
-          if (sha256(readFileSync(file)) !== sha256(expected)) {
-            throw new Error("what curl received is not the test app's content");
-          }
-          const { stdout } = await curl(
-            "--data-binary",
-            `@${file}`,
-            `${at}/sink`,
-          );
-          if (stdout !== report(expected)) {
-            throw new Error(
-              `the test app's sink reported ${JSON.stringify(stdout)}`,
-            );
-          }
-        } finally {
-          await port.stop();
-        }
-      },
-    );
-
-    await check(
-      "the Node example: `Client.listen` and `Client.connect`",
-      async () => {
+    }
+    if (!full)
+      await check("the Rust example's short subset", async () => {
         await appAnswers();
         const { stdout } = await run(
-          process.execPath,
+          program("zae-tunnel-rust-example"),
           [
-            join(folder, "node-example", "main.mjs"),
+            "subset",
             broker,
             name,
             "echo",
-            String(NODE_BYTES),
+            "sink",
+            "source",
+            String(RUST_BYTES),
           ],
           { env: env(me), timeout: 300_000 },
         );
         log(stdout.trim());
-      },
-    );
+        Object.assign(record, subsetRecord(stdout));
+      });
 
-    await check(
-      "the browser example: a page calls `fetch` and holds a `WebSocket`",
-      async () => {
-        await appAnswers();
-        const { runInBrowser } = await import(
-          pathToFileURL(join(folder, "browser-example", "run.mjs")).href
-        );
-        const result = await runInBrowser({
-          broker,
-          tunnel: name,
-          mapping: "http",
-          bytes: BROWSER_BYTES,
-          // The page's sign-in, as a person on the hosted page does.
-          signIn: (address) =>
-            codeOnPage(address, outputs.ExamplesUser, password),
-          log,
-        });
-        record.browserReceivedBytesPerSecond = result.receivedBytesPerSecond;
-        record.browserSentBytesPerSecond = result.sentBytesPerSecond;
-        if (!result.ok) {
-          throw new Error(
-            `the page found: ${result.lines.slice(-1)[0] ?? "nothing"}`,
+    if (!full)
+      await check(
+        "the Python example: listen and connect under asyncio",
+        async () => {
+          await appAnswers();
+          const python = process.platform === "win32" ? "python" : "python3";
+          const { stdout } = await run(
+            python,
+            [PYTHON_EXAMPLE, broker, name, "echo"],
+            {
+              env: { ...env(me), PYTHONPATH: join(folder, "python") },
+              timeout: 120_000,
+            },
           );
-        }
-      },
-    );
+          log(stdout.trim());
+        },
+      );
+
+    if (!full)
+      await check(
+        "the command line's example: `zae-tunnel connect` and `curl`",
+        async () => {
+          await appAnswers();
+          const port = start(
+            "connect",
+            program("zae-tunnel"),
+            ["connect", broker, name, "http"],
+            {
+              env: env(me),
+              log,
+            },
+          );
+          try {
+            const listening = await port.line(/^127\.0\.0\.1:\d+$/, 30_000);
+            const at = `http://${listening}`;
+            const expected = content(CURL_BYTES);
+            const curl = (...args) =>
+              run("curl", [
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--max-time",
+                "120",
+                ...args,
+              ]);
+
+            const file = join(work, "source");
+            const began = Date.now();
+            await curl("--output", file, `${at}/source/${CURL_BYTES}`);
+            record.curlReceivedBytesPerSecond = Math.round(
+              CURL_BYTES / ((Date.now() - began) / 1000),
+            );
+            if (sha256(readFileSync(file)) !== sha256(expected)) {
+              throw new Error(
+                "what curl received is not the test app's content",
+              );
+            }
+            const { stdout } = await curl(
+              "--data-binary",
+              `@${file}`,
+              `${at}/sink`,
+            );
+            if (stdout !== report(expected)) {
+              throw new Error(
+                `the test app's sink reported ${JSON.stringify(stdout)}`,
+              );
+            }
+          } finally {
+            await port.stop();
+          }
+        },
+      );
+
+    if (!full)
+      await check(
+        "the Node example: `Client.listen` and `Client.connect`",
+        async () => {
+          await appAnswers();
+          const { stdout } = await run(
+            process.execPath,
+            [
+              join(folder, "node-example", "main.mjs"),
+              broker,
+              name,
+              "echo",
+              String(NODE_BYTES),
+            ],
+            { env: env(me), timeout: 300_000 },
+          );
+          log(stdout.trim());
+        },
+      );
+
+    if (!full)
+      await check(
+        "the browser example: a page calls `fetch` and holds a `WebSocket`",
+        async () => {
+          await appAnswers();
+          const { runInBrowser } = await import(
+            pathToFileURL(join(folder, "browser-example", "run.mjs")).href
+          );
+          const result = await runInBrowser({
+            broker,
+            tunnel: name,
+            mapping: "http",
+            bytes: BROWSER_BYTES,
+            // The page's sign-in, as a person on the hosted page does.
+            signIn: (address) =>
+              codeOnPage(address, outputs.ExamplesUser, password),
+            log,
+          });
+          record.browserReceivedBytesPerSecond = result.receivedBytesPerSecond;
+          record.browserSentBytesPerSecond = result.sentBytesPerSecond;
+          if (!result.ok) {
+            throw new Error(
+              `the page found: ${result.lines.slice(-1)[0] ?? "nothing"}`,
+            );
+          }
+        },
+      );
 
     // 5. Nothing is left. Removing the tunnel checks that it is no longer listed.
     await check(
@@ -365,7 +420,7 @@ async function main([folder]) {
     );
 
     // 6. The sessions it started.
-    await check(`the run started ${EXPECTED_SESSIONS} sessions`, async () => {
+    await check(`the run started ${expected} sessions`, async () => {
       let started = 0;
       await settled(async () => {
         const ids = new Set([
@@ -373,10 +428,10 @@ async function main([folder]) {
           ...(await sessions(node, since, "History")),
         ]);
         started = ids.size;
-        return started < EXPECTED_SESSIONS ? ["not all are listed yet"] : [];
+        return started < expected ? ["not all are listed yet"] : [];
       });
       record.sessions = started;
-      const problem = sessionsProblem(started, EXPECTED_SESSIONS);
+      const problem = sessionsProblem(started, expected);
       if (problem) throw new Error(problem);
     });
   } catch (error) {
@@ -409,6 +464,7 @@ async function settled(problems) {
 
 function summarize(failures) {
   const rows = [
+    ["Speed enforced", record.speedEnforced ? "yes" : "no"],
     ["Sessions started (AWS's list)", record.sessions],
     ["Rust: echo delay, median during the transfers (ms)", record.echoDelayMs],
     ["Rust: sent (bytes a second)", record.sentBytesPerSecond],
@@ -422,13 +478,14 @@ function summarize(failures) {
       "Browser: sent through fetch (bytes a second)",
       record.browserSentBytesPerSecond,
     ],
+    ["Rust: further grants while a stream was held", record.furtherGrants],
   ];
   const lines = [
-    `### The short subset on ${process.platform}: ${failures.length === 0 ? "passed" : "failed"}`,
+    `### ${record.list[0].toUpperCase()}${record.list.slice(1)} on ${process.platform}: ${failures.length === 0 ? "passed" : "failed"}`,
     "",
     ...failures.map((failure) => `- failed: ${failure}`),
     "",
-    "| Recorded, not enforced | |",
+    `| Recorded${record.speedEnforced ? "" : ", not enforced"} | |`,
     "| --- | --: |",
     ...rows.map(([name, value]) => `| ${name} | ${value ?? "–"} |`),
     "",

@@ -4,12 +4,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { checksOf, FULL_LIST, options } from "./examples/full.mjs";
 import {
   content,
+  holdRecord,
+  publicKeyOf,
   refuseNew,
   report,
   run,
   sessionsProblem,
+  speedProblems,
   start,
   stopAll,
   subsetRecord,
@@ -283,6 +287,129 @@ test("a refused sign-in that is sent elsewhere on the page's site fails as refus
 });
 
 // Last: once the run stops, nothing more is started in this process.
+test("the speed is enforced only with the switch: 40 MB/s each way, and an echo under 50 ms", () => {
+  const fast = {
+    sentBytesPerSecond: 40_000_000,
+    receivedBytesPerSecond: 41_000_000,
+    echoDelayMs: 49,
+  };
+  const slow = {
+    sentBytesPerSecond: 39_999_999,
+    receivedBytesPerSecond: 12_000_000,
+    echoDelayMs: 50,
+  };
+
+  assert.deepEqual(speedProblems(fast, true), []);
+  assert.deepEqual(speedProblems(slow, false), []);
+  assert.deepEqual(speedProblems(slow, true), [
+    "sent 39999999 bytes a second, and at least 40000000 are required",
+    "received 12000000 bytes a second, and at least 40000000 are required",
+    "the echo's median was 50 ms, and under 50 ms is required",
+  ]);
+  assert.deepEqual(speedProblems({}, true), [
+    "sent no rate was recorded",
+    "received no rate was recorded",
+    "no echo delay was recorded",
+  ]);
+});
+
+test("the full list names each check of the limits, and the sessions each starts", () => {
+  const names = FULL_LIST.map((check) => check.name);
+  assert.deepEqual(names, [
+    "cap",
+    "quiet",
+    "asleep",
+    "rate",
+    "streams",
+    "cut",
+    "renewal",
+    "lost",
+    "expired",
+    "stranger",
+    "unknown",
+  ]);
+  const sessions = Object.fromEntries(
+    FULL_LIST.map((check) => [check.name, check.sessions]),
+  );
+  // Ten that the cap lets in, and the eleventh that it refuses before one starts.
+  assert.equal(sessions.cap, 10);
+  // The stream that is lost, and the next connection's.
+  assert.equal(sessions.lost, 2);
+  assert.equal(
+    FULL_LIST.reduce((sum, check) => sum + check.sessions, 0),
+    21,
+  );
+});
+
+test("the run's options: the list, the switch for the speed, and the checks it runs", () => {
+  assert.deepEqual(options(["bin"]), {
+    folder: "bin",
+    full: false,
+    enforceSpeed: false,
+    only: undefined,
+  });
+  assert.deepEqual(
+    options(["--full", "--enforce-speed", "--only", "rate,lost", "bin"]),
+    { folder: "bin", full: true, enforceSpeed: true, only: ["rate", "lost"] },
+  );
+  assert.throws(
+    () => options(["--only", "rate", "bin"]),
+    /--only takes --full/,
+  );
+  assert.throws(
+    () => options(["--full", "--only", "ghost", "bin"]),
+    /no check ghost/,
+  );
+  assert.throws(() => options(["--fast", "bin"]), /usage/);
+  assert.throws(() => options([]), /usage/);
+
+  assert.deepEqual(
+    checksOf(["lost", "rate"]).map((check) => check.name),
+    ["rate", "lost"],
+  );
+  assert.equal(checksOf(undefined).length, FULL_LIST.length);
+});
+
+test("the record has what holding a stream printed", () => {
+  assert.deepEqual(
+    holdRecord("echoes: 181, sessions started: 1, further grants: 2\n"),
+    { echoes: 181, sessions: 1, furtherGrants: 2 },
+  );
+  assert.deepEqual(holdRecord("refused: grant expired"), {
+    echoes: undefined,
+    sessions: undefined,
+    furtherGrants: undefined,
+  });
+});
+
+test("the stranger knows the tunnel's public key, from its private one", () => {
+  // RFC 7748, section 6.1: Alice's keys.
+  const alice = Buffer.from(
+    "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+    "hex",
+  );
+  const x = Buffer.from(
+    "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    "hex",
+  ).toString("base64url");
+
+  assert.equal(publicKeyOf(alice.toString("base64")), x);
+});
+
+test("a program given its standard input reads what it is written, and its end", async () => {
+  const program = start(
+    "cat",
+    process.execPath,
+    ["-e", "process.stdin.pipe(process.stdout)"],
+    { stdin: true, log: () => {} },
+  );
+  program.write("a line\n");
+  await program.line(/^a line$/, 5_000);
+  program.end();
+
+  assert.equal(await program.exit, 0);
+});
+
 test("once the run is stopped, no program is started", async () => {
   refuseNew();
 

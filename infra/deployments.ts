@@ -22,6 +22,7 @@ import {
 } from "aws-cdk-lib/aws-iam";
 import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
+import type { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
 import { ISSUER, REPOSITORY, WORKFLOWS } from "./github-actions.ts";
@@ -106,10 +107,6 @@ function real(app: App): void {
  * check is of them.
  */
 function sessionCheck(stack: Stack, broker: Broker): void {
-  const policy = broker.node.findChild("BrokerPolicy") as ManagedPolicy;
-  const { Statement } = stack.resolve(policy.document) as {
-    Statement: { Action: string | string[]; Resource: unknown }[];
-  };
   const name = NAME_FORMAT.replace(
     "{name}",
     `${stack.stackName}-session-check-${stack.region}`,
@@ -123,25 +120,35 @@ function sessionCheck(stack: Stack, broker: Broker): void {
     managedPolicies: [
       new ManagedPolicy(scope, "Policy", {
         managedPolicyName: name,
-        statements: Statement.filter(
-          ({ Action }) => Action === "ssm:StartSession",
-        ).map((statement) =>
-          PolicyStatement.fromJson({
-            ...statement,
-            // It names the partition and the account, which CloudFormation fills in.
-            Resource: Token.asString(statement.Resource),
-          }),
-        ),
+        statements: sessionStarts(stack, broker),
       }),
     ],
   });
   new CfnOutput(stack, "SessionCheckRoleArn", { value: role.roleArn });
 }
 
+/** What the broker's role says of starting sessions, in its own words. */
+function sessionStarts(stack: Stack, broker: Broker): PolicyStatement[] {
+  const policy = broker.node.findChild("BrokerPolicy") as ManagedPolicy;
+  const { Statement } = stack.resolve(policy.document) as {
+    Statement: { Action: string | string[]; Resource: unknown }[];
+  };
+  return Statement.filter(({ Action }) => Action === "ssm:StartSession").map(
+    (statement) =>
+      PolicyStatement.fromJson({
+        ...statement,
+        // It names the partition and the account, which CloudFormation fills in.
+        Resource: Token.asString(statement.Resource),
+      }),
+  );
+}
+
 /**
- * What the run of the examples after each merge to `main` needs: a user of the test
- * deployment's to sign in as, and a role that GitHub Actions assumes on `main`, with
- * which the run gives that user a fresh password and checks what AWS lists.
+ * What the run of the examples needs: a user of the test deployment's to sign in as, and
+ * a role that GitHub Actions assumes on `main`, with which the run gives that user a
+ * fresh password and checks what AWS lists. The full list (#88) also acts as the
+ * account's own credentials do: it starts a session as the broker may, the stranger's,
+ * and ends one that the broker started.
  */
 function examples(stack: Stack, broker: Broker) {
   const pool = broker.node.findChild("UserPool") as UserPool;
@@ -168,9 +175,18 @@ function examples(stack: Stack, broker: Broker) {
           actions: ["ssm:DescribeInstanceInformation", "ssm:DescribeSessions"],
           resources: ["*"],
         }),
+        ...sessionStarts(stack, broker),
+        new PolicyStatement({
+          actions: ["ssm:TerminateSession"],
+          resources: [
+            stack.formatArn({ service: "ssm", resource: "session/*" }),
+          ],
+        }),
       ],
     }),
   );
+  const document = broker.node.findChild("SessionDocument") as CfnDocument;
+  new CfnOutput(stack, "SessionDocument", { value: document.ref });
   new CfnOutput(stack, "ExamplesUser", { value: EXAMPLES_USER });
   new CfnOutput(stack, "ExamplesUserPoolId", { value: pool.userPoolId });
 }

@@ -1,10 +1,11 @@
-name: The examples' short subset
+name: The examples
 
-# The short subset of the examples against the test deployment as it is
-# (scripts/examples/run.mjs). deploy-test.yml starts it on Linux after each deploy to
-# main; start it by hand on main for Windows or macOS. Its run's role lets in a job of
-# this workflow on main alone, and the deploy role lets in none: its programs are
-# built from dependencies.
+# The examples against the test deployment as it is (scripts/examples/run.mjs). The
+# short subset: deploy-test.yml starts it on Linux after each deploy to main; start it
+# by hand on main for Windows or macOS. The full list, which proves the protocol's
+# limits (scripts/examples/full.mjs): every week, and by hand, on Linux alone. Its run's
+# role lets in a job of this workflow on main alone, and the deploy role lets in none:
+# its programs are built from dependencies.
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +17,16 @@ on:
           - linux
           - windows
           - macos
+      list:
+        description: The short subset, or the full list, which runs on Linux alone
+        type: choice
+        default: subset
+        options:
+          - subset
+          - full
+  # The full list, every week. A scheduled run has no inputs: it is Linux's full list.
+  schedule:
+    - cron: "17 7 * * 1"
 
 permissions:
   contents: read
@@ -34,7 +45,7 @@ defaults:
 jobs:
   # The programs, built as the deploy's are: with no token and no secret.
   build:
-    runs-on: ${{ inputs.system != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,10 +90,18 @@ jobs:
       contents: read
       id-token: write
     # Not a Spot one, which AWS may take back while the run's tunnel is up.
-    runs-on: ${{ inputs.system != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-run-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
-    # The browser example moves 100 MB each way, and installs Chromium first.
-    timeout-minutes: 30
+    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-run-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    # The browser example moves 100 MB each way, and installs Chromium first. The full
+    # list's quiet stream alone takes 25 minutes.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && 75 || 30 }}
+    env:
+      LIST: ${{ github.event_name == 'schedule' && 'full' || inputs.list }}
     steps:
+      - name: The full list runs on Linux alone
+        if: env.LIST == 'full' && (inputs.system || 'linux') != 'linux'
+        run: |
+          echo "::error::The full list runs on Linux alone."
+          exit 1
       - name: The role to run with is set
         env:
           ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
@@ -124,4 +143,9 @@ jobs:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
           mask-aws-account-id: true
-      - run: node scripts/examples/run.mjs "$RUNNER_TEMP/examples"
+      - run: |
+          if [[ "$LIST" == full ]]; then
+            node scripts/examples/run.mjs --full "$RUNNER_TEMP/examples"
+          else
+            node scripts/examples/run.mjs "$RUNNER_TEMP/examples"
+          fi

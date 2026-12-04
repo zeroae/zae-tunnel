@@ -353,8 +353,8 @@ test("the run of the examples signs in as a user of the test deployment's alone,
   assert.deepEqual(Outputs.ExamplesUserPoolId.Value, { Ref: pool });
 });
 
-test("the run's role is GitHub Actions' on main alone, and may set the test user's password and read what it checks", () => {
-  const { Resources } = template("zae-tunnel-test");
+test("the run's role is GitHub Actions' on main alone, and may set the test user's password, read what it checks, and start and end sessions as the account's own credentials do", () => {
+  const { Resources, Outputs } = template("zae-tunnel-test");
   const named = (type, name) =>
     Object.entries(Resources).find(
       ([, { Type, Properties }]) =>
@@ -363,6 +363,12 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
     );
   const name = "PowerUserPB-zae-tunnel-test-examples-us-east-1";
   const [, role] = named("AWS::IAM::Role", name);
+  const [, check] = named(
+    "AWS::IAM::ManagedPolicy",
+    "PowerUserPB-zae-tunnel-test-session-check-us-east-1",
+  );
+  const sessionStarts = check.Properties.PolicyDocument.Statement;
+  assert.equal(sessionStarts.length, 2);
   const [policyId, policy] = named("AWS::IAM::ManagedPolicy", name);
   const [pool] = Object.keys(Resources).filter(
     (id) => Resources[id].Type === "AWS::Cognito::UserPool",
@@ -418,7 +424,31 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
       Effect: "Allow",
       Resource: "*",
     },
+    // The stranger's session: to the test deployment's tunnels alone, with its document
+    // alone, as its broker may start one.
+    ...sessionStarts,
+    // A lost session, which the broker's role started: any session of the account's.
+    {
+      Action: "ssm:TerminateSession",
+      Effect: "Allow",
+      Resource: {
+        "Fn::Join": [
+          "",
+          [
+            "arn:",
+            { Ref: "AWS::Partition" },
+            ":ssm:us-east-1:",
+            { Ref: "AWS::AccountId" },
+            ":session/*",
+          ],
+        ],
+      },
+    },
   ]);
+  const [document] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::SSM::Document",
+  );
+  assert.deepEqual(Outputs.SessionDocument.Value, { Ref: document });
 });
 
 /** A resource of the test deployment's, by its type and its name. */

@@ -80,3 +80,37 @@ export async function nodeKnown(node) {
   );
   return answer.InstanceInformationList.length > 0;
 }
+
+/** Ends a session, as anyone of the account may who is allowed to. */
+export async function terminateSession(session) {
+  await aws("ssm", "terminate-session", "--session-id", session);
+}
+
+/**
+ * Starts a session to a node with the account's own credentials and a document, through
+ * AWS's command line, with `plugin` the folder of a stand-in for AWS's plugin, which
+ * keeps AWS's answer in `answer`.
+ */
+export async function startSessionOutside(node, document, plugin, answer) {
+  const separator = process.platform === "win32" ? ";" : ":";
+  await run(
+    "aws",
+    [
+      "ssm",
+      "start-session",
+      "--target",
+      node,
+      "--document-name",
+      document,
+      "--region",
+      REGION,
+    ],
+    {
+      env: {
+        ...process.env,
+        PATH: `${plugin}${separator}${process.env.PATH}`,
+        ZAE_TUNNEL_STRANGER_ANSWER: answer,
+      },
+    },
+  );
+}
