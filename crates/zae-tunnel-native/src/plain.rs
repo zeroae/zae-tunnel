@@ -123,17 +123,7 @@ impl Arriving {
 
     /// Goes on with no tunnel layer.
     pub fn into_plain(self) -> Driver {
-        let state = State {
-            session: self.0.into_plain(),
-            open: HashMap::new(),
-            slots: HashMap::new(),
-            next: 0,
-            ended: false,
-        };
-        Driver(Arc::new(Shared {
-            state: Mutex::new(state),
-            wake: Notify::new(),
-        }))
+        Driver::of(self.0.into_plain())
     }
 
     /// Goes on with the tunnel layer, which refuses a client that speaks none.
@@ -172,6 +162,9 @@ pub struct Driver(Arc<Shared>);
 /// What a driver's caller acts on.
 #[derive(Debug)]
 pub enum Happened {
+    /// The handshake is complete, and a client may open streams. It comes once, and
+    /// first.
+    Open,
     /// The client opened a stream.
     Opened(Stream),
     /// The connection is lost, and another is wanted now.
@@ -181,6 +174,43 @@ pub enum Happened {
 }
 
 impl Driver {
+    /// A client's session with no tunnel layer, as AWS's own client opens one, which
+    /// reports this version in AWS's numbering. The settings are the ones of a plain
+    /// session. Its caller connects it with the token of the session's start.
+    pub fn client(version: String, settings: session::Settings) -> Driver {
+        let role = session::Role::Client { version };
+        Driver::of(PlainSession::new(role, settings, random))
+    }
+
+    fn of(session: PlainSession<Random>) -> Driver {
+        let state = State {
+            session,
+            open: HashMap::new(),
+            slots: HashMap::new(),
+            next: 0,
+            ended: false,
+        };
+        Driver(Arc::new(Shared {
+            state: Mutex::new(state),
+            wake: Notify::new(),
+        }))
+    }
+
+    /// A client's new stream, which can be written to at once. `None` for an agent's,
+    /// before [`Happened::Open`], once the session is over, and while no more streams
+    /// may be open.
+    pub fn open(&self) -> Option<Stream> {
+        let mut state = self.0.state();
+        let stream = state.session.open(now())?;
+        let slot = state.slot_for(stream);
+        drop(state);
+        self.0.wake.notify_one();
+        Some(Stream {
+            shared: self.0.clone(),
+            slot,
+        })
+    }
+
     /// What its caller knows and the core is to know.
     pub fn handle(&self, input: Input<'_>) {
         self.0.state().session.handle(now(), input);
@@ -297,17 +327,7 @@ impl State {
     /// Takes an event, and gives what the driver's caller is to know.
     fn take(&mut self, now: UnixMillis, event: Event) -> Option<Next> {
         match event {
-            Event::Opened(stream) => {
-                let key = self.next;
-                self.next += 1;
-                self.open.insert(stream, key);
-                let slot = Slot {
-                    id: Some(stream),
-                    ..Slot::default()
-                };
-                self.slots.insert(key, slot);
-                return Some(Next::Opened(key));
-            }
+            Event::Opened(stream) => return Some(Next::Opened(self.slot_for(stream))),
             Event::Bytes { stream, bytes } => {
                 if let Some(slot) = self.slot(stream) {
                     slot.incoming.push_back(bytes);
@@ -333,9 +353,22 @@ impl State {
                 self.end();
                 return Some(Next::Happened(Happened::Ended(error)));
             }
-            Event::Open { .. } => {}
+            Event::Open { .. } => return Some(Next::Happened(Happened::Open)),
         }
         None
+    }
+
+    /// The slot of a stream that is new.
+    fn slot_for(&mut self, stream: StreamId) -> u64 {
+        let key = self.next;
+        self.next += 1;
+        self.open.insert(stream, key);
+        let slot = Slot {
+            id: Some(stream),
+            ..Slot::default()
+        };
+        self.slots.insert(key, slot);
+        key
     }
 
     fn slot(&mut self, stream: StreamId) -> Option<&mut Slot> {

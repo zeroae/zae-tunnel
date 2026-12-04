@@ -17,7 +17,7 @@ use zae_tunnel_core::session::{
     Role,
     plain::{Event as PlainEvent, Input, Output, PlainSession, StreamId},
 };
-use zae_tunnel_native::{Incoming, WebSocket, driver};
+use zae_tunnel_native::{Incoming, WebSocket, driver, plain};
 
 use crate::{
     Configuration, assert_closed_without_a_reason,
@@ -575,4 +575,48 @@ async fn a_box_sends_a_plain_session_at_the_cap_of_its_configuration() {
     plain.read(stream, 600_000).await;
     let took = began.elapsed();
     assert!(took < Duration::from_secs(1), "{took:?}");
+}
+
+/// Our own client, in a plain session, as the pairings with AWS's agent use it: the
+/// native driver in the client's role, whose streams are read and written as connections.
+#[tokio::test]
+async fn our_client_carries_connections_in_a_plain_session_with_the_native_driver() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.plain_access("echo", true);
+    let mut socket = ends.session_with(&OURS).await;
+    let mut driver = plain::Driver::client(CLIENT.into(), Default::default());
+    driver.handle(Input::Connected { token: "a-token" });
+    assert!(driver.open().is_none(), "a stream before the handshake");
+
+    let opened = timeout(PATIENCE, driver.next(&mut socket)).await;
+    assert!(matches!(opened, Ok(plain::Happened::Open)), "{opened:?}");
+    let sent = [payload(100_000), payload(3)];
+    let [big, small] = sent.each_ref().map(|_| driver.open().expect("it is open"));
+    let echo = async |stream: plain::Stream, sent: &[u8]| {
+        let (mut receiver, mut sender) = (&stream, &stream);
+        let mut answer = vec![0; sent.len()];
+        let (written, read) =
+            tokio::join!(sender.write_all(sent), receiver.read_exact(&mut answer));
+        written.unwrap();
+        read.unwrap();
+        answer
+    };
+    let carried = async {
+        loop {
+            let happened = driver.next(&mut socket).await;
+            assert!(
+                !matches!(happened, plain::Happened::Ended(_)),
+                "{happened:?}"
+            );
+        }
+    };
+    // At once, over the one session.
+    let both = async { tokio::join!(echo(big, &sent[0]), echo(small, &sent[1])) };
+    let answers = tokio::select! {
+        answers = timeout(PATIENCE, both) => answers.unwrap(),
+        () = carried => unreachable!(),
+    };
+
+    assert!([answers.0, answers.1] == sent);
 }
