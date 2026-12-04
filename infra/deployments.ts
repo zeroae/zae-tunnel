@@ -3,6 +3,7 @@ import {
   type App,
   CfnOutput,
   CfnParameter,
+  Duration,
   type Stack,
   Token,
 } from "aws-cdk-lib";
@@ -29,6 +30,8 @@ export function deployments(app: App): void {
   const stack = ourStack(app, "test");
   const broker = deployment(stack, "test", {
     disposable: true,
+    // So that a test of a few minutes outlasts some grants.
+    grantLife: Duration.minutes(2),
     pageRedirects: [`${TEST_PAGE}/`],
     pageOrigins: [TEST_PAGE],
   });
