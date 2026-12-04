@@ -18,7 +18,7 @@ import {
   tunnelNames,
   withoutAws,
 } from "./examples/parts.mjs";
-import { signInOnPage } from "./examples/sign-in.mjs";
+import { codeOnPage, signInOnPage } from "./examples/sign-in.mjs";
 
 /** Serves `handle` on loopback until the test ends. */
 async function serve(t, handle) {
@@ -93,6 +93,19 @@ test("the run signs in on the managed login page, and hands the code to the comm
   await signInOnPage(address, "run@example.invalid", "the password");
 
   assert.deepEqual(codes, ["the-code"]);
+});
+
+test("for the browser example, the run signs in on the managed login page and gives the page's address with the code, which it hands to nobody", async (t) => {
+  const { codes, address } = await managedLogin(t, "the password");
+
+  const back = await codeOnPage(address, "run@example.invalid", "the password");
+
+  const url = new URL(back);
+  assert.equal(url.pathname, "/callback");
+  assert.equal(url.searchParams.get("code"), "the-code");
+  assert.equal(url.searchParams.get("state"), "s");
+  // The page takes it, in the browser.
+  assert.deepEqual(codes, []);
 });
 
 test("a refused sign-in fails, and does not show the page's words", async (t) => {

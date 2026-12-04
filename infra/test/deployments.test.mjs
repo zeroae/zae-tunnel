@@ -4,6 +4,10 @@ import { test } from "node:test";
 import { Broker } from "@zeroae/zae-tunnel-cdk";
 import { App, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
+import {
+  ORIGIN as BROWSER_EXAMPLE_ORIGIN,
+  REDIRECT as BROWSER_EXAMPLE_REDIRECT,
+} from "../../examples/browser/address.mjs";
 import { deployments } from "../deployments.ts";
 
 function template(name) {
@@ -261,6 +265,19 @@ test("a page on this machine may sign in to the test deployment and call its bro
     ["http://127.0.0.1/callback"],
     undefined,
   ]);
+});
+
+test("the test deployment lists the browser example's redirect address and origin", () => {
+  const { Resources } = template("zae-tunnel-test");
+  const client = only(Resources, "AWS::Cognito::UserPoolClient");
+  const api = only(Resources, "AWS::ApiGatewayV2::Api");
+
+  assert.ok(client.Properties.CallbackURLs.includes(BROWSER_EXAMPLE_REDIRECT));
+  assert.ok(
+    api.Properties.CorsConfiguration.AllowOrigins.includes(
+      BROWSER_EXAMPLE_ORIGIN,
+    ),
+  );
 });
 
 test("a role of the test deployment's alone may start the sessions that its broker may, and nothing else", () => {

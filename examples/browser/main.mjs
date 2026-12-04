@@ -1,0 +1,178 @@
+// The page: it signs its person in with PKCE and an ordinary redirect, then reaches
+// the test app's `http` service on a box through the `fetch` and `WebSocket` stand-ins.
+//
+// It holds a WebSocket to the app's `/websocket` from the start to the end, and
+// meanwhile receives so many bytes of the test app's content from `GET /source/<count>`
+// and sends as many to `POST /sink`, with their checksums compared and their rates
+// recorded. The settings live in the tab's sessionStorage, as the sign-in does, since the
+// sign-in sends the person away and back.
+import { Client, PageSignIn } from "@zeroae/zae-tunnel";
+
+const SETTINGS = "zae-tunnel example settings";
+const form = document.getElementById("settings");
+const log = document.getElementById("log");
+
+const say = (line) => {
+  log.textContent += `${line}\n`;
+};
+
+/** The test app's content: the numbers 0, 1, 2 and on, each as eight bytes. */
+function content(count) {
+  const bytes = new Uint8Array(Math.ceil(count / 8) * 8);
+  const view = new DataView(bytes.buffer);
+  for (let n = 0; n < bytes.length / 8; n += 1) {
+    view.setBigUint64(n * 8, BigInt(n), true);
+  }
+  return bytes.subarray(0, count);
+}
+
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** All of a body, read as it streams in. */
+async function whole(body, count) {
+  const bytes = new Uint8Array(count);
+  let at = 0;
+  for (const reader = body.getReader(); ; ) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (at + value.length > count)
+      throw new Error("more came than was asked for");
+    bytes.set(value, at);
+    at += value.length;
+  }
+  return bytes.subarray(0, at);
+}
+
+const rate = (count, millis) => Math.round(count / (millis / 1000));
+
+/** Sends a text message over the WebSocket, and says whether it came back. */
+function echoes(socket, text) {
+  return new Promise((resolve) => {
+    socket.addEventListener(
+      "message",
+      (event) => resolve(event.data === text),
+      {
+        once: true,
+      },
+    );
+    socket.send(text);
+  });
+}
+
+/**
+ * Runs the example and says what it found: whether all held, and the rates, in bytes a
+ * second. A failure is printed by the name of its error.
+ */
+async function run({ broker, tunnel, mapping, bytes }, signIn) {
+  const result = { ok: false };
+  const client = new Client(broker, signIn.accessToken);
+  try {
+    const { fetch, WebSocket } = client.mapping(tunnel, mapping);
+
+    // A WebSocket, held through what follows.
+    const socket = new WebSocket("/websocket");
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", (event) => reject(event.error), {
+        once: true,
+      });
+    });
+    const first = await echoes(socket, "hello from the page");
+    say(`WebSocket open, echoed: ${first ? "yes" : "no"}`);
+
+    const expected = content(bytes);
+    const checksum = await sha256(expected);
+
+    let began = performance.now();
+    const response = await fetch(`/source/${bytes}`);
+    const received = await whole(response.body, bytes);
+    const receivedIn = performance.now() - began;
+    const receivedSame =
+      response.status === 200 &&
+      received.length === bytes &&
+      (await sha256(received)) === checksum;
+    result.receivedBytesPerSecond = rate(received.length, receivedIn);
+    say(
+      `received ${received.length} bytes in ${(receivedIn / 1000).toFixed(2)} s: ${result.receivedBytesPerSecond} bytes a second, checksum matches: ${receivedSame ? "yes" : "no"}`,
+    );
+
+    began = performance.now();
+    const sink = await fetch("/sink", { method: "POST", body: expected });
+    const report = await sink.text();
+    const sentIn = performance.now() - began;
+    const sentSame = report === `${bytes} ${checksum}\n`;
+    result.sentBytesPerSecond = rate(bytes, sentIn);
+    say(
+      `sent ${bytes} bytes in ${(sentIn / 1000).toFixed(2)} s: ${result.sentBytesPerSecond} bytes a second, checksum matches: ${sentSame ? "yes" : "no"}`,
+    );
+
+    const last = await echoes(socket, "hello again");
+    const held = socket.readyState === WebSocket.OPEN && last;
+    say(`the WebSocket was held through the transfers: ${held ? "yes" : "no"}`);
+    const closed = new Promise((resolve) =>
+      socket.addEventListener("close", resolve, { once: true }),
+    );
+    socket.close(1000, "done");
+    await closed;
+
+    result.ok = first && receivedSame && sentSame && held;
+  } catch (error) {
+    say(String(error));
+    result.error = String(error);
+  } finally {
+    // Ends the session at once, rather than 30 minutes after its last stream.
+    await client.close();
+  }
+  return result;
+}
+
+function settings() {
+  const data = new FormData(form);
+  return {
+    broker: String(data.get("broker")),
+    tunnel: String(data.get("tunnel")),
+    mapping: String(data.get("mapping")),
+    bytes: Number(data.get("bytes")),
+  };
+}
+
+// Settings from the page's address, or kept from before the sign-in.
+const here = new URL(location.href);
+const kept = JSON.parse(sessionStorage.getItem(SETTINGS) ?? "{}");
+for (const name of ["broker", "tunnel", "mapping", "bytes"]) {
+  const value = here.searchParams.get(name) ?? kept[name];
+  if (value !== undefined && value !== null) form.elements[name].value = value;
+}
+
+let signIn;
+try {
+  if (form.elements.broker.value) {
+    signIn = new PageSignIn(form.elements.broker.value);
+    if (await signIn.complete()) say("signed in");
+  }
+} catch (error) {
+  say(String(error));
+}
+document.getElementById("run").disabled = !signIn?.signedIn;
+
+/** Sends the person to sign in. The page goes away, and comes back. */
+window.signIn = async () => {
+  sessionStorage.setItem(SETTINGS, JSON.stringify(settings()));
+  signIn = new PageSignIn(settings().broker);
+  await signIn.signIn();
+};
+
+/** Runs the example, as the Run button does. */
+window.runExample = () => run(settings(), signIn);
+
+document.getElementById("sign-in").addEventListener("click", () => {
+  window.signIn().catch((error) => say(String(error)));
+});
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  window.runExample();
+});
+window.exampleReady = true;

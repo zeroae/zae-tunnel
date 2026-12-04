@@ -15,6 +15,17 @@ const PATIENCE = 30_000;
  * printed, and hands the code to the command line's loopback address.
  */
 export async function signInOnPage(address, username, password) {
+  const back = await codeOnPage(address, username, password);
+  const handed = await fetch(back, { signal: AbortSignal.timeout(PATIENCE) });
+  await handed.arrayBuffer();
+}
+
+/**
+ * Signs `username` in at `address`, an authorization request, and gives the address on
+ * this machine that the sign-in sends the person back to, with the code: the browser
+ * example's page takes it there, in the browser.
+ */
+export async function codeOnPage(address, username, password) {
   const cookies = new Map();
   const ask = async (url, init = {}) => {
     const answer = await fetch(url, {
@@ -78,10 +89,9 @@ export async function signInOnPage(address, username, password) {
   }
   if (!back.searchParams.has("code")) {
     const error = back.searchParams.get("error") ?? "no code";
-    throw new Error(`the sign-in gave the command line no code: ${error}`);
+    throw new Error(`the sign-in gave no code: ${error}`);
   }
-  const handed = await fetch(back, { signal: AbortSignal.timeout(PATIENCE) });
-  await handed.arrayBuffer();
+  return back.href;
 }
 
 const isRedirect = (answer) => answer.status >= 300 && answer.status < 400;

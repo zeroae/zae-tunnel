@@ -7,9 +7,12 @@
 //
 // The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
 // built for this machine; `python`, the Python package installed for it
-// (scripts/build-python.sh); and `node-example`, the Node example with the npm package
-// beside it (examples/node/bundle.mjs). AWS's command line is signed in as the role the workflow
-// assumes, or as a person of the account by hand. The run:
+// (scripts/build-python.sh); `node-example`, the Node example with the npm package
+// beside it (examples/node/bundle.mjs); and `browser-example`, the browser example's
+// page with the package's browser build and Playwright's library beside it
+// (examples/browser/bundle.mjs), whose Chromium is installed in Playwright's cache. AWS's
+// command line is signed in as the role the workflow assumes, or as a person of the
+// account by hand. The run:
 //
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way;
@@ -17,8 +20,11 @@
 //    the test app's services;
 // 4. runs the Rust example's short subset; the Python example (examples/python), which
 //    listens and connects under asyncio; the command line's example: `zae-tunnel
-//    connect` and an unmodified `curl` through its port; and the Node example, which
-//    listens and connects through the npm package;
+//    connect` and an unmodified `curl` through its port; the Node example, which
+//    listens and connects through the npm package; and the browser example, whose page
+//    in headless Chromium signs in on the hosted page, holds a WebSocket and moves
+//    100 MB each way through `fetch`, at http://localhost:8080, which the test
+//    deployment lists;
 // 5. removes the tunnel, also when a check failed, and checks that nothing is left: no
 //    tunnel, no managed node and no live session;
 // 6. counts the sessions it started from what AWS lists, and fails when the number is
@@ -35,7 +41,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { freshPassword, nodeKnown, sessions, stackOutputs } from "./aws.mjs";
 import {
   answersEcho,
@@ -53,7 +59,7 @@ import {
   tunnelNames,
   withoutAws,
 } from "./parts.mjs";
-import { signInOnPage } from "./sign-in.mjs";
+import { codeOnPage, signInOnPage } from "./sign-in.mjs";
 
 const STACK = "zae-tunnel-test";
 
@@ -62,11 +68,15 @@ const RUST_BYTES = 8 << 20;
 const CURL_BYTES = 4 << 20;
 const NODE_BYTES = 4 << 20;
 
+/** What the browser example's page moves each way: 100 MB. */
+const BROWSER_BYTES = 100 << 20;
+
 /**
  * One session for the Rust example's subset, one for the Python example, one for the
- * command line's port, and one for the Node example's port and stream.
+ * command line's port, one for the Node example's port and stream, and one for the
+ * browser example's tab.
  */
-const EXPECTED_SESSIONS = 4;
+const EXPECTED_SESSIONS = 5;
 
 const PYTHON_EXAMPLE = fileURLToPath(
   new URL("../../examples/python/example.py", import.meta.url),
@@ -309,6 +319,33 @@ async function main([folder]) {
       },
     );
 
+    await check(
+      "the browser example: a page calls `fetch` and holds a `WebSocket`",
+      async () => {
+        await appAnswers();
+        const { runInBrowser } = await import(
+          pathToFileURL(join(folder, "browser-example", "run.mjs")).href
+        );
+        const result = await runInBrowser({
+          broker,
+          tunnel: name,
+          mapping: "http",
+          bytes: BROWSER_BYTES,
+          // The page's sign-in, as a person on the hosted page does.
+          signIn: (address) =>
+            codeOnPage(address, outputs.ExamplesUser, password),
+          log,
+        });
+        record.browserReceivedBytesPerSecond = result.receivedBytesPerSecond;
+        record.browserSentBytesPerSecond = result.sentBytesPerSecond;
+        if (!result.ok) {
+          throw new Error(
+            `the page found: ${result.lines.slice(-1)[0] ?? "nothing"}`,
+          );
+        }
+      },
+    );
+
     // 5. Nothing is left. Removing the tunnel checks that it is no longer listed.
     await check(
       "nothing is left: no tunnel, no managed node and no live session",
@@ -377,6 +414,14 @@ function summarize(failures) {
     ["Rust: sent (bytes a second)", record.sentBytesPerSecond],
     ["Rust: received (bytes a second)", record.receivedBytesPerSecond],
     ["curl: received (bytes a second)", record.curlReceivedBytesPerSecond],
+    [
+      "Browser: received through fetch (bytes a second)",
+      record.browserReceivedBytesPerSecond,
+    ],
+    [
+      "Browser: sent through fetch (bytes a second)",
+      record.browserSentBytesPerSecond,
+    ],
   ];
   const lines = [
     `### The short subset on ${process.platform}: ${failures.length === 0 ? "passed" : "failed"}`,

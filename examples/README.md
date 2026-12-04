@@ -182,3 +182,36 @@ refused: mapping unknown
 ```
 
 `node examples/node/bundle.mjs <FOLDER>` puts the program and the built package in `<FOLDER>/node-example`, which runs with nothing installed: the run after each merge takes it from the job that built the programs.
+
+## Browser
+
+`browser/` is a page that reaches the test app's `http` service through the `fetch` and `WebSocket` stand-ins of the npm package's browser build. It signs its person in with `PageSignIn`, the package's optional helper for the authorization code grant with PKCE and an ordinary redirect: the page sends the person to the deployment's sign-in page and never sees their password. Then it holds a WebSocket to the app's `/websocket`, receives so many bytes of the test app's content from `GET /source/<count>` and sends as many to `POST /sink`, compares the checksums, records the rate each way, and echoes over the WebSocket once more to show that it was held throughout. Every merge to `main` runs it in headless Chromium against the test deployment, with 100 MB each way.
+
+The tab opens its own session to the tunnel, and ends it 30 minutes after its last stream, or at once when the page closes its client, as this one does when it is done. A page of your own can give `Client` an `idleLimit` of its choosing, and a page whose app signs its people in to the same user pool gives `Client` a token function of its own and leaves `PageSignIn` out.
+
+A deployment takes a page only at the addresses it lists: the construct's `pageRedirects` (where the sign-in sends the person back) and `pageOrigins` (whose pages may call the broker). The test deployment lists `http://localhost:8080/` and `http://localhost:8080` ([`browser/address.mjs`](browser/address.mjs)). With the box as for Rust, a mapping `http` to the test app's `http` service, the package built and Playwright's Chromium installed:
+
+```bash
+pnpm install && pnpm --filter @zeroae/zae-tunnel build
+npx playwright-core install chromium
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home http 9001          # the test app has --http 9001
+```
+
+```console
+$ node examples/browser/run.mjs "$URL" home http 104857600                # sign in in the window that opens
+signed in
+WebSocket open, echoed: yes
+received 104857600 bytes in … s: … bytes a second, checksum matches: yes
+sent 104857600 bytes in … s: … bytes a second, checksum matches: yes
+the WebSocket was held through the transfers: yes
+```
+
+The rates depend on the network, and the run after each merge records them in its summary without enforcing them. An error is printed by its name, the same name as the Rust client's, and the program then exits with 1:
+
+```console
+$ node examples/browser/run.mjs "$URL" home ghost 1000
+signed in
+refused: mapping unknown
+```
+
+`run.mjs` serves the page at `http://localhost:8080` and opens it in Chromium. Any server that serves `index.html`, `main.mjs` and the package's `dist` as `zae-tunnel/` beside them does the same, for a browser of your own. `node examples/browser/bundle.mjs <FOLDER>` puts all of it, with Playwright's library, in `<FOLDER>/browser-example`, which runs with nothing installed but Chromium: the run after each merge takes it from the job that built the programs.

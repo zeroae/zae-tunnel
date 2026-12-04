@@ -197,6 +197,15 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  examples/browser:
+    dependencies:
+      '@zeroae/zae-tunnel':
+        specifier: workspace:^
+        version: link:../../packages/zae-tunnel
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
+
   examples/node:
     dependencies:
       '@zeroae/zae-tunnel':
