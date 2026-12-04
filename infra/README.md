@@ -4,7 +4,7 @@ The CDK app for zae-tunnel's own two deployments, test and real, and for what Gi
 
 | Stack                       | What it is                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable                                    |
+| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable, and its grants live two minutes   |
 | `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address |
 | `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                        |
 

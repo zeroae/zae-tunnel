@@ -63,6 +63,17 @@ $ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example "$URL" home ghost   # the br
 refused: mapping unknown
 ```
 
+### Holding a stream
+
+With `hold` it holds one stream to `echo` for so many seconds, has bytes echoed over it once a second, and counts what its client asked the broker for. A grant of the test deployment lives two minutes, so a stream that is up for five needs fresh ones:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example hold "$URL" home echo 300
+echoes: 301, sessions started: 1, further grants: 4
+```
+
+A client asks for a fresh grant when half of the last one's time is over, about once a minute here. Where none is given, the box closes the stream two minutes after the last, and the program prints `refused: grant expired`.
+
 ### Listening
 
 With `listen` it opens a port of this machine for each mapping it is given. Any program on the machine can use the ports. It also counts the sessions and the further grants that its client asked the broker for: once at the start, again at each line of its standard input, and once more when that has ended (Ctrl+D) and it has opened a stream to each mapping with `Client::connect`. Here the box has a mapping to the test app's `http` too:

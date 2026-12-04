@@ -165,6 +165,8 @@ fn a_stream_to_a_mapping_whose_grant_ran_out_by_the_clock_is_refused() {
     let mut cores = TwoTunnels::open(Settings::default());
     cores.now = EXPIRES * 1000 - 1;
     let stream = assert_opened(&mut cores, "web");
+    cores.client.reset(cores.now, stream);
+    cores.run();
 
     cores.now += 1;
     assert_refused(&mut cores, "web", Refusal::GrantExpired);
@@ -172,10 +174,6 @@ fn a_stream_to_a_mapping_whose_grant_ran_out_by_the_clock_is_refused() {
     cores.mappings(&[]);
     assert_refused(&mut cores, "web", Refusal::GrantExpired);
     assert_refused(&mut cores, "db", Refusal::MappingNotAllowed);
-
-    cores.write_to(End::Client, stream, b"hello");
-    cores.run();
-    assert_eq!(cores.agent.read[&stream], b"hello");
 }
 
 /// What names a mapping at the beginning of a stream.
@@ -266,7 +264,9 @@ fn a_client_knows_which_mappings_its_agent_holds_a_grant_for_that_has_not_run_ou
     // As long as its agent takes a stream by it.
     cores.now = (EXPIRES - 60) * 1000 - 1;
     assert!(held(&mut cores, "db"));
-    assert_opened(&mut cores, "db");
+    let stream = assert_opened(&mut cores, "db");
+    cores.client.reset(cores.now, stream);
+    cores.run();
     cores.now += 1;
     assert!(!held(&mut cores, "db"));
     assert_refused(&mut cores, "db", Refusal::GrantExpired);
@@ -1229,7 +1229,8 @@ fn a_client_that_reads_no_refusals_and_goes_away_is_not_pinged() {
 
     raw.now += 60_000;
     raw.core.poll(raw.now);
-    assert_eq!(raw.core.next_call, None);
+    // But for its grant.
+    assert_eq!(raw.core.next_call, Some(EXPIRES * 1000));
 }
 
 #[test]

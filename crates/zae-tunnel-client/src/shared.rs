@@ -59,7 +59,7 @@ impl Client {
         loop {
             let token = self.access_token().await?;
             let Some(person) = person_of(&token) else {
-                return self.start(&token, target).await.map(Arc::new);
+                return self.start(&token, target).await;
             };
             let key = Key {
                 runtime: runtime::Handle::current().id(),
@@ -75,7 +75,7 @@ impl Client {
                 let (client, target) = (self.clone(), target.clone());
                 let (own, waiting) = (own.clone(), waiting.clone());
                 async move {
-                    let started = client.start(&token, &target).await.map(Arc::new);
+                    let started = client.start(&token, &target).await;
                     *locked(&waiting) = started.as_ref().ok().cloned();
                     let there = started.as_ref().map(Arc::downgrade).map_err(|_| ());
                     *locked(&own) = Some(started);

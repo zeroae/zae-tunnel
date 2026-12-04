@@ -764,6 +764,27 @@ test("a registration code holds for as many minutes as are given", () => {
   }
 });
 
+test("a grant lives for as many minutes as are given", () => {
+  const minutes = (grantLife) =>
+    only(
+      deployment({ props: { grantLife } }).resources,
+      "AWS::Lambda::Function",
+    ).Environment.Variables.ZAE_TUNNEL_GRANT_MINUTES;
+
+  assert.equal(minutes(Duration.minutes(1)), "1");
+  assert.equal(minutes(Duration.seconds(120)), "2");
+  assert.equal(minutes(Duration.hours(1)), "60");
+  for (const refused of [
+    Duration.seconds(0),
+    Duration.seconds(59),
+    Duration.seconds(90),
+    Duration.minutes(61),
+    Duration.days(1),
+  ]) {
+    assert.throws(() => minutes(refused), /^Error: grantLife /);
+  }
+});
+
 test("an owner gets as many registration codes as are given", () => {
   const limit = (registrationCodeLimit) =>
     only(

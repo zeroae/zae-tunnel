@@ -1,6 +1,7 @@
 //! What the example does: it connects to an app on a box that sends back what it gets,
 //! and shows what crossed the network meanwhile. Or it [listens](Listening) for several
-//! mappings, and shows what that has the broker do.
+//! mappings, and shows what that has the broker do. Or it [holds](hold) one stream for
+//! longer than a grant lives.
 //!
 //! So that it can, its client calls a [tap](Tap) on this machine, which calls the
 //! broker and opens the session's stream address in the client's place, and keeps a copy
@@ -8,11 +9,13 @@
 //! it gives [`Client::new`] the broker's URL, and [`Client::connect`] or
 //! [`Client::listen`] is all there is.
 
+mod holding;
 mod listening;
 mod tap;
 
 use std::{fmt, io};
 
+pub use holding::{Held, hold};
 pub use listening::{Count, Listening};
 use tap::Tap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
