@@ -2,19 +2,19 @@
 //! and shows what crossed the network meanwhile. Or it [listens](Listening) for several
 //! mappings, and shows what that has the broker do.
 //!
-//! So that it can, its client calls a [relay](Relay) on this machine, which calls the
+//! So that it can, its client calls a [tap](Tap) on this machine, which calls the
 //! broker and opens the session's stream address in the client's place, and keeps a copy
 //! of all that the client's WebSocket carries. A program of your own needs none of that:
 //! it gives [`Client::new`] the broker's URL, and [`Client::connect`] or
 //! [`Client::listen`] is all there is.
 
 mod listening;
-mod relay;
+mod tap;
 
 use std::{fmt, io};
 
 pub use listening::{Count, Listening};
-use relay::Relay;
+use tap::Tap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
 use zae_tunnel_client::{AccessToken, Client, Error};
 
@@ -49,9 +49,9 @@ where
     F: Fn() -> T + Send + Sync + 'static,
     T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
 {
-    let relay = Relay::start(broker).await?;
-    let client = Client::new(relay.url(), access_token)?;
-    let before = relay.sessions();
+    let tap = Tap::start(broker).await?;
+    let client = Client::new(tap.url(), access_token)?;
+    let before = tap.sessions();
 
     let stream = client.connect(tunnel, mapping).await?;
 
@@ -72,13 +72,13 @@ where
     let mut rest = Vec::new();
     reader.read_to_end(&mut rest).await.map_err(named)?;
 
-    let crossed = relay.crossed();
+    let crossed = tap.crossed();
     Ok(Shown {
         before,
-        after: relay.sessions(),
+        after: tap.sessions(),
         echoed: answer.len(),
         crossed: crossed.iter().map(Vec::len).sum(),
-        token_crossed: has(&crossed, relay.token().as_bytes()),
+        token_crossed: has(&crossed, tap.token().as_bytes()),
         payload_crossed: payload.lines().any(|line| has(&crossed, line.as_bytes())),
     })
 }

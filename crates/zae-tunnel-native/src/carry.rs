@@ -31,7 +31,9 @@ pub async fn carry(stream: &Stream, connection: TcpStream) -> io::Result<()> {
         };
         match copied {
             // It may be that not all that came in is read.
-            Err(error) if is_lost(&error) => Ok(Err(error)),
+            Err(error) if matches!(StreamError::of(&error), Some(StreamError::Lost(_))) => {
+                Ok(Err(error))
+            }
             Err(error) => Err(error),
             Ok(()) => Ok(Ok(())),
         }
@@ -39,11 +41,6 @@ pub async fn carry(stream: &Stream, connection: TcpStream) -> io::Result<()> {
     let carried = tokio::try_join!(inward, outward).and_then(|((), outward)| outward);
     local.whole = carried.is_ok();
     carried.inspect_err(|_| stream.reset())
-}
-
-fn is_lost(error: &io::Error) -> bool {
-    let inside = error.get_ref().and_then(|it| it.downcast_ref());
-    matches!(inside, Some(StreamError::Lost(_)))
 }
 
 /// Copies one way to its end, and ends the other there.

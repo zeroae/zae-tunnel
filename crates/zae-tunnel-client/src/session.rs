@@ -29,7 +29,7 @@ pub(crate) struct Session {
     /// What the broker calls it.
     id: SessionId,
     /// The further grants that were asked for.
-    grants: Once<MappingName, ()>,
+    grants: Once<MappingName, (), Error>,
 }
 
 impl Session {
@@ -47,7 +47,8 @@ impl Session {
             let (session, client, mapping) = (self.clone(), client.clone(), mapping.clone());
             async move { session.ask(&client, mapping).await }
         };
-        self.grants.get(mapping.clone(), |()| held(), ask).await
+        let granted = self.grants.get(mapping.clone(), |()| held(), ask).await;
+        granted.unwrap_or_else(|| Err(stopped()))
     }
 
     /// Asks the broker for a further grant, and gives it to the agent.
@@ -79,16 +80,22 @@ impl Client {
     pub(crate) async fn session(&self, target: &Target) -> Result<Arc<Session>, Error> {
         let start = || {
             let (client, target) = (self.clone(), target.clone());
-            async move { Ok(Arc::new(client.start(&target).await?)) }
+            async move {
+                let started = client.start(&target).await;
+                started.map(Arc::new).map_err(|why| (target.mapping, why))
+            }
         };
-        let sessions = &self.0.sessions;
-        sessions
-            .get(
-                target.tunnel.clone(),
-                |session| !session.link.is_over(),
-                start,
-            )
-            .await
+        let goes_on = |session: &Arc<Session>| !session.link.is_over();
+        loop {
+            let sessions = &self.0.sessions;
+            let started = sessions.get(target.tunnel.clone(), goes_on, start).await;
+            match started.unwrap_or_else(|| Err((target.mapping.clone(), stopped()))) {
+                Ok(session) => return Ok(session),
+                // It is true of the mapping that somebody else wanted.
+                Err((mapping, Error::NoSuchMapping(_))) if mapping != target.mapping => {}
+                Err((_, why)) => return Err(why),
+            }
+        }
     }
 
     /// Starts a session, with a grant for a mapping. It is there once the agent has let
@@ -206,6 +213,10 @@ fn not_taken(error: CallError) -> Error {
         }
         error => Error::SessionLost(error.to_string()),
     }
+}
+
+fn stopped() -> Error {
+    Error::SessionLost("the program stopped it".into())
 }
 
 fn unusable() -> Error {

@@ -325,13 +325,15 @@ impl Tunnel {
         properties: BTreeMap<String, String>,
         sessions: &mut Sessions,
     ) -> Option<Frame> {
-        if sessions.knows(&session_id) {
-            return None;
+        match sessions.fate(&session_id) {
+            Some(Fate::Served) => return None,
+            Some(Fate::TurnedAway) => return self.turn_away(session_id, PORT, sessions),
+            None => {}
         }
         let Ok(permit) = self.serving.clone().try_acquire_owned() else {
             return self.turn_away(session_id, PORT, sessions);
         };
-        sessions.remember(&session_id);
+        sessions.remember(&session_id, Fate::Served);
         let tunnel = self.clone();
         sessions.running.spawn(async move {
             let _permit = permit;
@@ -392,8 +394,8 @@ impl Tunnel {
             NOT_SERVED,
             &mut random,
         );
-        if !sessions.knows(&session_id) {
-            sessions.remember(&session_id);
+        if sessions.fate(&session_id).is_none() {
+            sessions.remember(&session_id, Fate::TurnedAway);
             let tunnel = self.clone();
             let session_type = words(session_type);
             sessions.running.spawn(async move {
@@ -475,29 +477,37 @@ impl Tunnel {
 /// A tunnel's sessions.
 #[derive(Default)]
 struct Sessions {
-    known: VecDeque<String>,
+    known: VecDeque<(String, Fate)>,
     /// Each ends with the session, where that could not be served or closed.
     running: JoinSet<Option<String>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    Served,
+    TurnedAway,
 }
 
 impl Sessions {
     fn forget_those_not_taken_up(&mut self) {
         while let Some(ended) = self.running.try_join_next() {
             if let Ok(Some(not_taken_up)) = ended {
-                self.known.retain(|known| *known != not_taken_up);
+                self.known.retain(|(known, _)| *known != not_taken_up);
             }
         }
     }
 
-    fn knows(&self, session_id: &str) -> bool {
-        self.known.iter().any(|known| known == session_id)
+    /// What became of a session, if it is known.
+    fn fate(&self, session_id: &str) -> Option<Fate> {
+        let known = self.known.iter().find(|(known, _)| known == session_id);
+        known.map(|(_, fate)| *fate)
     }
 
-    fn remember(&mut self, session_id: &str) {
+    fn remember(&mut self, session_id: &str, fate: Fate) {
         if self.known.len() == REMEMBERED {
             self.known.pop_front();
         }
-        self.known.push_back(session_id.to_owned());
+        self.known.push_back((session_id.to_owned(), fate));
     }
 }
 

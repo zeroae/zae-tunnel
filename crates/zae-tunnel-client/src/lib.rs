@@ -76,7 +76,8 @@ struct Inner {
     http: Http,
     access_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
     /// The session to each tunnel.
-    sessions: Once<TunnelName, Arc<Session>>,
+    /// Why there is none is told of the mapping it was wanted for.
+    sessions: Once<TunnelName, Arc<Session>, (MappingName, Error)>,
 }
 
 impl Client {

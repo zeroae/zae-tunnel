@@ -29,7 +29,7 @@ A Rust test runs the app in its own process with `TestApp::start(Ports::default(
 
 ## Rust
 
-`rust/` is a program that calls `Client::connect` or `Client::listen`. The first talks to an app on a box, here the test app's `echo`, and shows what crossed the network meanwhile: its client calls a relay in the same program, which calls the broker in its place and keeps a copy of what the client's WebSocket carries. A program of your own gives the client the broker's URL, and needs no relay.
+`rust/` is a program that calls `Client::connect` or `Client::listen`. The first talks to an app on a box, here the test app's `echo`, and shows what crossed the network meanwhile: its client calls a tap in the same program, which calls the broker in its place and keeps a copy of what the client's WebSocket carries. A program of your own gives the client the broker's URL, and needs no tap.
 
 Against a deployment, where `$URL` is its broker's, `$box` the folder of a box with a tunnel named `home`, and `$me` a folder that the tunnel's owner signs in with:
 

@@ -6,7 +6,7 @@ use ::http::{HeaderValue, Method, Request, StatusCode, header};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use zae_tunnel_core::grant::Refusal as Refused;
-use zae_tunnel_types::{Tunnel, TunnelName};
+use zae_tunnel_types::{MappingName, Target, Tunnel, TunnelName};
 
 use crate::{Client, Error, error::words};
 
@@ -140,4 +140,17 @@ impl Client {
             }
         })
     }
+}
+
+/// A mapping, by its tunnel's name and its own.
+pub(crate) fn target(tunnel: &str, mapping: &str) -> Result<Target, Error> {
+    let invalid = |name: &str, why: String| Error::InvalidName(format!("{name:?}: {why}"));
+    Ok(Target {
+        tunnel: tunnel
+            .parse::<TunnelName>()
+            .map_err(|error| invalid(tunnel, error.to_string()))?,
+        mapping: mapping
+            .parse::<MappingName>()
+            .map_err(|error| invalid(mapping, error.to_string()))?,
+    })
 }

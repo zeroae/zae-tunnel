@@ -316,12 +316,12 @@ async fn connect(
         let _ = writeln!(io::stderr(), "{}", advice(&error, &said));
     };
     let options = options.on_error(report);
-    let stopped = || Ok("Stopped.".into());
+    let farewell = || Ok("Stopped.".into());
     // From here on, so before anybody is told of the port.
-    let mut stop = pin!(self::stopped());
+    let mut stop = pin!(stopped());
     let listener = tokio::select! {
         biased;
-        () = &mut stop => return stopped(),
+        () = &mut stop => return farewell(),
         listener = client.listen(tunnel, mapping, options) => listener,
     };
     let listener = listener.map_err(|error| advice(&error, &broker))?;
@@ -336,7 +336,7 @@ async fn connect(
     let written = writeln!(io::stdout(), "{address}");
     written.map_err(|error| format!("the output cannot be written: {error}"))?;
     stop.await;
-    stopped()
+    farewell()
 }
 
 async fn register() -> Result<String, String> {

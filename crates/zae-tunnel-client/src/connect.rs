@@ -14,16 +14,19 @@ use zae_tunnel_native::{
     carry,
     driver::{self, StreamError},
 };
-use zae_tunnel_types::{MappingName, Target, TunnelName};
+use zae_tunnel_types::Target;
 
-use crate::{Client, Error, error::words};
+use crate::{Client, Error, error::words, tunnels::target};
 
 /// One stream of bytes to an app on a box, over which a program talks to it as over a
 /// connection of its own. What crosses the network is encrypted, and only the box can
 /// read it.
 ///
 /// What it was given to send still goes out once it is dropped, as far as the program
-/// lives on. Its errors are as those of a connection, and have an [`Error`] inside, if
+/// lives on, unless the app sends something that nobody reads: as with a connection, that
+/// breaks it off. To be sure that the app has it, shut it down, and read to its end.
+///
+/// Its errors are as those of a connection, and have an [`Error`] inside, if
 /// there is a name for what happened: `Refused` where the agent refuses the mapping, and
 /// `SessionLost`. [`Error::of`] gives it.
 #[derive(Debug)]
@@ -55,29 +58,9 @@ impl Stream {
     }
 }
 
-/// A mapping, by its tunnel's name and its own.
-pub(crate) fn target(tunnel: &str, mapping: &str) -> Result<Target, Error> {
-    let invalid = |name: &str, why: String| Error::InvalidName(format!("{name:?}: {why}"));
-    Ok(Target {
-        tunnel: tunnel
-            .parse::<TunnelName>()
-            .map_err(|error| invalid(tunnel, error.to_string()))?,
-        mapping: mapping
-            .parse::<MappingName>()
-            .map_err(|error| invalid(mapping, error.to_string()))?,
-    })
-}
-impl Error {
-    /// The error that one of a [`Stream`]'s has inside.
-    pub fn of(error: &io::Error) -> Option<&Error> {
-        error.get_ref()?.downcast_ref()
-    }
-}
-
 /// An error of a stream's, with its name inside.
 fn named(error: io::Error) -> io::Error {
-    let inside = error.get_ref().and_then(|it| it.downcast_ref());
-    let named = match inside {
+    let named = match StreamError::of(&error) {
         Some(StreamError::Refused(reason)) => Error::Refused(*reason),
         Some(StreamError::Lost(why)) => Error::SessionLost(words(why, None)),
         Some(StreamError::Reset) | None => return error,

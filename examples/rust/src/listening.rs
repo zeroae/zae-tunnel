@@ -2,11 +2,11 @@ use std::fmt;
 
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener};
 
-use crate::relay::Relay;
+use crate::tap::Tap;
 
 /// Listeners that lead to mappings of one tunnel, and what they had the broker do.
 pub struct Listening {
-    relay: Relay,
+    tap: Tap,
     client: Client,
     tunnel: String,
     listeners: Vec<(String, Listener)>,
@@ -32,8 +32,8 @@ impl Listening {
         F: Fn() -> T + Send + Sync + 'static,
         T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
     {
-        let relay = Relay::start(broker).await?;
-        let client = Client::new(relay.url(), access_token)?;
+        let tap = Tap::start(broker).await?;
+        let client = Client::new(tap.url(), access_token)?;
         let mut listeners = Vec::new();
         for mapping in mappings {
             let options = ListenOptions::default().on_error(report);
@@ -41,7 +41,7 @@ impl Listening {
             listeners.push((mapping.clone(), listener));
         }
         Ok(Listening {
-            relay,
+            tap,
             client,
             tunnel: tunnel.to_owned(),
             listeners,
@@ -65,8 +65,8 @@ impl Listening {
     /// What the broker was asked for until now.
     pub fn count(&self) -> Count {
         Count {
-            sessions: self.relay.sessions(),
-            further_grants: self.relay.further_grants(),
+            sessions: self.tap.sessions(),
+            further_grants: self.tap.further_grants(),
         }
     }
 }

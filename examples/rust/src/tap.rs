@@ -21,7 +21,7 @@ use zae_tunnel_client::Error;
 use zae_tunnel_native::{Frame, Http, Incoming, WebSocket, ask_for_websocket};
 
 /// A broker's stand-in, which only passes on.
-pub struct Relay(Arc<Shared>);
+pub struct Tap(Arc<Shared>);
 
 struct Shared {
     /// Its own address, and the broker's.
@@ -44,8 +44,8 @@ struct Seen {
     crossed: Vec<Vec<u8>>,
 }
 
-impl Relay {
-    pub async fn start(broker: &str) -> Result<Relay, Error> {
+impl Tap {
+    pub async fn start(broker: &str) -> Result<Tap, Error> {
         let failed = |error: String| Error::BrokerUnreachable(error);
         let listener = TcpListener::bind("127.0.0.1:0").await;
         let listener = listener.map_err(|error| failed(error.to_string()))?;
@@ -62,7 +62,7 @@ impl Relay {
             .fallback(call)
             .with_state(shared.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
-        Ok(Relay(shared))
+        Ok(Tap(shared))
     }
 
     pub fn url(&self) -> &str {
@@ -93,7 +93,7 @@ impl Shared {
 }
 
 /// Passes a call on to the broker. The stream of a session that it starts is at the
-/// relay.
+/// tap.
 async fn call(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let (asked, body) = request.into_parts();
     let path = asked.uri.path().to_owned();
@@ -128,8 +128,8 @@ async fn call(State(shared): State<Arc<Shared>>, request: Request) -> Response {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let relay = shared.url.replacen("http://", "ws://", 1);
-        started["stream_url"] = json!(format!("{relay}/stream"));
+        let tap = shared.url.replacen("http://", "ws://", 1);
+        started["stream_url"] = json!(format!("{tap}/stream"));
         return (status, started.to_string()).into_response();
     }
     (status, Body::from(body)).into_response()

@@ -262,6 +262,33 @@ async fn who_connects_at_the_same_time_shares_one_start_and_one_further_grant() 
 }
 
 #[tokio::test]
+async fn why_a_start_failed_is_told_to_those_it_is_true_for() {
+    // What the broker says once, and whether it says it of the tunnel or of a mapping.
+    for (status, error, of_the_tunnel) in [
+        (409, "tunnel_offline", true),
+        (409, "protocol_unsupported", true),
+        (503, "unavailable", true),
+        (404, "no_such_mapping", false),
+    ] {
+        let ends = Ends::start().await;
+        ends.maps_to_app("echo").await;
+        ends.maps_to_app("sink").await;
+        let refusal = json!({"error": error, "message": "why"});
+        ends.state().refusals.insert("/sessions", (status, refusal));
+
+        let connects = ["echo", "sink", "echo"].map(|mapping| ends.client.connect("home", mapping));
+        let [a, b, c] = connects;
+        let (a, b, c) = tokio::join!(a, b, c);
+
+        let why = a.unwrap_err();
+        assert_eq!(c.unwrap_err(), why, "{error}");
+        assert_eq!(b.err(), of_the_tunnel.then_some(why), "{error}");
+        let starts = if of_the_tunnel { 1 } else { 2 };
+        assert_eq!(ends.state().asked.len(), starts, "{error}");
+    }
+}
+
+#[tokio::test]
 async fn a_start_goes_on_for_the_next_when_who_wanted_it_does_not_wait() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
@@ -372,6 +399,26 @@ async fn the_agent_asks_for_the_brokers_keys_when_a_grant_names_one_it_does_not_
     assert_eq!(keys_asked().await, 2);
     ends.state().signs_with = 1;
     assert_eq!(keys_asked().await, 2);
+}
+
+#[tokio::test]
+async fn the_agent_asks_again_for_a_further_grant_whatever_was_asked_for_before() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    ends.client.connect("home", "echo").await.unwrap();
+
+    // Another session has the keys asked for, and then there is one more.
+    ends.state().shows = vec![1, 2];
+    ends.state().signs_with = 2;
+    let another = ends.another_client();
+    another.connect("home", "echo").await.unwrap();
+    ends.state().shows = vec![1, 2, 3];
+    ends.state().signs_with = 3;
+
+    ends.client.connect("home", "sink").await.unwrap();
+    assert_eq!(ends.state().keys_asked, 3);
+    assert_eq!(ends.state().asked.len(), 2);
 }
 
 #[tokio::test]

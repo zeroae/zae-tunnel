@@ -162,6 +162,35 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
 }
 
 #[tokio::test]
+async fn a_ports_session_too_many_is_closed_once_and_answered_each_time() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.start(&aws);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+
+    // As many as there are at once, and one more, which is said again as when the
+    // answer went unnoticed.
+    for id in 0..256 {
+        aws.start_session(&format!("a@example.com-{id}"), "Port");
+    }
+    for _ in 0..2 {
+        aws.start_session("a@example.com-one-more", "Port");
+    }
+
+    let closed = Event::SessionClosed("Port".into());
+    a_box.until(&aws, "home", |event| *event == closed).await;
+    // The recording's own is one more.
+    aws.until("each start is answered", |state| state.failed == 3)
+        .await;
+    let told = a_box.events("home");
+    assert_eq!(told.iter().filter(|event| **event == closed).count(), 1);
+    a_box.stop().await;
+}
+
+#[tokio::test]
 async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();

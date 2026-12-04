@@ -9,32 +9,36 @@ use std::{
 
 use tokio::sync::watch;
 
-use crate::Error;
-
 /// What came of it, once it is done.
-type Outcome<T> = watch::Receiver<Option<Result<T, Error>>>;
+type Outcome<T, E> = watch::Receiver<Option<Result<T, E>>>;
 
 /// What there is of each key, or is being made of it.
-pub(crate) struct Once<K, T>(Mutex<HashMap<K, Outcome<T>>>);
+pub(crate) struct Once<K, T, E>(Mutex<HashMap<K, Outcome<T, E>>>);
 
-impl<K, T> Default for Once<K, T> {
-    fn default() -> Once<K, T> {
+impl<K, T, E> Default for Once<K, T, E> {
+    fn default() -> Once<K, T, E> {
         Once(Mutex::default())
     }
 }
 
-impl<K: Eq + Hash, T: Clone + Send + Sync + 'static> Once<K, T> {
+impl<K, T, E> Once<K, T, E>
+where
+    K: Eq + Hash,
+    T: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
     /// What there is of a key, as long as it `holds`. Otherwise it is made, once for all
     /// who ask meanwhile, who have what came of it: if that is an error, the next to ask
     /// has it made again. It is made to the end, also for someone who does not wait.
+    /// `None` is where the program stopped it.
     pub(crate) async fn get<F>(
         &self,
         key: K,
         holds: impl Fn(&T) -> bool,
         make: impl FnOnce() -> F,
-    ) -> Result<T, Error>
+    ) -> Option<Result<T, E>>
     where
-        F: Future<Output = Result<T, Error>> + Send + 'static,
+        F: Future<Output = Result<T, E>> + Send + 'static,
     {
         let mut outcome = {
             let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -57,9 +61,6 @@ impl<K: Eq + Hash, T: Clone + Send + Sync + 'static> Once<K, T> {
             }
         };
         let done = outcome.wait_for(Option::is_some).await;
-        match done.as_deref() {
-            Ok(Some(outcome)) => outcome.clone(),
-            Ok(None) | Err(_) => Err(Error::SessionLost("the program stopped it".into())),
-        }
+        done.ok()?.clone()
     }
 }

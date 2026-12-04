@@ -16,7 +16,7 @@ use tokio::{
 };
 use zae_tunnel_types::Target;
 
-use crate::{Client, Error, connect::target};
+use crate::{Client, Error, tunnels::target};
 
 /// How long a listener takes no connection after the machine had none to give, as where
 /// the program has as many files open as it may.

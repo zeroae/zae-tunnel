@@ -1,4 +1,4 @@
-use std::{fmt, time::Duration};
+use std::{fmt, io, time::Duration};
 
 use zae_tunnel_core::grant::Refusal;
 
@@ -56,6 +56,11 @@ impl Error {
             Error::TooManyStreams(_) => "too many streams",
             Error::SessionLost(_) => "session lost",
         }
+    }
+
+    /// The error that one of a [`Stream`](crate::Stream)'s has inside.
+    pub fn of(error: &io::Error) -> Option<&Error> {
+        error.get_ref()?.downcast_ref()
     }
 }
 

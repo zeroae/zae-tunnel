@@ -75,7 +75,7 @@ pub struct Started {
     pub properties: BTreeMap<String, String>,
 }
 
-type Asking<'a> = Pin<Box<dyn Future<Output = Known> + Send + 'a>>;
+type Asking<'a> = Pin<Box<dyn Future<Output = Keys> + Send + 'a>>;
 
 impl Server {
     /// `mappings` says what changed in the list. `Err` says what of the registration is
@@ -115,7 +115,7 @@ impl Server {
         F: Future<Output = Result<(WebSocket, String), Error>>,
     {
         let session_id = started.session_id.clone();
-        let mut known = self.known().clone();
+        let grant_keys = self.known().keys.clone();
         let role = Role::Agent {
             version: AGENT_VERSION.into(),
             instance_id: self.instance_id.clone(),
@@ -123,7 +123,7 @@ impl Server {
             properties: started.properties,
             tunnel: self.tunnel.clone(),
             key: self.key.secret(),
-            grant_keys: known.keys.clone(),
+            grant_keys,
             mappings: self.list.names(),
         };
         // The link keeps the session, which ends when its client or AWS ends it.
@@ -144,7 +144,8 @@ impl Server {
                         self.say(Event::SessionOpen);
                     }
                     Happened::Event(tunnel::Event::GrantKeysNeeded) => {
-                        asking = Some(Box::pin(self.ask_for_keys(known.asked)));
+                        let asked = self.known().asked;
+                        asking = Some(Box::pin(self.ask_for_keys(asked)));
                     }
                     Happened::Event(_) | Happened::Unused => {}
                     Happened::Opened { stream, mapping } => {
@@ -156,10 +157,9 @@ impl Server {
                     Happened::Reconnect => driver.handle(Input::Lost),
                     Happened::Ended(error) => break error,
                 },
-                now = async { asking.as_mut().expect("it is there").await }, if asking.is_some() => {
+                keys = async { asking.as_mut().expect("it is there").await }, if asking.is_some() => {
                     asking = None;
-                    known = now;
-                    driver.handle(Input::GrantKeys(known.keys.clone()));
+                    driver.handle(Input::GrantKeys(keys));
                 }
                 changed = mappings.changed(), if listed => {
                     // Who says what they are is gone, and the tunnel is about to stop.
@@ -203,10 +203,10 @@ impl Server {
         }
     }
 
-    /// Asks the broker for its keys, until it has them, where they were asked for `asked`
-    /// times when some turned out to be missing. Whoever waits for them meanwhile has
-    /// them too.
-    async fn ask_for_keys(&self, asked: u64) -> Known {
+    /// Asks the broker for its keys, until it has them, where they had been asked for
+    /// `asked` times when one turned out to be missing. Whoever waits for them meanwhile
+    /// has them too.
+    async fn ask_for_keys(&self, asked: u64) -> Keys {
         let mut backoff = Backoff::new(self.settings.retry);
         let mut told = None;
         loop {
@@ -214,14 +214,14 @@ impl Server {
                 let _asking = self.asking.lock().await;
                 let known = self.known().clone();
                 if known.asked > asked {
-                    return known;
+                    return known.keys;
                 }
                 match self.service.grant_keys(&self.broker).await {
                     Ok(keys) => {
                         let mut known = self.known();
-                        known.keys = keys;
+                        known.keys = keys.clone();
                         known.asked += 1;
-                        return known.clone();
+                        return keys;
                     }
                     Err(error) => error,
                 }

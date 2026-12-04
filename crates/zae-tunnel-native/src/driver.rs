@@ -270,6 +270,13 @@ pub enum StreamError {
     Lost(String),
 }
 
+impl StreamError {
+    /// The one that is inside an error of a stream's.
+    pub fn of(error: &io::Error) -> Option<&StreamError> {
+        error.get_ref()?.downcast_ref()
+    }
+}
+
 /// Why the agent did not take a further grant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantError {
