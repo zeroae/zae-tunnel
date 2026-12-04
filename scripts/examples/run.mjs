@@ -6,17 +6,19 @@
 //   node scripts/examples/run.mjs <folder of the programs>
 //
 // The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
-// built for this machine, and `python`, the Python package installed for it
-// (scripts/build-python.sh). AWS's command line is signed in as the role the workflow
+// built for this machine; `python`, the Python package installed for it
+// (scripts/build-python.sh); and `node-example`, the Node example with the npm package
+// beside it (examples/node/bundle.mjs). AWS's command line is signed in as the role the workflow
 // assumes, or as a person of the account by hand. The run:
 //
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way;
 // 3. registers a fresh tunnel, with the agent as an ordinary process here, and maps
 //    the test app's services;
-// 4. runs the Rust example's short subset, the Python example (examples/python), which
-//    listens and connects under asyncio, and the command line's example: `zae-tunnel
-//    connect` and an unmodified `curl` through its port;
+// 4. runs the Rust example's short subset; the Python example (examples/python), which
+//    listens and connects under asyncio; the command line's example: `zae-tunnel
+//    connect` and an unmodified `curl` through its port; and the Node example, which
+//    listens and connects through the npm package;
 // 5. removes the tunnel, also when a check failed, and checks that nothing is left: no
 //    tunnel, no managed node and no live session;
 // 6. counts the sessions it started from what AWS lists, and fails when the number is
@@ -55,15 +57,16 @@ import { signInOnPage } from "./sign-in.mjs";
 
 const STACK = "zae-tunnel-test";
 
-/** What the Rust example and `curl` move each way. */
+/** What the Rust example, `curl` and the Node example move each way. */
 const RUST_BYTES = 8 << 20;
 const CURL_BYTES = 4 << 20;
+const NODE_BYTES = 4 << 20;
 
 /**
- * One session for the Rust example's subset, one for the Python example and one for the
- * command line's port.
+ * One session for the Rust example's subset, one for the Python example, one for the
+ * command line's port, and one for the Node example's port and stream.
  */
-const EXPECTED_SESSIONS = 3;
+const EXPECTED_SESSIONS = 4;
 
 const PYTHON_EXAMPLE = fileURLToPath(
   new URL("../../examples/python/example.py", import.meta.url),
@@ -284,6 +287,25 @@ async function main([folder]) {
         } finally {
           await port.stop();
         }
+      },
+    );
+
+    await check(
+      "the Node example: `Client.listen` and `Client.connect`",
+      async () => {
+        await appAnswers();
+        const { stdout } = await run(
+          process.execPath,
+          [
+            join(folder, "node-example", "main.mjs"),
+            broker,
+            name,
+            "echo",
+            String(NODE_BYTES),
+          ],
+          { env: env(me), timeout: 300_000 },
+        );
+        log(stdout.trim());
       },
     );
 

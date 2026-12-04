@@ -1,0 +1,19 @@
+{
+  "name": "@zeroae/zae-tunnel-node-example",
+  "description": "A program in Node that listens and connects through the zae-tunnel package",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "author": "Zero A.E., LLC",
+  "type": "module",
+  "files": [
+    "main.mjs",
+    "sign-in.mjs"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@zeroae/zae-tunnel": "workspace:^"
+  }
+}

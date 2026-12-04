@@ -153,3 +153,32 @@ listen: 65536 bytes sent and received back
 ```
 
 It exits with 1 when what came back is not what it sent, and prints an error by its name, as `sign-in needed: not signed in to ...`. The short subset runs it on every merge to `main`.
+
+## Node
+
+`node/` is a program in Node that calls `Client.listen` and `Client.connect` of the npm package, [`@zeroae/zae-tunnel`](../packages/zae-tunnel). It lists the tunnel's mappings, opens a port of this machine to a mapping to the test app's `echo` and sends so many bytes of the test app's content through a connection to it, then opens a stream to the mapping and sends as many through that. The port and the stream share one session to the tunnel. It exits with 1 when what came back is not what it sent. Every merge to `main` runs it against the test deployment, with the Rust example's short subset.
+
+The package takes the broker's URL and a function that gives an access token, and nothing else. A program of your own has a sign-in of its own; this one renews the sign-in that `zae-tunnel sign-in` keeps ([`node/sign-in.mjs`](node/sign-in.mjs)). With the box and `$me` as for Rust, and the package built:
+
+```bash
+pnpm install && pnpm --filter @zeroae/zae-tunnel build
+```
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me node examples/node/main.mjs "$URL" home echo 4194304
+home: echo
+listening at 127.0.0.1:40311
+through the port: 4194304 bytes echoed, the same: yes
+through a stream: 4194304 bytes echoed, the same: yes
+```
+
+An error is printed by its name, the same name as the Rust client's, and the program then exits with 1:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me node examples/node/main.mjs "$URL" home ghost 1000   # the broker's copy has it alone
+home: echo
+listening at 127.0.0.1:40312
+refused: mapping unknown
+```
+
+`node examples/node/bundle.mjs <FOLDER>` puts the program and the built package in `<FOLDER>/node-example`, which runs with nothing installed: the run after each merge takes it from the job that built the programs.
