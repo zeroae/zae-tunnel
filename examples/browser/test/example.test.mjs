@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 import { Deployment } from "../../../packages/zae-tunnel/test/stand-in.mjs";
 import { TestApp } from "../../../packages/zae-tunnel/test/test-app.mjs";
 import { REDIRECT } from "../address.mjs";
-import { runInBrowser } from "../run.mjs";
+import { runInBrowser, serve } from "../run.mjs";
 
 const BUNDLE = fileURLToPath(new URL("../bundle.mjs", import.meta.url));
 
@@ -101,4 +102,25 @@ test("the example bundled for the examples' run needs nothing beside it", async 
   const result = await bundled(options(stand, { bytes: 1000 }));
 
   assert.equal(result.ok, true, result.lines.join("\n"));
+});
+
+test("the page takes its settings from its address, but never the broker", async (t) => {
+  const server = await serve(0);
+  const browser = await chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const page = await browser.newPage();
+  // A link that someone else made, to a broker of theirs.
+  const settings = new URLSearchParams({
+    broker: "https://broker.example",
+    tunnel: "elsewhere",
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}/?${settings}`);
+  await page.waitForFunction(() => window.exampleReady === true);
+
+  assert.equal(await page.inputValue('input[name="broker"]'), "");
+  assert.equal(await page.inputValue('input[name="tunnel"]'), "elsewhere");
 });

@@ -139,11 +139,15 @@ function settings() {
   };
 }
 
-// Settings from the page's address, or kept from before the sign-in.
+// Settings from the page's address, or kept from before the sign-in. The broker is
+// never taken from the address: a link of somebody else's would have the person sign
+// in through a broker of theirs, which then holds the code that the user pool sends
+// back here (OAuth's mix-up, RFC 9700, section 4.4).
 const here = new URL(location.href);
 const kept = JSON.parse(sessionStorage.getItem(SETTINGS) ?? "{}");
 for (const name of ["broker", "tunnel", "mapping", "bytes"]) {
-  const value = here.searchParams.get(name) ?? kept[name];
+  const value =
+    (name === "broker" ? null : here.searchParams.get(name)) ?? kept[name];
   if (value !== undefined && value !== null) form.elements[name].value = value;
 }
 

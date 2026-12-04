@@ -37,7 +37,7 @@ const SIGNING_IN = 5 * 60_000;
 const RUNNING = 15 * 60_000;
 
 /** Serves the page and the package beside it, at a port of 127.0.0.1. */
-async function serve(port) {
+export async function serve(port) {
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://page");
     const file = pathname.startsWith("/zae-tunnel/")
@@ -103,9 +103,11 @@ export async function runInBrowser({
       page.waitForFunction(() => window.exampleReady === true, null, {
         timeout: 30_000,
       });
-    const settings = new URLSearchParams({ broker, tunnel, mapping, bytes });
+    const settings = new URLSearchParams({ tunnel, mapping, bytes });
     await page.goto(`${origin}/?${settings}`);
     await ready();
+    // The page takes no broker from its address.
+    await page.fill('input[name="broker"]', broker);
 
     // Away to the user pool's sign-in, and back with a code.
     if (signIn === undefined) {
