@@ -7,7 +7,7 @@
 //! it comes from.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fmt, io,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -17,7 +17,7 @@ use std::{
 
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
-    sync::Notify,
+    sync::{Notify, oneshot},
     time::{Instant, sleep},
 };
 use zae_tunnel_core::{
@@ -55,6 +55,7 @@ pub fn session(role: Role, settings: Settings) -> (Link, Driver) {
         state: Mutex::new(State {
             tunnel: Tunnel::new(role, settings, random),
             streams: HashMap::new(),
+            granting: VecDeque::new(),
             users: 0,
             ended: None,
         }),
@@ -77,7 +78,7 @@ pub struct Driver {
 /// What a driver's caller acts on.
 #[derive(Debug)]
 pub enum Happened {
-    /// What the core says of the channel or of a grant.
+    /// What the core says of the channel, or of the broker's keys.
     Event(Event),
     /// A client opened a stream to this mapping.
     Opened { stream: Stream, mapping: String },
@@ -207,6 +208,40 @@ impl Link {
         self.shared.wake.notify_one();
         Ok(Stream::new(self.shared.clone(), id))
     }
+
+    /// Whether the session has ended, or nothing carries it any more.
+    pub fn is_over(&self) -> bool {
+        self.shared.state().ended.is_some()
+    }
+
+    /// Whether the agent holds a grant for a mapping, as [`Tunnel::holds_grant`] says.
+    pub fn holds_grant(&self, mapping: &str) -> bool {
+        self.shared.state().tunnel.holds_grant(now(), mapping)
+    }
+
+    /// Sends the agent a further grant, as [`Tunnel::further_grant`] does, and waits for
+    /// its answer. Dropped, it is sent all the same.
+    pub async fn further_grant(&self, grant: &str) -> Result<(), GrantError> {
+        let answer = {
+            let mut state = self.shared.state();
+            if let Some(why) = &state.ended {
+                return Err(GrantError::Lost(why.clone()));
+            }
+            let sent = state.tunnel.further_grant(now(), grant);
+            sent.map_err(GrantError::NotSent)?;
+            let (tell, answer) = oneshot::channel();
+            state.granting.push_back(tell);
+            answer
+        };
+        self.shared.wake.notify_one();
+        match answer.await {
+            Ok(answer) => answer.map_err(GrantError::Refused),
+            Err(_) => {
+                let why = self.shared.state().ended.clone();
+                Err(GrantError::Lost(why.unwrap_or_default()))
+            }
+        }
+    }
 }
 
 impl Clone for Link {
@@ -229,6 +264,17 @@ pub enum StreamError {
     Refused(Refusal),
     /// The other end reset it.
     Reset,
+    /// The session is gone, and why.
+    Lost(String),
+}
+
+/// Why the agent did not take a further grant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GrantError {
+    /// It was not sent.
+    NotSent(CallError),
+    /// The agent refused it.
+    Refused(Refusal),
     /// The session is gone, and why.
     Lost(String),
 }
@@ -435,6 +481,8 @@ struct Shared {
 struct State {
     tunnel: Tunnel<fn(&mut [u8])>,
     streams: HashMap<StreamId, Slot>,
+    /// Who waits for the agent's answers to further grants, which come in their order.
+    granting: VecDeque<oneshot::Sender<Result<(), Refusal>>>,
     /// How many links and streams there are.
     users: usize,
     /// Why the session ended.
@@ -502,10 +550,11 @@ impl State {
                 self.end(&error.to_string());
                 return Some(Next::Happened(Happened::Ended(error)));
             }
-            Event::Open { .. }
-            | Event::GrantKeysNeeded
-            | Event::Granted { .. }
-            | Event::GrantRefused { .. } => return Some(Next::Happened(Happened::Event(event))),
+            Event::Granted { .. } => return self.answered(Ok(())),
+            Event::GrantRefused { reason, .. } => return self.answered(Err(reason)),
+            Event::Open { .. } | Event::GrantKeysNeeded => {
+                return Some(Next::Happened(Happened::Event(event)));
+            }
             Event::Readable(stream) | Event::Writable(stream) => (stream, None),
             Event::Reset(stream) => (stream, Some(StreamError::Reset)),
             Event::Refused { stream, reason } => (stream, Some(StreamError::Refused(reason))),
@@ -521,6 +570,15 @@ impl State {
             slot.wake();
         }
         self.discard(stream);
+        None
+    }
+
+    /// Tells who waits for it of the agent's answer to a further grant.
+    fn answered(&mut self, answer: Result<(), Refusal>) -> Option<Next> {
+        if let Some(waits) = self.granting.pop_front() {
+            // Whoever it was may have gone.
+            let _ = waits.send(answer);
+        }
         None
     }
 
@@ -546,6 +604,7 @@ impl State {
 
     fn end(&mut self, why: &str) {
         self.ended.get_or_insert(why.to_owned());
+        self.granting.clear();
         for slot in self.streams.values_mut() {
             slot.over
                 .get_or_insert_with(|| StreamError::Lost(why.to_owned()));

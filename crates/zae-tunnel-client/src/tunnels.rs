@@ -68,7 +68,7 @@ impl Client {
         if code.code.is_empty() || !code.code.bytes().all(part) {
             return Err(Error::BrokerUnreachable(format!(
                 "{} answered no registration code",
-                self.broker.as_str()
+                self.0.broker.as_str()
             )));
         }
         Ok(code)
@@ -92,7 +92,7 @@ impl Client {
         let mut bearer = HeaderValue::try_from(format!("Bearer {}", token.secret()))
             .map_err(|_| Error::SignInNeeded("what the app gave is no access token".into()))?;
         bearer.set_sensitive(true);
-        let url = self.broker.join(path);
+        let url = self.0.broker.join(path);
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
         let mut request = Request::builder()
             .method(method)
@@ -104,7 +104,7 @@ impl Client {
         let body = body.map(|body| body.to_string().into_bytes());
         let request = request.body(body.unwrap_or_default());
         let request = request.map_err(|error| wrong(error.to_string()))?;
-        let answer = self.http.exchange(request).await?;
+        let answer = self.0.http.exchange(request).await?;
         if answer.status().is_success() {
             return serde_json::from_slice(answer.body())
                 .map_err(|error| wrong(words(&error.to_string(), None)));
@@ -116,7 +116,7 @@ impl Client {
             // The token does not hold, or does not carry the broker's scope.
             (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => Error::SignInNeeded(format!(
                 "{} does not take the access token",
-                self.broker.as_str()
+                self.0.broker.as_str()
             )),
             (_, "name_taken") => Error::NameTaken(message),
             (_, "invalid_name") => Error::InvalidName(message),
@@ -126,6 +126,8 @@ impl Client {
             },
             (_, "tunnel_offline") => Error::TunnelOffline(message),
             (_, "no_such_mapping") => Error::NoSuchMapping(message),
+            // It is gone, and its record with it.
+            (_, "no_such_session") => Error::SessionLost(message),
             // The agent would say the same.
             (_, "protocol_unsupported") => Error::Refused(Refused::ProtocolUnsupported),
             (status, error) => {
