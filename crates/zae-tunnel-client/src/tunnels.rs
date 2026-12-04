@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use zae_tunnel_core::grant::Refusal as Refused;
 use zae_tunnel_types::{MappingName, Target, Tunnel, TunnelName};
 
-use crate::{Client, Error, error::words};
+use crate::{AccessToken, Client, Error, error::words};
 
 /// A registration code: what a person pastes on a box to register one tunnel. It is
 /// a secret while it holds, and is not in what `Debug` prints.
@@ -89,6 +89,17 @@ impl Client {
         body: Option<Value>,
     ) -> Result<A, Error> {
         let token = self.access_token().await?;
+        self.call_with(&token, method, path, body).await
+    }
+
+    /// Calls the broker as the person of a token.
+    pub(crate) async fn call_with<A: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<A, Error> {
         let mut bearer = HeaderValue::try_from(format!("Bearer {}", token.secret()))
             .map_err(|_| Error::SignInNeeded("what the app gave is no access token".into()))?;
         bearer.set_sensitive(true);

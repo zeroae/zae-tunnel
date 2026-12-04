@@ -11,7 +11,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use ends::{Ends, payload, settings};
+use ends::{Ends, payload, settings, token};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -199,6 +199,199 @@ async fn a_session_is_kept_until_its_client_is_gone_and_shared_by_its_clones() {
     assert!(!ends.state().events.iter().any(ended));
     drop(clone);
     ends.event("end of the session", ended).await;
+}
+
+#[tokio::test]
+async fn clients_that_one_person_has_in_a_process_share_a_session() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
+    let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
+
+    first.connect("home", "echo").await.unwrap();
+    let mut stream = second.connect("home", "echo").await.unwrap();
+
+    stream.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    stream.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"hello");
+    assert_eq!(ends.state().asked.len(), 1);
+    // The broker gave it to each, and to each once.
+    second.connect("home", "echo").await.unwrap();
+    let further = |mapping: &str| json!({"session": "session-1", "mapping": mapping});
+    assert_eq!(ends.state().further, [further("echo")]);
+    second.connect("home", "sink").await.unwrap();
+    first.connect("home", "sink").await.unwrap();
+    assert_eq!(ends.state().further, [further("echo"), further("sink")]);
+
+    // It is there while either has it.
+    drop((first, stream));
+    sleep(Duration::from_millis(500)).await;
+    second.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 1);
+    assert!(!ends.state().events.iter().any(ended));
+    // Or a stream of it, whose client is gone.
+    let mut stream = second.connect("home", "echo").await.unwrap();
+    drop(second);
+    ends.client_of("ann").connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 1);
+    stream.write_all(b"hello").await.unwrap();
+    stream.read_exact(&mut answer).await.unwrap();
+    drop(stream);
+    ends.event("end of the session", ended).await;
+    ends.client_of("ann").connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn clients_that_connect_at_the_same_time_share_a_session_and_the_next_after_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    let [a, b, c] = ["ann"; 3].map(|person| ends.client_of(person));
+    let connect = async || {
+        let streams = tokio::join!(
+            a.connect("home", "echo"),
+            b.connect("home", "sink"),
+            c.connect("home", "sink"),
+        );
+        (streams.0.unwrap(), streams.1.unwrap(), streams.2.unwrap())
+    };
+
+    let (stream, _, _) = connect().await;
+    assert_eq!(ends.state().asked.len(), 1);
+
+    ends.cut();
+    read_to_end(stream).await.unwrap_err();
+    connect().await;
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn a_client_uses_no_session_that_the_broker_does_not_give_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let ann = ends.client_of("ann");
+    ann.connect("home", "echo").await.unwrap();
+
+    // Those who are not known to be the same person ask for no session of another's.
+    // They are all there at once.
+    let strangers = [
+        ends.client_of("bob"),
+        ends.another_client(),
+        ends.another_client(),
+        ends.client_with("e30.e30.ann".into()),
+        ends.client_with("e30.e30.ann".into()),
+        ends.client_with("e30.%.ann".into()),
+        ends.client_with(token("", "ann")),
+        ends.client_with(token("", "ann")),
+    ];
+    for client in &strangers {
+        client.connect("home", "echo").await.unwrap();
+    }
+    assert_eq!(ends.state().asked.len(), 9);
+    assert_eq!(ends.state().further, [] as [Value; 0]);
+
+    // Whoever says that they are one has the broker's word for it, or their own session.
+    let eve = ends.client_with(token("ann", "eve"));
+    eve.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 10);
+    let further = || json!({"session": "session-1", "mapping": "echo"});
+    assert_eq!(ends.state().further, [further()]);
+    let nobody = ends.client_with(token("ann", "nobody"));
+    let error = nobody.connect("home", "echo").await.unwrap_err();
+    assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+
+    // That changes nothing for the person, nor for the next of their clients.
+    let next = ends.client_of("ann");
+    next.connect("home", "echo").await.unwrap();
+    ann.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 10);
+    assert_eq!(ends.state().further, [further(), further()]);
+}
+
+#[tokio::test]
+async fn a_session_that_another_client_lied_itself_into_the_place_of_is_shared_with_nobody() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let eve = ends.client_with(token("ann", "eve"));
+    eve.connect("home", "echo").await.unwrap();
+
+    let ann = ends.client_of("ann");
+    ann.connect("home", "echo").await.unwrap();
+    ann.connect("home", "echo").await.unwrap();
+
+    // Her own, which she keeps.
+    assert_eq!(ends.state().asked.len(), 2);
+    assert_eq!(ends.state().further.len(), 1);
+}
+
+#[tokio::test]
+async fn clients_of_two_brokers_share_no_session() {
+    let (one, other) = (Ends::start().await, Ends::start().await);
+    for ends in [&one, &other] {
+        ends.maps_to_app("echo").await;
+    }
+    let clients = [one.client_of("ann"), other.client_of("ann")];
+
+    for client in &clients {
+        client.connect("home", "echo").await.unwrap();
+    }
+
+    for ends in [&one, &other] {
+        assert_eq!(ends.state().asked.len(), 1);
+        assert_eq!(ends.state().further, [] as [Value; 0]);
+    }
+}
+
+#[tokio::test]
+async fn what_stops_one_clients_start_is_not_told_to_another() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
+    let refusal = json!({"error": "tunnel_offline", "message": "why"});
+    ends.state().refusals.insert("/sessions", (409, refusal));
+
+    let [a, b] = [&first, &second].map(|client| client.connect("home", "echo"));
+    let (a, b) = tokio::join!(a, b);
+
+    assert_eq!(a.unwrap_err(), Error::TunnelOffline("why".into()));
+    b.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+
+    // It has no part in the session until the broker says so.
+    let refusal = json!({"error": "no_such_mapping", "message": "why"});
+    ends.state().refusals.insert("/grants", (404, refusal));
+    let error = first.connect("home", "echo").await.unwrap_err();
+    assert_eq!(error, Error::NoSuchMapping("why".into()));
+    first.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn a_client_waits_for_no_session_that_another_runtime_carries() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let runtime = || {
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        runtime.enable_all().build().unwrap()
+    };
+    let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
+
+    let connected = tokio::task::spawn_blocking(move || {
+        let (one, other) = (runtime(), runtime());
+        one.block_on(first.connect("home", "echo")).unwrap();
+        // Nothing of the first runtime's goes on meanwhile.
+        let connect = second.connect("home", "echo");
+        let patience = Duration::from_secs(10);
+        let connect = other.block_on(async { timeout(patience, connect).await });
+        drop((one, first));
+        connect.map(|stream| stream.is_ok())
+    });
+
+    assert_eq!(connected.await.unwrap(), Ok(true));
+    assert_eq!(ends.state().asked.len(), 2);
 }
 
 #[tokio::test]

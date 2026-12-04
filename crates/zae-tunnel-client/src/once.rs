@@ -42,16 +42,17 @@ where
     {
         let mut outcome = {
             let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            let known = all.get(&key).filter(|known| match &*known.borrow() {
+            let there = |known: &Outcome<T, E>| match &*known.borrow() {
                 // Whoever makes it may have gone with its runtime.
                 None => known.has_changed().is_ok(),
                 Some(Ok(there)) => holds(there),
                 Some(Err(_)) => false,
-            });
-            match known {
+            };
+            match all.get(&key).filter(|known| there(known)) {
                 Some(known) => known.clone(),
                 None => {
-                    all.retain(|_, known| !matches!(&*known.borrow(), Some(Err(_))));
+                    // What is no more is kept for nobody.
+                    all.retain(|_, known| there(known));
                     let (tell, outcome) = watch::channel(None);
                     let making = make();
                     tokio::spawn(async move { tell.send_replace(Some(making.await)) });

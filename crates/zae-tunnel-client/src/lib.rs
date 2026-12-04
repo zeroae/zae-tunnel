@@ -20,6 +20,7 @@ mod http;
 mod listen;
 mod once;
 mod session;
+mod shared;
 #[cfg(feature = "sign-in")]
 mod sign_in;
 mod tunnels;
@@ -66,8 +67,14 @@ type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Sen
 ///
 /// It uses one session for each tunnel, which is paid for once, however many streams to
 /// however many of the tunnel's mappings it has. It starts the session for the first of
-/// them, and keeps it until it is dropped. A clone is the same client, so a program has
-/// one client of a broker and clones it.
+/// them, and keeps it until it is dropped. A clone is the same client.
+///
+/// Clients that a program makes apart share their sessions too, if they are of one broker
+/// and one person, and are used in one Tokio runtime. Who the person is, the access token
+/// says: a user pool's does, and one that cannot be read is nobody's, so that its client
+/// shares with its clones only. A client uses a session that another started once the
+/// broker has told it that the session is its person's, and the session lasts until the
+/// last of them is dropped, and the last of its streams.
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
 

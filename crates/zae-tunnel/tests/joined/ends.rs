@@ -15,7 +15,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use base64::{Engine, prelude::BASE64_STANDARD};
+use base64::{
+    Engine,
+    prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD},
+};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -76,8 +79,8 @@ pub struct Inner {
     pub checked: Vec<Value>,
     /// What it answers the next call of a path, in place of what it should.
     pub refusals: HashMap<&'static str, (u16, Value)>,
-    /// The key of the client of each session.
-    clients: HashMap<String, PublicKey>,
+    /// Whose each session is, and the key of its client.
+    clients: HashMap<String, (String, PublicKey)>,
     /// How long a grant holds, from now.
     pub grant_holds: i64,
     /// The mapping that its grants are for, if it is not the one that is asked for.
@@ -216,9 +219,19 @@ impl Ends {
         self.broker.state()
     }
 
-    /// A client that shares nothing with the other.
+    /// A client that shares nothing with the other, since no token says whose it is.
     pub fn another_client(&self) -> Client {
         client(self.client.broker())
+    }
+
+    /// A client of a person's.
+    pub fn client_of(&self, person: &str) -> Client {
+        self.client_with(token(person, person))
+    }
+
+    pub fn client_with(&self, token: String) -> Client {
+        let token = move || std::future::ready(Ok(AccessToken::new(token.clone())));
+        Client::new(self.client.broker(), token).unwrap()
     }
 
     /// Adds a mapping of this name to the test app's service of the same name.
@@ -297,6 +310,13 @@ impl Ends {
     pub fn cut(&self) {
         self.state().cut.send_modify(|cut| *cut += 1);
     }
+}
+
+/// A token that says it is a person's, and whose the broker finds it to be: `nobody` has
+/// none that holds.
+pub fn token(says: &str, is: &str) -> String {
+    let claims = BASE64_URL_SAFE_NO_PAD.encode(json!({"sub": says}).to_string());
+    format!("e30.{claims}.{is}")
 }
 
 fn client(url: &str) -> Client {
@@ -405,16 +425,19 @@ impl Watch for Tap {
     fn closed(&self, _: bool) {}
 }
 
-/// What a person asks, or what they are answered in place of what they should be.
+/// Who asks, and what, or what they are answered in place of what they should be.
 fn asked(
     state: &mut Inner,
     path: &'static str,
     headers: &HeaderMap,
     body: &[u8],
-) -> Result<Value, Response> {
-    if headers["authorization"] != "Bearer the-access-token" {
-        return Err(StatusCode::UNAUTHORIZED.into_response());
-    }
+) -> Result<(String, Value), Response> {
+    let bearer = headers["authorization"].to_str().unwrap();
+    let person = match bearer.rsplit_once('.') {
+        None if bearer == "Bearer the-access-token" => "owner-1",
+        Some((_, person)) if person != "nobody" => person,
+        _ => return Err(StatusCode::UNAUTHORIZED.into_response()),
+    };
     let asked: Value = serde_json::from_slice(body).unwrap();
     match path {
         "/sessions" => &mut state.asked,
@@ -423,7 +446,7 @@ fn asked(
     }
     .push(asked.clone());
     match state.refusals.remove(path) {
-        None => Ok(asked),
+        None => Ok((person.to_owned(), asked)),
         Some((status, refusal)) => {
             let status = StatusCode::from_u16(status).unwrap();
             Err((status, refusal.to_string()).into_response())
@@ -433,32 +456,38 @@ fn asked(
 
 async fn check(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
     match asked(&mut broker.state(), "/check", &headers, &body) {
-        Ok(asked) => asked.to_string().into_response(),
+        Ok((_, asked)) => asked.to_string().into_response(),
         Err(refusal) => refusal,
     }
 }
 
 async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
     let mut state = broker.state();
-    let asked = match asked(&mut state, "/grants", &headers, &body) {
+    let (person, asked) = match asked(&mut state, "/grants", &headers, &body) {
         Ok(asked) => asked,
         Err(refusal) => return refusal,
     };
-    let client_key = state.clients[asked["session"].as_str().unwrap()];
+    let (owner, client_key) = &state.clients[asked["session"].as_str().unwrap()];
+    if *owner != person {
+        let refusal = json!({"error": "no_such_session", "message": "why"});
+        return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
+    }
+    let client_key = *client_key;
     let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
     (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
 }
 
 async fn session(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
     let mut state = broker.state();
-    let asked = match asked(&mut state, "/sessions", &headers, &body) {
+    let (person, asked) = match asked(&mut state, "/sessions", &headers, &body) {
         Ok(asked) => asked,
         Err(refusal) => return refusal,
     };
     let client_key = serde_json::from_value(asked["client_key"].clone()).unwrap();
     let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
     let session = format!("session-{}", state.asked.len());
-    state.clients.insert(session.clone(), client_key);
+    let client = (person, client_key);
+    state.clients.insert(session.clone(), client);
     let answer = json!({
         "session": session,
         "stream_url": state.stream(&session),
