@@ -3,6 +3,7 @@
 //! there is no AWS, and nothing that acts as its session service.
 
 mod ends;
+mod plain;
 
 use std::{
     collections::{HashMap, HashSet},

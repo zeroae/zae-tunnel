@@ -66,6 +66,10 @@ _Avoid_: inner protocol, zae layer
 A session that carries an app's bytes with no tunnel layer, as AWS's own client opens one.
 _Avoid_: raw session, compatible mode
 
+**Plain access**:
+What a person at the box turns on for one mapping, so that a plain session reaches it with no encryption and no grant.
+_Avoid_: compatibility switch, insecure mode, raw access
+
 ### The library
 
 **Core**:

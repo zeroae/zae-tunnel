@@ -14,6 +14,8 @@ pub mod files;
 #[cfg(feature = "http")]
 mod https;
 #[cfg(feature = "driver")]
+pub mod plain;
+#[cfg(feature = "driver")]
 mod websocket;
 
 #[cfg(feature = "broker")]

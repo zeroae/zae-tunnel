@@ -33,7 +33,7 @@ use crate::{Incoming, Turn, WebSocket};
 
 /// The longest that a driver sleeps at once. A timer does not run while the machine
 /// sleeps, so this is how late the core can have the time after it wakes.
-const STEP: Duration = Duration::from_secs(5);
+pub(crate) const STEP: Duration = Duration::from_secs(5);
 
 /// How long a session that nobody uses any more stays, at most, for the other end to
 /// take what it was sent.
@@ -54,9 +54,14 @@ pub fn random(bytes: &mut [u8]) {
 
 /// A session's core, its driver, and a first link to it.
 pub fn session(role: Role, settings: Settings) -> (Link, Driver) {
+    of(Tunnel::new(role, settings, random))
+}
+
+/// The driver of a core, and a first link to it.
+pub(crate) fn of(tunnel: Tunnel<fn(&mut [u8])>) -> (Link, Driver) {
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
-            tunnel: Tunnel::new(role, settings, random),
+            tunnel,
             streams: HashMap::new(),
             granting: VecDeque::new(),
             users: 0,

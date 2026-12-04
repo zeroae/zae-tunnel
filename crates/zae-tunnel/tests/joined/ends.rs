@@ -1,7 +1,7 @@
 //! Both ends of a session, and the broker between them.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -89,6 +89,8 @@ pub struct Inner {
     pub grants: Option<String>,
     /// Where its sessions' streams are.
     streams: Option<SocketAddr>,
+    /// What the document of each session that is started from now on says of the port.
+    properties: BTreeMap<String, String>,
     /// What is told of the agent.
     pub events: Vec<Event>,
     crossed: Crossed,
@@ -171,6 +173,7 @@ impl Ends {
             grant_holds: 3600,
             grants: None,
             streams: None,
+            properties: BTreeMap::new(),
             events: Vec::new(),
             crossed: Crossed::default(),
             cut: watch::channel(0).0,
@@ -264,6 +267,11 @@ impl Ends {
         self.list.change(|all| all.remove(&name)).unwrap();
     }
 
+    /// Turns plain access to a mapping on or off, as a command at the box does.
+    pub fn plain_access(&self, name: &str, on: bool) {
+        self.list.set_plain(&name.parse().unwrap(), on).unwrap();
+    }
+
     /// What the agent's look at the list tells.
     pub fn tell(&self) {
         self.mappings.send_replace(Some(self.list.read().unwrap()));
@@ -300,13 +308,31 @@ impl Ends {
             let tunnel_key = SecretKey::new(KEY).public();
             driver.handle(Input::Grant { grant, tunnel_key });
         }
+        let socket = self.stranger().await;
+        driver.handle(Input::Connected { token: "a-token" });
+        (link, driver, socket)
+    }
+
+    /// The client's end of a session that somebody started without the broker, with a
+    /// document that has these properties.
+    pub async fn session_with(&self, properties: &[(&str, &str)]) -> WebSocket {
+        self.documents_say(properties);
+        self.stranger().await
+    }
+
+    /// The document of each session that is started from now on has these properties.
+    pub fn documents_say(&self, properties: &[(&str, &str)]) {
+        let properties = properties.iter();
+        let properties = properties.map(|(name, value)| ((*name).into(), (*value).into()));
+        self.state().properties = properties.collect();
+    }
+
+    async fn stranger(&self) -> WebSocket {
         let address = self.state().streams.unwrap();
         let connection = TcpStream::connect(address).await.unwrap();
         let url = self.state().stream("session-of-a-stranger");
         let opened = tokio_tungstenite::client_async(url, connection).await;
-        let socket = WebSocket::client(opened.unwrap().0.into_inner()).await;
-        driver.handle(Input::Connected { token: "a-token" });
-        (link, driver, socket)
+        WebSocket::client(opened.unwrap().0.into_inner()).await
     }
 
     /// The connection of each session is gone.
@@ -401,7 +427,7 @@ impl Broker {
                     cut.mark_unchanged();
                     let started = Started {
                         session_id: session,
-                        properties: Default::default(),
+                        properties: broker.state().properties.clone(),
                     };
                     let open = async |_| Ok((socket, "the-agents-token".to_owned()));
                     tokio::select! {

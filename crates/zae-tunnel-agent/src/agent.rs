@@ -96,6 +96,9 @@ pub enum Event {
     MappingsRead,
     /// A client of the tunnel's owner has a session open.
     SessionOpen,
+    /// A plain session has this mapping open to it, with no encryption and no grant, since
+    /// the box turned plain access to it on.
+    PlainSessionOpen(String),
     /// Somebody started a session and is let nowhere, and why. Only a client that the
     /// broker vouched for is told that.
     SessionRefused(String),
@@ -370,6 +373,10 @@ impl fmt::Display for Event {
             }
             Event::MappingsRead => f.write_str("its mappings can be read again"),
             Event::SessionOpen => f.write_str("a session is open"),
+            Event::PlainSessionOpen(mapping) => write!(
+                f,
+                "a plain session to mapping {mapping} is open, with no encryption and no grant"
+            ),
             Event::SessionRefused(why) => write!(f, "let nobody into a session: {why}"),
             Event::SessionEnded(why) => write!(f, "a session ended: {why}"),
             Event::SessionNotOpened(error) => write!(f, "a session is not served: {error}"),

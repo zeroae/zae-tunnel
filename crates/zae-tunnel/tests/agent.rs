@@ -657,6 +657,82 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
 }
 
 #[tokio::test]
+async fn a_person_at_the_box_turns_plain_access_to_one_mapping_on_and_off() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["add", "home", "echo", "9000"]).await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    let asked = aws.state().asked.len();
+    let off = "home\n  echo  127.0.0.1:9000\n  web  127.0.0.1:8080\n";
+    assert_eq!(said(&aws, home, &["list"]).await, off);
+
+    let next = "To serve it: zae-tunnel run\n";
+    assert_eq!(
+        said(&aws, home, &["plain-access", "home", "echo", "on"]).await,
+        format!(
+            "Plain access to echo of home is on. It skips the encryption and the grant: AWS \
+             can read and alter what a plain session carries, and whoever your AWS account \
+             lets start a session to this box reaches 127.0.0.1:9000.\n\
+             To turn it off: zae-tunnel mapping plain-access home echo off\n{next}"
+        )
+    );
+    let on = "home\n  echo  127.0.0.1:9000  plain access\n  web  127.0.0.1:8080\n";
+    assert_eq!(said(&aws, home, &["list"]).await, on);
+    assert_eq!(said(&aws, home, &["list", "home"]).await, on);
+    assert_eq!(
+        said(&aws, home, &["change", "home", "echo", "9001"]).await,
+        format!(
+            "Changed echo of home from 127.0.0.1:9000 to 127.0.0.1:9001. Plain access to it \
+             is on.\n{next}"
+        )
+    );
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        on.replace("9000", "9001")
+    );
+    // Then the deployment's own document names neither.
+    let two = said(&aws, home, &["plain-access", "home", "web", "on"]).await;
+    let says = "2 mappings of home have plain access: a plain session has to name one by the \
+                port of its target.\n";
+    assert!(two.contains(says), "{two}");
+    said(&aws, home, &["plain-access", "home", "web", "off"]).await;
+    assert_eq!(
+        said(&aws, home, &["plain-access", "home", "echo", "off"]).await,
+        "Plain access to echo of home is off.\n"
+    );
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        off.replace("9000", "9001")
+    );
+
+    assert_eq!(
+        refused(&aws, home, &["plain-access", "home", "ssh", "on"]).await,
+        "home has no mapping ssh\n"
+    );
+    for arguments in [
+        &["plain-access", "home", "web"][..],
+        &["plain-access", "home", "web", "yes"],
+        &["add", "home", "db", "5432", "--plain-access"],
+    ] {
+        refused(&aws, home, arguments).await;
+    }
+    assert_eq!(
+        said(&aws, home, &["list"]).await,
+        off.replace("9000", "9001")
+    );
+    // The switch says what it gives up, where a person looks it up.
+    let help = said(&aws, home, &["plain-access", "--help"]).await;
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for part in ["skips the encryption and the grant", "off until"] {
+        assert!(help.contains(part), "{help}");
+    }
+    // Nothing of it is asked of anybody.
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
 async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();

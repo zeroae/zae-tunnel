@@ -215,8 +215,9 @@ impl Aws {
 
     /// Starts a session to each node.
     pub fn start_session(&self, id: &str, session_type: &str) {
+        let properties = json!({"type": "LocalPortForwarding", "portNumber": "1"});
         let content = json!({
-            "DocumentContent": {"sessionType": session_type},
+            "DocumentContent": {"sessionType": session_type, "properties": properties},
             "SessionId": id,
         });
         let payload = json!({"schemaVersion": 1, "content": content.to_string()});

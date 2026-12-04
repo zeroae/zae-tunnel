@@ -10,11 +10,14 @@
 //!   box, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
-//!   closes any other. Why it did is in the line that it prints, and not for the caller.
+//!   closes any other that this box turned no plain access on for. Why it did is in the
+//!   line that it prints, and not for the caller.
 //! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
 //!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
 //!   lists this box's tunnels and their mappings, or those of the one it is given.
+//! - `zae-tunnel mapping plain-access <TUNNEL> <NAME> <on|off>` turns plain access to a
+//!   mapping on or off. **Plain access skips the encryption and the grant**, as below.
 //! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
@@ -26,6 +29,25 @@
 //! Where two tunnels of one name are registered here, each is called by its id, which
 //! `mapping list` shows. A list that cannot be read, as after an edit by hand, is not
 //! written over; the agent says so, and serves the last one it could read.
+//!
+//! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
+//! access to a mapping is on, AWS can read and alter what such a session carries to it, and
+//! whoever the AWS account lets start a session to the box reaches its target. It is off
+//! until the command turns it on, and off again for a mapping that is removed. Nothing else
+//! turns it on: the broker has no way to, and is not told of it. A change of the target
+//! leaves it as it was. Turned off, it ends the plain sessions that it let in. A session
+//! of any other kind than AWS's `Port` is closed whether it is on or off.
+//!
+//! A plain session names its mapping with the properties that its document has for it,
+//! whose `type` has to be `LocalPortForwarding`:
+//!
+//! - `portNumber` `1` with no `host` is what the deployment's own document says, which
+//!   leaves the caller nothing to choose. It names the mapping that has plain access,
+//!   where one alone has it.
+//! - Any other `portNumber`, and the `host` where there is one, names the mapping with that
+//!   target, as in AWS's documents `AWS-StartPortForwardingSession` and
+//!   `AWS-StartPortForwardingSessionToRemoteHost`. Without a `host` it is a port of this
+//!   box. One that names no mapping with plain access leads nowhere.
 //!
 //! The agent sends as fast as it can, unless a person at the box writes `agent.json` in
 //! the folder named below, as in `{"rate_cap": 1000000}`: the most bytes a second that it
