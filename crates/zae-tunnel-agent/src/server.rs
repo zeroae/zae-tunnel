@@ -137,6 +137,8 @@ impl Server {
         };
         // The link keeps the session, which ends when its client or AWS ends it.
         let (_link, mut driver) = driver::session(role, self.settings.tunnel.clone());
+        let mut rate_cap = self.settings.configuration.rate_cap();
+        driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
         let client_id = driver.client_id();
         let mut backoff = Backoff::new(self.settings.retry);
         let mut attempt = 1;
@@ -193,6 +195,9 @@ impl Server {
                     // Who says what they are is gone, and the tunnel is about to stop.
                     listed = changed.is_ok();
                     self.list_anew(&driver, &mut mappings);
+                }
+                Ok(()) = rate_cap.changed() => {
+                    driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
                 }
                 Some(_) = streams.join_next() => {}
             }

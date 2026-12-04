@@ -19,7 +19,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     net::TcpStream,
     process::{Child, ChildStderr, ChildStdout, Command},
-    time::timeout,
+    time::{Instant, timeout},
 };
 
 /// The program with nothing of this process's environment, so with no AWS
@@ -538,6 +538,37 @@ async fn connect_listens_where_it_is_told() {
     );
 }
 
+#[tokio::test]
+async fn connect_sends_at_the_cap_it_is_told() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.maps_to_app("sink").await;
+    let connect = ["connect", &*deployment.url, "home", "sink"];
+    for none in ["0", "-1", "1MB", ""] {
+        let cap = format!("--rate-cap={none}");
+        let refused = run(home.path(), &[&connect[..], &[&cap]].concat()).await;
+        assert!(!refused.succeeded, "{refused:?}");
+        assert!(refused.stderr.contains("--rate-cap"), "{refused:?}");
+    }
+
+    let capped = [&connect[..], &["--rate-cap", "200000"]].concat();
+    let connected = Connected::start(program(home.path(), &capped)).await;
+    let mut connection = TcpStream::connect(connected.address).await.unwrap();
+    let began = Instant::now();
+    connection.write_all(b"300000\n").await.unwrap();
+    connection.write_all(&[7; 300_000]).await.unwrap();
+    let mut report = String::new();
+    let read = connection.read_to_string(&mut report);
+    timeout(Duration::from_secs(20), read)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(report.starts_with("300000 "), "{report}");
+    // As 300,000 bytes take at 200,000 a second, but for those that go at once.
+    let took = began.elapsed();
+    assert!(took > Duration::from_millis(1350), "{took:?}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn connect_runs_until_it_is_stopped() {
@@ -599,6 +630,7 @@ async fn the_help_says_what_the_commands_do() {
         "<BROKER> <TUNNEL> <MAPPING>",
         "--port",
         "--address",
+        "--rate-cap",
         "Any program on this machine can use the port",
     ] {
         assert!(help.stdout.contains(said), "{said} in {help:?}");

@@ -22,6 +22,7 @@ mod http;
 mod kept;
 mod listen;
 mod once;
+mod rate;
 mod session;
 mod shared;
 #[cfg(feature = "sign-in")]
@@ -42,6 +43,7 @@ pub use error::Error;
 use kept::{Had, Kept};
 pub use listen::{ListenOptions, Listener};
 use once::Once;
+use rate::RateCap;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
 use tokio::sync::watch;
@@ -75,7 +77,11 @@ impl fmt::Debug for AccessToken {
 ///
 /// It uses one session for each tunnel, which is paid for once, however many streams to
 /// however many of the tunnel's mappings it has. It starts the session for the first of
-/// them, and keeps it until it is dropped. A clone is the same client.
+/// them, and keeps it through a network that drops for a while or a machine that sleeps,
+/// until it is dropped or [closed](Client::close), or for as long as an
+/// [idle limit](Client::idle_limit) says. A clone is the same client. After a session
+/// that could not start or was short-lived, the next waits, longer each time up to a
+/// minute, as do those of the person's other clients for the same tunnel.
 ///
 /// Clients that a program makes apart share their sessions too, if they are of one broker
 /// and one person, and are used in one Tokio runtime. Who the person is, the access token
@@ -83,6 +89,11 @@ impl fmt::Debug for AccessToken {
 /// shares with its clones only. A client uses a session that another started once the
 /// broker has told it that the session is its person's, and the session lasts until the
 /// last of them is dropped, and the last of its streams.
+///
+/// A stream is open by a grant of the broker's, which lives for an hour or less. While it
+/// is open, the client gets a fresh one in time, with a token as each call of it needs one,
+/// also after the client itself was dropped. Where the broker gives none, the box closes
+/// the stream once the grant ran out. A client that has no stream open makes no calls.
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
 
@@ -100,6 +111,7 @@ struct Inner {
     /// How many starts are under way.
     starting: watch::Sender<usize>,
     closed: watch::Sender<bool>,
+    rate_cap: Arc<RateCap>,
 }
 
 impl Inner {
@@ -133,6 +145,7 @@ impl Client {
             had: Mutex::default(),
             starting: watch::channel(0).0,
             closed: watch::channel(false).0,
+            rate_cap: Arc::default(),
         })))
     }
 

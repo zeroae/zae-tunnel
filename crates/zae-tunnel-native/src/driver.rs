@@ -11,6 +11,7 @@ use std::{
     fmt,
     future::poll_fn,
     io,
+    num::NonZeroU64,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
@@ -85,7 +86,7 @@ pub struct Driver {
 /// What a driver's caller acts on.
 #[derive(Debug)]
 pub enum Happened {
-    /// What the core says of the channel, or of the broker's keys.
+    /// What the core says of the channel, or wants of the broker.
     Event(Event),
     /// A client opened a stream to this mapping.
     Opened { stream: Stream, mapping: String },
@@ -242,6 +243,13 @@ impl Link {
     /// Its driver has [`Happened::Ended`] once the agent knows, or soon where it does not.
     pub fn close(&self) {
         self.shared.close();
+    }
+
+    /// The session's rate cap from now on, as [`Input::RateCap`] has it.
+    pub fn rate_cap(&self, cap: Option<NonZeroU64>) {
+        let mut state = self.shared.state();
+        state.tunnel.handle(now(), Input::RateCap(cap));
+        self.shared.wake.notify_one();
     }
 
     /// Whether the session has ended, or nothing carries it any more.
@@ -618,7 +626,7 @@ impl State {
             }
             Event::Granted { .. } => return self.answered(Ok(())),
             Event::GrantRefused { reason, .. } => return self.answered(Err(reason)),
-            Event::Open { .. } | Event::GrantKeysNeeded => {
+            Event::Open { .. } | Event::GrantKeysNeeded | Event::GrantNeeded { .. } => {
                 return Some(Next::Happened(Happened::Event(event)));
             }
             Event::Readable(stream) | Event::Writable(stream) => (stream, None),

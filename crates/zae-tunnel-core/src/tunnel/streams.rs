@@ -1,7 +1,7 @@
 //! The streams of a channel. A stream that a client opens begins with the name of
 //! its mapping, after the name's length as one byte.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CallError, Error, Event,
@@ -27,6 +27,9 @@ pub(super) struct Streams {
     /// Only the client opens streams.
     is_client: bool,
     reserved: Reserved,
+    /// The mapping of each stream that the client opened, or the agent let through, and of
+    /// some that are over.
+    mappings: BTreeMap<StreamId, String>,
     /// The streams that the agent's driver is not told of.
     untold: BTreeMap<StreamId, Untold>,
     /// The other end said that it takes no further grants.
@@ -66,6 +69,7 @@ impl Streams {
             mux,
             is_client,
             reserved: Reserved::default(),
+            mappings: BTreeMap::new(),
             untold: BTreeMap::new(),
             no_grants: false,
             over: false,
@@ -78,6 +82,7 @@ impl Streams {
         // A stream that was just opened has room for it.
         self.mux
             .write(stream, &[&[length], mapping.as_bytes()].concat())?;
+        self.leads(stream, mapping);
         Ok(stream)
     }
 
@@ -160,14 +165,40 @@ impl Streams {
         self.reserved.send(reserved::REFUSED, &body);
     }
 
-    /// Takes the agent's refusal of a stream.
-    pub(super) fn refused(&mut self, body: &[u8]) -> Result<Option<Event>, Error> {
+    /// A stream leads to a mapping.
+    pub(super) fn leads(&mut self, stream: StreamId, mapping: &str) {
+        let open: BTreeSet<_> = self.all().collect();
+        self.mappings.retain(|stream, _| open.contains(stream));
+        self.mappings.insert(stream, mapping.into());
+    }
+
+    /// The streams that lead to a mapping.
+    pub(super) fn to(&self, mapping: &str) -> Vec<StreamId> {
+        let to = |stream: &StreamId| self.mappings.get(stream).is_some_and(|it| it == mapping);
+        self.all().filter(to).collect()
+    }
+
+    /// Closes a stream that the agent had let through, whatever its client does. Nothing
+    /// more of it goes out, or comes to the driver.
+    pub(super) fn close(&mut self, stream: StreamId, reason: Refusal) {
+        if self.mux.mute(stream) {
+            self.refuse(stream, reason);
+        }
+    }
+
+    /// Takes the agent's refusal of a stream, with the reason and the stream's mapping.
+    pub(super) fn refused(
+        &mut self,
+        body: &[u8],
+    ) -> Result<Option<(Event, Refusal, String)>, Error> {
         let (stream, reason) = body.split_first_chunk().ok_or(Error::Unreadable)?;
         let stream = StreamId(u32::from_be_bytes(*stream));
         let reason = reserved::read_reason(reason)?;
         // One that is over here already was no longer wanted.
         let wanted = self.known(stream).is_ok() && self.mux.reset(stream);
-        Ok(wanted.then_some(Event::Refused { stream, reason }))
+        let mapping = self.mappings.remove(&stream).unwrap_or_default();
+        let event = Event::Refused { stream, reason };
+        Ok(wanted.then_some((event, reason, mapping)))
     }
 
     /// Whether a stream is one that the driver was told of.
@@ -198,6 +229,18 @@ impl Streams {
     pub(super) fn transmit(&mut self, buffer: &mut [u8]) -> usize {
         self.reserved.flush(&mut self.mux);
         self.mux.transmit(buffer)
+    }
+
+    /// The same under a cap, with no frame that goes out in part.
+    pub(super) fn transmit_whole(&mut self, buffer: &mut [u8]) -> usize {
+        self.mux.transmit_whole(buffer)
+    }
+
+    /// The same of what waits for no cap: the channel's own frames, and the tunnel
+    /// layer's own messages.
+    pub(super) fn transmit_ahead(&mut self, buffer: &mut [u8]) -> usize {
+        self.reserved.flush(&mut self.mux);
+        self.mux.transmit_ahead(self.reserved.stream(), buffer)
     }
 
     /// The next thing that happened. The messages of the reserved stream may be
@@ -241,7 +284,9 @@ impl Streams {
             yamux::Event::Readable(stream) => match self.untold.remove(&stream) {
                 Some(Untold::Naming(name)) => return Ok(Some(self.name(stream, name))),
                 Some(Untold::Refused) => {
-                    self.untold.insert(stream, Untold::Refused);
+                    if self.mux.mute(stream) {
+                        self.untold.insert(stream, Untold::Refused);
+                    }
                     None
                 }
                 None => Some(Event::Readable(stream)),

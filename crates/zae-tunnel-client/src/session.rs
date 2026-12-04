@@ -3,7 +3,7 @@
 use std::{
     fmt,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -31,7 +31,8 @@ use crate::{
     backoff::Turn,
     caller::Caller,
     error::words,
-    kept::{Alive, Kept, Life, Use},
+    kept::{Alive, Kept, Life, Using},
+    rate::RateCaps,
     shared::person_of,
 };
 
@@ -55,6 +56,15 @@ pub(crate) struct Session {
     /// No other client is to have it from now on.
     unshared: AtomicBool,
     life: Arc<Life>,
+    pub(crate) rate_caps: RateCaps,
+    uses: Mutex<Vec<Weak<Use>>>,
+}
+
+/// What a stream uses a session for, as long as a program has the stream.
+pub(crate) struct Use {
+    mapping: MappingName,
+    /// Who opened it, and calls the broker for it.
+    caller: Arc<Caller>,
 }
 
 impl Session {
@@ -88,16 +98,8 @@ impl Session {
         token: &AccessToken,
         mapping: MappingName,
     ) -> Result<(), Error> {
-        let request = GrantRequest {
-            session: self.id.clone(),
-            mapping,
-        };
-        let FurtherGrant { grant } = client
-            .0
-            .caller
-            .call_with(token, Method::POST, "/grants", Some(json!(request)))
-            .await?;
-        if self.link.holds_grant(request.mapping.as_str()) {
+        let grant = self.fetch(&client.0.caller, token, &mapping).await?;
+        if self.link.holds_grant(mapping.as_str()) {
             return Ok(());
         }
         let given = self.link.further_grant(&grant).await;
@@ -106,6 +108,59 @@ impl Session {
             GrantError::Refused(reason) => Error::Refused(reason),
             GrantError::Lost(why) => Error::SessionLost(words(&why, None)),
         })
+    }
+
+    async fn fetch(
+        &self,
+        caller: &Caller,
+        token: &AccessToken,
+        mapping: &MappingName,
+    ) -> Result<String, Error> {
+        let request = GrantRequest {
+            session: self.id.clone(),
+            mapping: mapping.clone(),
+        };
+        let FurtherGrant { grant } = caller
+            .call_with(token, Method::POST, "/grants", Some(json!(request)))
+            .await?;
+        Ok(grant)
+    }
+
+    /// Gives the agent a fresh grant for a mapping, where one of those who have a stream to
+    /// it gets one. Where none does, the core asks again.
+    async fn renew(&self, mapping: &str) {
+        for caller in self.callers(mapping) {
+            let fetched = async {
+                let token = caller.access_token().await?;
+                let mapping = mapping.parse().map_err(|_| stopped())?;
+                self.fetch(&caller, &token, &mapping).await
+            };
+            if let Ok(grant) = fetched.await {
+                // Its answer is the core's to act on.
+                let _ = self.link.further_grant(&grant).await;
+                return;
+            }
+        }
+    }
+
+    /// Those who have a stream to a mapping, each once.
+    fn callers(&self, mapping: &str) -> Vec<Arc<Caller>> {
+        let mut callers: Vec<Arc<Caller>> = Vec::new();
+        for its_use in self
+            .uses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            let Some(its_use) = its_use.upgrade() else {
+                continue;
+            };
+            let known = |it: &Arc<Caller>| Arc::ptr_eq(it, &its_use.caller);
+            if its_use.mapping.as_str() == mapping && !callers.iter().any(known) {
+                callers.push(its_use.caller.clone());
+            }
+        }
+        callers
     }
 
     /// Whether it has ended.
@@ -132,9 +187,34 @@ impl Session {
         self.link.close();
     }
 
-    /// Opens a stream to a mapping that the agent holds a grant for.
-    pub(crate) fn open(&self, mapping: &MappingName) -> Result<Stream, Error> {
-        self.link.open(mapping.as_str()).map_err(not_taken)
+    /// Sends at the cap that it has now.
+    pub(crate) fn cap(&self) {
+        self.rate_caps.cap(&self.link);
+    }
+
+    /// Opens a stream of a client's to a mapping that the agent holds a grant for.
+    pub(crate) fn open(
+        &self,
+        client: &Client,
+        mapping: &MappingName,
+    ) -> Result<(Stream, Arc<Use>), Error> {
+        let its_use = Arc::new(Use {
+            mapping: mapping.clone(),
+            caller: client.0.caller.clone(),
+        });
+        // It is known before the core may ask for a grant for it.
+        let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
+        uses.retain(|known| known.strong_count() > 0);
+        uses.push(Arc::downgrade(&its_use));
+        drop(uses);
+        let stream = self.link.open(mapping.as_str()).map_err(not_taken)?;
+        Ok((stream, its_use))
+    }
+}
+
+impl fmt::Debug for Use {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Use").finish_non_exhaustive()
     }
 }
 
@@ -147,7 +227,7 @@ impl fmt::Debug for Session {
 impl Client {
     /// The session to a mapping's tunnel. If the client has none, it joins that of another
     /// client of the person's, or starts one, with a grant for the mapping.
-    pub(crate) async fn session(&self, target: &Target) -> Result<Use, Error> {
+    pub(crate) async fn session(&self, target: &Target) -> Result<Using, Error> {
         let join = || {
             let (client, target) = (self.clone(), target.clone());
             let starting = self.starting();
@@ -186,7 +266,7 @@ impl Client {
         token: AccessToken,
         target: &Target,
         turn: &Turn,
-    ) -> Result<Session, Error> {
+    ) -> Result<Arc<Session>, Error> {
         let waited = tokio::select! {
             waited = turn.come() => waited,
             () = self.closed() => return Err(closed()),
@@ -218,20 +298,24 @@ impl Client {
         }
         let (id, driver, socket) = opened?;
         let life = Life::new();
+        let session = Arc::new(Session {
+            link,
+            id: id.clone(),
+            unshared: AtomicBool::new(false),
+            life: life.clone(),
+            rate_caps: RateCaps::default(),
+            uses: Mutex::default(),
+        });
         let carried = Carried {
             caller: self.0.caller.clone(),
-            id: id.clone(),
+            id,
+            session: Arc::downgrade(&session),
             gone: AtomicBool::new(false),
             turn: turn.clone(),
-            alive: Alive(life.clone()),
+            alive: Alive(life),
         };
         tokio::spawn(carried.run(driver, socket));
-        Ok(Session {
-            link,
-            id,
-            unshared: AtomicBool::new(false),
-            life,
-        })
+        Ok(session)
     }
 
     /// Has the broker start a session, and the agent let the client in.
@@ -332,6 +416,7 @@ impl Caller {
 struct Carried {
     caller: Arc<Caller>,
     id: SessionId,
+    session: Weak<Session>,
     /// The broker says that the person does not have it.
     gone: AtomicBool,
     turn: Turn,
@@ -347,6 +432,11 @@ impl Carried {
             match connection.next(&mut driver).await {
                 Happened::Unused => driver.close(),
                 Happened::Ended(_) => break,
+                Happened::Event(Event::GrantNeeded { mapping }) => {
+                    if let Some(session) = self.session.upgrade() {
+                        tokio::spawn(async move { session.renew(&mapping).await });
+                    }
+                }
                 Happened::Event(_) | Happened::Opened { .. } | Happened::Reconnect => {}
             }
         }

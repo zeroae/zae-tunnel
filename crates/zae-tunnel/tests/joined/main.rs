@@ -8,6 +8,7 @@ mod recovery;
 use std::{
     collections::{HashMap, HashSet},
     io,
+    num::NonZeroU64,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -22,11 +23,11 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time::{Instant, sleep, timeout},
 };
-use zae_tunnel_agent::{Event, Settings};
+use zae_tunnel_agent::{Configuration, Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Cut, Listening, Shown, cut, show};
+use zae_tunnel_rust_example::{Cut, Listening, Shown, Transferred, cut, hold, show, transfer};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -173,6 +174,28 @@ async fn the_example_shows_what_listening_starts() {
     let listening = Listening::start(ends.client.broker(), token, "hoem", &mappings, |_| {});
     let error = listening.await.err();
     assert_eq!(error, Some(Error::NoSuchMapping("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let time = Duration::from_secs(8);
+
+    let held = hold(ends.client.broker(), token, "home", "echo", time).await;
+
+    let held = held.unwrap();
+    assert!((7..=9).contains(&held.echoes), "{held:?}");
+    assert_eq!(held.count.sessions, 1);
+    assert!((2..=6).contains(&held.count.further_grants), "{held:?}");
+    let count = format!("further grants: {}", held.count.further_grants);
+    assert!(held.to_string().ends_with(&count), "{held}");
+
+    ends.state().gives_no_more = true;
+    let error = hold(ends.client.broker(), token, "home", "echo", time).await;
+    assert_eq!(error, Err(Error::Refused(Refusal::GrantExpired)));
 }
 
 #[tokio::test]
@@ -725,6 +748,130 @@ async fn a_grant_that_ran_out_is_not_used_again() {
     let mut answer = [0; 5];
     stream.read_exact(&mut answer).await.unwrap();
     assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// Has bytes echoed for so many seconds.
+async fn echoes_for(stream: &mut zae_tunnel_client::Stream, seconds: u64) {
+    for _ in 0..seconds * 4 {
+        stream.write_all(b"hello").await.unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.unwrap();
+        sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_stream_outlasts_its_grant_while_the_broker_gives_fresh_ones() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    ends.state().grant_holds = 4;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+    // Nothing is renewed for one that is over.
+    let mut over = ends.client.connect("home", "sink").await.unwrap();
+    over.write_all(b"0\n").await.unwrap();
+    read_to_end(over).await.unwrap();
+
+    echoes_for(&mut stream, 10).await;
+
+    assert_eq!(ends.state().asked.len(), 1);
+    let further = ends.state().further.clone();
+    let (sink, echo) = further.split_first().unwrap();
+    assert_eq!(*sink, json!({"session": "session-1", "mapping": "sink"}));
+    let fresh = json!({"session": "session-1", "mapping": "echo"});
+    assert!(echo.iter().all(|it| *it == fresh), "{further:?}");
+    assert!((3..=6).contains(&echo.len()), "{further:?}");
+}
+
+#[tokio::test]
+async fn an_idle_client_makes_no_calls_and_has_a_fresh_grant_for_its_next_stream() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+    stream.shutdown().await.unwrap();
+    read_to_end(stream).await.unwrap();
+    sleep(Duration::from_secs(6)).await;
+    assert_eq!(ends.state().further, [] as [Value; 0]);
+
+    ends.state().grant_holds = 3600;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+
+    echoes_for(&mut stream, 1).await;
+    assert_eq!(ends.state().asked.len(), 1);
+    assert_eq!(ends.state().further.len(), 1);
+}
+
+#[tokio::test]
+async fn a_stream_whose_grant_runs_out_is_closed_at_both_ends_and_the_reason_is_named() {
+    let ends = Ends::start().await;
+    let app = app_of_ones_own(&ends).await;
+    ends.state().grant_holds = 4;
+    ends.state().gives_no_more = true;
+    let began = Instant::now();
+    let mut stream = ends.client.connect("home", "own").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let mut apps = app.accept().await.unwrap().0;
+
+    let error = read_to_end(stream).await.unwrap_err();
+
+    let error = Error::of(&error);
+    assert_eq!(error, Some(&Error::Refused(Refusal::GrantExpired)));
+    assert_eq!(end_of(&mut apps).await, io::ErrorKind::ConnectionReset);
+    // The date of a grant is in whole seconds.
+    let lasted = began.elapsed().as_secs_f32();
+    assert!((2.5..6.0).contains(&lasted), "{lasted}");
+    let fresh = json!({"session": "session-1", "mapping": "own"});
+    let further = ends.state().further.clone();
+    assert!((1..=4).contains(&further.len()), "{further:?}");
+    assert!(further.iter().all(|it| *it == fresh));
+
+    // The session goes on, for whoever has a grant.
+    ends.state().gives_no_more = false;
+    ends.client.connect("home", "own").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
+async fn a_streams_fresh_grants_are_asked_for_with_the_token_of_whoever_opened_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    // The one who starts the session has a token, and then none.
+    let given = Arc::new(AtomicUsize::new(0));
+    let calls = given.clone();
+    let once = move || {
+        let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+        std::future::ready(match first {
+            true => Ok(AccessToken::new(token("ann", "ann"))),
+            false => Err(Error::SignInNeeded("no more".into())),
+        })
+    };
+    let first = Client::new(ends.client.broker(), once).unwrap();
+    let mut its = first.connect("home", "echo").await.unwrap();
+    let second = ends.client_of("ann");
+    let mut stream = second.connect("home", "echo").await.unwrap();
+    its.write_all(b"hello").await.unwrap();
+    // A stream outlives its client.
+    drop(second);
+
+    echoes_for(&mut stream, 6).await;
+    assert_eq!(ends.state().asked.len(), 1);
+    assert!(given.load(Ordering::SeqCst) > 1);
+    drop(first);
+    echoes_for(&mut stream, 3).await;
+
+    // Nobody asks for what a program let go of, though its app does not end it.
+    drop(its);
+    let app = app_of_ones_own(&ends).await;
+    let third = ends.client_of("ann");
+    drop(third.connect("home", "own").await.unwrap());
+    let _apps = app.accept().await.unwrap();
+    drop(stream);
+    sleep(Duration::from_millis(500)).await;
+    let before = ends.state().further.len();
+    sleep(Duration::from_secs(6)).await;
+    assert_eq!(ends.state().further.len(), before);
 }
 
 #[tokio::test]
@@ -1374,4 +1521,193 @@ async fn a_port_is_gone_with_its_listener_and_what_was_connected_goes_on() {
     let gone = timeout(Duration::from_secs(20), gone).await;
     gone.expect("the port is there");
     echoes(&mut connection).await;
+}
+
+/// How long a transfer of this many bytes takes to the app's sink, and their content.
+async fn sends(client: &Client, bytes: usize) -> Duration {
+    let sent = payload(bytes);
+    let mut stream = client.connect("home", "sink").await.unwrap();
+    let began = Instant::now();
+    let head = format!("{bytes}\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(&sent).await.unwrap();
+    let report = read_to_end(stream).await.unwrap();
+    assert!(report.starts_with(head.trim_end().as_bytes()), "{report:?}");
+    began.elapsed()
+}
+
+fn per_second(bytes: u64) -> Option<NonZeroU64> {
+    NonZeroU64::new(bytes)
+}
+
+/// Whether a time is what a cap implies for so many bytes, which a busy machine makes
+/// longer, and the bytes that go at once shorter.
+#[track_caller]
+fn is_at(cap: u64, bytes: usize, took: Duration) {
+    let expected = Duration::from_millis(bytes as u64 * 1000 / cap);
+    let least = expected.saturating_sub(Duration::from_millis(150));
+    assert!(took >= least, "{took:?} and not {expected:?}");
+    assert!(took <= expected * 2, "{took:?} and not {expected:?}");
+}
+
+#[tokio::test]
+async fn a_client_sends_at_its_cap_which_it_changes_while_its_session_runs() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("sink").await;
+    let client = ends.another_client();
+    let uncapped = sends(&client, 600_000).await;
+
+    client.set_rate_cap(per_second(200_000));
+    is_at(200_000, 300_000, sends(&client, 300_000).await);
+    client.clone().set_rate_cap(per_second(400_000));
+    is_at(400_000, 600_000, sends(&client, 600_000).await);
+    client.set_rate_cap(None);
+    let lifted = sends(&client, 600_000).await;
+
+    for took in [uncapped, lifted] {
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+    assert_eq!(ends.state().asked.len(), 1);
+
+    // One that is set before there is a session.
+    let client = ends.another_client();
+    client.set_rate_cap(per_second(200_000));
+    is_at(200_000, 300_000, sends(&client, 300_000).await);
+}
+
+#[tokio::test]
+async fn a_session_that_clients_share_has_the_lowest_of_their_caps() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("sink").await;
+    let (first, second) = (ends.client_of("person-1"), ends.client_of("person-1"));
+    let uncapped = || async {
+        let took = sends(&first, 300_000).await;
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    };
+
+    first.set_rate_cap(per_second(10_000_000));
+    uncapped().await;
+    second.set_rate_cap(per_second(200_000));
+    uncapped().await;
+    let stream = second.connect("home", "sink").await.unwrap();
+    is_at(200_000, 300_000, sends(&first, 300_000).await);
+
+    // A client's cap lasts as long as it does, and its streams.
+    drop(second);
+    is_at(200_000, 300_000, sends(&first, 300_000).await);
+    drop(stream);
+    uncapped().await;
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// How long a transfer of this many bytes takes from the app's source.
+async fn receives(client: &Client, bytes: usize) -> Duration {
+    let mut stream = client.connect("home", "source").await.unwrap();
+    let began = Instant::now();
+    let head = format!("{bytes}\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let content = read_to_end(stream).await.unwrap();
+    assert_eq!(content.len(), bytes);
+    began.elapsed()
+}
+
+#[tokio::test]
+async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_session_runs() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    let configuration = Configuration::new(file.clone());
+    let ends = Ends::with(Settings {
+        configuration: configuration.clone(),
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("source").await;
+    ends.maps_to_app("sink").await;
+    let uncapped = receives(&ends.client, 600_000).await;
+
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    configuration.look();
+    is_at(200_000, 300_000, receives(&ends.client, 300_000).await);
+    // It is for what the box sends.
+    let the_other_way = sends(&ends.client, 600_000).await;
+    std::fs::write(&file, r#"{"rate_cap": 400000}"#).unwrap();
+    configuration.look();
+    is_at(400_000, 600_000, receives(&ends.client, 600_000).await);
+    // A session that starts now, to another client.
+    let another = ends.another_client();
+    is_at(400_000, 600_000, receives(&another, 600_000).await);
+    std::fs::remove_file(&file).unwrap();
+    configuration.look();
+    let lifted = receives(&ends.client, 600_000).await;
+
+    for took in [uncapped, the_other_way, lifted] {
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn the_example_times_a_transfer_each_way_under_the_caps_of_both_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    let configuration = Configuration::new(file);
+    configuration.look();
+    let ends = Ends::with(Settings {
+        configuration,
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("sink").await;
+    ends.maps_to_app("source").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let broker = ends.client.broker();
+
+    let capped = transfer(
+        broker,
+        token,
+        "home",
+        "sink",
+        "source",
+        300_000,
+        per_second(400_000),
+    );
+    let capped = capped.await.unwrap();
+
+    is_at(400_000, 300_000, capped.sent);
+    is_at(200_000, 300_000, capped.received);
+    let shown = capped.to_string();
+    let lines: Vec<_> = shown.lines().collect();
+    assert!(lines[0].starts_with("sent 300000 bytes in "), "{shown}");
+    assert!(lines[1].starts_with("received 300000 bytes in "), "{shown}");
+    assert!(lines[0].ends_with(" bytes a second"), "{shown}");
+    // To the sink, with no cap of the client's.
+    let uncapped = transfer(broker, token, "home", "sink", "source", 600_000, None);
+    let Transferred { sent, .. } = uncapped.await.unwrap();
+    assert!(sent < Duration::from_secs(1), "{sent:?}");
+    // What the source sends is checked: how much, and what.
+    let wrong = transfer(broker, token, "home", "sink", "sink", 1000, None).await;
+    assert!(matches!(wrong, Err(Error::SessionLost(_))), "{wrong:?}");
+    let app = app_of_ones_own(&ends).await;
+    tokio::spawn(async move {
+        let (mut connection, _) = app.accept().await.unwrap();
+        connection.write_all(&[0; 1000]).await.unwrap();
+    });
+    let wrong = transfer(broker, token, "home", "sink", "own", 1000, None).await;
+    assert!(matches!(wrong, Err(Error::SessionLost(_))), "{wrong:?}");
+}
+
+#[test]
+fn a_transfer_is_shown_with_its_rate_each_way() {
+    let transferred = Transferred {
+        bytes: 10_000_000,
+        sent: Duration::from_millis(10_020),
+        received: Duration::from_millis(9_950),
+    };
+
+    assert_eq!(
+        transferred.to_string(),
+        "sent 10000000 bytes in 10.02 s: 998004 bytes a second\n\
+         received 10000000 bytes in 9.95 s: 1005025 bytes a second"
+    );
 }

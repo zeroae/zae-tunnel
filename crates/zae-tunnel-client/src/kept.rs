@@ -69,12 +69,12 @@ impl Kept {
     }
 
     /// Uses it, unless it was let go.
-    pub(crate) fn using(self: &Arc<Kept>) -> Option<Use> {
+    pub(crate) fn using(self: &Arc<Kept>) -> Option<Using> {
         let mut state = self.state();
         let session = state.session.clone()?;
         state.uses += 1;
         state.used += 1;
-        Some(Use {
+        Some(Using {
             session,
             kept: self.clone(),
         })
@@ -124,19 +124,19 @@ impl Drop for Kept {
 }
 
 /// The use of a session, as of one of its streams.
-pub(crate) struct Use {
+pub(crate) struct Using {
     /// A client that is made meanwhile shares it.
     pub(crate) session: Arc<Session>,
     kept: Arc<Kept>,
 }
 
-impl fmt::Debug for Use {
+impl fmt::Debug for Using {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.session.fmt(f)
     }
 }
 
-impl Drop for Use {
+impl Drop for Using {
     fn drop(&mut self) {
         let mut state = self.kept.state();
         state.uses -= 1;

@@ -256,8 +256,17 @@ impl TwoTunnels {
 
     /// Two cores whose channel is open.
     pub fn open(settings: Settings) -> TwoTunnels {
+        TwoTunnels::open_until(EXPIRES, settings)
+    }
+
+    /// The same, with a grant that ends then.
+    pub fn open_until(expires: u64, settings: Settings) -> TwoTunnels {
         let mut cores = TwoTunnels::new(settings);
-        cores.grant();
+        let grant = Grant {
+            expires,
+            ..grant(cores.client.tunnel.client_key().unwrap())
+        };
+        cores.grant_with(&broker().sign(&grant));
         cores.connect();
         cores.run();
         for core in [&mut cores.client, &mut cores.agent] {
