@@ -6,7 +6,17 @@ import type { DriverStream } from "./driver.js";
 import { isTunnelError, TunnelError, words } from "./errors.js";
 import { tunnelFetch } from "./fetch.js";
 import { type Listener, type ListenOptions, listen } from "./listen.js";
-import { Session } from "./session.js";
+import { type Kept, Session, type Use } from "./session.js";
+import {
+  done,
+  personOf,
+  type Shared,
+  share,
+  sharedSession,
+  turnOf,
+  waitFor,
+  whose,
+} from "./shared.js";
 import type { TunnelStream } from "./stream.js";
 import { type TunnelWebSocket, webSocketClass } from "./websocket.js";
 
@@ -50,9 +60,10 @@ export interface Mapping {
 /** How a client keeps its sessions. */
 export interface ClientOptions {
   /**
-   * How long, in milliseconds, a session to a tunnel is kept once its last stream has
-   * closed; `null` keeps it until the client is closed. A session costs its owner a fee
-   * each time one starts, and counts against their live sessions while it lasts.
+   * How long, in milliseconds, a session to a tunnel is kept once the client's last
+   * stream of it has closed; `null` keeps it until the client is closed. A session costs
+   * its owner a fee each time one starts, and counts against their live sessions while
+   * it lasts. Where other clients share the session, it goes on while they keep it.
    *
    * @default 30 minutes in a page, `null` elsewhere
    */
@@ -61,7 +72,8 @@ export interface ClientOptions {
    * The most bytes a second, a whole number, that the client sends in each of its
    * sessions, across all of a session's streams, or `null` for as many as it can. It is
    * for what goes to the box; what the box sends is under a cap of the box's own.
-   * {@link Client.setRateCap} changes it while the sessions run.
+   * {@link Client.setRateCap} changes it while the sessions run. A session that several
+   * clients share has the lowest of their caps.
    *
    * @default null
    */
@@ -96,13 +108,37 @@ export async function target(tunnel: string, mapping: string): Promise<Target> {
 /**
  * A person's client of one broker. It holds no AWS credentials, and takes nothing else
  * from a deployment than the broker's URL.
+ *
+ * It uses one session for each tunnel, which is paid for once, however many streams to
+ * however many of the tunnel's mappings it has. It starts the session for the first of
+ * them, and keeps it until it is {@link Client.close | closed}, or for as long as its
+ * {@link ClientOptions.idleLimit | idle limit} says. After a session that could not
+ * start or was short-lived, the next waits, longer each time up to a minute, as do
+ * those of the person's other clients for the same tunnel.
+ *
+ * Clients that a program makes apart share their sessions too, if they are of one broker
+ * and one person, in one process. Who the person is, the access token says: a user
+ * pool's does, and one that cannot be read is nobody's, so that its client shares with
+ * no other. A client uses a session that another started once the broker has told it
+ * that the session is its person's, and starts one only when there is none. A session
+ * lasts while a client keeps it, each by its own idle limit, or a stream of it is open.
+ *
+ * A stream is open by a grant of the broker's, which lives for an hour or less. While it
+ * is open, a fresh one is asked for in time, with the token of the client that opened
+ * the stream.
  */
 export class Client {
   readonly #caller: Caller;
   #listeners = new Set<Listener>();
-  /** The session to each tunnel, or its start, and the mapping it was started for. */
-  #sessions = new Map<string, { mapping: string; session: Promise<Session> }>();
-  #closed = false;
+  /**
+   * The session that it keeps to each tunnel, or its start, and the mapping it was
+   * started for.
+   */
+  #sessions = new Map<string, { mapping: string; kept: Promise<Kept> }>();
+  /** What it kept of each session that it has had, while that goes on. */
+  #had = new Set<Kept>();
+  /** What its sessions know of it. */
+  #user: { caller: Caller; rateCap: number | null; closed: boolean };
   /** Resolves once it is closed. */
   #closing: Promise<void>;
   #close!: () => void;
@@ -110,7 +146,6 @@ export class Client {
   #backoffs = new Map<string, Promise<Backoff>>();
   /** How long a session that holds no stream is kept, or `null` for as long as the client. */
   readonly idleLimit: number | null;
-  #rateCap: number | null;
 
   /**
    * A client of the broker at `broker`, an `https` URL with no path. `accessToken` is
@@ -125,6 +160,7 @@ export class Client {
     options: ClientOptions = {},
   ) {
     this.#caller = new Caller(broker, accessToken);
+    this.#user = { caller: this.#caller, rateCap: null, closed: false };
     const idleLimit = options.idleLimit;
     if (
       idleLimit !== undefined &&
@@ -135,7 +171,7 @@ export class Client {
     }
     this.idleLimit =
       idleLimit === undefined ? (inPage() ? PAGE_IDLE_LIMIT : null) : idleLimit;
-    this.#rateCap = rateCap(options.rateCap ?? null);
+    this.#user.rateCap = rateCap(options.rateCap ?? null);
     this.#closing = new Promise((resolve) => {
       this.#close = resolve;
     });
@@ -222,23 +258,21 @@ export class Client {
 
   /** The most bytes a second that it sends in each of its sessions, or `null`. */
   get rateCap(): number | null {
-    return this.#rateCap;
+    return this.#user.rateCap;
   }
 
   /**
    * Sends no more than this many bytes a second in each of its sessions from now on, or
    * as many as it can with `null`, as {@link ClientOptions.rateCap} says. The sessions
    * that run take it at once, with their streams.
+   *
+   * Where several clients share a session, it has the lowest of their caps. A client's
+   * counts until the client is closed, and its last stream of the session.
    */
   setRateCap(bytesPerSecond: number | null): void {
-    this.#rateCap = rateCap(bytesPerSecond);
-    for (const { session } of this.#sessions.values()) {
-      // One that is starting takes it once it has; its start is the caller's to know of.
-      session.then(
-        (started) => started.rateCap(this.#rateCap),
-        () => {},
-      );
-    }
+    this.#user.rateCap = rateCap(bytesPerSecond);
+    // One that is starting takes it once it is kept.
+    for (const kept of this.#had) kept.session.cap();
   }
 
   /** Opens a stream to a mapping, as Node's duplex stream. */
@@ -250,23 +284,36 @@ export class Client {
 
   /** Opens a stream to a mapping. */
   async #stream(named: Target): Promise<DriverStream> {
-    const session = await this.#session(named);
-    await session.granted(named.mapping);
-    return session.open(named.mapping);
+    const use = await this.#session(named);
+    try {
+      await use.session.granted(this.#caller, named.mapping);
+      return use.session.open(use, named.mapping);
+    } catch (error) {
+      use.release();
+      throw error;
+    }
   }
 
-  /** The session to a mapping's tunnel, which is started if there is none. */
-  async #session(named: Target): Promise<Session> {
+  /**
+   * A use of the session to a mapping's tunnel. If the client keeps none, it joins that
+   * of another client of the person's, or starts one.
+   */
+  async #session(named: Target): Promise<Use> {
     for (;;) {
       this.#isClosed();
-      const known = this.#sessions.get(named.tunnel);
-      if (known === undefined) break;
+      let known = this.#sessions.get(named.tunnel);
+      if (known === undefined) {
+        const started = { mapping: named.mapping, kept: this.#join(named) };
+        this.#sessions.set(named.tunnel, started);
+        // The next starts anew.
+        started.kept.catch(() => this.#forget(named.tunnel, started));
+        known = started;
+      }
       try {
-        const session = await known.session;
-        if (!session.isOver) return session;
-        if (this.#sessions.get(named.tunnel) === known) {
-          this.#sessions.delete(named.tunnel);
-        }
+        const kept = await known.kept;
+        const use = kept.using();
+        if (use !== undefined) return use;
+        this.#forget(named.tunnel, known);
       } catch (error) {
         // It is true of the mapping that somebody else wanted.
         const another =
@@ -275,53 +322,144 @@ export class Client {
         if (!another) throw error;
       }
     }
-    const started = {
-      mapping: named.mapping,
-      session: this.#start(named).then(async (session) => {
-        // It was closed meanwhile.
-        if (this.#closed) {
-          await session.close();
-          this.#isClosed();
-        }
-        return session;
-      }),
-    };
-    this.#sessions.set(named.tunnel, started);
-    // The next starts anew.
-    started.session.catch(() => {
-      if (this.#sessions.get(named.tunnel) === started) {
-        this.#sessions.delete(named.tunnel);
-      }
-    });
-    return started.session;
+  }
+
+  #forget(tunnel: string, known: { kept: Promise<Kept> }): void {
+    if (this.#sessions.get(tunnel) === known) this.#sessions.delete(tunnel);
+  }
+
+  /** Keeps a session, unless the client was closed meanwhile. */
+  #keep(session: Session): Kept {
+    this.#isClosed();
+    const kept = session.keep(this.#user, this.idleLimit);
+    for (const had of this.#had) if (had.session.isOver) this.#had.delete(had);
+    this.#had.add(kept);
+    return kept;
   }
 
   /**
-   * Starts a session when its turn has come. After one that could not start, or a
-   * session that was short-lived, the next waits, longer each time up to a minute.
+   * The session that another client of the person's has to a mapping's tunnel, once the
+   * broker has given this one a grant for it, or else one that this client starts.
    */
-  async #start(named: Target): Promise<Session> {
-    let backoff = this.#backoffs.get(named.tunnel);
+  async #join(named: Target): Promise<Kept> {
+    for (;;) {
+      this.#isClosed();
+      const token = await this.#caller.accessToken();
+      const person = personOf(token);
+      if (person === undefined) {
+        const session = await this.#start(
+          named,
+          token,
+          this.#turn(named.tunnel),
+        );
+        if (this.#user.closed) await session.close();
+        return this.#keep(session);
+      }
+      const key = whose(this.broker, person, named.tunnel);
+      const known = sharedSession(key);
+      if (known === undefined) {
+        const started = this.#start(named, token, turnOf(key));
+        const shared = share(key, started);
+        let session: Session | undefined;
+        try {
+          session = await started;
+          return this.#keep(session);
+        } finally {
+          done(shared);
+          // Where nobody waited for it, it ends, before a client that closed is done.
+          await session?.closing;
+        }
+      }
+      const there = await this.#wait(known);
+      if (there === undefined) continue;
+      try {
+        // The one before may have run out while this client waited.
+        const current = await this.#caller.accessToken();
+        if (personOf(current) !== person) continue;
+        await there.session.ask(this.#caller, current, named.mapping);
+        return this.#keep(there.session);
+      } catch (error) {
+        // It ended meanwhile, or the broker does not know it as the person's.
+        if (isTunnelError(error, "session lost")) {
+          there.session.shareNoMore();
+        } else if (isTunnelError(error, "no such mapping")) {
+          // It may be to the tunnel that had the name before.
+          await this.#check(named);
+          there.session.shareNoMore();
+        } else {
+          throw error;
+        }
+      } finally {
+        there.release();
+      }
+    }
+  }
+
+  /** The session that another's start has, if it goes on, held while it is asked about. */
+  async #wait(
+    known: Shared,
+  ): Promise<{ session: Session; release: () => void } | undefined> {
+    waitFor(known);
+    let there: Session | undefined;
+    try {
+      there = await Promise.race([
+        known.start,
+        this.#closing.then(() => undefined),
+      ]);
+      this.#isClosed();
+      if (there === undefined || !there.isShared) return undefined;
+      return { session: there, release: there.hold() };
+    } finally {
+      done(known);
+    }
+  }
+
+  /** The wait before this client's next session to a tunnel, where no token says whose. */
+  #turn(tunnel: string): Promise<Backoff> {
+    let backoff = this.#backoffs.get(tunnel);
     if (backoff === undefined) {
       backoff = Backoff.make();
-      this.#backoffs.set(named.tunnel, backoff);
+      this.#backoffs.set(tunnel, backoff);
     }
+    return backoff;
+  }
+
+  /**
+   * Starts a session as the person of a token when its turn has come. After one that
+   * could not start, or a session that was short-lived, the next waits, longer each time
+   * up to a minute.
+   */
+  async #start(
+    named: Target,
+    token: string,
+    backoff: Promise<Backoff>,
+  ): Promise<Session> {
     const turn = await backoff;
+    let waited = false;
     for (let next = turn.next(); next !== undefined; next = turn.next()) {
+      waited = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const waited = new Promise<void>((resolve) => {
+      const until = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, Math.max(0, next - now()));
       });
-      await Promise.race([waited, this.#closing]);
+      await Promise.race([until, this.#closing]);
       clearTimeout(timer);
       this.#isClosed();
     }
     try {
+      if (waited) {
+        // The one before may have run out, and somebody else signed in.
+        const current = await this.#caller.accessToken();
+        if (personOf(current) !== personOf(token)) {
+          throw new TunnelError("sign-in needed", "another person signed in");
+        }
+        token = current;
+      }
       const session = await Session.start(
         this.#caller,
         named,
-        this.idleLimit,
-        this.#rateCap,
+        token,
+        this.#user.rateCap,
       );
       turn.opened();
       session.over.then(() => turn.ended());
@@ -342,31 +480,39 @@ export class Client {
   }
 
   /**
-   * Closes the client: its listeners take no more connections, and its sessions end,
-   * with their streams. Each agent is told, and the broker asked to end the session.
+   * Closes the client: its listeners take no more connections, and each session that it
+   * has and no other client of the person's keeps ends, with its streams. Each agent is
+   * told, and the broker asked to end the session. A session that another client keeps
+   * goes on, with this client's streams of it.
    *
    * In Node a session's WebSocket keeps the process running, so a program that is done
    * closes its client; one that exits without doing so leaves its sessions to the
    * agents, which end each one after its own limit with no client.
    */
   async close(): Promise<void> {
-    this.#closed = true;
+    this.#user.closed = true;
     this.#close();
     const listeners = [...this.#listeners];
     this.#listeners.clear();
-    const sessions = [...this.#sessions.values()];
+    const starts = [...this.#sessions.values()];
     this.#sessions.clear();
+    const closed = Promise.all(listeners.map((listener) => listener.close()));
+    // What is under way stops by itself, and keeps nothing.
+    await Promise.all(starts.map(({ kept }) => kept.catch(() => {})));
+    const had = [...this.#had];
+    this.#had.clear();
+    for (const kept of had) kept.letGo();
+    const sessions = new Set(had.map((kept) => kept.session));
     await Promise.all([
-      ...listeners.map((listener) => listener.close()),
-      ...sessions.map(async ({ session }) => {
-        const started = await session.catch(() => undefined);
-        await started?.close();
-      }),
+      closed,
+      ...[...sessions].map((session) =>
+        session.isKept ? session.cap() : session.close(),
+      ),
     ]);
   }
 
   #isClosed(): void {
-    if (this.#closed) {
+    if (this.#user.closed) {
       throw new TunnelError("session lost", "the client is closed");
     }
   }

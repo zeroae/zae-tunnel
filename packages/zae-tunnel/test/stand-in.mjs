@@ -16,8 +16,25 @@ import { Core } from "../dist/core.js";
 import { Driver } from "../dist/driver.js";
 import { TunnelStream } from "../dist/stream.js";
 
-/** The access token the stand-in takes. */
+/** The access token the stand-in takes, whose person is `owner-1`. */
 export const TOKEN = "the-access-token";
+
+/**
+ * A token that says it is a person's, and whose the broker finds it to be: `nobody` has
+ * none that holds.
+ */
+export function token(says, is) {
+  return `e30.${base64url(JSON.stringify({ sub: says }))}.${is}`;
+}
+
+/** Whose the broker finds a token to be, if anybody's. */
+function personOf(authorization) {
+  if (authorization === `Bearer ${TOKEN}`) return "owner-1";
+  const dot = authorization?.lastIndexOf(".") ?? -1;
+  if (!authorization?.startsWith("Bearer ") || dot < 0) return undefined;
+  const person = authorization.slice(dot + 1);
+  return person === "nobody" ? undefined : person;
+}
 
 /** The tunnel's encryption key. */
 const KEY = Buffer.alloc(32, 9);
@@ -174,7 +191,8 @@ export class Deployment {
     };
     if (this.#signIn(request, text, response, answer)) return;
     if (!PATHS.includes(path)) return answer(404, { error: "not_found" });
-    if (request.headers.authorization !== `Bearer ${TOKEN}`) {
+    const person = personOf(request.headers.authorization);
+    if (person === undefined) {
       return answer(401, { message: "Unauthorized" });
     }
     const body = text === "" ? null : JSON.parse(text);
@@ -188,6 +206,8 @@ export class Deployment {
     }
     const noSuchSession = () =>
       answer(404, { error: "no_such_session", message: "why" });
+    // The session that a call is about, if it is the caller's.
+    const known = () => this.#clients.get(body.session)?.person === person;
     switch (path) {
       case "/check":
         return answer(200, body);
@@ -195,7 +215,7 @@ export class Deployment {
         return answer(200, { tunnels: this.tunnels });
       case "/sessions": {
         const session = `session-${this.asked["/sessions"].length}`;
-        this.#clients.set(session, body.client_key);
+        this.#clients.set(session, { person, key: body.client_key });
         return answer(201, {
           session,
           stream_url: this.stream(session),
@@ -205,12 +225,12 @@ export class Deployment {
         });
       }
       case "/grants": {
-        const key = this.#clients.get(body.session);
-        if (key === undefined) return noSuchSession();
+        if (!known()) return noSuchSession();
+        const { key } = this.#clients.get(body.session);
         return answer(201, { grant: this.grant(body.mapping, key) });
       }
       case "/resume":
-        if (!this.#clients.has(body.session) || this.over.has(body.session)) {
+        if (!known() || this.over.has(body.session)) {
           return noSuchSession();
         }
         return answer(200, {
@@ -218,7 +238,7 @@ export class Deployment {
           token: `a-further-token-of-${body.session}`,
         });
       case "/terminate":
-        if (!this.#clients.has(body.session) || this.over.has(body.session)) {
+        if (!known() || this.over.has(body.session)) {
           return noSuchSession();
         }
         this.#end(body.session);

@@ -21,7 +21,18 @@ interface Started {
   tunnel_key: unknown;
 }
 
-/** One session, which is open. */
+/** What a session knows of a client that uses it. */
+export interface User {
+  readonly caller: Caller;
+  /** Its rate cap, in bytes a second, or `null`. */
+  readonly rateCap: number | null;
+  readonly closed: boolean;
+}
+
+/**
+ * One session, which is open. It lasts while a client keeps it, or one of its streams, or
+ * whoever is about to keep it holds it.
+ */
 export class Session {
   readonly id: string;
   readonly #caller: Caller;
@@ -34,29 +45,50 @@ export class Session {
   #gone = false;
   /** The mappings whose fresh grants are asked for. */
   #renewing = new Set<string>();
-  /** The further grants under way, by mapping. */
-  #granting = new Map<string, Promise<void>>();
+  /** The further grants under way, by who asked for them and mapping. */
+  #granting = new Map<Caller, Map<string, Promise<void>>>();
+  /** No other client is to have it from now on. */
+  #unshared = false;
+  /** How many hold it, of which how many clients keep it. */
+  #holds = 0;
+  #keepers = 0;
+  /** What each client kept of it, whose rate caps it has. */
+  #kept = new Set<Kept>();
+  /** The rate cap that it has. */
+  #rateCap: number | null;
+  /** What each of its streams uses it for. */
+  #uses = new Map<number, Use>();
 
-  private constructor(caller: Caller, id: string, driver: Driver) {
+  private constructor(
+    caller: Caller,
+    id: string,
+    driver: Driver,
+    rateCap: number | null,
+  ) {
     this.#caller = caller;
     this.id = id;
     this.#driver = driver;
+    this.#rateCap = rateCap;
+    driver.onForget = (stream) => {
+      const its = this.#uses.get(stream);
+      this.#uses.delete(stream);
+      its?.release();
+    };
     this.#over = new Promise((resolve) => {
       this.#ended = resolve;
     });
   }
 
   /**
-   * Starts a session, with a grant for a mapping. It is there once the agent has let
-   * the client in.
+   * Starts a session, with a grant for a mapping, as the person of a token. It is there
+   * once the agent has let the client in.
    */
   static async start(
     caller: Caller,
     target: Target,
-    idleLimit: number | null = null,
+    token: string,
     rateCap: number | null = null,
   ): Promise<Session> {
-    const token = await caller.accessToken();
     const core = await Core.client();
     if (rateCap !== null) core.rateCap(rateCap);
     let started: Started;
@@ -120,30 +152,76 @@ export class Session {
       await terminate(caller, started.session);
       throw error;
     }
-    const it = new Session(caller, started.session, driver);
+    const it = new Session(caller, started.session, driver, rateCap);
     session = it;
     for (const happened of early) it.#happened(happened);
-    if (idleLimit !== null) it.#idle(idleLimit);
     return it;
   }
 
-  /** Ends it once it has held no stream for so many milliseconds. */
-  #idle(limit: number): void {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const streams = (count: number) => {
-      clearTimeout(timer);
-      if (count > 0) return;
-      timer = setTimeout(() => this.close(), limit);
-      timer.unref?.();
+  /** Holds it until what this returns is called, after which it ends if nobody holds it. */
+  hold(): () => void {
+    this.#holds += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.#holds -= 1;
+      if (this.#holds === 0) this.close();
     };
-    this.#driver.onStreams = streams;
-    this.#over.then(() => clearTimeout(timer));
-    streams(0);
+  }
+
+  /** Whether a client other than those that let go of it keeps it. */
+  get isKept(): boolean {
+    return this.#keepers > 0;
+  }
+
+  /** A client keeps it, and lets go once nobody used it for so many milliseconds. */
+  keep(user: User, idleLimit: number | null): Kept {
+    const kept = new Kept(this, user, idleLimit, this.hold());
+    this.#keepers += 1;
+    this.#kept.add(kept);
+    this.cap();
+    return kept;
+  }
+
+  /** A client let go of it. */
+  letGo(kept: Kept): void {
+    this.#keepers -= 1;
+    if (kept.uses === 0 && kept.user.closed) this.#kept.delete(kept);
+  }
+
+  /**
+   * Sends at the lowest of the rate caps of the clients that use it: a client's counts
+   * until it is closed, and its last stream of it.
+   */
+  cap(): void {
+    let lowest: number | null = null;
+    for (const kept of this.#kept) {
+      if (kept.user.closed && kept.uses === 0) {
+        this.#kept.delete(kept);
+        continue;
+      }
+      const cap = kept.user.rateCap;
+      if (cap !== null && (lowest === null || cap < lowest)) lowest = cap;
+    }
+    if (lowest === this.#rateCap) return;
+    this.#rateCap = lowest;
+    this.#driver.rateCap(lowest);
   }
 
   /** Whether it has ended. */
   get isOver(): boolean {
     return this.#driver.ended !== undefined;
+  }
+
+  /** Whether it goes on, for other clients of the person's too. */
+  get isShared(): boolean {
+    return !this.isOver && !this.#unshared;
+  }
+
+  /** Whoever has it keeps it, and the next client starts another. */
+  shareNoMore(): void {
+    this.#unshared = true;
   }
 
   /** Resolves once it is over. */
@@ -181,11 +259,18 @@ export class Session {
     if (this.#renewing.has(mapping)) return;
     this.#renewing.add(mapping);
     try {
-      const grant = await this.#fetch(mapping);
-      // Its answer is the core's to act on.
-      await this.#driver.furtherGrant(grant).catch(() => {});
-    } catch {
-      // The core asks again.
+      for (const caller of this.#callers(mapping)) {
+        let grant: string;
+        try {
+          grant = await this.#fetch(mapping, caller);
+        } catch {
+          continue;
+        }
+        // Its answer is the core's to act on.
+        await this.#driver.furtherGrant(grant).catch(() => {});
+        return;
+      }
+      // Where none gets one, the core asks again.
     } finally {
       this.#renewing.delete(mapping);
     }
@@ -225,6 +310,11 @@ export class Session {
     }
   }
 
+  /** Resolves once it was ended on purpose, where it is being ended. */
+  get closing(): Promise<void> | undefined {
+    return this.#closing;
+  }
+
   /**
    * Ends it on purpose: tells the agent, waits a little for it to know, and has the
    * broker end it.
@@ -242,25 +332,39 @@ export class Session {
     return this.#closing;
   }
 
-  /** Has the agent hold a grant for a mapping. */
-  async granted(mapping: string): Promise<void> {
+  /**
+   * Has the agent hold a grant for a mapping, which a client asks for unless it holds
+   * one. Another client asks for its own.
+   */
+  async granted(caller: Caller, mapping: string): Promise<void> {
     if (this.#driver.ended !== undefined) {
       throw new TunnelError("session lost", words(this.#driver.ended));
     }
     if (this.#driver.core.holdsGrant(mapping)) return;
-    let granting = this.#granting.get(mapping);
+    let asked = this.#granting.get(caller);
+    if (asked === undefined) {
+      asked = new Map();
+      this.#granting.set(caller, asked);
+    }
+    let granting = asked.get(mapping);
     if (granting === undefined) {
-      granting = this.#ask(mapping).finally(() =>
-        this.#granting.delete(mapping),
-      );
-      this.#granting.set(mapping, granting);
+      const ask = async () =>
+        this.ask(caller, await caller.accessToken(), mapping);
+      granting = ask().finally(() => {
+        asked.delete(mapping);
+        if (asked.size === 0) this.#granting.delete(caller);
+      });
+      asked.set(mapping, granting);
     }
     return granting;
   }
 
-  /** Asks the broker for a further grant, and gives it to the agent. */
-  async #ask(mapping: string): Promise<void> {
-    const grant = await this.#fetch(mapping);
+  /**
+   * Asks the broker for a further grant as the person of a token, and gives it to the
+   * agent, unless that holds one for the mapping.
+   */
+  async ask(caller: Caller, token: string, mapping: string): Promise<void> {
+    const grant = await this.#fetch(mapping, caller, token);
     if (this.#driver.ended !== undefined) {
       throw new TunnelError("session lost", words(this.#driver.ended));
     }
@@ -272,8 +376,14 @@ export class Session {
     }
   }
 
-  async #fetch(mapping: string): Promise<string> {
-    const { grant } = await this.#caller.call<{ grant: unknown }>(
+  /** A further grant for a mapping, as the person of a token, or of the caller's. */
+  async #fetch(
+    mapping: string,
+    caller: Caller,
+    token?: string,
+  ): Promise<string> {
+    const { grant } = await caller.callWith<{ grant: unknown }>(
+      token ?? (await caller.accessToken()),
       "POST",
       "/grants",
       { session: this.id, mapping },
@@ -282,18 +392,123 @@ export class Session {
     return grant;
   }
 
-  /** Sends no more than this many bytes a second from now on, or as many as it can. */
-  rateCap(bytesPerSecond: number | null): void {
-    this.#driver.rateCap(bytesPerSecond);
-  }
-
-  /** Opens a stream to a mapping that the agent holds a grant for. */
-  open(mapping: string): DriverStream {
+  /** Opens a stream of a use to a mapping that the agent holds a grant for. */
+  open(use: Use, mapping: string): DriverStream {
+    let stream: DriverStream;
     try {
-      return this.#driver.open(mapping);
+      stream = this.#driver.open(mapping);
     } catch (error) {
       throw notTaken(error);
     }
+    use.mapping = mapping;
+    this.#uses.set(stream.id, use);
+    return stream;
+  }
+
+  /** Those who have a stream to a mapping, each once. */
+  #callers(mapping: string): Caller[] {
+    const callers = new Set<Caller>();
+    for (const use of this.#uses.values()) {
+      if (use.mapping === mapping) callers.add(use.kept.user.caller);
+    }
+    return [...callers];
+  }
+}
+
+/** A session that a client keeps, until it was used by nobody for too long. */
+export class Kept {
+  readonly session: Session;
+  readonly user: User;
+  readonly #idleLimit: number | null;
+  /** Lets go of its hold, while it has one. */
+  #release: (() => void) | undefined;
+  /** How many of the client's streams there are, and how many there ever were. */
+  uses = 0;
+  #used = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    session: Session,
+    user: User,
+    idleLimit: number | null,
+    release: () => void,
+  ) {
+    this.session = session;
+    this.user = user;
+    this.#idleLimit = idleLimit;
+    this.#release = release;
+    session.over.then(() => clearTimeout(this.#timer));
+    this.#unused();
+  }
+
+  /** Whether it can be used again. */
+  get goesOn(): boolean {
+    return this.#release !== undefined && !this.session.isOver;
+  }
+
+  /** Uses it for a stream, unless it was let go. */
+  using(): Use | undefined {
+    if (!this.goesOn) return undefined;
+    this.uses += 1;
+    this.#used += 1;
+    clearTimeout(this.#timer);
+    return new Use(this, this.session.hold());
+  }
+
+  /** A use of it ended. */
+  unused(): void {
+    this.uses -= 1;
+    if (this.uses > 0) return;
+    if (this.user.closed) this.session.cap();
+    this.#unused();
+  }
+
+  /** Lets it go, so that it ends when nobody else has it. */
+  letGo(): void {
+    const release = this.#release;
+    if (release === undefined) return;
+    this.#release = undefined;
+    clearTimeout(this.#timer);
+    this.session.letGo(this);
+    release();
+  }
+
+  /** Lets it go once nobody has used it for too long. */
+  #unused(): void {
+    const limit = this.#idleLimit;
+    if (limit === null || this.#release === undefined) return;
+    const used = this.#used;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      if (this.uses === 0 && this.#used === used) this.letGo();
+    }, limit);
+    this.#timer.unref?.();
+  }
+}
+
+/** The use of a session, as of one of its streams. */
+export class Use {
+  readonly kept: Kept;
+  /** The mapping of its stream, once it has one. */
+  mapping: string | undefined;
+  #release: (() => void) | undefined;
+
+  constructor(kept: Kept, release: () => void) {
+    this.kept = kept;
+    this.#release = release;
+  }
+
+  get session(): Session {
+    return this.kept.session;
+  }
+
+  /** It ends. */
+  release(): void {
+    const release = this.#release;
+    if (release === undefined) return;
+    this.#release = undefined;
+    this.kept.unused();
+    release();
   }
 }
 

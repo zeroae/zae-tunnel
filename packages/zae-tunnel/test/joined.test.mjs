@@ -5,17 +5,27 @@ import assert from "node:assert/strict";
 import { createServer, connect as tcp } from "node:net";
 import { test } from "node:test";
 import { Client } from "../dist/index.js";
-import { Deployment, TOKEN } from "./stand-in.mjs";
+import { Deployment, TOKEN, token } from "./stand-in.mjs";
 
 async function ends(t, options) {
   const deployment = await Deployment.start();
   const client = new Client(deployment.url, () => TOKEN, options);
+  const others = [];
   t.after(async () => {
-    await client.close();
+    await Promise.all([client, ...others].map((each) => each.close()));
     await deployment.stop();
   });
   await deployment.mapsToEcho("echo");
-  return { deployment, client };
+  /** A client with a token of its own, closed after the test. */
+  const clientWith = (token, options) => {
+    const each = new Client(deployment.url, () => token, options);
+    others.push(each);
+    return each;
+  };
+  /** A client of a person's. */
+  const clientOf = (person, options) =>
+    clientWith(token(person, person), options);
+  return { deployment, client, clientWith, clientOf };
 }
 
 /** Writes bytes, and reads as many back. */
@@ -424,4 +434,308 @@ test("a rate cap is a whole number of bytes a second, or null", async (t) => {
   }
   assert.equal(client.rateCap, 1_000_000);
   assert.equal(new Client(client.broker, () => TOKEN).rateCap, null);
+});
+
+test("clients that one person has in a process share a session", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  await deployment.mapsToEcho("sink");
+  const [first, second] = ["ann", "ann"].map((person) => clientOf(person));
+
+  await first.connect("home", "echo");
+  const stream = await second.connect("home", "echo");
+
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  assert.equal(deployment.asked["/sessions"].length, 1);
+  // The broker gave it to each, and to each once.
+  await second.connect("home", "echo");
+  const further = (mapping) => ({ session: "session-1", mapping });
+  assert.deepEqual(deployment.asked["/grants"], [further("echo")]);
+  await second.connect("home", "sink");
+  await first.connect("home", "sink");
+  assert.deepEqual(deployment.asked["/grants"], [
+    further("echo"),
+    further("sink"),
+  ]);
+});
+
+test("a session that clients share lasts while any of them has it, and its streams with it", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const [first, second] = ["ann", "ann"].map((person) => clientOf(person));
+  const stream = await first.connect("home", "echo");
+  await second.connect("home", "echo");
+
+  // A client that is closed ends only what no other client has.
+  await first.close();
+
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  await second.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 1);
+  assert.deepEqual(deployment.ended, []);
+  assert.deepEqual(deployment.asked["/terminate"], []);
+
+  await second.close();
+
+  assert.deepEqual(deployment.ended, ["session-1"]);
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
+  await assert.rejects(rest(stream), { name: "session lost" });
+});
+
+test("each client keeps a shared session for its own idle limit, and a stream holds it while no client does", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const lasting = clientOf("ann");
+  const brief = clientOf("ann", { idleLimit: 300 });
+  const wait = (millis) =>
+    new Promise((resolve) => setTimeout(resolve, millis));
+  const stream = await lasting.connect("home", "echo");
+  (await brief.connect("home", "echo")).destroy();
+
+  // The one lets go at its limit, and the other keeps it.
+  await wait(800);
+  assert.deepEqual(deployment.asked["/terminate"], []);
+  (await brief.connect("home", "echo")).destroy();
+  assert.equal(deployment.asked["/sessions"].length, 1);
+
+  // Neither keeps it, and a stream of it is open.
+  await lasting.close();
+  await wait(800);
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  assert.deepEqual(deployment.asked["/terminate"], []);
+
+  stream.destroy();
+  await wait(500);
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
+  assert.equal(deployment.asked["/sessions"].length, 1);
+});
+
+test("a client uses no session that the broker does not give it", async (t) => {
+  const { deployment, clientOf, clientWith } = await ends(t);
+  const ann = clientOf("ann");
+  await ann.connect("home", "echo");
+
+  // Those who are not known to be the same person ask for no session of another's.
+  const strangers = [
+    clientOf("bob"),
+    clientWith(TOKEN),
+    clientWith(TOKEN),
+    clientWith("e30.e30.ann"),
+    clientWith("e30.e30.ann"),
+    clientWith("e30.%.ann"),
+    clientWith(token("", "ann")),
+    clientWith(token("", "ann")),
+  ];
+  for (const client of strangers) await client.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 9);
+  assert.deepEqual(deployment.asked["/grants"], []);
+
+  // Whoever says that they are one has the broker's word for it, or their own session.
+  const eve = clientWith(token("ann", "eve"));
+  const stream = await eve.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 10);
+  const further = { session: "session-1", mapping: "echo" };
+  const nobody = clientWith(token("ann", "nobody"));
+  await assert.rejects(nobody.connect("home", "echo"), {
+    name: "sign-in needed",
+  });
+
+  await ann.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 10);
+  // What the broker was asked for by whoever it knows, and nothing for `nobody`.
+  assert.deepEqual(deployment.asked["/grants"], [further]);
+  // Each has a session of their own, whoever closes theirs.
+  await ann.close();
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+});
+
+test("a session that the broker does not give makes room for one that is shared", async (t) => {
+  const { deployment, clientOf, clientWith } = await ends(t);
+  const eve = clientWith(token("ann", "eve"));
+  const stream = await eve.connect("home", "echo");
+
+  // One after the other, and at the same time.
+  await clientOf("ann").connect("home", "echo");
+  const [a, b] = [clientOf("ann"), clientOf("ann")];
+  await Promise.all([a.connect("home", "echo"), b.connect("home", "echo")]);
+
+  assert.equal(deployment.asked["/sessions"].length, 2);
+  const further = (session) => ({ session, mapping: "echo" });
+  assert.deepEqual(
+    deployment.asked["/grants"],
+    ["session-1", "session-2", "session-2"].map(further),
+  );
+  // Whoever has the other goes on with it.
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  await eve.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 2);
+});
+
+test("clients that connect at the same time share a session, and the next after it", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  await deployment.mapsToEcho("sink");
+  const [a, b, c] = ["ann", "ann", "ann"].map((person) => clientOf(person));
+  const connect = () =>
+    Promise.all([
+      a.connect("home", "echo"),
+      b.connect("home", "sink"),
+      c.connect("home", "sink"),
+    ]);
+
+  const [stream] = await connect();
+  assert.equal(deployment.asked["/sessions"].length, 1);
+
+  deployment.endSessions();
+  await assert.rejects(rest(stream), { name: "session lost" });
+  await connect();
+  assert.equal(deployment.asked["/sessions"].length, 2);
+});
+
+test("what stops one client's start is not told to another, which has no part in the session until the broker says so", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const [first, second] = [clientOf("ann"), clientOf("ann")];
+  deployment.refuse("/sessions", 409, {
+    error: "tunnel_offline",
+    message: "why",
+  });
+
+  const [a, b] = await Promise.allSettled([
+    first.connect("home", "echo"),
+    second.connect("home", "echo"),
+  ]);
+
+  assert.equal(a.reason?.name, "tunnel offline");
+  assert.equal(b.status, "fulfilled");
+  assert.equal(deployment.asked["/sessions"].length, 2);
+  for (const path of ["/grants", "/check"]) {
+    deployment.refuse(path, 404, { error: "no_such_mapping", message: "why" });
+  }
+  await assert.rejects(first.connect("home", "echo"), {
+    name: "no such mapping",
+    message: "why",
+  });
+  await first.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 2);
+});
+
+test("a session to a tunnel that had the name before is not joined", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const [first, second] = [clientOf("ann"), clientOf("ann")];
+  await first.connect("home", "echo");
+  const refusal = { error: "no_such_mapping", message: "why" };
+
+  // The broker has the mapping, and not for the session's tunnel.
+  deployment.refuse("/grants", 404, refusal);
+  await second.connect("home", "echo");
+
+  assert.equal(deployment.asked["/sessions"].length, 2);
+  assert.deepEqual(deployment.asked["/check"], [
+    { tunnel: "home", mapping: "echo" },
+  ]);
+  // It has it for neither.
+  const third = clientOf("ann");
+  for (const path of ["/grants", "/check"]) {
+    deployment.refuse(path, 404, refusal);
+  }
+  await assert.rejects(third.connect("home", "another"), {
+    name: "no such mapping",
+    message: "why",
+  });
+  await third.connect("home", "echo");
+  assert.equal(deployment.asked["/sessions"].length, 2);
+});
+
+test("a session is there for whoever waited for it, though its starter was closed meanwhile", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  for (let round = 1; round <= 5; round += 1) {
+    const person = `ann-${round}`;
+    const [first, second] = [clientOf(person), clientOf(person)];
+    const starting = first.connect("home", "echo");
+    while (deployment.asked["/sessions"].length < round) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const waiting = second.connect("home", "echo");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await first.close();
+
+    await assert.rejects(starting, { message: "the client is closed" });
+    const stream = await waiting;
+    assert.deepEqual(await echo(stream, Buffer.from("hi")), Buffer.from("hi"));
+    assert.equal(deployment.asked["/sessions"].length, round);
+    assert.deepEqual(deployment.asked["/terminate"], []);
+  }
+
+  // Where nobody waited, it ends.
+  const alone = clientOf("bob");
+  const starting = alone.connect("home", "echo");
+  while (deployment.asked["/sessions"].length < 6) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await alone.close();
+  await assert.rejects(starting, { message: "the client is closed" });
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-6" }]);
+});
+
+test("a session that clients share has the lowest of their caps", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const [first, second] = [clientOf("ann"), clientOf("ann")];
+  const stream = await first.connect("home", "echo");
+  const uncapped = async () => {
+    const took = await echoes(stream, 300_000);
+    assert.ok(took < 1000, `${took} ms`);
+  };
+
+  first.setRateCap(10_000_000);
+  await uncapped();
+  second.setRateCap(200_000);
+  await uncapped();
+  const its = await second.connect("home", "echo");
+  isAt(200_000, 300_000, await echoes(stream, 300_000));
+
+  // A client's cap lasts as long as it does, and its streams.
+  await second.close();
+  isAt(200_000, 300_000, await echoes(stream, 300_000));
+  its.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await uncapped();
+  assert.equal(deployment.asked["/sessions"].length, 1);
+});
+
+test("a stream's fresh grants are asked for with the token of whoever opened it", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  deployment.grantHolds = 4;
+  // The one who starts the session has a token, and then none.
+  let given = 0;
+  const first = new Client(deployment.url, () => {
+    given += 1;
+    if (given > 1) throw new Error("no more");
+    return token("ann", "ann");
+  });
+  t.after(() => first.close());
+  await first.connect("home", "echo");
+  const stream = await clientOf("ann").connect("home", "echo");
+
+  // Echoes, four a second, for six seconds.
+  for (let echoes = 0; echoes < 24; echoes += 1) {
+    assert.deepEqual(
+      await echo(stream, Buffer.from("hello")),
+      Buffer.from("hello"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.equal(deployment.asked["/sessions"].length, 1);
+  assert.ok(given > 1, `${given}`);
 });
