@@ -92,6 +92,8 @@ impl Server {
         self.say(Event::PlainSessionOpen(mapping.as_str().to_owned()));
         let target = || self.list.plain_target(&mapping, &started.properties);
         let mut look = self.looks();
+        let mut rate_cap = self.settings.configuration.rate_cap();
+        driver.handle(plain::Input::RateCap(*rate_cap.borrow_and_update()));
         let mut streams = JoinSet::new();
         let ended = loop {
             tokio::select! {
@@ -108,6 +110,9 @@ impl Server {
                 _ = look.tick() => if target().is_none() {
                     break None;
                 },
+                Ok(()) = rate_cap.changed() => {
+                    driver.handle(plain::Input::RateCap(*rate_cap.borrow_and_update()));
+                }
                 Some(_) = streams.join_next() => {}
             }
         };

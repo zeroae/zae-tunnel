@@ -9,7 +9,7 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout},
 };
 use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{Error, Refusal};
@@ -20,9 +20,9 @@ use zae_tunnel_core::session::{
 use zae_tunnel_native::{Incoming, WebSocket, driver};
 
 use crate::{
-    assert_closed_without_a_reason,
-    ends::{Ends, payload},
-    impatient, read_to_end,
+    Configuration, assert_closed_without_a_reason,
+    ends::{Ends, payload, settings},
+    impatient, is_at, read_to_end,
 };
 
 /// How long what is to happen may take.
@@ -543,4 +543,36 @@ async fn an_app_that_does_not_read_holds_back_the_client_of_a_plain_session() {
         .await
         .unwrap();
     assert_eq!(had.len(), written);
+}
+
+#[tokio::test]
+async fn a_box_sends_a_plain_session_at_the_cap_of_its_configuration() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("agent.json");
+    std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
+    let configuration = Configuration::new(file.clone());
+    configuration.look();
+    let ends = Ends::with(Settings {
+        configuration: configuration.clone(),
+        ..settings()
+    })
+    .await;
+    ends.maps_to_app("source").await;
+    ends.plain_access("source", true);
+    let mut plain = Plain::start(&ends, &OURS).await;
+
+    let began = Instant::now();
+    let stream = plain.connect().await;
+    plain.write(stream, b"300000\n");
+    plain.read(stream, 300_000).await;
+    is_at(200_000, 300_000, began.elapsed());
+
+    std::fs::remove_file(&file).unwrap();
+    configuration.look();
+    let began = Instant::now();
+    let stream = plain.connect().await;
+    plain.write(stream, b"600000\n");
+    plain.read(stream, 600_000).await;
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
 }
