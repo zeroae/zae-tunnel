@@ -11,12 +11,12 @@ use tokio::{
     net::TcpStream,
     time::{sleep, timeout},
 };
-use zae_tunnel_agent::Event;
+use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{Error, Stream};
 
 use crate::{
     Reported, app_of_ones_own, end_of,
-    ends::{Ends, payload},
+    ends::{Ends, payload, settings},
     listen, read_to_end, through,
 };
 
@@ -362,6 +362,44 @@ async fn an_agent_whose_client_is_away_closes_its_apps_connections_when_aws_ends
     assert_eq!(end_of(&mut there).await, io::ErrorKind::ConnectionReset);
     let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
     ends.event("end of the session", ended).await;
+}
+
+#[tokio::test]
+async fn an_agent_ends_a_session_whose_client_it_has_not_heard_from_for_long_enough() {
+    let unheard = Duration::from_secs(1);
+    let ends = Ends::with(Settings {
+        unheard,
+        ..settings()
+    })
+    .await;
+    let app = app_of_ones_own(&ends).await;
+    ends.maps_to_app("echo").await;
+    let listener = listen(&ends.client, "own").await;
+    let (_here, mut there) = through(&listener, &app).await;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+
+    // A client that is heard keeps it, for longer than that.
+    let began = Instant::now();
+    while began.elapsed() < unheard * 3 {
+        assert!(answers(&mut stream).await);
+        sleep(unheard / 4).await;
+    }
+    assert!(ends.state().events.iter().all(|event| !ended(event)));
+
+    // One that is gone, as a client that was killed is.
+    ends.hold();
+    let began = Instant::now();
+    assert_eq!(end_of(&mut there).await, io::ErrorKind::ConnectionReset);
+    assert!(began.elapsed() < unheard * 4, "{:?}", began.elapsed());
+    let Event::SessionEnded(why) = ends.event("end of the session", ended).await else {
+        unreachable!();
+    };
+    assert_eq!(why, "its client was not heard from for too long");
+    ends.until("free", |state| state.served().is_empty()).await;
+}
+
+fn ended(event: &Event) -> bool {
+    matches!(event, Event::SessionEnded(_))
 }
 
 #[tokio::test]
