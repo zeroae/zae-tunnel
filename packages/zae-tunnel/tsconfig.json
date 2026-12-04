@@ -5,7 +5,9 @@
     "strict": true,
     "declaration": true,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    "lib": ["es2023", "dom"],
+    "types": ["node"]
   },
   "include": ["src"]
 }

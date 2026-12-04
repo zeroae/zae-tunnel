@@ -21,7 +21,15 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
-    "prepack": "tsc"
+    "build": "node build-wasm.mjs && tsc",
+    "prepack": "pnpm run build",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "ws": "8.23.1"
   }
 }
