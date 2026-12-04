@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checksOf, FULL_LIST, options } from "./examples/full.mjs";
+import { checksOf, FULL_LIST, options, runFull } from "./examples/full.mjs";
 import {
   content,
   holdRecord,
@@ -524,6 +524,68 @@ test("the stranger's check passes only when the box says it let nobody in", asyn
     return "the box closed the session without a word";
   };
   await check("stranger").run(it, 60_000);
+});
+
+test("a check that runs past its minutes has what it started stopped, and fails once it has ended", async () => {
+  const events = [];
+  const it = {
+    check: (_title, checked) => checked(),
+    startRust: (label) => {
+      let ended;
+      const held = new Promise((resolve) => {
+        ended = resolve;
+      });
+      return {
+        line: () =>
+          held.then(() => {
+            throw new Error(`${label} ended`);
+          }),
+        stop: async () => {
+          events.push(`${label} stopped`);
+          ended();
+        },
+      };
+    },
+    rust: (_args, { signal }) =>
+      new Promise((_, reject) =>
+        signal.addEventListener("abort", () => {
+          events.push("rust stopped");
+          reject(new Error("rust was stopped"));
+        }),
+      ),
+  };
+  const slow = {
+    name: "slow",
+    minutes: 0.001,
+    run: async (it) => {
+      const held = it.startRust("held", []);
+      try {
+        await Promise.all([held.line(/^ready$/), it.rust([])]);
+      } finally {
+        events.push("the check ended");
+      }
+    },
+  };
+
+  await assert.rejects(runFull(it, [slow]), /slow took longer than 0.06 s/);
+
+  assert.deepEqual(events, ["held stopped", "rust stopped", "the check ended"]);
+});
+
+test("a program run with a signal is stopped with its own children once the signal is aborted", {
+  timeout: 10_000,
+}, async () => {
+  const stopping = new AbortController();
+  const running = run("sh", ["-c", "sleep 5 & wait"], {
+    signal: stopping.signal,
+  });
+  setTimeout(() => stopping.abort(), 200);
+  await assert.rejects(running, /was stopped by SIGTERM/);
+
+  await assert.rejects(
+    run("sh", ["-c", "sleep 5 & wait"], { signal: AbortSignal.abort() }),
+    /was stopped by SIGTERM/,
+  );
 });
 
 test("a program given its standard input reads what it is written, and its end", async () => {

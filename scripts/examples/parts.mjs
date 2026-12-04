@@ -233,12 +233,13 @@ function spawnKept(name, program, args, { undoing = false, ...options }) {
 
 /**
  * Runs a program to its end, and returns what it printed. It fails with what it printed
- * when it exits with other than 0: its standard error, then its standard output.
+ * when it exits with other than 0: its standard error, then its standard output. It is
+ * stopped once `signal` is aborted, as after its `timeout`.
  */
 export function run(
   program,
   args,
-  { env, input, timeout = 120_000, undoing } = {},
+  { env, input, timeout = 120_000, undoing, signal: stopping } = {},
 ) {
   return new Promise((resolve, reject) => {
     const name = `${program} ${args[0] ?? ""}`;
@@ -249,6 +250,9 @@ export function run(
     });
     // Not spawn's own timeout, which signals the program alone.
     const timer = setTimeout(() => child.stopKept(), timeout);
+    const stop = () => child.stopKept();
+    if (stopping?.aborted) stop();
+    else stopping?.addEventListener("abort", stop, { once: true });
     const out = [];
     const err = [];
     child.stdout.on("data", (data) => out.push(data));
@@ -256,6 +260,7 @@ export function run(
     child.on("error", reject);
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      stopping?.removeEventListener("abort", stop);
       const stdout = Buffer.concat(out).toString();
       const stderr = Buffer.concat(err).toString();
       if (code === 0) return resolve({ stdout, stderr });

@@ -260,8 +260,12 @@ async function main(argv) {
           sessions,
           terminateSession,
           startSessionOutside,
-          rust: async (args, { timeout = 300_000 } = {}) => {
-            const { stdout } = await run(rust, args, { env: env(me), timeout });
+          rust: async (args, { timeout = 300_000, signal } = {}) => {
+            const { stdout } = await run(rust, args, {
+              env: env(me),
+              timeout,
+              signal,
+            });
             log(stdout.trim());
             return stdout;
           },

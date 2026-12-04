@@ -193,14 +193,48 @@ export function checksOf(only) {
 export async function runFull(it, checks) {
   const behind = [];
   for (const check of checks) {
-    const limit = minutes(check.minutes);
-    const checked = it.check(check.title, () =>
-      within(check.run(it, limit), limit, check.name),
-    );
+    const checked = it.check(check.title, () => bounded(it, check));
     if (check.background) behind.push(checked);
     else await checked;
   }
   await Promise.all(behind);
+}
+
+/**
+ * Runs a check for its minutes at most. Past them, the programs it started are stopped,
+ * and it fails once it has ended, so that none of them holds a session into the next.
+ */
+async function bounded(it, check) {
+  const limit = minutes(check.minutes);
+  const late = new AbortController();
+  const own = {
+    ...it,
+    rust: (args, options) => it.rust(args, { ...options, signal: late.signal }),
+    startRust: (...args) => {
+      const program = it.startRust(...args);
+      late.signal.addEventListener("abort", () => program.stop(), {
+        once: true,
+      });
+      return program;
+    },
+  };
+  const running = check.run(own, limit);
+  let timer;
+  const over = new Promise((resolve) => {
+    timer = setTimeout(resolve, limit, true);
+  });
+  const ranOver = await Promise.race([
+    running.then(
+      () => false,
+      () => false,
+    ),
+    over,
+  ]);
+  clearTimeout(timer);
+  if (!ranOver) return running;
+  late.abort();
+  await running.catch(() => {});
+  throw new Error(`${check.name} took longer than ${limit / 1000} s`);
 }
 
 /** Waits for a promise, for so long at most. */
