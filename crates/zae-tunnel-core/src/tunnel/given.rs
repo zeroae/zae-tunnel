@@ -3,8 +3,10 @@
 use super::agent::ran_out;
 use crate::clock::Clock;
 
-/// How long a client waits at least before it asks for a fresh grant again, in
-/// milliseconds. It may be that its clock is wrong, and each looks as if it ran out.
+/// The least that a client waits before it asks for a fresh grant, in milliseconds, and
+/// what it waits where no time is left for that. Then its clock may be wrong, and each
+/// grant look as if it had run out.
+const LEAST: u64 = 1_000;
 const RETRY: u64 = 10_000;
 
 pub(super) struct Given {
@@ -43,8 +45,9 @@ impl Given {
     /// A fresh one was asked for, and is again once half the time left is over.
     pub(super) fn wait(&mut self, clock: &Clock) {
         let left = self.expires.saturating_mul(1000);
-        let left = left.saturating_sub(clock.date()) / 2;
-        self.due = Some(clock.elapsed().saturating_add(left.max(RETRY)));
+        let half = left.saturating_sub(clock.date()) / 2;
+        let wait = if half < LEAST { RETRY } else { half };
+        self.due = Some(clock.elapsed().saturating_add(wait));
     }
 
     /// No stream uses it.

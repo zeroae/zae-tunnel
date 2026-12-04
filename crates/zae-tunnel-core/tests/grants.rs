@@ -8,7 +8,7 @@ use two_cores::{
 };
 use zae_tunnel_core::{
     grant::{Grant, Refusal},
-    tunnel::{CallError, Event, Input, Read, Settings, StreamId},
+    tunnel::{CallError, Event, Input, Output, Read, Settings, StreamId},
 };
 
 /// When the grant of the handshake ends, in milliseconds.
@@ -398,9 +398,9 @@ fn a_client_asks_again_while_no_fresh_grant_comes_and_not_after_the_streams_are_
             assert!(events.iter().all(|it| *it == needed("web")), "{events:?}");
         }
     }
-    // The seconds that the grant had left: half of them go by, and 10 at least. The last
-    // is the stream's end.
-    assert_eq!(asked, [1800, 900, 450, 225, 112, 56, 28, 14, 4, 0]);
+    // The seconds that the grant had left, of which half go by. The last is the stream's
+    // end.
+    assert_eq!(asked, [1800, 900, 450, 225, 112, 56, 28, 14, 7, 3, 1, 0]);
     assert_eq!(cores.agent.events, [expired(stream)]);
 
     pass(&mut cores, END + 600 * MINUTE);
@@ -512,4 +512,20 @@ fn a_client_that_is_told_its_grant_ran_out_no_longer_takes_it_that_the_agent_hol
 
     assert!(cores.client.events.contains(&expired(stream)));
     assert!(!held(&mut cores));
+}
+
+#[test]
+fn an_agents_driver_learns_of_a_closed_stream_ahead_of_what_there_is_to_send() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = opened(&mut cores, "web");
+    let sent = cores.agent.tunnel.write(time(END - 1), stream, b"to send");
+    assert_eq!(sent, Ok(7));
+
+    let first = cores.agent.tunnel.poll(time(END));
+
+    assert_eq!(first, Output::Event(expired(stream)));
+    assert!(matches!(
+        cores.agent.tunnel.poll(time(END)),
+        Output::Send(_)
+    ));
 }

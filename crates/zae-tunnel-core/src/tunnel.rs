@@ -292,6 +292,9 @@ pub struct Tunnel<R> {
     /// Once the channel is open, and after it has ended.
     streams: Option<Streams>,
     events: VecDeque<Event>,
+    /// The streams that the agent closed. They are told of first, so that a client that
+    /// takes what is sent as slowly as it can holds none of them open.
+    closed: VecDeque<StreamId>,
     /// Why the channel ended, to be put out after all else. The client has the
     /// agent's refusal first, if it comes by its answer in time.
     ended: Option<Error>,
@@ -383,6 +386,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             buffer: vec![0; piece],
             streams: None,
             events: VecDeque::new(),
+            closed: VecDeque::new(),
             ended: None,
         }
     }
@@ -580,6 +584,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         self.pass(now);
         if self.is_over() {
             return Output::Wait(None);
+        }
+        if let Some(stream) = self.closed.pop_front() {
+            let reason = Refusal::GrantExpired;
+            return Output::Event(Event::Refused { stream, reason });
         }
         self.transmit(now);
         loop {
@@ -813,7 +821,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         for mapping in agent.run_out(&self.clock) {
             for stream in streams.to(&mapping) {
                 streams.close(stream, reason);
-                self.events.push_back(Event::Refused { stream, reason });
+                self.closed.push_back(stream);
             }
         }
     }

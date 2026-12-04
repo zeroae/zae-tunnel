@@ -80,7 +80,7 @@ pub struct Driver {
 /// What a driver's caller acts on.
 #[derive(Debug)]
 pub enum Happened {
-    /// What the core says of the channel, or of the broker's keys.
+    /// What the core says of the channel, or wants of the broker.
     Event(Event),
     /// A client opened a stream to this mapping.
     Opened { stream: Stream, mapping: String },
@@ -571,7 +571,7 @@ impl State {
             }
             Event::Granted { .. } => return self.answered(Ok(())),
             Event::GrantRefused { reason, .. } => return self.answered(Err(reason)),
-            Event::Open { .. } | Event::GrantKeysNeeded => {
+            Event::Open { .. } | Event::GrantKeysNeeded | Event::GrantNeeded { .. } => {
                 return Some(Next::Happened(Happened::Event(event)));
             }
             Event::Readable(stream) | Event::Writable(stream) => (stream, None),
