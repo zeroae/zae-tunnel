@@ -37,6 +37,9 @@ async fn main() -> Result<(), Error> {
         other_grant_keys: grant_keys.collect(),
         document: setting("ZAE_TUNNEL_DOCUMENT")?,
         grant_life: Duration::from_mins(number("ZAE_TUNNEL_GRANT_MINUTES")?.get().into()),
+        live_limit: number("ZAE_TUNNEL_LIVE_SESSION_LIMIT")?,
+        start_limit: number("ZAE_TUNNEL_START_LIMIT")?,
+        deployment_start_limit: number("ZAE_TUNNEL_DEPLOYMENT_START_LIMIT")?,
     };
     let broker = Arc::new(Broker::new(sign_in, build, &aws()?, settings));
     run(service_fn(move |request: Request| {

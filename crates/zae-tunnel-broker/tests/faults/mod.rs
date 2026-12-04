@@ -33,6 +33,10 @@ pub enum Fault {
     LostOnce,
     /// It reaches AWS, and what comes back is lost, however often it is made again.
     Lost,
+    /// AWS answers that it was asked too often, which AWS's emulator never does.
+    Throttled,
+    /// The same, the first time.
+    ThrottledOnce,
     /// Nothing, but `reached` is told of it.
     None,
     /// The first time it waits for `release` before it goes on, and `reached` is told
@@ -178,6 +182,15 @@ impl HttpConnector for Connector {
                     _ => "ValidationException",
                 };
                 let body = format!(r#"{{"__type":"{code}","message":"{SECRET}"}}"#);
+                let status = StatusCode::try_from(400).unwrap();
+                let answer = HttpResponse::new(status, SdkBody::from(body));
+                HttpConnectorFuture::ready(Ok(answer))
+            }
+            Some(fault @ (Fault::Throttled | Fault::ThrottledOnce)) => {
+                if let Fault::ThrottledOnce = fault {
+                    faults.remove(&*name);
+                }
+                let body = r#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#;
                 let status = StatusCode::try_from(400).unwrap();
                 let answer = HttpResponse::new(status, SdkBody::from(body));
                 HttpConnectorFuture::ready(Ok(answer))

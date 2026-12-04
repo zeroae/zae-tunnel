@@ -659,6 +659,34 @@ async fn why_a_start_failed_is_told_to_those_it_is_true_for() {
 }
 
 #[tokio::test]
+async fn a_cap_and_aws_s_limit_on_starts_reach_the_caller_each_by_its_name() {
+    let reason = "you can have 10 live sessions: end one, or ask again in 1 minute";
+    let capped = json!({"error": "cap_reached", "message": reason, "retry_after": 60});
+    let busy = json!({"error": "busy", "message": "why"});
+    for (status, refusal, expected, name) in [
+        (
+            429,
+            capped,
+            Error::CapReached {
+                reason: reason.into(),
+                retry_after: Duration::from_secs(60),
+            },
+            "cap reached",
+        ),
+        (503, busy, Error::Busy("why".into()), "busy"),
+    ] {
+        let ends = Ends::start().await;
+        ends.maps_to_app("echo").await;
+        ends.state().refusals.insert("/sessions", (status, refusal));
+
+        let error = ends.client.connect("home", "echo").await.unwrap_err();
+
+        assert_eq!(error, expected);
+        assert_eq!(error.name(), name);
+    }
+}
+
+#[tokio::test]
 async fn a_start_goes_on_for_the_next_when_who_wanted_it_does_not_wait() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;

@@ -35,17 +35,31 @@ pub(crate) enum Refusal {
         /// The minutes left to a registration code that nobody has used.
         minutes: Option<u64>,
     },
-    /// The caller was given as many registration codes as one code's life allows.
+    /// The caller, or the deployment, has as many of something as a cap allows.
     CapReached {
-        limit: u32,
-        life: Duration,
+        cap: Cap,
         /// The seconds until another can be given.
         wait: u64,
     },
+    /// AWS starts no more sessions for now, as it limits how many start each second.
+    Busy,
     TunnelOffline(TunnelName, Offline),
     /// The tunnel's agent and the client have none in common.
     ProtocolUnsupported(TunnelName),
     Unavailable,
+}
+
+/// What a cap is on, and its limit.
+#[derive(Debug)]
+pub(crate) enum Cap {
+    /// The registration codes that an owner gets within one code's life.
+    Codes { limit: u32, life: Duration },
+    /// An owner's live sessions.
+    Live(u32),
+    /// The sessions that an owner starts in a day.
+    Starts(u32),
+    /// The sessions that the deployment starts in a day, of all its owners.
+    DeploymentStarts(u32),
 }
 
 /// Why a tunnel is offline.
@@ -75,6 +89,7 @@ impl Refusal {
             Refusal::CapReached { .. } => (StatusCode::TOO_MANY_REQUESTS, "cap_reached"),
             Refusal::TunnelOffline(..) => (StatusCode::CONFLICT, "tunnel_offline"),
             Refusal::ProtocolUnsupported(_) => (StatusCode::CONFLICT, "protocol_unsupported"),
+            Refusal::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             Refusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         }
     }
@@ -131,12 +146,35 @@ impl fmt::Display for Refusal {
                     "a registration code for your tunnel {name} still holds, for {minutes}",
                 )
             }
-            Refusal::CapReached { limit, life, wait } => write!(
-                f,
-                "you can get {} within {}: ask again in {}",
-                count((*limit).into(), "registration code"),
-                count(life.as_secs().div_ceil(60), "minute"),
-                count(wait.div_ceil(60), "minute"),
+            Refusal::CapReached { cap, wait } => {
+                let wait = later(*wait);
+                match cap {
+                    Cap::Codes { limit, life } => write!(
+                        f,
+                        "you can get {} within {}: ask again in {wait}",
+                        count((*limit).into(), "registration code"),
+                        count(life.as_secs().div_ceil(60), "minute"),
+                    ),
+                    Cap::Live(limit) => write!(
+                        f,
+                        "you can have {}: end one, or ask again in {wait}",
+                        count((*limit).into(), "live session"),
+                    ),
+                    Cap::Starts(limit) => write!(
+                        f,
+                        "you can start {} a day: ask again in {wait}",
+                        count((*limit).into(), "session"),
+                    ),
+                    Cap::DeploymentStarts(limit) => write!(
+                        f,
+                        "this deployment starts {} a day, of all its owners: ask again in \
+                         {wait}",
+                        count((*limit).into(), "session"),
+                    ),
+                }
+            }
+            Refusal::Busy => f.write_str(
+                "AWS starts no more sessions in this account for now: try again in a few seconds",
             ),
             Refusal::TunnelOffline(name, Offline::NotConnected) => {
                 write!(f, "your tunnel {name} is offline: its agent is not running")
@@ -152,6 +190,15 @@ impl fmt::Display for Refusal {
             ),
             Refusal::Unavailable => f.write_str("the broker cannot do it now: try again"),
         }
+    }
+}
+
+/// A wait of so many seconds, in words: in minutes, or in hours when it is long.
+fn later(wait: u64) -> String {
+    let minutes = wait.div_ceil(60);
+    match minutes {
+        ..=90 => count(minutes, "minute"),
+        _ => count(wait.div_ceil(3600), "hour"),
     }
 }
 
