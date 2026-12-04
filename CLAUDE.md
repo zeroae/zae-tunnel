@@ -6,13 +6,13 @@ A self-hosted tunnel that runs in your own AWS account: a public `https://<name>
 
 `rustup` and `pnpm` take the toolchains' versions from `rust-toolchain.toml` and the root `package.json`. Without `pnpm` installed, run `npx pnpm@<the packageManager version>` in its place.
 
-|       | Rust                                                                                  | npm packages                            |
-| ----- | ------------------------------------------------------------------------------------- | --------------------------------------- |
-| Build | `cargo build --workspace`                                                             | `pnpm build`                            |
-| Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) |
-| Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       |
+|       | Rust                                                                                  | npm packages                            | Python package                       |
+| ----- | ------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ |
+| Build | `cargo build --workspace`                                                             | `pnpm build`                            | `scripts/build-python.sh <folder>`   |
+| Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) | `scripts/test-python.sh`             |
+| Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       | the Rust lints cover its native part |
 
-`pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow, and test the drift workflow with stand-ins for AWS and GitHub. `pnpm build` needs `cargo` too: `packages/zae-tunnel-cdk` builds the broker's Lambda for arm64 and holds it. Anywhere but on arm64 Linux that takes `clang`. On Linux the broker's tests run against AWS's emulator, on loopback, and fail until `scripts/install-aws-emulator.sh` has installed the pinned version in your cache (1.2 GB); elsewhere they are not built. One test is ignored unless it is asked for: `crates/zae-tunnel/tests/installed.rs` installs the agent for whoever runs it, so only a runner may run it. A pull request runs all of the above (`.github/workflows/checks.yml`), with no AWS and no credentials.
+`pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow, and test the drift workflow with stand-ins for AWS and GitHub. `pnpm build` needs `cargo` too: `packages/zae-tunnel-cdk` builds the broker's Lambda for arm64 and holds it. Anywhere but on arm64 Linux that takes `clang`. On Linux the broker's tests run against AWS's emulator, on loopback, and fail until `scripts/install-aws-emulator.sh` has installed the pinned version in your cache (1.2 GB); elsewhere they are not built. The Python package (`crates/zae-tunnel-python`, built by maturin) needs `python3` with `venv`; its tests run under `unittest` against `crates/zae-tunnel/examples/stand_in.rs`, the joined tests' broker and agent as a program, with no AWS. One test is ignored unless it is asked for: `crates/zae-tunnel/tests/installed.rs` installs the agent for whoever runs it, so only a runner may run it. A pull request runs all of the above (`.github/workflows/checks.yml`), with no AWS and no credentials.
 
 The version is declared once, in the root `Cargo.toml`. A crate inherits it with `version.workspace = true`. A `package.json` holds `0.0.0`, and `.pnpmfile.cjs` puts the version in when pnpm packs or publishes it.
 

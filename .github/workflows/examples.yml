@@ -44,13 +44,15 @@ jobs:
       - run: scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --release --locked -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
+      # The Python package, installed into a folder that the run puts on Python's path.
+      - run: scripts/build-python.sh target/release/python
       # One file, since an artifact keeps no file's mode. In the folder of the programs,
       # since Git's tar on Windows reads a drive letter as a host.
       - run: |
           exe=""
           if [[ "$RUNNER_OS" == Windows ]]; then exe=.exe; fi
           cd target/release
-          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe"
+          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe" python
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: examples

@@ -135,3 +135,21 @@ echo delay, the median of 20 during the transfers: 53 ms
 sent 8388608 bytes in 1.45 s: 5765394 bytes a second, checksum matches: yes
 received 8388608 bytes in 0.72 s: 11702348 bytes a second, checksum matches: yes
 ```
+
+## Python
+
+`python/example.py` is a program that calls `Client.connect` and `Client.listen` under `asyncio`, through a mapping to the test app's `echo`, over one session. It signs in as the command line left it, with `zae_tunnel.SignIn`. The package is built for this machine with `scripts/build-python.sh`, into a folder that goes on Python's path:
+
+```bash
+scripts/build-python.sh target/python-package
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel sign-in "$URL"
+```
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me PYTHONPATH=target/python-package python3 examples/python/example.py "$URL" home echo
+connect: 65536 bytes sent and received back
+listen: 127.0.0.1 on a port the system picked
+listen: 65536 bytes sent and received back
+```
+
+It exits with 1 when what came back is not what it sent, and prints an error by its name, as `sign-in needed: not signed in to ...`. The short subset runs it on every merge to `main`.

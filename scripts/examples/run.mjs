@@ -6,14 +6,16 @@
 //   node scripts/examples/run.mjs <folder of the programs>
 //
 // The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
-// built for this machine. AWS's command line is signed in as the role the workflow
+// built for this machine, and `python`, the Python package installed for it
+// (scripts/build-python.sh). AWS's command line is signed in as the role the workflow
 // assumes, or as a person of the account by hand. The run:
 //
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way;
 // 3. registers a fresh tunnel, with the agent as an ordinary process here, and maps
 //    the test app's services;
-// 4. runs the Rust example's short subset, and the command line's example: `zae-tunnel
+// 4. runs the Rust example's short subset, the Python example (examples/python), which
+//    listens and connects under asyncio, and the command line's example: `zae-tunnel
 //    connect` and an unmodified `curl` through its port;
 // 5. removes the tunnel, also when a check failed, and checks that nothing is left: no
 //    tunnel, no managed node and no live session;
@@ -31,6 +33,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { freshPassword, nodeKnown, sessions, stackOutputs } from "./aws.mjs";
 import {
   answersEcho,
@@ -56,8 +59,15 @@ const STACK = "zae-tunnel-test";
 const RUST_BYTES = 8 << 20;
 const CURL_BYTES = 4 << 20;
 
-/** One session for the Rust example's subset, and one for the command line's port. */
-const EXPECTED_SESSIONS = 2;
+/**
+ * One session for the Rust example's subset, one for the Python example and one for the
+ * command line's port.
+ */
+const EXPECTED_SESSIONS = 3;
+
+const PYTHON_EXAMPLE = fileURLToPath(
+  new URL("../../examples/python/example.py", import.meta.url),
+);
 
 /** How long AWS may take to list what the run did, or to forget a node. */
 const SETTLING = 120_000;
@@ -207,6 +217,23 @@ async function main([folder]) {
       log(stdout.trim());
       Object.assign(record, subsetRecord(stdout));
     });
+
+    await check(
+      "the Python example: listen and connect under asyncio",
+      async () => {
+        await appAnswers();
+        const python = process.platform === "win32" ? "python" : "python3";
+        const { stdout } = await run(
+          python,
+          [PYTHON_EXAMPLE, broker, name, "echo"],
+          {
+            env: { ...env(me), PYTHONPATH: join(folder, "python") },
+            timeout: 120_000,
+          },
+        );
+        log(stdout.trim());
+      },
+    );
 
     await check(
       "the command line's example: `zae-tunnel connect` and `curl`",
