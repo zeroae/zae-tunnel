@@ -26,11 +26,18 @@ const results = existsSync(file)
   : undefined;
 
 if (/^\d+$/.test(pull ?? "")) {
+  const found = github("GET", `pulls/${pull}`);
+  let refused;
   try {
-    const { body } = fromDrift(github("GET", `pulls/${pull}`));
-    github("PATCH", `pulls/${pull}`, { body: withResults(body, results, run) });
+    fromDrift(found);
   } catch (error) {
-    console.log(`${error.message}: its body is left as it is`);
+    refused = error;
+  }
+  if (refused) {
+    console.log(`${refused.message}: its body is left as it is`);
+  } else {
+    const body = withResults(found.body, results, run);
+    github("PATCH", `pulls/${pull}`, { body });
   }
 }
 

@@ -317,6 +317,20 @@ test("a pull request that is not the drift workflow's keeps its body, and the ru
   }
 });
 
+test("a pull request's body that GitHub does not give or take fails the report", (t) => {
+  const github = aGitHub(t, { pulls: [{ ...drift }] });
+  const { status, said, writes } = github.run("report.mjs", [
+    written(t, results()),
+    "99",
+    "https://run",
+  ]);
+
+  assert.notEqual(status, 0);
+  assert.match(said, /no such pulls: 99/);
+  assert.doesNotMatch(said, /left as it is/);
+  assert.deepEqual(writes, []);
+});
+
 test("a pairing that failed opens an issue for triage, and a later failure is a comment on it while it is open", (t) => {
   const github = aGitHub(t);
   const failed = results({
