@@ -16,7 +16,7 @@ use uuid::Uuid;
 use zae_tunnel_grant::Grant;
 use zae_tunnel_types::{
     Kept, MappingName, Owner, Protocol, ResumedSession, SessionId, SessionRecord, SessionRequest,
-    StartedSession, TunnelRecord,
+    StartedSession, TunnelId, TunnelRecord,
 };
 
 use crate::{
@@ -223,6 +223,34 @@ impl Sessions {
         }
         self.forget(session).await;
         Ok(())
+    }
+
+    /// Ends every session to a tunnel that a client was given, of the owner whose items are
+    /// under `partition`, and removes their records.
+    pub(crate) async fn end_all(&self, partition: &str, tunnel: &TunnelId) -> Result<(), Refusal> {
+        let items: Result<Vec<_>, _> = self
+            .dynamodb
+            .query()
+            .table_name(&self.settings.table)
+            .key_condition_expression("pk = :owner AND begins_with(sk, :sessions)")
+            .expression_attribute_values(":owner", text(partition))
+            .expression_attribute_values(":sessions", text(SessionRecord::PREFIX))
+            // So that a session just started is seen.
+            .consistent_read(true)
+            .into_paginator()
+            .items()
+            .send()
+            .collect()
+            .await;
+        let records = serde_dynamo::from_items(items.map_err(failed("Query"))?);
+        let records: Vec<SessionRecord> = records.map_err(failed("a record"))?;
+        let mut ended = Ok(());
+        for record in records {
+            if record.tunnel == *tunnel && record.aws_id().is_some() {
+                ended = ended.and(self.terminate(&record).await);
+            }
+        }
+        ended
     }
 
     async fn write(&self, record: &SessionRecord) -> Result<(), Refusal> {

@@ -52,6 +52,7 @@ pub struct Faults {
     reached: Arc<Notify>,
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+    deregistered: Arc<Mutex<Vec<String>>>,
 }
 
 impl Faults {
@@ -62,11 +63,18 @@ impl Faults {
             reached: Arc::default(),
             released: Arc::default(),
             nodes: Arc::default(),
+            deregistered: Arc::default(),
         }
     }
 
+    /// The listed nodes that were deregistered, in their order.
+    pub fn deregistered(&self) -> Vec<String> {
+        self.deregistered.lock().unwrap().clone()
+    }
+
     /// Lists a managed node, with the activation it registered with. The emulator lets
-    /// nothing register, so the listing of nodes is this one's alone.
+    /// nothing register, so the listing of nodes is this one's alone, and so is
+    /// deregistering one.
     pub fn list_node(&self, node: &str, activation: Option<&str>) {
         let activation = activation.map(str::to_owned);
         self.nodes
@@ -118,6 +126,7 @@ impl HttpClient for Faults {
             reached: Arc::clone(&self.reached),
             released: Arc::clone(&self.released),
             nodes: Arc::clone(&self.nodes),
+            deregistered: Arc::clone(&self.deregistered),
         })
     }
 }
@@ -129,6 +138,7 @@ struct Connector {
     reached: Arc<Notify>,
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+    deregistered: Arc<Mutex<Vec<String>>>,
 }
 
 impl Connector {
@@ -161,6 +171,20 @@ impl Connector {
         let body = json!({"InstanceInformationList": listed}).to_string();
         HttpResponse::new(StatusCode::try_from(200).unwrap(), SdkBody::from(body))
     }
+
+    /// Deregisters a listed node, as AWS does, and answers as AWS does one that is not.
+    fn deregister(&self, request: &HttpRequest) -> HttpResponse {
+        let body = request.body().bytes().unwrap_or_default();
+        let body: Value = serde_json::from_slice(body).unwrap();
+        let node = body["InstanceId"].as_str().unwrap();
+        if self.nodes.lock().unwrap().remove(node).is_none() {
+            let body = json!({"__type": "InvalidInstanceId", "message": "no such node"});
+            let status = StatusCode::try_from(400).unwrap();
+            return HttpResponse::new(status, SdkBody::from(body.to_string()));
+        }
+        self.deregistered.lock().unwrap().push(node.to_owned());
+        HttpResponse::new(StatusCode::try_from(200).unwrap(), SdkBody::from("{}"))
+    }
 }
 
 impl HttpConnector for Connector {
@@ -170,6 +194,9 @@ impl HttpConnector for Connector {
         match faults.get(&*name) {
             None if name == "DescribeInstanceInformation" => {
                 HttpConnectorFuture::ready(Ok(self.list(&request)))
+            }
+            None if name == "DeregisterManagedInstance" => {
+                HttpConnectorFuture::ready(Ok(self.deregister(&request)))
             }
             None => self.aws.call(request),
             Some(fault @ (Fault::Refused | Fault::Denied)) => {

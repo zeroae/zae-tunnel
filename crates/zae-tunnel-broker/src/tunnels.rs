@@ -3,12 +3,17 @@
 use std::time::Duration;
 
 use aws_sdk_dynamodb::{
-    operation::{put_item::PutItemError, update_item::UpdateItemError},
+    operation::{
+        delete_item::DeleteItemError, put_item::PutItemError, update_item::UpdateItemError,
+    },
     types::{AttributeValue, ReturnValue, ReturnValuesOnConditionCheckFailure},
 };
 use aws_sdk_ssm::{
     error::DisplayErrorContext,
-    operation::delete_activation::DeleteActivationError,
+    operation::{
+        delete_activation::DeleteActivationError,
+        deregister_managed_instance::DeregisterManagedInstanceError,
+    },
     primitives::DateTime,
     types::{Activation, DescribeActivationsFilter, DescribeActivationsFilterKeys, Tag},
 };
@@ -101,7 +106,8 @@ impl Tunnels {
         let records = serde_dynamo::from_items(items.map_err(failed("Query"))?);
         let records: Vec<TunnelRecord> = records.map_err(failed("a record"))?;
         let now = self.now().as_secs();
-        let tunnels = records.into_iter().filter_map(|record| {
+        let tunnels = records.into_iter().filter(|record| !record.removed);
+        let tunnels = tunnels.filter_map(|record| {
             Some(Tunnel {
                 code_expires_in: match record.node_id() {
                     Some(_) => None,
@@ -123,7 +129,88 @@ impl Tunnels {
         name: &TunnelName,
     ) -> Result<Option<TunnelRecord>, Refusal> {
         let record = self.read(TunnelRecord::key(owner, name)).await?;
-        Ok(record.filter(|record| record.node_id().is_some()))
+        Ok(record.filter(|record| record.node_id().is_some() && !record.removed))
+    }
+
+    /// The owner's tunnel of this name, if it is listed or being removed: a box has
+    /// registered it, or its registration code still holds.
+    pub(crate) async fn owned(
+        &self,
+        owner: &Owner,
+        name: &TunnelName,
+    ) -> Result<Option<TunnelRecord>, Refusal> {
+        let record = self.read(TunnelRecord::key(owner, name)).await?;
+        let now = self.now().as_secs();
+        Ok(record.filter(|record| {
+            record.node_id().is_some() || record.removed || record.code_expires > now
+        }))
+    }
+
+    /// Marks a tunnel as being removed, and says whether it is still there to remove.
+    pub(crate) async fn mark_removed(&self, record: &TunnelRecord) -> Result<bool, Refusal> {
+        let marked = self
+            .dynamodb
+            .update_item()
+            .table_name(&self.settings.table)
+            .key("pk", text(&record.key.pk))
+            .key("sk", text(&record.key.sk))
+            .update_expression("SET removed = :removed")
+            .condition_expression("id = :id")
+            .expression_attribute_values(":removed", AttributeValue::Bool(true))
+            .expression_attribute_values(":id", text(&record.id))
+            .send()
+            .await;
+        match marked {
+            Ok(_) => Ok(true),
+            Err(error) if error.as_service_error().is_some_and(is_condition) => Ok(false),
+            Err(error) => Err(failed("UpdateItem")(error)),
+        }
+    }
+
+    /// Deregisters the managed node of a tunnel, or deletes the activation of a code that
+    /// no box has used, so that nothing registers with it.
+    pub(crate) async fn deregister(&self, record: &TunnelRecord) -> Result<(), Refusal> {
+        let Some(node) = record.node_id() else {
+            if let Some(activation) = record.activation_id.clone()
+                && !delete(self.ssm.clone(), activation).await
+            {
+                return Err(Refusal::Unavailable);
+            }
+            return Ok(());
+        };
+        let deregistered = self
+            .ssm
+            .deregister_managed_instance()
+            .instance_id(node)
+            .send()
+            .await;
+        match deregistered {
+            // Another call has deregistered it.
+            Err(error) if !error.as_service_error().is_some_and(is_unknown) => {
+                Err(failed("DeregisterManagedInstance")(error))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Deletes the item of a tunnel that is removed, which frees its name.
+    pub(crate) async fn forget(&self, record: &TunnelRecord) -> Result<(), Refusal> {
+        let deleted = self
+            .dynamodb
+            .delete_item()
+            .table_name(&self.settings.table)
+            .key("pk", text(&record.key.pk))
+            .key("sk", text(&record.key.sk))
+            .condition_expression("id = :id")
+            .expression_attribute_values(":id", text(&record.id))
+            .send()
+            .await;
+        match deleted {
+            Err(error) if !error.as_service_error().is_some_and(is_gone_item) => {
+                Err(failed("DeleteItem")(error))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The tunnel of this id, whoever's it is and whether or not a box has registered it.
@@ -188,6 +275,7 @@ impl Tunnels {
             public_key: None,
             protocols: Vec::new(),
             reported: None,
+            removed: false,
         };
         if let Err(refusal) = self.count(owner, &record).await {
             // It may have been counted all the same, and its answer lost.
@@ -586,6 +674,14 @@ fn is_gone(error: &DeleteActivationError) -> bool {
 
 fn is_condition(error: &UpdateItemError) -> bool {
     error.is_conditional_check_failed_exception()
+}
+
+fn is_gone_item(error: &DeleteItemError) -> bool {
+    error.is_conditional_check_failed_exception()
+}
+
+fn is_unknown(error: &DeregisterManagedInstanceError) -> bool {
+    error.is_invalid_instance_id()
 }
 
 fn tag(key: &str, value: impl ToString) -> Result<Tag, Refusal> {

@@ -166,6 +166,7 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         public_key: None,
         reported: None,
         protocols: Vec::new(),
+        removed: false,
     };
     let item = json!({
         "pk": "owner#user:11111111-2222-3333-4444-555555555555",

@@ -44,7 +44,7 @@ impl Reports {
         record: TunnelRecord,
         report: TunnelReport,
     ) -> Result<Reported, Refusal> {
-        if !self.registered(node, &record).await? {
+        if record.removed || !self.registered(node, &record).await? {
             return Err(Refusal::NotYourTunnel);
         }
         let ahead = Duration::from_millis(report.sent).saturating_sub(aws::now(&self.clock));
@@ -71,7 +71,8 @@ impl Reports {
             // was lost.
             .condition_expression(
                 "id = :id AND (kept = :node OR attribute_type(kept, :time)) \
-                 AND (attribute_not_exists(reported) OR reported <= :sent)",
+                 AND (attribute_not_exists(reported) OR reported <= :sent) \
+                 AND attribute_not_exists(removed)",
             )
             .expression_attribute_values(":id", text(&id))
             .expression_attribute_values(":time", text("N"))
@@ -96,7 +97,9 @@ impl Reports {
                 let there = refused.item.clone().unwrap_or_default();
                 let there = serde_dynamo::from_item::<_, TunnelRecord>(there);
                 let outdated = there.is_ok_and(|there| {
-                    there.id == id && there.node_id().is_none_or(|other| other == node.id())
+                    there.id == id
+                        && there.node_id().is_none_or(|other| other == node.id())
+                        && !there.removed
                 });
                 Err(match outdated {
                     true => Refusal::ReportOutdated,
@@ -112,7 +115,11 @@ impl Reports {
     /// registers one machine, and AWS says which activation a node registered with. The
     /// tags of a node would show less, since a tunnel's owner and name are also those of
     /// an earlier tunnel of that name, and people of the account can change a tag.
-    async fn registered(&self, node: &Node, record: &TunnelRecord) -> Result<bool, Refusal> {
+    pub(crate) async fn registered(
+        &self,
+        node: &Node,
+        record: &TunnelRecord,
+    ) -> Result<bool, Refusal> {
         if let Kept::For(other) = &record.kept {
             return Ok(other == node.id());
         }

@@ -22,5 +22,5 @@ pub use session::{
     FurtherGrant, GrantRequest, KnownSession, ResumedSession, SessionId, SessionRequest,
     StartedSession, Target,
 };
-pub use tunnel::{Tunnel, TunnelId};
+pub use tunnel::{Deregistration, Removal, Tunnel, TunnelId};
 pub use zae_tunnel_grant::{Protocol, PublicKey};
