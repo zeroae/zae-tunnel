@@ -8,8 +8,9 @@
 //! A client [connects](Client::connect) to a mapping of a tunnel, which gives one stream
 //! of bytes to the app on the box. It [listens](Client::listen) on a port of the machine
 //! that leads to a mapping, for software that knows nothing of any tunnel. It
-//! [lists](Client::tunnels) its person's tunnels with their mappings, and gets a
-//! [registration code](Client::registration_code) for a new one. The calls are made
+//! [lists](Client::tunnels) its person's tunnels with their mappings, gets a
+//! [registration code](Client::registration_code) for a new one, and
+//! [removes](Client::remove) one. The calls are made
 //! within a Tokio runtime with its I/O and time enabled. Each of the broker's ends within
 //! 30 seconds of getting the token.
 

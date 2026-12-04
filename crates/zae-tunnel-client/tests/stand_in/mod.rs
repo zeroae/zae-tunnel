@@ -289,6 +289,7 @@ fn done(
         (Method::POST, "/oauth2/token") => state.token(body),
         (Method::POST, "/oauth2/revoke") => state.revoke(body),
         (method, "/tunnels") => state.call(&method, headers, body),
+        (Method::POST, "/remove") => state.remove(headers, body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
     }
 }
@@ -485,6 +486,28 @@ impl State {
                 &json!({"error": "not_found", "message": "no such call"}),
             ),
         }
+    }
+
+    /// Removes a tunnel of the person's.
+    fn remove(&mut self, headers: &HeaderMap, body: &str) -> Response {
+        if !self.lets_in(headers) {
+            return json_answer(401, &json!({"message": "Unauthorized"}));
+        }
+        let body: Value = serde_json::from_str(body).unwrap();
+        let held = self
+            .tunnels
+            .iter()
+            .position(|it| it["name"] == body["tunnel"]);
+        let Some(held) = held else {
+            let message = format!(
+                "you have no tunnel named {}",
+                body["tunnel"].as_str().unwrap()
+            );
+            let refused = json!({"error": "no_such_tunnel", "message": message});
+            return json_answer(404, &refused);
+        };
+        self.tunnels.remove(held);
+        json_answer(200, &json!({"tunnel": body["tunnel"], "more": 1}))
     }
 
     /// Whether the pool made the token, for one of the broker's addresses. One that

@@ -102,7 +102,8 @@ impl Caller {
                 retry_after: Duration::from_secs(wait),
             },
             (_, "tunnel_offline") => Error::TunnelOffline(message),
-            (_, "no_such_mapping") => Error::NoSuchMapping(message),
+            // One of the tunnel, as one of its mappings is.
+            (_, "no_such_mapping" | "no_such_tunnel") => Error::NoSuchMapping(message),
             // It is gone, and its record with it.
             (_, "no_such_session") => Error::SessionLost(message),
             // The agent would say the same.

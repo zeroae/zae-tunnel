@@ -5,7 +5,7 @@ use std::{fmt, time::Duration};
 use ::http::Method;
 use serde::Deserialize;
 use serde_json::json;
-use zae_tunnel_types::{MappingName, Target, Tunnel, TunnelName};
+use zae_tunnel_types::{MappingName, Removal, Target, Tunnel, TunnelName};
 
 use crate::{Client, Error};
 
@@ -70,6 +70,22 @@ impl Client {
     pub async fn tunnels(&self) -> Result<Vec<Tunnel>, Error> {
         let Listed { tunnels } = self.0.caller.call(Method::GET, "/tunnels", None).await?;
         Ok(tunnels)
+    }
+
+    /// Removes a tunnel of the person's, by its name. Its sessions end, whoever has them,
+    /// its box can register it no more, and its name is free. A tunnel that the person
+    /// does not have is [`Error::NoSuchMapping`].
+    pub async fn remove(&self, name: &str) -> Result<(), Error> {
+        let tunnel: TunnelName = name
+            .parse()
+            .map_err(|error| Error::InvalidName(format!("{name:?}: {error}")))?;
+        let body = json!(Removal { tunnel });
+        let _: Removal = self
+            .0
+            .caller
+            .call(Method::POST, "/remove", Some(body))
+            .await?;
+        Ok(())
     }
 
     /// Asks whether the person has a mapping, which starts no session.
