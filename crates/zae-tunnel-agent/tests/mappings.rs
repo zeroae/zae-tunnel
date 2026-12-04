@@ -4,7 +4,7 @@ mod boxes;
 mod replay;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -470,9 +470,21 @@ fn a_change_that_is_made_is_served_though_programs_are_started_meanwhile() {
 
 /// Where a plain session leads whose document says this of the port.
 fn plain(list: &OwnList, properties: &[(&str, &str)]) -> Option<String> {
+    let name = list.plain_mapping(&says(properties))?;
+    let target = leads_on(list, name.as_str(), properties)?;
+    Some(format!("{name} {target}"))
+}
+
+/// Where one leads that led to a mapping before.
+fn leads_on(list: &OwnList, name: &str, properties: &[(&str, &str)]) -> Option<String> {
+    let name = name.parse().unwrap();
+    let target = list.plain_target(&name, &says(properties))?;
+    Some(target.to_string())
+}
+
+fn says(properties: &[(&str, &str)]) -> BTreeMap<String, String> {
     let text = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
-    let name = list.plain_mapping(&properties.iter().map(text).collect())?;
-    Some(format!("{name} {}", list.plain_target(name.as_str())?))
+    properties.iter().map(text).collect()
 }
 
 /// What the deployment's own session document says.
@@ -501,7 +513,7 @@ async fn a_plain_session_leads_to_a_mapping_only_while_its_switch_is_on() {
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
     assert_eq!(on(&list), ["echo"]);
     // It opens no other, and the mappings are as they were.
-    assert_eq!(list.plain_target("web"), None);
+    assert_eq!(leads_on(&list, "web", &OURS), None);
     let names: Vec<_> = list
         .read()
         .unwrap()
@@ -512,7 +524,7 @@ async fn a_plain_session_leads_to_a_mapping_only_while_its_switch_is_on() {
 
     switch(&a_box, "echo", false).unwrap();
     assert_eq!(plain(&list, &OURS), None);
-    assert_eq!(list.plain_target("echo"), None);
+    assert_eq!(leads_on(&list, "echo", &OURS), None);
     assert!(on(&list).is_empty());
     let missing = switch(&a_box, "ssh", true);
     let refused = matches!(
@@ -584,6 +596,33 @@ async fn a_plain_session_names_one_mapping_that_has_plain_access_or_none() {
 }
 
 #[tokio::test]
+async fn a_plain_session_goes_on_to_the_target_that_it_named() {
+    let aws = Aws::replay(&["register"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.add("home", "web", "8080");
+    switch(&a_box, "echo", true).unwrap();
+    let list = a_box.list("home");
+    let named = [("type", "LocalPortForwarding"), ("portNumber", "9000")];
+    let leads = |name, properties: &[_]| leads_on(&list, name, properties);
+    assert_eq!(leads("echo", &named).as_deref(), Some("127.0.0.1:9000"));
+    assert_eq!(leads("web", &named), None);
+
+    // Another that has the switch on stops no session that led to this one before.
+    switch(&a_box, "web", true).unwrap();
+    assert_eq!(plain(&list, &OURS), None);
+    assert_eq!(leads("echo", &OURS).as_deref(), Some("127.0.0.1:9000"));
+
+    a_box
+        .list("home")
+        .change(|all| all.change(mapped("echo", "9001")))
+        .unwrap();
+    assert_eq!(leads("echo", &OURS).as_deref(), Some("127.0.0.1:9001"));
+    assert_eq!(leads("echo", &named), None);
+}
+
+#[tokio::test]
 async fn plain_access_is_off_again_for_a_mapping_that_was_removed_and_stays_on_for_a_changed_one() {
     let aws = Aws::replay(&["register"]).await;
     let a_box = Box::new();
@@ -625,7 +664,7 @@ async fn a_list_that_cannot_be_read_gives_no_plain_access() {
     for text in BROKEN.into_iter().chain([&*no_names]) {
         write(&a_box, "home", text);
         assert_eq!(plain(&list, &OURS), None, "{text}");
-        assert_eq!(list.plain_target("echo"), None, "{text}");
+        assert_eq!(leads_on(&list, "echo", &OURS), None, "{text}");
         // The mapping itself is served as it was.
         assert_eq!(target(&list, "echo").as_deref(), Some("127.0.0.1:9000"));
         // Nor does one that is being changed then.
@@ -681,7 +720,7 @@ async fn nothing_that_crosses_to_the_broker_or_from_it_has_the_switch() {
     a_box.stop().await;
 
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
-    assert_eq!(list.plain_target("web"), None);
+    assert_eq!(leads_on(&list, "web", &OURS), None);
     for report in aws.state().asked("POST report") {
         assert!(
             !report.body.to_string().contains("plain"),

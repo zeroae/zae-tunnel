@@ -16,12 +16,7 @@ const PIECE: usize = 16 * 1024;
 /// becomes of the other: where one breaks off, the other is reset. What came in before
 /// the stream's session was over still goes to the connection.
 pub async fn carry(stream: &Stream, connection: TcpStream) -> io::Result<()> {
-    let mut local = Local {
-        connection,
-        whole: false,
-    };
-    // An app's small messages wait for nothing.
-    let _ = local.connection.set_nodelay(true);
+    let mut local = Local::new(connection);
     let (reader, writer) = local.connection.split();
     let inward = copy(stream, writer);
     let outward = async {
@@ -44,7 +39,10 @@ pub async fn carry(stream: &Stream, connection: TcpStream) -> io::Result<()> {
 }
 
 /// Copies one way to its end, and ends the other there.
-async fn copy(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin) -> io::Result<()> {
+pub(crate) async fn copy(
+    mut from: impl AsyncRead + Unpin,
+    mut to: impl AsyncWrite + Unpin,
+) -> io::Result<()> {
     let mut buffer = vec![0; PIECE];
     loop {
         match from.read(&mut buffer).await? {
@@ -55,10 +53,21 @@ async fn copy(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin)
 }
 
 /// A connection to an app.
-struct Local {
-    connection: TcpStream,
+pub(crate) struct Local {
+    pub connection: TcpStream,
     /// Both ways of it came to their ends.
-    whole: bool,
+    pub whole: bool,
+}
+
+impl Local {
+    pub fn new(connection: TcpStream) -> Local {
+        // An app's small messages wait for nothing.
+        let _ = connection.set_nodelay(true);
+        Local {
+            connection,
+            whole: false,
+        }
+    }
 }
 
 impl Drop for Local {

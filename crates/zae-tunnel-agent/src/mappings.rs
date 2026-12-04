@@ -190,13 +190,19 @@ impl OwnList {
         all.next().is_none().then_some(one)
     }
 
-    /// Where to connect for a mapping that has plain access, by the list as it stands now.
-    pub fn plain_target(&self, name: &str) -> Option<LocalTarget> {
+    /// Where to connect for a plain session that led to a mapping, by the list as it
+    /// stands now. There is nowhere once the mapping has no plain access, or a target that
+    /// is another than the session named.
+    pub fn plain_target(
+        &self,
+        name: &MappingName,
+        properties: &BTreeMap<String, String>,
+    ) -> Option<LocalTarget> {
+        let named = Named::read(properties)?;
         let Kept { mappings, plain } = self.served();
-        mappings
-            .target(name)
-            .filter(|_| plain.contains(name))
-            .cloned()
+        let target = mappings.target(name.as_str())?;
+        let leads = plain.contains(name) && named.is(target);
+        leads.then(|| target.clone())
     }
 
     /// The list as it stands now, or the last good one where that cannot be read.

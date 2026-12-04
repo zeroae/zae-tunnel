@@ -5,6 +5,8 @@ mod replay;
 
 use std::{fs, time::Duration};
 
+use tokio::time::timeout;
+
 use boxes::{Box, impatient, settings};
 use replay::{Aws, Inner, carrying, code};
 use serde_json::json;
@@ -126,6 +128,9 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
+    // A plain session is a port's only, too.
+    a_box.add("home", "echo", "9000");
+    a_box.plain_access("home", "echo");
     a_box.start(&aws);
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
@@ -159,6 +164,34 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
     a_box.stop().await;
     let opened = aws.state().asked("GET data-channel").len();
     assert_eq!(opened, 6);
+}
+
+#[tokio::test]
+async fn a_session_that_plain_access_may_let_in_ends_where_its_client_never_opens_it() {
+    let aws = Aws::replay(&["register", "session", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.add("home", "echo", "9000");
+    a_box.plain_access("home", "echo");
+    let mut settings = settings();
+    settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
+    a_box.start_on(aws.service(), settings);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+
+    aws.start_session("a@example.com-1", "Port");
+
+    let refused = Event::SessionRefused("the handshake took too long".into());
+    let told = a_box.until(&aws, "home", |event| *event == refused);
+    // In about the time that is set, and not the default.
+    timeout(Duration::from_secs(8), told).await.unwrap();
+    let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
+    aws.until("it ends", |state| {
+        state.sessions.get("a@example.com-1").is_some_and(ended)
+    })
+    .await;
+    a_box.stop().await;
 }
 
 #[tokio::test]

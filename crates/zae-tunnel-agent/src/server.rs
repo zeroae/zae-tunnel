@@ -21,7 +21,7 @@ use zae_tunnel_core::{
 };
 use zae_tunnel_native::{
     Broker, WebSocket,
-    driver::{self, Driver, Happened, Stream},
+    driver::{self, Driver, Happened, Link, Stream},
 };
 use zae_tunnel_types::{LocalTarget, Mappings};
 
@@ -42,17 +42,19 @@ const DRAINING: Duration = Duration::from_secs(10);
 ///
 /// It is where a tunnel is enforced: whoever started a session, its core lets in none
 /// but the holder of a valid grant of the broker's, and its streams lead nowhere but to
-/// the targets of the box's own list.
+/// the targets of the box's own list. A session with no tunnel layer leads to the one of
+/// them that it names, and only where the box turned [plain access](OwnList#plain-access)
+/// to it on.
 pub struct Server {
     name: String,
-    instance_id: String,
+    pub(crate) instance_id: String,
     tunnel: String,
     key: EncryptionKey,
     broker: Broker,
     service: Service,
-    settings: Settings,
+    pub(crate) settings: Settings,
     report: Report,
-    list: Arc<OwnList>,
+    pub(crate) list: Arc<OwnList>,
     /// The mappings that the tunnel has now, as it was told of them.
     mappings: watch::Receiver<Option<Mappings>>,
     keys: Mutex<Known>,
@@ -114,23 +116,40 @@ impl Server {
         O: FnOnce(String) -> F,
         F: Future<Output = Result<(WebSocket, String), Error>>,
     {
-        let session_id = started.session_id.clone();
-        let grant_keys = self.known().keys.clone();
-        let role = Role::Agent {
+        if self.list.plain_mapping(&started.properties).is_some() {
+            return self.serve_either(started, open).await;
+        }
+        let role = self.role(&started);
+        let (link, driver) = driver::session(role, self.settings.tunnel.clone());
+        let (socket, token) = open(driver.client_id()).await?;
+        driver.handle(Input::Connected { token: &token });
+        self.serve_tunnel(started.session_id, (link, driver), socket)
+            .await;
+        Ok(())
+    }
+
+    /// The agent's end of a session with the tunnel layer.
+    pub(crate) fn role(&self, started: &Started) -> Role {
+        Role::Agent {
             version: AGENT_VERSION.into(),
             instance_id: self.instance_id.clone(),
-            session_id: started.session_id,
-            properties: started.properties,
+            session_id: started.session_id.clone(),
+            properties: started.properties.clone(),
             tunnel: self.tunnel.clone(),
             key: self.key.secret(),
-            grant_keys,
+            grant_keys: self.known().keys.clone(),
             mappings: self.list.names(),
-        };
-        // The link keeps the session, which ends when its client or AWS ends it.
-        let (_link, mut driver) = driver::session(role, self.settings.tunnel.clone());
-        let (mut socket, token) = open(driver.client_id()).await?;
-        driver.handle(Input::Connected { token: &token });
+        }
+    }
 
+    /// Serves a session with the tunnel layer until it ends.
+    pub(crate) async fn serve_tunnel(
+        &self,
+        session_id: String,
+        // The link keeps the session, which ends when its client or AWS ends it.
+        (_link, mut driver): (Link, Driver),
+        mut socket: WebSocket,
+    ) {
         let mut mappings = self.mappings.clone();
         let mut listed = true;
         let mut asking: Option<Asking<'_>> = None;
@@ -169,10 +188,7 @@ impl Server {
                 Some(_) = streams.join_next() => {}
             }
         };
-        let over = matches!(
-            ended,
-            tunnel::Error::Session(session::Error::Lost | session::Error::ChannelClosed(_))
-        );
+        let over = matches!(&ended, tunnel::Error::Session(error) if is_over(error));
         let why = words(&ended.to_string());
         self.say(match open {
             true => Event::SessionEnded(why),
@@ -180,19 +196,30 @@ impl Server {
         });
         // The streams know, and have what came in.
         drop(driver);
+        self.end(&session_id, socket, over, streams).await;
+    }
+
+    /// Ends a session, whose streams have what came in. AWS is told of it, unless it is
+    /// over.
+    pub(crate) async fn end(
+        &self,
+        session_id: &str,
+        mut socket: WebSocket,
+        over: bool,
+        mut streams: JoinSet<()>,
+    ) {
         let drained = async { while streams.join_next().await.is_some() {} };
         let ended = async {
             if over {
                 return;
             }
-            let frame = session::terminating(driver::now(), &session_id, &mut driver::random);
+            let frame = session::terminating(driver::now(), session_id, &mut driver::random);
             if socket.send(frame).await.is_ok() {
                 sleep(self.settings.settle).await;
             }
             socket.close().await;
         };
         tokio::join!(timeout(DRAINING, drained), ended).0.ok();
-        Ok(())
     }
 
     /// Gives a session's core the mappings that there are now.
@@ -238,7 +265,7 @@ impl Server {
         self.keys.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn say(&self, event: Event) {
+    pub(crate) fn say(&self, event: Event) {
         (self.report)(&self.name, &event);
     }
 }
@@ -256,7 +283,15 @@ async fn carry(stream: Stream, list: &OwnList, mapping: &str) {
     let _ = zae_tunnel_native::carry(&stream, connection).await;
 }
 
-async fn connect(target: &LocalTarget) -> Option<TcpStream> {
+/// Whether a session that ended so is over for AWS, too.
+pub(crate) fn is_over(error: &session::Error) -> bool {
+    matches!(
+        error,
+        session::Error::Lost | session::Error::ChannelClosed(_)
+    )
+}
+
+pub(crate) async fn connect(target: &LocalTarget) -> Option<TcpStream> {
     let address = (target.host.as_str(), target.port.get());
     let connection = timeout(CONNECTING, TcpStream::connect(address)).await;
     connection.ok()?.ok()
