@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The Python package's tests (crates/zae-tunnel-python/tests), under unittest. It builds
-# the package's wheel with maturin, installs it into a virtual environment of its own, in
-# target/python, for the tests to read and to run, and builds the stand-in for a deployment and a box that the tests run against
-# (crates/zae-tunnel/examples/stand_in.rs). It takes the Python to build the environment
-# with, as scripts/python-venv.sh says.
+# the package's wheel with maturin and installs it into a virtual environment of its own,
+# in target/python, for the tests to read and to run, and builds the stand-in for a
+# deployment and a box that the tests run against (crates/zae-tunnel/examples/stand_in.rs).
+# It takes the Python to build the environment with, as scripts/python-venv.sh says.
 #
 #   scripts/test-python.sh [python]
 set -euo pipefail
