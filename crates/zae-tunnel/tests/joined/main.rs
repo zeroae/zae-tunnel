@@ -944,7 +944,15 @@ async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
     ends.cut();
     let lost = reported.all(1).await;
     assert!(matches!(lost[..], [Error::SessionLost(_)]), "{lost:?}");
-    here.write_all(b"ping").await.unwrap_err();
+    // Not every system tells of it before something is sent.
+    let gone = async {
+        while here.write_all(b"ping").await.is_ok() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), gone)
+        .await
+        .expect("it is still there");
 
     // The app on the box breaks off.
     let (mut here, there) = through(&listener, &app).await;
