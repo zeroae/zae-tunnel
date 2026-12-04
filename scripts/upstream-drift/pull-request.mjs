@@ -100,12 +100,18 @@ function push(head) {
 const pulls = github("GET", `pulls?state=all&head=${owner}:${BRANCH}`);
 const open = pulls.find((it) => it.state === "open" && it.base.ref === "main");
 const pushed = push(branchHead());
-let url = open?.html_url;
+let { html_url: url, number } = open ?? {};
+// Whether the body was written, and the pairings' results with it are to be again.
+let written = false;
 if (!open) {
   const made = { title, body, head: BRANCH, base: "main" };
-  url = github("POST", "pulls", made).html_url;
+  ({ html_url: url, number } = github("POST", "pulls", made));
+  written = true;
 } else if (pushed || !open.body?.includes(marker(changes))) {
   github("PATCH", `pulls/${open.number}`, { title, body });
+  written = true;
 }
 console.log(url);
 output("url", url);
+output("number", number);
+output("written", written);

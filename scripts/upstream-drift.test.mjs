@@ -536,9 +536,10 @@ test("a proposal opens a pull request, with the new pin and manifest and the dif
   );
   assert.match(body, /\n```diff\n@@ [^\n]+\n-b\n\+B\n```\n/);
   assert.match(body, /\*\*Approve workflows to run\*\*/);
-  assert.match(
+  // The pairings run again whenever the body is written, as it was here.
+  assert.equal(
     output,
-    /^url=https:\/\/github.com\/zeroae\/zae-tunnel\/pulls\/101\n$/,
+    "url=https://github.com/zeroae/zae-tunnel/pulls/101\nnumber=101\nwritten=true\n",
   );
 });
 
@@ -553,7 +554,11 @@ test("the same proposal again leaves the branch and the pull request as they are
   assert.equal(second.status, 0, second.said);
   assert.deepEqual(second.writes, []);
   assert.equal(repository.github("rev-parse", BRANCH), branch);
-  assert.equal(second.output, first.output);
+  // Nor do the pairings run again.
+  assert.equal(
+    second.output,
+    first.output.replace("written=true", "written=false"),
+  );
 });
 
 test("a later proposal replaces the one that is open, from main as it is now", (t) => {
@@ -587,7 +592,7 @@ test("a later proposal replaces the one that is open, from main as it is now", (
     writes[0].body,
     /AWS's client 1.2.1.0.*\n\nIts wire manifest is the same/,
   );
-  assert.match(output, /^url=.*\/pulls\/101\n$/);
+  assert.match(output, /^url=.*\/pulls\/101\nnumber=101\nwritten=true\n$/);
 });
 
 test("a pull request that a run failed to open is opened by the next", (t) => {
@@ -864,6 +869,7 @@ test("each job of the drift workflow may write what it writes and no more", () =
       read: undefined,
       attention: {},
       "pull-request": { contents: "write", "pull-requests": "write" },
+      pairings: { actions: "write" },
       issue: { contents: "read", issues: "write" },
     },
   );
@@ -871,7 +877,7 @@ test("each job of the drift workflow may write what it writes and no more", () =
   const text = JSON.stringify(workflow());
   assert.doesNotMatch(text, /\bsecrets\b|aws-actions|id-token|AWS_/i);
   assert.doesNotMatch(JSON.stringify(jobs.read), /token/i);
-  for (const name of ["pull-request", "issue"]) {
+  for (const name of ["pull-request", "pairings", "issue"]) {
     const holds = jobs[name].steps.filter((step) =>
       JSON.stringify(step).includes("github.token"),
     );
@@ -929,6 +935,30 @@ test("the jobs that may write run only our own scripts, with what the first job 
   }
   assert.equal(jobs["pull-request"].needs, "read");
   assert.deepEqual(jobs.issue.needs, ["read", "pull-request"]);
+});
+
+test("the pairings run with the pins it proposes each time its pull request's body is written, in their own workflow on main", () => {
+  const { pairings } = workflow().jobs;
+
+  assert.deepEqual(pairings.needs, ["read", "pull-request"]);
+  assert.equal(
+    pairings.if,
+    "needs.read.outputs.changed == 'true' && github.ref == 'refs/heads/main' && needs.pull-request.outputs.written == 'true'",
+  );
+  assert.deepEqual(workflow().jobs["pull-request"].outputs, {
+    url: "${{ steps.open.outputs.url }}",
+    number: "${{ steps.open.outputs.number }}",
+    written: "${{ steps.open.outputs.written }}",
+  });
+  assert.deepEqual(pairings.steps, [
+    {
+      env: {
+        GH_TOKEN: "${{ github.token }}",
+        PULL_REQUEST: "${{ needs.pull-request.outputs.number }}",
+      },
+      run: 'gh workflow run pairings.yml --repo "$GITHUB_REPOSITORY" --ref main -f pull-request="$PULL_REQUEST"',
+    },
+  ]);
 });
 
 test("a run in which something needs a person fails, whatever else it does", () => {
