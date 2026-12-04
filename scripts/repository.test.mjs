@@ -653,12 +653,12 @@ test("the examples' run has the Python package that the build made, and runs its
   assert.match(script, /PYTHONPATH: join\(folder, "python"\)/);
 });
 
-test("the Python package takes its version, licence and author from its crate", () => {
+test("the Python package takes its version, licence, author, description and links from its crate", () => {
   const project = read("crates/zae-tunnel-python/pyproject.toml");
   const [, table] = /^\[project\]\n([\s\S]*?)^\[/m.exec(project);
   const [, dynamic] = /^dynamic = \[(.*)\]$/m.exec(table);
 
-  for (const key of ["version", "license", "authors"]) {
+  for (const key of ["version", "description", "license", "authors", "urls"]) {
     assert.doesNotMatch(table, new RegExp(`^${key} =`, "m"), key);
     assert.match(dynamic, new RegExp(`"${key}"`), key);
   }

@@ -52,6 +52,7 @@ class StreamTransport(asyncio.Transport):
         self._low = _HIGH // 4
         self._paused = False
         self._writing: asyncio.Task[None] | None = None
+        self._ending: set[asyncio.Task[None]] = set()
         protocol.connection_made(self)
         self._reader = loop.create_task(self._read())
 
@@ -163,7 +164,7 @@ class StreamTransport(asyncio.Transport):
         self._closing = True
         self._reader.cancel()
         if self._writing is None or self._writing.done():
-            self._loop.create_task(self._finish())
+            self._end(self._finish())
 
     def abort(self) -> None:
         """Lets the stream go at once, with what was not sent yet."""
@@ -173,7 +174,7 @@ class StreamTransport(asyncio.Transport):
             self._writing.cancel()
         self._pending.clear()
         self._buffered = 0
-        self._loop.create_task(self._finish())
+        self._end(self._finish())
 
     def _fail(self, error: Exception) -> None:
         """Ends the transport with the stream's error. The protocol is told at once, so
@@ -189,7 +190,20 @@ class StreamTransport(asyncio.Transport):
         self._pending.clear()
         self._buffered = 0
         self._protocol.connection_lost(error)
-        self._loop.create_task(self._stream.close())
+        self._end(self._stream.close())
+
+    def _end(self, ending: Any) -> None:
+        """Runs what lets the stream go, and keeps it until it is done. What it raises
+        has nobody to tell: the app was told how the stream ended, or closed it."""
+        task = self._loop.create_task(ending)
+        self._ending.add(task)
+
+        def done(task: asyncio.Task[None]) -> None:
+            self._ending.discard(task)
+            if not task.cancelled():
+                task.exception()
+
+        task.add_done_callback(done)
 
     async def _finish(self) -> None:
         if self._lost:

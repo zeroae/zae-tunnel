@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import unittest
 
 import zae_tunnel
@@ -48,3 +49,26 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(reader.read(), 1)
         self.assertEqual(native.written, [])
         native.let_go.set()
+
+
+class Closing(unittest.IsolatedAsyncioTestCase):
+    async def test_an_error_in_letting_the_stream_go_is_not_left_unread(self) -> None:
+        unread = []
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda _, context: unread.append(context["message"]))
+        native = Native()
+
+        async def close() -> None:
+            raise RuntimeError("the runtime is shutting down")
+
+        native.close = close  # type: ignore[method-assign]
+        reader, writer = open_streams(native, {}, 2**16)
+        native.failed.set_exception(zae_tunnel.SessionLost("gone"))
+        with self.assertRaises(zae_tunnel.SessionLost):
+            await asyncio.wait_for(reader.read(), 1)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        del reader, writer
+        gc.collect()
+
+        self.assertEqual(unread, [])

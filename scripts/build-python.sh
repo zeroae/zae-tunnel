@@ -16,5 +16,8 @@ venv="$root/target/python-build"
 python_venv "$venv" "${2:-}"
 "$venv_bin/maturin" build --release --locked \
   --manifest-path "$root/crates/zae-tunnel-python/Cargo.toml" --out "$venv/wheels"
+# What an earlier build put there goes first: a wheel of another version has a
+# dist-info folder of another name, which pip would leave beside the new one.
+rm -rf "$folder"/zae_tunnel "$folder"/zae_tunnel-*.dist-info
 "$venv_bin/python" -m pip install --quiet --disable-pip-version-check --no-deps --upgrade \
   --target "$folder" "$venv"/wheels/zae_tunnel-*.whl
