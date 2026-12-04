@@ -3785,6 +3785,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zae-tunnel-pairing"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zae-tunnel-core",
+ "zae-tunnel-native",
+]
+
+[[package]]
 name = "zae-tunnel-rust-example"
 version = "0.1.0"
 dependencies = [
