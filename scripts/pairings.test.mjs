@@ -317,7 +317,7 @@ test("a pull request that is not the drift workflow's keeps its body, and the ru
   }
 });
 
-test("a pull request's body that GitHub does not give or take fails the report", (t) => {
+test("a pull request's body that GitHub does not give or take fails the report, after any issue", (t) => {
   const github = aGitHub(t, { pulls: [{ ...drift }] });
   const { status, said, writes } = github.run("report.mjs", [
     written(t, results()),
@@ -329,6 +329,19 @@ test("a pull request's body that GitHub does not give or take fails the report",
   assert.match(said, /no such pulls: 99/);
   assert.doesNotMatch(said, /left as it is/);
   assert.deepEqual(writes, []);
+
+  // A pairing that failed is told in an issue all the same, before the report fails.
+  const failed = github.run("report.mjs", [
+    written(t, results({ failures: ["x"] })),
+    "99",
+    "https://run",
+  ]);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.said, /no such pulls: 99/);
+  assert.deepEqual(
+    failed.writes.map(({ method, path }) => `${method} ${path}`),
+    ["POST /repos/zeroae/zae-tunnel/issues"],
+  );
 });
 
 test("a pairing that failed opens an issue for triage, and a later failure is a comment on it while it is open", (t) => {

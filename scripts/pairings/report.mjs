@@ -25,19 +25,26 @@ const results = existsSync(file)
   ? JSON.parse(readFileSync(file, "utf8"))
   : undefined;
 
-if (/^\d+$/.test(pull ?? "")) {
+/** The results into the pull request's body, when it is the drift workflow's. */
+function intoBody() {
   const found = github("GET", `pulls/${pull}`);
-  let refused;
   try {
     fromDrift(found);
-  } catch (error) {
-    refused = error;
-  }
-  if (refused) {
+  } catch (refused) {
     console.log(`${refused.message}: its body is left as it is`);
-  } else {
-    const body = withResults(found.body, results, run);
-    github("PATCH", `pulls/${pull}`, { body });
+    return;
+  }
+  const body = withResults(found.body, results, run);
+  github("PATCH", `pulls/${pull}`, { body });
+}
+
+// A body that GitHub does not give or take fails the report, once any issue is told.
+let unwritten;
+if (/^\d+$/.test(pull ?? "")) {
+  try {
+    intoBody();
+  } catch (error) {
+    unwritten = error;
   }
 }
 
@@ -68,4 +75,10 @@ ${words}`,
       throw new Error(`${issue.html_url} has no label ${TRIAGE}`);
     }
   }
+}
+
+if (unwritten) {
+  throw new Error(
+    `the results are not in the body of #${pull}: ${unwritten.message}`,
+  );
 }
