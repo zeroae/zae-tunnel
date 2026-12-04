@@ -1,0 +1,102 @@
+//! A tunnel that its owner removed through its broker, against recorded exchanges.
+
+mod boxes;
+mod replay;
+
+use boxes::Box;
+use replay::Aws;
+use serde_json::json;
+use zae_tunnel_agent::Event;
+
+/// What AWS answers for a node that is deregistered.
+fn deregistered(aws: &Aws) {
+    let unknown = json!({"__type": "InvalidInstanceId", "message": "no such node"});
+    aws.refuse("UpdateInstanceInformation", 400, unknown.clone());
+    aws.refuse("RequestManagedInstanceRoleToken", 400, unknown);
+}
+
+/// What the broker answers for a tunnel that it does not have.
+fn gone(aws: &Aws) {
+    let gone = json!({"error": "not_your_tunnel", "message": "no such tunnel"});
+    aws.refuse("POST report", 403, gone);
+}
+
+#[tokio::test]
+async fn a_tunnel_removed_through_its_broker_is_stopped_once_aws_refuses_its_node() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    let node = a_box.register(&aws, "home").await;
+    a_box.start(&aws);
+    aws.until("it reports", |state| state.asked("POST report").len() == 1)
+        .await;
+
+    gone(&aws);
+    deregistered(&aws);
+
+    a_box
+        .until(&aws, "home", |event| *event == Event::RemovedThroughBroker)
+        .await;
+    let asked = aws.state().asked("POST report").len();
+    assert_eq!(asked, 2);
+    // With the credentials that it had, since AWS gives the node no more.
+    assert_eq!(aws.state().asked("POST report")[1].node, node);
+    aws.until("its channel closes", |state| state.goodbyes == 1)
+        .await;
+    assert!(!a_box.home.path().join("tunnels/id-of-home").exists());
+    a_box.stop().await;
+    assert_eq!(
+        a_box.events("home").last(),
+        Some(&Event::RemovedThroughBroker)
+    );
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_tunnel_whose_broker_has_it_runs_on_whatever_aws_refuses() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.start(&aws);
+    aws.until("it reports", |state| state.asked("POST report").len() == 1)
+        .await;
+
+    deregistered(&aws);
+
+    aws.until("it asks its broker", |state| {
+        state.asked("POST report").len() > 1
+    })
+    .await;
+    a_box
+        .until(&aws, "home", |event| matches!(event, Event::Offline(_)))
+        .await;
+    a_box.stop().await;
+    assert!(!a_box.events("home").contains(&Event::RemovedThroughBroker));
+    assert!(a_box.home.path().join("tunnels/id-of-home").exists());
+    aws.assert_as_recorded();
+}
+
+/// As a broker may answer before it lists a tunnel that is new.
+#[tokio::test]
+async fn a_tunnel_that_its_broker_never_took_a_report_of_is_not_taken_for_removed() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    gone(&aws);
+    a_box.start(&aws);
+    a_box
+        .until(&aws, "home", |event| matches!(event, Event::NotReported(_)))
+        .await;
+
+    deregistered(&aws);
+
+    a_box
+        .until(&aws, "home", |event| matches!(event, Event::Offline(_)))
+        .await;
+    aws.until("its node is refused", |state| {
+        state.asked("RequestManagedInstanceRoleToken").len() > 10
+    })
+    .await;
+    a_box.stop().await;
+    assert!(!a_box.events("home").contains(&Event::RemovedThroughBroker));
+    assert!(a_box.home.path().join("tunnels/id-of-home").exists());
+}

@@ -11,7 +11,9 @@
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
 //!   closes any other that this box turned no plain access on for. Why it did is in the
-//!   line that it prints, and not for the caller.
+//!   line that it prints, and not for the caller. Once AWS refuses a tunnel's node, it
+//!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
+//!   says so, and removes its keys.
 //! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this box through its broker,
 //!   which ends its sessions and frees its name, and then removes its keys. The agent
 //!   that runs it stops serving it within seconds. Where the broker does not answer, the

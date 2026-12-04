@@ -24,6 +24,9 @@ pub(crate) struct Node {
     /// The public half of the tunnel's encryption key.
     public_key: PublicKey,
     credentials: Mutex<Option<Credentials>>,
+    /// Those that AWS refused last. They are for asking the tunnel's broker whether it
+    /// has the tunnel still, which a node that AWS no longer knows has no others for.
+    refused: Mutex<Option<Credentials>>,
 }
 
 /// The node's role's, which AWS gives for an hour.
@@ -51,6 +54,7 @@ impl Node {
             public_key: encryption_key.map_err(not_a_key)?.public(),
             registration,
             credentials: Mutex::new(None),
+            refused: Mutex::new(None),
         })
     }
 
@@ -163,6 +167,19 @@ impl Node {
         }
     }
 
+    /// The role's credentials, or else those that AWS refused last, while their time
+    /// lasts.
+    pub(crate) async fn credentials_for_broker(&self) -> Result<Credentials, Error> {
+        let error = match self.credentials().await {
+            Ok(credentials) => return Ok(credentials),
+            Err(error) => error,
+        };
+        match &*self.refused.lock().await {
+            Some(refused) if refused.given.elapsed() < refused.lifetime => Ok(refused.clone()),
+            _ => Err(error),
+        }
+    }
+
     async fn role(&self) -> Result<Credentials, Error> {
         let identity = Identity::Node {
             instance_id: self.instance_id(),
@@ -194,7 +211,10 @@ impl Node {
     ) -> Result<T, Error> {
         if matches!(answer, Err(Error::Refused { .. })) {
             let mut kept = self.credentials.lock().await;
-            kept.take_if(|it| it.session_token == credentials.session_token);
+            if let Some(refused) = kept.take_if(|it| it.session_token == credentials.session_token)
+            {
+                *self.refused.lock().await = Some(refused);
+            }
         }
         answer
     }

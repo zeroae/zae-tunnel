@@ -3,9 +3,10 @@
 //! role (ADR 0004).
 //!
 //! [`register`] registers a tunnel with a registration code, and keeps it among the
-//! person's [`Tunnels`], and [`unregister`] removes one, through its broker. [`run`] runs all of those, in one process, and reports
-//! each to its broker, with its mappings. Those are the box's [`OwnList`], which nothing
-//! but a person at the box changes. A tunnel's [`Server`] serves its sessions, and lets in
+//! person's [`Tunnels`], and [`unregister`] removes one through its broker. [`run`] runs
+//! all of those, in one process, and reports each to its broker, with its mappings, until
+//! the broker says that the tunnel's owner removed it. Those are the box's [`OwnList`],
+//! which nothing but a person at the box changes. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a mapping
 //! that the box turned [plain access](OwnList#plain-access) on for. The box's
 //! [`Configuration`] is what else its person sets, as the most that a session sends. A
