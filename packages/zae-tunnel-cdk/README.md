@@ -37,7 +37,7 @@ The table's index `ids` has the key of every tunnel and session by its id, and n
 
 An owner gets at most `registrationCodeLimit` codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A box keeps its managed node when its activation goes.
 
-For each session the broker starts, it records in the table, beside its owner's tunnels: which tunnel and node it is to, the client's public key, when it was asked for, and AWS's id for it. It holds no token. A start whose outcome AWS never told leaves a record for a day. The grant that goes with a session lives one hour. A further one, for another mapping of the same tunnel within the session, is given to whom the record names alone, and starts nothing.
+For each session the broker starts, it records in the table, beside its owner's tunnels: which tunnel and node it is to, the client's public key, when it was asked for, and AWS's id for it. It holds no token. A start whose outcome AWS never told leaves a record for a day. The grant that goes with a session lives for `grantLife`. A further one, for the same mapping before that one runs out or for another mapping of the tunnel within the session, is given to whom the record names alone, and starts nothing. A client that has a stream open gets one in time, and the box closes the streams of a mapping whose grant ran out.
 
 ## Settings
 
@@ -50,6 +50,7 @@ All are optional.
 | `pageOrigins`           | The origins whose pages may call the broker                                       |
 | `registrationCodeLife`  | How long a registration code can be used: 10 minutes, or up to an hour            |
 | `registrationCodeLimit` | How many codes an owner gets within one code's life: 10, or up to 1000            |
+| `grantLife`             | How long a grant lives: an hour, or less in whole minutes                         |
 | `lowestAgentVersion`    | The lowest version of the agent it accepts, as `0.1.0`: what this release needs   |
 | `disposable`            | `true` for a deployment meant to be thrown away                                   |
 | `roleNameFormat`        | The format of role names, such as `PowerUserPB-{name}`                            |

@@ -26,7 +26,7 @@ use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Listening, Shown, show};
+use zae_tunnel_rust_example::{Listening, Shown, hold, show};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -136,6 +136,28 @@ async fn the_example_shows_what_listening_starts() {
     let listening = Listening::start(ends.client.broker(), token, "hoem", &mappings, |_| {});
     let error = listening.await.err();
     assert_eq!(error, Some(Error::NoSuchMapping("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let time = Duration::from_secs(8);
+
+    let held = hold(ends.client.broker(), token, "home", "echo", time).await;
+
+    let held = held.unwrap();
+    assert!((7..=9).contains(&held.echoes), "{held:?}");
+    assert_eq!(held.count.sessions, 1);
+    assert!((2..=6).contains(&held.count.further_grants), "{held:?}");
+    let count = format!("further grants: {}", held.count.further_grants);
+    assert!(held.to_string().ends_with(&count), "{held}");
+
+    ends.state().gives_no_more = true;
+    let error = hold(ends.client.broker(), token, "home", "echo", time).await;
+    assert_eq!(error, Err(Error::Refused(Refusal::GrantExpired)));
 }
 
 #[tokio::test]
@@ -688,6 +710,130 @@ async fn a_grant_that_ran_out_is_not_used_again() {
     let mut answer = [0; 5];
     stream.read_exact(&mut answer).await.unwrap();
     assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// Has bytes echoed for so many seconds.
+async fn echoes_for(stream: &mut zae_tunnel_client::Stream, seconds: u64) {
+    for _ in 0..seconds * 4 {
+        stream.write_all(b"hello").await.unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.unwrap();
+        sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_stream_outlasts_its_grant_while_the_broker_gives_fresh_ones() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    ends.state().grant_holds = 4;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+    // Nothing is renewed for one that is over.
+    let mut over = ends.client.connect("home", "sink").await.unwrap();
+    over.write_all(b"0\n").await.unwrap();
+    read_to_end(over).await.unwrap();
+
+    echoes_for(&mut stream, 10).await;
+
+    assert_eq!(ends.state().asked.len(), 1);
+    let further = ends.state().further.clone();
+    let (sink, echo) = further.split_first().unwrap();
+    assert_eq!(*sink, json!({"session": "session-1", "mapping": "sink"}));
+    let fresh = json!({"session": "session-1", "mapping": "echo"});
+    assert!(echo.iter().all(|it| *it == fresh), "{further:?}");
+    assert!((3..=6).contains(&echo.len()), "{further:?}");
+}
+
+#[tokio::test]
+async fn an_idle_client_makes_no_calls_and_has_a_fresh_grant_for_its_next_stream() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+    stream.shutdown().await.unwrap();
+    read_to_end(stream).await.unwrap();
+    sleep(Duration::from_secs(6)).await;
+    assert_eq!(ends.state().further, [] as [Value; 0]);
+
+    ends.state().grant_holds = 3600;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+
+    echoes_for(&mut stream, 1).await;
+    assert_eq!(ends.state().asked.len(), 1);
+    assert_eq!(ends.state().further.len(), 1);
+}
+
+#[tokio::test]
+async fn a_stream_whose_grant_runs_out_is_closed_at_both_ends_and_the_reason_is_named() {
+    let ends = Ends::start().await;
+    let app = app_of_ones_own(&ends).await;
+    ends.state().grant_holds = 4;
+    ends.state().gives_no_more = true;
+    let began = Instant::now();
+    let mut stream = ends.client.connect("home", "own").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let mut apps = app.accept().await.unwrap().0;
+
+    let error = read_to_end(stream).await.unwrap_err();
+
+    let error = Error::of(&error);
+    assert_eq!(error, Some(&Error::Refused(Refusal::GrantExpired)));
+    assert_eq!(end_of(&mut apps).await, io::ErrorKind::ConnectionReset);
+    // The date of a grant is in whole seconds.
+    let lasted = began.elapsed().as_secs_f32();
+    assert!((2.5..6.0).contains(&lasted), "{lasted}");
+    let fresh = json!({"session": "session-1", "mapping": "own"});
+    let further = ends.state().further.clone();
+    assert!((1..=4).contains(&further.len()), "{further:?}");
+    assert!(further.iter().all(|it| *it == fresh));
+
+    // The session goes on, for whoever has a grant.
+    ends.state().gives_no_more = false;
+    ends.client.connect("home", "own").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
+async fn a_streams_fresh_grants_are_asked_for_with_the_token_of_whoever_opened_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 4;
+    // The one who starts the session has a token, and then none.
+    let given = Arc::new(AtomicUsize::new(0));
+    let calls = given.clone();
+    let once = move || {
+        let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+        std::future::ready(match first {
+            true => Ok(AccessToken::new(token("ann", "ann"))),
+            false => Err(Error::SignInNeeded("no more".into())),
+        })
+    };
+    let first = Client::new(ends.client.broker(), once).unwrap();
+    let mut its = first.connect("home", "echo").await.unwrap();
+    let second = ends.client_of("ann");
+    let mut stream = second.connect("home", "echo").await.unwrap();
+    its.write_all(b"hello").await.unwrap();
+    // A stream outlives its client.
+    drop(second);
+
+    echoes_for(&mut stream, 6).await;
+    assert_eq!(ends.state().asked.len(), 1);
+    assert!(given.load(Ordering::SeqCst) > 1);
+    drop(first);
+    echoes_for(&mut stream, 3).await;
+
+    // Nobody asks for what a program let go of, though its app does not end it.
+    drop(its);
+    let app = app_of_ones_own(&ends).await;
+    let third = ends.client_of("ann");
+    drop(third.connect("home", "own").await.unwrap());
+    let _apps = app.accept().await.unwrap();
+    drop(stream);
+    sleep(Duration::from_millis(500)).await;
+    let before = ends.state().further.len();
+    sleep(Duration::from_secs(6)).await;
+    assert_eq!(ends.state().further.len(), before);
 }
 
 #[tokio::test]

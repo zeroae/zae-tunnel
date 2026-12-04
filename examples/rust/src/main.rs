@@ -6,18 +6,22 @@
 //! It prints how many again at each line of its standard input. Once that ends, it opens a
 //! stream to each mapping, and prints how many at last.
 //!
+//! `zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>` holds one stream to
+//! such an app for so long, and prints how many sessions and further grants that took.
+//!
 //! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, path::PathBuf, process::ExitCode, time::Duration};
 
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 use zae_tunnel_client::{Error, SignIn};
-use zae_tunnel_rust_example::{Listening, show};
+use zae_tunnel_rust_example::{Listening, hold, show};
 
 const USAGE: &str = "\
 usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
-       zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...";
+       zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...
+       zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -26,11 +30,16 @@ async fn main() -> ExitCode {
         [listens, broker, tunnel, mappings @ ..] if listens == "listen" && !mappings.is_empty() => {
             listen(broker, tunnel, mappings).await
         }
-        [broker, tunnel, mapping] if broker != "listen" => connect(broker, tunnel, mapping).await,
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
+        [broker, tunnel, mapping] if broker != "listen" && broker != "hold" => {
+            connect(broker, tunnel, mapping).await
         }
+        [holds, broker, tunnel, mapping, seconds] if holds == "hold" => {
+            let Ok(seconds) = seconds.parse() else {
+                return usage();
+            };
+            hold_for(broker, tunnel, mapping, Duration::from_secs(seconds)).await
+        }
+        _ => return usage(),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -41,6 +50,11 @@ async fn main() -> ExitCode {
     }
 }
 
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::FAILURE
+}
+
 async fn connect(broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
     let token = move || {
@@ -49,6 +63,16 @@ async fn connect(broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error>
     };
     let shown = show(broker, token, tunnel, mapping).await?;
     println!("{shown}");
+    Ok(())
+}
+
+async fn hold_for(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+    let sign_in = sign_in(broker)?;
+    let token = move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    };
+    println!("{}", hold(broker, token, tunnel, mapping, time).await?);
     Ok(())
 }
 

@@ -11,7 +11,9 @@ use two_cores::{
     tunnel::{Core, START, TwoTunnels},
 };
 use zae_tunnel_core::{
-    Backoff, session,
+    Backoff,
+    grant::Refusal,
+    session,
     tunnel::{CallError, Error, Event, Input, Settings, StreamId},
 };
 
@@ -19,9 +21,17 @@ const ENDS: [End; 2] = [End::Client, End::Agent];
 
 const MINUTE: u64 = 60_000;
 
+/// When the grants of the streams here end, in Unix seconds: in a year, which no test
+/// comes near.
+const LASTING: u64 = START / 1000 + 365 * 24 * 3600;
+
 /// Two cores whose channel is open, with a stream to a mapping.
 fn with_stream(settings: Settings) -> (TwoTunnels, StreamId) {
-    let mut cores = TwoTunnels::open(settings);
+    with_stream_until(LASTING, settings)
+}
+
+fn with_stream_until(expires: u64, settings: Settings) -> (TwoTunnels, StreamId) {
+    let mut cores = TwoTunnels::open_until(expires, settings);
     let stream = cores.client.open(cores.now, "web").unwrap();
     cores.run();
     for end in ENDS {
@@ -37,6 +47,12 @@ fn wait(cores: &mut TwoTunnels, millis: u64) {
         let now = cores.now;
         cores.core(end).poll(now);
     }
+}
+
+/// When a core wants to be called, but for its grant.
+fn called(core: &Core) -> Option<u64> {
+    core.next_call
+        .filter(|at| *at < START + 30 * 24 * 60 * MINUTE)
 }
 
 /// How many messages of its stream a core sent.
@@ -124,7 +140,7 @@ fn a_ping_that_is_not_answered_in_5_seconds_is_a_dead_connection() {
         assert_eq!(core.events, []);
         core.poll(now + 5_000);
         assert_eq!(core.events, [Event::Reconnect]);
-        assert_eq!(core.next_call, None);
+        assert_eq!(called(core), None);
     }
 }
 
@@ -370,7 +386,7 @@ fn an_agent_that_the_service_pauses_sends_nothing_and_keeps_its_streams() {
     cores.agent.handle(cores.now, Input::Message(pause));
 
     assert_eq!(an_hour_alone(&mut cores), (0, 0));
-    assert_eq!(cores.agent.next_call, None);
+    assert_eq!(called(&cores.agent), None);
     client_comes_back(&mut cores, stream);
 }
 
@@ -385,9 +401,33 @@ fn an_agent_that_is_not_answered_on_two_connections_sends_nothing_and_keeps_its_
     // Every 500 ms for 5 seconds, twice.
     assert!((1..=21).contains(&count), "{count} messages");
     assert_eq!(asked, 1);
-    assert_eq!(cores.agent.next_call, None);
+    assert_eq!(called(&cores.agent), None);
     assert_eq!(an_hour_alone(&mut cores), (0, 0));
     client_comes_back(&mut cores, stream);
+}
+
+/// Its grant runs out meanwhile, and that the streams are closed waits for the client.
+#[test]
+fn an_agent_without_a_client_closes_the_streams_of_a_grant_that_runs_out_and_sends_nothing() {
+    for paused in [false, true] {
+        let (mut cores, stream) = with_stream_until(START / 1000 + 600, Settings::default());
+        let now = cores.now;
+        cores.client.handle(now, Input::Disconnected);
+        cores.client.events.clear();
+        cores.write_to(End::Agent, stream, b"nobody is there");
+        if paused {
+            let pause = service(&cores.sent.last().unwrap().1, "pause_publication");
+            cores.agent.handle(now, Input::Message(pause));
+        }
+        alone(&mut cores, 9 * MINUTE);
+        assert_eq!(cores.agent.events, []);
+
+        assert_eq!(alone(&mut cores, 60 * MINUTE), (0, 0));
+
+        let reason = Refusal::GrantExpired;
+        assert_eq!(cores.agent.events, [Event::Refused { stream, reason }]);
+        assert_eq!(cores.agent.next_call, None);
+    }
 }
 
 /// The same, where nothing waits for an answer.
