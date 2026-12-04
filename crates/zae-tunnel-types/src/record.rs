@@ -88,6 +88,10 @@ pub struct TunnelRecord {
     /// as [`TunnelReport`](crate::TunnelReport) has it. None is taken that it sent before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reported: Option<u64>,
+    /// Whether the tunnel is being removed. From then on nothing is started, granted or
+    /// reported for it, and the item holds its name until the removal is done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 impl TunnelRecord {

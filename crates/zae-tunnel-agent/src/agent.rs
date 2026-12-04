@@ -1,7 +1,7 @@
 //! All of the tunnels of a person on this box, in one process.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     fs::{File, TryLockError},
     io,
@@ -91,6 +91,9 @@ pub enum Event {
     Offline(Error),
     /// Its registration is gone from this box, and the agent runs it no more.
     Removed,
+    /// Its owner removed it through its broker, as the broker says once AWS refuses its
+    /// node. The agent runs it no more, and removes its registration from this box.
+    RemovedThroughBroker,
     /// What this box keeps of it cannot be read, and why.
     Unreadable(String),
     /// The box's list of its mappings cannot be read, and why. It is served by the last
@@ -184,6 +187,7 @@ pub async fn run(
         running: HashMap::new(),
         unreadable: HashMap::new(),
         unlisted: None,
+        removed: HashSet::new(),
     };
     let mut stop = std::pin::pin!(stop);
     loop {
@@ -206,6 +210,8 @@ struct Agent<'a> {
     unreadable: HashMap<TunnelId, String>,
     /// Likewise of their folder.
     unlisted: Option<String>,
+    /// Those that were removed through their broker, and are still there.
+    removed: HashSet<TunnelId>,
 }
 
 struct Running {
@@ -218,6 +224,8 @@ struct Running {
     unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
     stop: watch::Sender<bool>,
+    /// Whether its owner removed it through its broker.
+    removed: watch::Receiver<bool>,
     task: JoinHandle<()>,
 }
 
@@ -263,6 +271,7 @@ impl Agent<'_> {
         for event in self.settings.configuration.look() {
             (self.report)("this box", &event);
         }
+        self.forget_removed();
         let kept = match self.tunnels.list() {
             Ok(kept) => kept,
             // What runs, runs on.
@@ -271,6 +280,7 @@ impl Agent<'_> {
         self.unlisted = None;
         let gone = |id: &TunnelId| !kept.iter().any(|(kept, _)| kept == id);
         self.unreadable.retain(|id, _| !gone(id));
+        self.removed.retain(|id| !gone(id));
         self.running.retain(|id, running| {
             let gone = gone(id);
             if gone {
@@ -294,6 +304,26 @@ impl Agent<'_> {
         }
     }
 
+    /// Stops the tunnels that were removed through their broker, and removes their
+    /// registrations. One whose registration stays is not started again.
+    fn forget_removed(&mut self) {
+        let removed = self.running.iter().filter(|(_, it)| *it.removed.borrow());
+        let removed: Vec<_> = removed.map(|(id, _)| id.clone()).collect();
+        for id in removed {
+            let Some(running) = self.running.remove(&id) else {
+                continue;
+            };
+            let name = running.registration.name.as_str();
+            (self.report)(name, &Event::RemovedThroughBroker);
+            if let Err(error) = self.tunnels.remove(&id) {
+                let why = format!("its registration could not be removed: {error}");
+                (self.report)(name, &Event::Unreadable(why.clone()));
+                self.unreadable.insert(id.clone(), why);
+                self.removed.insert(id);
+            }
+        }
+    }
+
     fn unlisted(&mut self, why: String) {
         if self.unlisted.as_ref() != Some(&why) {
             (self.report)("the tunnels", &Event::Unreadable(why.clone()));
@@ -303,6 +333,9 @@ impl Agent<'_> {
 
     /// Starts a tunnel, unless it runs as it is registered.
     fn start(&mut self, id: &TunnelId, registration: Registration) -> Result<(), String> {
+        if self.removed.contains(id) {
+            return Ok(());
+        }
         if let Some(running) = self.running.get_mut(id)
             && running.registration == registration
             && !running.task.is_finished()
@@ -338,13 +371,15 @@ impl Agent<'_> {
             changed,
         ));
         let (stop, stopped) = watch::channel(false);
+        let (removing, removed) = watch::channel(false);
         let mut running = Running {
             registration,
             list,
             mappings,
             unreadable,
             stop,
-            task: tokio::spawn(tunnel.run(stopped)),
+            removed,
+            task: tokio::spawn(tunnel.run(stopped, removing)),
         };
         // Before the tunnel does anything.
         running.look(&self.report);
@@ -371,6 +406,9 @@ impl fmt::Display for Event {
             Event::Online => f.write_str("online"),
             Event::Offline(error) => write!(f, "offline: {error}"),
             Event::Removed => f.write_str("no longer registered on this box"),
+            Event::RemovedThroughBroker => {
+                f.write_str("removed through its broker, and served no more")
+            }
             Event::Unreadable(why) => write!(f, "does not run: {why}"),
             Event::MappingsUnreadable(why) => {
                 write!(f, "serves the mappings it had, if any: {why}")

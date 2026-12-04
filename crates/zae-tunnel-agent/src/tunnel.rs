@@ -62,6 +62,8 @@ pub(crate) struct Tunnel {
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
     beaten: watch::Sender<bool>,
+    /// The last report that its broker took in this run, by its mappings and its date.
+    taken: Mutex<Option<(Mappings, u64)>>,
     serving: Arc<Semaphore>,
     closing: Semaphore,
 }
@@ -92,22 +94,34 @@ impl Tunnel {
             mappings,
             state: Mutex::default(),
             beaten: watch::channel(false).0,
+            taken: Mutex::default(),
             serving: Arc::new(Semaphore::new(SERVING)),
             closing: Semaphore::new(CLOSING),
         }
     }
 
-    /// Runs it until `stop` says so, or its other end is gone.
-    pub(crate) async fn run(self: Arc<Tunnel>, mut stop: watch::Receiver<bool>) {
+    /// Runs it until `stop` says so, or its other end is gone. `removed` says that its
+    /// owner removed it through its broker, and it runs on until it is stopped.
+    pub(crate) async fn run(
+        self: Arc<Tunnel>,
+        mut stop: watch::Receiver<bool>,
+        removed: watch::Sender<bool>,
+    ) {
         let mut sessions = Sessions::default();
+        let beat = async {
+            self.beat().await;
+            removed.send_replace(true);
+            std::future::pending().await
+        };
         tokio::select! {
-            () = self.beat() => {}
+            () = beat => {}
             () = self.listen(&mut sessions, &mut stop) => {}
             () = self.tell() => {}
         }
     }
 
-    /// Says from time to time that the box is there.
+    /// Says from time to time that the box is there, until its broker says that the
+    /// tunnel was removed.
     async fn beat(&self) {
         let mut backoff = Backoff::new(self.settings.retry);
         let mut asked = false;
@@ -123,11 +137,34 @@ impl Tunnel {
                     self.beaten.send_replace(true);
                     self.settings.heartbeat
                 }
+                Err(error) if self.removed(error).await => return,
                 Err(error) => backoff.next(self.settings.longest(error)),
             };
             self.know(|state| state.heartbeat = Some(beat.map(drop)));
             wait(time).await;
         }
+    }
+
+    /// Whether its owner removed it through its broker, which is asked once AWS refuses its
+    /// node. A broker that took a report of it in this run takes that report again while it
+    /// has the tunnel.
+    async fn removed(&self, error: &Error) -> bool {
+        if !matches!(error, Error::Refused { .. }) {
+            return false;
+        }
+        let taken = self
+            .taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some((mappings, sent)) = taken else {
+            return false;
+        };
+        let Ok(credentials) = self.node.credentials_for_broker().await else {
+            return false;
+        };
+        let asked = self.node.report(&credentials, mappings, sent).await;
+        matches!(asked, Err(Error::Refused { kind, .. }) if kind == "not_your_tunnel")
     }
 
     /// Tells the broker what the tunnel has, once AWS knows its node, as the broker asks
@@ -154,7 +191,11 @@ impl Tunnel {
                 Ok(credentials) => {
                     let date = TunnelReport::date(sent, now().get());
                     sent = Some(date);
-                    let reported = self.node.report(&credentials, current, date).await;
+                    let reported = self.node.report(&credentials, current.clone(), date).await;
+                    if reported.is_ok() {
+                        let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+                        *taken = Some((current, date));
+                    }
                     if let Err(error) = &reported {
                         failed += 1;
                         let lasts = failed >= LASTS || matches!(error, Error::Refused { .. });

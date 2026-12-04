@@ -30,7 +30,8 @@ pub enum Error {
     Busy(String),
     /// The tunnel's agent is not running, or does not answer.
     TunnelOffline(String),
-    /// The person has no such mapping of such a tunnel, as far as the broker knows.
+    /// The person has no such mapping of such a tunnel, or no such tunnel, as far as the
+    /// broker knows.
     NoSuchMapping(String),
     /// The tunnel's agent refuses the client, or a stream of its, for this reason.
     Refused(Refusal),

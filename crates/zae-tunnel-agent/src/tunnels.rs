@@ -155,6 +155,17 @@ impl Tunnels {
         OwnList::new(self.folder.join(id.as_str()))
     }
 
+    /// Removes a tunnel's files, its keys first, so that what is left of it is no
+    /// tunnel.
+    pub(crate) fn remove(&self, id: &TunnelId) -> io::Result<()> {
+        let folder = self.folder.join(id.as_str());
+        match fs::remove_file(folder.join(REGISTRATION)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        fs::remove_dir_all(folder)
+    }
+
     /// The place of a tunnel that is to be registered, which shows before anything is
     /// asked of AWS that there is one.
     pub(crate) fn place(&self, id: &TunnelId) -> io::Result<Place> {

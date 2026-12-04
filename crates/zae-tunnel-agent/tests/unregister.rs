@@ -1,0 +1,77 @@
+//! Removing a tunnel at its box, against recorded exchanges.
+
+mod boxes;
+mod replay;
+
+use boxes::Box;
+use replay::Aws;
+use serde_json::json;
+use zae_tunnel_agent::{Error, Event, UnregisterError, unregister};
+
+#[tokio::test]
+async fn a_tunnel_removed_at_its_box_is_removed_through_its_broker_and_its_files_go() {
+    let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
+    let mut a_box = Box::new();
+    let node = a_box.register(&aws, "home").await;
+    a_box.register(&aws, "desk").await;
+    a_box.start(&aws);
+    aws.until("both are online", |state| state.online.len() == 2)
+        .await;
+
+    let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
+
+    assert_eq!(removed.unwrap().name.as_str(), "home");
+    let asked = aws.state().asked("POST deregister").len();
+    assert_eq!(asked, 1);
+    let asked = aws.state().asked("POST deregister")[0].clone();
+    assert_eq!(asked.body, json!({"tunnel": "id-of-home"}));
+    assert_eq!(asked.node, node);
+    let tunnels = a_box.home.path().join("tunnels");
+    assert!(!tunnels.join("id-of-home").exists());
+    assert!(tunnels.join("id-of-desk/registration.json").exists());
+    // The agent that runs serves it no more.
+    a_box
+        .until(&aws, "home", |event| *event == Event::Removed)
+        .await;
+    aws.until("its channel closes", |state| state.goodbyes == 1)
+        .await;
+    assert_eq!(aws.state().online.len(), 1);
+    a_box.stop().await;
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_tunnel_that_its_broker_did_not_remove_stays_and_one_it_removed_goes() {
+    let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    let registration = a_box
+        .home
+        .path()
+        .join("tunnels/id-of-home/registration.json");
+    aws.refuse(
+        "POST deregister",
+        503,
+        json!({"error": "unavailable", "message": "no"}),
+    );
+
+    let error = unregister("home", &a_box.tunnels, &aws.service()).await;
+
+    let error = error.unwrap_err();
+    assert!(
+        matches!(error, UnregisterError::Broker(Error::Unreachable(_))),
+        "{error}"
+    );
+    assert!(registration.exists());
+
+    // Removed through the broker already, by its owner.
+    let gone = json!({"error": "not_your_tunnel", "message": "no such tunnel"});
+    aws.refuse("POST deregister", 403, gone);
+    unregister("home", &a_box.tunnels, &aws.service())
+        .await
+        .unwrap();
+    assert!(!registration.exists());
+
+    let error = unregister("home", &a_box.tunnels, &aws.service()).await;
+    assert!(matches!(error, Err(UnregisterError::Find(_))), "{error:?}");
+}

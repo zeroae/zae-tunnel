@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::{Broker, WebSocket};
-use zae_tunnel_types::{Mappings, PublicKey, Reported, TunnelReport};
+use zae_tunnel_types::{Deregistration, Mappings, PublicKey, Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, NodeKey, NotAKey, Registration,
@@ -24,6 +24,9 @@ pub(crate) struct Node {
     /// The public half of the tunnel's encryption key.
     public_key: PublicKey,
     credentials: Mutex<Option<Credentials>>,
+    /// Those that AWS refused last. They are for asking the tunnel's broker whether it
+    /// has the tunnel still, which a node that AWS no longer knows has no others for.
+    refused: Mutex<Option<Credentials>>,
 }
 
 /// The node's role's, which AWS gives for an hour.
@@ -51,6 +54,7 @@ impl Node {
             public_key: encryption_key.map_err(not_a_key)?.public(),
             registration,
             credentials: Mutex::new(None),
+            refused: Mutex::new(None),
         })
     }
 
@@ -117,6 +121,20 @@ impl Node {
         reported.await
     }
 
+    /// Asks the tunnel's broker to remove it.
+    pub(crate) async fn deregister(&self) -> Result<(), Error> {
+        let credentials = self.credentials().await?;
+        let removal = Deregistration {
+            tunnel: self.registration.tunnel.clone(),
+        };
+        let region = &self.registration.region;
+        let identity = credentials.identity();
+        let removed = self
+            .service
+            .deregister(&self.broker, region, &identity, &removal);
+        removed.await
+    }
+
     async fn call(
         &self,
         operation: &str,
@@ -146,6 +164,19 @@ impl Node {
             (Ok(credentials), _) => Ok(kept.insert(credentials).clone()),
             (Err(_), Some(old)) if old.given.elapsed() < old.lifetime => Ok(old.clone()),
             (Err(error), _) => Err(error),
+        }
+    }
+
+    /// The role's credentials, or else those that AWS refused last, while their time
+    /// lasts.
+    pub(crate) async fn credentials_for_broker(&self) -> Result<Credentials, Error> {
+        let error = match self.credentials().await {
+            Ok(credentials) => return Ok(credentials),
+            Err(error) => error,
+        };
+        match &*self.refused.lock().await {
+            Some(refused) if refused.given.elapsed() < refused.lifetime => Ok(refused.clone()),
+            _ => Err(error),
         }
     }
 
@@ -180,7 +211,10 @@ impl Node {
     ) -> Result<T, Error> {
         if matches!(answer, Err(Error::Refused { .. })) {
             let mut kept = self.credentials.lock().await;
-            kept.take_if(|it| it.session_token == credentials.session_token);
+            if let Some(refused) = kept.take_if(|it| it.session_token == credentials.session_token)
+            {
+                *self.refused.lock().await = Some(refused);
+            }
         }
         answer
     }

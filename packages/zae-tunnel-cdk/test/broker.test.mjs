@@ -86,7 +86,10 @@ function policies(resources, role) {
     return PolicyDocument.Statement;
   }).map(({ Effect, Resource, ...statement }) => {
     assert.equal(Effect, "Allow");
-    return { ...statement, Resource: text(Resource) };
+    const resource = Array.isArray(Resource)
+      ? Resource.map(text)
+      : text(Resource);
+    return { ...statement, Resource: resource };
   });
 }
 
@@ -113,9 +116,9 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, the key set, the agents' reports, and the methods of
-    // everything else.
-    "AWS::ApiGatewayV2::Route": 9,
+    // The metadata document, the key set, the agents' reports and removals, and the
+    // methods of everything else.
+    "AWS::ApiGatewayV2::Route": 10,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -450,7 +453,7 @@ test("an origin no browser would send, or that names more than one page's, is re
   deployment({ props: { pageOrigins } });
 });
 
-test("every route needs a token of ours, or for an agent's report a signature, but the metadata document's and the key set's", () => {
+test("every route needs a token of ours, or for an agent's calls a signature, but the metadata document's and the key set's", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
@@ -474,6 +477,7 @@ test("every route needs a token of ours, or for an agent's report a signature, b
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
       ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
       ["POST /report", "AWS_IAM", undefined, undefined],
+      ["POST /deregister", "AWS_IAM", undefined, undefined],
     ],
   );
   assert.equal(authorizer.AuthorizerType, "JWT");
@@ -1012,6 +1016,14 @@ test("the broker's role may do what the broker does and nothing more", () => {
       Resource: "{SigningKey.Arn}",
     },
     {
+      Action: "ssm:DeregisterManagedInstance",
+      Resource:
+        "arn:{AWS::Partition}:ssm:{AWS::Region}:{AWS::AccountId}:managed-instance/*",
+      Condition: {
+        StringEquals: { "ssm:resourceTag/zae-tunnel-deployment": "test" },
+      },
+    },
+    {
       Action: "ssm:CreateActivation",
       Resource: "*",
       Condition: {
@@ -1053,7 +1065,7 @@ const NODE_ACTIONS = [
   "ssmmessages:OpenDataChannel",
 ];
 
-test("the node role holds only the heartbeat, the four channel actions and the report", () => {
+test("the node role holds only the heartbeat, the four channel actions and the agent's two calls", () => {
   const { resources } = deployment();
   const role = only(resources, "AWS::IAM::Role", /NodeRole/);
 
@@ -1063,11 +1075,13 @@ test("the node role holds only the heartbeat, the four channel actions and the r
   });
   assert.deepEqual(policies(resources, role), [
     { Action: NODE_ACTIONS, Resource: "*" },
-    // The one route of this API.
+    // The report and the removal, and no other route of this API.
     {
       Action: "execute-api:Invoke",
-      Resource:
+      Resource: [
         "arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/$default/POST/report",
+        "arn:{AWS::Partition}:execute-api:{AWS::Region}:{AWS::AccountId}:{Api}/$default/POST/deregister",
+      ],
     },
   ]);
 });
@@ -1272,6 +1286,36 @@ test("a broker's role reaches only its own deployment's tunnels", () => {
         );
       }
     }
+  }
+});
+
+test("a broker's role deregisters only its own deployment's nodes", () => {
+  const ids = ["test", "test-2"];
+  for (const [i, resources] of sideBySide(ids).entries()) {
+    const role = only(resources, "AWS::IAM::Role", /BrokerRole/);
+    const deregistering = policies(resources, role).filter(({ Action }) =>
+      [Action]
+        .flat()
+        .some((action) => /^(ssm:(Deregister.*|\*)|\*)$/.test(action)),
+    );
+    assert.deepEqual(
+      deregistering.map(({ Action, Resource, Condition }) => [
+        Action,
+        Resource,
+        Condition,
+      ]),
+      [
+        [
+          "ssm:DeregisterManagedInstance",
+          "arn:{AWS::Partition}:ssm:us-east-1:111122223333:managed-instance/*",
+          {
+            StringEquals: {
+              "ssm:resourceTag/zae-tunnel-deployment": ids[i],
+            },
+          },
+        ],
+      ],
+    );
   }
 });
 

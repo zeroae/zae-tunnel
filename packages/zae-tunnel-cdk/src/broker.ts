@@ -169,6 +169,8 @@ const LOWEST_AGENT_VERSION = "0.1.0";
 
 /** The path of an agent's report. */
 const REPORT = "/report";
+/** The path at which a tunnel's agent removes it. */
+const DEREGISTER = "/deregister";
 
 /** API Gateway takes 10 scopes for a route, and AWS's own address has one. */
 const MOST_DOMAINS = 9;
@@ -260,14 +262,14 @@ export class Broker extends Construct {
           ],
           resources: ["*"],
         }),
-        // The report, and no other call. The API is made below.
+        // The report and the removal, and no other call. The API is made below.
         new iam.PolicyStatement({
           actions: ["execute-api:Invoke"],
-          resources: [
+          resources: [REPORT, DEREGISTER].map((path) =>
             Lazy.string({
-              produce: () => api.arnForExecuteApi("POST", REPORT, "$default"),
+              produce: () => api.arnForExecuteApi("POST", path, "$default"),
             }),
-          ],
+          ),
         }),
       ],
     });
@@ -346,6 +348,14 @@ export class Broker extends Construct {
         new iam.PolicyStatement({
           actions: ["kms:GetPublicKey", "kms:Sign"],
           resources: [signingKey.keyArn],
+        }),
+        // A removed tunnel's node, and only this deployment's.
+        new iam.PolicyStatement({
+          actions: ["ssm:DeregisterManagedInstance"],
+          resources: [arn("managed-instance/*")],
+          conditions: {
+            StringEquals: { [`ssm:resourceTag/${DEPLOYMENT_TAG}`]: deployment },
+          },
         }),
         // Only activations that carry this deployment's tag. This call and the next
         // three have no resource to name.
@@ -502,13 +512,16 @@ export class Broker extends Construct {
     // An agent has its node's AWS identity, and no person's token. API Gateway takes
     // the signature of any identity of the account that may invoke the route, so the
     // broker itself refuses each that is no node.
-    api.addRoutes({
-      path: REPORT,
-      methods: [apigateway.HttpMethod.POST],
-      integration,
-      authorizer: new HttpIamAuthorizer(),
-      authorizationScopes: [],
-    });
+    const signed = new HttpIamAuthorizer();
+    for (const path of [REPORT, DEREGISTER]) {
+      api.addRoutes({
+        path,
+        methods: [apigateway.HttpMethod.POST],
+        integration,
+        authorizer: signed,
+        authorizationScopes: [],
+      });
+    }
     // AWS's own address stays open beside them: it checks the same token, and
     // whoever was given it before a domain was added still has only that.
     this.domainNames = domains.map(({ domainName, certificate }) => {
