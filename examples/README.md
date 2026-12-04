@@ -122,3 +122,16 @@ the connection stayed open: yes
 ```
 
 The number of resumes can be more than one: the client asks again while the network carries nothing, and those asks are counted when it carries them.
+
+### The short subset
+
+With `subset` it runs, over one session, what every merge to `main` runs against the test deployment ([`scripts/examples/run.mjs`](../scripts/examples/run.mjs)): it echoes a payload through a mapping to the test app's `echo`, then sends so many bytes of the test app's content to its `sink` while as many come from its `source`, and times small echoes meanwhile. It exits with 1 when a checksum does not match, or when it started other than one session. The rate and the echo's delay are recorded, and not enforced:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example subset "$URL" home echo sink source 8388608
+sessions started: 1
+bytes echoed: 65536
+echo delay, the median of 20 during the transfers: 53 ms
+sent 8388608 bytes in 1.45 s: 5765394 bytes a second, checksum matches: yes
+received 8388608 bytes in 0.72 s: 11702348 bytes a second, checksum matches: yes
+```

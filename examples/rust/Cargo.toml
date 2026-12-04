@@ -15,6 +15,8 @@ dirs = "7.0.0"
 http = "1"
 http-body-util = "0.1"
 serde_json = "1"
+sha2 = "0.11"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "time"] }
 zae-tunnel-client = { path = "../../crates/zae-tunnel-client" }
 zae-tunnel-native = { path = "../../crates/zae-tunnel-native", features = ["driver"] }
+zae-tunnel-test-app = { path = "../test-app" }

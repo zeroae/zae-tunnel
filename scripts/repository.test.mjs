@@ -404,8 +404,101 @@ test("the test deployment is deployed by a push to main and nothing else", () =>
   const { on, jobs } = deployTest();
 
   assert.deepEqual(on, { push: { branches: ["main"] } });
-  assert.deepEqual(Object.keys(jobs), ["build", "deploy"]);
+  assert.deepEqual(Object.keys(jobs), ["build", "deploy", "examples"]);
   assert.equal(jobs.deploy.needs, "build");
+});
+
+const examplesRun = () => parse(read(".github/workflows/examples.yml"));
+const steps = (job) =>
+  job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
+
+test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
+  const { examples } = deployTest().jobs;
+
+  assert.equal(examples.needs, "deploy");
+  assert.deepEqual(examples.permissions, { actions: "write" });
+  assert.deepEqual(examples.steps, [
+    {
+      env: { GH_TOKEN: "${{ github.token }}" },
+      run: 'gh workflow run examples.yml --repo "$GITHUB_REPOSITORY" --ref main -f system=linux',
+    },
+  ]);
+});
+
+test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, one at a time", () => {
+  const { on, permissions, concurrency, defaults, jobs } = examplesRun();
+
+  // A run started by the deploy's GitHub token: of all events, only this one starts
+  // another workflow.
+  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
+  const { system } = on.workflow_dispatch.inputs;
+  assert.deepEqual(system.options, ["linux", "windows", "macos"]);
+  assert.equal(system.default, "linux");
+  assert.deepEqual(permissions, { contents: "read" });
+  // One that waits gives way to a newer one; none that runs is cut off.
+  assert.deepEqual(concurrency, {
+    group: "examples",
+    "cancel-in-progress": false,
+  });
+  assert.equal(defaults.run.shell, "bash");
+  assert.deepEqual(Object.keys(jobs), ["build", "run"]);
+  assert.doesNotMatch(jobs.run["runs-on"], /spot/);
+});
+
+test("the examples' run builds with no token, and holds AWS's credentials only for what was built", () => {
+  const { build, run } = examplesRun().jobs;
+
+  assert.equal(build.permissions, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(build),
+    /\bsecrets\b|configure-aws-credentials|id-token/i,
+  );
+  assert.equal(run.needs, "build");
+  assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
+  // With an environment its token's subject is not the one the role lets in.
+  assert.equal(run.environment, undefined);
+  // It runs the programs that were built, and builds and installs nothing itself.
+  assert.doesNotMatch(
+    JSON.stringify(run),
+    /\b(cargo|pnpm|npm|rustup)\b|install-rust/,
+  );
+  assert.equal(
+    steps(run).at(-1),
+    'node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
+  );
+  const download = run.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  ).with;
+  assert.equal(download.path, "${{ runner.temp }}/examples");
+  // With the run's own role, and not the one that deploys.
+  const signIn = run.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  ).with;
+  assert.equal(signIn["role-to-assume"], "${{ steps.role.outputs.arn }}");
+});
+
+test("the run's role is the test deployment's examples role, in the deploy role's account, and the account's id is masked", () => {
+  const step = examplesRun().jobs.run.steps.find(({ id }) => id === "role");
+  const output = mkdtempSync(join(tmpdir(), "zae-tunnel-role-"));
+  const file = join(output, "output");
+  writeFileSync(file, "");
+  const bash = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: file,
+      ROLE: "arn:aws:iam::123456789012:role/PowerUserPB-zae-tunnel-github-actions-deploy",
+    },
+    encoding: "utf8",
+  });
+  const written = readFileSync(file, "utf8");
+  rmSync(output, { recursive: true });
+
+  assert.equal(bash.status, 0, bash.stderr);
+  assert.equal(bash.stdout, "::add-mask::123456789012\n");
+  assert.equal(
+    written,
+    "arn=arn:aws:iam::123456789012:role/PowerUserPB-zae-tunnel-test-examples-us-east-1\n",
+  );
 });
 
 test("the deploy holds what signing in to AWS needs and no more, and no stored key", () => {

@@ -88,3 +88,17 @@ jobs:
           mask-aws-account-id: true
       - run: infra/node_modules/.bin/cdk deploy zae-tunnel-test --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
       - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-test "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"
+
+  # Starts the short subset of the examples against what the deploy left
+  # (.github/workflows/examples.yml). It runs in a workflow of its own, because its
+  # programs are built from dependencies, and the deploy role lets in no token of it.
+  examples:
+    needs: deploy
+    permissions:
+      actions: write
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-examples-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run examples.yml --repo "$GITHUB_REPOSITORY" --ref main -f system=linux

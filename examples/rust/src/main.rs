@@ -20,6 +20,13 @@
 //! It prints how many sessions were started and resumed, and whether all came back over a
 //! connection that stayed open.
 //!
+//! `zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>` is the
+//! short subset that every merge to `main` runs: over one session, it echoes a payload
+//! through a mapping to the test app's `echo`, then sends so many bytes to one to its
+//! `sink` while as many come from one to its `source`, and times small echoes meanwhile.
+//! It prints what it saw, and exits with 1 when a checksum does not match or when it
+//! started other than one session. The rate and the echo's delay are recorded only.
+//!
 //! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
@@ -34,7 +41,11 @@ usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
        zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...
        zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>
        zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]
-       zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]";
+       zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]
+       zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>";
+
+/// The commands, none of which is a broker's URL.
+const COMMANDS: [&str; 5] = ["listen", "hold", "transfer", "cut", "subset"];
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -43,7 +54,13 @@ async fn main() -> ExitCode {
         [listens, broker, tunnel, mappings @ ..] if listens == "listen" && !mappings.is_empty() => {
             listen(broker, tunnel, mappings).await
         }
-        [broker, tunnel, mapping] if !["listen", "hold", "cut"].contains(&broker.as_str()) => {
+        [subsets, broker, tunnel, echo, sink, source, bytes] if subsets == "subset" => {
+            let Ok(bytes) = bytes.parse() else {
+                return usage();
+            };
+            run_subset(broker, tunnel, [echo, sink, source], bytes).await
+        }
+        [broker, tunnel, mapping] if !COMMANDS.contains(&broker.as_str()) => {
             connect(broker, tunnel, mapping).await
         }
         [cuts, broker, tunnel, mapping, seconds @ ..] if cuts == "cut" && seconds.len() <= 1 => {
@@ -141,6 +158,25 @@ async fn transfer_to(
     let transferred = transfer(broker, token, tunnel, sink, source, bytes, rate_cap).await?;
     println!("{transferred}");
     Ok(())
+}
+
+async fn run_subset(
+    broker: &str,
+    tunnel: &str,
+    mappings: [&str; 3],
+    bytes: u64,
+) -> Result<(), Error> {
+    let sign_in = sign_in(broker)?;
+    let token = move || {
+        let sign_in = sign_in.clone();
+        async move { sign_in.access_token().await }
+    };
+    let subset = zae_tunnel_rust_example::subset(broker, token, tunnel, mappings, bytes).await?;
+    println!("{subset}");
+    match subset.passed() {
+        true => Ok(()),
+        false => Err(Error::SessionLost("the short subset did not pass".into())),
+    }
 }
 
 async fn listen(broker: &str, tunnel: &str, mappings: &[String]) -> Result<(), Error> {

@@ -3793,9 +3793,11 @@ dependencies = [
  "http",
  "http-body-util",
  "serde_json",
+ "sha2 0.11.3",
  "tokio",
  "zae-tunnel-client",
  "zae-tunnel-native",
+ "zae-tunnel-test-app",
 ]
 
 [[package]]
