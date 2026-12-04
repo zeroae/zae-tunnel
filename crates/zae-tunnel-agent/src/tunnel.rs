@@ -125,8 +125,11 @@ impl Tunnel {
     async fn beat(&self) {
         let mut backoff = Backoff::new(self.settings.retry);
         let mut asked = false;
+        let mut unknown = false;
         loop {
             let beat = self.node.heartbeat().await;
+            let was_unknown = unknown;
+            unknown = beat.is_err() && self.node.unknown();
             let time = match &beat {
                 Ok(rotate) => {
                     if *rotate && !asked {
@@ -141,6 +144,9 @@ impl Tunnel {
                 Err(error) => backoff.next(self.settings.longest(error)),
             };
             self.know(|state| state.heartbeat = Some(beat.map(drop)));
+            if unknown && !was_unknown {
+                self.say(Event::NodeUnknown(self.name.to_string()));
+            }
             wait(time).await;
         }
     }

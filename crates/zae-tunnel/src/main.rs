@@ -13,11 +13,15 @@
 //!   closes any other that this box turned no plain access on for. Why it did is in the
 //!   line that it prints, and not for the caller. Once AWS refuses a tunnel's node, it
 //!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
-//!   says so, and removes its keys.
+//!   says so, and removes its keys. A node that AWS no longer knows at all, as after its
+//!   owner removed the tunnel while the agent was stopped, cannot ask the broker: the
+//!   agent says so and names `zae-tunnel unregister` for it, and keeps trying.
 //! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this box through its broker,
 //!   which ends its sessions and frees its name, and then removes its keys. The agent
 //!   that runs it stops serving it within seconds. Where the broker does not answer, the
 //!   tunnel is kept, and a second run, or `remove` where its owner is signed in, finishes.
+//!   Where AWS no longer knows the tunnel's node, the broker cannot be told, and only its
+//!   keys are removed; if the tunnel is still listed, its owner runs `remove`.
 //! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
 //!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
@@ -164,7 +168,7 @@ use std::{
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
     Configuration, Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels,
-    UnregisterError, recording::Recorder,
+    UnregisterError, Unregistered, recording::Recorder,
 };
 use zae_tunnel_client::{Client, Error, ListenOptions, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
@@ -215,6 +219,9 @@ enum Commands {
     Run,
     /// Remove a tunnel of this box through its broker, which ends its sessions, and
     /// then its keys
+    ///
+    /// Where AWS no longer knows the tunnel's node, as after its owner removed it, its
+    /// broker cannot be told, and only its keys are removed.
     Unregister {
         /// The tunnel's name, or its id
         tunnel: String,
@@ -456,7 +463,7 @@ async fn register() -> Result<String, String> {
 async fn unregister(called: &str) -> Result<String, String> {
     let tunnels = tunnels(&folder()?);
     let removed = zae_tunnel_agent::unregister(called, &tunnels, &service()?).await;
-    let registration = removed.map_err(|error| match &error {
+    let removed = removed.map_err(|error| match &error {
         UnregisterError::Broker(_) => {
             // The name, in case another owner's tunnel on this box has its id.
             let name = tunnels.find(called).map(|(_, it)| it);
@@ -471,10 +478,20 @@ async fn unregister(called: &str) -> Result<String, String> {
         }
         _ => error.to_string(),
     })?;
-    Ok(format!(
-        "Removed {}. Its broker ended its sessions, and its keys are gone from this box.",
-        registration.name
-    ))
+    Ok(match removed {
+        Unregistered::ThroughBroker(registration) => format!(
+            "Removed {}. Its broker ended its sessions, and its keys are gone from this box.",
+            registration.name
+        ),
+        Unregistered::NodeUnknown(registration) => format!(
+            "Removed {name} from this box. AWS no longer knows its node, as after its owner \
+             removed it through its broker, so its broker could not be told, and its keys \
+             are gone from this box.\nIf it is still listed, its owner removes it where they \
+             are signed in: zae-tunnel remove {broker} {name}",
+            name = registration.name,
+            broker = plain(&registration.broker),
+        ),
+    })
 }
 
 /// The registration code that a person pastes, or another program writes.

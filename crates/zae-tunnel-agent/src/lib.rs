@@ -39,5 +39,5 @@ pub use register::{RegisterError, register};
 pub use server::{Server, Started};
 pub use service::{NotThisMachine, Service};
 pub use tunnels::{FindError, Kept, Registration, Tunnels};
-pub use unregister::{UnregisterError, unregister};
+pub use unregister::{UnregisterError, Unregistered, unregister};
 pub use version::{AGENT_NAME, AGENT_VERSION};

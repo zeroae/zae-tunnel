@@ -6,7 +6,7 @@ mod replay;
 use boxes::Box;
 use replay::Aws;
 use serde_json::json;
-use zae_tunnel_agent::{Error, Event, UnregisterError, unregister};
+use zae_tunnel_agent::{Error, Event, UnregisterError, Unregistered, unregister};
 
 #[tokio::test]
 async fn a_tunnel_removed_at_its_box_is_removed_through_its_broker_and_its_files_go() {
@@ -20,7 +20,12 @@ async fn a_tunnel_removed_at_its_box_is_removed_through_its_broker_and_its_files
 
     let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
 
-    assert_eq!(removed.unwrap().name.as_str(), "home");
+    let removed = removed.unwrap();
+    assert!(
+        matches!(removed, Unregistered::ThroughBroker(_)),
+        "{removed:?}"
+    );
+    assert_eq!(removed.registration().name.as_str(), "home");
     let asked = aws.state().asked("POST deregister").len();
     assert_eq!(asked, 1);
     let asked = aws.state().asked("POST deregister")[0].clone();
@@ -74,4 +79,54 @@ async fn a_tunnel_that_its_broker_did_not_remove_stays_and_one_it_removed_goes()
 
     let error = unregister("home", &a_box.tunnels, &aws.service()).await;
     assert!(matches!(error, Err(UnregisterError::Find(_))), "{error:?}");
+}
+
+/// As after its owner removed it through its broker while its agent was stopped.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_no_longer_knows_goes_from_its_box_without_its_broker() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    let tunnel = a_box.home.path().join("tunnels/id-of-home");
+
+    let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
+
+    let removed = removed.unwrap();
+    assert!(
+        matches!(removed, Unregistered::NodeUnknown(_)),
+        "{removed:?}"
+    );
+    assert_eq!(removed.registration().name.as_str(), "home");
+    assert!(aws.state().asked("POST deregister").is_empty());
+    assert!(!tunnel.exists());
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_tunnel_is_kept_when_what_is_refused_is_not_its_nodes_own_key() {
+    let denied = json!({"__type": "AccessDeniedException", "message": "not authorized"});
+    let unknown = json!({"__type": "InvalidInstanceId", "message": "no such node"});
+    for (what, refusal) in [
+        // Its broker's word, with credentials that AWS gave.
+        ("POST deregister", denied),
+        ("RequestManagedInstanceRoleToken", unknown),
+    ] {
+        let aws = Aws::replay(&["register", "online"]).await;
+        let a_box = Box::new();
+        a_box.register(&aws, "home").await;
+        let registration = a_box
+            .home
+            .path()
+            .join("tunnels/id-of-home/registration.json");
+        aws.refuse(what, 400, refusal);
+
+        let error = unregister("home", &a_box.tunnels, &aws.service()).await;
+
+        let error = error.unwrap_err();
+        assert!(
+            matches!(error, UnregisterError::Broker(_)),
+            "{what} {error}"
+        );
+        assert!(registration.exists(), "{what}");
+    }
 }
