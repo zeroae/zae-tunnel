@@ -8,7 +8,9 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    fmt, io,
+    fmt,
+    future::poll_fn,
+    io,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
@@ -317,6 +319,17 @@ impl Stream {
         self.shared.wake.notify_one();
     }
 
+    /// Waits until it is broken, which one that came to its end never is.
+    pub async fn broken(&self) -> StreamError {
+        poll_fn(|context| {
+            let mut state = self.shared.state();
+            let slot = state.streams.entry(self.id).or_default();
+            slot.watcher = Some(context.waker().clone());
+            slot.over.clone().map_or(Poll::Pending, Poll::Ready)
+        })
+        .await
+    }
+
     fn poll_read_some(
         &self,
         context: &mut Context<'_>,
@@ -496,6 +509,7 @@ struct Slot {
     held: bool,
     reader: Option<Waker>,
     writer: Option<Waker>,
+    watcher: Option<Waker>,
     /// All of it was read.
     read_all: bool,
     over: Option<StreamError>,
@@ -503,10 +517,8 @@ struct Slot {
 
 impl Slot {
     fn wake(&mut self) {
-        for waker in [self.reader.take(), self.writer.take()]
-            .into_iter()
-            .flatten()
-        {
+        let wakers = [&mut self.reader, &mut self.writer, &mut self.watcher];
+        for waker in wakers.into_iter().filter_map(Option::take) {
             waker.wake();
         }
     }

@@ -6,8 +6,14 @@ use std::{
     task::{Context, Poll},
 };
 
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use zae_tunnel_native::driver::{self, StreamError};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    net::TcpStream,
+};
+use zae_tunnel_native::{
+    carry,
+    driver::{self, StreamError},
+};
 use zae_tunnel_types::{MappingName, Target, TunnelName};
 
 use crate::{Client, Error, error::words};
@@ -39,6 +45,13 @@ impl Client {
         let session = self.session(target).await?;
         session.granted(self, &target.mapping).await?;
         Ok(Stream(session.open(&target.mapping)?))
+    }
+}
+
+impl Stream {
+    /// Carries a connection, until both ways are done.
+    pub(crate) async fn carry(&self, connection: TcpStream) -> io::Result<()> {
+        carry(&self.0, connection).await.map_err(named)
     }
 }
 

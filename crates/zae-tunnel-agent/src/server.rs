@@ -9,7 +9,6 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
     sync::{Mutex as AsyncMutex, watch},
     task::JoinSet,
@@ -38,9 +37,6 @@ const CONNECTING: Duration = Duration::from_secs(10);
 
 /// How long the target of a stream has to take what came in before the session ended.
 const DRAINING: Duration = Duration::from_secs(10);
-
-/// What is read of a connection at once.
-const PIECE: usize = 16 * 1024;
 
 /// What serves a tunnel's sessions, each of which a client started.
 ///
@@ -248,7 +244,6 @@ impl Server {
 }
 
 /// Connects a stream to its mapping's target, and carries it until both ways are done.
-/// What becomes of one end becomes of the other.
 async fn carry(stream: Stream, list: &OwnList, mapping: &str) {
     // What the box decided since the core was told of it.
     let Some(target) = list.target(mapping) else {
@@ -257,59 +252,12 @@ async fn carry(stream: Stream, list: &OwnList, mapping: &str) {
     let Some(connection) = connect(&target).await else {
         return stream.reset();
     };
-    let mut local = Local {
-        connection,
-        whole: false,
-    };
-    let (reader, writer) = local.connection.split();
-    let inward = async {
-        let copied = copy(&stream, writer).await;
-        // A session that is over resets no stream, and what it left is read before this.
-        copied.inspect_err(|_| stream.reset())
-    };
-    let outward = async {
-        let copied = copy(reader, &stream).await;
-        copied.inspect_err(|_| stream.reset())
-    };
-    let (inward, outward) = tokio::join!(inward, outward);
-    local.whole = inward.is_ok() && outward.is_ok();
+    // Both ends know of an error.
+    let _ = zae_tunnel_native::carry(&stream, connection).await;
 }
 
 async fn connect(target: &LocalTarget) -> Option<TcpStream> {
     let address = (target.host.as_str(), target.port.get());
     let connection = timeout(CONNECTING, TcpStream::connect(address)).await;
-    let connection = connection.ok()?.ok()?;
-    // An app's small messages wait for nothing.
-    let _ = connection.set_nodelay(true);
-    Some(connection)
-}
-
-/// Copies one way to its end, and ends the other there.
-async fn copy(
-    mut from: impl AsyncRead + Unpin,
-    mut to: impl AsyncWrite + Unpin,
-) -> std::io::Result<()> {
-    let mut buffer = vec![0; PIECE];
-    loop {
-        match from.read(&mut buffer).await? {
-            0 => return to.shutdown().await,
-            count => to.write_all(&buffer[..count]).await?,
-        }
-    }
-}
-
-/// A connection to an app.
-struct Local {
-    connection: TcpStream,
-    /// Both ways of it came to their ends.
-    whole: bool,
-}
-
-impl Drop for Local {
-    /// An app is not to take what was cut short for all of it.
-    fn drop(&mut self) {
-        if !self.whole {
-            let _ = self.connection.set_zero_linger();
-        }
-    }
+    connection.ok()?.ok()
 }

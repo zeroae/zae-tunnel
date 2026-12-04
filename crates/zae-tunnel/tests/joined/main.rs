@@ -7,6 +7,7 @@ mod ends;
 use std::{
     collections::{HashMap, HashSet},
     io,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -14,11 +15,11 @@ use ends::{Ends, payload, settings};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     time::{Instant, sleep, timeout},
 };
 use zae_tunnel_agent::{Event, Settings};
-use zae_tunnel_client::{AccessToken, Error, Refusal};
+use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
 use zae_tunnel_rust_example::{Shown, show};
@@ -697,4 +698,243 @@ async fn read_to_end(mut stream: zae_tunnel_client::Stream) -> io::Result<Vec<u8
     let read = timeout(Duration::from_secs(20), stream.read_to_end(&mut had)).await;
     read.expect("it has no end")?;
     Ok(had)
+}
+
+/// A listener that leads to a mapping of the tunnel.
+async fn listen(client: &Client, mapping: &str) -> Listener {
+    let options = ListenOptions::default();
+    client.listen("home", mapping, options).await.unwrap()
+}
+
+/// What an HTTP client that knows nothing of any tunnel gets at a listener.
+async fn fetch(listener: &Listener, path: &str) -> String {
+    let mut connection = TcpStream::connect(listener.local_addr()).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nhost: app\r\nconnection: close\r\n\r\n");
+    connection.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    let read = timeout(Duration::from_secs(20), connection.read_to_end(&mut answer));
+    read.await.expect("it has no end").unwrap();
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[tokio::test]
+async fn software_that_cannot_be_changed_reaches_an_app_on_a_box_through_a_listener() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("http").await;
+
+    let listener = listen(&ends.client, "http").await;
+    // Whatever has the port to itself before anything is connected to it.
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(ends.state().checked.len(), 1);
+    assert_eq!(ends.state().asked, [] as [Value; 0]);
+
+    let answer = fetch(&listener, "/source/24").await;
+
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert!(answer.contains("\u{1}\0\0\0\0\0\0\0\u{2}"), "{answer}");
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// The errors that a listener reports.
+#[derive(Clone, Default)]
+struct Reported(Arc<Mutex<Vec<Error>>>);
+
+impl Reported {
+    fn options(&self) -> ListenOptions {
+        let reported = self.0.clone();
+        ListenOptions::default().on_error(move |error| reported.lock().unwrap().push(error))
+    }
+
+    /// What there is once there are so many.
+    async fn all(&self, count: usize) -> Vec<Error> {
+        let there = async {
+            while self.0.lock().unwrap().len() < count {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let there = timeout(Duration::from_secs(20), there).await;
+        let all = self.0.lock().unwrap().clone();
+        there.unwrap_or_else(|_| panic!("only {all:?}"));
+        all
+    }
+}
+
+/// What becomes of a connection that nothing more is written to.
+async fn end_of(connection: &mut TcpStream) -> io::ErrorKind {
+    let mut rest = Vec::new();
+    let read = timeout(Duration::from_secs(20), connection.read_to_end(&mut rest));
+    let read = read.await.expect("it has no end");
+    read.expect_err("it ended as if it were whole").kind()
+}
+
+#[tokio::test]
+async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let reported = Reported::default();
+    let options = reported.options();
+    let listener = ends.client.listen("home", "echo", options).await.unwrap();
+    let connect = async || TcpStream::connect(listener.local_addr()).await.unwrap();
+
+    // The broker starts no session.
+    let refusal = json!({"error": "tunnel_offline", "message": "why"});
+    ends.state().refusals.insert("/sessions", (409, refusal));
+    let refused = end_of(&mut connect().await).await;
+    assert_eq!(refused, io::ErrorKind::ConnectionReset);
+    let mut expected = vec![Error::TunnelOffline("why".into())];
+    assert_eq!(reported.all(1).await, expected);
+
+    // The agent refuses the stream.
+    ends.unmaps("echo");
+    let refused = end_of(&mut connect().await).await;
+    assert_eq!(refused, io::ErrorKind::ConnectionReset);
+    expected.push(Error::Refused(Refusal::MappingUnknown));
+    assert_eq!(reported.all(2).await, expected);
+
+    // The session is lost under a connection.
+    ends.maps_to_app("echo").await;
+    let mut connection = connect().await;
+    connection.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    connection.read_exact(&mut answer).await.unwrap();
+    ends.cut();
+    let lost = end_of(&mut connection).await;
+    assert_eq!(lost, io::ErrorKind::ConnectionReset);
+    let last = reported.all(3).await.pop().unwrap();
+    assert!(matches!(last, Error::SessionLost(_)), "{last}");
+
+    // The listener goes on.
+    let mut connection = connect().await;
+    connection.write_all(b"hello").await.unwrap();
+    connection.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    connection.read_to_end(&mut answer).await.unwrap();
+    assert_eq!(answer, b"hello");
+    assert_eq!(reported.all(3).await.len(), 3);
+}
+
+/// An app on the box, for a test to act as.
+async fn app_of_ones_own(ends: &Ends) -> TcpListener {
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("own", &app.local_addr().unwrap().to_string());
+    app
+}
+
+/// Both ends of a connection that goes through a listener, each of which the other's
+/// bytes reach.
+async fn through(listener: &Listener, app: &TcpListener) -> (TcpStream, TcpStream) {
+    let mut here = TcpStream::connect(listener.local_addr()).await.unwrap();
+    here.write_all(b"ping").await.unwrap();
+    let (mut there, _) = timeout(Duration::from_secs(20), app.accept())
+        .await
+        .expect("nothing came")
+        .unwrap();
+    let mut piece = [0; 4];
+    there.read_exact(&mut piece).await.unwrap();
+    there.write_all(&piece).await.unwrap();
+    here.read_exact(&mut piece).await.unwrap();
+    (here, there)
+}
+
+#[tokio::test]
+async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
+    let ends = Ends::start().await;
+    let app = app_of_ones_own(&ends).await;
+    let reported = Reported::default();
+    let options = reported.options();
+    let listener = ends.client.listen("home", "own", options).await.unwrap();
+
+    // One way ends before the other.
+    let (mut here, mut there) = through(&listener, &app).await;
+    here.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    there.read_to_end(&mut rest).await.unwrap();
+    there.write_all(b"pong").await.unwrap();
+    drop(there);
+    here.read_to_end(&mut rest).await.unwrap();
+    assert_eq!(rest, b"pong");
+
+    // The session is lost after the way here ended, with nothing on the other.
+    let (mut here, mut there) = through(&listener, &app).await;
+    there.shutdown().await.unwrap();
+    assert_eq!(here.read(&mut [0]).await.unwrap(), 0);
+    ends.cut();
+    let lost = reported.all(1).await;
+    assert!(matches!(lost[..], [Error::SessionLost(_)]), "{lost:?}");
+    here.write_all(b"ping").await.unwrap_err();
+
+    // The app on the box breaks off.
+    let (mut here, there) = through(&listener, &app).await;
+    there.set_zero_linger().unwrap();
+    drop(there);
+    assert_eq!(end_of(&mut here).await, io::ErrorKind::ConnectionReset);
+
+    // The software here does.
+    let (here, mut there) = through(&listener, &app).await;
+    here.set_zero_linger().unwrap();
+    drop(here);
+    assert_eq!(end_of(&mut there).await, io::ErrorKind::ConnectionReset);
+
+    assert_eq!(reported.all(1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn listeners_and_streams_to_two_mappings_of_a_tunnel_share_one_session() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("http").await;
+    ends.maps_to_app("echo").await;
+    let http = listen(&ends.client, "http").await;
+    let echo = listen(&ends.client, "echo").await;
+    let another = listen(&ends.client, "echo").await;
+    assert_eq!(ends.state().asked, [] as [Value; 0]);
+
+    for _ in 0..2 {
+        assert!(fetch(&http, "/source/24").await.starts_with("HTTP/1.1 200"));
+        for listener in [&echo, &another] {
+            let mut connection = TcpStream::connect(listener.local_addr()).await.unwrap();
+            echoes(&mut connection).await;
+        }
+        for mapping in ["echo", "http"] {
+            let mut stream = ends.client.connect("home", mapping).await.unwrap();
+            stream.write_all(b"GET / HTTP/1.0\r\n\r\n").await.unwrap();
+            let mut piece = [0; 4];
+            stream.read_exact(&mut piece).await.unwrap();
+        }
+    }
+
+    let state = ends.state();
+    assert_eq!(state.asked.len(), 1);
+    assert_eq!(state.asked[0]["mapping"], "http");
+    let further = json!({"session": "session-1", "mapping": "echo"});
+    assert_eq!(state.further, [further]);
+}
+
+/// Sees that the app at the other end of a connection answers.
+async fn echoes(connection: &mut TcpStream) {
+    connection.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    let read = timeout(Duration::from_secs(20), connection.read_exact(&mut answer));
+    read.await.expect("it does not answer").unwrap();
+    assert_eq!(&answer, b"hello");
+}
+
+#[tokio::test]
+async fn a_port_is_gone_with_its_listener_and_what_was_connected_goes_on() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let listener = listen(&ends.client, "echo").await;
+    let address = listener.local_addr();
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    echoes(&mut connection).await;
+
+    drop(listener);
+
+    let gone = async {
+        while TcpStream::connect(address).await.is_ok() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let gone = timeout(Duration::from_secs(20), gone).await;
+    gone.expect("the port is there");
+    echoes(&mut connection).await;
 }
