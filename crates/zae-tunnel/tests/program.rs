@@ -318,6 +318,30 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert_eq!(listed.stderr, "");
 }
 
+#[tokio::test]
+async fn an_owner_removes_a_tunnel_through_the_broker_from_any_machine() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+    for name in ["home", "desk"] {
+        let code = run(home.path(), &["registration-code", url, name]).await;
+        assert!(code.succeeded, "{code:?}");
+    }
+
+    let removed = run(home.path(), &["remove", url, "home"]).await;
+
+    assert!(removed.succeeded, "{removed:?}");
+    assert_eq!(removed.stdout, "Removed home. Its sessions have ended.\n");
+    let listed = run(home.path(), &["tunnels", url]).await;
+    assert!(listed.stdout.starts_with("desk\n"), "{listed:?}");
+    let again = run(home.path(), &["remove", url, "home"]).await;
+    assert!(!again.succeeded);
+    assert_eq!(again.stdout, "");
+    assert_eq!(
+        again.stderr,
+        "no such mapping: you have no tunnel named home\n"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn an_output_that_cannot_be_written_is_a_failure_and_no_panic() {
@@ -610,6 +634,8 @@ async fn the_help_says_what_the_commands_do() {
         "registration-code",
         "tunnels",
         "connect",
+        "remove",
+        "unregister",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
     ] {
@@ -621,6 +647,7 @@ async fn the_help_says_what_the_commands_do() {
         "status",
         "registration-code",
         "tunnels",
+        "remove",
     ] {
         let help = run(home.path(), &[command, "--help"]).await;
         assert!(help.stdout.contains("<BROKER>"), "{help:?}");

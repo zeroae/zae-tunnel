@@ -1,5 +1,5 @@
 //! The calls that a managed node makes. Those to AWS are private ones: AWS documents
-//! none of them, and its agent's source says what they are. The one to the broker is
+//! none of them, and its agent's source says what they are. Those to the broker are
 //! signed for API Gateway, as AWS documents it.
 
 use std::{net::IpAddr, time::SystemTime};
@@ -8,7 +8,7 @@ use http::{Request, Response, StatusCode, header};
 use serde_json::{Value, json};
 use zae_tunnel_core::{grant::Keys, session::Frame};
 use zae_tunnel_native::{Broker, Http, Watch, WebSocket, ask_for_websocket};
-use zae_tunnel_types::{Reported, TunnelReport};
+use zae_tunnel_types::{Deregistration, Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error,
@@ -17,8 +17,10 @@ use crate::{
     sign::{Identity, Scope, sign},
 };
 
-/// The paths of the broker's calls: what a report is, and what its key set is.
+/// The paths of the broker's calls: what a report is, what a box's removal of its
+/// tunnel is, and what its key set is.
 const REPORT: &str = "/report";
+const DEREGISTER: &str = "/deregister";
 const KEYS: &str = "/.well-known/jwks.json";
 
 /// AWS's services and the brokers, or what stands in for them on this machine.
@@ -117,8 +119,35 @@ impl Service {
         identity: &Identity<'_>,
         report: &TunnelReport,
     ) -> Result<Reported, Error> {
-        let url = self.broker(broker, REPORT);
         let body = serde_json::to_vec(report).expect("a report is JSON");
+        let answer = self.to_broker(broker, REPORT, region, identity, body);
+        serde_json::from_slice(answer.await?.body())
+            .map_err(|_| Error::Unexpected("a report is not answered in JSON".into()))
+    }
+
+    /// Asks a broker to remove a tunnel, as its node, and to end its sessions.
+    pub(crate) async fn deregister(
+        &self,
+        broker: &Broker,
+        region: &str,
+        identity: &Identity<'_>,
+        removal: &Deregistration,
+    ) -> Result<(), Error> {
+        let body = serde_json::to_vec(removal).expect("a removal is JSON");
+        let answer = self.to_broker(broker, DEREGISTER, region, identity, body);
+        answer.await.map(drop)
+    }
+
+    /// Posts to a broker, signed for its host. Only its 200 is an answer.
+    async fn to_broker(
+        &self,
+        broker: &Broker,
+        path: &str,
+        region: &str,
+        identity: &Identity<'_>,
+        body: Vec<u8>,
+    ) -> Result<Response<Vec<u8>>, Error> {
+        let url = self.broker(broker, path);
         let request = Request::post(url).header(header::CONTENT_TYPE, "application/json");
         let mut request = whole(request, body)?;
         let scope = Scope {
@@ -130,8 +159,7 @@ impl Service {
         if answer.status() != StatusCode::OK {
             return Err(refusal(&answer));
         }
-        serde_json::from_slice(answer.body())
-            .map_err(|_| Error::Unexpected("a report is not answered in JSON".into()))
+        Ok(answer)
     }
 
     /// The keys that a broker signs grants with now, which are no secret.

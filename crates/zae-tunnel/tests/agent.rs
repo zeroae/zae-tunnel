@@ -254,6 +254,60 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
     aws.assert_as_recorded();
 }
 
+#[tokio::test]
+async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_stops_it() {
+    let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent.until("home: online").await;
+
+    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        "Removed home. Its broker ended its sessions, and its keys are gone from this box.\n"
+    );
+    assert_eq!(aws.state().asked("POST deregister").len(), 1);
+    assert!(!home.path().join("tunnels/id-of-home").exists());
+    agent.until("home: no longer registered on this box").await;
+    aws.until("it is offline", |state| state.online.is_empty())
+        .await;
+
+    let again = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+    assert!(!again.succeeded);
+    assert_eq!(
+        again.stderr,
+        "no tunnel named home is registered on this box\n"
+    );
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn a_tunnel_whose_broker_does_not_remove_it_is_kept_and_what_to_do_is_said() {
+    let aws = Aws::replay(&["register", "online"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let busy = json!({"error": "unavailable", "message": "try again"});
+    aws.refuse("POST deregister", 503, busy);
+
+    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+
+    assert!(!run.succeeded);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        "the tunnel is kept, since its broker did not remove it: the broker cannot be \
+         reached: answered 503 unavailable\nTry again, or remove it where you are signed \
+         in: zae-tunnel remove https://broker.example home\n"
+    );
+    let kept = home.path().join("tunnels/id-of-home/registration.json");
+    assert!(kept.exists());
+    aws.assert_as_recorded();
+}
+
 /// As one does that looks whether an agent runs.
 #[tokio::test]
 async fn an_agent_starts_though_another_process_has_its_lock_for_a_moment() {

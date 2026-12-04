@@ -3,7 +3,7 @@
 //! role (ADR 0004).
 //!
 //! [`register`] registers a tunnel with a registration code, and keeps it among the
-//! person's [`Tunnels`]. [`run`] runs all of those, in one process, and reports
+//! person's [`Tunnels`], and [`unregister`] removes one, through its broker. [`run`] runs all of those, in one process, and reports
 //! each to its broker, with its mappings. Those are the box's [`OwnList`], which nothing
 //! but a person at the box changes. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a mapping
@@ -26,6 +26,7 @@ mod service;
 pub mod sign;
 mod tunnel;
 mod tunnels;
+mod unregister;
 mod version;
 
 pub use agent::{Event, Lock, Report, Settings, run};
@@ -37,4 +38,5 @@ pub use register::{RegisterError, register};
 pub use server::{Server, Started};
 pub use service::{NotThisMachine, Service};
 pub use tunnels::{FindError, Kept, Registration, Tunnels};
+pub use unregister::{UnregisterError, unregister};
 pub use version::{AGENT_NAME, AGENT_VERSION};

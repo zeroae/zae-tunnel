@@ -12,6 +12,10 @@
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
 //!   closes any other that this box turned no plain access on for. Why it did is in the
 //!   line that it prints, and not for the caller.
+//! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this box through its broker,
+//!   which ends its sessions and frees its name, and then removes its keys. The agent
+//!   that runs it stops serving it within seconds. Where the broker does not answer, the
+//!   tunnel is kept, and a second run, or `remove` where its owner is signed in, finishes.
 //! - `zae-tunnel mapping add <TUNNEL> <NAME> <TARGET>` adds a mapping to a tunnel of this
 //!   box, `zae-tunnel mapping change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel mapping remove <TUNNEL> <NAME>` removes it. `zae-tunnel mapping list`
@@ -92,6 +96,9 @@
 //!   and how long it holds on its standard error. The code is a secret while it holds.
 //! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its mappings.
 //!   One that no box has registered yet is listed while its code holds.
+//! - `zae-tunnel remove <BROKER> <TUNNEL>` removes a tunnel of the person's. Its sessions
+//!   end at once, its box can serve it no more and stops, and its name is free. A tunnel
+//!   whose code no box has used is removed with its code.
 //! - `zae-tunnel connect <BROKER> <TUNNEL> <MAPPING>` opens a port of this machine that
 //!   leads to a mapping, until it is stopped. The first line of its standard output is
 //!   where it listens, as in `127.0.0.1:40123`. It prints what ends a connection on its
@@ -153,7 +160,7 @@ use std::{
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
     Configuration, Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels,
-    recording::Recorder,
+    UnregisterError, recording::Recorder,
 };
 use zae_tunnel_client::{Client, Error, ListenOptions, SignIn, Tunnel};
 use zae_tunnel_types::RegistrationCode;
@@ -201,6 +208,12 @@ enum Commands {
     },
     /// Run the tunnels that are registered on this box, until stopped
     Run,
+    /// Remove a tunnel of this box through its broker, which ends its sessions, and
+    /// then its keys
+    Unregister {
+        /// The tunnel's name, or its id
+        tunnel: String,
+    },
     /// Decide what the tunnels of this box lead to
     #[command(subcommand)]
     Mapping(mapping::Commands),
@@ -223,6 +236,13 @@ enum Commands {
     },
     /// List your tunnels and their mappings
     Tunnels(Deployment),
+    /// Remove a tunnel of yours: its sessions end, and its box serves it no more
+    Remove {
+        #[command(flatten)]
+        deployment: Deployment,
+        /// The tunnel's name
+        tunnel: String,
+    },
     /// Open a port of this machine that leads to a mapping, until stopped
     ///
     /// Any program on this machine can use the port, whoever runs it, and reaches the app
@@ -291,6 +311,7 @@ async fn run(command: Commands) -> Result<String, String> {
             register().await
         }
         Commands::Run => run_in_foreground().await,
+        Commands::Unregister { tunnel } => unregister(&tunnel).await,
         Commands::Mapping(command) => {
             let folder = folder()?;
             let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
@@ -330,6 +351,12 @@ async fn run(command: Commands) -> Result<String, String> {
             }
             let lines = tunnels.iter().flat_map(lines);
             Ok(lines.collect::<Vec<_>>().join("\n"))
+        }
+        Commands::Remove { deployment, tunnel } => {
+            let broker = deployment.broker;
+            let removed = client(&broker)?.remove(&tunnel).await;
+            removed.map_err(|error| advice(&error, &broker))?;
+            Ok(format!("Removed {tunnel}. Its sessions have ended."))
         }
         Commands::Connect {
             deployment,
@@ -419,6 +446,30 @@ async fn register() -> Result<String, String> {
         _ => "To bring it online: zae-tunnel run",
     };
     Ok(format!("Registered {}.\n{next}", registration.name))
+}
+
+async fn unregister(called: &str) -> Result<String, String> {
+    let tunnels = tunnels(&folder()?);
+    let removed = zae_tunnel_agent::unregister(called, &tunnels, &service()?).await;
+    let registration = removed.map_err(|error| match &error {
+        UnregisterError::Broker(_) => {
+            // The name, in case another owner's tunnel on this box has its id.
+            let name = tunnels.find(called).map(|(_, it)| it);
+            let (broker, name) = match &name {
+                Ok(it) => (plain(&it.broker), it.name.as_str()),
+                Err(_) => ("<BROKER>".into(), called),
+            };
+            format!(
+                "{error}\nTry again, or remove it where you are signed in: zae-tunnel \
+                 remove {broker} {name}"
+            )
+        }
+        _ => error.to_string(),
+    })?;
+    Ok(format!(
+        "Removed {}. Its broker ended its sessions, and its keys are gone from this box.",
+        registration.name
+    ))
 }
 
 /// The registration code that a person pastes, or another program writes.

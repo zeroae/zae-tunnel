@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::{Broker, WebSocket};
-use zae_tunnel_types::{Mappings, PublicKey, Reported, TunnelReport};
+use zae_tunnel_types::{Deregistration, Mappings, PublicKey, Reported, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, NodeKey, NotAKey, Registration,
@@ -115,6 +115,20 @@ impl Node {
             .service
             .report(&self.broker, region, &identity, &report);
         reported.await
+    }
+
+    /// Asks the tunnel's broker to remove it.
+    pub(crate) async fn deregister(&self) -> Result<(), Error> {
+        let credentials = self.credentials().await?;
+        let removal = Deregistration {
+            tunnel: self.registration.tunnel.clone(),
+        };
+        let region = &self.registration.region;
+        let identity = credentials.identity();
+        let removed = self
+            .service
+            .deregister(&self.broker, region, &identity, &removal);
+        removed.await
     }
 
     async fn call(

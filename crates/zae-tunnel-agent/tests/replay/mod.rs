@@ -294,6 +294,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
             let mut path = parts.uri.path().split('/');
             let path = match parts.uri.path() {
                 "/report" => "report",
+                "/deregister" => "deregister",
                 _ => path.nth(2).unwrap_or_default(),
             };
             format!("{} {path}", parts.method)
@@ -531,7 +532,7 @@ impl Inner {
         }
         let expected = match parts.uri.path() {
             "/" => "ssm",
-            "/report" => "execute-api",
+            "/report" | "/deregister" => "execute-api",
             _ => "ssmmessages",
         };
         if service != expected {
@@ -631,6 +632,9 @@ impl Inner {
                 if text("InstanceId") != node {
                     return Err("the node is another".into());
                 }
+            }
+            "POST deregister" => {
+                names.insert("tunnel", json!(text("tunnel")));
             }
             "POST report" => {
                 let lowest = self.lowest.as_deref();
