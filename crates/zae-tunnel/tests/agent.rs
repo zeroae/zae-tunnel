@@ -413,13 +413,22 @@ async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
     command.env("ZAE_TUNNEL_UNHEARD", "1");
     let mut agent = Agent::of(&mut command);
     agent.until("home: online").await;
+    aws.until("its control channel is open", |state| {
+        !state.online.is_empty()
+    })
+    .await;
 
     aws.start_session("a@example.com-1", "Port");
 
     // Well before its handshake would have taken too long.
     let line = "home: let nobody into a session: its client was not heard from for too long";
-    let printed = timeout(Duration::from_secs(8), agent.until(line)).await;
-    printed.expect("it is not ended in about the time that is set");
+    let began = std::time::Instant::now();
+    agent.until(line).await;
+    assert!(
+        began.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        began.elapsed()
+    );
     agent.program.kill().await.unwrap();
 
     for wrong in ["0", "twenty", "-1"] {
