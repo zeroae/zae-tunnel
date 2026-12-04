@@ -1,0 +1,26 @@
+# The Python package `zae-tunnel`, built by maturin from this crate: the Rust client as
+# the extension module `zae_tunnel._native`, and the package `zae_tunnel` in `python/`.
+# Its version is the workspace's.
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "zae-tunnel"
+description = "zae-tunnel's client for Python, under asyncio"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Zero A.E., LLC" }]
+dynamic = ["version"]
+classifiers = [
+  "Framework :: AsyncIO",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Rust",
+]
+
+[project.urls]
+Repository = "https://github.com/zeroae/zae-tunnel"
+
+[tool.maturin]
+python-source = "python"
+module-name = "zae_tunnel._native"
