@@ -20,3 +20,5 @@ classifiers = [
 [tool.maturin]
 python-source = "python"
 module-name = "zae_tunnel._native"
+# What Python compiled when the package ran from `python/` stays out of the wheel.
+exclude = ["**/__pycache__/**"]

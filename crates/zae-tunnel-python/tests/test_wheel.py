@@ -24,6 +24,9 @@ class Wheel(unittest.TestCase):
         self.assertEqual([name.rsplit("/", 1)[1] for name in licences], ["LICENSE"])
         self.assertEqual(self.wheel.read(licences[0]), LICENSE.read_bytes())
 
+    def test_it_holds_no_pycache(self) -> None:
+        self.assertEqual([name for name in self.wheel.namelist() if "__pycache__" in name], [])
+
 
 if __name__ == "__main__":
     unittest.main()
