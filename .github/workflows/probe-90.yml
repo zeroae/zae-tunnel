@@ -1,0 +1,41 @@
+name: Probe 90 (throwaway)
+
+# Does AWS's agent run and register on a GitHub-hosted runner? A throwaway branch,
+# never merged (#90).
+on:
+  push:
+    branches: [probe/90-aws-agent-runner]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: uname -a; cat /etc/os-release | head -3; id; systemctl --version | head -1
+      - run: |
+          curl -fsSL -o agent.deb https://s3.us-east-1.amazonaws.com/amazon-ssm-us-east-1/3.3.5828.0/debian_amd64/amazon-ssm-agent.deb
+          sudo dpkg -i agent.deb
+          sudo systemctl stop amazon-ssm-agent || true
+          amazon-ssm-agent -version || sudo amazon-ssm-agent -version
+      - env:
+          ACTIVATION: ${{ secrets.PROBE_90_ACTIVATION }}
+        run: |
+          read -r id code <<<"$ACTIVATION"
+          echo "::add-mask::$code"
+          sudo amazon-ssm-agent -register -id "$id" -code "$code" -region us-east-1 -y
+          sudo systemctl start amazon-ssm-agent
+      - run: |
+          nohup python3 -m http.server 8080 --bind 127.0.0.1 >http.log 2>&1 &
+          sleep 60
+          sudo cat /var/lib/amazon/ssm/registration; echo
+          sudo tail -n 60 /var/log/amazon/ssm/amazon-ssm-agent.log
+      - run: |
+          # Held up so that a session can be tried from outside.
+          for i in $(seq 1 20); do sleep 60; echo "minute $i"; sudo grep -c -i -E "session|datachannel" /var/log/amazon/ssm/amazon-ssm-agent.log || true; done
+      - if: always()
+        run: |
+          sudo grep -i -E "error|session|registr|online|ssmmessages" /var/log/amazon/ssm/amazon-ssm-agent.log | tail -n 80
+          cat http.log || true
