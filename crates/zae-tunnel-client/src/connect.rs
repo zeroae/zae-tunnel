@@ -17,7 +17,7 @@ use zae_tunnel_native::{
 };
 use zae_tunnel_types::Target;
 
-use crate::{Client, Error, error::words, session::Session, tunnels::target};
+use crate::{Client, Error, error::words, rate::RateCap, session::Session, tunnels::target};
 
 /// One stream of bytes to an app on a box, over which a program talks to it as over a
 /// connection of its own. What crosses the network is encrypted, and only the box can
@@ -35,6 +35,7 @@ pub struct Stream {
     stream: driver::Stream,
     /// A client that is made meanwhile shares it.
     _session: Arc<Session>,
+    _rate_cap: Arc<RateCap>,
 }
 
 impl Client {
@@ -51,10 +52,12 @@ impl Client {
     /// Opens a stream to a mapping.
     pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
         let session = self.session(target).await?;
+        self.0.rate_cap.applies_to(&session);
         session.granted(self, &target.mapping).await?;
         Ok(Stream {
             stream: session.open(&target.mapping)?,
             _session: session,
+            _rate_cap: self.0.rate_cap.clone(),
         })
     }
 }

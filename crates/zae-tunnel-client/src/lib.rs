@@ -19,6 +19,7 @@ mod error;
 mod http;
 mod listen;
 mod once;
+mod rate;
 mod session;
 mod shared;
 #[cfg(feature = "sign-in")]
@@ -33,6 +34,7 @@ pub use error::Error;
 use http::Http;
 pub use listen::{ListenOptions, Listener};
 use once::Once;
+use rate::RateCap;
 use session::Session;
 #[cfg(feature = "sign-in")]
 pub use sign_in::SignIn;
@@ -88,6 +90,7 @@ struct Inner {
     sessions: Once<TunnelName, Arc<Session>, (MappingName, Error)>,
     /// The further grants that it asked for. Another client asks for its own.
     grants: Once<(SessionId, MappingName), (), Error>,
+    rate_cap: Arc<RateCap>,
 }
 
 impl Client {
@@ -107,6 +110,7 @@ impl Client {
             access_token: Box::new(move || Box::pin(access_token())),
             sessions: Once::default(),
             grants: Once::default(),
+            rate_cap: Arc::default(),
         })))
     }
 

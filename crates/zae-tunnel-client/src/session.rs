@@ -23,7 +23,7 @@ use zae_tunnel_types::{
     FurtherGrant, GrantRequest, MappingName, SessionId, SessionRequest, StartedSession, Target,
 };
 
-use crate::{AccessToken, Client, Error, error::words};
+use crate::{AccessToken, Client, Error, error::words, rate::RateCaps};
 
 /// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
 /// client that this one was last checked against, and reports as its own.
@@ -36,6 +36,7 @@ pub(crate) struct Session {
     id: SessionId,
     /// No other client is to have it from now on.
     unshared: AtomicBool,
+    pub(crate) rate_caps: RateCaps,
 }
 
 impl Session {
@@ -100,6 +101,11 @@ impl Session {
     /// Whoever has it keeps it, and the next client starts another.
     pub(crate) fn share_no_more(&self) {
         self.unshared.store(true, Ordering::Relaxed);
+    }
+
+    /// Sends at the cap that it has now.
+    pub(crate) fn cap(&self) {
+        self.rate_caps.cap(&self.link);
     }
 
     /// Opens a stream to a mapping that the agent holds a grant for.
@@ -179,6 +185,7 @@ impl Client {
             link,
             id: started.session,
             unshared: AtomicBool::new(false),
+            rate_caps: RateCaps::default(),
         })
     }
 
