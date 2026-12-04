@@ -101,8 +101,17 @@ class Listen(Joined):
         listener = await self.client.listen("home", "echo")
         listener.close()
 
-        with self.assertRaises(OSError):
-            await asyncio.open_connection(*listener.address)
+        # The port is let go once the runtime has ended what accepted on it.
+        async def refused() -> None:
+            while True:
+                try:
+                    _, writer = await asyncio.open_connection(*listener.address)
+                except OSError:
+                    return
+                writer.close()
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(refused(), PATIENCE)
 
     async def test_listen_takes_the_port_the_app_names_and_says_when_it_is_taken(self) -> None:
         taken = socket.socket()

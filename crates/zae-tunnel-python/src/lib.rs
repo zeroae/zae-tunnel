@@ -6,7 +6,7 @@
 //! `pyo3_async_runtimes`, the client's Tokio runtime.
 
 use std::{
-    env, io,
+    io,
     net::SocketAddr,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -22,10 +22,9 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf, split},
     sync::Mutex as AsyncMutex,
 };
-use zae_tunnel_client::{AccessToken, Error, ListenOptions, Refusal};
-
-/// The folder of the command line's, as `zae-tunnel` finds it.
-const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
+use zae_tunnel_client::{
+    AccessToken, CONFIG_DIR, Error, ListenOptions, Refusal, configuration_folder,
+};
 
 /// The event loop that the app's token function runs on: that of the last call.
 #[derive(Clone, Default)]
@@ -364,7 +363,10 @@ impl SignIn {
     fn new(broker: &str, folder: Option<PathBuf>) -> PyResult<SignIn> {
         let folder = match folder {
             Some(folder) => folder,
-            None => configuration_folder().map_err(raised)?,
+            None => configuration_folder().ok_or_else(|| {
+                let unknown = format!("no configuration folder is known: set {CONFIG_DIR}");
+                raised(Error::SignInNeeded(unknown))
+            })?,
         };
         let _runtime = get_runtime().enter();
         let sign_in = zae_tunnel_client::SignIn::new(broker, folder.join("sign-in"));
@@ -377,20 +379,6 @@ impl SignIn {
             let token = sign_in.access_token().await.map_err(raised)?;
             Ok(token.secret().to_owned())
         })
-    }
-}
-
-/// The folder that the command line keeps everything in.
-fn configuration_folder() -> Result<PathBuf, Error> {
-    match env::var_os(CONFIG_DIR).filter(|folder| !folder.is_empty()) {
-        Some(folder) => Ok(PathBuf::from(folder)),
-        None => dirs::config_local_dir()
-            .map(|folder| folder.join("zae-tunnel"))
-            .ok_or_else(|| {
-                Error::SignInNeeded(format!(
-                    "no configuration folder is known: set {CONFIG_DIR}"
-                ))
-            }),
     }
 }
 

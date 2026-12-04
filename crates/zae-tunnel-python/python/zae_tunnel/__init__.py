@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Union
 
 from . import _native
-from ._transport import StreamTransport
+from ._transport import open_streams
 from .errors import (
     Error,
     SignInNeeded,
@@ -102,8 +102,8 @@ class Tunnel:
 
 
 class Listener:
-    """A port of this machine that leads to a mapping, until it is closed. What was
-    connected before goes on.
+    """A port of this machine that leads to a mapping, until it is closed, or until the
+    program keeps no reference to it. What was connected before goes on.
 
     **Any program on the machine can use the port**, whoever runs it, and reaches the
     app on the box as the client's person: see :meth:`Client.listen`.
@@ -192,13 +192,7 @@ class Client:
         ``asyncio.open_connection``.
         """
         native = await self._native.connect(tunnel, mapping)
-        loop = asyncio.get_running_loop()
-        reader = asyncio.StreamReader(limit=limit, loop=loop)
-        protocol = asyncio.StreamReaderProtocol(reader, loop=loop)
-        extra = {"peername": (tunnel, mapping)}
-        transport = StreamTransport(native, protocol, loop, extra)
-        writer = asyncio.StreamWriter(transport, protocol, reader, loop)
-        return reader, writer
+        return open_streams(native, {"peername": (tunnel, mapping)}, limit)
 
     async def listen(
         self,
@@ -220,7 +214,8 @@ class Client:
         The broker is asked whether the person has the mapping, and what they do not
         have fails at once. That starts no session, which the first connection does if
         there is none. On an error the connection is reset, and ``on_error`` is called
-        with the exception, on the event loop. The listener goes on.
+        with the exception, on the event loop. The listener goes on, for as long as the
+        program keeps the :class:`Listener`.
         """
         if not 0 <= port <= 65535:
             raise PortUnavailable(f"{port} is no port")

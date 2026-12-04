@@ -3788,6 +3788,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "dirs",
  "futures-util",
  "http",
  "http-body-util",
@@ -3883,7 +3884,6 @@ dependencies = [
 name = "zae-tunnel-python"
 version = "0.1.0"
 dependencies = [
- "dirs",
  "pyo3",
  "pyo3-async-runtimes",
  "pyo3-build-config",

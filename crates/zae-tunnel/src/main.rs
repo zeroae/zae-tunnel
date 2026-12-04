@@ -170,10 +170,11 @@ use zae_tunnel_agent::{
     Configuration, Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels,
     UnregisterError, Unregistered, recording::Recorder,
 };
-use zae_tunnel_client::{Client, Error, ListenOptions, SignIn, Tunnel};
+use zae_tunnel_client::{
+    CONFIG_DIR, Client, Error, ListenOptions, SignIn, Tunnel, configuration_folder,
+};
 use zae_tunnel_types::RegistrationCode;
 
-const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
@@ -675,13 +676,8 @@ fn sign_in(broker: &str) -> Result<SignIn, String> {
 
 /// The folder that everything is kept in.
 fn folder() -> Result<PathBuf, String> {
-    match variable(CONFIG_DIR) {
-        Some(folder) => Ok(PathBuf::from(folder)),
-        // On Windows the local profile folder, which does not leave the machine.
-        None => Ok(dirs::config_local_dir()
-            .ok_or_else(|| format!("no configuration folder is known: set {CONFIG_DIR}"))?
-            .join("zae-tunnel")),
-    }
+    configuration_folder()
+        .ok_or_else(|| format!("no configuration folder is known: set {CONFIG_DIR}"))
 }
 
 /// An environment variable that says something.

@@ -14,6 +14,17 @@ _CHUNK = 64 * 1024
 _HIGH = 64 * 1024
 
 
+def open_streams(
+    stream: Any, extra: dict[str, Any], limit: int
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """asyncio's reader and writer of a stream of the native client's."""
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader(limit=limit, loop=loop)
+    protocol = asyncio.StreamReaderProtocol(reader, loop=loop)
+    transport = StreamTransport(stream, protocol, loop, extra)
+    return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
+
+
 class StreamTransport(asyncio.Transport):
     """Reads the stream into the protocol, and writes what it is given to the stream, in
     order. An error of the stream's ends the transport with it, so that a read of the
@@ -138,7 +149,7 @@ class StreamTransport(asyncio.Transport):
             self._fail(error)
             return
         if self._closing:
-            await self._finish(None)
+            await self._finish()
 
     # Closing.
 
@@ -152,7 +163,7 @@ class StreamTransport(asyncio.Transport):
         self._closing = True
         self._reader.cancel()
         if self._writing is None or self._writing.done():
-            self._loop.create_task(self._finish(None))
+            self._loop.create_task(self._finish())
 
     def abort(self) -> None:
         """Lets the stream go at once, with what was not sent yet."""
@@ -162,22 +173,29 @@ class StreamTransport(asyncio.Transport):
             self._writing.cancel()
         self._pending.clear()
         self._buffered = 0
-        self._loop.create_task(self._finish(None))
+        self._loop.create_task(self._finish())
 
     def _fail(self, error: Exception) -> None:
+        """Ends the transport with the stream's error. The protocol is told at once, so
+        that a read and ``drain`` raise it from now on, and the native stream is let go
+        once its cancelled read and write have stopped."""
+        if self._lost:
+            return
         self._closing = True
+        self._lost = True
         self._reader.cancel()
         if self._writing is not None:
             self._writing.cancel()
         self._pending.clear()
         self._buffered = 0
-        self._loop.create_task(self._finish(error))
+        self._protocol.connection_lost(error)
+        self._loop.create_task(self._stream.close())
 
-    async def _finish(self, error: Exception | None) -> None:
+    async def _finish(self) -> None:
         if self._lost:
             return
         self._lost = True
         try:
             await self._stream.close()
         finally:
-            self._protocol.connection_lost(error)
+            self._protocol.connection_lost(None)

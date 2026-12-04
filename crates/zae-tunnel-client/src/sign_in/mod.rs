@@ -1,7 +1,7 @@
 //! Our own sign-in.
 
 use std::{
-    fmt,
+    env, fmt,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime},
@@ -25,6 +25,21 @@ use callback::Callback;
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
 use server::{Server, Tokens};
 use store::{Kept, Store, Taken, remove};
+
+/// The environment variable that names the folder the command line keeps everything in,
+/// its sign-ins among it, in place of its own.
+pub const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
+
+/// The folder that the command line keeps everything in: the one [`CONFIG_DIR`] names,
+/// when it is set and not empty, or else `zae-tunnel` in the user's local configuration
+/// folder, which on Windows is the local profile's and does not leave the machine. `None`
+/// where the system has no such folder. Its sign-ins are in the folder `sign-in` in it.
+pub fn configuration_folder() -> Option<PathBuf> {
+    match env::var_os(CONFIG_DIR).filter(|folder| !folder.is_empty()) {
+        Some(folder) => Some(PathBuf::from(folder)),
+        None => Some(dirs::config_local_dir()?.join("zae-tunnel")),
+    }
+}
 
 /// How long before it expires an access token is renewed.
 const EARLY: Duration = Duration::from_secs(60);
