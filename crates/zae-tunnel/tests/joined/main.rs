@@ -7,6 +7,7 @@ mod ends;
 use std::{
     collections::{HashMap, HashSet},
     io,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -14,14 +15,14 @@ use ends::{Ends, payload, settings};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    time::{Instant, timeout},
+    net::{TcpListener, TcpStream},
+    time::{Instant, sleep, timeout},
 };
 use zae_tunnel_agent::{Event, Settings};
-use zae_tunnel_client::{AccessToken, Error, Refusal};
+use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Shown, show};
+use zae_tunnel_rust_example::{Listening, Shown, show};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -92,9 +93,45 @@ async fn the_example_shows_what_crossed() {
     let error = show(ends.client.broker(), token, "home", "another").await;
     assert_eq!(error, Err(Error::Refused(Refusal::MappingUnknown)));
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
-    ends.state().refusal = Some((409, refusal));
+    ends.state().refusals.insert("/sessions", (409, refusal));
     let error = show(ends.client.broker(), token, "home", "echo").await;
     assert_eq!(error, Err(Error::TunnelOffline("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_shows_what_listening_starts() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("http").await;
+    ends.maps_to_app("echo").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let mappings = ["http".to_owned(), "echo".to_owned()];
+
+    let listening = Listening::start(ends.client.broker(), token, "home", &mappings, |_| {});
+    let listening = listening.await.unwrap();
+
+    let listeners = listening.listeners();
+    let names: Vec<_> = listeners.iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["http", "echo"]);
+    let counted = "sessions started: 0, further grants: 0";
+    assert_eq!(listening.count().to_string(), counted);
+    let answer = fetch(&listeners[0].1, "/source/24").await;
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    let counted = "sessions started: 1, further grants: 0";
+    assert_eq!(listening.count().to_string(), counted);
+
+    listening.connect().await.unwrap();
+
+    let counted = "sessions started: 1, further grants: 1";
+    assert_eq!(listening.count().to_string(), counted);
+    assert_eq!(ends.state().asked.len(), 1);
+    assert_eq!(ends.state().further.len(), 1);
+
+    let misspelt = json!({"error": "no_such_mapping", "message": "why"});
+    ends.state().refusals.insert("/check", (404, misspelt));
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let listening = Listening::start(ends.client.broker(), token, "hoem", &mappings, |_| {});
+    let error = listening.await.err();
+    assert_eq!(error, Some(Error::NoSuchMapping("why".into())));
 }
 
 #[tokio::test]
@@ -121,11 +158,209 @@ async fn no_session_is_started_before_a_program_connects() {
 }
 
 #[tokio::test]
+async fn streams_to_two_mappings_of_a_tunnel_share_one_session() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+
+    let mut echo = ends.client.connect("home", "echo").await.unwrap();
+    let mut sink = ends.client.connect("home", "sink").await.unwrap();
+    let mut another = ends.client.connect("home", "echo").await.unwrap();
+
+    for stream in [&mut echo, &mut another] {
+        stream.write_all(b"hello").await.unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.unwrap();
+        assert_eq!(&answer, b"hello");
+    }
+    sink.write_all(b"3\nabc").await.unwrap();
+    let report = read_to_end(sink).await.unwrap();
+    assert!(report.starts_with(b"3 ba7816bf"), "{report:?}");
+    // One was started, and one further grant was issued in it.
+    assert_eq!(ends.state().asked.len(), 1);
+    let further = json!({"session": "session-1", "mapping": "sink"});
+    assert_eq!(ends.state().further, [further]);
+}
+
+#[tokio::test]
+async fn a_session_is_kept_until_its_client_is_gone_and_shared_by_its_clones() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let client = ends.another_client();
+    let clone = client.clone();
+    let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
+
+    drop(client.connect("home", "echo").await.unwrap());
+    drop(client);
+    sleep(Duration::from_millis(500)).await;
+    drop(clone.connect("home", "echo").await.unwrap());
+
+    assert_eq!(ends.state().asked.len(), 1);
+    assert!(!ends.state().events.iter().any(ended));
+    drop(clone);
+    ends.event("end of the session", ended).await;
+}
+
+#[tokio::test]
+async fn a_session_that_is_over_is_not_used_again() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let stream = ends.client.connect("home", "echo").await.unwrap();
+    ends.cut();
+    read_to_end(stream).await.unwrap_err();
+
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+
+    stream.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    stream.read_exact(&mut answer).await.unwrap();
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
+#[tokio::test]
+async fn who_connects_at_the_same_time_shares_one_start_and_one_further_grant() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+
+    let connects = ["echo", "sink", "echo", "sink", "sink"]
+        .map(|mapping| ends.client.connect("home", mapping));
+    let [a, b, c, d, e] = connects;
+    let (a, b, c, d, e) = tokio::join!(a, b, c, d, e);
+
+    for stream in [a, b, c, d, e] {
+        stream.unwrap().write_all(b"3\nabc").await.unwrap();
+    }
+    assert_eq!(ends.state().asked.len(), 1);
+    let further = json!({"session": "session-1", "mapping": "sink"});
+    assert_eq!(ends.state().further, [further]);
+
+    // So is what comes of it, and only theirs: the next asks again.
+    let client = ends.another_client();
+    let refusal = json!({"error": "tunnel_offline", "message": "why"});
+    ends.state().refusals.insert("/sessions", (409, refusal));
+    let [a, b] = ["echo", "sink"].map(|mapping| client.connect("home", mapping));
+    let (a, b) = tokio::join!(a, b);
+    let offline = Error::TunnelOffline("why".into());
+    assert_eq!(a.unwrap_err(), offline);
+    assert_eq!(b.unwrap_err(), offline);
+    assert_eq!(ends.state().asked.len(), 2);
+    client.connect("home", "echo").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 3);
+
+    // A further grant's is no matter of the session's.
+    let refusal = json!({"error": "no_such_mapping", "message": "why"});
+    ends.state().refusals.insert("/grants", (404, refusal));
+    let [a, b] = ["sink", "sink"].map(|mapping| client.connect("home", mapping));
+    let (a, b) = tokio::join!(a, b);
+    let none = Error::NoSuchMapping("why".into());
+    assert_eq!(a.unwrap_err(), none);
+    assert_eq!(b.unwrap_err(), none);
+    client.connect("home", "sink").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 3);
+    assert_eq!(ends.state().further.len(), 3);
+}
+
+#[tokio::test]
+async fn a_start_goes_on_for_the_next_when_who_wanted_it_does_not_wait() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let under_way = async {
+        while ends.state().asked.is_empty() {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        stream = ends.client.connect("home", "echo") => panic!("{stream:?}"),
+        () = under_way => {}
+    }
+
+    ends.client.connect("home", "echo").await.unwrap();
+
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
+async fn why_there_is_no_further_grant_reaches_the_caller_by_its_name() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("sink").await;
+    let mut echo = ends.client.connect("home", "echo").await.unwrap();
+    for (status, code, expected) in [
+        (404, "no_such_mapping", Error::NoSuchMapping("why".into())),
+        (404, "no_such_session", Error::SessionLost("why".into())),
+    ] {
+        let refusal = json!({"error": code, "message": "why"});
+        ends.state().refusals.insert("/grants", (status, refusal));
+        let error = ends.client.connect("home", "sink").await.unwrap_err();
+        assert_eq!(error, expected);
+    }
+    // The agent's reason.
+    ends.state().grant_holds = -3600;
+    let error = ends.client.connect("home", "sink").await.unwrap_err();
+    assert_eq!(error, Error::Refused(Refusal::GrantExpired));
+    // The session goes on.
+    echo.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    echo.read_exact(&mut answer).await.unwrap();
+    ends.state().grant_holds = 3600;
+    ends.client.connect("home", "sink").await.unwrap();
+    assert_eq!(ends.state().asked.len(), 1);
+
+    // Unless its agent ends it, which it does for a grant that is not the broker's.
+    ends.state().signs_with = 2;
+    ends.maps_to_app("http").await;
+    let error = ends.client.connect("home", "http").await.unwrap_err();
+    assert!(matches!(error, Error::SessionLost(_)), "{error}");
+}
+
+#[tokio::test]
+async fn more_streams_than_a_session_has_is_its_own_error_and_the_session_goes_on() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let mut streams = Vec::new();
+    let error = loop {
+        match ends.client.connect("home", "echo").await {
+            Ok(stream) => streams.push(stream),
+            Err(error) => break error,
+        }
+    };
+
+    assert!(streams.len() >= 200, "{}", streams.len());
+    assert_eq!(error.name(), "too many streams");
+    for stream in [0, streams.len() - 1] {
+        let stream = &mut streams[stream];
+        stream.write_all(b"hello").await.unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.unwrap();
+    }
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
+async fn a_grant_that_ran_out_is_not_used_again() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.state().grant_holds = 2;
+    ends.client.connect("home", "echo").await.unwrap();
+    sleep(Duration::from_secs(3)).await;
+    ends.state().grant_holds = 3600;
+
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+
+    stream.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    stream.read_exact(&mut answer).await.unwrap();
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
 async fn the_agent_asks_for_the_brokers_keys_when_a_grant_names_one_it_does_not_know() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
     let keys_asked = async || {
-        ends.client.connect("home", "echo").await.unwrap();
+        let client = ends.another_client();
+        client.connect("home", "echo").await.unwrap();
         ends.state().keys_asked
     };
     assert_eq!(keys_asked().await, 1);
@@ -222,7 +457,7 @@ async fn what_the_broker_says_of_a_tunnel_reaches_the_caller_by_its_name() {
         ),
     ] {
         let refusal = json!({"error": code, "message": "why"});
-        ends.state().refusal = Some((status, refusal));
+        ends.state().refusals.insert("/sessions", (status, refusal));
 
         let error = ends.client.connect("home", "echo").await.unwrap_err();
 
@@ -348,8 +583,8 @@ async fn each_end_gives_its_core_the_systems_randomness_and_the_real_time() {
         u64::try_from(since.as_millis()).unwrap()
     };
     let began = millis();
-    for _ in 0..2 {
-        ends.client.connect("home", "echo").await.unwrap();
+    for client in [ends.another_client(), ends.another_client()] {
+        client.connect("home", "echo").await.unwrap();
     }
 
     for by_client in [true, false] {
@@ -436,18 +671,19 @@ async fn what_a_program_wrote_arrives_after_it_let_go_of_the_stream() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
     ends.maps("app", &app.local_addr().unwrap().to_string());
-    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    let client = ends.another_client();
+    let mut stream = client.connect("home", "app").await.unwrap();
     stream.write_all(b"first").await.unwrap();
     let (mut connection, _) = app.accept().await.unwrap();
     // As much as there is room for, and some of it goes no further yet.
     let written = 5 + fill(&mut stream).await;
-    drop(stream);
+    drop((stream, client));
 
     let mut had = Vec::new();
     let read = timeout(Duration::from_secs(20), connection.read_to_end(&mut had)).await;
     read.unwrap().unwrap();
     assert_eq!(had.len(), written);
-    // And then the client is done with the session.
+    // And then nobody uses the session any more.
     let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
     ends.event("end of the session", ended).await;
 }
@@ -498,4 +734,243 @@ async fn read_to_end(mut stream: zae_tunnel_client::Stream) -> io::Result<Vec<u8
     let read = timeout(Duration::from_secs(20), stream.read_to_end(&mut had)).await;
     read.expect("it has no end")?;
     Ok(had)
+}
+
+/// A listener that leads to a mapping of the tunnel.
+async fn listen(client: &Client, mapping: &str) -> Listener {
+    let options = ListenOptions::default();
+    client.listen("home", mapping, options).await.unwrap()
+}
+
+/// What an HTTP client that knows nothing of any tunnel gets at a listener.
+async fn fetch(listener: &Listener, path: &str) -> String {
+    let mut connection = TcpStream::connect(listener.local_addr()).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nhost: app\r\nconnection: close\r\n\r\n");
+    connection.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    let read = timeout(Duration::from_secs(20), connection.read_to_end(&mut answer));
+    read.await.expect("it has no end").unwrap();
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[tokio::test]
+async fn software_that_cannot_be_changed_reaches_an_app_on_a_box_through_a_listener() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("http").await;
+
+    let listener = listen(&ends.client, "http").await;
+    // Whatever has the port to itself before anything is connected to it.
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(ends.state().checked.len(), 1);
+    assert_eq!(ends.state().asked, [] as [Value; 0]);
+
+    let answer = fetch(&listener, "/source/24").await;
+
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert!(answer.contains("\u{1}\0\0\0\0\0\0\0\u{2}"), "{answer}");
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+/// The errors that a listener reports.
+#[derive(Clone, Default)]
+struct Reported(Arc<Mutex<Vec<Error>>>);
+
+impl Reported {
+    fn options(&self) -> ListenOptions {
+        let reported = self.0.clone();
+        ListenOptions::default().on_error(move |error| reported.lock().unwrap().push(error))
+    }
+
+    /// What there is once there are so many.
+    async fn all(&self, count: usize) -> Vec<Error> {
+        let there = async {
+            while self.0.lock().unwrap().len() < count {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let there = timeout(Duration::from_secs(20), there).await;
+        let all = self.0.lock().unwrap().clone();
+        there.unwrap_or_else(|_| panic!("only {all:?}"));
+        all
+    }
+}
+
+/// What becomes of a connection that nothing more is written to.
+async fn end_of(connection: &mut TcpStream) -> io::ErrorKind {
+    let mut rest = Vec::new();
+    let read = timeout(Duration::from_secs(20), connection.read_to_end(&mut rest));
+    let read = read.await.expect("it has no end");
+    read.expect_err("it ended as if it were whole").kind()
+}
+
+#[tokio::test]
+async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let reported = Reported::default();
+    let options = reported.options();
+    let listener = ends.client.listen("home", "echo", options).await.unwrap();
+    let connect = async || TcpStream::connect(listener.local_addr()).await.unwrap();
+
+    // The broker starts no session.
+    let refusal = json!({"error": "tunnel_offline", "message": "why"});
+    ends.state().refusals.insert("/sessions", (409, refusal));
+    let refused = end_of(&mut connect().await).await;
+    assert_eq!(refused, io::ErrorKind::ConnectionReset);
+    let mut expected = vec![Error::TunnelOffline("why".into())];
+    assert_eq!(reported.all(1).await, expected);
+
+    // The agent refuses the stream.
+    ends.unmaps("echo");
+    let refused = end_of(&mut connect().await).await;
+    assert_eq!(refused, io::ErrorKind::ConnectionReset);
+    expected.push(Error::Refused(Refusal::MappingUnknown));
+    assert_eq!(reported.all(2).await, expected);
+
+    // The session is lost under a connection.
+    ends.maps_to_app("echo").await;
+    let mut connection = connect().await;
+    connection.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    connection.read_exact(&mut answer).await.unwrap();
+    ends.cut();
+    let lost = end_of(&mut connection).await;
+    assert_eq!(lost, io::ErrorKind::ConnectionReset);
+    let last = reported.all(3).await.pop().unwrap();
+    assert!(matches!(last, Error::SessionLost(_)), "{last}");
+
+    // The listener goes on.
+    let mut connection = connect().await;
+    connection.write_all(b"hello").await.unwrap();
+    connection.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    connection.read_to_end(&mut answer).await.unwrap();
+    assert_eq!(answer, b"hello");
+    assert_eq!(reported.all(3).await.len(), 3);
+}
+
+/// An app on the box, for a test to act as.
+async fn app_of_ones_own(ends: &Ends) -> TcpListener {
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("own", &app.local_addr().unwrap().to_string());
+    app
+}
+
+/// Both ends of a connection that goes through a listener, each of which the other's
+/// bytes reach.
+async fn through(listener: &Listener, app: &TcpListener) -> (TcpStream, TcpStream) {
+    let mut here = TcpStream::connect(listener.local_addr()).await.unwrap();
+    here.write_all(b"ping").await.unwrap();
+    let (mut there, _) = timeout(Duration::from_secs(20), app.accept())
+        .await
+        .expect("nothing came")
+        .unwrap();
+    let mut piece = [0; 4];
+    there.read_exact(&mut piece).await.unwrap();
+    there.write_all(&piece).await.unwrap();
+    here.read_exact(&mut piece).await.unwrap();
+    (here, there)
+}
+
+#[tokio::test]
+async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
+    let ends = Ends::start().await;
+    let app = app_of_ones_own(&ends).await;
+    let reported = Reported::default();
+    let options = reported.options();
+    let listener = ends.client.listen("home", "own", options).await.unwrap();
+
+    // One way ends before the other.
+    let (mut here, mut there) = through(&listener, &app).await;
+    here.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    there.read_to_end(&mut rest).await.unwrap();
+    there.write_all(b"pong").await.unwrap();
+    drop(there);
+    here.read_to_end(&mut rest).await.unwrap();
+    assert_eq!(rest, b"pong");
+
+    // The session is lost after the way here ended, with nothing on the other.
+    let (mut here, mut there) = through(&listener, &app).await;
+    there.shutdown().await.unwrap();
+    assert_eq!(here.read(&mut [0]).await.unwrap(), 0);
+    ends.cut();
+    let lost = reported.all(1).await;
+    assert!(matches!(lost[..], [Error::SessionLost(_)]), "{lost:?}");
+    here.write_all(b"ping").await.unwrap_err();
+
+    // The app on the box breaks off.
+    let (mut here, there) = through(&listener, &app).await;
+    there.set_zero_linger().unwrap();
+    drop(there);
+    assert_eq!(end_of(&mut here).await, io::ErrorKind::ConnectionReset);
+
+    // The software here does.
+    let (here, mut there) = through(&listener, &app).await;
+    here.set_zero_linger().unwrap();
+    drop(here);
+    assert_eq!(end_of(&mut there).await, io::ErrorKind::ConnectionReset);
+
+    assert_eq!(reported.all(1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn listeners_and_streams_to_two_mappings_of_a_tunnel_share_one_session() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("http").await;
+    ends.maps_to_app("echo").await;
+    let http = listen(&ends.client, "http").await;
+    let echo = listen(&ends.client, "echo").await;
+    let another = listen(&ends.client, "echo").await;
+    assert_eq!(ends.state().asked, [] as [Value; 0]);
+
+    for _ in 0..2 {
+        assert!(fetch(&http, "/source/24").await.starts_with("HTTP/1.1 200"));
+        for listener in [&echo, &another] {
+            let mut connection = TcpStream::connect(listener.local_addr()).await.unwrap();
+            echoes(&mut connection).await;
+        }
+        for mapping in ["echo", "http"] {
+            let mut stream = ends.client.connect("home", mapping).await.unwrap();
+            stream.write_all(b"GET / HTTP/1.0\r\n\r\n").await.unwrap();
+            let mut piece = [0; 4];
+            stream.read_exact(&mut piece).await.unwrap();
+        }
+    }
+
+    let state = ends.state();
+    assert_eq!(state.asked.len(), 1);
+    assert_eq!(state.asked[0]["mapping"], "http");
+    let further = json!({"session": "session-1", "mapping": "echo"});
+    assert_eq!(state.further, [further]);
+}
+
+/// Sees that the app at the other end of a connection answers.
+async fn echoes(connection: &mut TcpStream) {
+    connection.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    let read = timeout(Duration::from_secs(20), connection.read_exact(&mut answer));
+    read.await.expect("it does not answer").unwrap();
+    assert_eq!(&answer, b"hello");
+}
+
+#[tokio::test]
+async fn a_port_is_gone_with_its_listener_and_what_was_connected_goes_on() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let listener = listen(&ends.client, "echo").await;
+    let address = listener.local_addr();
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    echoes(&mut connection).await;
+
+    drop(listener);
+
+    let gone = async {
+        while TcpStream::connect(address).await.is_ok() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let gone = timeout(Duration::from_secs(20), gone).await;
+    gone.expect("the port is there");
+    echoes(&mut connection).await;
 }

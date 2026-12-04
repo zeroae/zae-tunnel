@@ -6,6 +6,8 @@
 #[cfg(feature = "broker")]
 mod broker;
 #[cfg(feature = "driver")]
+mod carry;
+#[cfg(feature = "driver")]
 pub mod driver;
 #[cfg(feature = "files")]
 pub mod files;
@@ -16,6 +18,8 @@ mod websocket;
 
 #[cfg(feature = "broker")]
 pub use broker::{Broker, NotABroker, is_this_machine};
+#[cfg(feature = "driver")]
+pub use carry::carry;
 #[cfg(feature = "http")]
 pub use https::{Http, Unreachable};
 #[cfg(feature = "driver")]

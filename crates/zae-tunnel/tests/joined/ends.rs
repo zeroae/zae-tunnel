@@ -1,7 +1,7 @@
 //! Both ends of a session, and the broker between them.
 
 use std::{
-    mem,
+    collections::HashMap,
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -71,8 +71,13 @@ pub struct Inner {
     /// The number of the key that it signs with, and of those that it shows.
     pub signs_with: u8,
     pub shows: Vec<u8>,
-    /// What it answers in place of a session.
-    pub refusal: Option<(u16, Value)>,
+    /// The further grants that it was asked for, and the checks, likewise.
+    pub further: Vec<Value>,
+    pub checked: Vec<Value>,
+    /// What it answers the next call of a path, in place of what it should.
+    pub refusals: HashMap<&'static str, (u16, Value)>,
+    /// The key of the client of each session.
+    clients: HashMap<String, PublicKey>,
     /// How long a grant holds, from now.
     pub grant_holds: i64,
     /// The mapping that its grants are for, if it is not the one that is asked for.
@@ -153,7 +158,10 @@ impl Ends {
             unserved: false,
             signs_with: 1,
             shows: vec![1],
-            refusal: None,
+            further: Vec::new(),
+            checked: Vec::new(),
+            refusals: HashMap::new(),
+            clients: HashMap::new(),
             grant_holds: 3600,
             grants: None,
             streams: None,
@@ -194,9 +202,8 @@ impl Ends {
         let server = Arc::new(server.unwrap());
         broker.serve_streams(server.clone()).await;
 
-        let token = || async { Ok(AccessToken::new("the-access-token")) };
         Ends {
-            client: Client::new(&url, token).unwrap(),
+            client: client(&url),
             app: TestApp::start(Ports::default()).await.unwrap(),
             list,
             mappings,
@@ -207,6 +214,11 @@ impl Ends {
 
     pub fn state(&self) -> MutexGuard<'_, Inner> {
         self.broker.state()
+    }
+
+    /// A client that shares nothing with the other.
+    pub fn another_client(&self) -> Client {
+        client(self.client.broker())
     }
 
     /// Adds a mapping of this name to the test app's service of the same name.
@@ -287,6 +299,11 @@ impl Ends {
     }
 }
 
+fn client(url: &str) -> Client {
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    Client::new(url, token).unwrap()
+}
+
 impl Inner {
     /// A grant for a mapping, to whoever holds a key.
     pub fn grant(&self, mapping: &str, client_key: PublicKey) -> String {
@@ -323,7 +340,9 @@ impl Broker {
 
     async fn start(&self) -> String {
         let app = Router::new()
+            .route("/check", post(check))
             .route("/sessions", post(session))
+            .route("/grants", post(further))
             .route("/.well-known/jwks.json", get(keys))
             .with_state(self.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -386,20 +405,60 @@ impl Watch for Tap {
     fn closed(&self, _: bool) {}
 }
 
+/// What a person asks, or what they are answered in place of what they should be.
+fn asked(
+    state: &mut Inner,
+    path: &'static str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<Value, Response> {
+    if headers["authorization"] != "Bearer the-access-token" {
+        return Err(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let asked: Value = serde_json::from_slice(body).unwrap();
+    match path {
+        "/sessions" => &mut state.asked,
+        "/grants" => &mut state.further,
+        _ => &mut state.checked,
+    }
+    .push(asked.clone());
+    match state.refusals.remove(path) {
+        None => Ok(asked),
+        Some((status, refusal)) => {
+            let status = StatusCode::from_u16(status).unwrap();
+            Err((status, refusal.to_string()).into_response())
+        }
+    }
+}
+
+async fn check(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
+    match asked(&mut broker.state(), "/check", &headers, &body) {
+        Ok(asked) => asked.to_string().into_response(),
+        Err(refusal) => refusal,
+    }
+}
+
+async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
+    let mut state = broker.state();
+    let asked = match asked(&mut state, "/grants", &headers, &body) {
+        Ok(asked) => asked,
+        Err(refusal) => return refusal,
+    };
+    let client_key = state.clients[asked["session"].as_str().unwrap()];
+    let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
+    (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
+}
+
 async fn session(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
     let mut state = broker.state();
-    if headers["authorization"] != "Bearer the-access-token" {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let asked: Value = serde_json::from_slice(&body).unwrap();
-    state.asked.push(asked.clone());
-    if let Some((status, refusal)) = mem::take(&mut state.refusal) {
-        let status = StatusCode::from_u16(status).unwrap();
-        return (status, refusal.to_string()).into_response();
-    }
+    let asked = match asked(&mut state, "/sessions", &headers, &body) {
+        Ok(asked) => asked,
+        Err(refusal) => return refusal,
+    };
     let client_key = serde_json::from_value(asked["client_key"].clone()).unwrap();
     let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
     let session = format!("session-{}", state.asked.len());
+    state.clients.insert(session.clone(), client_key);
     let answer = json!({
         "session": session,
         "stream_url": state.stream(&session),

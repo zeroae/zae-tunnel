@@ -6,24 +6,17 @@ use std::{
     task::{Context, Poll},
 };
 
-use ::http::{Method, Request, StatusCode};
-use serde_json::json;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use zae_tunnel_core::{
-    session,
-    tunnel::{self, CallError, Event, Input, PROTOCOLS, Role, Settings},
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    net::TcpStream,
 };
 use zae_tunnel_native::{
-    WebSocket, ask_for_websocket,
-    driver::{self, Driver, Happened, Link, StreamError},
+    carry,
+    driver::{self, StreamError},
 };
-use zae_tunnel_types::{MappingName, SessionRequest, StartedSession, Target, TunnelName};
+use zae_tunnel_types::{MappingName, Target, TunnelName};
 
 use crate::{Client, Error, error::words};
-
-/// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
-/// client that this one was last checked against, and reports as its own.
-const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
 
 /// One stream of bytes to an app on a box, over which a program talks to it as over a
 /// connection of its own. What crosses the network is encrypted, and only the box can
@@ -37,131 +30,43 @@ const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").t
 pub struct Stream(driver::Stream);
 
 impl Client {
-    /// Opens a stream to a mapping of a tunnel, by their names. No session is started
-    /// before this is called.
+    /// Opens a stream to a mapping of a tunnel, by their names, in the client's session
+    /// to the tunnel. If there is none, one is started, and none before this is called.
     ///
-    /// It is open once the agent has let the client in. Whether the agent knows the
-    /// mapping shows on the stream, which can be written to at once.
+    /// The stream is open once the agent has let the client in, and has the broker's
+    /// grant for the mapping. Whether the agent knows the mapping shows on the stream,
+    /// which can be written to at once.
     pub async fn connect(&self, tunnel: &str, mapping: &str) -> Result<Stream, Error> {
-        let invalid = |name: &str, why: String| Error::InvalidName(format!("{name:?}: {why}"));
-        let target = Target {
-            tunnel: tunnel
-                .parse::<TunnelName>()
-                .map_err(|error| invalid(tunnel, error.to_string()))?,
-            mapping: mapping
-                .parse::<MappingName>()
-                .map_err(|error| invalid(mapping, error.to_string()))?,
-        };
-        let link = self.session(&target).await?;
-        let stream = link.open(target.mapping.as_str());
-        Ok(Stream(stream.map_err(not_opened)?))
+        self.open(&target(tunnel, mapping)?).await
     }
 
-    /// Starts a session, with a grant for a mapping, and gives what opens its streams
-    /// once the agent has let the client in. It lasts while that is there, or a stream.
-    async fn session(&self, target: &Target) -> Result<Link, Error> {
-        let version = VERSION.into();
-        let (link, mut driver) = driver::session(Role::Client { version }, Settings::default());
-        let request = SessionRequest {
-            target: target.clone(),
-            client_key: link.client_key().expect("a client's core has a key"),
-            protocols: PROTOCOLS.to_vec(),
-        };
-        let started: StartedSession = self
-            .call(Method::POST, "/sessions", Some(json!(request)))
-            .await?;
-        driver.handle(Input::Grant {
-            grant: &started.grant,
-            tunnel_key: started.tunnel_key,
-        });
-        let mut socket = self.open(&started.stream_url).await?;
-        driver.handle(Input::Connected {
-            token: &started.token,
-        });
-        loop {
-            match driver.next(Some(&mut socket)).await {
-                Happened::Event(Event::Open { .. }) => break,
-                Happened::Reconnect => {
-                    let why = "the connection closed before the agent answered";
-                    return Err(Error::SessionLost(why.into()));
-                }
-                Happened::Ended(error) => return Err(ended(error)),
-                Happened::Event(_) | Happened::Opened { .. } | Happened::Unused => {}
-            }
-        }
-        tokio::spawn(carry(driver, socket));
-        Ok(link)
-    }
-
-    /// Opens the WebSocket at a session's stream address.
-    async fn open(&self, stream_url: &str) -> Result<WebSocket, Error> {
-        let wrong = |why: &str| {
-            let broker = self.broker.as_str();
-            Error::BrokerUnreachable(format!("{broker} answered {why}"))
-        };
-        // It is reached with TLS, unless it is on this machine, as its broker is.
-        let url = match stream_url.split_once("://") {
-            Some(("wss", rest)) => format!("https://{rest}"),
-            Some(("ws", rest)) if self.broker.is_this_machine() => format!("http://{rest}"),
-            _ => return Err(wrong("no address of a session's stream")),
-        };
-        let parsed = url::Url::parse(&url);
-        let parsed = parsed.map_err(|_| wrong("no address of a session's stream"))?;
-        if parsed.scheme() == "http" && !zae_tunnel_native::is_this_machine(&parsed) {
-            return Err(wrong("an address of a session's stream that has no TLS"));
-        }
-        let request = Request::get(url).body(Vec::new());
-        let mut request = request.map_err(|_| wrong("no address of a session's stream"))?;
-        ask_for_websocket(&mut request);
-        let lost = Error::SessionLost;
-        let (answer, socket) = self
-            .http
-            .websocket(request)
-            .await
-            .map_err(|error| lost(error.0))?;
-        socket.ok_or_else(|| {
-            lost(match answer.status() {
-                StatusCode::SWITCHING_PROTOCOLS => "its stream is no WebSocket".into(),
-                status => format!("its stream answered {}", status.as_u16()),
-            })
-        })
+    /// Opens a stream to a mapping.
+    pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
+        let session = self.session(target).await?;
+        session.granted(self, &target.mapping).await?;
+        Ok(Stream(session.open(&target.mapping)?))
     }
 }
 
-/// Carries a session until nobody uses it, or it is over.
-async fn carry(mut driver: Driver, mut socket: WebSocket) {
-    loop {
-        match driver.next(Some(&mut socket)).await {
-            Happened::Unused | Happened::Ended(_) => break,
-            // A session goes on over another connection once there is something to ask
-            // for one with.
-            Happened::Reconnect => driver.handle(Input::Lost),
-            Happened::Event(_) | Happened::Opened { .. } => {}
-        }
-    }
-    drop(driver);
-    socket.close().await;
-}
-
-/// Why the agent did not let the client in.
-fn ended(error: tunnel::Error) -> Error {
-    match error {
-        tunnel::Error::Refused(reason) => Error::Refused(reason),
-        // AWS takes a session for a box that has just gone, and no agent is there.
-        tunnel::Error::Session(session::Error::HandshakeTimedOut) | tunnel::Error::TimedOut => {
-            Error::TunnelOffline("its agent does not answer".into())
-        }
-        tunnel::Error::UnusableGrant => {
-            Error::BrokerUnreachable("the broker gave a grant that cannot be used".into())
-        }
-        error => Error::SessionLost(words(&error.to_string(), None)),
+impl Stream {
+    /// Carries a connection, until both ways are done.
+    pub(crate) async fn carry(&self, connection: TcpStream) -> io::Result<()> {
+        carry(&self.0, connection).await.map_err(named)
     }
 }
 
-fn not_opened(error: CallError) -> Error {
-    Error::SessionLost(error.to_string())
+/// A mapping, by its tunnel's name and its own.
+pub(crate) fn target(tunnel: &str, mapping: &str) -> Result<Target, Error> {
+    let invalid = |name: &str, why: String| Error::InvalidName(format!("{name:?}: {why}"));
+    Ok(Target {
+        tunnel: tunnel
+            .parse::<TunnelName>()
+            .map_err(|error| invalid(tunnel, error.to_string()))?,
+        mapping: mapping
+            .parse::<MappingName>()
+            .map_err(|error| invalid(mapping, error.to_string()))?,
+    })
 }
-
 impl Error {
     /// The error that one of a [`Stream`]'s has inside.
     pub fn of(error: &io::Error) -> Option<&Error> {

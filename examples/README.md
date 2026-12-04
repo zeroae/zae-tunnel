@@ -29,7 +29,7 @@ A Rust test runs the app in its own process with `TestApp::start(Ports::default(
 
 ## Rust
 
-`rust/` is a program that calls `Client::connect` and talks to an app on a box, here the test app's `echo`. It shows what crossed the network meanwhile: its client calls a relay in the same program, which calls the broker in its place and keeps a copy of what the client's WebSocket carries. A program of your own gives the client the broker's URL, and needs no relay.
+`rust/` is a program that calls `Client::connect` or `Client::listen`. The first talks to an app on a box, here the test app's `echo`, and shows what crossed the network meanwhile: its client calls a relay in the same program, which calls the broker in its place and keeps a copy of what the client's WebSocket carries. A program of your own gives the client the broker's URL, and needs no relay.
 
 Against a deployment, where `$URL` is its broker's, `$box` the folder of a box with a tunnel named `home`, and `$me` a folder that the tunnel's owner signs in with:
 
@@ -62,3 +62,21 @@ tunnel offline: ...
 $ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example "$URL" home ghost   # the broker's copy has it alone
 refused: mapping unknown
 ```
+
+### Listening
+
+With `listen` it opens a port of this machine for each mapping it is given. Any program on the machine can use the ports. It also counts the sessions and the further grants that its client asked the broker for: once at the start, again at each line of its standard input, and once more when that has ended (Ctrl+D) and it has opened a stream to each mapping with `Client::connect`. Here the box has a mapping to the test app's `http` too:
+
+```console
+$ ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home http 9001          # the test app has --http 9001
+$ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example listen "$URL" home http echo
+http 127.0.0.1:40127
+echo 127.0.0.1:40128
+sessions started: 0, further grants: 0
+                                                # Enter, after: curl http://127.0.0.1:40127/source/24
+sessions started: 1, further grants: 0
+                                                # Ctrl+D
+sessions started: 1, further grants: 1
+```
+
+`zae-tunnel connect "$URL" home http` opens one such port from the command line, and prints where it is.

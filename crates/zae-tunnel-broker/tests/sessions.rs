@@ -9,6 +9,7 @@ mod gateway;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use aws_sdk_dynamodb::types::AttributeValue;
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use emulator::{Answer, Deployment, NOISE, TUNNEL_X, jwk};
 use faults::{Fault, SECRET};
@@ -473,6 +474,183 @@ async fn a_session_is_recorded_for_its_owner_and_holds_no_token() {
     // A person's tunnels are listed as before, and another has nothing of it.
     assert_eq!(deployment.list(ALICE).await.len(), 1);
     assert_eq!(deployment.session_records(BOB).await, []);
+}
+
+/// Asks for a grant for a mapping within a session.
+async fn further(deployment: &Deployment, person: &str, session: &str, mapping: &str) -> Answer {
+    let request = json!({"session": session, "mapping": mapping});
+    deployment.call(person, "POST", "/grants", &request).await
+}
+
+/// A session to a tunnel of a person's, by what the broker calls it.
+async fn started(deployment: &Deployment, person: &str, tunnel: &str) -> String {
+    let answer = start(deployment, person, &request(tunnel, "web")).await;
+    assert_eq!(answer.status, 201, "{answer:?}");
+    answer.body["session"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_further_grant_is_for_another_mapping_within_the_session_and_starts_nothing() {
+    let deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    let code = deployment.reported(ALICE, "home", &node).await;
+    let session = started(&deployment, ALICE, "home").await;
+    // The box has another since the session started.
+    deployment
+        .report_mappings(&code, ALICE, &["web", "ssh"])
+        .await;
+    let before = deployment.session_records(ALICE).await;
+    let asked = now();
+
+    let answer = further(&deployment, ALICE, &session, "ssh").await;
+
+    assert_eq!(answer.status, 201, "{answer:?}");
+    // Nothing else, and nothing that opens a session.
+    let members: Vec<_> = answer.body.as_object().unwrap().keys().collect();
+    assert_eq!(members, ["grant"]);
+    let grant = granted(&deployment, &answer).await;
+    assert_eq!(grant.tunnel, code.tunnel.as_str());
+    assert_eq!(grant.mapping, "ssh");
+    assert_eq!(grant.owner, format!("user:{ALICE}"));
+    assert_eq!(
+        serde_json::to_value(grant.client_key).unwrap(),
+        jwk(CLIENT_X)
+    );
+    assert_eq!(grant.protocol, Protocol::NoiseIk);
+    let lives = grant.expires - asked;
+    assert!((3600..=3610).contains(&lives), "{lives}");
+    // As many as before, and as they were.
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
+    assert_eq!(deployment.session_records(ALICE).await, before);
+
+    // Another for the same one is given too.
+    for mapping in ["web", "ssh"] {
+        let answer = further(&deployment, ALICE, &session, mapping).await;
+        assert_eq!(answer.status, 201, "{answer:?}");
+    }
+    assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
+}
+
+#[tokio::test]
+async fn a_further_grant_is_refused_for_a_session_that_is_not_the_callers_with_one_answer() {
+    let deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    deployment.reported(ALICE, "home", &node).await;
+    deployment.reported(BOB, "home", &node).await;
+    let alices = started(&deployment, ALICE, "home").await;
+    let bobs = started(&deployment, BOB, "home").await;
+    // Nobody was given one that nobody knows the outcome of.
+    deployment.faults.set("StartSession", Fault::LostOnce);
+    let lost = start(&deployment, ALICE, &request("home", "web")).await;
+    assert_eq!(lost.status, 503, "{lost:?}");
+    let records = deployment.session_records(ALICE).await;
+    let unknown = records.iter().find(|record| record.aws_id().is_none());
+    let unknown = unknown.unwrap().id.to_string();
+
+    let mut refused = Vec::new();
+    for session in [
+        &*bobs,
+        &unknown,
+        "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11",
+        "",
+        // More than a key of the table's can be.
+        &"a".repeat(1025),
+    ] {
+        refused.push(further(&deployment, ALICE, session, "web").await);
+    }
+
+    for answer in &refused {
+        assert_eq!(answer.status, 404, "{answer:?}");
+        assert_eq!(answer.body["error"], "no_such_session");
+        assert_eq!(answer, &refused[0]);
+    }
+    // Whatever a caller says of who they are.
+    let body = json!({"session": bobs, "mapping": "web"}).to_string();
+    let mut event = event(ALICE, "POST", "/grants", &body);
+    event["headers"]["x-owner"] = BOB.into();
+    event["rawQueryString"] = format!("owner={BOB}&sub={BOB}").into();
+    assert_eq!(deployment.event(&event).await, refused[0]);
+    // They are there for who has them.
+    for (person, session) in [(ALICE, alices), (BOB, bobs)] {
+        let answer = further(&deployment, person, &session, "web").await;
+        assert_eq!(answer.status, 201, "{answer:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_further_grant_is_refused_for_a_mapping_that_is_not_the_sessions_tunnels() {
+    let deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    let home = deployment.reported(ALICE, "home", &node).await;
+    let desk = deployment.reported(ALICE, "desk", &node).await;
+    deployment.report_mappings(&desk, ALICE, &["ssh"]).await;
+    let session = started(&deployment, ALICE, "home").await;
+    let refused = async |mapping: &str| {
+        let answer = further(&deployment, ALICE, &session, mapping).await;
+        assert_eq!(answer.status, 404, "{mapping} {answer:?}");
+        assert_eq!(answer.body["error"], "no_such_mapping", "{mapping}");
+    };
+
+    // Her own, and another tunnel's.
+    refused("ssh").await;
+    refused("nowhere").await;
+    // The box decides.
+    deployment.report_mappings(&home, ALICE, &["ssh"]).await;
+    refused("web").await;
+
+    // The name is another tunnel's now, which has that mapping.
+    deployment.report_mappings(&home, ALICE, &["web"]).await;
+    let answer = further(&deployment, ALICE, &session, "web").await;
+    assert_eq!(answer.status, 201, "{answer:?}");
+    let another = AttributeValue::S("another-tunnel".into());
+    deployment.change(&home, ALICE, "id", another).await;
+    refused("web").await;
+}
+
+#[tokio::test]
+async fn a_further_grant_that_is_not_asked_for_as_one_is_refused_with_the_reason() {
+    let deployment = Deployment::new().await;
+    for (body, reason) in [
+        ("", "EOF"),
+        ("{}", "`session`"),
+        (r#"{"session":"one"}"#, "`mapping`"),
+        (r#"{"session":1,"mapping":"web"}"#, "expected a string"),
+        (r#"{"session":"one","mapping":"Web"}"#, "a mapping's name"),
+        (
+            &json!({"session": "one", "mapping": "web", "more": "a".repeat(5000)}).to_string(),
+            "4096 bytes",
+        ),
+    ] {
+        let event = event(ALICE, "POST", "/grants", body);
+        let answer = deployment.event(&event).await;
+        assert_eq!(answer.status, 400, "{body:.40} {answer:?}");
+        assert_eq!(answer.body["error"], "invalid_request");
+        let message = answer.body["message"].as_str().unwrap();
+        assert!(message.contains(reason), "{body:.40} {message}");
+    }
+}
+
+#[tokio::test]
+async fn a_further_grant_that_aws_does_not_sign_tells_the_caller_nothing_of_it() {
+    for call in ["Query", "GetPublicKey", "Sign"] {
+        let mut deployment = online().await;
+        let session = started(&deployment, ALICE, "home").await;
+        // A broker that has not asked for the key yet.
+        deployment.grants_live(Duration::from_secs(3600));
+        deployment.faults.set(call, Fault::Refused);
+
+        let answer = further(&deployment, ALICE, &session, "web").await;
+
+        assert_eq!(answer.status, 503, "{call} {answer:?}");
+        assert_eq!(answer.body["error"], "unavailable");
+        for internal in SECRET.split(", ").chain([call, "Exception"]) {
+            assert!(!answer.body.to_string().contains(internal), "{answer:?}");
+        }
+        deployment.faults.clear();
+        let answer = further(&deployment, ALICE, &session, "web").await;
+        assert_eq!(answer.status, 201, "{call} {answer:?}");
+        assert_eq!(sessions(&deployment, ALICE).await, (1, 1), "{call}");
+    }
 }
 
 /// The calls to AWS that a start makes, in their order but for the first two and the two

@@ -108,6 +108,29 @@ ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run   # a newer zae-tunnel is needed: ...
 lowest 0.1.0
 ```
 
+### How many sessions a broker started
+
+The broker keeps a record of each session that it starts, and leaves it when the session ends. To count those of a tunnel's owner, with the AWS credentials of a person of the account and `$box` the folder of the box:
+
+```bash
+tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
+owner=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
+  --key-condition-expression 'id = :id' \
+  --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
+  --query 'Items[0].pk.S' --output text)
+starts() {
+  aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --consistent-read \
+    --key-condition-expression 'pk = :pk AND begins_with(sk, :sk)' \
+    --filter-expression 'tunnel = :tunnel' \
+    --expression-attribute-values "$(jq -nc --arg pk "$owner" --arg tunnel "$tunnel" \
+      '{":pk": {S: $pk}, ":sk": {S: "session#"}, ":tunnel": {S: $tunnel}}')" \
+    --select COUNT --query Count --output text
+}
+starts
+```
+
+The difference between two counts is the number of sessions that were started between them.
+
 ### Which sessions a broker may start
 
 A deployment's broker may start a session to a node that has the deployment's tag, with the deployment's document, and AWS refuses its role any other. Nobody but the Lambda assumes that role, so the test deployment has another, `PowerUserPB-zae-tunnel-test-session-check-us-east-1`, with what the broker's policy says of starting sessions and nothing else. Whoever of the account may assume roles may assume it. To check, with the AWS credentials of such a person and a registered tunnel, whose folder is `$box`:

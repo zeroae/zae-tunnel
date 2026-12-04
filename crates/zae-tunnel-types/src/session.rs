@@ -48,6 +48,27 @@ impl fmt::Debug for StartedSession {
     }
 }
 
+/// What a client asks the broker for a further grant with, within a session it has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantRequest {
+    pub session: SessionId,
+    /// The name of a mapping of the session's tunnel.
+    pub mapping: MappingName,
+}
+
+/// A further grant. It is in no `Debug` print, as that of a started session is not.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FurtherGrant {
+    /// The signed grant.
+    pub grant: String,
+}
+
+impl fmt::Debug for FurtherGrant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FurtherGrant").finish_non_exhaustive()
+    }
+}
+
 /// What the broker calls a session.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
