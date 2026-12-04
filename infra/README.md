@@ -2,11 +2,11 @@
 
 The CDK app for zae-tunnel's own two deployments, test and real, and for what GitHub Actions and our own tests need. The published construct is a package of its own, in `packages/zae-tunnel-cdk`.
 
-| Stack                       | What it is                                                                                                                                                |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable, and its grants live two minutes. It holds the user and the role of the run of the examples |
-| `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address                                                          |
-| `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                                                                                 |
+| Stack                       | What it is                                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zae-tunnel-test`           | The test deployment, on AWS's own addresses. It is disposable, and its grants live two minutes. It holds the users and the roles of the run of the examples and of the pairings |
+| `zae-tunnel-real`           | The real deployment. Its broker is `https://tunnel.dev.zeroae.com`, sign-in on Cognito's address                                                                                |
+| `zae-tunnel-github-actions` | The role that GitHub Actions deploys with                                                                                                                                       |
 
 All are in us-east-1. The two deployments share no name and no tag, and neither broker can start a session to the other's tunnels. The account is the one you are signed in to. It is bootstrapped for CDK and holds the permissions boundary `ZAEPowerUserBoundary`.
 
@@ -275,6 +275,26 @@ To run it from a machine, with the AWS credentials of a person of the account:
 ```sh
 cargo build --release -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
 AWS_PROFILE=<your profile> node scripts/examples/run.mjs target/release
+```
+
+## The pairings
+
+[`pairings.yml`](../.github/workflows/pairings.yml) runs our session layer with AWS's agent and client against the real service, with [`scripts/pairings/run.mjs`](../scripts/pairings/run.mjs): our client with AWS's agent, AWS's client with our agent, and ours with ours. [`upstream/README.md`](../upstream/README.md) says when it runs and what it reports. Its run is on a runner of GitHub's, which runs AWS's agent in Docker.
+
+The test deployment holds what it needs, and the construct holds none of it:
+
+- the user `pairings@example.invalid`, as the examples' run has its own, so that neither run removes the other's tunnel;
+- the role `PowerUserPB-zae-tunnel-test-pairings-node-us-east-1`, which AWS's agent registers with: the heartbeat and the four `ssmmessages` channel calls, as a tunnel's node has, without the call to the broker;
+- the role `PowerUserPB-zae-tunnel-test-pairings-us-east-1`, which only a job of `pairings.yml` on `main` may assume. Besides what the examples' role may do, it may create an activation with the tag `zae-tunnel-pairing` and the node role above, and delete activations; deregister a node with that tag; start a session, with AWS's document `AWS-StartPortForwardingSession` alone, to such a node or to one of the test deployment's; and end a session it started. Our agent serves such a session only to a mapping whose plain access is on.
+
+**The run's job may ask GitHub for a token while it runs programs built from dependencies,** as the examples' run does, and also AWS's agent and client, downloaded from AWS. What a hostile one could reach is what the pairings' role allows: besides what the examples' role allows, a session to a node of the test deployment's, which reaches a mapping with plain access alone, and the activations of the account.
+
+To run it from a machine with Linux and Docker, with the AWS credentials of a person of the account, once the stack holds the above:
+
+```sh
+cargo build --release -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-pairing
+AWS_PROFILE=<your profile> node scripts/pairings/run.mjs target/release /tmp/pairings \
+  "$(cat upstream/aws-agent/version.txt)" "$(cat upstream/aws-client/version.txt)"
 ```
 
 ## The real deployment

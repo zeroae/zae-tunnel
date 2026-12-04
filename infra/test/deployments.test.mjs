@@ -1,7 +1,8 @@
 // What our own deployments' templates hold.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { App } from "aws-cdk-lib";
+import { Broker } from "@zeroae/zae-tunnel-cdk";
+import { App, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { deployments } from "../deployments.ts";
 
@@ -24,7 +25,14 @@ const ids = ["test", "real"];
 
 /** The roles of a deployment's stack, which a managed policy each is for. */
 const roles = {
-  test: ["node", "broker", "session-check", "examples"],
+  test: [
+    "node",
+    "broker",
+    "session-check",
+    "examples",
+    "pairings-node",
+    "pairings",
+  ],
   real: ["node", "broker"],
 };
 
@@ -394,4 +402,234 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
       Resource: "*",
     },
   ]);
+});
+
+/** A resource of the test deployment's, by its type and its name. */
+const testNamed = (type, name) => {
+  const { Resources } = template("zae-tunnel-test");
+  return Object.entries(Resources).find(
+    ([, { Type, Properties }]) =>
+      Type === type &&
+      (Properties.RoleName ?? Properties.ManagedPolicyName) === name,
+  );
+};
+
+test("the pairings' run signs in as a user of its own, and is told its user and the node role of AWS's agent", () => {
+  const { Resources, Outputs } = template("zae-tunnel-test");
+  const [pool] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::Cognito::UserPool",
+  );
+  const users = Object.values(Resources)
+    .filter(({ Type }) => Type === "AWS::Cognito::UserPoolUser")
+    .map(({ Properties }) => Properties);
+  const [nodeRole] = testNamed(
+    "AWS::IAM::Role",
+    "PowerUserPB-zae-tunnel-test-pairings-node-us-east-1",
+  );
+
+  // Not the examples' user, whose tunnels the examples' run removes.
+  assert.deepEqual(
+    users.map(({ Username }) => Username),
+    ["examples@example.invalid", "pairings@example.invalid"],
+  );
+  assert.deepEqual(users[1], {
+    UserPoolId: { Ref: pool },
+    Username: "pairings@example.invalid",
+    UserAttributes: [
+      { Name: "email", Value: "pairings@example.invalid" },
+      { Name: "email_verified", Value: "true" },
+    ],
+    MessageAction: "SUPPRESS",
+  });
+  assert.equal(Outputs.PairingsUser.Value, "pairings@example.invalid");
+  assert.deepEqual(Outputs.PairingsUserPoolId.Value, { Ref: pool });
+  assert.deepEqual(Outputs.PairingsNodeRole.Value, { Ref: nodeRole });
+});
+
+test("AWS's agent registers with a role as small as a tunnel's node's, without the call to the broker", () => {
+  const name = "PowerUserPB-zae-tunnel-test-pairings-node-us-east-1";
+  const [, role] = testNamed("AWS::IAM::Role", name);
+  const [policyId, policy] = testNamed("AWS::IAM::ManagedPolicy", name);
+
+  assert.deepEqual(role.Properties.AssumeRolePolicyDocument.Statement, [
+    {
+      Action: "sts:AssumeRole",
+      Effect: "Allow",
+      Principal: { Service: "ssm.amazonaws.com" },
+      Condition: {
+        StringEquals: { "aws:SourceAccount": { Ref: "AWS::AccountId" } },
+      },
+    },
+  ]);
+  assert.deepEqual(role.Properties.ManagedPolicyArns, [{ Ref: policyId }]);
+  assert.deepEqual(policy.Properties.PolicyDocument.Statement, [
+    {
+      Action: [
+        "ssm:UpdateInstanceInformation",
+        "ssmmessages:CreateControlChannel",
+        "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel",
+        "ssmmessages:OpenDataChannel",
+      ],
+      Effect: "Allow",
+      Resource: "*",
+    },
+  ]);
+});
+
+test("the pairings' role is GitHub Actions' in the pairings' workflow on main alone, and reaches AWS's agent's node and the test deployment's with AWS's document for a port", () => {
+  const { Resources } = template("zae-tunnel-test");
+  const name = "PowerUserPB-zae-tunnel-test-pairings-us-east-1";
+  const [, role] = testNamed("AWS::IAM::Role", name);
+  const [policyId, policy] = testNamed("AWS::IAM::ManagedPolicy", name);
+  const [nodeRole] = testNamed(
+    "AWS::IAM::Role",
+    "PowerUserPB-zae-tunnel-test-pairings-node-us-east-1",
+  );
+  const [pool] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::Cognito::UserPool",
+  );
+  const issuer = "token.actions.githubusercontent.com";
+  const ssm = (account, resource) => ({
+    "Fn::Join": [
+      "",
+      account
+        ? [
+            "arn:",
+            { Ref: "AWS::Partition" },
+            ":ssm:us-east-1:",
+            { Ref: "AWS::AccountId" },
+            `:${resource}`,
+          ]
+        : ["arn:", { Ref: "AWS::Partition" }, `:ssm:us-east-1::${resource}`],
+    ],
+  });
+  const tagged = { Null: { "ssm:resourceTag/zae-tunnel-pairing": "false" } };
+  const tagging = { Null: { "aws:RequestTag/zae-tunnel-pairing": "false" } };
+  const checked = {
+    BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" },
+  };
+  const nodeArn = { "Fn::GetAtt": [nodeRole, "Arn"] };
+
+  assert.deepEqual(role.Properties.AssumeRolePolicyDocument.Statement, [
+    {
+      Action: "sts:AssumeRoleWithWebIdentity",
+      Effect: "Allow",
+      Principal: {
+        Federated: {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              { Ref: "AWS::Partition" },
+              ":iam::",
+              { Ref: "AWS::AccountId" },
+              `:oidc-provider/${issuer}`,
+            ],
+          ],
+        },
+      },
+      Condition: {
+        StringEquals: {
+          [`${issuer}:aud`]: "sts.amazonaws.com",
+          [`${issuer}:sub`]:
+            "repo:zeroae@11018406/zae-tunnel@1480117930:ref:refs/heads/main",
+          [`${issuer}:job_workflow_ref`]:
+            "zeroae/zae-tunnel/.github/workflows/pairings.yml@refs/heads/main",
+        },
+      },
+    },
+  ]);
+  assert.deepEqual(role.Properties.ManagedPolicyArns, [{ Ref: policyId }]);
+  assert.deepEqual(policy.Properties.PolicyDocument.Statement, [
+    {
+      Action: "cognito-idp:AdminSetUserPassword",
+      Effect: "Allow",
+      Resource: { "Fn::GetAtt": [pool, "Arn"] },
+    },
+    {
+      Action: "cloudformation:DescribeStacks",
+      Effect: "Allow",
+      Resource: { Ref: "AWS::StackId" },
+    },
+    {
+      Action: [
+        "ssm:DeleteActivation",
+        "ssm:DescribeActivations",
+        "ssm:DescribeInstanceInformation",
+        "ssm:DescribeSessions",
+      ],
+      Effect: "Allow",
+      Resource: "*",
+    },
+    {
+      Action: "ssm:CreateActivation",
+      Condition: tagging,
+      Effect: "Allow",
+      Resource: "*",
+    },
+    {
+      Action: "ssm:AddTagsToResource",
+      Condition: tagging,
+      Effect: "Allow",
+      Resource: nodeArn,
+    },
+    {
+      Action: "iam:PassRole",
+      Condition: {
+        StringEquals: { "iam:PassedToService": "ssm.amazonaws.com" },
+      },
+      Effect: "Allow",
+      Resource: nodeArn,
+    },
+    {
+      Action: "ssm:DeregisterManagedInstance",
+      Condition: tagged,
+      Effect: "Allow",
+      Resource: ssm(true, "managed-instance/*"),
+    },
+    {
+      Action: "ssm:StartSession",
+      Condition: { ...tagged, ...checked },
+      Effect: "Allow",
+      Resource: ssm(true, "managed-instance/*"),
+    },
+    {
+      Action: "ssm:StartSession",
+      Condition: {
+        StringEquals: { "ssm:resourceTag/zae-tunnel-deployment": "test" },
+        ...checked,
+      },
+      Effect: "Allow",
+      Resource: ssm(true, "managed-instance/*"),
+    },
+    {
+      Action: "ssm:StartSession",
+      Effect: "Allow",
+      Resource: ssm(false, "document/AWS-StartPortForwardingSession"),
+    },
+    {
+      Action: "ssm:TerminateSession",
+      Condition: {
+        StringEquals: {
+          "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}",
+        },
+      },
+      Effect: "Allow",
+      Resource: ssm(true, "session/*"),
+    },
+  ]);
+});
+
+test("the construct holds nothing of the pairings', which our CDK app alone has", () => {
+  const app = new App();
+  const stack = new Stack(app, "bare", { env: { region: "us-east-1" } });
+  new Broker(stack, "Bare");
+  const text = JSON.stringify(Template.fromStack(stack).toJSON());
+
+  assert.doesNotMatch(text, /pairing|AWS-StartPortForwardingSession/i);
+  assert.match(
+    JSON.stringify(template("zae-tunnel-test")),
+    /PowerUserPB-zae-tunnel-test-pairings-us-east-1/,
+  );
 });
