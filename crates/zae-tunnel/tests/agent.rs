@@ -103,6 +103,18 @@ impl Agent {
         assert!(found.await.is_ok(), "no {line:?} in {lines:?}");
         lines
     }
+
+    /// Starts a session to its one tunnel once its control channel is open: it says that
+    /// the tunnel is online before then, and a session that is started in between reaches
+    /// nobody.
+    async fn start_session(&mut self, aws: &Aws, tunnel: &str) {
+        self.until(&format!("{tunnel}: online")).await;
+        aws.until("its control channel is open", |state| {
+            !state.online.is_empty()
+        })
+        .await;
+        aws.start_session("a@example.com-1", "Port");
+    }
 }
 
 #[tokio::test]
@@ -443,13 +455,8 @@ async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
     let mut command = program(&aws, home.path(), &["run"]);
     command.env("ZAE_TUNNEL_UNHEARD", "1");
     let mut agent = Agent::of(&mut command);
-    agent.until("home: online").await;
-    aws.until("its control channel is open", |state| {
-        !state.online.is_empty()
-    })
-    .await;
 
-    aws.start_session("a@example.com-1", "Port");
+    agent.start_session(&aws, "home").await;
 
     // Well before its handshake would have taken too long.
     let line = "home: let nobody into a session: its client was not heard from for too long";
