@@ -14,6 +14,9 @@ export const BASE = "http://localhost/";
 /** The statuses whose response has no body. */
 const NO_BODY = [204, 205, 304];
 
+/** The most of a request's body that is given to the exchange at once. */
+const PIECE = 64 * 1024;
+
 /** How many pieces of a body wait to be read before nothing more is read. */
 const WAITING = 16;
 
@@ -119,7 +122,8 @@ class Fetching {
   /** Gives the exchange what fits of the request's body. */
   #fill(): void {
     while (this.#pending.length > 0) {
-      const taken = this.#exchange.write(this.#pending);
+      // No more than an exchange takes at once, which is copied into the core's memory.
+      const taken = this.#exchange.write(this.#pending.subarray(0, PIECE));
       if (taken === 0) return;
       this.#pending = this.#pending.subarray(taken);
     }
