@@ -193,3 +193,29 @@ test("in Node a session has no idle limit unless the app gives one", async (t) =
     null,
   );
 });
+
+test("a fetch aborted while its stream opens lets go of the stream, and the idle limit still ends the session", async (t) => {
+  const { deployment, client } = await ends(t, { idleLimit: 300 });
+  const { fetch } = client.mapping("home", "http");
+
+  const abort = new AbortController();
+  const asked = fetch("/source/10", { signal: abort.signal });
+  abort.abort();
+  await assert.rejects(asked, { name: "AbortError" });
+  assert.equal(deployment.asked["/sessions"].length, 1);
+
+  await sleep(700);
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
+});
+
+test("a WebSocket closed with a reason and no code closes with 1000, as a browser's does", async (t) => {
+  const { client } = await ends(t);
+  const { WebSocket } = client.mapping("home", "http");
+  const socket = new WebSocket("/websocket");
+  await next(socket, "open");
+
+  socket.close(undefined, "done");
+  const closed = await next(socket, "close");
+  assert.equal(closed.code, 1000);
+  assert.equal(closed.reason, "done");
+});

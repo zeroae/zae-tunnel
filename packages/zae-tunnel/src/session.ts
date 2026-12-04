@@ -242,6 +242,9 @@ export class Session {
 
   /** Has the agent hold a grant for a mapping. */
   async granted(mapping: string): Promise<void> {
+    if (this.#driver.ended !== undefined) {
+      throw new TunnelError("session lost", words(this.#driver.ended));
+    }
     if (this.#driver.core.holdsGrant(mapping)) return;
     let granting = this.#granting.get(mapping);
     if (granting === undefined) {

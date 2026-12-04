@@ -219,7 +219,11 @@ export class TunnelWebSocket extends EventTarget {
       return;
     }
     this.#state = CLOSING;
-    this.#closing = { code, reason };
+    // With a reason and no code, the code is 1000, as the WHATWG's WebSocket has it.
+    this.#closing = {
+      code: code ?? (reason === "" ? undefined : 1000),
+      reason,
+    };
     this.#carrier?.pump();
   }
 

@@ -45,12 +45,19 @@ export async function listen(
     serve(connection, () => open(target), onError),
   );
   await new Promise<void>((resolve, reject) => {
-    server.once("error", (error) => {
+    const failed = (error: Error) => {
       const at = host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
       reject(new TunnelError("port unavailable", `${at}: ${error.message}`));
+    };
+    server.once("error", failed);
+    server.listen({ host, port, exclusive: true }, () => {
+      server.off("error", failed);
+      resolve();
     });
-    server.listen({ host, port, exclusive: true }, resolve);
   });
+  // A connection that could not be taken, as when the process is out of file
+  // descriptors, is that connection's loss alone: the port stays.
+  server.on("error", () => {});
   const address = server.address();
   if (address === null || typeof address === "string") {
     throw new TunnelError("port unavailable", `${host}: no address`);
@@ -92,9 +99,8 @@ async function serve(
     connection.resetAndDestroy();
     if (isTunnelError(error)) onError(error);
   });
-  connection.on("close", () => {
-    if (!stream.writableFinished) stream.destroy();
-  });
+  // What comes in for a connection that is gone is for nobody, whatever it sent.
+  connection.on("close", () => stream.destroy());
   connection.pipe(stream);
   stream.pipe(connection);
 }

@@ -219,6 +219,9 @@ export class Driver {
 
   /** Opens a stream to a mapping, which can be written to at once. */
   open(mapping: string): DriverStream {
+    if (this.#freed || this.ended !== undefined) {
+      throw new TunnelError("session lost", words(this.ended ?? "it ended"));
+    }
     const id = this.core.open(mapping);
     const stream = new DriverStream(this, id);
     this.#streams.set(id, stream);

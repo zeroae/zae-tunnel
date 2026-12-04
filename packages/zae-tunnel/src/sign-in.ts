@@ -67,6 +67,11 @@ export interface PageSignInOptions {
  *
  * The token is asked for the broker alone (RFC 8707's `resource`), and its refresh token
  * is sent only where the sign-in got it.
+ *
+ * A page that lets its person choose the broker, rather than naming its own, gives each
+ * broker a redirect address of its own: where two share one, a broker that somebody
+ * else runs can have the person sign in at a real user pool and take the code that it
+ * sends back (OAuth's mix-up, RFC 9700, section 4.4).
  */
 export class PageSignIn {
   /** The broker's URL. */
@@ -78,6 +83,8 @@ export class PageSignIn {
   #server: Promise<Server> | undefined;
   #held: { token: string; renew: number } | undefined;
   #renewing: Promise<string> | undefined;
+  /** Counts the sign-outs: what was asked for before one is not kept after it. */
+  #signOuts = 0;
 
   constructor(broker: string, options: PageSignInOptions = {}) {
     this.broker = brokerUrl(broker).origin;
@@ -161,8 +168,9 @@ export class PageSignIn {
         words(error ?? "no code", description),
       );
     }
+    const signOuts = this.#signOuts;
     const server = await this.#serverOf();
-    const tokens = await this.#token(server.token, server, {
+    const tokens = await this.#token(signOuts, server.token, server, {
       grant_type: "authorization_code",
       code,
       redirect_uri: pending.redirect,
@@ -189,13 +197,17 @@ export class PageSignIn {
   readonly accessToken = (): string | Promise<string> => {
     const held = this.#held;
     if (held !== undefined && Date.now() < held.renew) return held.token;
-    this.#renewing ??= this.#renew().finally(() => {
-      this.#renewing = undefined;
-    });
+    if (this.#renewing === undefined) {
+      const renewing = this.#renew().finally(() => {
+        if (this.#renewing === renewing) this.#renewing = undefined;
+      });
+      this.#renewing = renewing;
+    }
     return this.#renewing;
   };
 
   async #renew(): Promise<string> {
+    const signOuts = this.#signOuts;
     const signedIn = this.#kept().signedIn;
     if (signedIn === undefined) {
       this.#held = undefined;
@@ -205,11 +217,16 @@ export class PageSignIn {
       );
     }
     const server = await this.#serverOf();
-    const tokens = await this.#token(new URL(signedIn.tokenEndpoint), server, {
-      grant_type: "refresh_token",
-      refresh_token: signedIn.refreshToken,
-      client_id: signedIn.clientId,
-    });
+    const tokens = await this.#token(
+      signOuts,
+      new URL(signedIn.tokenEndpoint),
+      server,
+      {
+        grant_type: "refresh_token",
+        refresh_token: signedIn.refreshToken,
+        client_id: signedIn.clientId,
+      },
+    );
     if (tokens.refreshToken !== undefined) {
       this.#keep({
         ...this.#kept(),
@@ -226,6 +243,8 @@ export class PageSignIn {
    */
   async signOut(): Promise<void> {
     const signedIn = this.#kept().signedIn;
+    this.#signOuts += 1;
+    this.#renewing = undefined;
     this.#held = undefined;
     this.#keep({});
     if (signedIn?.revocationEndpoint === undefined) return;
@@ -254,8 +273,12 @@ export class PageSignIn {
     }
   }
 
-  /** Asks the token endpoint, and holds the access token it gives. */
+  /**
+   * Asks the token endpoint, and holds the access token it gives, unless the tab signed
+   * out since `signOuts` were counted.
+   */
   async #token(
+    signOuts: number,
     endpoint: URL,
     server: Server,
     form: Record<string, string>,
@@ -297,6 +320,9 @@ export class PageSignIn {
         "sign-in needed",
         `${endpoint} gave no access token that the broker takes`,
       );
+    }
+    if (signOuts !== this.#signOuts) {
+      throw new TunnelError("sign-in needed", "the tab signed out meanwhile");
     }
     const lasts = (Number(body.expires_in) || 0) * 1000;
     this.#held = { token, renew: asked + lasts - EARLY };

@@ -1,7 +1,7 @@
 // What a listener is before anything connects to it, against a stand-in for a
 // deployment. What connects is tested with an agent at the other end, in joined.test.mjs.
 import assert from "node:assert/strict";
-import { createServer, connect as tcp } from "node:net";
+import { createServer, Server, connect as tcp } from "node:net";
 import { test } from "node:test";
 import { Client } from "../dist/index.js";
 import { Deployment, TOKEN } from "./stand-in.mjs";
@@ -108,3 +108,32 @@ function reach(host, port) {
     socket.once("error", reject);
   });
 }
+
+test("a listener's port stays through errors in taking connections", async (t) => {
+  const { client } = await withClient(t);
+  // The listener's own server, as Node makes it.
+  const listen = Server.prototype.listen;
+  let server;
+  Server.prototype.listen = function (...rest) {
+    server = this;
+    return listen.apply(this, rest);
+  };
+  let listener;
+  try {
+    listener = await client.listen("home", "web");
+  } finally {
+    Server.prototype.listen = listen;
+  }
+
+  // As an accept fails when the process is out of file descriptors.
+  const emfile = Object.assign(new Error("accept EMFILE"), { code: "EMFILE" });
+  server.emit("error", emfile);
+  server.emit("error", emfile);
+
+  const socket = tcp({ host: listener.host, port: listener.port });
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  socket.destroy();
+});

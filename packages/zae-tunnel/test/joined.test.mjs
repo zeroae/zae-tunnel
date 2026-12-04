@@ -2,7 +2,7 @@
 // that stands in for a deployment's, and the WebSocket that it opens is the agent's own.
 // There is no AWS, and nothing that acts as its session service.
 import assert from "node:assert/strict";
-import { connect as tcp } from "node:net";
+import { createServer, connect as tcp } from "node:net";
 import { test } from "node:test";
 import { Client } from "../dist/index.js";
 import { Deployment, TOKEN } from "./stand-in.mjs";
@@ -316,4 +316,48 @@ test("a stream outlasts its grant while the broker gives fresh ones", async (t) 
     assert.deepEqual(asked, { session: "session-1", mapping: "echo" });
   }
   assert.ok(further.length >= 3 && further.length <= 6, `${further.length}`);
+});
+
+test("a connection that ends what it sends, and then closes before it read all, lets go of its stream", async (t) => {
+  // An app that sends far more than is read of it, whether or not its peer sends more.
+  const source = createServer({ allowHalfOpen: true }, async (socket) => {
+    socket.on("error", () => {});
+    const piece = Buffer.alloc(1 << 16, 7);
+    for (
+      let sent = 0;
+      sent < 64 << 20 && !socket.destroyed;
+      sent += piece.length
+    ) {
+      if (!socket.write(piece)) {
+        await new Promise((resolve) => socket.once("drain", resolve));
+      }
+    }
+    socket.end();
+  });
+  await new Promise((resolve) => source.listen(0, "127.0.0.1", resolve));
+  const deployment = await Deployment.start();
+  const client = new Client(deployment.url, () => TOKEN, { idleLimit: 300 });
+  t.after(async () => {
+    await client.close();
+    await deployment.stop();
+    source.close();
+  });
+  deployment.mapsTo("source", source.address().port);
+  const listener = await client.listen("home", "source");
+
+  const socket = await dial(listener);
+  socket.end("all that is sent");
+  await new Promise((resolve) =>
+    socket.once("data", () => {
+      // Nothing more is read of it.
+      socket.pause();
+      resolve();
+    }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  socket.destroy();
+
+  // With its stream let go of, the session has none, and ends at its idle limit.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
 });

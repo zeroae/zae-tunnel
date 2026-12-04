@@ -2,6 +2,8 @@
 // gives it its randomness, from `crypto.getRandomValues`, and the real time, as Unix
 // milliseconds with each call that needs it: an app's author supplies neither.
 
+import { TunnelError } from "./errors.js";
+
 /** What the module exports. */
 interface Exports {
   memory: WebAssembly.Memory;
@@ -212,9 +214,17 @@ export class Core {
     this.#core = 0;
   }
 
+  /** The core, which the module no longer holds once it was let go of. */
+  #live(): number {
+    if (this.#core === 0) {
+      throw new TunnelError("session lost", "its core was let go of");
+    }
+    return this.#core;
+  }
+
   #handle(kind: number, data: Uint8Array | string = ""): void {
     const length = give(this.#wasm, data);
-    if (this.#wasm.zt_handle(this.#core, now(), kind, length) !== 0) {
+    if (this.#wasm.zt_handle(this.#live(), now(), kind, length) !== 0) {
       throw new Error("the core cannot read what it was given");
     }
   }
@@ -253,7 +263,7 @@ export class Core {
 
   poll(): CoreOutput {
     const wasm = this.#wasm;
-    switch (wasm.zt_poll(this.#core, now())) {
+    switch (wasm.zt_poll(this.#live(), now())) {
       case 1:
         return { send: takenText(wasm) };
       case 2:
@@ -261,7 +271,7 @@ export class Core {
       case 3:
         return { event: takenJson(wasm) as CoreEvent };
       default: {
-        const until = wasm.zt_until(this.#core);
+        const until = wasm.zt_until(this.#live());
         return { wait: until < 0 ? undefined : until };
       }
     }
@@ -269,34 +279,34 @@ export class Core {
 
   /** The key the client's core made for the session, as a JWK. */
   clientKey(): unknown {
-    if (this.#wasm.zt_client_key(this.#core) !== 0) return undefined;
+    if (this.#wasm.zt_client_key(this.#live()) !== 0) return undefined;
     return takenJson(this.#wasm);
   }
 
   /** For how long the other end has not been heard, in milliseconds. */
   unheard(): number {
-    return this.#wasm.zt_unheard(this.#core, now());
+    return this.#wasm.zt_unheard(this.#live(), now());
   }
 
   isDelivered(): boolean {
-    return this.#wasm.zt_is_delivered(this.#core) === 1;
+    return this.#wasm.zt_is_delivered(this.#live()) === 1;
   }
 
   holdsGrant(mapping: string): boolean {
     const length = give(this.#wasm, mapping);
-    return this.#wasm.zt_holds_grant(this.#core, now(), length) === 1;
+    return this.#wasm.zt_holds_grant(this.#live(), now(), length) === 1;
   }
 
   furtherGrant(grant: string): void {
     const length = give(this.#wasm, grant);
-    if (this.#wasm.zt_further_grant(this.#core, now(), length) < 0) {
+    if (this.#wasm.zt_further_grant(this.#live(), now(), length) < 0) {
       failed(this.#wasm);
     }
   }
 
   open(mapping: string): number {
     const length = give(this.#wasm, mapping);
-    const stream = this.#wasm.zt_open(this.#core, now(), length);
+    const stream = this.#wasm.zt_open(this.#live(), now(), length);
     if (stream < 0) failed(this.#wasm);
     return stream;
   }
@@ -304,14 +314,14 @@ export class Core {
   /** Writes what fits, and says how much that was. */
   write(stream: number, bytes: Uint8Array): number {
     const length = give(this.#wasm, bytes);
-    const taken = this.#wasm.zt_write(this.#core, now(), stream, length);
+    const taken = this.#wasm.zt_write(this.#live(), now(), stream, length);
     if (taken < 0) failed(this.#wasm);
     return taken;
   }
 
   /** Up to so many bytes, or what says that there are none. */
   read(stream: number, most: number): Uint8Array | "waiting" | "ended" {
-    const read = this.#wasm.zt_read(this.#core, now(), stream, most);
+    const read = this.#wasm.zt_read(this.#live(), now(), stream, most);
     if (read === -2) return "waiting";
     if (read === -3) return "ended";
     if (read < 0) failed(this.#wasm);
@@ -319,21 +329,21 @@ export class Core {
   }
 
   finish(stream: number): void {
-    if (this.#wasm.zt_finish(this.#core, now(), stream) < 0) {
+    if (this.#wasm.zt_finish(this.#live(), now(), stream) < 0) {
       failed(this.#wasm);
     }
   }
 
   reset(stream: number): void {
-    this.#wasm.zt_reset(this.#core, now(), stream);
+    this.#wasm.zt_reset(this.#live(), now(), stream);
   }
 
   forget(stream: number): void {
-    this.#wasm.zt_forget(this.#core, stream);
+    this.#wasm.zt_forget(this.#live(), stream);
   }
 
   close(): void {
-    this.#wasm.zt_close(this.#core, now());
+    this.#wasm.zt_close(this.#live(), now());
   }
 }
 

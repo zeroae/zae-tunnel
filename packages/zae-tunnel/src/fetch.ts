@@ -63,7 +63,12 @@ export async function tunnelFetch(
     exchange.free();
     throw error;
   }
-  signal.throwIfAborted();
+  if (signal.aborted) {
+    stream.reset();
+    stream.release();
+    exchange.free();
+    signal.throwIfAborted();
+  }
   return new Promise((resolve, reject) => {
     new Fetching(request, exchange, stream, resolve, reject).start(
       streamed ? request.body?.getReader() : undefined,
