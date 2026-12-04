@@ -1,15 +1,19 @@
 //! What the example does: it connects to an app on a box that sends back what it gets,
-//! and shows what crossed the network meanwhile.
+//! and shows what crossed the network meanwhile. Or it [listens](Listening) for several
+//! mappings, and shows what that has the broker do.
 //!
 //! So that it can, its client calls a [relay](Relay) on this machine, which calls the
 //! broker and opens the session's stream address in the client's place, and keeps a copy
 //! of all that the client's WebSocket carries. A program of your own needs none of that:
-//! it gives [`Client::new`] the broker's URL, and [`Client::connect`] is all there is.
+//! it gives [`Client::new`] the broker's URL, and [`Client::connect`] or
+//! [`Client::listen`] is all there is.
 
+mod listening;
 mod relay;
 
 use std::{fmt, io};
 
+pub use listening::{Count, Listening};
 use relay::Relay;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
 use zae_tunnel_client::{AccessToken, Client, Error};

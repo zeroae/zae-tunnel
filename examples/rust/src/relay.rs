@@ -35,6 +35,8 @@ struct Shared {
 struct Seen {
     /// How many sessions the client asked for.
     sessions: usize,
+    /// And further grants.
+    further_grants: usize,
     /// Where the last one's stream is, and its token.
     stream_url: String,
     token: String,
@@ -71,6 +73,10 @@ impl Relay {
         self.0.seen().sessions
     }
 
+    pub fn further_grants(&self) -> usize {
+        self.0.seen().further_grants
+    }
+
     pub fn token(&self) -> String {
         self.0.seen().token.clone()
     }
@@ -104,8 +110,10 @@ async fn call(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let Ok(passed) = passed.body(body.to_bytes().to_vec()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if path == "/sessions" {
-        shared.seen().sessions += 1;
+    match path.as_str() {
+        "/sessions" => shared.seen().sessions += 1,
+        "/grants" => shared.seen().further_grants += 1,
+        _ => {}
     }
     let answer = match shared.http.exchange(passed).await {
         Ok(answer) => answer,

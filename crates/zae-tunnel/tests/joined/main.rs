@@ -22,7 +22,7 @@ use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
 use zae_tunnel_core::{session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
-use zae_tunnel_rust_example::{Shown, show};
+use zae_tunnel_rust_example::{Listening, Shown, show};
 
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
@@ -96,6 +96,42 @@ async fn the_example_shows_what_crossed() {
     ends.state().refusals.insert("/sessions", (409, refusal));
     let error = show(ends.client.broker(), token, "home", "echo").await;
     assert_eq!(error, Err(Error::TunnelOffline("why".into())));
+}
+
+#[tokio::test]
+async fn the_example_shows_what_listening_starts() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("http").await;
+    ends.maps_to_app("echo").await;
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let mappings = ["http".to_owned(), "echo".to_owned()];
+
+    let listening = Listening::start(ends.client.broker(), token, "home", &mappings, |_| {});
+    let listening = listening.await.unwrap();
+
+    let listeners = listening.listeners();
+    let names: Vec<_> = listeners.iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["http", "echo"]);
+    let counted = "sessions started: 0, further grants: 0";
+    assert_eq!(listening.count().to_string(), counted);
+    let answer = fetch(&listeners[0].1, "/source/24").await;
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    let counted = "sessions started: 1, further grants: 0";
+    assert_eq!(listening.count().to_string(), counted);
+
+    listening.connect().await.unwrap();
+
+    let counted = "sessions started: 1, further grants: 1";
+    assert_eq!(listening.count().to_string(), counted);
+    assert_eq!(ends.state().asked.len(), 1);
+    assert_eq!(ends.state().further.len(), 1);
+
+    let misspelt = json!({"error": "no_such_mapping", "message": "why"});
+    ends.state().refusals.insert("/check", (404, misspelt));
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+    let listening = Listening::start(ends.client.broker(), token, "hoem", &mappings, |_| {});
+    let error = listening.await.err();
+    assert_eq!(error, Some(Error::NoSuchMapping("why".into())));
 }
 
 #[tokio::test]

@@ -16,6 +16,6 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 http = "1"
 http-body-util = "0.1"
 serde_json = "1"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "time"] }
 zae-tunnel-client = { path = "../../crates/zae-tunnel-client" }
 zae-tunnel-native = { path = "../../crates/zae-tunnel-native", features = ["driver"] }
