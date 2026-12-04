@@ -3,6 +3,7 @@
 // core, driven by the package's own driver, joined directly to the client's WebSocket:
 // there is no AWS, and nothing that acts as its session service.
 import {
+  createHash,
   createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
@@ -69,6 +70,17 @@ export class Deployment {
   over = new Set();
   /** What the agent's driver told, as the sessions that ended. */
   ended = [];
+  /** The origins whose pages may call it, as a deployment's `pageOrigins`. */
+  pageOrigins = [];
+  /** The headers of each request for a session's WebSocket, as they came. */
+  upgrades = [];
+  /** The sign-in's public client, as the metadata document names it. */
+  clientId = "the-page-client";
+  /** What each request to the authorization endpoint asked, and to the token endpoint. */
+  authorized = [];
+  tokenRequests = [];
+  /** The codes it gave, with what they were given for. */
+  #codes = new Map();
   #server;
   #sockets = new WebSocketServer({ noServer: true });
   #apps = [];
@@ -86,9 +98,10 @@ export class Deployment {
       this.#answer(request, response),
     );
     this.#server.on("upgrade", (request, socket, head) =>
-      this.#sockets.handleUpgrade(request, socket, head, (ws) =>
-        this.#connected(request.url, ws),
-      ),
+      this.#sockets.handleUpgrade(request, socket, head, (ws) => {
+        this.upgrades.push(request.headers);
+        this.#connected(request.url, ws);
+      }),
     );
     await new Promise((resolve) =>
       this.#server.listen(0, "127.0.0.1", resolve),
@@ -135,10 +148,31 @@ export class Deployment {
     for await (const chunk of request) chunks.push(chunk);
     const text = Buffer.concat(chunks).toString();
     const path = request.url;
+    // As API Gateway answers a page of a listed origin, and no other.
+    const origin = request.headers.origin;
+    const cors = this.pageOrigins.includes(origin)
+      ? { "access-control-allow-origin": origin, vary: "origin" }
+      : {};
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, {
+        ...cors,
+        ...(cors["access-control-allow-origin"]
+          ? {
+              "access-control-allow-methods": "GET,POST,DELETE",
+              "access-control-allow-headers": "authorization,content-type",
+            }
+          : {}),
+      });
+      return response.end();
+    }
     const answer = (status, body) => {
-      response.writeHead(status, { "content-type": "application/json" });
+      response.writeHead(status, {
+        ...cors,
+        "content-type": "application/json",
+      });
       response.end(typeof body === "string" ? body : JSON.stringify(body));
     };
+    if (this.#signIn(request, text, response, answer)) return;
     if (!PATHS.includes(path)) return answer(404, { error: "not_found" });
     if (request.headers.authorization !== `Bearer ${TOKEN}`) {
       return answer(401, { message: "Unauthorized" });
@@ -191,6 +225,89 @@ export class Deployment {
         return answer(200, { session: body.session });
       default:
         return answer(500, { error: "unexpected", message: path });
+    }
+  }
+
+  /** The broker's scope, as a token for it carries. */
+  get scope() {
+    return `${this.url}/broker`;
+  }
+
+  /**
+   * Answers what a user pool's sign-in answers, at the broker's own address as the
+   * Rust client's stand-in does: the metadata document, the authorization endpoint,
+   * which signs the person in at once and sends them back with a code, and the token
+   * endpoint. Whether it answered.
+   */
+  #signIn(request, text, response, answer) {
+    const url = new URL(request.url, this.url);
+    switch (url.pathname) {
+      case "/.well-known/zae-tunnel":
+        answer(200, {
+          client_id: this.clientId,
+          scope: this.scope,
+          authorization_server: {
+            issuer: `${this.url}/us-east-1_Pool`,
+            authorization_endpoint: `${this.url}/oauth2/authorize`,
+            token_endpoint: `${this.url}/oauth2/token`,
+            revocation_endpoint: `${this.url}/oauth2/revoke`,
+            jwks_uri: `${this.url}/us-east-1_Pool/.well-known/jwks.json`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            token_endpoint_auth_methods_supported: ["none"],
+            code_challenge_methods_supported: ["S256"],
+          },
+        });
+        return true;
+      case "/oauth2/authorize": {
+        const asked = Object.fromEntries(url.searchParams);
+        this.authorized.push(asked);
+        const code = `code-${this.authorized.length}`;
+        this.#codes.set(code, asked);
+        const back = new URL(asked.redirect_uri);
+        back.searchParams.set("code", code);
+        back.searchParams.set("state", asked.state);
+        response.writeHead(302, { location: back.href });
+        response.end();
+        return true;
+      }
+      case "/oauth2/token": {
+        const form = Object.fromEntries(new URLSearchParams(text));
+        this.tokenRequests.push(form);
+        const tokens = {
+          access_token: TOKEN,
+          refresh_token: "the-refresh-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+        };
+        const asked = this.#codes.get(form.code);
+        this.#codes.delete(form.code);
+        const challenge =
+          form.code_verifier &&
+          createHash("sha256").update(form.code_verifier).digest("base64url");
+        const codeHolds =
+          form.grant_type === "authorization_code" &&
+          asked !== undefined &&
+          form.client_id === asked.client_id &&
+          form.redirect_uri === asked.redirect_uri &&
+          asked.code_challenge_method === "S256" &&
+          challenge === asked.code_challenge;
+        const refreshHolds =
+          form.grant_type === "refresh_token" &&
+          form.refresh_token === "the-refresh-token" &&
+          form.client_id === this.clientId;
+        if (codeHolds) answer(200, tokens);
+        else if (refreshHolds)
+          answer(200, { ...tokens, refresh_token: undefined });
+        else answer(400, { error: "invalid_grant" });
+        return true;
+      }
+      case "/oauth2/revoke":
+        this.tokenRequests.push(Object.fromEntries(new URLSearchParams(text)));
+        answer(200, {});
+        return true;
+      default:
+        return false;
     }
   }
 

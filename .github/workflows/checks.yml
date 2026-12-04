@@ -126,4 +126,7 @@ jobs:
           node-version: 26
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      # The npm package's tests in a page run in headless Chromium, Playwright's build,
+      # with what it needs of the system.
+      - run: pnpm --filter @zeroae/zae-tunnel exec playwright-core install --with-deps chromium-headless-shell
       - run: pnpm test

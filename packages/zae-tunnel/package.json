@@ -13,6 +13,10 @@
   "type": "module",
   "exports": {
     ".": {
+      "browser": {
+        "types": "./dist/browser.d.ts",
+        "default": "./dist/browser.js"
+      },
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -30,6 +34,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "playwright-core": "1.65.1",
     "ws": "8.23.1"
   }
 }
