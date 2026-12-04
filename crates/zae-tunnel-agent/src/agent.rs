@@ -97,6 +97,11 @@ pub enum Event {
     Offline(Error),
     /// Its registration is gone from this box, and the agent runs it no more.
     Removed,
+    /// AWS no longer knows its node, as after its owner removed it through its broker
+    /// while the agent was stopped, and so its broker cannot be asked. The agent keeps
+    /// trying. It holds what the tunnel is called, for `zae-tunnel unregister`, which
+    /// removes it from the box.
+    NodeUnknown(String),
     /// Its owner removed it through its broker, as the broker says once AWS refuses its
     /// node. The agent runs it no more, and removes its registration from this box.
     RemovedThroughBroker,
@@ -412,6 +417,11 @@ impl fmt::Display for Event {
             Event::Online => f.write_str("online"),
             Event::Offline(error) => write!(f, "offline: {error}"),
             Event::Removed => f.write_str("no longer registered on this box"),
+            Event::NodeUnknown(called) => write!(
+                f,
+                "AWS no longer knows its node, as after its owner removed it through its \
+                 broker. To remove it from this box: zae-tunnel unregister {called}"
+            ),
             Event::RemovedThroughBroker => {
                 f.write_str("removed through its broker, and served no more")
             }

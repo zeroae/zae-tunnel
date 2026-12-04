@@ -1,6 +1,9 @@
 //! A managed node, as AWS's service knows this box for one tunnel.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -16,6 +19,11 @@ use crate::{
     sign::Identity,
 };
 
+/// What AWS calls its refusal of a node's own key, which it answers once it no longer
+/// knows the node: it was deregistered, as when its owner removed its tunnel through its
+/// broker. Measured on 2026-12-04, in `tests/recordings/node-removed.jsonl`.
+const NODE_UNKNOWN: &str = "AccessDeniedException";
+
 pub(crate) struct Node {
     service: Service,
     registration: Registration,
@@ -27,6 +35,8 @@ pub(crate) struct Node {
     /// Those that AWS refused last. They are for asking the tunnel's broker whether it
     /// has the tunnel still, which a node that AWS no longer knows has no others for.
     refused: Mutex<Option<Credentials>>,
+    /// Whether AWS refused the node's own key the last time it was asked for credentials.
+    unknown: AtomicBool,
 }
 
 /// The node's role's, which AWS gives for an hour.
@@ -55,7 +65,14 @@ impl Node {
             registration,
             credentials: Mutex::new(None),
             refused: Mutex::new(None),
+            unknown: AtomicBool::new(false),
         })
+    }
+
+    /// Whether AWS no longer knows the node, as it said the last time it was asked for
+    /// credentials. Nothing the node signs is then taken, by AWS or by the tunnel's broker.
+    pub(crate) fn unknown(&self) -> bool {
+        self.unknown.load(Ordering::Relaxed)
     }
 
     pub(crate) fn instance_id(&self) -> &str {
@@ -187,7 +204,10 @@ impl Node {
         };
         let body = json!({"Fingerprint": self.registration.fingerprint});
         let operation = "RequestManagedInstanceRoleToken";
-        let answer = self.call(operation, Some(identity), body).await?;
+        let answer = self.call(operation, Some(identity), body).await;
+        let unknown = matches!(&answer, Err(Error::Refused { kind, .. }) if kind == NODE_UNKNOWN);
+        self.unknown.store(unknown, Ordering::Relaxed);
+        let answer = answer?;
         let text = |name: &str| {
             let text = answer[name].as_str().map(str::to_owned);
             text.ok_or_else(|| Error::Unexpected(format!("{operation} gives no {name}")))

@@ -308,8 +308,9 @@
 //!
 //! From the first step on, nothing is started or granted for the tunnel, no session of it
 //! is resumed and its box reports nothing. Then the broker ends the tunnel's sessions, and
-//! deregisters its managed node or, where no box has used its registration code, deletes
-//! the code's activation. Last it deletes the tunnel's record, and its name is free. What
+//! deregisters its managed node. Where no box has reported, it deregisters the node that
+//! registered with the tunnel's registration code, if one did, and deletes the code's
+//! activation. Last it deletes the tunnel's record, and its name is free. What
 //! the caller does not have is `no_such_tunnel`, in one answer, whether it is not there or
 //! someone else's. A call that fails midway is `unavailable`, and leaves the tunnel as one
 //! that nothing is done for: asked again, the broker does what is left.

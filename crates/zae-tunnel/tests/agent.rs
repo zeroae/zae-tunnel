@@ -285,6 +285,37 @@ async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_s
     aws.assert_as_recorded();
 }
 
+/// As after its owner removed it through its broker while its agent was stopped.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_box() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent
+        .until(
+            "home: AWS no longer knows its node, as after its owner removed it through its \
+             broker. To remove it from this box: zae-tunnel unregister home",
+        )
+        .await;
+    agent.program.kill().await.unwrap();
+
+    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        "Removed home from this box. AWS no longer knows its node, as after its owner \
+         removed it through its broker, so its broker could not be told, and its keys are \
+         gone from this box.\nIf it is still listed, its owner removes it where they are \
+         signed in: zae-tunnel remove https://broker.example home\n"
+    );
+    assert_eq!(run.stderr, "");
+    assert!(aws.state().asked("POST deregister").is_empty());
+    assert!(!home.path().join("tunnels/id-of-home").exists());
+    aws.assert_as_recorded();
+}
+
 #[tokio::test]
 async fn a_tunnel_whose_broker_does_not_remove_it_is_kept_and_what_to_do_is_said() {
     let aws = Aws::replay(&["register", "online"]).await;

@@ -100,3 +100,31 @@ async fn a_tunnel_that_its_broker_never_took_a_report_of_is_not_taken_for_remove
     assert!(!a_box.events("home").contains(&Event::RemovedThroughBroker));
     assert!(a_box.home.path().join("tunnels/id-of-home").exists());
 }
+
+/// As after its owner removed it through its broker while its agent was stopped: a node
+/// that AWS does not know asks its broker nothing.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_no_longer_knows_is_tried_on_and_the_way_out_is_said() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    a_box.start(&aws);
+
+    let said = |event: &Event| event.to_string().contains("zae-tunnel unregister home");
+    a_box.until(&aws, "home", said).await;
+    let asked = |state: &replay::Inner| state.asked("RequestManagedInstanceRoleToken").len();
+    let before = asked(&aws.state());
+    aws.until("it tries again", |state| asked(state) > before + 1)
+        .await;
+    a_box.stop().await;
+    let events = a_box.events("home");
+    assert!(matches!(events[0], Event::Offline(_)), "{events:?}");
+    assert_eq!(
+        events.iter().filter(|event| said(event)).count(),
+        1,
+        "{events:?}"
+    );
+    assert!(!events.contains(&Event::RemovedThroughBroker), "{events:?}");
+    assert!(a_box.home.path().join("tunnels/id-of-home").exists());
+    aws.assert_as_recorded();
+}
