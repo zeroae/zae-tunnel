@@ -12,10 +12,10 @@ use two_cores::{
     End,
     tunnel::{START, TwoTunnels},
 };
-use zae_tunnel_core::tunnel::{Input, Settings, StreamId};
+use zae_tunnel_core::tunnel::{Input, Settings};
 
-/// The rate that a session carries at least, in each direction (the spec's "Speed
-/// and bulk").
+/// The rate that a session carries at least, in each direction, as
+/// `scripts/examples/parts.mjs` enforces it.
 const LEAST_RATE: f64 = 40_000_000.0;
 
 /// What each way of a measurement carries.
@@ -49,7 +49,8 @@ fn rate(from: End, round_trip: u64) -> f64 {
                 count => written += count,
             }
         }
-        if read(&cores, to, stream) == BYTES {
+        let read = cores.core(to).read.get(&stream).map_or(0, Vec::len);
+        if read == BYTES {
             let took = (cores.now - began) as f64 / 1000.0;
             return BYTES as f64 / took;
         }
@@ -79,14 +80,6 @@ fn rate(from: End, round_trip: u64) -> f64 {
     panic!("the transfer never ends");
 }
 
-fn read(cores: &TwoTunnels, end: End, stream: StreamId) -> usize {
-    let core = match end {
-        End::Client => &cores.client,
-        End::Agent => &cores.agent,
-    };
-    core.read.get(&stream).map_or(0, Vec::len)
-}
-
 fn other(end: End) -> End {
     match end {
         End::Client => End::Agent,
@@ -95,7 +88,7 @@ fn other(end: End) -> End {
 }
 
 /// The round trip the examples saw from the owner's machine to AWS's session service, as
-/// the median of a small echo during a 1 GB transfer: 18 to 22 ms (#119).
+/// the median of a small echo during a 1 GB transfer: 18 to 22 ms.
 const ROUND_TRIP: u64 = 20;
 
 #[test]
