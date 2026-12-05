@@ -20,7 +20,7 @@ use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-broker");
 
 /// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 19] = [
+const SETTINGS: [(&str, &str); 20] = [
     ("ZAE_TUNNEL_BUILD", "the-build"),
     ("ZAE_TUNNEL_ISSUER", "https://pool.example/us-east-1_Pool"),
     ("ZAE_TUNNEL_SIGN_IN_ADDRESS", "https://sign-in.example"),
@@ -30,6 +30,10 @@ const SETTINGS: [(&str, &str); 19] = [
         "https://abcde12345.execute-api.us-east-1.amazonaws.com https://broker.example",
     ),
     ("ZAE_TUNNEL_SCOPE", "broker"),
+    (
+        "ZAE_TUNNEL_SIGNED_OUT",
+        "http://127.0.0.1:21894/signed-out http://127.0.0.1:26631/signed-out",
+    ),
     ("ZAE_TUNNEL_DEPLOYMENT", "test"),
     ("ZAE_TUNNEL_TABLE", "zae-tunnel-test"),
     ("ZAE_TUNNEL_NODE_ROLE", "zae-tunnel-test-node"),
@@ -175,6 +179,13 @@ async fn the_lambda_serves_the_metadata_document_from_its_settings() {
     assert_eq!(
         document["scope"],
         "https://abcde12345.execute-api.us-east-1.amazonaws.com/broker"
+    );
+    assert_eq!(
+        document["post_logout_redirect_uris"],
+        json!([
+            "http://127.0.0.1:21894/signed-out",
+            "http://127.0.0.1:26631/signed-out",
+        ])
     );
     let server = &document["authorization_server"];
     assert_eq!(server["issuer"], "https://pool.example/us-east-1_Pool");

@@ -14,6 +14,11 @@
 //!   "build": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 //!   "client_id": "1example23456789",
 //!   "scope": "https://tunnel.example.com/broker",
+//!   "post_logout_redirect_uris": [
+//!     "http://127.0.0.1:21894/signed-out",
+//!     "http://127.0.0.1:26631/signed-out",
+//!     "http://127.0.0.1:30413/signed-out"
+//!   ],
 //!   "authorization_server": {
 //!     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example",
 //!     "authorization_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/authorize",
@@ -42,9 +47,13 @@
 //!   `revocation_endpoint` a client that signs out revokes its refresh token
 //!   (RFC 7009). `logout_endpoint` is a member of ours: the pool's sign-out page,
 //!   which a client that signs out opens in the browser to end the pool's session
-//!   there. It takes Cognito's own parameters, `client_id` and `logout_uri`, and
-//!   `logout_uri` is `http://127.0.0.1:<any port>/signed-out`. It is not OpenID's
-//!   `end_session_endpoint`, whose parameters are others.
+//!   there. It takes Cognito's own parameters, `client_id` and `logout_uri`, and not
+//!   those of OpenID's `end_session_endpoint`.
+//! - `post_logout_redirect_uris` are the app client's sign-out URLs, as OpenID names
+//!   a client's: where the browser comes back to, as `logout_uri`, once the pool's
+//!   session in it has ended. Cognito takes one only as it is registered, port and
+//!   all (measured on 2026-12-05), so a command line listens on the first whose port
+//!   is free.
 //!
 //! A sign-in says which broker it is for: the client asks with the broker's URL as it
 //! was given, an origin with no slash at the end, as RFC 8707's `resource`. The access
@@ -475,6 +484,9 @@ pub struct SignIn {
     /// The name of the scope that an access token needs to call the broker, in each of
     /// those.
     pub scope: String,
+    /// The app client's sign-out URLs: where the browser comes back to on this
+    /// machine once a sign-out has ended the pool's session in it.
+    pub signed_out: Vec<String>,
 }
 
 /// What the broker knows of its own deployment.
@@ -763,6 +775,7 @@ impl Broker {
             address,
             client_id,
             scope,
+            signed_out,
             ..
         } = &self.sign_in;
         let scope = format!("{asked}/{scope}");
@@ -770,6 +783,7 @@ impl Broker {
             "build": self.build,
             "client_id": client_id,
             "scope": scope,
+            "post_logout_redirect_uris": signed_out,
             "authorization_server": {
                 "issuer": issuer,
                 "authorization_endpoint": format!("{address}/oauth2/authorize"),

@@ -175,6 +175,16 @@ const DEREGISTER = "/deregister";
 /** API Gateway takes 10 scopes for a route, and AWS's own address has one. */
 const MOST_DOMAINS = 9;
 
+/**
+ * Where the browser comes back to once a sign-out has ended Cognito's session in it,
+ * so that the command line knows it did. Cognito takes a sign-out URL only as it is
+ * registered, port and all, unlike a callback URL (measured on 2026-12-05), so the
+ * command line listens on the first of these ports that is free.
+ */
+const SIGNED_OUT = [21894, 26631, 30413].map(
+  (port) => `http://127.0.0.1:${port}/signed-out`,
+);
+
 /** The methods of the broker's calls. */
 const METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
 
@@ -419,6 +429,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
         ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
         ZAE_TUNNEL_SCOPE: signIn.scope,
+        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -603,9 +614,7 @@ export class Broker extends Construct {
           "http://127.0.0.1/callback",
           ...(props.pageRedirects ?? []).map(redirect),
         ],
-        // Where the browser comes back to once a sign-out has ended Cognito's session
-        // in it, so that the command line knows it did.
-        logoutUrls: ["http://127.0.0.1/signed-out"],
+        logoutUrls: SIGNED_OUT,
       },
     });
     // Left out, Cognito also lets a client send a person's password.

@@ -36,6 +36,10 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
             "build": "the-build",
             "client_id": "the-client",
             "scope": "https://broker.example/broker",
+            "post_logout_redirect_uris": [
+                "http://127.0.0.1:21894/signed-out",
+                "http://127.0.0.1:26631/signed-out",
+            ],
             "authorization_server": {
                 "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool",
                 "authorization_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/authorize",

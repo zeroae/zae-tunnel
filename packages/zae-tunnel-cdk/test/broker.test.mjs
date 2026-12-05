@@ -205,6 +205,13 @@ test("only people the owner adds can sign in, with PKCE and a loopback redirect"
   }
 });
 
+/** Where the browser comes back to once a sign-out has ended its sign-in. */
+const SIGNED_OUT = [
+  "http://127.0.0.1:21894/signed-out",
+  "http://127.0.0.1:26631/signed-out",
+  "http://127.0.0.1:30413/signed-out",
+];
+
 /** The resource servers, with the scope of each. */
 const resourceServers = (resources) =>
   all(resources, "AWS::Cognito::UserPoolResourceServer").map(
@@ -315,7 +322,9 @@ test("a person who signs out can revoke their refresh token", () => {
 test("a person who signs out ends the browser's sign-in, which comes back to the command line", () => {
   const client = only(deployment().resources, "AWS::Cognito::UserPoolClient");
 
-  assert.deepEqual(client.LogoutURLs, ["http://127.0.0.1/signed-out"]);
+  // Cognito takes a sign-out URL only as it is registered, port and all (measured on
+  // 2026-12-05), so the command line has a few ports to choose from.
+  assert.deepEqual(client.LogoutURLs, SIGNED_OUT);
 });
 
 test("the sign-in address is unique to the stack and does not show the account", () => {
@@ -730,6 +739,7 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     ZAE_TUNNEL_CLIENT_ID: "{UserPoolClient}",
     ZAE_TUNNEL_ADDRESSES: "{Api.ApiEndpoint}",
     ZAE_TUNNEL_SCOPE: "broker",
+    ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
     ZAE_TUNNEL_DEPLOYMENT: "test",
     ZAE_TUNNEL_TABLE: "{Table}",
     ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
