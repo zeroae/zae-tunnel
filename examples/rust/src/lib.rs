@@ -84,17 +84,23 @@ where
         writer.write_all(payload.as_bytes()).await?;
         writer.shutdown().await
     };
-    let receive = reader.read_exact(&mut answer);
-    tokio::try_join!(send, receive).map_err(named)?;
-    if answer != payload.as_bytes() {
-        return Err(Error::SessionLost("the app sent something else".into()));
-    }
-    // Both ways are done, and nothing more crosses. The app's end comes after the last of
-    // what it sent back, and closing the client ends the session with only what its
-    // streams hold by then (`Client::close`), so the end is read first.
-    let mut rest = Vec::new();
-    reader.read_to_end(&mut rest).await.map_err(named)?;
+    let echoed = async {
+        let receive = reader.read_exact(&mut answer);
+        tokio::try_join!(send, receive).map_err(named)?;
+        if answer != payload.as_bytes() {
+            return Err(Error::SessionLost("the app sent something else".into()));
+        }
+        // Both ways are done, and nothing more crosses. The app's end comes after the last
+        // of what it sent back, and closing the client ends the session with only what its
+        // streams hold by then (`Client::close`, in
+        // `crates/zae-tunnel-client/src/kept.rs`), so the end is read first.
+        let mut rest = Vec::new();
+        reader.read_to_end(&mut rest).await.map_err(named)?;
+        Ok(())
+    };
+    let echoed = echoed.await;
     client.close().await;
+    echoed?;
 
     let crossed = tap.crossed();
     Ok(Shown {
