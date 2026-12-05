@@ -47,6 +47,16 @@ test("the broker's access decisions, its grants and its sign-in all count, where
   assert.equal(answer.stdout, "access-decisions\ngrants\nsign-in\n");
 });
 
+test("the agent's core counts where it checks a grant and where it lets a plain session in", () => {
+  for (const [path, control] of [
+    ["crates/zae-tunnel-core/src/tunnel/agent.rs", "grants\n"],
+    ["crates/zae-tunnel-core/src/tunnel/streams.rs", "grants\n"],
+    ["crates/zae-tunnel-core/src/arrival.rs", "plain-access\n"],
+  ]) {
+    assert.equal(run("controls", [path]).stdout, control, path);
+  }
+});
+
 test("the construct is its IAM and its sign-in, and everything under infra/ is IAM, but its tests", () => {
   assert.equal(
     run("controls", ["packages/zae-tunnel-cdk/src/broker.ts"]).stdout,

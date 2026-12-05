@@ -29,10 +29,11 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 
 # Who may register, start, resume, end or remove, and whose a tunnel is.
 # Grants: the broker mints them (sessions.rs, with KMS's keys), the agent's core checks
-# them and that the client holds the grant's key, and the agent fetches the keys it
-# trusts from its broker (service.rs).
+# them, that the client holds the grant's key, and the mapping each stream names
+# against them, and the agent fetches the keys it trusts from its broker (service.rs).
 # Sign-in: the client's and the page's, and the broker's check of a token's audience.
-# Plain access: what a person at the box turns on, and what lets a plain session in.
+# Plain access: what a person at the box turns on, what lets a plain session in, and
+# the core's reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the box is a tunnel's node, how
 # they sign, where they are kept, and what a recording leaves out of them.
 # IAM: the construct's roles and policies, our account's (all of infra/), and the
@@ -51,6 +52,7 @@ grants            crates/zae-tunnel-broker/src/sessions.rs
 grants            crates/zae-tunnel-core/src/tunnel.rs
 grants            crates/zae-tunnel-core/src/tunnel/agent.rs
 grants            crates/zae-tunnel-core/src/tunnel/noise.rs
+grants            crates/zae-tunnel-core/src/tunnel/streams.rs
 grants            crates/zae-tunnel-agent/src/service.rs
 
 sign-in           crates/zae-tunnel-client/src/sign_in/*
@@ -62,6 +64,7 @@ sign-in           packages/zae-tunnel-cdk/src/broker.ts
 plain-access      crates/zae-tunnel-agent/src/mappings.rs
 plain-access      crates/zae-tunnel-agent/src/plain.rs
 plain-access      crates/zae-tunnel-agent/src/server.rs
+plain-access      crates/zae-tunnel-core/src/arrival.rs
 plain-access      crates/zae-tunnel/src/mapping.rs
 
 node-credentials  crates/zae-tunnel-agent/src/key.rs
