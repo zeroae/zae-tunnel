@@ -2,7 +2,10 @@
 //! and shows what crossed the network meanwhile. Or it [listens](Listening) for several
 //! mappings, and shows what that has the broker do. Or it [holds](hold) one stream for
 //! longer than a grant lives. Or it runs the [short subset](subset) that every merge to
-//! `main` runs against the test deployment.
+//! `main` runs against the test deployment, or one of the checks of the full list that
+//! proves the protocol's limits: [many streams](streams), a [quiet](quiet) one, a client
+//! [asleep](asleep), a session [lost](lost), a grant that [expired], a mapping
+//! [unknown] to the box, and a [stranger].
 //!
 //! So that it can, its client calls a [tap](Tap) on this machine, which calls the
 //! broker and opens the session's stream address in the client's place, and keeps a copy
@@ -10,21 +13,29 @@
 //! it gives [`Client::new`] the broker's URL, and [`Client::connect`] or
 //! [`Client::listen`] is all there is.
 
+mod asleep;
 mod cut;
 mod holding;
+mod limits;
 mod listening;
+mod stranger;
 mod subset;
 mod tap;
 mod transfer;
 
 use std::{fmt, io};
 
+pub use asleep::{Asleep, asleep};
 pub use cut::{Cut, cut};
 pub use holding::{Held, hold};
+pub use limits::{
+    Ended, Quiet, Streams, Unknown, Woken, expired, held, lost, quiet, streams, unknown,
+};
 pub use listening::{Count, Listening};
+pub use stranger::{Met, Started, stranger};
 pub use subset::{Subset, subset};
 use tap::Tap;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, split};
 pub use transfer::{Transferred, transfer};
 use zae_tunnel_client::{AccessToken, Client, Error};
 
@@ -92,6 +103,20 @@ where
         token_crossed: has(&crossed, tap.token().as_bytes()),
         payload_crossed: payload.lines().any(|line| has(&crossed, line.as_bytes())),
     })
+}
+
+/// Sends a line to an app that sends back what it gets, and reads it back.
+async fn echo_line<S>(stream: &mut S, line: &str) -> Result<(), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut answer = vec![0; line.len()];
+    stream.write_all(line.as_bytes()).await.map_err(named)?;
+    stream.read_exact(&mut answer).await.map_err(named)?;
+    match answer == line.as_bytes() {
+        true => Ok(()),
+        false => Err(Error::SessionLost("the app sent something else".into())),
+    }
 }
 
 /// The error of the client's inside a stream's, where there is one.

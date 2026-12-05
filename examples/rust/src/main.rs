@@ -27,14 +27,37 @@
 //! It prints what it saw, and exits with 1 when a checksum does not match or when it
 //! started other than one session. The rate and the echo's delay are recorded only.
 //!
+//! The checks of the full list, each of which prints what it saw and exits with 1 when
+//! what it checks did not hold:
+//!
+//! - `streams <BROKER> <TUNNEL> <FIRST> <SECOND> <COUNT>` opens so many streams at once,
+//!   to two mappings to apps that send back what they get, over one session.
+//! - `quiet <BROKER> <TUNNEL> <MAPPING> <SECONDS>` has a stream say nothing for so long,
+//!   and then echo.
+//! - `asleep <BROKER> <TUNNEL> <MAPPING> <SECONDS>` starts this program as a client that
+//!   holds a stream (`held`), stops that process for so long, and lets it go on.
+//! - `held <BROKER> <TUNNEL> <MAPPING>` holds a stream, prints `ready`, and has it echo
+//!   once more after a line of its standard input, or its end.
+//! - `lost <BROKER> <TUNNEL> <MAPPING>` holds a stream, prints `ready`, and waits for
+//!   its session to be ended from outside; then it connects again.
+//! - `expired <BROKER> <TUNNEL> <MAPPING>` holds a stream, and withholds every further
+//!   grant, until the stream ends.
+//! - `unknown <BROKER> <TUNNEL> <MAPPING>` holds a stream, prints `ready`, and opens
+//!   another each second, in the same session, until the box refuses one.
+//! - `stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>` speaks to the box over a session that
+//!   AWS started outside the broker. `ANSWER` is a file with AWS's answer to
+//!   `StartSession`, and `TUNNEL_KEY` the `x` of the tunnel's key as a JWK.
+//!
 //! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
-use std::{env, num::NonZeroU64, path::PathBuf, process::ExitCode, time::Duration};
+use std::{env, num::NonZeroU64, path::PathBuf, pin::Pin, process::ExitCode, time::Duration};
 
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
-use zae_tunnel_client::{Error, SignIn};
-use zae_tunnel_rust_example::{Listening, hold, show, transfer};
+use zae_tunnel_client::{AccessToken, Error, SignIn};
+use zae_tunnel_rust_example::{
+    Listening, Started, expired, held, hold, lost, show, streams, transfer, unknown,
+};
 
 const USAGE: &str = "\
 usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
@@ -42,10 +65,24 @@ usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
        zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>
        zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]
        zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]
-       zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>";
+       zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>
+       zae-tunnel-rust-example streams <BROKER> <TUNNEL> <FIRST> <SECOND> <COUNT>
+       zae-tunnel-rust-example quiet <BROKER> <TUNNEL> <MAPPING> <SECONDS>
+       zae-tunnel-rust-example asleep <BROKER> <TUNNEL> <MAPPING> <SECONDS>
+       zae-tunnel-rust-example held <BROKER> <TUNNEL> <MAPPING>
+       zae-tunnel-rust-example lost <BROKER> <TUNNEL> <MAPPING>
+       zae-tunnel-rust-example expired <BROKER> <TUNNEL> <MAPPING>
+       zae-tunnel-rust-example unknown <BROKER> <TUNNEL> <MAPPING>
+       zae-tunnel-rust-example stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>";
 
 /// The commands, none of which is a broker's URL.
-const COMMANDS: [&str; 5] = ["listen", "hold", "transfer", "cut", "subset"];
+const COMMANDS: [&str; 13] = [
+    "listen", "hold", "transfer", "cut", "subset", "streams", "quiet", "asleep", "held", "lost",
+    "expired", "unknown", "stranger",
+];
+
+/// How many bytes each of the many streams has echoed.
+const STREAM_BYTES: usize = 64 * 1024;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -62,6 +99,32 @@ async fn main() -> ExitCode {
         }
         [broker, tunnel, mapping] if !COMMANDS.contains(&broker.as_str()) => {
             connect(broker, tunnel, mapping).await
+        }
+        [command, broker, tunnel, first, second, count] if command == "streams" => {
+            let Ok(count) = count.parse() else {
+                return usage();
+            };
+            many_streams(broker, tunnel, [first, second], count).await
+        }
+        [command, broker, tunnel, mapping, seconds]
+            if command == "quiet" || command == "asleep" =>
+        {
+            let Ok(seconds) = seconds.parse() else {
+                return usage();
+            };
+            let time = Duration::from_secs(seconds);
+            match command.as_str() {
+                "quiet" => quiet(broker, tunnel, mapping, time).await,
+                _ => asleep(broker, tunnel, mapping, time).await,
+            }
+        }
+        [command, broker, tunnel, mapping]
+            if ["held", "lost", "expired", "unknown"].contains(&command.as_str()) =>
+        {
+            held_until_ended(command, broker, tunnel, mapping).await
+        }
+        [command, answer, tunnel, key] if command == "stranger" => {
+            stranger(answer, tunnel, key).await
         }
         [cuts, broker, tunnel, mapping, seconds @ ..] if cuts == "cut" && seconds.len() <= 1 => {
             let seconds = seconds.first().map_or(Ok(60), |seconds| seconds.parse());
@@ -100,6 +163,106 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What a check found, printed, and an error when it did not hold.
+fn checked(found: impl std::fmt::Display, passed: bool, what: &str) -> Result<(), Error> {
+    println!("{found}");
+    match passed {
+        true => Ok(()),
+        false => Err(Error::SessionLost(format!("{what} did not hold"))),
+    }
+}
+
+/// Prints `ready`, at once.
+fn ready() {
+    println!("ready");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+}
+
+async fn many_streams(
+    broker: &str,
+    tunnel: &str,
+    mappings: [&str; 2],
+    count: usize,
+) -> Result<(), Error> {
+    let token = token(broker)?;
+    let found = streams(broker, token, tunnel, mappings, count, STREAM_BYTES).await?;
+    let passed = found.passed();
+    checked(found, passed, "the many streams")
+}
+
+async fn quiet(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+    let token = token(broker)?;
+    let found = zae_tunnel_rust_example::quiet(broker, token, tunnel, mapping, time).await?;
+    let passed = found.passed();
+    checked(found, passed, "the quiet stream")
+}
+
+async fn asleep(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+    let program = env::current_exe().map_err(|error| Error::SessionLost(error.to_string()))?;
+    let arguments = ["held", broker, tunnel, mapping];
+    let found = zae_tunnel_rust_example::asleep(&program, &arguments, time).await?;
+    let passed = found.passed;
+    checked(found, passed, "the sleeping client")
+}
+
+/// `held`, `lost`, `expired` and `unknown`.
+async fn held_until_ended(
+    command: &str,
+    broker: &str,
+    tunnel: &str,
+    mapping: &str,
+) -> Result<(), Error> {
+    let token = token(broker)?;
+    match command {
+        "held" => {
+            // A line, or the end: what the line says does not matter.
+            let wake = async {
+                let _ = BufReader::new(stdin()).lines().next_line().await;
+            };
+            let found = held(broker, token, tunnel, mapping, ready, wake).await?;
+            let passed = found.passed();
+            checked(found, passed, "the held stream")
+        }
+        "lost" => {
+            let found = lost(broker, token, tunnel, mapping, ready).await?;
+            let passed = found.lost();
+            checked(found, passed, "the lost session")
+        }
+        "expired" => {
+            let found = expired(broker, token, tunnel, mapping).await?;
+            let passed = found.expired();
+            checked(found, passed, "the expired grant")
+        }
+        _ => {
+            let found = unknown(broker, token, tunnel, mapping, ready).await?;
+            let passed = found.passed();
+            checked(found, passed, "the unknown mapping")
+        }
+    }
+}
+
+async fn stranger(answer: &str, tunnel: &str, key: &str) -> Result<(), Error> {
+    let unreadable = |why: String| Error::BrokerUnreachable(format!("{answer}: {why}"));
+    let text = std::fs::read_to_string(answer).map_err(|error| unreadable(error.to_string()))?;
+    let started = Started::parse(&text).ok_or_else(|| unreadable("not AWS's answer".into()))?;
+    let met = zae_tunnel_rust_example::stranger(&started, tunnel, key).await?;
+    let passed = met.passed();
+    checked(met, passed, "the stranger's silent close")
+}
+
+/// A current access token, as the client asks for one.
+type Token = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Send>>;
+
+/// What gives the client a current access token, from the sign-in that the command-line
+/// client keeps.
+fn token(broker: &str) -> Result<impl Fn() -> Token + Send + Sync + 'static, Error> {
+    let sign_in = sign_in(broker)?;
+    Ok(move || {
+        let sign_in = sign_in.clone();
+        Box::pin(async move { sign_in.access_token().await }) as Token
+    })
 }
 
 fn usage() -> ExitCode {

@@ -353,8 +353,8 @@ test("the run of the examples signs in as a user of the test deployment's alone,
   assert.deepEqual(Outputs.ExamplesUserPoolId.Value, { Ref: pool });
 });
 
-test("the run's role is GitHub Actions' on main alone, and may set the test user's password and read what it checks", () => {
-  const { Resources } = template("zae-tunnel-test");
+test("the run's role is GitHub Actions' on main alone, and may set the test user's password, read what it checks, and start a session as its broker may and end one its broker started", () => {
+  const { Resources, Outputs } = template("zae-tunnel-test");
   const named = (type, name) =>
     Object.entries(Resources).find(
       ([, { Type, Properties }]) =>
@@ -363,6 +363,17 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
     );
   const name = "PowerUserPB-zae-tunnel-test-examples-us-east-1";
   const [, role] = named("AWS::IAM::Role", name);
+  const [, check] = named(
+    "AWS::IAM::ManagedPolicy",
+    "PowerUserPB-zae-tunnel-test-session-check-us-east-1",
+  );
+  const sessionStarts = check.Properties.PolicyDocument.Statement;
+  const [brokerRole] = Object.entries(Resources).find(
+    ([, { Type, Properties }]) =>
+      Type === "AWS::IAM::Role" &&
+      Properties.RoleName === "PowerUserPB-zae-tunnel-test-broker-us-east-1",
+  );
+  assert.equal(sessionStarts.length, 2);
   const [policyId, policy] = named("AWS::IAM::ManagedPolicy", name);
   const [pool] = Object.keys(Resources).filter(
     (id) => Resources[id].Type === "AWS::Cognito::UserPool",
@@ -418,7 +429,40 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
       Effect: "Allow",
       Resource: "*",
     },
+    // The stranger's session: to the test deployment's tunnels alone, with its document
+    // alone, as its broker may start one.
+    ...sessionStarts,
+    // A lost session: one that the test broker's role started, and no other. AWS tags
+    // each session with the `aws:userid` of whoever started it: the role's id, then
+    // the name of its session.
+    {
+      Action: "ssm:TerminateSession",
+      Condition: {
+        StringLike: {
+          "ssm:resourceTag/aws:ssmmessages:session-id": {
+            "Fn::Join": ["", [{ "Fn::GetAtt": [brokerRole, "RoleId"] }, ":*"]],
+          },
+        },
+      },
+      Effect: "Allow",
+      Resource: {
+        "Fn::Join": [
+          "",
+          [
+            "arn:",
+            { Ref: "AWS::Partition" },
+            ":ssm:us-east-1:",
+            { Ref: "AWS::AccountId" },
+            ":session/*",
+          ],
+        ],
+      },
+    },
   ]);
+  const [document] = Object.keys(Resources).filter(
+    (id) => Resources[id].Type === "AWS::SSM::Document",
+  );
+  assert.deepEqual(Outputs.SessionDocument.Value, { Ref: document });
 });
 
 /** A resource of the test deployment's, by its type and its name. */

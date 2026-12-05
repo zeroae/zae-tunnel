@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
+import { FULL_LIST } from "./examples/full.mjs";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
@@ -434,15 +435,55 @@ test("after each deploy, the deploy starts the examples' own workflow, and holds
   ]);
 });
 
-test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, one at a time", () => {
+test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, or every week, one at a time", () => {
   const { on, permissions, concurrency, defaults, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
-  // another workflow.
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
-  const { system } = on.workflow_dispatch.inputs;
+  // another workflow. And the full list's, every week.
+  assert.deepEqual(Object.keys(on), ["workflow_dispatch", "schedule"]);
+  const { system, list } = on.workflow_dispatch.inputs;
   assert.deepEqual(system.options, ["linux", "windows", "macos"]);
   assert.equal(system.default, "linux");
+  assert.deepEqual(list.options, ["subset", "full"]);
+  assert.equal(list.default, "subset");
+  assert.equal(on.schedule.length, 1);
+  // A day of the week, once a week.
+  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
+  // A scheduled run has no inputs: it runs the full list, on Linux.
+  assert.equal(
+    jobs.run.env.LIST,
+    "${{ github.event_name == 'schedule' && 'full' || inputs.list }}",
+  );
+  for (const job of [jobs.build, jobs.run]) {
+    assert.match(
+      job["runs-on"],
+      /^\$\{\{ \(inputs\.system \|\| 'linux'\) != 'linux' && /,
+    );
+  }
+  // Before anything is built for a run that cannot be.
+  const linuxAlone = jobs.build.steps[0];
+  assert.equal(
+    linuxAlone.if,
+    "(github.event_name == 'schedule' || inputs.list == 'full') && (inputs.system || 'linux') != 'linux'",
+  );
+  assert.match(linuxAlone.run, /exit 1/);
+  // Long enough for every check of the full list, each within its own time, those in
+  // the background beside the rest, and 20 minutes to set up and tear down, so that a
+  // slow check fails before GitHub cuts off the teardown. The short subset has 30, for
+  // the browser example's 100 MB each way and its Chromium.
+  const [, full] = /&& (\d+) \|\| 30 \}\}$/.exec(jobs.run["timeout-minutes"]);
+  assert.equal(
+    jobs.run["timeout-minutes"],
+    `\${{ (github.event_name == 'schedule' || inputs.list == 'full') && ${full} || 30 }}`,
+  );
+  const sum = (checks) =>
+    checks.reduce((total, { minutes }) => total + minutes, 0);
+  const behind = FULL_LIST.filter((check) => check.background);
+  const before = FULL_LIST.slice(0, FULL_LIST.indexOf(behind[0]));
+  const foreground = FULL_LIST.filter((check) => !check.background);
+  assert.ok(sum(foreground) + 20 <= Number(full), `${sum(foreground)} minutes`);
+  for (const check of behind)
+    assert.ok(sum(before) + check.minutes + 20 <= Number(full), check.name);
   assert.deepEqual(permissions, { contents: "read" });
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {
@@ -473,7 +514,14 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
   );
   assert.equal(
     steps(run).at(-1),
-    'node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
+    [
+      'if [[ "$LIST" == full ]]; then',
+      '  node scripts/examples/run.mjs --full "$RUNNER_TEMP/examples"',
+      "else",
+      '  node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
+      "fi",
+      "",
+    ].join("\n"),
   );
   const download = run.steps.find(({ uses }) =>
     uses?.startsWith("actions/download-artifact@"),
@@ -484,6 +532,13 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
     uses?.startsWith("aws-actions/configure-aws-credentials@"),
   ).with;
   assert.equal(signIn["role-to-assume"], "${{ steps.role.outputs.arn }}");
+});
+
+test("the full list installs no browser, since none of its checks opens one", () => {
+  const chromium = examplesRun().jobs.run.steps.find(({ run }) =>
+    run?.includes("chromium-headless-shell"),
+  );
+  assert.equal(chromium.if, "env.LIST != 'full'");
 });
 
 test("the run's role is the test deployment's examples role, in the deploy role's account, and the account's id is masked", () => {

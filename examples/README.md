@@ -136,6 +136,30 @@ sent 8388608 bytes in 1.45 s: 5765394 bytes a second, checksum matches: yes
 received 8388608 bytes in 0.72 s: 11702348 bytes a second, checksum matches: yes
 ```
 
+It times small echoes, 100 ms apart, until both transfers are done, and at least 20.
+
+### The full list
+
+The protocol's limits are proven once, on this example, since every client runs the same core. [`scripts/examples/full.mjs`](../scripts/examples/full.mjs) runs each check below against the test deployment, every week and on request, on Linux, and counts the sessions that AWS lists: 21, or the run fails. Each check prints what it saw and exits with 1 when what it checks did not hold. Here the box also has the mappings `echo-2` and `gone`, to the test app's `echo` too.
+
+| Check             | Its command, or how the run does it                                                                                                                                                                                             | Sessions |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: |
+| The cap           | Ten processes of `held <BROKER> <TUNNEL> echo` each hold a session, and an eleventh gets `cap reached`. One process holds one session per tunnel                                                                                |       10 |
+| A quiet stream    | `quiet <BROKER> <TUNNEL> echo 1500`: a stream says nothing for 25 minutes, and then echoes                                                                                                                                      |        1 |
+| A sleeping client | `asleep <BROKER> <TUNNEL> echo 600` starts this program as `held`, stops its process for 10 minutes with `kill -STOP`, continues it, and the same stream echoes                                                                 |        1 |
+| The rate          | `subset <BROKER> <TUNNEL> echo sink source 1000000000`: 1 GB each way with matching checksums, and the echo's median meanwhile                                                                                                  |        1 |
+| Many streams      | `streams <BROKER> <TUNNEL> echo echo-2 100`: 100 streams open at once to two mappings, each echoing 64 KiB of its own                                                                                                           |        1 |
+| A network cut     | `cut <BROKER> <TUNNEL> echo 60`: the tap carries nothing for 60 s in the middle of a transfer                                                                                                                                   |        1 |
+| Renewal           | `hold <BROKER> <TUNNEL> echo 180`: a stream outlasts a grant of two minutes, with one further grant at least                                                                                                                    |        1 |
+| A lost session    | `lost <BROKER> <TUNNEL> echo` prints `ready`; the run ends its session with `aws ssm terminate-session`, the stream ends with `session lost`, and the next connection works                                                     |        2 |
+| An expired grant  | `expired <BROKER> <TUNNEL> echo`: the tap refuses each ask for a further grant, as a broker would that cannot be reached, and the stream ends with `refused: grant expired`                                                     |        1 |
+| A stranger        | The run starts a session with `aws ssm start-session` and the account's own credentials, and `stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>` speaks over it with a grant the broker did not sign: the box closes it without a word |        1 |
+| Mapping unknown   | `unknown <BROKER> <TUNNEL> gone` prints `ready`; the box removes `gone`, and a stream to it in the same session, whose grant the agent still holds, gets `refused: mapping unknown`                                             |        1 |
+
+The cap's check runs first, while no other session is live, and the quiet stream and the sleeping client run beside the rest. "Mapping not allowed" has no path here: a client asks no stream for a mapping it holds no grant for, so two cores joined in memory prove it (`crates/zae-tunnel/tests/joined`).
+
+On CI the two speed numbers are recorded and not enforced. On the owner's own machine, `--enforce-speed` fails the run unless each way moves at least 40 MB/s and the echo's median is under 50 ms during the 1 GB transfer: [`infra/README.md`](../infra/README.md) says how to run it.
+
 ## Python
 
 `python/example.py` is a program that calls `Client.connect` and `Client.listen` under `asyncio`, through a mapping to the test app's `echo`, over one session. It signs in as the command line left it, with `zae_tunnel.SignIn`. The package is built for this machine with `scripts/build-python.sh`, into a folder that goes on Python's path:

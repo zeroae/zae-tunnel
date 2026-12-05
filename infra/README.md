@@ -261,14 +261,16 @@ gh api repos/zeroae/zae-tunnel/actions/oidc/customization/sub --jq .sub_claim_pr
 
 ## The run of the examples
 
-After each deploy, the job `examples` of [`deploy-test.yml`](../.github/workflows/deploy-test.yml) starts [`examples.yml`](../.github/workflows/examples.yml) on Linux, which runs the short subset of the examples against the test deployment, with [`scripts/examples/run.mjs`](../scripts/examples/run.mjs): it signs in, registers a fresh tunnel with the agent as an ordinary process on the runner, runs the Rust example's short subset and `zae-tunnel connect` with `curl`, removes the tunnel, checks that AWS lists no managed node and no live session for it, and fails when AWS lists other than the two sessions it expects. It removes the tunnel also when a check fails or the run is stopped, and, as it starts, any tunnel that an earlier run left, as one whose runner was lost. The rate and the echo's delay are in the run's summary, and not enforced. Start `examples.yml` by hand on `main` to run it on Windows or macOS, against the deployment as it is. Its run is a workflow run of its own, so a failure shows there, and not on the deploy.
+After each deploy, the job `examples` of [`deploy-test.yml`](../.github/workflows/deploy-test.yml) starts [`examples.yml`](../.github/workflows/examples.yml) on Linux, which runs the short subset of the examples against the test deployment, with [`scripts/examples/run.mjs`](../scripts/examples/run.mjs): it signs in, registers a fresh tunnel with the agent as an ordinary process on the runner, runs the Rust example's short subset, the Python example, `zae-tunnel connect` with `curl`, the Node example and the browser example, removes the tunnel, checks that AWS lists no managed node and no live session for it, and fails when AWS lists other than the five sessions it expects. It removes the tunnel also when a check fails or the run is stopped, and, as it starts, any tunnel that an earlier run left, as one whose runner was lost. The rate and the echo's delay are in the run's summary, and not enforced. Start `examples.yml` by hand on `main` to run it on Windows or macOS, against the deployment as it is. Its run is a workflow run of its own, so a failure shows there, and not on the deploy.
+
+Every week, and when it is started by hand with `list` set to `full`, `examples.yml` runs the full list instead, on Linux alone ([`scripts/examples/full.mjs`](../scripts/examples/full.mjs)): the Rust example proves the protocol's limits, as [`examples/README.md`](../examples/README.md) lists them, in about half an hour, and fails when AWS lists other than the 21 sessions it expects. The rate and the echo's delay are recorded there too, and not enforced.
 
 The test deployment holds what the run needs, and nothing of it is stored in GitHub:
 
 - the user `examples@example.invalid`, to whom nothing is sent. Each run gives it a fresh password, which only that run knows, and signs in with it on the hosted page by script, since a token with our scope and audience comes only from there;
-- the role `PowerUserPB-zae-tunnel-test-examples-us-east-1`, which only a job of `examples.yml` on `main` may assume. It may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes. The run finds it in the account of `AWS_DEPLOY_ROLE_ARN`.
+- the role `PowerUserPB-zae-tunnel-test-examples-us-east-1`, which only a job of `examples.yml` on `main` may assume. It may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes. For the full list, it acts as the account's own credentials do: it may start a session as the test deployment's broker may, to a node with the test deployment's tag and with its session document alone, which is the stranger's, and end a session that the test deployment's broker started, and no other, which is how a session is lost from outside. The run finds it in the account of `AWS_DEPLOY_ROLE_ARN`.
 
-**The run's job may ask GitHub for a token while it runs programs built from dependencies.** They are built in another job, which can ask for none, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What a hostile one could reach is what the examples' role allows: another user's password in the test pool, and what SSM lists. The deploy role lets in no token of that workflow, which is why the run is a workflow of its own.
+**The run's job may ask GitHub for a token while it runs programs built from dependencies.** They are built in another job, which can ask for none, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What a hostile one could reach is what the examples' role allows: another user's password in the test pool, what SSM lists, a session to a box of the test deployment, which no box lets in without a grant that the broker signed, unless the box turned plain access on for exactly one mapping, since the deployment's session document leads only to the one mapping with plain access (the pairings' run turns it on for two, so its tunnel is out of reach), and the end of a session of the test deployment's. The deploy role lets in no token of that workflow, which is why the run is a workflow of its own.
 
 To run it from a machine, with the AWS credentials of a person of the account:
 
@@ -276,6 +278,15 @@ To run it from a machine, with the AWS credentials of a person of the account:
 cargo build --release -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
 AWS_PROFILE=<your profile> node scripts/examples/run.mjs target/release
 ```
+
+The full list, from the owner's own machine before a release, where the two speed numbers count: at least 40 MB/s each way, and an echo's median under 50 ms during the 1 GB transfer. `--only` runs some of its checks, by name, for one who works on them:
+
+```sh
+AWS_PROFILE=<your profile> node scripts/examples/run.mjs --full --enforce-speed target/release
+AWS_PROFILE=<your profile> node scripts/examples/run.mjs --full --only rate,lost target/release
+```
+
+The stranger's check needs AWS's command line, and stands in for AWS's plugin itself, which need not be installed.
 
 ## The pairings
 
@@ -285,9 +296,9 @@ The test deployment holds what it needs, and the construct holds none of it:
 
 - the user `pairings@example.invalid`, as the examples' run has its own, so that neither run removes the other's tunnel;
 - the role `PowerUserPB-zae-tunnel-test-pairings-node-us-east-1`, which AWS's agent registers with: the heartbeat and the four `ssmmessages` channel calls, as a tunnel's node has, without the call to the broker;
-- the role `PowerUserPB-zae-tunnel-test-pairings-us-east-1`, which only a job of `pairings.yml` on `main` may assume. Besides what the examples' role may do, it may create an activation with the tag `zae-tunnel-pairing` and the node role above, and delete activations; deregister a node with that tag; start a session, with AWS's document `AWS-StartPortForwardingSession` alone, to such a node or to one of the test deployment's; and end a session it started. Our agent serves such a session only to a mapping whose plain access is on.
+- the role `PowerUserPB-zae-tunnel-test-pairings-us-east-1`, which only a job of `pairings.yml` on `main` may assume. As the examples' role does, it may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes; it may not start or end a session as the test broker does. Besides, it may create an activation with the tag `zae-tunnel-pairing` and the node role above, and delete activations; deregister a node with that tag; start a session, with AWS's document `AWS-StartPortForwardingSession` alone, to such a node or to one of the test deployment's; and end a session it started. Our agent serves such a session only to a mapping whose plain access is on.
 
-**The run's job may ask GitHub for a token while it runs programs built from dependencies,** as the examples' run does, and also AWS's agent and client, downloaded from AWS. What a hostile one could reach is what the pairings' role allows: besides what the examples' role allows, a session to a node of the test deployment's, which reaches a mapping with plain access alone, and the activations of the account.
+**The run's job may ask GitHub for a token while it runs programs built from dependencies,** as the examples' run does, and also AWS's agent and client, downloaded from AWS. What a hostile one could reach is what the pairings' role allows: another user's password in the test pool, what SSM lists, a session to a node of the test deployment's, which reaches a mapping with plain access alone, and the activations of the account.
 
 To run it from a machine with Linux and Docker, with the AWS credentials of a person of the account, once the stack holds the above:
 

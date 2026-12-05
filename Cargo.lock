@@ -3904,6 +3904,7 @@ dependencies = [
  "sha2 0.11.3",
  "tokio",
  "zae-tunnel-client",
+ "zae-tunnel-core",
  "zae-tunnel-native",
  "zae-tunnel-test-app",
 ]

@@ -1,4 +1,8 @@
-use std::{fmt, time::Duration};
+use std::{
+    fmt,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -10,7 +14,8 @@ use zae_tunnel_test_app::content;
 
 use crate::{named, tap::Tap};
 
-/// How many small echoes are timed while the transfers run, and how far apart.
+/// How many small echoes are timed at least, one after another until the transfers are
+/// done, and how far apart.
 const ECHOES: usize = 20;
 const APART: Duration = Duration::from_millis(100);
 
@@ -24,7 +29,8 @@ pub struct Subset {
     pub sessions: usize,
     /// The bytes of the echo before the transfers, all of which came back.
     pub echoed: usize,
-    /// The median time of a small echo while the transfers ran.
+    /// How many small echoes were timed while the transfers ran, and their median time.
+    pub echoes: usize,
     pub echo_delay: Duration,
     pub bytes: u64,
     /// To the box and from it, each with whether its checksum matched.
@@ -43,8 +49,8 @@ impl Subset {
 
 /// Echoes a known payload through a mapping to the test app's `echo`, then sends so many
 /// bytes of the test app's content to its `sink` while as many come from its `source`,
-/// and times small echoes meanwhile. All of it goes over one client, so one session
-/// carries streams to the three mappings at once.
+/// and times small echoes until both are done. All of it goes over one client, so one
+/// session carries streams to the three mappings at once.
 pub async fn subset<F, T>(
     broker: &str,
     access_token: F,
@@ -64,11 +70,9 @@ where
     let mut to_sink = client.connect(tunnel, sink).await?;
     let mut from_source = client.connect(tunnel, source).await?;
 
-    let (sent, received, delays) = tokio::try_join!(
-        send(&mut to_sink, bytes),
-        receive(&mut from_source, bytes),
-        time_echoes(&mut echoing),
-    )?;
+    let transfers =
+        async { tokio::try_join!(send(&mut to_sink, bytes), receive(&mut from_source, bytes)) };
+    let ((sent, received), delays) = during(transfers, &mut echoing).await?;
     drop((echoing, to_sink, from_source));
     client.close().await;
 
@@ -77,6 +81,7 @@ where
     Ok(Subset {
         sessions: tap.sessions(),
         echoed,
+        echoes: delays.len(),
         echo_delay: median(delays),
         bytes,
         sent,
@@ -156,14 +161,32 @@ where
     Ok((took, received == bytes && hex(hash) == checksum(bytes)))
 }
 
-/// Times small echoes, one at a time.
-async fn time_echoes<S>(stream: &mut S) -> Result<Vec<Duration>, Error>
+/// Does `work` and times small echoes until it is done. The first error of either ends
+/// both.
+async fn during<T, S>(
+    work: impl Future<Output = Result<T, Error>>,
+    echoing: &mut S,
+) -> Result<(T, Vec<Duration>), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let done = AtomicBool::new(false);
+    let work = async {
+        let worked = work.await;
+        done.store(true, Ordering::Relaxed);
+        worked
+    };
+    tokio::try_join!(work, time_echoes(echoing, &done))
+}
+
+/// Times small echoes, one at a time, at least [`ECHOES`] of them and until `done`.
+async fn time_echoes<S>(stream: &mut S, done: &AtomicBool) -> Result<Vec<Duration>, Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut delays = Vec::with_capacity(ECHOES);
     let mut answer = vec![0; SMALL.len()];
-    for _ in 0..ECHOES {
+    while delays.len() < ECHOES || !done.load(Ordering::Relaxed) {
         let began = Instant::now();
         stream.write_all(SMALL).await.map_err(named)?;
         stream.read_exact(&mut answer).await.map_err(named)?;
@@ -189,7 +212,8 @@ impl fmt::Display for Subset {
         writeln!(f, "bytes echoed: {}", self.echoed)?;
         writeln!(
             f,
-            "echo delay, the median of {ECHOES} during the transfers: {} ms",
+            "echo delay, the median of {} during the transfers: {} ms",
+            self.echoes,
             self.echo_delay.as_millis()
         )?;
         writeln!(
@@ -263,6 +287,42 @@ mod tests {
         let (_, cut_off) = receive(&mut answering(0, short).await, 1000).await.unwrap();
 
         assert!(!sent && !received && !cut_off);
+    }
+
+    #[tokio::test]
+    async fn small_echoes_go_on_until_the_transfers_are_done() {
+        let app = zae_tunnel_test_app::TestApp::start(Default::default())
+            .await
+            .unwrap();
+        let mut echo = TcpStream::connect(app.echo).await.unwrap();
+        let done = AtomicBool::new(false);
+        let transfers = async {
+            sleep(APART * (ECHOES as u32 + 10)).await;
+            done.store(true, Ordering::Relaxed);
+        };
+
+        let ((), delays) = tokio::join!(transfers, time_echoes(&mut echo, &done));
+
+        assert!(delays.unwrap().len() > ECHOES);
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_fails_ends_the_echoes_at_once() {
+        // An app that takes a connection and never answers.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut silent = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let failed = async { Err::<(), _>(Error::SessionLost("the sink is gone".into())) };
+
+        let ended = tokio::time::timeout(Duration::from_secs(5), during(failed, &mut silent));
+
+        let ended = ended.await.expect("it waited for the echoes");
+        assert_eq!(
+            ended.unwrap_err(),
+            Error::SessionLost("the sink is gone".into())
+        );
+        drop(listener);
     }
 
     #[test]

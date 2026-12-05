@@ -1,7 +1,7 @@
 // The parts of the run that need no deployment: the test app's content, what the
 // programs print, the count of sessions, and a teardown that runs to its end.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { Socket } from "node:net";
 import { createInterface } from "node:readline";
 
@@ -49,6 +49,65 @@ export function subsetRecord(output) {
       /^received \d+ bytes in [\d.]+ s: (\d+) bytes a second/m,
     ),
   };
+}
+
+/** What holding a stream (`hold`) printed, for the record. */
+export function holdRecord(output) {
+  const [, echoes, sessions, furtherGrants] =
+    /^echoes: (\d+), sessions started: (\d+), further grants: (\d+)$/m.exec(
+      output,
+    ) ?? [];
+  const number = (found) => (found === undefined ? undefined : Number(found));
+  return {
+    echoes: number(echoes),
+    sessions: number(sessions),
+    furtherGrants: number(furtherGrants),
+  };
+}
+
+/** The speed that a run on the owner's own machine requires (#88): each way, and the echo. */
+const LEAST_RATE = 40_000_000;
+const LONGEST_ECHO_MS = 50;
+
+/**
+ * Why the rate and the echo's delay that the Rust example recorded fall short, when
+ * `enforced`: on the owner's machine, with the switch. On CI they are recorded only.
+ */
+export function speedProblems(record, enforced) {
+  if (!enforced) return [];
+  const problems = [];
+  for (const [way, rate] of [
+    ["sent", record.sentBytesPerSecond],
+    ["received", record.receivedBytesPerSecond],
+  ]) {
+    if (rate === undefined) problems.push(`${way} no rate was recorded`);
+    else if (rate < LEAST_RATE)
+      problems.push(
+        `${way} ${rate} bytes a second, and at least ${LEAST_RATE} are required`,
+      );
+  }
+  if (record.echoDelayMs === undefined)
+    problems.push("no echo delay was recorded");
+  else if (record.echoDelayMs >= LONGEST_ECHO_MS)
+    problems.push(
+      `the echo's median was ${record.echoDelayMs} ms, and under ${LONGEST_ECHO_MS} ms is required`,
+    );
+  return problems;
+}
+
+/**
+ * The public half of a tunnel's encryption key, an X25519 one, as a JWK's `x` has it,
+ * from the private half in base64, as the box keeps it.
+ */
+export function publicKeyOf(privateKey) {
+  // PKCS #8's wrapping of a raw X25519 key (RFC 8410).
+  const prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
+  const key = createPrivateKey({
+    key: Buffer.concat([prefix, Buffer.from(privateKey, "base64")]),
+    format: "der",
+    type: "pkcs8",
+  });
+  return createPublicKey(key).export({ format: "jwk" }).x;
 }
 
 /** The tunnels that `zae-tunnel tunnels` lists: each name is at the start of a line. */
@@ -131,6 +190,26 @@ export async function stopAll() {
   await Promise.all([...running].map((stop) => stop()));
 }
 
+/**
+ * Sends SIGTERM to a program and to the children it started, which are in its process
+ * group, outside Windows: a child that outlives it, or that is stopped as `asleep`
+ * stops its client, is ended too, and so leaves no session behind. A stopped one takes
+ * the signal once it is continued.
+ */
+function terminate(child) {
+  if (!own.detached) {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    return;
+  }
+  for (const signal of ["SIGTERM", "SIGCONT"]) {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // The group is gone.
+    }
+  }
+}
+
 /** Starts a program, and keeps how to stop it until it has ended, output and all. */
 function spawnKept(name, program, args, { undoing = false, ...options }) {
   if (stopping && !undoing) {
@@ -142,9 +221,11 @@ function spawnKept(name, program, args, { undoing = false, ...options }) {
     child.on("close", () => resolve());
   });
   const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    // Its children too, which may have outlived it and hold its output open.
+    terminate(child);
     await closed;
   };
+  child.stopKept = stop;
   running.add(stop);
   closed.then(() => running.delete(stop));
   return child;
@@ -152,12 +233,13 @@ function spawnKept(name, program, args, { undoing = false, ...options }) {
 
 /**
  * Runs a program to its end, and returns what it printed. It fails with what it printed
- * when it exits with other than 0: its standard error, then its standard output.
+ * when it exits with other than 0: its standard error, then its standard output. It is
+ * stopped once `signal` is aborted, as after its `timeout`.
  */
 export function run(
   program,
   args,
-  { env, input, timeout = 120_000, undoing } = {},
+  { env, input, timeout = 120_000, undoing, signal: stopping } = {},
 ) {
   return new Promise((resolve, reject) => {
     const name = `${program} ${args[0] ?? ""}`;
@@ -165,14 +247,20 @@ export function run(
       undoing,
       env,
       stdio: "pipe",
-      timeout,
     });
+    // Not spawn's own timeout, which signals the program alone.
+    const timer = setTimeout(() => child.stopKept(), timeout);
+    const stop = () => child.stopKept();
+    if (stopping?.aborted) stop();
+    else stopping?.addEventListener("abort", stop, { once: true });
     const out = [];
     const err = [];
     child.stdout.on("data", (data) => out.push(data));
     child.stderr.on("data", (data) => err.push(data));
     child.on("error", reject);
     child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      stopping?.removeEventListener("abort", stop);
       const stdout = Buffer.concat(out).toString();
       const stderr = Buffer.concat(err).toString();
       if (code === 0) return resolve({ stdout, stderr });
@@ -186,12 +274,18 @@ export function run(
 
 /**
  * Starts a program that runs until it is stopped. Each line it prints is handed to `log`
- * and kept, and `line(pattern)` waits for one that matches.
+ * and kept, and `line(pattern)` waits for one that matches. With `stdin`, `write` gives
+ * it a line and `end` ends its standard input. `exit` is its exit code, or its signal.
  */
-export function start(name, program, args, { env, log = console.error } = {}) {
+export function start(
+  name,
+  program,
+  args,
+  { env, log = console.error, stdin = false } = {},
+) {
   const child = spawnKept(name, program, args, {
     env,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [stdin ? "pipe" : "ignore", "pipe", "pipe"],
   });
   const lines = [];
   const waiting = new Set();
@@ -199,12 +293,12 @@ export function start(name, program, args, { env, log = console.error } = {}) {
   const exited = new Promise((resolve) => {
     child.on("error", (error) => {
       ended = error.message;
-      resolve();
+      resolve(error.message);
     });
     // Not `exit`, which can come before the last of what it printed is read.
     child.on("close", (code, signal) => {
       ended = `it exited with ${signal ?? code}`;
-      resolve();
+      resolve(signal ?? code);
     });
   });
   for (const stream of [child.stdout, child.stderr]) {
@@ -216,8 +310,15 @@ export function start(name, program, args, { env, log = console.error } = {}) {
   }
   const started = {
     lines,
+    exit: exited,
     get running() {
       return ended === undefined;
+    },
+    write(text) {
+      child.stdin.write(text);
+    },
+    end() {
+      child.stdin.end();
     },
     line(pattern, timeout = 120_000) {
       return new Promise((resolve, reject) => {
@@ -251,7 +352,7 @@ export function start(name, program, args, { env, log = console.error } = {}) {
       });
     },
     async stop() {
-      if (ended === undefined) child.kill();
+      await child.stopKept();
       await exited;
     },
   };
