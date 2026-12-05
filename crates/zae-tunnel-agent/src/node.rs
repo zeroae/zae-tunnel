@@ -21,7 +21,8 @@ use crate::{
 
 /// What AWS calls its refusal of a node's own key, which it answers once it no longer
 /// knows the node: it was deregistered, as when its owner removed its tunnel through its
-/// broker. Measured on 2026-12-04, in `tests/recordings/node-removed.jsonl`.
+/// broker. Measured on 2026-12-04, in `tests/recordings/node-removed.jsonl`, and written
+/// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
 const NODE_UNKNOWN: &str = "AccessDeniedException";
 
 pub(crate) struct Node {

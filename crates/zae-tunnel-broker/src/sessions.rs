@@ -230,8 +230,10 @@ impl Sessions {
                 ..
             }) if !token.is_empty() => Ok(ResumedSession { stream_url, token }),
             Err(error) if !is_over(&error) => Err(failed("ResumeSession")(error)),
-            // It ended. Were it there all the same, whoever is told that it is not would
-            // leave it there.
+            // It ended: AWS answers so for a session that ended, with an error `is_over`
+            // takes as such or, for one that stays `Terminating`, with an empty token
+            // (`docs/research/2026-12-04-aws-session-behaviour.md`). Were it there all the
+            // same, whoever is told that it is not would leave it there.
             _ => {
                 let _ = self.terminate(session).await;
                 Err(Refusal::NoSuchSession)
@@ -543,7 +545,8 @@ const LIVE: &str = "live";
 const STARTS: &str = "starts";
 
 /// Whether AWS lists a session, by its own id, among those that ended. When it cannot be
-/// asked, the session is taken to go on.
+/// asked, the session is taken to go on. What AWS lists, measured, is in
+/// `docs/research/2026-12-04-aws-session-behaviour.md`.
 async fn has_ended(ssm: aws_sdk_ssm::Client, aws_id: String) -> bool {
     let filter = SessionFilter::builder()
         .key(SessionFilterKey::SessionId)
@@ -572,7 +575,8 @@ async fn has_ended(ssm: aws_sdk_ssm::Client, aws_id: String) -> bool {
 
 /// Whether AWS refuses to act on a session, which has AWS's own id, because it ended.
 /// Beside what its reference names there is what it says of a session whose state is not
-/// the one that the call is for.
+/// the one that the call is for. What AWS answers, measured, is in
+/// `docs/research/2026-12-04-aws-session-behaviour.md`.
 fn is_over<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
     let code = error.as_service_error().and_then(|error| error.code());
     matches!(code, Some("DoesNotExistException" | "ValidationException"))
