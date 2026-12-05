@@ -164,8 +164,11 @@ async fn the_example_shows_a_transfer_that_a_cut_leaves_intact() {
             .to_string()
             .ends_with("the connection stayed open: yes")
     );
-    // The example ended its session as it was done.
-    assert_eq!(ends.state().terminated, [json!({"session": "session-1"})]);
+    // The example ended its session as it was done, once: at `/terminate`, or at `/resume`
+    // when its connection was lost before it heard that the agent ended the session it
+    // closed. The broker ends one that is over then, and the client asks for no more
+    // (`resume` in `crates/zae-tunnel-broker/src/sessions.rs`).
+    assert_eq!(ends.state().ended, ["session-1"]);
 }
 
 #[tokio::test]

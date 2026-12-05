@@ -84,6 +84,10 @@ pub struct Inner {
     pub checked: Vec<Value>,
     pub resumed: Vec<Value>,
     pub terminated: Vec<Value>,
+    /// The sessions that it ended at a client's call, each as it forgot it: at
+    /// `/terminate`, or at `/resume` of one that is over, as the broker does (`resume` in
+    /// `crates/zae-tunnel-broker/src/sessions.rs`).
+    pub ended: Vec<String>,
     /// What it answers the next call of a path, in place of what it should.
     pub refusals: HashMap<&'static str, (u16, Value)>,
     /// It gives no further grant, as it does where the mapping is gone.
@@ -191,6 +195,7 @@ impl Ends {
             checked: Vec::new(),
             resumed: Vec::new(),
             terminated: Vec::new(),
+            ended: Vec::new(),
             refusals: HashMap::new(),
             gives_no_more: false,
             listed: json!([]),
@@ -576,7 +581,8 @@ impl Broker {
                 let _ = told.await;
             };
             let _ = server.serve(started, open, over).await;
-            // The agent's last message has AWS end it.
+            // The agent's last message has it over, and AWS keeps it `Terminating` until the
+            // broker ends it (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 2).
             broker.state().end(&session);
         });
     }
@@ -672,7 +678,8 @@ async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
     (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
 }
 
-/// The session that a call is about, if it is the caller's and there.
+/// The session that a call is about, if it is the caller's and not yet forgotten. It may be
+/// over, as AWS keeps one `Terminating` that its agent ended.
 fn known(
     broker: &Broker,
     path: &'static str,
@@ -683,15 +690,28 @@ fn known(
     let (person, asked) = asked(&mut state, path, headers, body)?;
     let session = asked["session"].as_str().unwrap();
     let owner = state.clients.get(session).map(|(owner, _)| owner);
-    if owner == Some(&person) && !state.over.contains(session) {
+    let forgotten = state.ended.iter().any(|ended| ended == session);
+    if owner == Some(&person) && !forgotten {
         return Ok(session.to_owned());
     }
+    Err(no_such_session())
+}
+
+fn no_such_session() -> Response {
     let refusal = json!({"error": "no_such_session", "message": "why"});
-    Err((StatusCode::NOT_FOUND, refusal.to_string()).into_response())
+    (StatusCode::NOT_FOUND, refusal.to_string()).into_response()
 }
 
 async fn resume(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
     match known(&broker, "/resume", &headers, &body) {
+        // The broker ends one that is over as it says that it does not have it, and the
+        // client, told so, asks for no end (`Carried` in
+        // `crates/zae-tunnel-client/src/session.rs`). A client that closes its session asks
+        // so when its connection is lost before it hears that the agent ended it.
+        Ok(session) if broker.state().over.contains(&session) => {
+            broker.state().ended.push(session);
+            no_such_session()
+        }
         Ok(session) => {
             let stream_url = broker.state().stream(&session);
             let token = format!("a-further-token-of-{session}");
@@ -705,8 +725,12 @@ async fn resume(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -
 
 async fn terminate(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
     match known(&broker, "/terminate", &headers, &body) {
+        // One that is over is ended too, as AWS ends one that stays `Terminating`
+        // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 2).
         Ok(session) => {
-            broker.state().end(&session);
+            let mut state = broker.state();
+            state.end(&session);
+            state.ended.push(session.clone());
             json!({"session": session}).to_string().into_response()
         }
         Err(refusal) => refusal,
@@ -753,4 +777,48 @@ fn grant_key(number: u8) -> GrantKey {
 
 fn key_id(number: u8) -> String {
     grant_key(number).id().to_owned()
+}
+
+/// A session that is over, as AWS keeps one `Terminating` that its agent ended, is ended at
+/// its client's next call about it, and once
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 2).
+#[tokio::test]
+async fn a_session_that_is_over_is_ended_once_at_its_clients_next_call() {
+    let ends = Ends::start().await;
+    let http = zae_tunnel_native::Http::new("test").unwrap();
+    let call = async |path: &str, body: Value| {
+        let url = format!("{}{path}", ends.client.broker());
+        let request = axum::http::Request::post(url)
+            .header("authorization", "Bearer the-access-token")
+            .body(body.to_string().into_bytes())
+            .unwrap();
+        http.exchange(request).await.unwrap().status().as_u16()
+    };
+    let key = SecretKey::new(KEY).public();
+    for _ in 0..2 {
+        let asked = json!({"mapping": "echo", "client_key": key});
+        assert_eq!(call("/sessions", asked).await, 201);
+    }
+    let (one, two) = (
+        json!({"session": "session-1"}),
+        json!({"session": "session-2"}),
+    );
+    ends.state()
+        .over
+        .extend(["session-1".into(), "session-2".into()]);
+
+    let first = [
+        call("/terminate", one.clone()).await,
+        call("/resume", two.clone()).await,
+    ];
+    let again = [
+        call("/terminate", one.clone()).await,
+        call("/resume", one).await,
+        call("/terminate", two.clone()).await,
+        call("/resume", two).await,
+    ];
+
+    assert_eq!(first, [200, 404]);
+    assert_eq!(again, [404; 4]);
+    assert_eq!(ends.state().ended, ["session-1", "session-2"]);
 }

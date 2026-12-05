@@ -180,6 +180,25 @@ async fn a_session_that_the_broker_does_not_have_any_more_is_lost_and_a_fresh_on
 }
 
 #[tokio::test]
+async fn the_broker_ends_a_session_that_is_over_when_its_client_asks_to_resume_it() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let mut stream = ends.client.connect("home", "echo").await.unwrap();
+    assert!(answers(&mut stream).await);
+
+    ends.end_sessions();
+
+    let error = read_to_end(stream).await.unwrap_err();
+    assert!(matches!(Error::of(&error), Some(Error::SessionLost(_))));
+    ends.client.close().await;
+    // The broker ended it as it answered the resume, so the client asks for no end.
+    let state = ends.state();
+    assert_eq!(state.resumed, [json!({"session": "session-1"})]);
+    assert_eq!(state.ended, ["session-1"]);
+    assert_eq!(state.terminated, [] as [Value; 0]);
+}
+
+#[tokio::test]
 async fn a_session_ended_from_outside_loses_a_listeners_connections_and_the_port_stays() {
     let ends = Ends::start().await;
     let app = app_of_ones_own(&ends).await;
