@@ -332,7 +332,10 @@ export class Client {
   #keep(session: Session): Kept {
     this.#isClosed();
     const kept = session.keep(this.#user, this.idleLimit);
-    for (const had of this.#had) if (had.session.isOver) this.#had.delete(had);
+    for (const had of this.#had) {
+      const before = had.session === session && had.isLetGo;
+      if (before || had.session.isOver) this.#had.delete(had);
+    }
     this.#had.add(kept);
     return kept;
   }

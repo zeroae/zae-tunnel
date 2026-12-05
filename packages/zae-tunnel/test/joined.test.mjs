@@ -4,8 +4,11 @@
 import assert from "node:assert/strict";
 import { createServer, connect as tcp } from "node:net";
 import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Driver } from "../dist/driver.js";
 import { Client } from "../dist/index.js";
+import { Session } from "../dist/session.js";
 import { Deployment, TOKEN, token } from "./stand-in.mjs";
 
 async function ends(t, options) {
@@ -588,6 +591,43 @@ test("each client keeps a shared session for its own idle limit, and a stream ho
   await wait(500);
   assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
   assert.equal(deployment.asked["/sessions"].length, 1);
+});
+
+test("a client that lets a shared session go at its idle limit, and comes back, keeps nothing of the times before", async (t) => {
+  const { clientOf } = await ends(t);
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc");
+  const keep = Session.prototype.keep;
+  t.after(() => {
+    Session.prototype.keep = keep;
+  });
+  const kept = [];
+  Session.prototype.keep = function (...args) {
+    const it = keep.apply(this, args);
+    kept.push(new WeakRef(it));
+    return it;
+  };
+  const wait = (millis) =>
+    new Promise((resolve) => setTimeout(resolve, millis));
+  const lasting = clientOf("ann");
+  const brief = clientOf("ann", { idleLimit: 100 });
+  await lasting.connect("home", "echo");
+
+  for (let time = 0; time < 3; time += 1) {
+    (await brief.connect("home", "echo")).destroy();
+    await wait(400);
+  }
+  for (let time = 0; time < 3; time += 1) {
+    gc();
+    await wait(50);
+  }
+
+  // The lasting client's, and the brief one's last; those before are gone.
+  assert.equal(kept.length, 4);
+  assert.deepEqual(
+    kept.map((it) => it.deref() !== undefined),
+    [true, false, false, true],
+  );
 });
 
 test("a client uses no session that the broker does not give it", async (t) => {

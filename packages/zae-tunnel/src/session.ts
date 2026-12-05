@@ -76,6 +76,10 @@ export class Session {
     this.#over = new Promise((resolve) => {
       this.#ended = resolve;
     });
+    // No idle limit lets go of what is over.
+    this.#over.then(() => {
+      for (const kept of this.#kept) kept.stop();
+    });
   }
 
   /**
@@ -183,6 +187,10 @@ export class Session {
   /** A client keeps it, and lets go once nobody used it for so many milliseconds. */
   keep(user: User, idleLimit: number | null): Kept {
     const kept = new Kept(this, user, idleLimit, this.hold());
+    // What the client kept before and let go of, the new one stands for.
+    for (const before of this.#kept) {
+      if (before.user === user && before.isLetGo) this.#kept.delete(before);
+    }
     this.#kept.add(kept);
     this.cap();
     return kept;
@@ -458,8 +466,17 @@ export class Kept {
     this.user = user;
     this.#idleLimit = idleLimit;
     this.#release = release;
-    session.over.then(() => clearTimeout(this.#timer));
     this.#unused();
+  }
+
+  /** Whether it was let go of, after which no stream uses it. */
+  get isLetGo(): boolean {
+    return this.#release === undefined;
+  }
+
+  /** Its session is over: its idle limit lets go of nothing. */
+  stop(): void {
+    clearTimeout(this.#timer);
   }
 
   /** Whether it can be used again. */
