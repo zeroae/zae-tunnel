@@ -295,8 +295,9 @@ async fn a_list_that_is_broken_by_hand_is_told_of_and_the_last_good_one_is_serve
     a_box.add("home", "web", "8080");
     a_box.start(&aws);
     until_reported(&aws, json!([web(8080)])).await;
-    // The agent reports on a loop of its own, so a slow machine can tell it is online
-    // after the first report, among what a broken list tells.
+    // The first report waits for a heartbeat, and Online for the control channel too
+    // (`src/tunnel.rs`), so a slow machine tells Online after the report, where it
+    // would be counted among what a broken list tells.
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
