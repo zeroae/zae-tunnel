@@ -6,9 +6,9 @@ Every measurement was against the test deployment, `zae-tunnel-test` in `us-east
 
 ## 1. AWS keeps a session live as long as the agent holds its data channel
 
-Whatever the session's client does. Sessions whose client was killed were still `Connected` after 87 minutes.
+Whatever the session's client does. A session whose client was killed was still `Connected` 35 minutes later, as measured; the owner saw such sessions live after 87 minutes.
 
-**Measured.** In the live run L78 of pull request #104, on 2026-12-04, a session's client was killed at 05:45:29Z; 35 minutes later AWS still listed it as `Connected`. The owner saw such sessions still live after 87 minutes, and amended decision 45 of #51 with it. Read again for this note (`aws ssm describe-sessions --state History`, the same day): three sessions of the broker's started from 04:48:56Z to 04:54:34Z and the L78 session all ended at 06:20:06Z, after 85 to 91 minutes and 34 minutes, at one moment and not at one age. Neither AWS's idle timeout nor a client ended them: by the run's order in #104, that is when the agent was stopped for the widened build (an inference; the run did not record why).
+**Measured.** In the live run L78 of pull request #104, on 2026-12-04, a session's client was killed at 05:45:29Z on 2026-12-04; 35 minutes later AWS still listed it as `Connected`. The owner saw such sessions still live after 87 minutes, and amended decision 45 of #51 with it; that sighting is not recorded beyond the decision. Read again for this note (`aws ssm describe-sessions --state History`, the same day): three sessions of the broker's started from 04:48:56Z to 04:54:34Z on 2026-12-04 and the L78 session all ended at 06:20:06Z that day, after 85 to 91 minutes and 34 minutes, at one moment and not at one age. Whether the three's clients were killed is not recorded. Neither AWS's idle timeout nor a client ended them: by the run's order in #104, that is when the agent was stopped for the widened build (an inference; the run did not record why).
 
 **Beyond AWS's documentation.** [Session Manager's idle timeout](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) is 20 minutes by default, and [ending a session](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-end.html) says that on it "Session Manager doesn't call `TerminateSession`, but it does close the underlying channel". Neither page says what happens to a `Port` session whose client is gone while the agent stays: the timeout did not end it.
 
@@ -28,7 +28,7 @@ AWS still accepts ResumeSession and TerminateSession on it. ResumeSession answer
 
 For a session that ended, or an id AWS does not know, ResumeSession and TerminateSession answer `ValidationException` "Session is not in a valid state". Only a malformed id, or one over 96 characters, draws another `ValidationException`.
 
-**Measured.** Review finding 3 of pull request #104, asked of AWS directly on 2026-12-04, in its Evidence: after `aws ssm terminate-session`, both calls answer `ValidationException` "Session is not in a valid state", as for an unknown id; only a malformed or over-long id gets another `ValidationException`.
+**Measured.** Review finding 3 of pull request #104, asked of AWS directly on 2026-12-04, in its Evidence: after `aws ssm terminate-session`, both calls answer `ValidationException` "Session is not in a valid state", as for an unknown id; only a malformed or over-long id gets another `ValidationException`. Measured again for this note at 03:45Z on 2026-12-05 (fact 2): `resume-session` on a session `terminate-session` had just ended, and both calls on an id AWS never gave. The malformed and over-long ids were not measured again.
 
 **Beyond AWS's documentation.** [ResumeSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ResumeSession.html) lists only `DoesNotExistException` and `InternalServerError` among its errors, and [TerminateSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_TerminateSession.html) only `InternalServerError`. Both give the session id a length of 1 to 96 and no pattern. Neither names `ValidationException` for a session that ended.
 
@@ -38,7 +38,7 @@ For a session that ended, or an id AWS does not know, ResumeSession and Terminat
 
 And the session's client keeps working.
 
-**Measured.** Review finding 3 of pull request #104, on 2026-12-04: `aws ssm resume-session` on a session AWS listed as `Connected` succeeded, and its client kept echoing.
+**Measured.** Review finding 3 of pull request #104, on 2026-12-04, and not again for this note: `aws ssm resume-session` on a session AWS listed as `Connected` succeeded, and its client kept echoing.
 
 **Beyond AWS's documentation.** [ResumeSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ResumeSession.html) takes "the ID of the disconnected session to resume", and says "connections can be resumed for disconnected sessions, but not terminated sessions". It says nothing of a session that is still connected.
 

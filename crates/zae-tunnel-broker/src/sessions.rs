@@ -230,7 +230,8 @@ impl Sessions {
                 ..
             }) if !token.is_empty() => Ok(ResumedSession { stream_url, token }),
             Err(error) if !is_over(&error) => Err(failed("ResumeSession")(error)),
-            // It ended: AWS gives a session that stays `Terminating` an empty token
+            // It ended: AWS answers so for a session that ended, with an error `is_over`
+            // takes as such or, for one that stays `Terminating`, with an empty token
             // (`docs/research/2026-12-04-aws-session-behaviour.md`). Were it there all the
             // same, whoever is told that it is not would leave it there.
             _ => {
