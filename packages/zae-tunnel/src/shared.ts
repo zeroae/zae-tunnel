@@ -91,22 +91,56 @@ function forget(key: string, shared: Shared): void {
 /** How many turns there are before those that nobody waits for make room. */
 const MANY = 1024;
 
-/** The turns of each person, whichever of the process's clients starts the session. */
-const TURNS = new Map<string, Promise<Backoff>>();
+/** A person's turn at a tunnel, and how many starts and sessions hold it. */
+interface Turn {
+  readonly backoff: Promise<Backoff>;
+  /** The back-off, once it is made. */
+  made: Backoff | undefined;
+  held: number;
+}
 
-/** The wait before a person's next session to a tunnel, which outlives the sessions. */
-export async function turnOf(key: string): Promise<Backoff> {
+/** The turns of each person, whichever of the process's clients starts the session. */
+const TURNS = new Map<string, Turn>();
+
+/**
+ * The wait before a person's next session to a tunnel, which outlives the sessions. It
+ * is held, by a start and then its session, until what this gives is released.
+ */
+export function turnOf(key: string): {
+  backoff: Promise<Backoff>;
+  release: () => void;
+} {
   if (TURNS.size >= MANY) {
     for (const [known, turn] of TURNS) {
-      if ((await turn).next() === undefined) TURNS.delete(known);
+      const made = turn.made;
+      if (turn.held > 0 || made === undefined || made.next() !== undefined) {
+        continue;
+      }
+      TURNS.delete(known);
+      made.free();
     }
   }
   let turn = TURNS.get(key);
   if (turn === undefined) {
-    turn = Backoff.make();
+    const made: Turn = {
+      backoff: Backoff.make().then((backoff) => (made.made = backoff)),
+      made: undefined,
+      held: 0,
+    };
+    turn = made;
     TURNS.set(key, turn);
   }
-  return turn;
+  const it = turn;
+  it.held += 1;
+  let held = true;
+  return {
+    backoff: it.backoff,
+    release: () => {
+      if (!held) return;
+      held = false;
+      it.held -= 1;
+    },
+  };
 }
 
 /** Whose a token says that it is: the `sub` of a JWT's claims, where it has one. */

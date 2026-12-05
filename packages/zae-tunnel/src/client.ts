@@ -361,7 +361,8 @@ export class Client {
       const key = whose(this.broker, person, named.tunnel);
       const known = sharedSession(key);
       if (known === undefined) {
-        const started = this.#start(named, token, turnOf(key));
+        const turn = turnOf(key);
+        const started = this.#start(named, token, turn.backoff, turn.release);
         const shared = share(key, started);
         let session: Session | undefined;
         try {
@@ -433,6 +434,24 @@ export class Client {
    * up to a minute.
    */
   async #start(
+    named: Target,
+    token: string,
+    backoff: Promise<Backoff>,
+    release: () => void = () => {},
+  ): Promise<Session> {
+    let session: Session | undefined;
+    try {
+      session = await this.#started(named, token, backoff);
+      return session;
+    } finally {
+      // The turn is held by the start, and then by its session.
+      if (session === undefined) release();
+      else session.over.then(release);
+    }
+  }
+
+  /** The start itself, once the turn has come. */
+  async #started(
     named: Target,
     token: string,
     backoff: Promise<Backoff>,

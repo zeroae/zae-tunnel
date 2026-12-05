@@ -35,6 +35,7 @@ interface Exports {
   zt_backoff_next(backoff: number, now: number): number;
   zt_backoff_opened(backoff: number, now: number): void;
   zt_backoff_ended(backoff: number, now: number): void;
+  zt_backoff_free(backoff: number): void;
   zt_exchange(length: number): number;
   zt_exchange_free(exchange: number): void;
   zt_exchange_write(exchange: number, length: number): number;
@@ -401,16 +402,34 @@ export class Backoff {
 
   /** When another may be started, where that is not now. */
   next(): number | undefined {
-    const next = this.#wasm.zt_backoff_next(this.#backoff, now());
+    const next = this.#wasm.zt_backoff_next(this.#live(), now());
     return next < 0 ? undefined : next;
   }
 
   opened(): void {
-    this.#wasm.zt_backoff_opened(this.#backoff, now());
+    this.#wasm.zt_backoff_opened(this.#live(), now());
   }
 
   ended(): void {
-    this.#wasm.zt_backoff_ended(this.#backoff, now());
+    this.#wasm.zt_backoff_ended(this.#live(), now());
+  }
+
+  /** Lets go of it; it is not used again. */
+  free(): void {
+    if (this.#backoff !== 0) this.#wasm.zt_backoff_free(this.#backoff);
+    this.#backoff = 0;
+  }
+
+  /** Whether it was let go of. */
+  get freed(): boolean {
+    return this.#backoff === 0;
+  }
+
+  #live(): number {
+    if (this.#backoff === 0) {
+      throw new TunnelError("session lost", "its back-off was let go of");
+    }
+    return this.#backoff;
   }
 }
 

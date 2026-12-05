@@ -679,3 +679,14 @@ pub unsafe extern "C" fn zt_backoff_ended(backoff: *mut Backoff, now: f64) {
     // SAFETY: as the caller promises.
     unsafe { self::backoff(backoff) }.ended(at(now));
 }
+
+/// Frees a [`Backoff`].
+///
+/// # Safety
+///
+/// See [`backoff`]; it is not used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zt_backoff_free(backoff: *mut Backoff) {
+    // SAFETY: as the caller promises.
+    drop(unsafe { Box::from_raw(backoff) });
+}
