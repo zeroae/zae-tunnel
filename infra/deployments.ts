@@ -45,7 +45,10 @@ const DEPLOYMENT_TAG = "zae-tunnel-deployment";
 /** AWS's own document for a session to a port, which both of AWS's ends use. */
 const PORT_DOCUMENT = "AWS-StartPortForwardingSession";
 
-/** Where the page that the tests open in a browser is served. */
+/**
+ * Where the browser example's page is served, by its run after each merge to `main`
+ * (examples/browser/address.mjs), and by a person who runs it by hand.
+ */
 const TEST_PAGE = "http://localhost:8080";
 
 /** Our own deployments of zae-tunnel, each a stack of its own. */

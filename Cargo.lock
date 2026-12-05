@@ -3933,6 +3933,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zae-tunnel-wasm"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "serde",
+ "serde_json",
+ "zae-tunnel-core",
+ "zae-tunnel-http",
+ "zae-tunnel-types",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"

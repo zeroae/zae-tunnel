@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>zae-tunnel in a page</title>
+    <!-- The package's browser build, served beside the page. -->
+    <script type="importmap">
+      { "imports": { "@zeroae/zae-tunnel": "./zae-tunnel/browser.js" } }
+    </script>
+    <script type="module" src="./main.mjs"></script>
+    <style>
+      body { font: 15px/1.4 system-ui, sans-serif; margin: 2rem; max-width: 48rem; }
+      label { display: block; margin: 0.4rem 0; }
+      input { width: 24rem; max-width: 100%; }
+      pre { background: #f4f4f4; padding: 1rem; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>zae-tunnel in a page</h1>
+    <p>
+      A page that reaches the test app's <code>http</code> service on a box, through the
+      <code>fetch</code> and <code>WebSocket</code> stand-ins of
+      <code>@zeroae/zae-tunnel</code>.
+    </p>
+    <form id="settings">
+      <label>Broker <input name="broker" placeholder="https://tunnel.example.com" required /></label>
+      <label>Tunnel <input name="tunnel" value="home" required /></label>
+      <label>Mapping, to the test app's <code>http</code> <input name="mapping" value="http" required /></label>
+      <label>Bytes each way <input name="bytes" type="number" value="104857600" min="0" required /></label>
+      <button id="sign-in" type="button">Sign in</button>
+      <button id="run" type="submit" disabled>Run</button>
+    </form>
+    <pre id="log"></pre>
+  </body>
+</html>

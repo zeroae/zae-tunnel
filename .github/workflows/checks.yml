@@ -49,7 +49,7 @@ jobs:
       - run: cargo build --workspace --locked
       # The npm package runs these crates as WebAssembly.
       - if: matrix.os == 'linux'
-        run: cargo build -p zae-tunnel-core -p zae-tunnel-http --target wasm32-unknown-unknown --locked
+        run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
       - run: cargo test --workspace --locked
       # An app whose people are signed in already leaves our sign-in out.
       - if: matrix.os == 'linux'
@@ -126,4 +126,7 @@ jobs:
           node-version: 26
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      # The npm package's tests in a page run in headless Chromium, Playwright's build,
+      # with what it needs of the system.
+      - run: pnpm --filter @zeroae/zae-tunnel exec playwright-core install --with-deps chromium-headless-shell
       - run: pnpm test

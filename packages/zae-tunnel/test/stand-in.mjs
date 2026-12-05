@@ -1,0 +1,463 @@
+// A stand-in for a deployment, on this machine: a broker that answers as a deployment's
+// does, and the box at the other end of each session it starts. The box is an agent's
+// core, driven by the package's own driver, joined directly to the client's WebSocket:
+// there is no AWS, and nothing that acts as its session service.
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  sign,
+} from "node:crypto";
+import { createServer } from "node:http";
+import { createServer as createTcpServer, connect as tcp } from "node:net";
+import { WebSocketServer } from "ws";
+import { Core } from "../dist/core.js";
+import { Driver } from "../dist/driver.js";
+import { TunnelStream } from "../dist/stream.js";
+
+/** The access token the stand-in takes, whose person is `owner-1`. */
+export const TOKEN = "the-access-token";
+
+/**
+ * A token that says it is a person's, and whose the broker finds it to be: `nobody` has
+ * none that holds.
+ */
+export function token(says, is) {
+  return `e30.${base64url(JSON.stringify({ sub: says }))}.${is}`;
+}
+
+/** Whose the broker finds a token to be, if anybody's. */
+function personOf(authorization) {
+  if (authorization === `Bearer ${TOKEN}`) return "owner-1";
+  const dot = authorization?.lastIndexOf(".") ?? -1;
+  if (!authorization?.startsWith("Bearer ") || dot < 0) return undefined;
+  const person = authorization.slice(dot + 1);
+  return person === "nobody" ? undefined : person;
+}
+
+/** The tunnel's encryption key. */
+const KEY = Buffer.alloc(32, 9);
+
+/** Calls that the stand-in records, by their path. */
+const PATHS = [
+  "/check",
+  "/sessions",
+  "/grants",
+  "/resume",
+  "/terminate",
+  "/tunnels",
+];
+
+const base64url = (bytes) => Buffer.from(bytes).toString("base64url");
+
+/** The public half of the tunnel's key, as a JWK. */
+function tunnelKey() {
+  // PKCS #8's prefix of an X25519 key (RFC 8410).
+  const der = Buffer.concat([
+    Buffer.from("302e020100300506032b656e04220420", "hex"),
+    KEY,
+  ]);
+  const key = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+  const { kty, crv, x } = createPublicKey(key).export({ format: "jwk" });
+  return { kty, crv, x };
+}
+
+export class Deployment {
+  /** The broker's URL. */
+  url = "";
+  /** Every call, by its path, as it was asked: its body. */
+  asked = Object.fromEntries(PATHS.map((path) => [path, []]));
+  /** Every call, of any path, as they came. */
+  calls = [];
+  /** When each session was asked for, in Unix milliseconds. */
+  startsAt = [];
+  /** What the next call of a path is answered in place of what it should be. */
+  refusals = new Map();
+  /** The tunnels it lists. */
+  tunnels = [];
+  /** How many seconds a grant holds. */
+  grantHolds = 3600;
+  /** What crossed the client's socket, both ways: `[byClient, bytes]`. */
+  crossed = [];
+  /** The box's mappings: where each leads. */
+  mappings = new Map();
+  /** The sessions an agent serves, and those that are over. */
+  served = new Map();
+  over = new Set();
+  /** What the agent's driver told, as the sessions that ended. */
+  ended = [];
+  /** The origins whose pages may call it, as a deployment's `pageOrigins`. */
+  pageOrigins = [];
+  /** The headers of each request for a session's WebSocket, as they came. */
+  upgrades = [];
+  /** The sign-in's public client, as the metadata document names it. */
+  clientId = "the-page-client";
+  /** What each request to the authorization endpoint asked, and to the token endpoint. */
+  authorized = [];
+  tokenRequests = [];
+  /** The codes it gave, with what they were given for. */
+  #codes = new Map();
+  #server;
+  #sockets = new WebSocketServer({ noServer: true });
+  #apps = [];
+  #signing = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+  #clients = new Map();
+
+  static async start() {
+    const deployment = new Deployment();
+    await deployment.#listen();
+    return deployment;
+  }
+
+  async #listen() {
+    this.#server = createServer((request, response) =>
+      this.#answer(request, response),
+    );
+    this.#server.on("upgrade", (request, socket, head) =>
+      this.#sockets.handleUpgrade(request, socket, head, (ws) => {
+        this.upgrades.push(request.headers);
+        this.#connected(request.url, ws);
+      }),
+    );
+    await new Promise((resolve) =>
+      this.#server.listen(0, "127.0.0.1", resolve),
+    );
+    this.url = `http://127.0.0.1:${this.#server.address().port}`;
+  }
+
+  /** The broker's keys, as a JWK set. */
+  get keys() {
+    const { kty, crv, x, y } = createPublicKey(this.#signing).export({
+      format: "jwk",
+    });
+    return {
+      keys: [{ kty, crv, x, y, kid: "key-1", use: "sig", alg: "ES256" }],
+    };
+  }
+
+  /** A grant for a mapping, to whoever holds a key. */
+  grant(mapping, clientKey) {
+    const header = { alg: "ES256", kid: "key-1" };
+    const claims = {
+      aud: "tunnel-1",
+      mapping,
+      sub: "owner-1",
+      cnf: { jwk: clientKey },
+      protocol: "Noise_IK_25519_ChaChaPoly_SHA256",
+      exp: Math.floor(Date.now() / 1000) + this.grantHolds,
+    };
+    const input = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
+    const signature = sign("sha256", Buffer.from(input), {
+      key: this.#signing,
+      dsaEncoding: "ieee-p1363",
+    });
+    return `${input}.${base64url(signature)}`;
+  }
+
+  /** Where a session of the stand-in has its stream. */
+  stream(session) {
+    return `${this.url.replace("http://", "ws://")}/v1/data-channel/${session}?role=publish_subscribe`;
+  }
+
+  async #answer(request, response) {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString();
+    const path = request.url;
+    // As API Gateway answers a page of a listed origin, and no other.
+    const origin = request.headers.origin;
+    const cors = this.pageOrigins.includes(origin)
+      ? { "access-control-allow-origin": origin, vary: "origin" }
+      : {};
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, {
+        ...cors,
+        ...(cors["access-control-allow-origin"]
+          ? {
+              "access-control-allow-methods": "GET,POST,DELETE",
+              "access-control-allow-headers": "authorization,content-type",
+            }
+          : {}),
+      });
+      return response.end();
+    }
+    const answer = (status, body) => {
+      response.writeHead(status, {
+        ...cors,
+        "content-type": "application/json",
+      });
+      response.end(typeof body === "string" ? body : JSON.stringify(body));
+    };
+    if (this.#signIn(request, text, response, answer)) return;
+    if (!PATHS.includes(path)) return answer(404, { error: "not_found" });
+    const person = personOf(request.headers.authorization);
+    if (person === undefined) {
+      return answer(401, { message: "Unauthorized" });
+    }
+    const body = text === "" ? null : JSON.parse(text);
+    this.asked[path].push(body);
+    this.calls.push(path);
+    if (path === "/sessions") this.startsAt.push(Date.now());
+    const refusal = this.refusals.get(path);
+    if (refusal) {
+      this.refusals.delete(path);
+      return answer(refusal.status, refusal.body);
+    }
+    const noSuchSession = () =>
+      answer(404, { error: "no_such_session", message: "why" });
+    // The session that a call is about, if it is the caller's.
+    const known = () => this.#clients.get(body.session)?.person === person;
+    switch (path) {
+      case "/check":
+        return answer(200, body);
+      case "/tunnels":
+        return answer(200, { tunnels: this.tunnels });
+      case "/sessions": {
+        const session = `session-${this.asked["/sessions"].length}`;
+        this.#clients.set(session, { person, key: body.client_key });
+        return answer(201, {
+          session,
+          stream_url: this.stream(session),
+          token: `the-token-of-${session}`,
+          grant: this.grant(body.mapping, body.client_key),
+          tunnel_key: tunnelKey(),
+        });
+      }
+      case "/grants": {
+        if (!known()) return noSuchSession();
+        const { key } = this.#clients.get(body.session);
+        return answer(201, { grant: this.grant(body.mapping, key) });
+      }
+      case "/resume":
+        if (!known() || this.over.has(body.session)) {
+          return noSuchSession();
+        }
+        return answer(200, {
+          stream_url: this.stream(body.session),
+          token: `a-further-token-of-${body.session}`,
+        });
+      case "/terminate":
+        if (!known() || this.over.has(body.session)) {
+          return noSuchSession();
+        }
+        this.#end(body.session);
+        return answer(200, { session: body.session });
+      default:
+        return answer(500, { error: "unexpected", message: path });
+    }
+  }
+
+  /** The broker's scope, as a token for it carries. */
+  get scope() {
+    return `${this.url}/broker`;
+  }
+
+  /**
+   * Answers what a user pool's sign-in answers, at the broker's own address as the
+   * Rust client's stand-in does: the metadata document, the authorization endpoint,
+   * which signs the person in at once and sends them back with a code, and the token
+   * endpoint. Whether it answered.
+   */
+  #signIn(request, text, response, answer) {
+    const url = new URL(request.url, this.url);
+    switch (url.pathname) {
+      case "/.well-known/zae-tunnel":
+        answer(200, {
+          client_id: this.clientId,
+          scope: this.scope,
+          authorization_server: {
+            issuer: `${this.url}/us-east-1_Pool`,
+            authorization_endpoint: `${this.url}/oauth2/authorize`,
+            token_endpoint: `${this.url}/oauth2/token`,
+            revocation_endpoint: `${this.url}/oauth2/revoke`,
+            jwks_uri: `${this.url}/us-east-1_Pool/.well-known/jwks.json`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            token_endpoint_auth_methods_supported: ["none"],
+            code_challenge_methods_supported: ["S256"],
+          },
+        });
+        return true;
+      case "/oauth2/authorize": {
+        const asked = Object.fromEntries(url.searchParams);
+        this.authorized.push(asked);
+        const code = `code-${this.authorized.length}`;
+        this.#codes.set(code, asked);
+        const back = new URL(asked.redirect_uri);
+        back.searchParams.set("code", code);
+        back.searchParams.set("state", asked.state);
+        response.writeHead(302, { location: back.href });
+        response.end();
+        return true;
+      }
+      case "/oauth2/token": {
+        const form = Object.fromEntries(new URLSearchParams(text));
+        this.tokenRequests.push(form);
+        const tokens = {
+          access_token: TOKEN,
+          refresh_token: "the-refresh-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+        };
+        const asked = this.#codes.get(form.code);
+        this.#codes.delete(form.code);
+        const challenge =
+          form.code_verifier &&
+          createHash("sha256").update(form.code_verifier).digest("base64url");
+        const codeHolds =
+          form.grant_type === "authorization_code" &&
+          asked !== undefined &&
+          form.client_id === asked.client_id &&
+          form.redirect_uri === asked.redirect_uri &&
+          asked.code_challenge_method === "S256" &&
+          challenge === asked.code_challenge;
+        const refreshHolds =
+          form.grant_type === "refresh_token" &&
+          form.refresh_token === "the-refresh-token" &&
+          form.client_id === this.clientId;
+        if (codeHolds) answer(200, tokens);
+        else if (refreshHolds)
+          answer(200, { ...tokens, refresh_token: undefined });
+        else answer(400, { error: "invalid_grant" });
+        return true;
+      }
+      case "/oauth2/revoke":
+        this.tokenRequests.push(Object.fromEntries(new URLSearchParams(text)));
+        answer(200, {});
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** What it answers the next call of a path, in place of what it should. */
+  refuse(path, status, body) {
+    this.refusals.set(path, { status, body });
+  }
+
+  /** Gives an agent a session's first connection, or a further one. */
+  async #connected(url, ws) {
+    const session = new URL(url, this.url).pathname.split("/").pop();
+    this.#tap(ws);
+    const served = this.served.get(session);
+    if (served !== undefined) return served.next(ws);
+    if (this.over.has(session) || !this.#clients.has(session)) {
+      return ws.terminate();
+    }
+    const core = await Core.agent({
+      version: "3.3.5828.0",
+      instance_id: "mi-0123456789abcdef0",
+      session_id: session,
+      tunnel: "tunnel-1",
+      key: base64url(KEY),
+      grant_keys: this.keys,
+      mappings: [...this.mappings.keys()],
+    });
+    const waiting = [];
+    let wanted = false;
+    const entry = {
+      ws,
+      driver: undefined,
+      /** A further connection of the session's. */
+      next: (socket) => {
+        entry.ws = socket;
+        if (wanted) {
+          wanted = false;
+          entry.driver.connect(socket, "the-agents-token");
+        } else {
+          waiting.push(socket);
+        }
+      },
+    };
+    entry.driver = new Driver(core, (happened) => {
+      switch (happened.type) {
+        case "opened":
+          return this.#carry(happened.stream, happened.mapping);
+        case "event":
+          if (happened.event.type === "grant_keys_needed") {
+            core.grantKeys(this.keys);
+          }
+          return;
+        case "reconnect": {
+          const socket = waiting.shift();
+          if (socket === undefined) wanted = true;
+          else entry.driver.connect(socket, "the-agents-token");
+          return;
+        }
+        case "ended":
+          this.ended.push(session);
+          // The agent's last message has AWS end it.
+          this.#end(session);
+          return;
+      }
+    });
+    this.served.set(session, entry);
+    entry.driver.connect(ws, "the-agents-token");
+  }
+
+  /** Connects a stream that a client opened to where its mapping leads. */
+  #carry(stream, mapping) {
+    const tunnelStream = new TunnelStream(stream);
+    const port = this.mappings.get(mapping);
+    const socket = tcp({ host: "127.0.0.1", port, allowHalfOpen: true });
+    socket.on("error", () => tunnelStream.destroy());
+    tunnelStream.on("error", () => socket.resetAndDestroy());
+    socket.pipe(tunnelStream);
+    tunnelStream.pipe(socket);
+  }
+
+  #end(session) {
+    const served = this.served.get(session);
+    this.served.delete(session);
+    this.over.add(session);
+    if (served !== undefined) {
+      served.driver.free();
+      served.ws.terminate();
+    }
+  }
+
+  /** Keeps what crosses the client's socket. */
+  #tap(ws) {
+    ws.on("message", (data) => this.crossed.push([true, Buffer.from(data)]));
+    const send = ws.send.bind(ws);
+    ws.send = (data, ...rest) => {
+      this.crossed.push([false, Buffer.from(data)]);
+      return send(data, ...rest);
+    };
+  }
+
+  /** Adds a mapping to the test app's echo, as a command at the box does. */
+  async mapsToEcho(name) {
+    const app = createTcpServer({ allowHalfOpen: true }, (socket) => {
+      socket.on("error", () => {});
+      socket.pipe(socket);
+    });
+    await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
+    this.#apps.push(app);
+    this.mappings.set(name, app.address().port);
+  }
+
+  /** Adds a mapping to a port of this machine, as a command at the box does. */
+  mapsTo(name, port) {
+    this.mappings.set(name, port);
+  }
+
+  /** The connections of each session are lost, and it goes on. */
+  dropConnections() {
+    for (const served of this.served.values()) served.ws.terminate();
+  }
+
+  /** Each session ends, as one does that somebody ends in the account. */
+  endSessions() {
+    for (const session of [...this.served.keys()]) this.#end(session);
+  }
+
+  async stop() {
+    this.endSessions();
+    for (const ws of this.#sockets.clients) ws.terminate();
+    for (const app of this.#apps) app.close();
+    this.#server.closeAllConnections();
+    await new Promise((resolve) => this.#server.close(resolve));
+  }
+}

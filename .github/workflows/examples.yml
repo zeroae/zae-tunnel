@@ -46,13 +46,25 @@ jobs:
       - run: cargo build --release --locked -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
       # The Python package, installed into a folder that the run puts on Python's path.
       - run: scripts/build-python.sh target/release/python
+      # The Node example, with the npm package as it is built, in a folder of its own
+      # that needs nothing installed (examples/node/bundle.mjs).
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @zeroae/zae-tunnel build
+      - run: node examples/node/bundle.mjs target/release
+      # The browser example's page, with the package's browser build and Playwright's
+      # library (examples/browser/bundle.mjs).
+      - run: node examples/browser/bundle.mjs target/release
       # One file, since an artifact keeps no file's mode. In the folder of the programs,
       # since Git's tar on Windows reads a drive letter as a host.
       - run: |
           exe=""
           if [[ "$RUNNER_OS" == Windows ]]; then exe=.exe; fi
           cd target/release
-          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe" python
+          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe" node-example browser-example python
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: examples
@@ -68,7 +80,8 @@ jobs:
       id-token: write
     # Not a Spot one, which AWS may take back while the run's tunnel is up.
     runs-on: ${{ inputs.system != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-run-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # The browser example moves 100 MB each way, and installs Chromium first.
+    timeout-minutes: 30
     steps:
       - name: The role to run with is set
         env:
@@ -94,6 +107,9 @@ jobs:
       - run: |
           cd "$RUNNER_TEMP/examples"
           tar -xf examples.tar
+      # Headless Chromium for the browser example, in Playwright's cache, with what it
+      # needs of the system.
+      - run: node "$RUNNER_TEMP/examples/browser-example/node_modules/playwright-core/cli.js" install --with-deps chromium-headless-shell
       # The run's role is the test deployment's own (infra/deployments.ts), in the
       # account of the role that deploys it. The account's id is masked before it shows.
       - id: role

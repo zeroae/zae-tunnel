@@ -98,10 +98,19 @@ test("every package is packed with the declared version, the licence and its hol
     assert.equal(manifest.license, "MIT", tarball);
     assert.equal(manifest.author, "Zero A.E., LLC", tarball);
     assert.equal(file("LICENSE"), read("LICENSE"), tarball);
-    const targets = [manifest.exports?.["."] ?? {}].flatMap(Object.values);
+    // Each file an export names, under its conditions however nested.
+    const files = (exported) =>
+      typeof exported === "string"
+        ? [exported]
+        : Object.values(exported ?? {}).flatMap(files);
+    const targets = files(manifest.exports?.["."]);
     if (manifest.name === "@zeroae/zae-tunnel-cdk") {
       // What jsii reads, and the broker's Lambda ready to deploy.
       targets.push("./.jsii", "./dist/broker.zip");
+    }
+    if (manifest.name === "@zeroae/zae-tunnel") {
+      // The core, as WebAssembly, which the driver loads from beside itself.
+      targets.push("./dist/core.wasm");
     }
     for (const target of targets) {
       assert.notEqual(
