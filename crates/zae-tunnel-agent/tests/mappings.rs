@@ -8,7 +8,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::{
-        Condvar, Mutex,
+        Condvar, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
@@ -379,6 +379,23 @@ impl Reads {
         let wait = self.one_finished.wait_while(finished, |it| *it <= begun);
         drop(wait.unwrap());
     }
+
+    fn finish_one(&self) {
+        *self.finished.lock().unwrap() += 1;
+        self.one_finished.notify_all();
+    }
+}
+
+/// Lets every writer go on when the reader ends, however it ends, so that a reader that
+/// fails fails the test and does not hang it.
+struct Ending<'a>(&'a Reads);
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        let finished = self.0.finished.lock();
+        *finished.unwrap_or_else(PoisonError::into_inner) = u64::MAX;
+        self.0.one_finished.notify_all();
+    }
 }
 
 #[test]
@@ -394,6 +411,7 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let (seen, wrong, written) = thread::scope(|scope| {
         // It reads on to the end whatever it finds, so that no writer waits for it in vain.
         let reader = scope.spawn(|| {
+            let _ending = Ending(&reads);
             let (mut seen, mut wrong) = (BTreeSet::new(), Vec::new());
             while !done.load(Ordering::SeqCst) {
                 reads.begun.fetch_add(1, Ordering::SeqCst);
@@ -406,8 +424,7 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
                     }
                     Err(error) => wrong.push(format!("{error:?}")),
                 }
-                *reads.finished.lock().unwrap() += 1;
-                reads.one_finished.notify_all();
+                reads.finish_one();
             }
             (seen, wrong)
         });
@@ -433,8 +450,9 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
 
     assert!(written.iter().all(Result::is_ok));
     assert_eq!(wrong, Vec::<String>::new());
-    // The first read after the first change comes before any writer's second.
-    assert!(seen.iter().any(|count| (1..64).contains(count)), "{seen:?}");
+    // A writer's next change waits for a read that began after its last, so the reads after
+    // one writer's eight changes see eight counts, each more than the one before.
+    assert!(seen.len() >= 8, "{seen:?}");
     assert_eq!(list().read().unwrap().len(), 64);
     let full = list().change(|all| all.add(mapped("one-more", "1")));
     assert!(
