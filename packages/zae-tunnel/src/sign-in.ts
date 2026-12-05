@@ -460,17 +460,16 @@ async function readServer(broker: URL): Promise<Server> {
       "authorization_endpoint and token_endpoint are not of one server",
     );
   }
+  // A member that is null names nothing, as serde reads it for the Rust client.
   const revocation =
-    metadata.revocation_endpoint === undefined
+    metadata.revocation_endpoint == null
       ? undefined
       : address("revocation_endpoint");
   if (revocation !== undefined && revocation.origin !== token.origin) {
     throw wrong("revocation_endpoint and token_endpoint are not of one server");
   }
   const logout =
-    metadata.logout_endpoint === undefined
-      ? undefined
-      : address("logout_endpoint");
+    metadata.logout_endpoint == null ? undefined : address("logout_endpoint");
   if (logout !== undefined && logout.origin !== token.origin) {
     throw wrong("logout_endpoint and token_endpoint are not of one server");
   }

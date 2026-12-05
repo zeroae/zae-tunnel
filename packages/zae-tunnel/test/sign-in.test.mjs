@@ -118,6 +118,8 @@ test("a sign-out that cannot send the browser to the sign-out page says so, and 
       { logout_endpoint: undefined },
       `${deployment.url} names no logout_endpoint`,
     ],
+    // As the Rust client reads it.
+    [{ logout_endpoint: null }, `${deployment.url} names no logout_endpoint`],
     [
       // The broker names another user pool than the one the tab signed in at.
       Object.fromEntries(
@@ -147,6 +149,34 @@ test("a sign-out that cannot send the browser to the sign-out page says so, and 
     assert.equal(deployment.tokenRequests.length, 1, why);
   }
   assert.deepEqual(deployment.logouts, []);
+});
+
+test("a document that names an endpoint as null names none, as the Rust client reads it, and the page signs in", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const assigned = [];
+  globalThis.location = { assign: (href) => assigned.push(new URL(href)) };
+  t.after(() => delete globalThis.location);
+  for (const metadata of [
+    { logout_endpoint: null },
+    { revocation_endpoint: null },
+    { logout_endpoint: null, revocation_endpoint: null },
+  ]) {
+    deployment.metadata = metadata;
+    const signIn = new PageSignIn(deployment.url, {
+      redirect: "http://localhost:8080/",
+      storage: new Storage(),
+    });
+
+    await signIn.signIn();
+
+    const page = assigned.pop();
+    assert.equal(
+      `${page.origin}${page.pathname}`,
+      `${deployment.url}/oauth2/authorize`,
+      JSON.stringify(metadata),
+    );
+  }
 });
 
 test("a sign-out page of another server than the sign-in's is a broker unreachable", async (t) => {
