@@ -154,6 +154,15 @@ After the documentation was read, one of its gaps was measured on `zae-tunnel-te
 
 So an Allowed sign-out URL on a loopback address is accepted when registered, but **only as it is registered, port and all**: the rule that takes any port on a loopback address holds for callback URLs alone. A program that listens on a port the system picks cannot be sent back to.
 
+Then, with this branch deployed and the three sign-out URLs registered, one HTTP client with one cookie jar stood in for one browser, signing in as the test pool's examples user through `zae-tunnel sign-in`:
+
+1. The first sign-in showed the password form. Afterwards the jar held `cognito`, `XSRF-TOKEN`, `lang` and `post-auth`.
+2. A second sign-in was sent straight back to the command line with a code, and asked nothing: the session the documentation describes (section 9).
+3. `zae-tunnel sign-out`'s address cleared every cookie but `lang` and sent the browser back to `http://127.0.0.1:21894/signed-out`, and the command line said "Signed out".
+4. The next sign-in showed the password form again.
+
+With port 21894 taken, the sign-out sent the browser back to `http://127.0.0.1:26631/signed-out`.
+
 ## What was decided
 
 The owner, 2026-12-05, on #98: a sign-out opens the logout endpoint in the browser after it revokes the refresh token (section 3), and so ends only that browser's session, leaving the person's other sign-ins as they are. After the measurement above: the app client registers three fixed loopback sign-out URLs, and the command line listens on the first whose port is free.
