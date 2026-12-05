@@ -9,12 +9,16 @@ not sub-issues of the spec), and T3 Code for the lane workflow's runs, and draws
 the lanes from lanes.json with that. The page asks again every 30 seconds.
 
 A lane of `"kind": "follow-ups"` is built one ticket at a time, one pull request
-each, in its order (the workflow runs foresight:implement on each). A lane's
+each, in its order (the workflow runs foresight:implement on each). Only its
+triaged tickets (labelled triage:ready-for-agent or triage:ready-for-human) are
+built; the others wait for triage, which the lane's "Triage" button starts: a
+thread with foresight:triage on them, for the owner to answer. A lane's
 `"after"` names lanes it waits for although no ticket blocks it.
 
   GET  /        the page
   GET  /board   the graph alone, which the page swaps in
   POST /start   {"lane": id, "dryRun": bool}: start that lane's coordinator
+  POST /triage  {"lane": id}: start a triage thread on that lane's untriaged tickets
 
 /start forwards to the hook of the T3 workflow zae-tunnel-lane, so the hook's
 secret stays on this side and never reaches the page. It refuses a lane that is
@@ -57,6 +61,7 @@ OWNER_STEP = re.compile(r"^Live step at merge:\s*(?!none\b)\S", re.M)
 QUERY = """
 fragment ticket on Issue {
   number title state body url
+  labels(first: 20) { nodes { name } }
   blockedBy(first: 50) { nodes { number state } }
   closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
     nodes { number state url isDraft }
@@ -74,8 +79,8 @@ query($owner: String!, $name: String!, $spec: Int!, $followups: String!) {
 """
 
 
-def run(*cmd: str) -> str:
-    return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=30).stdout
+def run(*cmd: str, input: str | None = None) -> str:
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=30, input=input).stdout
 
 
 class Kept:
@@ -119,6 +124,7 @@ def ask_tickets() -> dict:
             "blockers": [b["number"] for b in node["blockedBy"]["nodes"]],
             "open_blockers": [b["number"] for b in node["blockedBy"]["nodes"] if b["state"] == "OPEN"],
             "pulls": node["closedByPullRequestsReferences"]["nodes"],
+            "labels": [l["name"] for l in node["labels"]["nodes"]],
             "live": bool(LIVE.search(body)),
             "owner_step": bool(OWNER_STEP.search(body)),
         }
@@ -162,6 +168,22 @@ def longest_chain(tickets: dict) -> list[int]:
         at = max(before, key=of)
 
 
+TRIAGED = {"triage:ready-for-agent", "triage:ready-for-human"}
+
+
+def untriaged(t: dict) -> bool:
+    """Open, and not yet given a state a builder may take (wontfix is left alone)."""
+    return t["open"] and not TRIAGED & set(t["labels"]) and "triage:wontfix" not in t["labels"]
+
+
+def buildable(lane: dict, tickets: dict) -> list[int]:
+    """The tickets a run of the lane would take, in its order."""
+    open_ = [n for n in lane["tickets"] if n in tickets and tickets[n]["open"]]
+    if lane.get("kind") != "follow-ups":
+        return open_
+    return [n for n in open_ if TRIAGED & set(tickets[n]["labels"])]
+
+
 def lane_done(lane: dict, tickets: dict) -> bool:
     mine = [tickets[n] for n in lane["tickets"] if n in tickets]
     return bool(mine) and not any(t["open"] for t in mine)
@@ -186,10 +208,14 @@ def lane_state(lane: dict, tickets: dict, runs: list[dict]) -> dict:
         status = "stopped"
     elif waits or after:
         status = "waiting"
+    elif lane.get("kind") == "follow-ups" and not buildable(lane, tickets):
+        status = "triage"
     else:
         # A follow-up lane whose run ended early starts again from its first open ticket.
         status = "ready"
-    return {"status": status, "waits": waits, "after": after, "run": last, "missing": missing, "runs": len(lane_runs)}
+    to_triage = [n for n in lane["tickets"] if n in tickets and untriaged(tickets[n])] if lane.get("kind") == "follow-ups" else []
+    return {"status": status, "waits": waits, "after": after, "run": last, "missing": missing, "runs": len(lane_runs),
+            "to_triage": to_triage}
 
 
 def ranks(lane: dict, tickets: dict) -> list[list[int]]:
@@ -214,7 +240,8 @@ def esc(text: object) -> str:
 
 
 def chip(t: dict, chain: set[int]) -> str:
-    classes = ["chip"] + (["crit"] if t["number"] in chain else []) + ([] if t["open"] else ["closed"])
+    classes = (["chip"] + (["crit"] if t["number"] in chain else []) + ([] if t["open"] else ["closed"])
+               + (["untriaged"] if t.get("follow_up") and untriaged(t) else []))
     marks = ('<span class="dot"></span>' if t["live"] else "") + ('<span class="own"></span>' if t["owner_step"] else "")
     pulls = "".join(
         f'<a class="pull {esc(p["state"].lower())}" href="{esc(p["url"])}" target="_blank" rel="noreferrer" '
@@ -225,7 +252,8 @@ def chip(t: dict, chain: set[int]) -> str:
             f'title="{esc(t["title"])}">#{t["number"]}</a>{pulls}</span>')
 
 
-BADGE = {"done": "Done", "running": "Running", "ready": "Ready", "waiting": "Waits", "stopped": "Stopped"}
+BADGE = {"done": "Done", "running": "Running", "ready": "Ready", "waiting": "Waits", "stopped": "Stopped", "triage": "Needs triage"}
+TRIAGE_THREADS: dict[str, float] = {}  # lane id -> when its triage thread was started, while this server runs
 
 
 def lane_card(lane: dict, tickets: dict, runs: list[dict], chain: set[int]) -> str:
@@ -246,12 +274,23 @@ def lane_card(lane: dict, tickets: dict, runs: list[dict], chain: set[int]) -> s
         detail = f': {esc(last["detail"])}' if last.get("detail") else ""
         lines.append(f'Run <code>{esc(last["runId"][:8])}</code> {esc(last["status"])}{detail}')
     buttons = ""
-    if state["status"] == "ready" and lane.get("kind") == "follow-ups" and last is not None:
-        first = next(n for n in lane["tickets"] if n in tickets and tickets[n]["open"])
-        lines.append(f"Its last run ended with tickets open. Start goes on from #{first}, in a new thread.")
+    takes = buildable(lane, tickets)
+    if state["status"] == "ready" and lane.get("kind") == "follow-ups":
+        again = "Its last run ended with tickets open. " if last is not None else ""
+        lines.append(f"{again}Start takes " + ", ".join(f"#{n}" for n in takes) + ", one at a time.")
+    if state["to_triage"]:
+        lines.append("Needs triage before it is built: " + ", ".join(f"#{n}" for n in state["to_triage"]) + ".")
+        if lane["id"] in TRIAGE_THREADS:
+            lines.append(f'A triage thread was started at {time.strftime("%H:%M", time.localtime(TRIAGE_THREADS[lane["id"]]))}: '
+                         f'answer it in "{esc(triage_title(lane))}".')
+    act = []
     if state["status"] == "ready":
-        buttons = (f'<div class="act"><button class="go" data-start="{esc(lane["id"])}">Start this lane</button>'
-                   f'<button data-dry="{esc(lane["id"])}">Dry run</button></div>')
+        act += [f'<button class="go" data-start="{esc(lane["id"])}">Start this lane</button>',
+                f'<button data-dry="{esc(lane["id"])}">Dry run</button>']
+    if state["to_triage"] and lane["id"] not in TRIAGE_THREADS:
+        act.append(f'<button data-triage="{esc(lane["id"])}">Triage ' + ", ".join(f"#{n}" for n in state["to_triage"]) + "</button>")
+    if act:
+        buttons = '<div class="act">' + "".join(act) + "</div>"
     if state["status"] == "stopped":
         lines.append(f"Its run ended with tickets still open. Go on in its thread, {esc(run_title(lane))}.")
     note = f'<p>{esc(lane["note"])}</p>' if lane["note"] else ""
@@ -296,6 +335,38 @@ def board() -> str:
     return "".join(out)
 
 
+def triage_title(lane: dict) -> str:
+    return f"Triage: {lane['title']} lane of spec #{SPEC}"
+
+
+def triage(lane_id: str) -> tuple[int, dict]:
+    with STARTING:
+        lane = next((l for l in LANES if l["id"] == lane_id), None)
+        if lane is None or lane.get("kind") != "follow-ups":
+            return 404, {"problem": f"No follow-up lane named {lane_id}."}
+        if lane_id in TRIAGE_THREADS:
+            return 409, {"problem": f'A triage thread for {lane["title"]} was already started: "{triage_title(lane)}".'}
+        TICKETS.at = 0.0
+        spec, problem = TICKETS.get()
+        if spec is None or problem:
+            return 503, {"problem": f"GitHub could not be read, so nothing was started: {problem}"}
+        numbers = [n for n in lane["tickets"] if n in spec["tickets"] and untriaged(spec["tickets"][n])]
+        if not numbers:
+            return 409, {"problem": f"{lane['title']} has no ticket waiting for triage."}
+        listed = ", ".join(f"#{n}" for n in numbers)
+        message = "\n".join([
+            f"/foresight:triage Let's look at {listed}.",
+            "",
+            f'They are follow-ups from reviews, in the lane "{lane["title"]}" of the lane graph of spec #{SPEC}. '
+            "That lane builds only tickets labelled triage:ready-for-agent or triage:ready-for-human, so each needs a state "
+            "before it is built. Take them one at a time with the owner. Do not build any of them here.",
+        ])
+        said = run(T3, "thread", "start", CONFIG["project"], "-", "--json", "--title", triage_title(lane),
+                   "--provider", "personal", "--model", "claude-opus-5-5", "--option", "effort=high", input=message)
+        TRIAGE_THREADS[lane_id] = time.time()
+        return 202, {"lane": lane_id, "triage": numbers, **json.loads(said or "{}")}
+
+
 def hook_url() -> str:
     origin = json.loads((T3_HOME / "userdata" / "server-runtime.json").read_text())["origin"]
     hooks = json.loads(run(T3, "workflow", "hooks", "--json"))
@@ -306,7 +377,7 @@ def hook_url() -> str:
     return origin + path
 
 
-STARTING = threading.Lock()  # two clicks at once must not both find a follow-up lane ready
+STARTING = threading.RLock()  # two clicks at once must not both find a follow-up lane ready
 
 
 def start(lane_id: str, dry: bool) -> tuple[int, dict]:
@@ -326,11 +397,12 @@ def start_locked(lane_id: str, dry: bool) -> tuple[int, dict]:
     state = lane_state(lane, spec["tickets"], runs or [])
     if state["status"] != "ready":
         return 409, {"problem": f"{lane['title']} is not ready (its state: {state['status']}). Nothing was started."}
+    takes = buildable(lane, spec["tickets"])
     every = spec["tickets"]
     if lane.get("kind") == "follow-ups":
         # In the lane's order, open ones only. A run of the lane is keyed by how many came
         # before it, so a lane whose run ended early can start again.
-        tickets = [n for n in lane["tickets"] if n in every and every[n]["open"]]
+        tickets = takes  # triaged and open, in the lane's order
         others = []
         branch = f"e{CONFIG['epic']}/{lane['id']}"
         key = f"followups:{SPEC}:{lane['id']}:{state['runs']}"
@@ -385,6 +457,8 @@ PAGE = """<!doctype html>
     display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .chip.crit { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); font-weight: 600; }
   .chip.closed { opacity: .55; text-decoration: line-through; }
+  .chip.untriaged { border-style: dashed; border-color: var(--warn); }
+  .badge.triage { color: var(--warn); border-color: var(--warn); }
   .pull { font: 10px system-ui, sans-serif; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); text-decoration: none; }
   .pull.open { color: var(--ok); border-color: var(--ok); } .pull.merged { color: var(--primary); border-color: var(--primary); }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--info); display: inline-block; }
@@ -405,6 +479,7 @@ PAGE = """<!doctype html>
   <span><span class="chip"><span class="dot"></span>#n</span> needs the live test deployment</span>
   <span><span class="chip"><span class="own"></span>#n</span> the owner has a step at merge</span>
   <span><span class="chip closed">#n</span> closed</span>
+  <span><span class="chip untriaged">#n</span> needs triage before it is built</span>
 </div>
 <div id="board">__BOARD__</div>
 <div id="log"></div>
@@ -421,6 +496,15 @@ PAGE = """<!doctype html>
       stamp.textContent = "Page refreshed at " + new Date().toLocaleTimeString() + ". It asks again every 30 seconds.";
     } catch (error) { stamp.textContent = "The page's server did not answer at " + new Date().toLocaleTimeString() + "."; }
   };
+  const triage = async (lane) => {
+    busy = true;
+    try {
+      const answer = await fetch("/triage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lane }) });
+      say("triage " + lane + "  HTTP " + answer.status + "  " + await answer.text());
+    } catch (error) { say("triage " + lane + "  not sent: " + error); }
+    busy = false;
+    refresh();
+  };
   const send = async (lane, dryRun) => {
     busy = true;
     try {
@@ -434,6 +518,7 @@ PAGE = """<!doctype html>
     const button = event.target.closest("button");
     if (button === null) return;
     if (button.dataset.dry) return send(button.dataset.dry, true);
+    if (button.dataset.triage) { button.disabled = true; return triage(button.dataset.triage); }
     if (!button.dataset.start) return;
     if (armed !== button) {
       armed = button; button.classList.add("armed"); button.textContent = "Click again to start real work";
@@ -470,12 +555,15 @@ class Handler(BaseHTTPRequestHandler):
         # Only this page may start a lane: another site's page cannot send this origin,
         # and cannot send JSON here without a preflight this server never answers.
         ours = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
-        if self.path != "/start" or self.headers.get("origin") not in ours or \
+        if self.path not in ("/start", "/triage") or self.headers.get("origin") not in ours or \
                 not (self.headers.get("content-type") or "").startswith("application/json"):
             return self.reply(403, json.dumps({"problem": "Only the lane page may start a lane."}), "application/json")
         try:
             ask = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            status, said = start(str(ask.get("lane")), ask.get("dryRun") is True)
+            if self.path == "/triage":
+                status, said = triage(str(ask.get("lane")))
+            else:
+                status, said = start(str(ask.get("lane")), ask.get("dryRun") is True)
         except Exception as error:
             status, said = 500, {"problem": (getattr(error, "stderr", "") or str(error)).strip()[:300]}
         self.reply(status, json.dumps(said), "application/json")
