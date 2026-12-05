@@ -788,6 +788,7 @@ fn no_setting_sends_bytes_unencrypted() {
         handshake_timeout: _,
         ping_in_use: _,
         ping_idle: _,
+        away: _,
     } = Settings::default();
 
     let mut cores = TwoTunnels::new(Settings::default());

@@ -183,6 +183,11 @@ pub struct Settings {
     pub ping_in_use: Duration,
     /// The same while no stream is open.
     pub ping_idle: Duration,
+    /// How long the other end may not be heard before the session is taken to be gone:
+    /// the agent then ends it and tells AWS, and a client no longer resumes it, and opens
+    /// another session on its next connection. AWS does not end a session whose client is
+    /// gone while the agent holds its channel: `docs/research/2026-12-04-aws-session-behaviour.md`.
+    pub away: Duration,
 }
 
 impl Default for Settings {
@@ -196,6 +201,7 @@ impl Default for Settings {
             handshake_timeout: Duration::from_secs(15),
             ping_in_use: Duration::from_secs(15),
             ping_idle: Duration::from_secs(60),
+            away: Duration::from_secs(22 * 60),
         }
     }
 }
@@ -288,6 +294,7 @@ pub struct Tunnel<R> {
     handshake_timeout: Duration,
     ping_in_use: Duration,
     ping_idle: Duration,
+    away: Duration,
     clock: Clock,
     phase: Phase,
     /// The client's only.
@@ -434,6 +441,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             handshake_timeout: settings.handshake_timeout,
             ping_in_use: settings.ping_in_use,
             ping_idle: settings.ping_idle,
+            away: settings.away,
             clock: Clock::default(),
             phase,
             client_key,
@@ -480,7 +488,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// is away, or keeps nothing of the session any more.
     pub fn unheard(&mut self, now: UnixMillis) -> Duration {
         self.pass(now);
+        // The session's clock moves only when it is called, and a core that has nothing
+        // to do is not called: an agent whose client is away waits on nothing.
+        self.session.pass(now);
         Duration::from_millis(self.session.unheard())
+    }
+
+    /// Whether the other end has not been heard for as long as [`Settings::away`] says,
+    /// so that the session is taken to be gone.
+    pub fn is_away(&mut self, now: UnixMillis) -> bool {
+        self.unheard(now) >= self.away
     }
 
     /// The way in for all but the streams. Take all that comes out after each call.

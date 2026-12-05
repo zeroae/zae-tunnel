@@ -115,6 +115,12 @@ impl Driver {
         self.shared.state().tunnel.unheard(now())
     }
 
+    /// Whether the other end has not been heard for so long that the session is taken to
+    /// be gone, as [`Tunnel::is_away`] says.
+    pub fn is_away(&self) -> bool {
+        self.shared.state().tunnel.is_away(now())
+    }
+
     /// Ends the session, in the client's role, as [`Link::close`] does.
     pub fn close(&self) {
         self.shared.close();
