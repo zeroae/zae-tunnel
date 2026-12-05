@@ -423,8 +423,8 @@ impl Shared {
         let id = path.rsplit('/').next().unwrap_or_default().to_owned();
         let control = path.starts_with("/v1/control-channel/");
         let mut opened = false;
-        // What was said to a control channel that the agent has not opened yet, said once
-        // it has. The agent tells that it is online once it has sent its first frame
+        // What is said to a control channel, said once the agent has opened it. The agent
+        // tells that it is online once it has sent its first frame
         // (`src/tunnel.rs`, `listen`), which on a busy machine can be before that frame is
         // read here.
         let mut held = Vec::new();
@@ -445,9 +445,6 @@ impl Shared {
             }
             tokio::select! {
                 act = open.recv() => match act {
-                    Ok(Act::Say(kind, payload)) if control && opened => {
-                        let _ = socket.send(Message::Binary(framed(kind, 0, &payload).into())).await;
-                    }
                     Ok(Act::Say(kind, payload)) if control => held.push((kind, payload)),
                     Ok(Act::Hang) if control => {
                         self.state.lock().unwrap().online.remove(&id);
