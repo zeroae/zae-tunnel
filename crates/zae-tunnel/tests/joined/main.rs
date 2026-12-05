@@ -1004,19 +1004,28 @@ async fn a_mapping_that_the_grant_is_not_for_is_refused() {
 
 #[tokio::test]
 async fn a_mapping_unknown_at_a_shared_start_reaches_only_its_caller() {
-    refused_at_a_shared_start("another", None, Refusal::MappingUnknown).await;
+    // The other caller asks for a grant of its own.
+    refused_at_a_shared_start("another", None, Refusal::MappingUnknown, &["echo"]).await;
 }
 
 #[tokio::test]
 async fn a_mapping_not_allowed_at_a_shared_start_reaches_only_its_caller() {
-    refused_at_a_shared_start("http", Some("echo"), Refusal::MappingNotAllowed).await;
+    // The start's grant is for the other caller's mapping, which asks for none; the
+    // refused caller asks for one again, and is given another that is not for its mapping.
+    let granted = ["http"];
+    refused_at_a_shared_start("http", Some("echo"), Refusal::MappingNotAllowed, &granted).await;
 }
 
 /// Two callers start one session together, the first for a mapping that the agent
 /// refuses. The agent refuses a mapping by its stream, once the session is open, so the
 /// other caller reaches its own mapping through that session, and only the first is
-/// refused, by its name.
-async fn refused_at_a_shared_start(refused: &str, grants: Option<&str>, reason: Refusal) {
+/// refused, by its name. `granted` are the mappings of the further grants asked for.
+async fn refused_at_a_shared_start(
+    refused: &str,
+    grants: Option<&str>,
+    reason: Refusal,
+    granted: &[&str],
+) {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
     ends.maps_to_app("http").await;
@@ -1038,6 +1047,9 @@ async fn refused_at_a_shared_start(refused: &str, grants: Option<&str>, reason: 
     let asked = ends.state().asked.clone();
     let mappings: Vec<_> = asked.iter().map(|it| &it["mapping"]).collect();
     assert_eq!(mappings, [refused]);
+    let further = ends.state().further.clone();
+    let further: Vec<_> = further.iter().map(|it| &it["mapping"]).collect();
+    assert_eq!(further, granted);
 }
 
 #[tokio::test]

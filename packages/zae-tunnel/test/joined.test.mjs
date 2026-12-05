@@ -291,9 +291,11 @@ test("the agent's refusals and the broker's errors reach the caller by their nam
 // Two callers start one session together, the first for a mapping that the agent refuses.
 // The agent refuses a mapping by its stream, once the session is open, so the other caller
 // reaches its own mapping through that session, and only the first is refused, by its name.
-for (const [refusal, refused, grants] of [
-  ["mapping unknown", "ghost", null],
-  ["mapping not allowed", "http", "echo"],
+// In the second, the start's grant is for the other caller's mapping, which asks for none;
+// the refused caller asks for one again, and is given another that is not for its mapping.
+for (const [refusal, refused, grants, granted] of [
+  ["mapping unknown", "ghost", null, ["echo"]],
+  ["mapping not allowed", "http", "echo", ["http"]],
 ]) {
   test(`a ${refusal} at a shared start reaches only its caller`, async (t) => {
     const { deployment, client } = await ends(t);
@@ -311,6 +313,10 @@ for (const [refusal, refused, grants] of [
     assert.deepEqual(
       deployment.asked["/sessions"].map(({ mapping }) => mapping),
       [refused],
+    );
+    assert.deepEqual(
+      deployment.asked["/grants"].map(({ mapping }) => mapping),
+      granted,
     );
   });
 }
