@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 use zae_tunnel_agent::{Event, OwnList, OwnListError, Settings, Tunnels};
 use zae_tunnel_core::tunnel::Input;
-use zae_tunnel_types::{LocalTarget, MappingsError, TunnelId};
+use zae_tunnel_types::{LocalTarget, Mappings, MappingsError, TunnelId};
 
 /// The mappings of each report that the broker was sent.
 fn reported(aws: &Aws) -> Vec<Value> {
@@ -407,6 +407,8 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
     let done = AtomicBool::new(false);
     let reads = Reads::default();
+    // Eight writers at once, which fill a list between them.
+    let changes = Mappings::MOST / 8;
 
     let (seen, wrong, written) = thread::scope(|scope| {
         // It reads on to the end whatever it finds, so that no writer waits for it in vain.
@@ -430,12 +432,12 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
         });
         // Each waits after each of its changes for a read, which then comes between it and
         // the writer's next, however the threads are scheduled.
-        let writers: Vec<_> = (0..8)
+        let writers: Vec<_> = (0..Mappings::MOST / changes)
             .map(|writer| {
                 let (list, reads) = (&list, &reads);
                 scope.spawn(move || {
-                    for one in 0..8 {
-                        let mapping = mapped(&format!("m{writer}{one}"), "8080");
+                    for one in 0..changes {
+                        let mapping = mapped(&format!("m{writer}-{one}"), "8080");
                         list().change(|all| all.add(mapping)).unwrap();
                         reads.wait_for_one();
                     }
@@ -451,9 +453,9 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     assert!(written.iter().all(Result::is_ok));
     assert_eq!(wrong, Vec::<String>::new());
     // A writer's next change waits for a read that began after its last, so the reads after
-    // one writer's eight changes see eight counts, each more than the one before.
-    assert!(seen.len() >= 8, "{seen:?}");
-    assert_eq!(list().read().unwrap().len(), 64);
+    // one writer's changes see as many counts, each more than the one before.
+    assert!(seen.len() >= changes, "{seen:?}");
+    assert_eq!(list().read().unwrap().len(), Mappings::MOST);
     let full = list().change(|all| all.add(mapped("one-more", "1")));
     assert!(
         matches!(full, Err(OwnListError::Refused(MappingsError::Full))),
@@ -466,12 +468,13 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     {
         use std::io::Read;
         let mut opened = fs::File::open(folder.join("mappings.json")).unwrap();
-        let name = "m00".parse().unwrap();
+        let name = "m0-0".parse().unwrap();
         list().change(|all| all.remove(&name)).unwrap();
         let mut text = Vec::new();
         opened.read_to_end(&mut text).unwrap();
         let read: Value = serde_json::from_slice(&text).expect("it is whole");
-        assert_eq!(read["mappings"].as_array().map(Vec::len), Some(64));
+        let count = read["mappings"].as_array().map(Vec::len);
+        assert_eq!(count, Some(Mappings::MOST));
     }
     // Nothing is left beside it, and all of it is the user's alone.
     let mut names = Vec::new();
