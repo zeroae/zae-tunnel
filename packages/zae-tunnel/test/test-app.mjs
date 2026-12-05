@@ -5,7 +5,9 @@
 // - `POST /sink` with a body: a report on the body, with a content length;
 // - a WebSocket at `/websocket`: each text or binary message back;
 // - and, for these tests alone, `/request`: the request's method, path and headers,
-//   as JSON.
+//   as JSON; `/redirect/<status>?to=<location>`: that status, with that location in
+//   UTF-8 and a body of its own; and `/hops/<count>`: that many redirects, one after another, to
+//   `/request`.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
@@ -83,6 +85,30 @@ export class TestApp {
         "content-length": Buffer.byteLength(text),
       });
       response.end(text);
+      return;
+    }
+    const redirect = /^\/redirect\/(\d+)$/.exec(pathname);
+    if (redirect) {
+      for await (const _ of request);
+      const to = new URL(request.url, "http://app").searchParams.get("to");
+      response.writeHead(Number(redirect[1]), {
+        // Node sends a header's text one byte to a character.
+        ...(to === null
+          ? {}
+          : { location: Buffer.from(to).toString("latin1") }),
+        "content-type": "text/plain",
+      });
+      response.end("moved\n");
+      return;
+    }
+    const hops = /^\/hops\/(\d+)$/.exec(pathname);
+    if (hops) {
+      const left = Number(hops[1]);
+      response.writeHead(302, {
+        location: left > 1 ? `/hops/${left - 1}` : "/request",
+        "content-length": 0,
+      });
+      response.end();
       return;
     }
     if (pathname === "/request") {

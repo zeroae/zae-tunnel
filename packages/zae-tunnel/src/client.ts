@@ -46,8 +46,14 @@ export interface Mapping {
   /**
    * As the global `fetch`, to the app on the box. A URL that names no host is taken
    * against `http://localhost/`; one that does names the `host` that the app is sent.
-   * Errors of the tunnel are {@link TunnelError}s, by their names. It follows no
-   * redirect, whatever `init.redirect` says: a 3xx comes back as the app sent it.
+   * Errors of the tunnel are {@link TunnelError}s, by their names.
+   *
+   * It follows a redirect as the global `fetch` does, up to 20, with the Fetch
+   * standard's rules for the method and the body, unless `init.redirect` says
+   * otherwise: `"error"` rejects, and `"manual"` gives the redirect as the app sent it.
+   * A redirect is followed only within the origin of the URL it was asked of, since the
+   * mapping leads to one app; one that leaves it fails as a network error does, with a
+   * `TypeError`.
    */
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   /**
