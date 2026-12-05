@@ -37,22 +37,22 @@ export const refusal = (name: RefusalName): Refusal =>
  * An error of the client's, by its name, with its reason in words for a person. It
  * prints as Rust's does: `session lost: the session is gone`. None holds a token.
  *
- * The broker refuses to start a session in two ways, and an app tells them apart by
- * name. Neither started a session, and neither costs anything:
+ * Two of the broker's refusals to start a session are for a limit, and an app tells
+ * them apart by name. Neither started a session, so neither is paid for:
  *
  * - `cap reached`: the person, or the deployment, has had as much as the deployment's
  *   owner allows: as many live sessions as a person may have at once, or as many
  *   starts as a person or the whole deployment may make in a day. The reason says
  *   which. {@link TunnelError.retryAfter | retryAfter} is how many seconds to wait
- *   before asking again; until then, asking gets the same answer, unless one of the
- *   person's sessions ended meanwhile. An app waits that long, or tells its person,
- *   who can end a session elsewhere when the cap is on live sessions. It is a limit
- *   that the deployment's owner set and can raise.
- * - `busy`: AWS starts no more sessions in the account for now, as it starts only a
- *   few each second, whoever asks. It is not the deployment's cap, and it passes in
- *   seconds. An app asks again: the client waits before its next start to the tunnel,
- *   a second at first and longer each time up to a minute, so asking again at once
- *   does not loop.
+ *   before asking again; until then, asking gets the same answer, unless the cap is on
+ *   live sessions and one of the person's sessions ended meanwhile. An app waits that
+ *   long, or tells its person, who can end a session elsewhere when the cap is on live
+ *   sessions. It is a limit that the deployment's owner set and can raise.
+ * - `busy`: AWS starts no more sessions in the account for now: its published quota
+ *   allows only a few to start each second in an account and region, whoever asks. It
+ *   is not the deployment's cap, and it passes in seconds. An app asks again: the
+ *   client waits before its next start to the tunnel, a second at first and longer
+ *   each time up to a minute, so asking again at once does not loop.
  *
  * `broker unreachable` is neither: the broker could not be asked, or answered
  * something else.
