@@ -25,7 +25,11 @@ import {
   tunnelNames,
   withoutAws,
 } from "./examples/parts.mjs";
-import { codeOnPage, signInOnPage } from "./examples/sign-in.mjs";
+import {
+  codeOnPage,
+  signInOnPage,
+  signOutOnPage,
+} from "./examples/sign-in.mjs";
 
 /** Serves `handle` on loopback until the test ends. */
 async function serve(t, handle) {
@@ -270,6 +274,57 @@ test("a program that runs to its end is stopped with the rest too, and its outpu
     Promise.race([running, late]),
     /was stopped by SIGTERM: \na report$/,
   );
+});
+
+/**
+ * A stand-in for managed login's sign-out page, which sends the browser back to
+ * `logout_uri` only when it is one of `registered` (as the test deployment's did on
+ * 2026-12-05), and for the command line's loopback address, which keeps the paths it is
+ * asked for.
+ */
+async function signOutPage(
+  t,
+  registered = (back) => back.endsWith("/signed-out"),
+) {
+  const backs = [];
+  const loopback = await serve(t, (request, response) => {
+    backs.push(new URL(request.url, "http://x").pathname);
+    response.end("signed out");
+  });
+  const site = await serve(t, (request, response) => {
+    const url = new URL(request.url, "http://x");
+    const back = url.searchParams.get("logout_uri");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/logout" &&
+      registered(back)
+    ) {
+      response.writeHead(302, { location: back });
+      return response.end();
+    }
+    response.writeHead(400).end("Invalid request");
+  });
+  const address = (path) =>
+    `${site}/logout?client_id=c&logout_uri=${encodeURIComponent(loopback + path)}`;
+  return { backs, address };
+}
+
+test("the run signs out on the sign-out page, which sends it back to the command line", async (t) => {
+  const { backs, address } = await signOutPage(t);
+
+  await signOutOnPage(address("/signed-out"));
+
+  assert.deepEqual(backs, ["/signed-out"]);
+});
+
+test("a sign-out page that does not send the run back to this machine fails", async (t) => {
+  const { backs, address } = await signOutPage(t);
+
+  await assert.rejects(
+    signOutOnPage(address("/not-registered")),
+    /^Error: the sign-out page answered 400, not a redirect to this machine$/,
+  );
+  assert.deepEqual(backs, []);
 });
 
 test("a refused sign-in that is sent elsewhere on the page's site fails as refused", async (t) => {
@@ -616,4 +671,9 @@ test("once the run is stopped, no program is started", async () => {
   );
   // The teardown's own programs still run.
   await run(process.execPath, ["-e", ""], { undoing: true });
+  const signingOut = start("sign-out", process.execPath, ["-e", ""], {
+    log: () => {},
+    undoing: true,
+  });
+  assert.equal(await signingOut.exit, 0);
 });

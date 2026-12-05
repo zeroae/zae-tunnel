@@ -8,13 +8,13 @@ Every AWS page below was read on 2026-12-05. No AWS API was called and no AWS cr
 
 What each way ends, as the documentation states it. "Browser session" is Cognito's own session cookie at the user pool's domain.
 
-| Way | This browser's session | This refresh token | The person's other sign-ins |
-| --- | --- | --- | --- |
-| `/oauth2/revoke` (our sign-out today), `revoke_associated_sessions` unset or `NONE` | Not ended | Ended, with the access tokens it issued | Not touched: the person's other refresh tokens stay valid |
-| `/oauth2/revoke` with `revoke_associated_sessions=LINKED` | Ends the "SSO session" that the token came through, but only when the pool has session tracking turned on. Whether that also makes the browser's cookie useless is not documented | Ended | Other refresh tokens stay valid, and so do the other token sessions of that same SSO session; other SSO sessions (other browsers) are not touched |
-| `GET /logout` opened in the browser | Ended: the cookie is cleared, and with session tracking on, the SSO session is removed from the server | Not ended: no token is revoked | Not touched |
-| `GlobalSignOut` (with the person's access token) | Not ended (the cookie is not cleared), unless session tracking is on, when the person's SSO sessions are revoked as well | Ended, and so is every other refresh token of the person | All the person's refresh tokens end, on every device and app client |
-| `AdminUserGlobalSignOut` (IAM credentials) | The same as `GlobalSignOut` | The same | The same |
+| Way                                                                                 | This browser's session                                                                                                                                                            | This refresh token                                       | The person's other sign-ins                                                                                                                       |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/oauth2/revoke` (our sign-out today), `revoke_associated_sessions` unset or `NONE` | Not ended                                                                                                                                                                         | Ended, with the access tokens it issued                  | Not touched: the person's other refresh tokens stay valid                                                                                         |
+| `/oauth2/revoke` with `revoke_associated_sessions=LINKED`                           | Ends the "SSO session" that the token came through, but only when the pool has session tracking turned on. Whether that also makes the browser's cookie useless is not documented | Ended                                                    | Other refresh tokens stay valid, and so do the other token sessions of that same SSO session; other SSO sessions (other browsers) are not touched |
+| `GET /logout` opened in the browser                                                 | Ended: the cookie is cleared, and with session tracking on, the SSO session is removed from the server                                                                            | Not ended: no token is revoked                           | Not touched                                                                                                                                       |
+| `GlobalSignOut` (with the person's access token)                                    | Not ended (the cookie is not cleared), unless session tracking is on, when the person's SSO sessions are revoked as well                                                          | Ended, and so is every other refresh token of the person | All the person's refresh tokens end, on every device and app client                                                                               |
+| `AdminUserGlobalSignOut` (IAM credentials)                                          | The same as `GlobalSignOut`                                                                                                                                                       | The same                                                 | The same                                                                                                                                          |
 
 In short: only the logout endpoint is documented to clear the browser's cookie. Revoking a token ends one token and, at most, one SSO session. The two global sign-outs end everything of the person's but the cookie.
 
@@ -141,3 +141,19 @@ All read on 2026-12-05.
 - https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_AdminUserGlobalSignOut.html
 - https://www.rfc-editor.org/rfc/rfc7009.html
 - https://openid.net/specs/openid-connect-rpinitiated-1_0.html
+
+## Measured on the test deployment, 2026-12-05
+
+After the documentation was read, one of its gaps was measured on `zae-tunnel-test` (managed login's newer version), with `curl`, with no cookie and no sign-in. The app client had one Allowed sign-out URL, `http://127.0.0.1/signed-out`, which CloudFormation took.
+
+| `logout_uri` sent to `GET /logout` with the app client's `client_id`                                                                                  | Cognito's answer                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `http://127.0.0.1/signed-out`, exactly as registered                                                                                                  | 302 to `http://127.0.0.1/signed-out`, with nothing added                                                                   |
+| `http://127.0.0.1:54321/signed-out`, `http://127.0.0.1:61234/signed-out`                                                                              | 302 to `/login?client_id=…&logout_uri=…`, which answers 400 with "Invalid request. Please check your input and try again." |
+| `http://127.0.0.1:54321/signed-out?state=abc`, `http://127.0.0.1:54321/other`, `http://localhost:54321/signed-out`, `https://evil.example/signed-out` | the same                                                                                                                   |
+
+So an Allowed sign-out URL on a loopback address is accepted when registered, but **only as it is registered, port and all**: the rule that takes any port on a loopback address holds for callback URLs alone. A program that listens on a port the system picks cannot be sent back to.
+
+## What was decided
+
+The owner, 2026-12-05, on #98: a sign-out opens the logout endpoint in the browser after it revokes the refresh token (section 3), and so ends only that browser's session, leaving the person's other sign-ins as they are. After the measurement above: the app client registers three fixed loopback sign-out URLs, and the command line listens on the first whose port is free.
