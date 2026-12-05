@@ -30,8 +30,26 @@ pub struct Registration {
     pub fingerprint: String,
     /// The node's key, as [`NodeKey::private`](crate::NodeKey::private) has it.
     pub private_key: String,
+    /// A key that the agent made for the node when AWS asked for another, while it does
+    /// not know whether AWS took it. It is kept before AWS is told of it, so that a
+    /// process that stops at any point of the change leaves a key that AWS takes: the
+    /// agent asks with this one first, and keeps whichever AWS takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_private_key: Option<String>,
     /// The private half of the tunnel's encryption key, an X25519 one, in base64.
     pub encryption_key: String,
+}
+
+impl Registration {
+    /// Whether the two are of one node, whatever its keys are now.
+    pub(crate) fn same_node(&self, other: &Registration) -> bool {
+        let keyless = |it: &Registration| Registration {
+            private_key: String::new(),
+            next_private_key: None,
+            ..it.clone()
+        };
+        keyless(self) == keyless(other)
+    }
 }
 
 impl fmt::Debug for Registration {
@@ -153,6 +171,23 @@ impl Tunnels {
     /// The box's list of a tunnel's mappings.
     pub fn mappings(&self, id: &TunnelId) -> OwnList {
         OwnList::new(self.folder.join(id.as_str()))
+    }
+
+    /// Writes a tunnel's registration again, in place of the one that is there, as when
+    /// its node's keys change. A tunnel whose registration is gone, as after it was
+    /// removed, is not written again.
+    pub(crate) fn rewrite(&self, registration: &Registration) -> io::Result<()> {
+        let folder = self.folder.join(registration.tunnel.as_str());
+        let file = folder.join(REGISTRATION);
+        if !file.try_exists()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the tunnel's registration is gone",
+            ));
+        }
+        let mut draft = Draft::new(&folder)?;
+        draft.write(&serde_json::to_vec(registration)?)?;
+        draft.keep(&file)
     }
 
     /// Removes a tunnel's files, its keys first, so that what is left of it is no

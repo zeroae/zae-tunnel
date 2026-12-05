@@ -108,7 +108,12 @@ pub struct Inner {
     silent: HashSet<String>,
     /// How long credentials hold, if not for an hour.
     lifetime: Option<u64>,
-    rotate: bool,
+    /// How many of the answers that give credentials ask for another key of the node.
+    rotate: usize,
+    /// The public keys that each node had before the one it has.
+    retired: HashMap<String, Vec<String>>,
+    /// Public keys that a node signs with and that were never its own.
+    strangers: Vec<String>,
     /// The lowest version of the agent, if not its own.
     lowest: Option<String>,
     replayed: HashSet<usize>,
@@ -189,8 +194,15 @@ impl Aws {
         self.state().lifetime = Some(seconds);
     }
 
+    /// Asks for another key of the node in the next answer that gives credentials.
     pub fn ask_for_another_key(&self) {
-        self.state().rotate = true;
+        self.state().rotate += 1;
+    }
+
+    /// Takes a request that is signed with this key, which no node had, for one that a
+    /// node signed with a key that AWS does not take.
+    pub fn never_took(&self, public: &str) {
+        self.state().strangers.push(public.to_owned());
     }
 
     /// Accepts no agent of a lower version.
@@ -323,6 +335,14 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
                 body => body.to_string(),
             };
             return (status, body).into_response();
+        }
+        if matches!(&signature, Err(why) if why == RETIRED) {
+            // What AWS answers to a key that it does not take.
+            return (
+                StatusCode::BAD_REQUEST,
+                r#"{"__type":"AccessDeniedException","Message":"Authentication failed"}"#,
+            )
+                .into_response();
         }
         if let Err(why) = signature {
             state.problems.push(format!("{what}: {why}"));
@@ -580,14 +600,17 @@ impl Inner {
         let to_sign = format!("AWS4-HMAC-SHA256\n{time}\n{scope}\n{digest}");
 
         if let Some((public, _)) = self.nodes.get(who) {
-            let public = BASE64_STANDARD.decode(public).unwrap();
-            let public = PublicKey::from_public_key_der(&public).unwrap();
-            let verifier = VerifyingKey::<Sha256>::new_with_salt_len(public, 32);
             let signature = BASE64_STANDARD.decode(signature).map_err(|_| "no base64")?;
             let signature = Signature::try_from(&*signature).map_err(|_| "no signature")?;
-            let verified = verifier.verify(to_sign.as_bytes(), &signature);
-            verified.map_err(|_| "the node's signature is wrong")?;
-            return Ok(who.to_owned());
+            if signed_by(public, &to_sign, &signature) {
+                return Ok(who.to_owned());
+            }
+            let retired = self.retired.get(who).into_iter().flatten();
+            let mut others = retired.chain(&self.strangers);
+            if others.any(|other| signed_by(other, &to_sign, &signature)) {
+                return Err(RETIRED.into());
+            }
+            return Err("the node's signature is wrong".into());
         }
         let Some((node, secret, token)) = self.roles.get(who) else {
             return Err(format!("nobody is {who}"));
@@ -644,7 +667,13 @@ impl Inner {
                 names.insert("SecretAccessKey", json!(secret));
                 names.insert("SessionToken", json!(token));
                 names.insert("TokenExpirationDate", json!(expires as f64));
-                names.insert("UpdateKeyPair", json!(self.rotate));
+                names.insert("UpdateKeyPair", json!(self.rotate > 0));
+                self.rotate = self.rotate.saturating_sub(1);
+            }
+            "UpdateManagedInstancePublicKey" => {
+                let (public, _) = self.nodes.get_mut(node).ok_or("nobody is the node")?;
+                let old = mem::replace(public, text("NewPublicKey"));
+                self.retired.entry(node.to_owned()).or_default().push(old);
             }
             "UpdateInstanceInformation" => {
                 if text("InstanceId") != node {
@@ -757,6 +786,17 @@ fn filled_xml(recorded: &str, names: &Names) -> String {
         filled = filled.replace(&format!("({name})"), made.as_str().unwrap_or_default());
     }
     filled
+}
+
+/// Why a node's request is refused that is signed with a key it had before.
+const RETIRED: &str = "signed with a key that the node had before";
+
+/// Whether a node's key, as AWS takes its public half, made a signature.
+fn signed_by(public: &str, to_sign: &str, signature: &Signature) -> bool {
+    let public = BASE64_STANDARD.decode(public).unwrap();
+    let public = PublicKey::from_public_key_der(&public).unwrap();
+    let verifier = VerifyingKey::<Sha256>::new_with_salt_len(public, 32);
+    verifier.verify(to_sign.as_bytes(), signature).is_ok()
 }
 
 fn authenticated(key: &[u8], text: &str) -> Vec<u8> {

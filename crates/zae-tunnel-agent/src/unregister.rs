@@ -47,7 +47,7 @@ pub async fn unregister(
     service: &Service,
 ) -> Result<Unregistered, UnregisterError> {
     let (id, registration) = tunnels.find(called).map_err(UnregisterError::Find)?;
-    let node = Node::new(service.clone(), registration.clone());
+    let node = Node::new(service.clone(), registration.clone(), tunnels.clone());
     let node = node.map_err(UnregisterError::Unusable)?;
     let unregistered = match node.deregister().await {
         Ok(()) => Unregistered::ThroughBroker(registration),

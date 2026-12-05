@@ -407,7 +407,6 @@ async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
-    aws.ask_for_another_key();
     a_box.start(&aws);
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
@@ -427,9 +426,6 @@ async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
     a_box.stop().await;
     // An answer would be no frame that was recorded.
     aws.assert_as_recorded();
-    let events = a_box.events("home");
-    let asked = events.iter().filter(|it| **it == Event::KeyRotationAsked);
-    assert_eq!(asked.count(), 1, "{events:?}");
 }
 
 #[tokio::test]

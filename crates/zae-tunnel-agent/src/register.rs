@@ -63,6 +63,7 @@ pub async fn register(
         instance_id: String::new(),
         fingerprint: uuid::Uuid::new_v4().to_string(),
         private_key: key.private(),
+        next_private_key: None,
         encryption_key: EncryptionKey::generate().private(),
     };
     // A code works once, so what can fail here fails before it is used.

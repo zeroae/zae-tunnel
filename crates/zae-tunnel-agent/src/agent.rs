@@ -49,6 +49,9 @@ pub struct Settings {
     pub settle: Duration,
     /// What the box's person sets.
     pub configuration: Configuration,
+    /// Whether each tunnel's node makes itself a new key once it starts, as when AWS asks
+    /// for one, which nobody has seen AWS do yet. It is for a check against AWS's service.
+    pub new_key: bool,
     /// Of each session's core. Its `away` is how long the client of a session with the
     /// tunnel layer may not be heard before the agent ends the session, since AWS does not
     /// end one whose client is gone while the agent holds its channel:
@@ -71,6 +74,7 @@ impl Default for Settings {
             gone: Duration::from_secs(5 * 60),
             settle: Duration::from_secs(1),
             configuration: Configuration::default(),
+            new_key: false,
             tunnel: tunnel::Settings::default(),
         }
     }
@@ -137,8 +141,11 @@ pub enum Event {
     ConfigurationRead,
     /// AWS sent something that this agent does not act on.
     Ignored(String),
-    /// AWS asks for another key of the node, which this agent does not make.
-    KeyRotationAsked,
+    /// Its node has a new key, which AWS took in place of the one it had, as AWS asked.
+    KeyChanged,
+    /// AWS asked for a new key of its node, and did not take one, and why. The node keeps
+    /// the key it has, which AWS takes, and makes another when AWS asks again.
+    KeyNotChanged(Error),
     /// Its broker does not have what the tunnel reports, and why. The agent keeps
     /// trying, and the tunnel is online or not as before.
     NotReported(Error),
@@ -345,13 +352,22 @@ impl Agent<'_> {
             return Ok(());
         }
         if let Some(running) = self.running.get_mut(id)
-            && running.registration == registration
+            // Its node changes its own keys as it runs.
+            && running.registration.same_node(&registration)
             && !running.task.is_finished()
         {
             running.look(&self.report);
             return Ok(());
         }
-        let node = Node::new(self.service.clone(), registration.clone())?;
+        let node = Node::new(
+            self.service.clone(),
+            registration.clone(),
+            self.tunnels.clone(),
+        )?;
+        let node = match self.settings.new_key {
+            true => node.with_new_key(),
+            false => node,
+        };
         // Of one before it, what it had.
         let before = self.running.remove(id);
         let (list, unreadable, current) = match before {
@@ -453,9 +469,12 @@ impl fmt::Display for Event {
             }
             Event::ConfigurationRead => f.write_str("its configuration can be read again"),
             Event::Ignored(kind) => write!(f, "ignored: {kind}"),
-            Event::KeyRotationAsked => {
-                f.write_str("AWS asks for a new key of the node; this agent makes none")
-            }
+            Event::KeyChanged => f.write_str("its node has a new key, which AWS took"),
+            Event::KeyNotChanged(error) => write!(
+                f,
+                "AWS asked for a new key of its node, and has none yet; it keeps the one it \
+                 has: {error}"
+            ),
             Event::NotReported(error) => {
                 write!(f, "not reported to its broker: {}", error.by("the broker"))
             }
