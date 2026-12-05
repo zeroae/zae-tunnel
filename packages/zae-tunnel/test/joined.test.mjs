@@ -552,6 +552,92 @@ test("a session that clients share lasts while any of them has it, and its strea
   await assert.rejects(rest(stream), { name: "session lost" });
 });
 
+// The client that started a session is closed, and its person signed out of it, while
+// another client of the person's keeps the session: that one calls the broker for it.
+test("a shared session whose starter is gone is resumed and ended by another client", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  let signedOut = false;
+  const first = new Client(deployment.url, () => {
+    if (signedOut) throw new Error("signed out");
+    return token("ann", "ann");
+  });
+  t.after(() => first.close());
+  (await first.connect("home", "echo")).destroy();
+  const second = clientOf("ann");
+  const stream = await second.connect("home", "echo");
+  await first.close();
+  signedOut = true;
+
+  deployment.dropConnections();
+
+  let timer;
+  const answered = await Promise.race([
+    echo(stream, Buffer.from("hello")),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve("no answer"), 10_000);
+    }),
+  ]);
+  clearTimeout(timer);
+  assert.deepEqual(answered, Buffer.from("hello"));
+  assert.deepEqual(deployment.asked["/resume"], [{ session: "session-1" }]);
+  assert.equal(deployment.asked["/sessions"].length, 1);
+  // The second has no stream of it, and the first is closed: only the second can end it.
+  stream.destroy();
+  await second.close();
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
+  assert.deepEqual(deployment.ended, ["session-1"]);
+});
+
+// What the broker answers for a reason of its own it would answer each client: the
+// session goes on, and the next try is the agent's to time.
+test("a shared session is not lost while the broker cannot resume it for now", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  let turned = false;
+  // A client whose token comes to say that it is somebody else's.
+  const first = new Client(deployment.url, () =>
+    token("ann", turned ? "bob" : "ann"),
+  );
+  t.after(() => first.close());
+  (await first.connect("home", "echo")).destroy();
+  const second = clientOf("ann");
+  await second.connect("home", "echo");
+  await first.close();
+  // The second is asked first, as the one that held it last.
+  const stream = await second.connect("home", "echo");
+  // The broker does not have the session as the first's.
+  turned = true;
+
+  deployment.refuse("/resume", 503, { error: "unavailable", message: "why" });
+  deployment.dropConnections();
+
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  assert.deepEqual(deployment.asked["/resume"], [
+    { session: "session-1" },
+    { session: "session-1" },
+  ]);
+  stream.destroy();
+});
+
+// Only a client whose own sign-in does not hold leaves it to another.
+test("a shared session is asked to end once where the broker refuses for a reason of its own", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const [first, second] = ["ann", "ann"].map((person) => clientOf(person));
+  (await first.connect("home", "echo")).destroy();
+  (await second.connect("home", "echo")).destroy();
+  await first.close();
+
+  deployment.refuse("/terminate", 503, {
+    error: "unavailable",
+    message: "why",
+  });
+  await second.close();
+
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
+});
+
 test("a client that is closed ends no session another client of the person's is joining", async (t) => {
   const { deployment, clientOf } = await ends(t);
   const first = clientOf("ann");

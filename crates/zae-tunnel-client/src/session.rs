@@ -65,6 +65,14 @@ pub(crate) struct Use {
     mapping: MappingName,
     /// Who opened it, and calls the broker for it.
     caller: Arc<Caller>,
+    /// Who else may call the broker for the session.
+    life: Arc<Life>,
+}
+
+impl Drop for Use {
+    fn drop(&mut self) {
+        self.life.let_go_by(&self.caller);
+    }
 }
 
 impl Session {
@@ -198,9 +206,12 @@ impl Session {
         client: &Client,
         mapping: &MappingName,
     ) -> Result<(Stream, Arc<Use>), Error> {
+        let caller = &client.0.caller;
+        self.life.held_by(caller);
         let its_use = Arc::new(Use {
             mapping: mapping.clone(),
-            caller: client.0.caller.clone(),
+            caller: caller.clone(),
+            life: self.life.clone(),
         });
         // It is known before the core may ask for a grant for it.
         let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
@@ -297,7 +308,7 @@ impl Client {
             Err(_) => turn.ended(),
         }
         let (id, driver, socket) = opened?;
-        let life = Life::new();
+        let life = Life::new(self.0.caller.clone());
         let session = Arc::new(Session {
             link,
             id: id.clone(),
@@ -307,7 +318,6 @@ impl Client {
             uses: Mutex::default(),
         });
         let carried = Carried {
-            caller: self.0.caller.clone(),
             id,
             session: Arc::downgrade(&session),
             gone: AtomicBool::new(false),
@@ -358,7 +368,8 @@ impl Client {
         match opened {
             Ok(socket) => Ok((started.session, driver, socket)),
             Err(error) => {
-                caller.terminate(&started.session).await;
+                // AWS ends one that nothing crosses.
+                let _ = caller.terminate(&started.session).await;
                 Err(error)
             }
         }
@@ -367,14 +378,16 @@ impl Client {
 
 impl Caller {
     /// Has the broker end a session, as far as that can be done.
-    async fn terminate(&self, session: &SessionId) {
+    async fn terminate(&self, session: &SessionId) -> Result<(), Error> {
         let request = KnownSession {
             session: session.clone(),
         };
         let request = Some(json!(request));
         let terminated = self.call::<KnownSession>(Method::POST, "/terminate", request);
-        // AWS ends one that nothing crosses.
-        let _ = timeout(TERMINATING, terminated).await;
+        match timeout(TERMINATING, terminated).await {
+            Ok(terminated) => terminated.map(drop),
+            Err(_) => Err(Error::BrokerUnreachable("it did not answer in time".into())),
+        }
     }
 
     /// Opens the WebSocket at a session's stream address.
@@ -412,9 +425,9 @@ impl Caller {
     }
 }
 
-/// What carries a session.
+/// What carries a session. It calls the broker as a client that holds the session, or
+/// held it last.
 struct Carried {
-    caller: Arc<Caller>,
     id: SessionId,
     session: Weak<Session>,
     /// The broker says that the person does not have it.
@@ -447,9 +460,18 @@ impl Carried {
                 socket.close().await;
             }
         };
+        // AWS ends one that nothing crosses, where no client can have it ended.
         let end = async {
-            if !self.gone.load(Ordering::Relaxed) {
-                self.caller.terminate(&self.id).await;
+            if self.gone.load(Ordering::Relaxed) {
+                return;
+            }
+            for caller in self.alive.0.callers() {
+                // Another client's sign-in may hold where this one's does not. What else
+                // the broker answers it would answer each, and one that ended is ended.
+                let terminated = caller.terminate(&self.id).await;
+                if !matches!(terminated, Err(Error::SignInNeeded(_))) {
+                    return;
+                }
             }
         };
         tokio::join!(goodbye, end);
@@ -465,21 +487,33 @@ impl Carried {
             session: self.id.clone(),
         };
         let request = Some(json!(request));
-        let resumed = self.caller.call(Method::POST, "/resume", request).await;
-        let ResumedSession { stream_url, token } = match resumed {
-            Ok(resumed) => resumed,
-            Err(Error::SessionLost(_)) => {
-                self.gone.store(true, Ordering::Relaxed);
-                return Err(NotReopened::Gone);
-            }
-            // A token that does not hold now, as one that ran out while the app gets
-            // another, may hold later; the agent keeps the session until `AWAY`.
-            Err(_) => return Err(NotReopened::NotNow),
-        };
-        let socket = self.caller.open_stream(&stream_url).await;
-        socket
-            .map(|socket| (socket, token))
-            .map_err(|_| NotReopened::NotNow)
+        let mut gone = false;
+        for caller in self.alive.0.callers() {
+            let resumed = caller.call(Method::POST, "/resume", request.clone()).await;
+            let ResumedSession { stream_url, token } = match resumed {
+                Ok(resumed) => resumed,
+                // The broker does not have it, as the person's of this client's token.
+                Err(Error::SessionLost(_)) => {
+                    gone = true;
+                    continue;
+                }
+                // Another client's token may hold where this one's does not now; this one
+                // may hold later, as one that ran out while the app gets another.
+                Err(Error::SignInNeeded(_)) => continue,
+                // What else the broker answers it would answer each. The agent keeps the
+                // session until `AWAY`.
+                Err(_) => return Err(NotReopened::NotNow),
+            };
+            let socket = caller.open_stream(&stream_url).await;
+            return socket
+                .map(|socket| (socket, token))
+                .map_err(|_| NotReopened::NotNow);
+        }
+        if gone {
+            self.gone.store(true, Ordering::Relaxed);
+            return Err(NotReopened::Gone);
+        }
+        Err(NotReopened::NotNow)
     }
 }
 

@@ -2,6 +2,10 @@
 
 use std::{
     io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -12,11 +16,11 @@ use tokio::{
     time::{sleep, timeout},
 };
 use zae_tunnel_agent::{Event, Settings};
-use zae_tunnel_client::{Error, Stream};
+use zae_tunnel_client::{AccessToken, Client, Error, Stream};
 
 use crate::{
     Reported, app_of_ones_own, end_of,
-    ends::{Ends, payload, settings},
+    ends::{Ends, payload, settings, token},
     listen, read_to_end, through,
 };
 
@@ -338,6 +342,96 @@ async fn a_client_that_closes_leaves_a_session_to_the_others_that_have_it() {
     assert!(answers(&mut stream).await);
     assert_eq!(terminated(&ends), [] as [&str; 0]);
     second.close().await;
+    assert_eq!(terminated(&ends), ["session-1"]);
+}
+
+/// The client that started a session is closed, and its person signed out of it, while
+/// another client of the person's keeps the session: that one calls the broker for it.
+#[tokio::test]
+async fn a_shared_session_whose_starter_is_gone_is_resumed_and_ended_by_another_client() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let signed_out = Arc::new(AtomicBool::new(false));
+    let out = signed_out.clone();
+    let first = Client::new(ends.client.broker(), move || {
+        std::future::ready(match out.load(Ordering::SeqCst) {
+            true => Err(Error::SignInNeeded("signed out".into())),
+            false => Ok(AccessToken::new(token("ann", "ann"))),
+        })
+    });
+    let first = first.unwrap();
+    first.connect("home", "echo").await.unwrap();
+    let second = ends.client_of("ann");
+    let mut stream = second.connect("home", "echo").await.unwrap();
+    first.close().await;
+    drop(first);
+    signed_out.store(true, Ordering::SeqCst);
+
+    ends.drop_connections();
+
+    assert!(answers(&mut stream).await);
+    assert_eq!(ends.state().resumed, [json!({"session": "session-1"})]);
+    assert_eq!(ends.state().asked.len(), 1);
+    // The second has no stream of it, and the first is closed: only the second can end it.
+    drop(stream);
+    second.close().await;
+    assert_eq!(terminated(&ends), ["session-1"]);
+    ends.until("free", |state| state.served().is_empty()).await;
+}
+
+/// A client of a person's whose token comes to say that it is somebody else's.
+fn turning(ends: &Ends, turned: Arc<AtomicBool>) -> Client {
+    let client = Client::new(ends.client.broker(), move || {
+        let is = if turned.load(Ordering::SeqCst) {
+            "bob"
+        } else {
+            "ann"
+        };
+        std::future::ready(Ok(AccessToken::new(token("ann", is))))
+    });
+    client.unwrap()
+}
+
+/// What the broker answers for a reason of its own it would answer each client: the
+/// session goes on, and the next try is the agent's to time.
+#[tokio::test]
+async fn a_shared_session_is_not_lost_while_the_broker_cannot_resume_it_for_now() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let turned = Arc::new(AtomicBool::new(false));
+    let first = turning(&ends, turned.clone());
+    first.connect("home", "echo").await.unwrap();
+    let second = ends.client_of("ann");
+    let mut stream = second.connect("home", "echo").await.unwrap();
+    first.close().await;
+    drop(first);
+    // The broker does not have the session as the first's.
+    turned.store(true, Ordering::SeqCst);
+
+    let unavailable = json!({"error": "unavailable", "message": "why"});
+    ends.state().refusals.insert("/resume", (503, unavailable));
+    ends.drop_connections();
+
+    assert!(answers(&mut stream).await);
+    assert_eq!(ends.state().resumed.len(), 2);
+}
+
+/// Only a client whose own sign-in does not hold leaves it to another.
+#[tokio::test]
+async fn a_shared_session_is_asked_to_end_once_where_the_broker_refuses_for_a_reason_of_its_own() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
+    first.connect("home", "echo").await.unwrap();
+    drop(second.connect("home", "echo").await.unwrap());
+    first.close().await;
+
+    let unavailable = json!({"error": "unavailable", "message": "why"});
+    ends.state()
+        .refusals
+        .insert("/terminate", (503, unavailable));
+    second.close().await;
+
     assert_eq!(terminated(&ends), ["session-1"]);
 }
 

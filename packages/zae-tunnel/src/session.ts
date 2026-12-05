@@ -35,8 +35,12 @@ export interface User {
  */
 export class Session {
   readonly id: string;
-  readonly #caller: Caller;
   readonly #driver: Driver;
+  /**
+   * The clients of the person's that have held it, the latest last, and how much each
+   * holds it now: once as it keeps it, and once for each stream.
+   */
+  #holders: { caller: Caller; holds: number }[];
   /** It is over. */
   #over: Promise<void>;
   #ended!: () => void;
@@ -64,7 +68,7 @@ export class Session {
     driver: Driver,
     rateCap: number | null,
   ) {
-    this.#caller = caller;
+    this.#holders = [{ caller, holds: 0 }];
     this.id = id;
     this.#driver = driver;
     this.#rateCap = rateCap;
@@ -161,14 +165,19 @@ export class Session {
     return it;
   }
 
-  /** Holds it until what this returns is called, after which it ends if nobody holds it. */
-  hold(): () => void {
+  /**
+   * Holds it until what this returns is called, after which it ends if nobody holds it.
+   * A client that holds it, as the broker said it may, calls the broker for it.
+   */
+  hold(caller?: Caller): () => void {
     this.#holds += 1;
+    if (caller !== undefined) this.#heldBy(caller, 1);
     let held = true;
     return () => {
       if (!held) return;
       held = false;
       this.#holds -= 1;
+      if (caller !== undefined) this.#heldBy(caller, -1);
       // Whoever closes the client hears of a close that failed.
       if (this.#holds === 0) this.close().catch(() => {});
     };
@@ -186,7 +195,7 @@ export class Session {
 
   /** A client keeps it, and lets go once nobody used it for so many milliseconds. */
   keep(user: User, idleLimit: number | null): Kept {
-    const kept = new Kept(this, user, idleLimit, this.hold());
+    const kept = new Kept(this, user, idleLimit, this.hold(user.caller));
     // What the client kept before and let go of, the new one stands for.
     for (const before of this.#kept) {
       if (before.user === user && before.isLetGo) this.#kept.delete(before);
@@ -238,6 +247,25 @@ export class Session {
   /** Resolves once it is over. */
   get over(): Promise<void> {
     return this.#over;
+  }
+
+  #heldBy(caller: Caller, change: number): void {
+    const at = this.#holders.findIndex((it) => it.caller === caller);
+    const [held] = at === -1 ? [] : this.#holders.splice(at, 1);
+    const holds = held?.holds ?? 0;
+    this.#holders.push({ caller, holds: Math.max(0, holds + change) });
+  }
+
+  /**
+   * Those who call the broker for it, each in turn until one is answered: the clients
+   * that hold it now, and then those that held it, the latest first. The one that
+   * started it may be closed, or signed out, while another goes on with it.
+   */
+  #inTurn(): Caller[] {
+    const latest = [...this.#holders].reverse();
+    const now = latest.filter((it) => it.holds > 0);
+    const before = latest.filter((it) => it.holds === 0);
+    return [...now, ...before].map((it) => it.caller);
   }
 
   #happened(happened: Happened): void {
@@ -294,18 +322,29 @@ export class Session {
   async #resume(): Promise<void> {
     const driver = this.#driver;
     if (driver.core.unheard() >= AWAY) return driver.lost();
-    let resumed: { stream_url?: unknown; token?: unknown };
-    try {
-      resumed = await this.#caller.call("POST", "/resume", {
-        session: this.id,
-      });
-    } catch (error) {
-      if (isTunnelError(error, "session lost")) {
-        this.#gone = true;
-        return driver.lost();
+    let resumed: { stream_url?: unknown; token?: unknown } | undefined;
+    let caller: Caller | undefined;
+    let gone = false;
+    for (const each of this.#inTurn()) {
+      try {
+        resumed = await each.call("POST", "/resume", { session: this.id });
+        caller = each;
+        break;
+      } catch (error) {
+        // The broker does not have it, as the person's of this client's token.
+        if (isTunnelError(error, "session lost")) gone = true;
+        // What else the broker answers it would answer each; the agent keeps the
+        // session. Another client's token may hold where this one's does not now, and
+        // this one may hold later.
+        else if (!isTunnelError(error, "sign-in needed")) {
+          return driver.disconnected();
+        }
       }
-      // A token that does not hold now may hold later; the agent keeps the session.
-      return driver.disconnected();
+    }
+    if (resumed === undefined || caller === undefined) {
+      if (!gone) return driver.disconnected();
+      this.#gone = true;
+      return driver.lost();
     }
     if (driver.freed) return;
     const { stream_url, token } = resumed;
@@ -313,7 +352,7 @@ export class Session {
       return driver.disconnected();
     }
     try {
-      const socket = await openStream(this.#caller, stream_url);
+      const socket = await openStream(caller, stream_url);
       if (driver.freed) return socket.close();
       driver.connect(socket, token);
     } catch {
@@ -358,7 +397,11 @@ export class Session {
     await Promise.race([this.#over, sleep(GOODBYE)]);
     this.#driver.free();
     this.#ended();
-    if (!this.#gone) await terminate(this.#caller, this.id);
+    if (this.#gone) return;
+    // AWS ends one that nothing crosses, where no client can have it ended.
+    for (const caller of this.#inTurn()) {
+      if (!(await terminate(caller, this.id))) return;
+    }
   }
 
   /**
@@ -490,7 +533,7 @@ export class Kept {
     this.uses += 1;
     this.#used += 1;
     clearTimeout(this.#timer);
-    return new Use(this, this.session.hold());
+    return new Use(this, this.session.hold(this.user.caller));
   }
 
   /** A use of it ended. */
@@ -627,18 +670,23 @@ async function openStream(
   return socket as unknown as FrameSocket;
 }
 
-/** Has the broker end a session, as far as that can be done. */
+/**
+ * Has the broker end a session, as far as that can be done, and says whether the
+ * client's sign-in did not hold, where another client's may.
+ */
 export async function terminate(
   caller: Caller,
   session: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await Promise.race([
       caller.call("POST", "/terminate", { session }),
       sleep(TERMINATING),
     ]);
-  } catch {
-    // AWS ends one that nothing crosses.
+    return false;
+  } catch (error) {
+    // What else the broker answers it would answer each, and one that ended is ended.
+    return isTunnelError(error, "sign-in needed");
   }
 }
 
