@@ -42,6 +42,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# The page reloads itself when this differs from the one it was served with, so an
+# open tab never runs an older script against a newer board (2026-12-05: a new
+# button did nothing in a tab opened before install.sh).
+import hashlib
+PAGE_VERSION = hashlib.sha256(Path(__file__).read_bytes() + (HERE / "lanes.json").read_bytes()).hexdigest()[:12]
 CONFIG = json.loads((HERE / "lanes.json").read_text())
 SPEC = CONFIG["spec"]
 OWNER, NAME = CONFIG["repository"].split("/")
@@ -492,6 +497,7 @@ PAGE = """<!doctype html>
     if (armed !== null || busy) return;
     try {
       const answer = await fetch("/board");
+      if (answer.headers.get("x-page-version") !== "__VERSION__") { location.reload(); return; }
       if (answer.ok && armed === null && !busy) board.innerHTML = await answer.text();
       stamp.textContent = "Page refreshed at " + new Date().toLocaleTimeString() + ". It asks again every 30 seconds.";
     } catch (error) { stamp.textContent = "The page's server did not answer at " + new Date().toLocaleTimeString() + "."; }
@@ -540,12 +546,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(data)))
         self.send_header("cache-control", "no-store")
+        self.send_header("x-page-version", PAGE_VERSION)
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self) -> None:
         if self.path == "/":
-            self.reply(200, PAGE.replace("__SPEC__", str(SPEC)).replace("__BOARD__", board()))
+            self.reply(200, PAGE.replace("__SPEC__", str(SPEC)).replace("__VERSION__", PAGE_VERSION).replace("__BOARD__", board()))
         elif self.path == "/board":
             self.reply(200, board())
         else:
