@@ -1,0 +1,12 @@
+# PROTOTYPE, to be thrown away: three candidate shapes of the `zae-tunnel` command
+# line. Nothing here is built, tested or shipped with the workspace.
+[package]
+name = "cli-surface-prototype"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }

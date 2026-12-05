@@ -1,0 +1,57 @@
+#!/bin/sh
+# PROTOTYPE. Usage: ./session <a|b|c>. Runs a short sample session of one shape.
+here=$(cd "$(dirname "$0")" && pwd)
+z() { printf '\n$ zae-tunnel %s\n' "$*"; "$here/try" "$shape" "$@" 2>&1; }
+shape=$1
+case $shape in
+a)
+  z login https://tunnel.example.org --name lab
+  z status
+  z list
+  z list --broker home
+  z new garage --broker home
+  z connect desk/web 5432:desk/db
+  z use home
+  z delete desk --broker home
+  echo; echo "# on the box"
+  z register
+  z map list
+  z map add nas photos 8081 --plain-access on
+  z unregister desk
+  z unregister desk@home
+  z service install ;;
+b)
+  z auth login https://tunnel.example.org --name lab
+  z auth status
+  z tunnel list
+  z tunnel list --broker home
+  z tunnel create garage --broker home
+  z tunnel connect desk
+  z tunnel connect desk web db:5432
+  z broker use home
+  z tunnel delete desk --broker home
+  echo; echo "# on the box"
+  z box register
+  z box list
+  z box mapping add nas photos 8081 --plain-access on
+  z box unregister desk
+  z box unregister desk@home
+  z box service install ;;
+c)
+  z login https://tunnel.example.org --name lab
+  z whoami
+  z tunnel list
+  z tunnel list --broker home
+  z tunnel new garage --broker home
+  z connect web.desk db.desk:5432
+  z broker use home
+  z tunnel delete desk --broker home
+  echo; echo "# on the box"
+  z box register
+  z box mapping list
+  z box mapping add nas photos 8081 --plain-access on
+  z box unregister desk
+  z box unregister desk@home
+  z box service install ;;
+*) echo "usage: ./session <a|b|c>"; exit 2 ;;
+esac

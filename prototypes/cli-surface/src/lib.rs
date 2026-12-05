@@ -1,0 +1,293 @@
+//! PROTOTYPE, to be thrown away. What every shape shares: a fake configuration with two
+//! brokers, and what each action would do. Nothing is kept between two runs.
+
+pub struct Broker {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub person: &'static str,
+    /// (tunnel, online, [(mapping, target)])
+    pub tunnels: &'static [(&'static str, bool, &'static [(&'static str, &'static str)])],
+}
+
+pub const BROKERS: &[Broker] = &[
+    Broker {
+        name: "work",
+        url: "https://tunnel.dev.zeroae.com",
+        person: "me@work.example",
+        tunnels: &[
+            ("desk", true, &[("web", "localhost:3000"), ("db", "localhost:5432")]),
+            ("laptop", false, &[("ssh", "localhost:22")]),
+        ],
+    },
+    Broker {
+        name: "home",
+        url: "https://k3j2x9a1bc.execute-api.us-east-1.amazonaws.com",
+        person: "me@home.example",
+        tunnels: &[
+            ("nas", true, &[("files", "localhost:445"), ("web", "192.168.1.10:8080")]),
+            ("desk", true, &[("web", "localhost:8000")]),
+        ],
+    },
+];
+const DEFAULT: &str = "work";
+/// What this box has registered: (tunnel, broker).
+const ON_BOX: &[(&str, &str)] = &[("desk", "work"), ("nas", "home"), ("desk", "home")];
+
+#[derive(clap::Args, Debug)]
+pub struct Globals {
+    /// The broker to use, by its name on this machine or by its URL, in place of the default
+    #[arg(long, global = true, value_name = "NAME|URL")]
+    pub broker: Option<String>,
+    /// Print what a command finds as JSON
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// Say more of what is done
+    #[arg(short, long, global = true)]
+    pub verbose: bool,
+}
+
+pub const ENVIRONMENT: &str = "Environment:
+  ZAE_TUNNEL_BROKER      The broker to use, by name or URL, where --broker is not given
+  ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins, brokers and tunnels are kept in
+  ZAE_TUNNEL_BROWSER     The program run with the address to open";
+
+fn find(given: &str) -> &'static Broker {
+    BROKERS.iter().find(|b| b.name == given || b.url == given).unwrap_or_else(|| {
+        eprintln!("error: no broker `{given}` on this machine. Known: work, home. Sign in to another with its URL.");
+        std::process::exit(1)
+    })
+}
+
+/// Flag, then environment, then the stored default.
+fn resolve(g: &Globals) -> &'static Broker {
+    let (broker, why) = match (&g.broker, std::env::var("ZAE_TUNNEL_BROKER").ok()) {
+        (Some(flag), _) => (find(flag), "from --broker"),
+        (None, Some(env)) if !env.is_empty() => (find(&env), "from ZAE_TUNNEL_BROKER"),
+        _ => (find(DEFAULT), "the stored default"),
+    };
+    eprintln!("[broker: {} = {}, {why}]", broker.name, broker.url);
+    broker
+}
+
+fn would(what: &str) {
+    println!("would: {what}");
+}
+
+pub fn login(g: &Globals, url: Option<&str>, name: Option<&str>, default: bool) {
+    match url {
+        None => {
+            let b = resolve(g);
+            would(&format!("open the browser to sign in again to `{}` ({})", b.name, b.url));
+        }
+        Some(url) => {
+            let host = url.trim_start_matches("https://").split('.').next().unwrap_or("broker");
+            let name = name.unwrap_or(host);
+            would(&format!("open the browser to sign in to {url}"));
+            would(&format!("keep the sign-in, and name this broker `{name}` on this machine"));
+            if default {
+                would(&format!("make `{name}` the default broker"));
+            } else {
+                println!("       (the default stays `{DEFAULT}`; a first broker would become the default)");
+            }
+        }
+    }
+}
+
+pub fn logout(g: &Globals, all: bool) {
+    if all {
+        would("sign out of every broker: work, home");
+    } else {
+        let b = resolve(g);
+        would(&format!("revoke and remove the sign-in to `{}`; its name is kept until removed", b.name));
+    }
+}
+
+pub fn status(g: &Globals) {
+    if g.json {
+        println!(r#"[{{"broker":"work","url":"https://tunnel.dev.zeroae.com","default":true,"signed_in":true,"person":"me@work.example"}},{{"broker":"home","url":"https://k3j2x9a1bc.execute-api.us-east-1.amazonaws.com","default":false,"signed_in":true,"person":"me@home.example"}}]"#);
+        return;
+    }
+    println!("  NAME  URL                                                     SIGNED IN AS");
+    for b in BROKERS {
+        let mark = if b.name == DEFAULT { "*" } else { " " };
+        println!("{mark} {:<5} {:<55} {}", b.name, b.url, b.person);
+    }
+    println!("\n* the default, used where no --broker or ZAE_TUNNEL_BROKER names another");
+}
+
+pub fn use_broker(name: &str) {
+    let b = find(name);
+    would(&format!("make `{}` ({}) the default broker, in place of `{DEFAULT}`", b.name, b.url));
+}
+
+pub fn rename_broker(old: &str, new: &str) {
+    let b = find(old);
+    would(&format!("call `{}` ({}) `{new}` from now on; its sign-in is kept", b.name, b.url));
+}
+
+pub fn forget_broker(name: &str) {
+    let b = find(name);
+    would(&format!("sign out of `{}` and forget its name and URL", b.name));
+}
+
+pub fn tunnels(g: &Globals, all: bool) {
+    let chosen: Vec<&Broker> = if all { BROKERS.iter().collect() } else { vec![resolve(g)] };
+    if g.json {
+        println!("(JSON: one object per tunnel, with broker, name, online and its mappings)");
+        return;
+    }
+    println!("{:<8} {:<8} {:<8} {:<8} TARGET", "BROKER", "TUNNEL", "STATE", "MAPPING");
+    for b in chosen {
+        for (tunnel, online, mappings) in b.tunnels {
+            for (mapping, target) in *mappings {
+                let state = if *online { "online" } else { "offline" };
+                println!("{:<8} {:<8} {:<8} {:<8} {}", b.name, tunnel, state, mapping, target);
+            }
+        }
+    }
+}
+
+pub fn new_tunnel(g: &Globals, name: &str) {
+    let b = resolve(g);
+    would(&format!("ask `{}` for a tunnel named `{name}` and print its one-use registration code", b.name));
+    println!("       then, on the box:  zae-tunnel … register   (and paste the code)");
+}
+
+pub fn delete_tunnel(g: &Globals, name: &str) {
+    let b = resolve(g);
+    println!("Removing tunnel `{name}` of broker `{}` ({}).", b.name, b.url);
+    would("end its sessions, tell its box to serve it no more, and free its name");
+}
+
+/// Each: (tunnel, mapping, local port or address:port).
+pub fn connect(g: &Globals, address: &str, mappings: &[(String, Option<String>, Option<String>)]) {
+    let b = resolve(g);
+    let mut tunnels: Vec<&str> = Vec::new();
+    for (tunnel, mapping, local) in mappings {
+        let known = b.tunnels.iter().find(|t| t.0 == tunnel).unwrap_or_else(|| {
+            eprintln!("error: no such tunnel `{tunnel}` at broker `{}`", b.name);
+            std::process::exit(1)
+        });
+        if !tunnels.contains(&known.0) {
+            tunnels.push(known.0);
+        }
+        let named: Vec<&str> = match mapping {
+            Some(m) => vec![m.as_str()],
+            None => known.2.iter().map(|m| m.0).collect(),
+        };
+        for m in named {
+            let at = match local {
+                Some(l) if l.contains(':') => l.clone(),
+                Some(port) => format!("{address}:{port}"),
+                None => format!("{address}:<a port the system picks>"),
+            };
+            println!("{at}  ->  {m} of {tunnel}");
+        }
+    }
+    would(&format!(
+        "listen on those until stopped, with {} session(s): one for each of {}",
+        tunnels.len(),
+        tunnels.join(", ")
+    ));
+}
+
+pub fn register() {
+    would("ask for a registration code (not shown as pasted); the code says which broker it is of");
+    would("register the tunnel on this box. No sign-in and no --broker here.");
+}
+
+pub fn run() {
+    would("run every tunnel registered on this box, of every broker, until stopped:");
+    box_list(None);
+}
+
+pub fn unregister(tunnel: &str) {
+    match box_find(tunnel) {
+        Some((t, b)) => would(&format!("remove `{t}` through its broker `{b}`, then its keys from this box")),
+        None => std::process::exit(1),
+    }
+}
+
+fn box_find(given: &str) -> Option<(&'static str, &'static str)> {
+    let (name, broker) = match given.split_once('@') {
+        Some((n, b)) => (n, Some(b)),
+        None => (given, None),
+    };
+    let found: Vec<_> =
+        ON_BOX.iter().filter(|(t, b)| *t == name && broker.is_none_or(|x| x == *b)).collect();
+    match found.as_slice() {
+        [one] => Some(**one),
+        [] => {
+            eprintln!("error: no tunnel `{given}` is registered on this box");
+            None
+        }
+        many => {
+            let names: Vec<String> = many.iter().map(|(t, b)| format!("{t}@{b}")).collect();
+            eprintln!("error: this box has {} tunnels named `{name}`. Say which: {}", many.len(), names.join(" or "));
+            None
+        }
+    }
+}
+
+pub fn box_list(tunnel: Option<&str>) {
+    println!("{:<12} {:<8} {:<20} PLAIN ACCESS", "TUNNEL", "MAPPING", "TARGET");
+    for (t, b) in ON_BOX {
+        if tunnel.is_some_and(|x| x != *t && x != format!("{t}@{b}")) {
+            continue;
+        }
+        let broker = BROKERS.iter().find(|x| x.name == *b).unwrap();
+        let clash = ON_BOX.iter().filter(|(n, _)| n == t).count() > 1;
+        let shown = if clash { format!("{t}@{b}") } else { t.to_string() };
+        for (m, target) in broker.tunnels.iter().find(|x| x.0 == *t).unwrap().2 {
+            println!("{:<12} {:<8} {:<20} off", shown, m, target);
+        }
+    }
+    println!("\n(`@broker` is shown, and needed, only where two tunnels of this box share a name)");
+}
+
+pub fn mapping_add(tunnel: &str, name: &str, target: &str, plain: Option<bool>) {
+    if let Some((t, b)) = box_find(tunnel) {
+        would(&format!("add mapping `{name}` -> {target} to `{t}` (of `{b}`) on this box"));
+        plain_access(plain);
+    }
+}
+
+pub fn mapping_set(tunnel: &str, name: &str, target: Option<&str>, plain: Option<bool>) {
+    if let Some((t, b)) = box_find(tunnel) {
+        if let Some(target) = target {
+            would(&format!("lead mapping `{name}` of `{t}` (of `{b}`) to {target}"));
+        }
+        plain_access(plain);
+    }
+}
+
+fn plain_access(plain: Option<bool>) {
+    match plain {
+        Some(true) => would("turn plain access ON for it: AWS can then read what a plain session carries"),
+        Some(false) => would("turn plain access off for it"),
+        None => {}
+    }
+}
+
+pub fn mapping_remove(tunnel: &str, name: &str) {
+    if let Some((t, b)) = box_find(tunnel) {
+        would(&format!("remove mapping `{name}` from `{t}` (of `{b}`)"));
+    }
+}
+
+pub fn service(install: bool) {
+    would(if install {
+        "start the agent now, and whenever you log in to this box"
+    } else {
+        "stop the agent that `install` started, and remove all that it set"
+    });
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
+pub enum Switch {
+    On,
+    Off,
+}
+pub fn on(s: Option<Switch>) -> Option<bool> {
+    s.map(|s| matches!(s, Switch::On))
+}
