@@ -576,7 +576,7 @@ fn an_agent_without_a_client_takes_a_window_of_a_stream_and_no_more() {
         taken += cores.agent.write(cores.now, stream, &bytes).unwrap();
     }
     // What yamux lets go ahead of the client, and what waits.
-    assert!(taken <= (256 + 64) * 1024, "{taken} bytes");
+    assert!(taken <= (2048 + 64) * 1024, "{taken} bytes");
     assert_eq!(an_hour_alone(&mut cores), (0, 0));
 }
 

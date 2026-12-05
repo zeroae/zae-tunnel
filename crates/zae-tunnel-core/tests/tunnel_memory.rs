@@ -94,7 +94,7 @@ fn memory_is_bounded() {
         let length = (grant.len() as u16).to_be_bytes();
         let message = [&[2], &length[..], grant.as_bytes()].concat();
         // As much as the window of the stream lets it send.
-        for _ in 0..(256 * KIBIBYTE / message.len()) {
+        for _ in 0..(2048 * KIBIBYTE / message.len()) {
             raw.put(&data(1, &message));
             raw.take();
         }
@@ -105,7 +105,7 @@ fn memory_is_bounded() {
         )));
         assert_eq!(raw.core.events[1..], [over]);
     });
-    assert!(unknown < 1536 * KIBIBYTE, "grants held {unknown}");
+    assert!(unknown < 6 * 1024 * KIBIBYTE, "grants held {unknown}");
 
     // A driver that does not take what comes out.
     let not_taken = most_held(|raw| {

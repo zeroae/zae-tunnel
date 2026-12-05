@@ -887,7 +887,8 @@ fn what_a_stream_has_no_window_for_is_not_delivered() {
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = cores.client.open(cores.now, "web").unwrap();
     cores.agent.held.insert(stream);
-    for _ in 0..8 {
+    // More than the stream's window of 2 MiB.
+    for _ in 0..40 {
         let taken = cores.client.write(cores.now, stream, &[7; 64 * 1024]);
         taken.unwrap();
         cores.run();
@@ -1102,7 +1103,7 @@ fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
         let echo = assert_opened(&mut cores, "web");
         cores.core(other).held.insert(held);
 
-        let bytes = payload(1 << 20);
+        let bytes = payload(4 << 20);
         let mut written = 0;
         for _ in 0..1000 {
             let now = cores.now;
@@ -1114,7 +1115,7 @@ fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
             }
         }
         // A window of the stream's, and what waits to go out.
-        assert_eq!(written, (256 + 64) * 1024);
+        assert_eq!(written, (2048 + 64) * 1024);
 
         cores.write_to(end, echo, b"echo");
         cores.run();
