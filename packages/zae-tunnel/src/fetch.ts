@@ -35,7 +35,34 @@ function isStreamed(input: RequestInfo | URL, init?: RequestInit): boolean {
   return input instanceof Request && input.body !== null;
 }
 
-/** Sends a request over a stream that `open` gives, and gives the response. */
+/** The statuses that redirect, as the Fetch standard has them. */
+const REDIRECTS = [301, 302, 303, 307, 308];
+
+/** The most redirects that one request follows, as the Fetch standard has it. */
+const MOST_REDIRECTS = 20;
+
+/** The headers that describe a request's body, which a redirect to a GET drops. */
+const BODY_HEADERS = [
+  "content-encoding",
+  "content-language",
+  "content-location",
+  "content-type",
+];
+
+/** One request of a fetch, to one URL, which a redirect can follow with another. */
+interface Hop {
+  method: string;
+  url: URL;
+  headers: Headers;
+  signal: AbortSignal;
+}
+
+/**
+ * Sends a request over a stream that `open` gives, and gives the response. A redirect
+ * within the request's origin is followed as the Fetch standard's HTTP-redirect fetch
+ * does, each hop over a stream of its own; one that leaves it fails as a network error
+ * does, since the mapping leads to one app.
+ */
 export async function tunnelFetch(
   open: () => Promise<DriverStream>,
   input: RequestInfo | URL,
@@ -45,15 +72,98 @@ export async function tunnelFetch(
   const signal = request.signal;
   signal.throwIfAborted();
   const streamed = request.body !== null && isStreamed(input, init);
-  const whole =
-    request.body === null || streamed
-      ? undefined
+  let body: Uint8Array | ReadableStream<Uint8Array> | null = streamed
+    ? request.body
+    : request.body === null
+      ? null
       : new Uint8Array(await request.arrayBuffer());
-  const head: RequestHead = {
+  const hop: Hop = {
     method: request.method,
-    url: request.url,
-    headers: [...request.headers],
-    body: streamed ? "chunked" : whole === undefined ? null : whole.length,
+    url: new URL(request.url),
+    headers: new Headers(request.headers),
+    signal,
+  };
+  const origin = hop.url.origin;
+  for (let redirects = 0; ; redirects += 1) {
+    const response = await fetchOnce(open, hop, body);
+    const { status } = response;
+    if (!REDIRECTS.includes(status) || request.redirect === "manual") {
+      return answered(response, hop.url, redirects > 0);
+    }
+    const failed = (why: string) => {
+      response.body?.cancel().catch(() => {});
+      return new HttpError(`fetch failed: ${why}`);
+    };
+    if (request.redirect === "error") {
+      throw failed(
+        `the app redirected with ${status}, and redirect is "error"`,
+      );
+    }
+    const location = response.headers.get("location");
+    if (location === null) return answered(response, hop.url, redirects > 0);
+    let next: URL;
+    try {
+      next = new URL(location, hop.url);
+    } catch {
+      throw failed(`the app redirected to ${location}, which is no URL`);
+    }
+    if (next.protocol !== "http:" && next.protocol !== "https:") {
+      throw failed(`the app redirected to ${next.href}, which is not HTTP`);
+    }
+    if (redirects === MOST_REDIRECTS) {
+      throw failed(`the app redirected more than ${MOST_REDIRECTS} times`);
+    }
+    if (next.origin !== origin) {
+      throw failed(
+        `the app redirected to ${next.href}, outside ${origin}, which the tunnel does not follow`,
+      );
+    }
+    if (status !== 303 && body instanceof ReadableStream) {
+      throw failed(
+        `the app redirected with ${status}, and a streamed body cannot be sent again`,
+      );
+    }
+    if (
+      ((status === 301 || status === 302) && hop.method === "POST") ||
+      (status === 303 && hop.method !== "GET" && hop.method !== "HEAD")
+    ) {
+      hop.method = "GET";
+      body = null;
+      for (const name of BODY_HEADERS) hop.headers.delete(name);
+    }
+    response.body?.cancel().catch(() => {});
+    hop.url = next;
+  }
+}
+
+/** A response, at the URL it came from, as `fetch` gives one. */
+function answered(response: Response, url: URL, redirected: boolean): Response {
+  const at = new URL(url);
+  at.hash = "";
+  Object.defineProperty(response, "url", { value: at.href });
+  Object.defineProperty(response, "redirected", { value: redirected });
+  return response;
+}
+
+/** Sends one request over a stream that `open` gives, and gives its response. */
+async function fetchOnce(
+  open: () => Promise<DriverStream>,
+  hop: Hop,
+  body: Uint8Array | ReadableStream<Uint8Array> | null,
+): Promise<Response> {
+  const { signal } = hop;
+  signal.throwIfAborted();
+  const whole = body instanceof Uint8Array ? body : undefined;
+  const head: RequestHead = {
+    method: hop.method,
+    url: hop.url.href,
+    headers: [...hop.headers],
+    body:
+      body instanceof ReadableStream
+        ? "chunked"
+        : whole === undefined
+          ? null
+          : whole.length,
   };
   const exchange = await Exchange.make(head);
   let stream: DriverStream;
@@ -70,8 +180,8 @@ export async function tunnelFetch(
     signal.throwIfAborted();
   }
   return new Promise((resolve, reject) => {
-    new Fetching(request, exchange, stream, resolve, reject).start(
-      streamed ? request.body?.getReader() : undefined,
+    new Fetching(hop, exchange, stream, resolve, reject).start(
+      body instanceof ReadableStream ? body.getReader() : undefined,
       whole,
     );
   });
@@ -79,7 +189,7 @@ export async function tunnelFetch(
 
 /** One request under way, and then its response's body. */
 class Fetching {
-  #request: Request;
+  #hop: Hop;
   #exchange: Exchange;
   #carrier: Carrier;
   #resolve: (response: Response) => void;
@@ -93,16 +203,16 @@ class Fetching {
   #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   #reading = false;
   #bodyDone = false;
-  #onAbort = () => this.#fail(this.#request.signal.reason);
+  #onAbort = () => this.#fail(this.#hop.signal.reason);
 
   constructor(
-    request: Request,
+    hop: Hop,
     exchange: Exchange,
     stream: DriverStream,
     resolve: (response: Response) => void,
     reject: (error: unknown) => void,
   ) {
-    this.#request = request;
+    this.#hop = hop;
     this.#exchange = exchange;
     this.#resolve = resolve;
     this.#reject = reject;
@@ -120,7 +230,7 @@ class Fetching {
     this.#reader = reader;
     if (whole !== undefined) this.#pending = whole;
     this.#bodyDone = reader === undefined && whole === undefined;
-    this.#request.signal.addEventListener("abort", this.#onAbort);
+    this.#hop.signal.addEventListener("abort", this.#onAbort);
     this.#carrier.pump();
   }
 
@@ -182,7 +292,7 @@ class Fetching {
     }
     const headers = new Headers();
     for (const [name, value] of head.headers) headers.append(name, value);
-    const noBody = NO_BODY.includes(status) || this.#request.method === "HEAD";
+    const noBody = NO_BODY.includes(status) || this.#hop.method === "HEAD";
     let body: ReadableStream<Uint8Array<ArrayBuffer>> | null = null;
     if (!noBody) {
       body = new ReadableStream<Uint8Array<ArrayBuffer>>(
@@ -201,7 +311,6 @@ class Fetching {
       statusText: reason,
       headers,
     });
-    Object.defineProperty(response, "url", { value: this.#request.url });
     this.#responded = true;
     this.#resolve(response);
   }
@@ -221,7 +330,7 @@ class Fetching {
   #stop(reset: boolean): void {
     if (this.#over) return;
     this.#over = true;
-    this.#request.signal.removeEventListener("abort", this.#onAbort);
+    this.#hop.signal.removeEventListener("abort", this.#onAbort);
     this.#carrier.stop();
     const stream = this.#carrier.stream;
     if (reset) stream.reset();

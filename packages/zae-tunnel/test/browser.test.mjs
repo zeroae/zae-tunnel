@@ -86,6 +86,68 @@ test("in a page, fetch gives the app's status, headers and streamed body, and ta
   assert.equal(seen.report, seen.sent);
 });
 
+test("in a page, fetch follows a redirect within the mapping's origin as fetch does", async (t) => {
+  const { deployment, page } = await ends(t);
+
+  const seen = await page.evaluate(
+    async ({ broker, token }) => {
+      const { Client } = await import("@zeroae/zae-tunnel");
+      const client = new Client(broker, () => token);
+      const { fetch } = client.mapping("home", "http");
+      const failure = (asked) =>
+        asked.then(
+          () => "answered",
+          (error) => error.name,
+        );
+
+      const followed = await fetch("/redirect/303?to=/request", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "hello",
+      });
+      const kept = await fetch("/redirect/307?to=/request", {
+        method: "POST",
+        body: "hello",
+      });
+      const manual = await fetch("/redirect/302?to=/request", {
+        redirect: "manual",
+      });
+      const result = {
+        status: followed.status,
+        url: followed.url,
+        redirected: followed.redirected,
+        seen: await followed.json(),
+        kept: await kept.json(),
+        manual: [manual.status, manual.headers.get("location")],
+        error: await failure(
+          fetch("/redirect/302?to=/request", { redirect: "error" }),
+        ),
+        elsewhere: await failure(
+          fetch("/redirect/302?to=http%3A%2F%2Felsewhere.example%2F"),
+        ),
+        past20: await failure(fetch("/hops/21")),
+      };
+      await manual.arrayBuffer();
+      await client.close();
+      return result;
+    },
+    { broker: deployment.url, token: TOKEN },
+  );
+
+  assert.equal(seen.status, 201);
+  assert.equal(seen.url, "http://localhost/request");
+  assert.equal(seen.redirected, true);
+  assert.equal(seen.seen.method, "GET");
+  assert.equal(seen.seen.body, "");
+  assert.equal(seen.seen.headers["content-type"], undefined);
+  assert.equal(seen.kept.method, "POST");
+  assert.equal(seen.kept.body, "hello");
+  assert.deepEqual(seen.manual, [302, "/request"]);
+  assert.equal(seen.error, "TypeError");
+  assert.equal(seen.elsewhere, "TypeError");
+  assert.equal(seen.past20, "TypeError");
+});
+
 test("in a page, a WebSocket holds a live socket to the app", async (t) => {
   const { deployment, app, page } = await ends(t);
 
