@@ -13,7 +13,7 @@ use std::{net::SocketAddr, path::Path, process::Stdio, time::Duration};
 
 use ends::Ends;
 use serde_json::json;
-use stand_in::{Deployment, files, get, sign_in_at};
+use stand_in::{Deployment, Page, files, get, merge, sign_in_at, sign_out_at};
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
@@ -66,7 +66,25 @@ async fn sign_in(home: &Path, broker: &str) -> Run {
     sign_in_with(program(home, &["sign-in", broker])).await
 }
 
-async fn sign_in_with(mut program: Command) -> Run {
+async fn sign_in_with(program: Command) -> Run {
+    with_browser(program, async |address| {
+        get(&sign_in_at(&address).await).await
+    })
+    .await
+}
+
+/// Runs `sign-out`, and goes to the sign-out page it prints.
+async fn sign_out(home: &Path, broker: &str) -> Run {
+    sign_out_with(program(home, &["sign-out", broker])).await
+}
+
+async fn sign_out_with(program: Command) -> Run {
+    with_browser(program, async |address| sign_out_at(&address).await).await
+}
+
+/// Runs the program, with a browser that does what `browser` does at the address it
+/// prints.
+async fn with_browser(mut program: Command, browser: impl AsyncFnOnce(String) -> Page) -> Run {
     let signed_in = async {
         let mut program = program.spawn().unwrap();
         let mut lines = BufReader::new(program.stderr.take().unwrap()).lines();
@@ -79,7 +97,7 @@ async fn sign_in_with(mut program: Command) -> Run {
                 break line;
             }
         };
-        let page = get(&sign_in_at(&address).await).await;
+        let page = browser(address).await;
         assert_eq!(page.status, 200, "{page:?}");
         lines
             .into_inner()
@@ -194,13 +212,49 @@ async fn signing_out_removes_what_is_kept() {
     assert_eq!(files(home.path()).len(), 1);
 
     for _ in 0..2 {
-        let run = run(home.path(), &["sign-out", &deployment.url]).await;
+        let run = sign_out(home.path(), &deployment.url).await;
         assert!(run.succeeded, "{run:?}");
         assert_eq!(run.stdout, format!("Signed out of {}.\n", deployment.url));
         assert_eq!(files(home.path()), []);
     }
     let run = run(home.path(), &["status", &deployment.url]).await;
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+    assert_eq!(deployment.state().revocations.len(), 1);
+    assert_eq!(deployment.state().logouts.len(), 2);
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_sign_in_in_the_browser_too() {
+    let (deployment, home) = signed_in().await;
+
+    let run = sign_out(home.path(), &deployment.url).await;
+
+    assert!(run.succeeded, "{run:?}");
+    let said =
+        "To sign out in the browser too, open this address in the browser you signed in with:";
+    assert!(run.stderr.starts_with(said), "{run:?}");
+    let address = format!("{}/logout?", deployment.url);
+    assert!(run.stderr.contains(&address), "{run:?}");
+    assert_eq!(deployment.state().logouts.len(), 1);
+}
+
+#[tokio::test]
+async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_what_is_kept() {
+    let (deployment, home) = signed_in().await;
+    // A broker from before it named its sign-out page.
+    merge(
+        &mut deployment.state().document["authorization_server"],
+        &json!({"logout_endpoint": null}),
+    );
+
+    let run = run(home.path(), &["sign-out", &deployment.url]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.starts_with("sign-out incomplete: "), "{run:?}");
+    let reason = "the browser's sign-in may still hold: ";
+    assert!(run.stderr.contains(reason), "{run:?}");
+    assert_eq!(files(home.path()), []);
     assert_eq!(deployment.state().revocations.len(), 1);
 }
 
@@ -268,11 +322,11 @@ async fn a_sign_in_is_kept_in_the_local_profile_folder() {
 
     let run = sign_in_with(local("sign-in")).await;
     let after_sign_in = kept();
-    let signed_out = local("sign-out").output().await.unwrap();
+    let signed_out = sign_out_with(local("sign-out")).await;
 
     assert!(run.succeeded, "{run:?}");
     assert_eq!(after_sign_in, 1);
-    assert!(signed_out.status.success(), "{signed_out:?}");
+    assert!(signed_out.succeeded, "{signed_out:?}");
     assert_eq!(kept(), 0);
 }
 
@@ -552,7 +606,7 @@ async fn connect_fails_at_once_for_a_mapping_that_is_not_the_callers() {
     assert_eq!(ends.state().asked.len(), 0);
     assert!(!deployment.state().asked.iter().any(|it| it == "/sessions"));
 
-    let signed_out = run(home.path(), &["sign-out", &deployment.url]).await;
+    let signed_out = sign_out(home.path(), &deployment.url).await;
     assert!(signed_out.succeeded, "{signed_out:?}");
     let run = run(home.path(), &connect).await;
     assert!(!run.succeeded, "{run:?}");

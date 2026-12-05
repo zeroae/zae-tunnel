@@ -70,9 +70,12 @@ export interface BrokerProps {
   readonly domains?: BrokerDomain[];
 
   /**
-   * The addresses a page may be sent back to once its person has signed in:
-   * `https://app.example.com/signed-in`. A page on the machine's own loopback
-   * address may use `http`, and any port.
+   * The addresses a page may be sent back to once its person has signed in, or signed
+   * out: `https://app.example.com/signed-in`. A page on the machine's own loopback
+   * address may use `http`. Cognito sends a sign-in back to such a page at any port,
+   * but a sign-out only at the port listed
+   * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+   * test deployment").
    *
    * @default - the command line's loopback redirect only
    */
@@ -174,6 +177,18 @@ const DEREGISTER = "/deregister";
 
 /** API Gateway takes 10 scopes for a route, and AWS's own address has one. */
 const MOST_DOMAINS = 9;
+
+/**
+ * Where the browser comes back to once a sign-out has ended Cognito's session in it,
+ * so that the command line knows it did. Cognito takes a sign-out URL only as it is
+ * registered, port and all, unlike a callback URL, so the command line listens on the
+ * first of these ports that is free
+ * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+ * test deployment").
+ */
+const SIGNED_OUT = [21894, 26631, 30413].map(
+  (port) => `http://127.0.0.1:${port}/signed-out`,
+);
 
 /** The methods of the broker's calls. */
 const METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
@@ -419,6 +434,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
         ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
         ZAE_TUNNEL_SCOPE: signIn.scope,
+        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -601,6 +617,10 @@ export class Broker extends Construct {
         // Cognito accepts any port on a loopback address.
         callbackUrls: [
           "http://127.0.0.1/callback",
+          ...(props.pageRedirects ?? []).map(redirect),
+        ],
+        logoutUrls: [
+          ...SIGNED_OUT,
           ...(props.pageRedirects ?? []).map(redirect),
         ],
       },

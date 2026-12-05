@@ -51,7 +51,7 @@ import {
   tunnelNames,
   withoutAws,
 } from "../examples/parts.mjs";
-import { signInOnPage } from "../examples/sign-in.mjs";
+import { signInOnPage, signOut } from "../examples/sign-in.mjs";
 import {
   activated,
   activation,
@@ -227,7 +227,9 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     await signInOnPage(address, outputs.PairingsUser, password);
     await signingIn.line(/^Signed in to /, 30_000);
     await signingIn.stop();
-    teardown.add("signing out", () => undo(me, "sign-out", broker));
+    teardown.add("signing out", () =>
+      signOut(program("zae-tunnel"), broker, { env: env(me), log }),
+    );
 
     const tunnels = async () =>
       tunnelNames((await undo(me, "tunnels", broker)).stdout);

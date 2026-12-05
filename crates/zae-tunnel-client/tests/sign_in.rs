@@ -5,7 +5,7 @@ mod stand_in;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stand_in::{Deployment, files, get, merge, sign_in_at, try_get};
+use stand_in::{Deployment, files, get, get_with, merge, sign_in_at, sign_out_at, try_get};
 use tempfile::TempDir;
 use tokio::{
     net::{TcpSocket, TcpStream},
@@ -13,7 +13,30 @@ use tokio::{
     time::timeout,
 };
 use url::Url;
-use zae_tunnel_client::{AccessToken, Client, Error, SignIn};
+use zae_tunnel_client::{AccessToken, BROWSER_PATIENCE, Client, Error, SignIn};
+
+/// A sign-out with a browser that does as it should at the sign-out page.
+trait SignsOutInBrowser {
+    fn sign_out_in_browser(&self) -> impl Future<Output = Result<(), Error>> + Send;
+}
+
+impl SignsOutInBrowser for SignIn {
+    fn sign_out_in_browser(&self) -> impl Future<Output = Result<(), Error>> + Send {
+        let sign_in = self.clone();
+        async move {
+            let (open, opened) = oneshot::channel::<String>();
+            let browser = async {
+                // Nothing is opened when the sign-out cannot send the browser anywhere.
+                if let Ok(address) = opened.await {
+                    let page = sign_out_at(&address).await;
+                    assert_eq!(page.status, 200, "{page:?}");
+                }
+            };
+            let open = |address: &str| open.send(address.to_owned()).unwrap();
+            tokio::join!(sign_in.sign_out(open), browser).0
+        }
+    }
+}
 
 /// The helper with a folder of its own, and what it was told to open.
 struct Machine {
@@ -356,6 +379,27 @@ async fn a_document_that_does_not_say_how_to_sign_in_is_a_broker_unreachable() {
             json!({"authorization_server": "https://pool.example"}),
             "authorization_server",
         ),
+        // The program listens only on this machine.
+        (
+            json!({"post_logout_redirect_uris": ["http://192.0.2.1:21894/signed-out"]}),
+            "post_logout_redirect_uris",
+        ),
+        (
+            json!({"post_logout_redirect_uris": ["http://localhost:21894/signed-out"]}),
+            "post_logout_redirect_uris",
+        ),
+        (
+            json!({"post_logout_redirect_uris": ["https://127.0.0.1:21894/signed-out"]}),
+            "post_logout_redirect_uris",
+        ),
+        (
+            json!({"post_logout_redirect_uris": ["http://127.0.0.1/signed-out"]}),
+            "post_logout_redirect_uris",
+        ),
+        (
+            json!({"post_logout_redirect_uris": ["http://127.0.0.1:21894/signed-out?a=query"]}),
+            "post_logout_redirect_uris",
+        ),
     ] {
         let deployment = Deployment::start().await;
         let machine = Machine::new(&deployment);
@@ -419,6 +463,15 @@ async fn an_authorization_server_we_cannot_use_safely_is_a_broker_unreachable() 
             "revocation_endpoint",
             json!("https://sign-in.example/oauth2/revoke"),
         ),
+        ("logout_endpoint", json!("/logout")),
+        ("logout_endpoint", json!("http://sign-in.example/logout")),
+        // Another server's sign-out page, which could be any page at all.
+        ("logout_endpoint", json!("https://sign-in.example/logout")),
+        (
+            "logout_endpoint",
+            json!("SERVER/logout?logout_uri=https%3A%2F%2Fanother.example"),
+        ),
+        ("logout_endpoint", json!("SERVER/logout#a-fragment")),
         ("jwks_uri", Value::Null),
         ("jwks_uri", json!("http://pool.example/jwks.json")),
         // Keys that are not the issuer's.
@@ -480,6 +533,7 @@ const DOCUMENT: &str = "/.well-known/zae-tunnel";
 const TOKEN: &str = "/oauth2/token";
 const REVOKE: &str = "/oauth2/revoke";
 const KEYS: &str = "/us-east-1_Pool/.well-known/jwks.json";
+const LOGOUT: &str = "/logout";
 
 #[tokio::test]
 async fn a_server_that_answers_rubbish_is_a_broker_unreachable() {
@@ -801,7 +855,7 @@ async fn each_broker_has_a_sign_in_of_its_own() {
     }
     assert_eq!(files(folder.path()).len(), 2);
 
-    machines[0].sign_in.sign_out().await.unwrap();
+    machines[0].sign_in.sign_out_in_browser().await.unwrap();
 
     let later = |deployment: &Deployment| SignIn::new(&deployment.url, folder.path()).unwrap();
     later(&one).access_token().await.unwrap_err();
@@ -813,17 +867,20 @@ async fn signing_out_removes_the_file_and_forgets_the_token() {
     let (deployment, machine) = signed_in().await;
     let asked = deployment.state().asked.len();
 
-    machine.sign_in.sign_out().await.unwrap();
+    machine.sign_in.sign_out_in_browser().await.unwrap();
 
     assert_eq!(files(machine.folder.path()), []);
     for sign_in in [&machine.sign_in, &machine.another_run(&deployment)] {
         let error = sign_in.access_token().await.unwrap_err();
         assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
         // To sign out when nobody is signed in is no error.
-        sign_in.sign_out().await.unwrap();
+        sign_in.sign_out_in_browser().await.unwrap();
     }
-    // Once, to revoke it.
-    assert_eq!(deployment.state().asked[asked..], [DOCUMENT, REVOKE]);
+    // Once to revoke it. Each sign-out reads the document once, and sends the browser
+    // to the sign-out page.
+    let asked = &deployment.state().asked[asked..];
+    let nobody = [DOCUMENT, LOGOUT].repeat(2);
+    assert_eq!(asked, [&[DOCUMENT, REVOKE, LOGOUT][..], &nobody].concat());
 }
 
 #[tokio::test]
@@ -832,7 +889,7 @@ async fn signing_out_revokes_the_refresh_token() {
     let token = deployment.state().refresh_tokens[0].clone();
     let (file, text) = files(machine.folder.path()).pop().unwrap();
 
-    machine.sign_in.sign_out().await.unwrap();
+    machine.sign_in.sign_out_in_browser().await.unwrap();
 
     let revocation = [("token", &*token), ("client_id", stand_in::CLIENT_ID)];
     let revocation = revocation.map(|(name, value)| (name.to_owned(), value.to_owned()));
@@ -841,6 +898,158 @@ async fn signing_out_revokes_the_refresh_token() {
     std::fs::write(&file, text).unwrap();
     let error = machine.another_run(&deployment).access_token().await;
     assert_eq!(error, Err(Error::SignInNeeded("invalid_grant".into())));
+}
+
+/// Where the deployment sends the browser back to from its sign-out page.
+fn signed_out_addresses(deployment: &Deployment) -> Vec<String> {
+    let document = &deployment.state().document;
+    let addresses = document["post_logout_redirect_uris"].as_array().unwrap();
+    addresses
+        .iter()
+        .map(|it| it.as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Takes the port of each address, until what this returns is dropped.
+fn take_ports(addresses: &[String]) -> Vec<std::net::TcpListener> {
+    let port = |address: &String| Url::parse(address).unwrap().port().unwrap();
+    let take = |address| std::net::TcpListener::bind(("127.0.0.1", port(address))).unwrap();
+    addresses.iter().map(take).collect()
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_sign_in_in_the_browser_at_the_user_pools_sign_out_page() {
+    let (deployment, machine) = signed_in().await;
+    let back = signed_out_addresses(&deployment)[0].clone();
+
+    let (open, opened) = oneshot::channel();
+    let open = |address: &str| open.send(address.to_owned()).unwrap();
+    let (signed_out, (address, page)) = tokio::join!(machine.sign_in.sign_out(open), async {
+        let address = opened.await.unwrap();
+        let page = sign_out_at(&address).await;
+        (address, page)
+    });
+
+    signed_out.unwrap();
+    assert!(
+        address.starts_with(&format!("{}{LOGOUT}?", deployment.url)),
+        "{address}"
+    );
+    let logout = [("client_id", stand_in::CLIENT_ID), ("logout_uri", &*back)];
+    let logout = logout.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    assert_eq!(deployment.state().logouts, [logout.into()]);
+    assert_eq!(page.status, 200);
+    assert!(page.text.contains("signed you out"), "{page:?}");
+    assert_eq!(files(machine.folder.path()), []);
+}
+
+#[tokio::test]
+async fn only_the_browsers_page_ends_the_wait_and_not_what_another_page_loads() {
+    let (deployment, machine) = signed_in().await;
+    let back = signed_out_addresses(&deployment)[0].clone();
+
+    let (open, opened) = oneshot::channel();
+    let open = |address: &str| open.send(address.to_owned()).unwrap();
+    let (signed_out, (image, page)) = tokio::join!(machine.sign_in.sign_out(open), async {
+        opened.await.unwrap();
+        // Another page that loads it as an image, while the browser is on its way.
+        let image = get_with(&back, &[("sec-fetch-dest", "image")]).await;
+        let browser = [
+            ("sec-fetch-dest", "document"),
+            ("sec-fetch-mode", "navigate"),
+        ];
+        (image, get_with(&back, &browser).await)
+    });
+
+    signed_out.unwrap();
+    assert_eq!(image.status, 404, "{image:?}");
+    assert_eq!(page.status, 200, "{page:?}");
+}
+
+#[tokio::test]
+async fn a_port_to_come_back_to_that_is_taken_is_passed_over() {
+    let (deployment, machine) = signed_in().await;
+    let backs = signed_out_addresses(&deployment);
+    let _taken = take_ports(&backs[..1]);
+
+    machine.sign_in.sign_out_in_browser().await.unwrap();
+
+    assert_eq!(deployment.state().logouts[0]["logout_uri"], backs[1]);
+}
+
+#[tokio::test]
+async fn a_sign_out_that_cannot_send_the_browser_anywhere_says_so_and_removes_the_file() {
+    type Change = fn(&Deployment) -> Vec<std::net::TcpListener>;
+    let changes: [(&str, Change); 3] = [
+        ("no port to come back to is free", |deployment| {
+            take_ports(&signed_out_addresses(deployment))
+        }),
+        // A broker from before it named them.
+        ("names no logout_endpoint", |deployment| {
+            let mut state = deployment.state();
+            merge(
+                &mut state.document["authorization_server"],
+                &json!({"logout_endpoint": null}),
+            );
+            Vec::new()
+        }),
+        ("names no post_logout_redirect_uris", |deployment| {
+            let mut state = deployment.state();
+            merge(
+                &mut state.document,
+                &json!({"post_logout_redirect_uris": null}),
+            );
+            Vec::new()
+        }),
+    ];
+    for (named, change) in changes {
+        let (deployment, machine) = signed_in().await;
+        let _taken = change(&deployment);
+
+        let open = |address: &str| panic!("{address} was opened");
+        let error = machine.sign_in.sign_out(open).await.unwrap_err();
+
+        assert!(matches!(error, Error::SignOutIncomplete(_)), "{error}");
+        let reason = error.to_string();
+        assert!(
+            reason.contains("the browser's sign-in may still hold: "),
+            "{reason}"
+        );
+        assert!(reason.contains(named), "{named} {reason}");
+        assert!(!reason.contains("refresh token"), "{reason}");
+        assert_eq!(files(machine.folder.path()), []);
+        assert_eq!(deployment.state().refresh_tokens, [""; 0]);
+    }
+}
+
+#[tokio::test]
+async fn a_browser_that_does_not_come_back_is_said_and_the_file_is_removed() {
+    let (deployment, machine) = signed_in().await;
+
+    // Nobody opens it, and the wait is let run out at once.
+    let open = |_: &str| tokio::time::pause();
+    let error = machine.sign_in.sign_out(open).await.unwrap_err();
+
+    let reason = error.to_string();
+    let minutes = BROWSER_PATIENCE.as_secs() / 60;
+    let said = format!(
+        "the browser's sign-in may still hold: the browser did not come back within {minutes} minutes"
+    );
+    assert!(reason.contains(&said), "{reason}");
+    assert!(!reason.contains("refresh token"), "{reason}");
+    assert_eq!(files(machine.folder.path()), []);
+    assert_eq!(deployment.state().refresh_tokens, [""; 0]);
+}
+
+#[tokio::test]
+async fn signing_out_when_nobody_is_signed_in_still_ends_the_browsers_sign_in() {
+    let deployment = Deployment::start().await;
+    let machine = Machine::new(&deployment);
+
+    machine.sign_in.sign_out_in_browser().await.unwrap();
+
+    assert_eq!(deployment.state().logouts.len(), 1);
+    assert_eq!(deployment.state().revocations.len(), 0);
 }
 
 #[tokio::test]
@@ -1031,7 +1240,7 @@ async fn a_revocation_that_failed_is_said_and_the_file_is_removed() {
         change(&deployment, &thief);
 
         let later = machine.another_run(&deployment);
-        let error = later.sign_out().await.unwrap_err();
+        let error = later.sign_out_in_browser().await.unwrap_err();
 
         assert!(
             matches!(error, Error::SignOutIncomplete(_)),
@@ -1050,12 +1259,16 @@ async fn a_revocation_that_failed_is_said_and_the_file_is_removed() {
 }
 
 #[tokio::test]
-async fn a_broker_that_names_no_revocation_endpoint_can_be_signed_in_to() {
+async fn a_broker_that_names_nothing_of_signing_out_can_be_signed_in_to() {
     let deployment = Deployment::start().await;
     let machine = Machine::new(&deployment);
     merge(
         &mut deployment.state().document["authorization_server"],
-        &json!({"revocation_endpoint": null}),
+        &json!({"revocation_endpoint": null, "logout_endpoint": null}),
+    );
+    merge(
+        &mut deployment.state().document,
+        &json!({"post_logout_redirect_uris": null}),
     );
 
     machine.sign_in().await.unwrap();
@@ -1069,7 +1282,7 @@ async fn signing_out_removes_a_file_that_is_no_sign_in_and_says_so() {
     let (file, text) = files(machine.folder.path()).pop().unwrap();
     std::fs::write(&file, &text[..text.len() / 2]).unwrap();
 
-    let error = machine.another_run(&deployment).sign_out().await;
+    let error = machine.another_run(&deployment).sign_out_in_browser().await;
 
     let error = error.unwrap_err();
     assert!(matches!(error, Error::SignOutIncomplete(_)), "{error}");
@@ -1086,7 +1299,7 @@ async fn a_file_that_cannot_be_removed_is_said_and_its_token_is_revoked() {
     let open = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
 
     open(0o500);
-    let result = machine.sign_in.sign_out().await;
+    let result = machine.sign_in.sign_out_in_browser().await;
     open(0o700);
 
     let error = result.unwrap_err();
@@ -1108,7 +1321,7 @@ async fn a_refresh_token_that_comes_after_a_sign_out_is_revoked_too() {
             later.access_token(),
             async {
                 deployment.asked(TOKEN, 2).await;
-                out.sign_out().await
+                out.sign_out_in_browser().await
             },
             async {
                 deployment.asked(TOKEN, 2).await;
@@ -1142,7 +1355,7 @@ async fn a_refresh_token_that_comes_after_a_sign_out_and_stays_is_said() {
             later.access_token(),
             async {
                 deployment.asked(TOKEN, 2).await;
-                out.sign_out().await
+                out.sign_out_in_browser().await
             },
             async {
                 deployment.asked(TOKEN, 2).await;
@@ -1182,7 +1395,7 @@ async fn a_sign_out_waits_for_a_renewal_that_hangs_no_longer_than_its_request_ma
         later.access_token(),
         async {
             deployment.asked(TOKEN, 2).await;
-            let signed_out = timeout(Duration::from_secs(35), later.sign_out()).await;
+            let signed_out = timeout(Duration::from_secs(35), later.sign_out_in_browser()).await;
             signed_out.expect("the sign-out does not end")
         },
         async {
@@ -1210,7 +1423,7 @@ async fn a_renewal_asks_for_nothing_once_the_person_is_signed_out() {
     let (token, ()) = tokio::join!(later.access_token(), async {
         deployment.asked(DOCUMENT, 2).await;
         deployment.state().hold = None;
-        later.sign_out().await.unwrap();
+        later.sign_out_in_browser().await.unwrap();
         hold.close();
     });
 
@@ -1263,10 +1476,10 @@ async fn a_sign_out_removes_no_token_it_does_not_revoke() {
         }
     });
     while !others.is_finished() {
-        machine.sign_in.sign_out().await.unwrap();
+        machine.sign_in.sign_out_in_browser().await.unwrap();
     }
     others.join().unwrap();
-    machine.sign_in.sign_out().await.unwrap();
+    machine.sign_in.sign_out_in_browser().await.unwrap();
 
     let left: Vec<&String> = tokens.iter().filter(|token| !revoked(token)).collect();
     assert_eq!(left, [""; 0]);
@@ -1285,7 +1498,7 @@ async fn what_a_sign_out_that_was_cut_off_left_is_revoked_and_removed_by_the_nex
         std::fs::rename(&file, &taken).unwrap();
 
         match run {
-            "sign out" => machine.sign_in.sign_out().await.unwrap(),
+            "sign out" => machine.sign_in.sign_out_in_browser().await.unwrap(),
             "sign in" => machine.sign_in().await.unwrap(),
             _ => {
                 let later = machine.another_run(&deployment);
@@ -1346,7 +1559,7 @@ async fn what_a_sign_out_that_was_cut_off_left_stays_until_it_is_revoked() {
                 &mut deployment.state().document["authorization_server"],
                 &json!({"revocation_endpoint": endpoint}),
             );
-            later.sign_out().await.unwrap();
+            later.sign_out_in_browser().await.unwrap();
             assert!(
                 !deployment.state().refresh_tokens.contains(&token),
                 "{case}"
@@ -1365,7 +1578,7 @@ async fn a_sign_out_that_cannot_look_for_one_that_was_cut_off_says_so() {
     let mode = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
     mode(0o300).unwrap();
 
-    let error = machine.sign_in.sign_out().await.unwrap_err();
+    let error = machine.sign_in.sign_out_in_browser().await.unwrap_err();
 
     mode(0o700).unwrap();
     assert!(matches!(error, Error::SignOutIncomplete(_)), "{error}");
@@ -1393,7 +1606,7 @@ async fn what_a_sign_out_that_was_cut_off_left_is_one_brokers_alone() {
         std::fs::rename(&file, &taken).unwrap();
     }
 
-    sign_in(&one).sign_out().await.unwrap();
+    sign_in(&one).sign_out_in_browser().await.unwrap();
 
     assert_eq!(one.state().revocations.len(), 1);
     assert_eq!(files(folder.path()).len(), 1);
@@ -1409,7 +1622,11 @@ async fn nobody_signed_in_is_a_sign_in_needed() {
     assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
     assert!(deployment.state().asked.is_empty());
     // There is no folder yet, and nothing to sign out of.
-    Machine::new(&deployment).sign_in.sign_out().await.unwrap();
+    Machine::new(&deployment)
+        .sign_in
+        .sign_out_in_browser()
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -1592,6 +1809,7 @@ async fn a_refresh_token_goes_only_where_it_came_from() {
             member: value,
             "authorization_endpoint": theirs("/oauth2/authorize"),
             "revocation_endpoint": theirs(REVOKE),
+            "logout_endpoint": theirs(LOGOUT),
         });
         let mut changed = document.clone();
         merge(&mut changed["authorization_server"], &server);
@@ -1601,6 +1819,7 @@ async fn a_refresh_token_goes_only_where_it_came_from() {
                 &json!({
                     "authorization_endpoint": document["authorization_server"]["authorization_endpoint"],
                     "revocation_endpoint": document["authorization_server"]["revocation_endpoint"],
+                    "logout_endpoint": document["authorization_server"]["logout_endpoint"],
                     "jwks_uri": theirs(KEYS),
                 }),
             );
@@ -1659,7 +1878,7 @@ async fn a_renewal_does_not_undo_a_sign_out() {
             deployment.asked(TOKEN, 2).await;
             let out = if same_run { &later } else { &machine.sign_in };
             // It waits for the renewal, when that is its own.
-            let (signed_out, ()) = tokio::join!(out.sign_out(), async {
+            let (signed_out, ()) = tokio::join!(out.sign_out_in_browser(), async {
                 deployment.asked(REVOKE, 1).await;
                 hold.close();
             });
@@ -1683,7 +1902,7 @@ async fn a_renewal_whose_token_is_being_checked_does_not_undo_a_sign_out() {
             deployment.asked(KEYS, 2).await;
             let out = if same_run { &later } else { &machine.sign_in };
             // What the renewal got is in the file, so there is nothing to wait for.
-            let signed_out = timeout(Duration::from_secs(10), out.sign_out()).await;
+            let signed_out = timeout(Duration::from_secs(10), out.sign_out_in_browser()).await;
             signed_out.expect("the sign-out waits").unwrap();
             hold.close();
         });

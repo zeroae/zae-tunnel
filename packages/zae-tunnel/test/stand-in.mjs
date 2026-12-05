@@ -98,6 +98,13 @@ export class Deployment {
   /** What each request to the authorization endpoint asked, and to the token endpoint. */
   authorized = [];
   tokenRequests = [];
+  /** What each request to the user pool's sign-out page asked. */
+  logouts = [];
+  /**
+   * Members of the metadata document's `authorization_server` in place of its own: one
+   * set to `undefined` is left out.
+   */
+  metadata = {};
   /** The codes it gave, with what they were given for. */
   #codes = new Map();
   #server;
@@ -258,11 +265,18 @@ export class Deployment {
   /**
    * Answers what a user pool's sign-in answers, at the broker's own address as the
    * Rust client's stand-in does: the metadata document, the authorization endpoint,
-   * which signs the person in at once and sends them back with a code, and the token
-   * endpoint. Whether it answered.
+   * which signs the person in at once and sends them back with a code, the token and
+   * revocation endpoints, and the sign-out page. A refusal of an `/oauth2/` path is
+   * answered in place of it. Whether it answered.
    */
   #signIn(request, text, response, answer) {
     const url = new URL(request.url, this.url);
+    const refusal = this.refusals.get(url.pathname);
+    if (refusal && url.pathname.startsWith("/oauth2/")) {
+      this.refusals.delete(url.pathname);
+      answer(refusal.status, refusal.body);
+      return true;
+    }
     switch (url.pathname) {
       case "/.well-known/zae-tunnel":
         answer(200, {
@@ -273,11 +287,13 @@ export class Deployment {
             authorization_endpoint: `${this.url}/oauth2/authorize`,
             token_endpoint: `${this.url}/oauth2/token`,
             revocation_endpoint: `${this.url}/oauth2/revoke`,
+            logout_endpoint: `${this.url}/logout`,
             jwks_uri: `${this.url}/us-east-1_Pool/.well-known/jwks.json`,
             response_types_supported: ["code"],
             grant_types_supported: ["authorization_code", "refresh_token"],
             token_endpoint_auth_methods_supported: ["none"],
             code_challenge_methods_supported: ["S256"],
+            ...this.metadata,
           },
         });
         return true;
@@ -328,6 +344,20 @@ export class Deployment {
         this.tokenRequests.push(Object.fromEntries(new URLSearchParams(text)));
         answer(200, {});
         return true;
+      // As the user pool's sign-out page answers: it ends the session in the browser and
+      // sends it to `logout_uri`, which it takes only for its own client
+      // (docs/research/2026-12-05-ending-a-cognito-browser-session.md).
+      case "/logout": {
+        const asked = Object.fromEntries(url.searchParams);
+        this.logouts.push(asked);
+        if (asked.client_id !== this.clientId || !asked.logout_uri) {
+          answer(400, "Invalid request");
+        } else {
+          response.writeHead(302, { location: asked.logout_uri });
+          response.end();
+        }
+        return true;
+      }
       default:
         return false;
     }

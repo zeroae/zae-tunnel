@@ -21,7 +21,7 @@ use crate::{
     broker::Broker,
     http::{Http, Unreachable},
 };
-use callback::Callback;
+use callback::{Callback, SignedOut};
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
 use server::{Server, Tokens};
 use store::{Kept, Store, Taken, remove};
@@ -43,6 +43,10 @@ pub fn configuration_folder() -> Option<PathBuf> {
 
 /// How long before it expires an access token is renewed.
 const EARLY: Duration = Duration::from_secs(60);
+
+/// How long a sign-out waits for the browser to come back from the sign-out page:
+/// long enough to copy the address into a browser that did not open.
+pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 
 /// A person's sign-in to a broker: OAuth's authorization code grant with PKCE
 /// (RFC 7636) and a loopback redirect (RFC 8252).
@@ -206,16 +210,22 @@ impl SignIn {
 
     /// Signs out on this machine: removes the file, forgets the access token and
     /// revokes the refresh token (RFC 7009), where the broker's metadata document says.
+    /// Then it ends the user pool's own session in the browser, so that the next
+    /// sign-in there asks the person again: `open` is called once, with the address of
+    /// the user pool's sign-out page to open in their browser, and must not wait for
+    /// them. The sign-out page sends the browser back to this process. The person's
+    /// sign-ins on other machines and in other browsers hold.
     ///
-    /// The file is removed first, whatever becomes of the revocation. One that failed
-    /// is [`Error::SignOutIncomplete`], and so is a file that cannot be removed. An
-    /// access token that a program or the broker was given already is taken until it
-    /// expires.
+    /// The file is removed first, whatever becomes of the revocation and of the
+    /// browser. A revocation that failed is [`Error::SignOutIncomplete`], and so is a
+    /// file that cannot be removed, and a browser that did not come back within two
+    /// minutes, or could not be sent: then its session may still hold. An access token
+    /// that a program or the broker was given already is taken until it expires.
     ///
     /// A renewal under way may get a new refresh token after the file is gone, and then
     /// revokes it. The call waits for one of this sign-in's, and says when that failed.
     /// Another program's renewal says it to whoever asked that program for a token.
-    pub async fn sign_out(&self) -> Result<(), Error> {
+    pub async fn sign_out(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
         let (taken, unlisted) = {
             let mut held = inner.held();
@@ -227,11 +237,24 @@ impl SignIn {
             taken.push(inner.store.take());
             (taken, unlisted)
         };
+        let signed_in = taken
+            .last()
+            .and_then(|it| it.kept.as_ref().ok().cloned().flatten());
+        // Read once, so that a broker that does not answer is waited for once.
+        let server = Server::read(&inner.http, &inner.broker).await;
         let late = async { inner.renewing.lock().await.take() };
-        let (reasons, late) = tokio::join!(inner.revoke_all(taken), late);
+        let (reasons, late) = tokio::join!(inner.revoke_all(taken, &server), late);
         let mut reasons = reasons;
         reasons.extend(unlisted.map(|why| format!("the sign-ins cannot be listed: {why}")));
         reasons.extend(late.map(|error| may_still_hold(&error)));
+        let browser = inner
+            .sign_out_of_browser(&server, signed_in.as_ref(), open)
+            .await;
+        reasons.extend(
+            browser
+                .err()
+                .map(|why| format!("the browser's sign-in may still hold: {why}")),
+        );
         if reasons.is_empty() {
             return Ok(());
         }
@@ -295,15 +318,49 @@ impl Inner {
         }
     }
 
+    /// Ends the user pool's session in the browser, and says why it could not. The
+    /// session is the user pool's that the sign-in came from, when there was one.
+    async fn sign_out_of_browser(
+        &self,
+        server: &Result<Server, Error>,
+        signed_in: Option<&Kept>,
+        open: impl FnOnce(&str),
+    ) -> Result<(), String> {
+        let server = match signed_in {
+            Some(kept) => came_from(server, kept),
+            None => server.as_ref().map_err(Clone::clone),
+        };
+        let server = server.map_err(|error| error.to_string())?;
+        if server.signed_out().is_empty() {
+            let broker = self.broker.as_str();
+            return Err(format!("{broker} names no post_logout_redirect_uris"));
+        }
+        let Some(back) = SignedOut::listen(server.signed_out()).await else {
+            return Err("no port to come back to is free".into());
+        };
+        let address = server
+            .logout(back.address())
+            .map_err(|error| error.to_string())?;
+        open(address.as_str());
+        let came_back = tokio::time::timeout(BROWSER_PATIENCE, back.back()).await;
+        came_back.map_err(|_| {
+            let minutes = BROWSER_PATIENCE.as_secs() / 60;
+            format!("the browser did not come back within {minutes} minutes")
+        })
+    }
+
     /// Revokes the refresh token of each sign-in that was taken away, and says what
     /// could not be done.
-    async fn revoke_all(&self, taken: Vec<Taken>) -> Vec<String> {
+    async fn revoke_all(&self, taken: Vec<Taken>, server: &Result<Server, Error>) -> Vec<String> {
         let mut reasons = Vec::new();
         for Taken { kept, removed } in taken {
             let removed = removed.err();
             reasons.extend(removed.map(|error| format!("the sign-in cannot be removed: {error}")));
             let revoked = match kept {
-                Ok(Some(kept)) => self.revoke(&kept).await,
+                Ok(Some(kept)) => match came_from(server, &kept) {
+                    Ok(server) => server.revoke(&self.http, &kept.refresh_token).await,
+                    Err(error) => Err(error),
+                },
                 Ok(None) => Ok(()),
                 Err(error) => Err(error),
             };
@@ -314,13 +371,9 @@ impl Inner {
 
     /// The authorization server, when it is the one the sign-in came from.
     async fn server(&self, kept: &Kept) -> Result<Server, Error> {
-        let server = Server::read(&self.http, &self.broker).await?;
-        if server.kept(kept.refresh_token.clone()) != *kept {
-            return Err(Error::SignInNeeded(
-                "the broker's sign-in is another one now".into(),
-            ));
-        }
-        Ok(server)
+        let server = Server::read(&self.http, &self.broker).await;
+        came_from(&server, kept)?;
+        server
     }
 
     /// Revokes the refresh token that was kept.
@@ -395,6 +448,17 @@ impl Inner {
             // renewed it, signed in or signed out.
         }
     }
+}
+
+/// The authorization server that was read, when it is the one the sign-in came from.
+fn came_from<'a>(server: &'a Result<Server, Error>, kept: &Kept) -> Result<&'a Server, Error> {
+    let server = server.as_ref().map_err(Clone::clone)?;
+    if server.kept(kept.refresh_token.clone()) != *kept {
+        return Err(Error::SignInNeeded(
+            "the broker's sign-in is another one now".into(),
+        ));
+    }
+    Ok(server)
 }
 
 /// What is said of a refresh token that is not known to be revoked.

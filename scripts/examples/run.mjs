@@ -70,7 +70,7 @@ import {
   tunnelNames,
   withoutAws,
 } from "./parts.mjs";
-import { codeOnPage, signInOnPage } from "./sign-in.mjs";
+import { codeOnPage, signInOnPage, signOut } from "./sign-in.mjs";
 
 const STACK = "zae-tunnel-test";
 
@@ -181,7 +181,9 @@ async function main(argv) {
     await signInOnPage(address, outputs.ExamplesUser, password);
     await signingIn.line(/^Signed in to /, 30_000);
     await signingIn.stop();
-    teardown.add("signing out", () => undo(me, "sign-out", broker));
+    teardown.add("signing out", () =>
+      signOut(program("zae-tunnel"), broker, { env: env(me), log }),
+    );
 
     // 2. What an earlier run left: the test user is the run's alone.
     const tunnels = async () =>

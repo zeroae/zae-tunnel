@@ -276,15 +276,17 @@ export function run(
  * Starts a program that runs until it is stopped. Each line it prints is handed to `log`
  * and kept, and `line(pattern)` waits for one that matches. With `stdin`, `write` gives
  * it a line and `end` ends its standard input. `exit` is its exit code, or its signal.
+ * The teardown starts one with `undoing`, as it runs one.
  */
 export function start(
   name,
   program,
   args,
-  { env, log = console.error, stdin = false } = {},
+  { env, log = console.error, stdin = false, undoing = false } = {},
 ) {
   const child = spawnKept(name, program, args, {
     env,
+    undoing,
     stdio: [stdin ? "pipe" : "ignore", "pipe", "pipe"],
   });
   const lines = [];
