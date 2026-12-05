@@ -12,7 +12,8 @@ use serde_json::json;
 use two_cores::{
     End, payload, random, read, stream, time,
     tunnel::{
-        Broker, EXPIRES, RawChannel, START, STREAM_WINDOW, TwoTunnels, broker, grant, raw_grant,
+        Broker, EXPIRES, FIRST_WINDOW, RawChannel, SESSION_BUDGET, START, STREAM_WINDOW, STREAMS,
+        TwoTunnels, broker, grant, raw_grant,
     },
 };
 use zae_tunnel_core::{
@@ -1097,6 +1098,84 @@ fn large_transfers_do_not_stall_a_small_echo() {
     println!("{seconds} s, echoes of {echoes:?} ms");
 }
 
+/// Writes to a stream until it takes no more, and says how much it took.
+fn write_all_it_takes(cores: &mut TwoTunnels, end: End, stream: StreamId) -> usize {
+    let bytes = payload(64 * 1024);
+    let mut written = 0;
+    for _ in 0..10_000 {
+        let now = cores.now;
+        let count = cores.core(end).write(now, stream, &bytes).unwrap();
+        written += count;
+        cores.run();
+        if count == 0 {
+            return written;
+        }
+    }
+    panic!("a stream that is not read takes all it is given");
+}
+
+/// Opens so many streams, of which the other end reads the first window of each, and
+/// then stops reading them. Says what that end then holds of them, unread, once an
+/// end has written to each of them all it takes.
+fn hold_streams(cores: &mut TwoTunnels, end: End, count: usize) -> usize {
+    let other = match end {
+        End::Client => End::Agent,
+        End::Agent => End::Client,
+    };
+    let streams: Vec<_> = (0..count).map(|_| assert_opened(cores, "web")).collect();
+    let chunk = payload(64 * 1024);
+    for stream in &streams {
+        for _ in 0..FIRST_WINDOW / chunk.len() {
+            cores.write_to(end, *stream, &chunk);
+            cores.run();
+        }
+        assert_eq!(cores.core(other).read[stream].len(), FIRST_WINDOW);
+    }
+    cores.core(other).held.extend(streams.iter().copied());
+    // What waits to go out at the writing end is not held at the other.
+    let waits = 64 * 1024;
+    let written = streams
+        .iter()
+        .map(|stream| write_all_it_takes(cores, end, *stream));
+    written.map(|written| written - waits).sum()
+}
+
+#[test]
+fn what_an_end_holds_of_streams_nobody_reads_stays_under_the_sessions_budget() {
+    for end in [End::Client, End::Agent] {
+        let mut cores = TwoTunnels::open(Settings::default());
+        // As many as the client may open beside its reserved stream.
+        let count = STREAMS - 1;
+        let held = hold_streams(&mut cores, end, count);
+        assert!(held <= SESSION_BUDGET, "{end:?} sent {held} bytes");
+        // Their windows grew past the first, into the budget.
+        assert!(held > count * FIRST_WINDOW, "{end:?} sent {held} bytes");
+    }
+}
+
+#[test]
+fn a_stream_that_is_read_goes_on_when_the_sessions_budget_is_held_by_streams_nobody_reads() {
+    for (end, other) in [(End::Client, End::Agent), (End::Agent, End::Client)] {
+        let mut cores = TwoTunnels::open(Settings::default());
+        let count = STREAMS - 2;
+        let held = hold_streams(&mut cores, end, count);
+        assert!(held > count * FIRST_WINDOW, "{end:?} sent {held} bytes");
+
+        let read = assert_opened(&mut cores, "web");
+        let bytes = payload(4 * STREAM_WINDOW);
+        let mut written = 0;
+        for _ in 0..10_000 {
+            let now = cores.now;
+            written += cores.core(end).write(now, read, &bytes[written..]).unwrap();
+            cores.run();
+            if written == bytes.len() {
+                break;
+            }
+        }
+        assert_eq!(cores.core(other).read[&read], bytes);
+    }
+}
+
 #[test]
 fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
     for (end, other) in [(End::Client, End::Agent), (End::Agent, End::Client)] {
@@ -1116,8 +1195,8 @@ fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
                 break;
             }
         }
-        // A window of the stream's, and what waits to go out.
-        assert_eq!(written, STREAM_WINDOW + 64 * 1024);
+        // The window of a stream that was never read, and what waits to go out.
+        assert_eq!(written, FIRST_WINDOW + 64 * 1024);
 
         cores.write_to(end, echo, b"echo");
         cores.run();

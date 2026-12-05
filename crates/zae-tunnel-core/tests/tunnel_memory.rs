@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use counting::{HELD, MOST};
 use two_cores::{
     time,
-    tunnel::{Broker, EXPIRES, RawChannel, STREAM_WINDOW, broker, raw_grant},
+    tunnel::{Broker, EXPIRES, FIRST_WINDOW, RawChannel, broker, raw_grant},
 };
 use zae_tunnel_core::{
     session,
@@ -93,8 +93,9 @@ fn memory_is_bounded() {
         let grant = Broker::new("key-2", 2).sign(&raw_grant());
         let length = (grant.len() as u16).to_be_bytes();
         let message = [&[2], &length[..], grant.as_bytes()].concat();
-        // As much as the window of the stream lets it send.
-        for _ in 0..(STREAM_WINDOW / message.len()) {
+        // As much as the window of the stream lets it send, which stays the first
+        // while the stream is not read.
+        for _ in 0..(FIRST_WINDOW / message.len()) {
             raw.put(&data(1, &message));
             raw.take();
         }
@@ -105,9 +106,9 @@ fn memory_is_bounded() {
         )));
         assert_eq!(raw.core.events[1..], [over]);
     });
-    // What they hold is about 2.4 times the window: 4,980,900 bytes for 2 MiB, and
-    // 626,339 for 256 KiB.
-    assert!(unknown < 3 * STREAM_WINDOW, "grants held {unknown}");
+    // What they hold is about 2.4 times the stream's window: 626,339 bytes for the
+    // first, of 256 KiB, and 4,980,900 when it had 2 MiB from the first frame.
+    assert!(unknown < 3 * FIRST_WINDOW, "grants held {unknown}");
 
     // A driver that does not take what comes out.
     let not_taken = most_held(|raw| {

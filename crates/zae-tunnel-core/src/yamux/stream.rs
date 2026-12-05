@@ -20,6 +20,8 @@ pub(super) struct Stream {
     pub(super) phase: Phase,
     /// What came in and was not read yet.
     pub(super) unread: VecDeque<u8>,
+    /// How much the peer may send ahead of what is read.
+    pub(super) window: u32,
     /// How much more the peer may send.
     pub(super) receive_window: u32,
     /// How much more the peer takes.
@@ -54,6 +56,7 @@ impl Stream {
         Stream {
             phase: Phase::Live,
             unread: VecDeque::new(),
+            window: FIRST_WINDOW,
             receive_window: FIRST_WINDOW,
             send_window: FIRST_WINDOW,
             unsent: VecDeque::new(),
@@ -85,13 +88,12 @@ impl Stream {
         self.unsent.is_empty() && self.finished == self.fin_sent
     }
 
-    /// How much more than it may the peer could send, with a whole window of this
-    /// size.
-    pub(super) fn window_read(&self, window: u32) -> u32 {
+    /// How much more than it may the peer could send, with a whole window.
+    pub(super) fn window_read(&self) -> u32 {
         match self.peer_finished {
             true => 0,
             // What is unread was inside the window, so it fits.
-            false => window - self.receive_window - self.unread.len() as u32,
+            false => self.window - self.receive_window - self.unread.len() as u32,
         }
     }
 

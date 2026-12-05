@@ -222,19 +222,27 @@ fn theirs_opens_a_stream_to_ours() {
 fn a_larger_window_of_ours_is_one_theirs_fills() {
     let limits = Limits {
         window: 1024 * 1024,
+        // Room for the window to grow.
+        budget: Limits::default().budget + 1024 * 1024,
         ..Limits::default()
     };
     let mut pair = Pair::new(Mode::Client, limits);
     let ours = pair.ours.open().unwrap();
     pair.carry();
     let mut theirs = pair.accepted.pop().unwrap();
-    let mut written = 0;
-    for _ in 0..1000 {
-        written += write(&mut theirs, &[0; 16 * 1024]);
+    let mut fill = |pair: &mut Pair| {
+        let mut written = 0;
+        for _ in 0..1000 {
+            written += write(&mut theirs, &[0; 16 * 1024]);
+            pair.carry();
+        }
+        assert_eq!(read_to(&mut pair.ours, ours).0.len(), written);
         pair.carry();
-    }
-    assert_eq!(written, 1024 * 1024);
-    assert_eq!(read_to(&mut pair.ours, ours).0.len(), written);
+        written
+    };
+    // The window every stream starts with, which doubles as it is read, up to ours.
+    let windows = [0; 4].map(|_| fill(&mut pair));
+    assert_eq!(windows, [256 * 1024, 512 * 1024, 1024 * 1024, 1024 * 1024]);
     exchange(&mut pair, ours, &mut theirs);
 }
 

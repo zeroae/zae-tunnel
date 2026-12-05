@@ -8,7 +8,7 @@ pub enum Error {
     NoStream,
     /// This end finished the stream, so it takes no more to send.
     Finished,
-    /// This end has as many streams open as it may.
+    /// The connection has as many streams open as this end lets it have.
     TooManyStreams,
     /// This end went away.
     Closed,

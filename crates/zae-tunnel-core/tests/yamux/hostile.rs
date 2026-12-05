@@ -222,7 +222,7 @@ fn a_stream_over_the_limit_is_refused_and_the_others_go_on() {
 #[test]
 fn this_end_opens_no_stream_over_the_limit() {
     let limits = Limits {
-        streams: 2,
+        streams: 4,
         ..Limits::default()
     };
     let mut server = Multiplexer::server(limits);
@@ -232,6 +232,33 @@ fn this_end_opens_no_stream_over_the_limit() {
     assert_eq!(server.open(), Err(Error::TooManyStreams));
     server.reset(first);
     assert!(server.open().is_ok());
+}
+
+#[test]
+fn the_limit_counts_the_streams_of_both_ends() {
+    let limits = Limits {
+        streams: 3,
+        ..Limits::default()
+    };
+    let mut server = Multiplexer::server(limits);
+    server.receive(&open(1));
+    let mine = server.open().unwrap();
+    server.receive(&[open(3), open(5)].concat());
+    assert_eq!(opened(&mut server).len(), 2);
+    assert_eq!(server.open(), Err(Error::TooManyStreams));
+    let answers = [
+        frame(1, 8, 5, 0, b""),
+        frame(1, 2, 1, 0, b""),
+        frame(1, 1, 2, 0, b""),
+        frame(1, 2, 3, 0, b""),
+    ];
+    assert_eq!(sent(&mut server), answers.concat());
+
+    // A stream that is over leaves its place to one of either end.
+    server.reset(mine);
+    sent(&mut server);
+    server.receive(&open(7));
+    assert_eq!(opened(&mut server).len(), 1);
 }
 
 #[test]
