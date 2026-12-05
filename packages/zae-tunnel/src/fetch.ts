@@ -91,7 +91,7 @@ export async function tunnelFetch(
       return answered(response, hop.url, redirects > 0);
     }
     const failed = (why: string) => {
-      response.body?.cancel().catch(() => {});
+      discard(response);
       return new HttpError(`fetch failed: ${why}`);
     };
     if (request.redirect === "error") {
@@ -99,8 +99,13 @@ export async function tunnelFetch(
         `the app redirected with ${status}, and redirect is "error"`,
       );
     }
-    const location = response.headers.get("location");
-    if (location === null) return answered(response, hop.url, redirects > 0);
+    const header = response.headers.get("location");
+    if (header === null) return answered(response, hop.url, redirects > 0);
+    // The core gives a header's value one byte to a character; a location is read as
+    // UTF-8, as the global `fetch` reads it.
+    const location = UTF8.decode(
+      Uint8Array.from(header, (c) => c.charCodeAt(0)),
+    );
     let next: URL;
     try {
       next = new URL(location, hop.url);
@@ -131,17 +136,30 @@ export async function tunnelFetch(
       body = null;
       for (const name of BODY_HEADERS) hop.headers.delete(name);
     }
-    response.body?.cancel().catch(() => {});
+    discard(response);
     hop.url = next;
   }
 }
 
-/** A response, at the URL it came from, as `fetch` gives one. */
+const UTF8 = new TextDecoder();
+
+/** Lets go of a redirect's body, and so of its stream. */
+function discard(response: Response): void {
+  response.body?.cancel().catch(() => {});
+}
+
+/** A response, and each clone of it, at the URL it came from, as `fetch` gives one. */
 function answered(response: Response, url: URL, redirected: boolean): Response {
   const at = new URL(url);
   at.hash = "";
-  Object.defineProperty(response, "url", { value: at.href });
-  Object.defineProperty(response, "redirected", { value: redirected });
+  Object.defineProperties(response, {
+    url: { value: at.href },
+    redirected: { value: redirected },
+    clone: {
+      value: () =>
+        answered(Response.prototype.clone.call(response), url, redirected),
+    },
+  });
   return response;
 }
 

@@ -94,9 +94,19 @@ test("fetch follows a redirect within the mapping's origin by default", async (t
   assert.equal(response.status, 201);
   assert.equal(response.redirected, true);
   assert.equal(response.url, "http://localhost/request?b=2");
+  const copy = response.clone();
+  assert.equal(copy.url, "http://localhost/request?b=2");
+  assert.equal(copy.redirected, true);
+  await copy.arrayBuffer();
   const seen = await response.json();
   assert.equal(seen.method, "GET");
   assert.equal(seen.url, "/request?b=2");
+
+  // A location in UTF-8, as the global fetch reads it.
+  const accented = await fetch(
+    `/redirect/302?to=${encodeURIComponent("/request?q=café")}`,
+  );
+  assert.equal((await accented.json()).url, "/request?q=caf%C3%A9");
 
   const direct = await fetch("/request");
   assert.equal(direct.redirected, false);
