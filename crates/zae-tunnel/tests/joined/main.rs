@@ -1003,6 +1003,44 @@ async fn a_mapping_that_the_grant_is_not_for_is_refused() {
 }
 
 #[tokio::test]
+async fn a_mapping_unknown_at_a_shared_start_reaches_only_its_caller() {
+    refused_at_a_shared_start("another", None, Refusal::MappingUnknown).await;
+}
+
+#[tokio::test]
+async fn a_mapping_not_allowed_at_a_shared_start_reaches_only_its_caller() {
+    refused_at_a_shared_start("http", Some("echo"), Refusal::MappingNotAllowed).await;
+}
+
+/// Two callers start one session together, the first for a mapping that the agent
+/// refuses. The agent refuses a mapping by its stream, once the session is open, so the
+/// other caller reaches its own mapping through that session, and only the first is
+/// refused, by its name.
+async fn refused_at_a_shared_start(refused: &str, grants: Option<&str>, reason: Refusal) {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    ends.maps_to_app("http").await;
+    ends.state().grants = grants.map(Into::into);
+
+    let [a, b] = [refused, "echo"].map(|mapping| ends.client.connect("home", mapping));
+    let (a, b) = tokio::join!(a, b);
+
+    let mut b = b.unwrap();
+    b.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    b.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"hello");
+    let error = read_to_end(a.unwrap()).await.unwrap_err();
+    let named = Error::of(&error).unwrap();
+    assert_eq!(named, &Error::Refused(reason));
+    assert_eq!(named.name(), "refused");
+    // The start was the refused mapping's, and the only one.
+    let asked = ends.state().asked.clone();
+    let mappings: Vec<_> = asked.iter().map(|it| &it["mapping"]).collect();
+    assert_eq!(mappings, [refused]);
+}
+
+#[tokio::test]
 async fn what_the_broker_says_of_a_tunnel_reaches_the_caller_by_its_name() {
     let ends = Ends::start().await;
     for (status, code, expected, name) in [
