@@ -23,5 +23,5 @@ The same in all three: `--broker <name|URL>`, `ZAE_TUNNEL_BROKER`, a stored defa
 share a name.
 
 Shape D (after the owner tried the three, 2026-12-05) is B with the tunnel's commands a
-layer higher: `list`, `create`, `delete`, `connect desk web db:5432`, beside `auth …`,
-`broker …` and `box …`.
+layer higher: `list`, `create`, `delete`, `connect desk web db:5432`, beside `auth login|logout|whoami|list|switch` (which
+holds what `broker` did) and `box …`.

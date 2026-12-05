@@ -23,12 +23,14 @@ a)
 b)
   z auth login https://tunnel.example.org --name lab
   z auth whoami
+  z auth whoami --broker home
+  z auth list
   z tunnel list
   z tunnel list --broker home
   z tunnel create garage --broker home
   z tunnel connect desk
   z tunnel connect desk web db:5432
-  z broker use home
+  z auth switch home
   z tunnel delete desk --broker home
   echo; echo "# on the box"
   z box register
@@ -40,12 +42,14 @@ b)
 d)
   z auth login https://tunnel.example.org --name lab
   z auth whoami
+  z auth whoami --broker home
+  z auth list
   z list
   z list --broker home
   z create garage --broker home
   z connect desk
   z connect desk web db:5432
-  z broker use home
+  z auth switch home
   z delete desk --broker home
   echo; echo "# on the box"
   z box register

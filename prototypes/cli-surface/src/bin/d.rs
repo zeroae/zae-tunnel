@@ -1,5 +1,5 @@
 //! PROTOTYPE. Shape D: shape B with the tunnel's commands a layer higher, since the
-//! program is already named for the tunnel. `auth`, `broker` and `box` stay nouns.
+//! program is already named for the tunnel. `auth` and `box` stay nouns, and `auth` holds what `broker` did.
 //! `connect` is `connect TUNNEL [MAPPING[:PORT]]...`: one tunnel a process, and every
 //! mapping of it where none is named.
 use clap::{Parser, Subcommand};
@@ -16,12 +16,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum C {
-    /// Sign in to brokers and out of them
+    /// Sign in to brokers and out of them, and choose the default
     #[command(subcommand)]
     Auth(Auth),
-    /// The brokers this machine knows, and which is the default
-    #[command(subcommand)]
-    Broker(BrokerC),
     /// List your tunnels and their mappings
     List {
         /// Of every broker
@@ -62,20 +59,12 @@ enum Auth {
         #[arg(long)]
         all: bool,
     },
-    /// Say who is signed in to each broker
+    /// Say who is signed in to the broker in use
     Whoami,
-}
-
-#[derive(Subcommand)]
-enum BrokerC {
-    /// List the brokers of this machine
+    /// List the brokers of this machine, and who is signed in to each
     List,
     /// Make a broker the default
-    Use { broker: String },
-    /// Give a broker another name
-    Rename { old: String, new: String },
-    /// Sign out of a broker and forget it
-    Remove { broker: String },
+    Switch { broker: String },
 }
 
 #[derive(Subcommand)]
@@ -132,10 +121,9 @@ fn main() {
     match c {
         C::Auth(Auth::Login { url, name }) => login(&g, url.as_deref(), name.as_deref(), false),
         C::Auth(Auth::Logout { all }) => logout(&g, all),
-        C::Auth(Auth::Whoami) | C::Broker(BrokerC::List) => status(&g),
-        C::Broker(BrokerC::Use { broker }) => use_broker(&broker),
-        C::Broker(BrokerC::Rename { old, new }) => rename_broker(&old, &new),
-        C::Broker(BrokerC::Remove { broker }) => forget_broker(&broker),
+        C::Auth(Auth::Whoami) => whoami(&g),
+        C::Auth(Auth::List) => status(&g),
+        C::Auth(Auth::Switch { broker }) => use_broker(&broker),
         C::List { all } => tunnels(&g, all),
         C::Create { tunnel } => new_tunnel(&g, &tunnel),
         C::Delete { tunnel } => delete_tunnel(&g, &tunnel),

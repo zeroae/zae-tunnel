@@ -115,6 +115,15 @@ pub fn status(g: &Globals) {
     println!("\n* the default, used where no --broker or ZAE_TUNNEL_BROKER names another");
 }
 
+pub fn whoami(g: &Globals) {
+    let b = resolve(g);
+    if g.json {
+        println!(r#"{{"broker":"{}","url":"{}","person":"{}"}}"#, b.name, b.url, b.person);
+    } else {
+        println!("{} at {} ({})", b.person, b.name, b.url);
+    }
+}
+
 pub fn use_broker(name: &str) {
     let b = find(name);
     would(&format!("make `{}` ({}) the default broker, in place of `{DEFAULT}`", b.name, b.url));
