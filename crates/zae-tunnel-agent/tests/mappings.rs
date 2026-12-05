@@ -7,7 +7,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Condvar, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -18,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 use zae_tunnel_agent::{Event, OwnList, OwnListError, Settings, Tunnels};
 use zae_tunnel_core::tunnel::Input;
-use zae_tunnel_types::{LocalTarget, MappingsError, TunnelId};
+use zae_tunnel_types::{LocalTarget, Mappings, MappingsError, TunnelId};
 
 /// The mappings of each report that the broker was sent.
 fn reported(aws: &Aws) -> Vec<Value> {
@@ -360,6 +363,41 @@ async fn an_agent_that_starts_with_a_broken_list_says_so_serves_none_and_keeps_t
     a_box.stop().await;
 }
 
+/// What a reader has read, which the writers wait on.
+#[derive(Default)]
+struct Reads {
+    begun: AtomicU64,
+    finished: Mutex<u64>,
+    one_finished: Condvar,
+}
+
+impl Reads {
+    /// Waits for a read that begins after now to finish.
+    fn wait_for_one(&self) {
+        let begun = self.begun.load(Ordering::SeqCst);
+        let finished = self.finished.lock().unwrap();
+        let wait = self.one_finished.wait_while(finished, |it| *it <= begun);
+        drop(wait.unwrap());
+    }
+
+    fn finish_one(&self) {
+        *self.finished.lock().unwrap() += 1;
+        self.one_finished.notify_all();
+    }
+}
+
+/// Lets every writer go on when the reader ends, however it ends, so that a reader that
+/// fails fails the test and does not hang it.
+struct Ending<'a>(&'a Reads);
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        let finished = self.0.finished.lock();
+        *finished.unwrap_or_else(PoisonError::into_inner) = u64::MAX;
+        self.0.one_finished.notify_all();
+    }
+}
+
 #[test]
 fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let home = tempfile::tempdir().unwrap();
@@ -368,41 +406,76 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let tunnels = Tunnels::new(home.path().join("tunnels"));
     let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
     let done = AtomicBool::new(false);
+    let reads = Reads::default();
+    // Eight writers at once, which fill a list between them.
+    let changes = Mappings::MOST / 8;
 
-    let seen = thread::scope(|scope| {
+    let (seen, wrong, written) = thread::scope(|scope| {
+        // It reads on to the end whatever it finds, so that no writer waits for it in vain.
         let reader = scope.spawn(|| {
-            let mut seen = BTreeSet::new();
+            let _ending = Ending(&reads);
+            let (mut seen, mut wrong) = (BTreeSet::new(), Vec::new());
             while !done.load(Ordering::SeqCst) {
-                let count = list().read().expect("it is whole").len();
-                assert!(seen.last().is_none_or(|last| *last <= count));
-                seen.insert(count);
+                reads.begun.fetch_add(1, Ordering::SeqCst);
+                match list().read() {
+                    Ok(all) if seen.last().is_some_and(|last| *last > all.len()) => {
+                        wrong.push(format!("{} after {seen:?}", all.len()));
+                    }
+                    Ok(all) => {
+                        seen.insert(all.len());
+                    }
+                    Err(error) => wrong.push(format!("{error:?}")),
+                }
+                reads.finish_one();
             }
-            seen
+            (seen, wrong)
         });
-        let writers: Vec<_> = (0..8)
+        // Each waits after each of its changes for a read, which then comes between it and
+        // the writer's next, however the threads are scheduled.
+        let writers: Vec<_> = (0..Mappings::MOST / changes)
             .map(|writer| {
+                let (list, reads) = (&list, &reads);
                 scope.spawn(move || {
-                    for one in 0..8 {
-                        let mapping = mapped(&format!("m{writer}{one}"), "8080");
+                    for one in 0..changes {
+                        let mapping = mapped(&format!("m{writer}-{one}"), "8080");
                         list().change(|all| all.add(mapping)).unwrap();
+                        reads.wait_for_one();
                     }
                 })
             })
             .collect();
-        for writer in writers {
-            writer.join().unwrap();
-        }
+        let written: Vec<_> = writers.into_iter().map(|it| it.join()).collect();
         done.store(true, Ordering::SeqCst);
-        reader.join().unwrap()
+        let (seen, wrong) = reader.join().unwrap();
+        (seen, wrong, written)
     });
 
-    assert!(seen.len() > 2, "{seen:?}");
-    assert_eq!(list().read().unwrap().len(), 64);
+    assert!(written.iter().all(Result::is_ok));
+    assert_eq!(wrong, Vec::<String>::new());
+    // A writer's next change waits for a read that began after its last, so the reads after
+    // one writer's changes see as many counts, each more than the one before.
+    assert!(seen.len() >= changes, "{seen:?}");
+    assert_eq!(list().read().unwrap().len(), Mappings::MOST);
     let full = list().change(|all| all.add(mapped("one-more", "1")));
     assert!(
         matches!(full, Err(OwnListError::Refused(MappingsError::Full))),
         "{full:?}"
     );
+    // One that reads with no lock, as a person's `cat` does, reads on in the list that it
+    // opened, whole, while a change is made. Elsewhere a file that is open is not always
+    // replaced, and only the lock keeps what is read whole.
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        let mut opened = fs::File::open(folder.join("mappings.json")).unwrap();
+        let name = "m0-0".parse().unwrap();
+        list().change(|all| all.remove(&name)).unwrap();
+        let mut text = Vec::new();
+        opened.read_to_end(&mut text).unwrap();
+        let read: Value = serde_json::from_slice(&text).expect("it is whole");
+        let count = read["mappings"].as_array().map(Vec::len);
+        assert_eq!(count, Some(Mappings::MOST));
+    }
     // Nothing is left beside it, and all of it is the user's alone.
     let mut names = Vec::new();
     for entry in fs::read_dir(&folder).unwrap() {
