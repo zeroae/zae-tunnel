@@ -67,7 +67,7 @@ A session that carries an app's bytes with no tunnel layer, as AWS's own client 
 _Avoid_: raw session, compatible mode
 
 **Plain access**:
-What a person at the box turns on for one mapping, so that a plain session reaches it with no encryption and no grant. A plain session opened with the deployment's own session document reaches the one mapping with plain access, and none when no mapping or more than one has it; one opened with AWS's own documents reaches the mapping with plain access whose target it names.
+What a person at the box turns on for one mapping, so that a plain session reaches it with no encryption and no grant. With the deployment's own session document, a plain session reaches a mapping only if that mapping is the only one with plain access. With AWS's own documents, it reaches the mapping whose target it names, if that mapping has plain access.
 _Avoid_: compatibility switch, insecure mode, raw access
 
 ### The library
