@@ -352,9 +352,11 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
     if answer["status"] == 101 {
         let upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
         let path = parts.uri.path().to_owned();
+        // Before the agent has the channel, so that nothing said once it has it is missed.
+        let open = shared.open.subscribe();
         let shared = shared.clone();
         return upgrade.unwrap().on_upgrade(move |socket| async move {
-            shared.channel(exchange, names, path, socket).await
+            shared.channel(exchange, names, path, socket, open).await
         });
     }
     let body = match &answer["body"] {
@@ -410,11 +412,22 @@ impl Shared {
     }
 
     /// Plays a WebSocket.
-    async fn channel(&self, exchange: usize, names: Names, path: String, mut socket: WebSocket) {
-        let mut open = self.open.subscribe();
+    async fn channel(
+        &self,
+        exchange: usize,
+        names: Names,
+        path: String,
+        mut socket: WebSocket,
+        mut open: broadcast::Receiver<Act>,
+    ) {
         let id = path.rsplit('/').next().unwrap_or_default().to_owned();
         let control = path.starts_with("/v1/control-channel/");
         let mut opened = false;
+        // What is said to a control channel, said once the agent has opened it. The agent
+        // tells that it is online once it has sent its first frame
+        // (`src/tunnel.rs`, `listen`), which on a busy machine can be before that frame is
+        // read here.
+        let mut held = Vec::new();
         let mut frames = self.recorded[exchange].frames.iter().peekable();
         loop {
             if let Some(frame) = frames.peek().and_then(|frame| frame.get("service")) {
@@ -423,11 +436,16 @@ impl Shared {
                 frames.next();
                 continue;
             }
+            if opened {
+                for (kind, payload) in mem::take(&mut held) {
+                    let _ = socket
+                        .send(Message::Binary(framed(kind, 0, &payload).into()))
+                        .await;
+                }
+            }
             tokio::select! {
                 act = open.recv() => match act {
-                    Ok(Act::Say(kind, payload)) if control && opened => {
-                        let _ = socket.send(Message::Binary(framed(kind, 0, &payload).into())).await;
-                    }
+                    Ok(Act::Say(kind, payload)) if control => held.push((kind, payload)),
                     Ok(Act::Hang) if control => {
                         self.state.lock().unwrap().online.remove(&id);
                         sleep(Duration::from_secs(3600)).await;

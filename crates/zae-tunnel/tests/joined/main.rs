@@ -105,6 +105,33 @@ async fn the_example_shows_what_crossed() {
 }
 
 #[tokio::test]
+async fn the_example_ends_its_session_when_the_app_sends_back_something_else() {
+    let ends = Ends::start().await;
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    ends.maps("upper", &app.local_addr().unwrap().to_string());
+    tokio::spawn(async move {
+        let (mut connection, _) = app.accept().await.unwrap();
+        let mut buffer = [0; 16 * 1024];
+        loop {
+            let count = connection.read(&mut buffer).await.unwrap();
+            if count == 0 {
+                break;
+            }
+            buffer[..count].make_ascii_uppercase();
+            connection.write_all(&buffer[..count]).await.unwrap();
+        }
+        connection.shutdown().await.unwrap();
+    });
+    let token = || async { Ok(AccessToken::new("the-access-token")) };
+
+    let error = show(ends.client.broker(), token, "home", "upper").await;
+
+    let sent = Error::SessionLost("the app sent something else".into());
+    assert_eq!(error, Err(sent));
+    assert_eq!(ends.state().terminated, [json!({"session": "session-1"})]);
+}
+
+#[tokio::test]
 async fn the_example_shows_a_transfer_that_a_cut_leaves_intact() {
     let ends = Ends::start().await;
     ends.maps_to_app("echo").await;
