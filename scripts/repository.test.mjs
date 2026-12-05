@@ -628,3 +628,38 @@ test("with the role's secret unset the deploy fails before it signs in", () => {
   assert.match(unset.stdout, /^::error::.*AWS_DEPLOY_ROLE_ARN/);
   assert.equal(bash("a role").status, 0);
 });
+
+test("a pull request runs the Python package's tests", () => {
+  const { on, jobs } = parse(read(".github/workflows/checks.yml"));
+
+  assert.ok("pull_request" in on);
+  const steps = Object.values(jobs).flatMap((job) =>
+    job.steps.flatMap(({ run }) => run ?? []),
+  );
+  assert.ok(steps.includes("scripts/test-python.sh"), "no job runs them");
+});
+
+test("the examples' run has the Python package that the build made, and runs its example", () => {
+  const { build } = examplesRun().jobs;
+  const built = steps(build);
+  const python = built.indexOf("scripts/build-python.sh target/release/python");
+  const tar = built.findIndex((step) => /\btar -cf examples\.tar\b/.test(step));
+
+  assert.notEqual(python, -1);
+  assert.ok(python < tar);
+  assert.match(built[tar], /\btar -cf examples\.tar .* python$/m);
+  const script = read("scripts/examples/run.mjs");
+  assert.match(script, /"\.\.\/\.\.\/examples\/python\/example\.py"/);
+  assert.match(script, /PYTHONPATH: join\(folder, "python"\)/);
+});
+
+test("the Python package takes its version, licence, author, description and links from its crate", () => {
+  const project = read("crates/zae-tunnel-python/pyproject.toml");
+  const [, table] = /^\[project\]\n([\s\S]*?)^\[/m.exec(project);
+  const [, dynamic] = /^dynamic = \[(.*)\]$/m.exec(table);
+
+  for (const key of ["version", "description", "license", "authors", "urls"]) {
+    assert.doesNotMatch(table, new RegExp(`^${key} =`, "m"), key);
+    assert.match(dynamic, new RegExp(`"${key}"`), key);
+  }
+});

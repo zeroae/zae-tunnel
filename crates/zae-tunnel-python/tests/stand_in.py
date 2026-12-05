@@ -1,0 +1,68 @@
+"""The stand-in for a deployment and a box that the tests run against: the program of
+``crates/zae-tunnel/examples/stand_in.rs``, at the path in ``ZAE_TUNNEL_STAND_IN``
+(``scripts/test-python.sh`` builds it). Its tunnel is ``home``, with the mappings
+``echo`` and ``http`` to the test app."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from typing import Any
+
+
+class StandIn:
+    def __init__(self) -> None:
+        program = os.environ.get("ZAE_TUNNEL_STAND_IN")
+        if not program:
+            raise RuntimeError("ZAE_TUNNEL_STAND_IN names no program: run scripts/test-python.sh")
+        self._process = subprocess.Popen(
+            [program],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        started = json.loads(self._line())
+        self.broker: str = started["broker"]
+        self.token: str = started["token"]
+        self.nobody: str = started["nobody"]
+
+    def _line(self) -> str:
+        assert self._process.stdout is not None
+        line = self._process.stdout.readline()
+        if not line:
+            raise RuntimeError("the stand-in ended")
+        return line.strip()
+
+    def ask(self, command: str) -> str:
+        assert self._process.stdin is not None
+        self._process.stdin.write(command + "\n")
+        self._process.stdin.flush()
+        answer = self._line()
+        if answer.startswith("error: "):
+            raise RuntimeError(answer)
+        return answer
+
+    def counts(self) -> dict[str, int]:
+        return json.loads(self.ask("counts"))
+
+    def drop_connections(self) -> None:
+        self.ask("drop")
+
+    def end_sessions(self) -> None:
+        self.ask("end")
+
+    def refuse(self, path: str, status: int, answer: dict[str, Any]) -> None:
+        self.ask(f"refuse {path} {status} {json.dumps(answer, separators=(',', ':'))}")
+
+    def stop(self) -> None:
+        assert self._process.stdin is not None
+        self._process.stdin.close()
+        try:
+            self._process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
+        assert self._process.stdout is not None
+        self._process.stdout.close()

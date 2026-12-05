@@ -6,3 +6,6 @@ dist
 /packages/zae-tunnel-cdk/tsconfig.json
 # What CDK synthesises.
 cdk.out
+# What Python, and `maturin develop`, write beside the sources.
+__pycache__
+/crates/zae-tunnel-python/python/zae_tunnel/_native.*

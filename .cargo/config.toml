@@ -3,3 +3,9 @@
 # packages/zae-tunnel-cdk/build-lambda.mjs names.
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"
+
+# The Python package's native part is an extension module, which links no libpython,
+# as maturin builds it. So `cargo build --workspace` builds it on a machine that has no
+# Python, as the checks' runners may not.
+[env]
+PYO3_BUILD_EXTENSION_MODULE = "1"
