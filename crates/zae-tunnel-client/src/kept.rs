@@ -13,7 +13,7 @@ use tokio::{runtime::Handle, sync::watch, time::timeout};
 use zae_tunnel_core::UnixMillis;
 use zae_tunnel_native::driver::now;
 
-use crate::{Client, Inner, backoff::wait_until, session::Session};
+use crate::{Client, Inner, backoff::wait_until, caller::Caller, session::Session};
 
 /// How long a client that closes waits for its sessions to have ended.
 const CLOSING: Duration = Duration::from_secs(10);
@@ -24,14 +24,65 @@ pub(crate) struct Life {
     keepers: AtomicUsize,
     /// It has ended, and the broker was told where it could be.
     over: watch::Sender<bool>,
+    /// The clients of the person's that have held it, the latest last.
+    holders: Mutex<Vec<Holder>>,
+}
+
+/// A client of the person's that has held a session.
+struct Holder {
+    caller: Arc<Caller>,
+    /// How much it holds it now: once as it keeps it, and once for each stream.
+    holds: usize,
 }
 
 impl Life {
-    pub(crate) fn new() -> Arc<Life> {
+    /// What is known of a session that a client starts.
+    pub(crate) fn new(starter: Arc<Caller>) -> Arc<Life> {
         Arc::new(Life {
             keepers: AtomicUsize::new(0),
             over: watch::channel(false).0,
+            holders: Mutex::new(vec![Holder {
+                caller: starter,
+                holds: 0,
+            }]),
         })
+    }
+
+    /// A client keeps it, or opens a stream of it.
+    pub(crate) fn held_by(&self, caller: &Arc<Caller>) {
+        self.holds(caller, |holds| holds + 1);
+    }
+
+    /// A client lets go of it, or a stream of it ends.
+    pub(crate) fn let_go_by(&self, caller: &Arc<Caller>) {
+        self.holds(caller, |holds| holds.saturating_sub(1));
+    }
+
+    fn holds(&self, caller: &Arc<Caller>, change: impl FnOnce(usize) -> usize) {
+        let mut holders = self.holders.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = holders
+            .iter()
+            .position(|it| Arc::ptr_eq(&it.caller, caller));
+        let mut holder = match at {
+            Some(at) => holders.remove(at),
+            None => Holder {
+                caller: caller.clone(),
+                holds: 0,
+            },
+        };
+        holder.holds = change(holder.holds);
+        holders.push(holder);
+    }
+
+    /// Those who call the broker for it, each in turn until one is answered: the clients
+    /// that hold it now, and then those that held it, the latest first. The one that
+    /// started it may be closed, or signed out, while another goes on with it.
+    pub(crate) fn callers(&self) -> Vec<Arc<Caller>> {
+        let holders = self.holders.lock().unwrap_or_else(PoisonError::into_inner);
+        let latest = holders.iter().rev();
+        let (now, before): (Vec<_>, Vec<_>) = latest.partition(|it| it.holds > 0);
+        let callers = now.into_iter().chain(before);
+        callers.map(|it| it.caller.clone()).collect()
     }
 }
 
@@ -48,6 +99,8 @@ impl Drop for Alive {
 pub(crate) struct Kept {
     state: Mutex<State>,
     life: Arc<Life>,
+    /// The client's.
+    caller: Arc<Caller>,
     idle_limit: Option<Duration>,
     runtime: Handle,
 }
@@ -85,6 +138,7 @@ impl Kept {
         let session = self.state().session.take();
         if session.is_some() {
             self.life.keepers.fetch_sub(1, Ordering::SeqCst);
+            self.life.let_go_by(&self.caller);
         }
     }
 
@@ -213,6 +267,7 @@ impl Client {
     pub(crate) fn keep(&self, session: Arc<Session>) -> Arc<Kept> {
         let life = session.life().clone();
         life.keepers.fetch_add(1, Ordering::SeqCst);
+        life.held_by(&self.0.caller);
         let kept = Arc::new(Kept {
             state: Mutex::new(State {
                 session: Some(session.clone()),
@@ -220,6 +275,7 @@ impl Client {
                 used: 0,
             }),
             life: life.clone(),
+            caller: self.0.caller.clone(),
             idle_limit: *self.0.idle_limit(),
             runtime: Handle::current(),
         });

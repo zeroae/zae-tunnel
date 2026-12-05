@@ -2,6 +2,10 @@
 
 use std::{
     io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -12,11 +16,11 @@ use tokio::{
     time::{sleep, timeout},
 };
 use zae_tunnel_agent::{Event, Settings};
-use zae_tunnel_client::{Error, Stream};
+use zae_tunnel_client::{AccessToken, Client, Error, Stream};
 
 use crate::{
     Reported, app_of_ones_own, end_of,
-    ends::{Ends, payload, settings},
+    ends::{Ends, payload, settings, token},
     listen, read_to_end, through,
 };
 
@@ -339,6 +343,40 @@ async fn a_client_that_closes_leaves_a_session_to_the_others_that_have_it() {
     assert_eq!(terminated(&ends), [] as [&str; 0]);
     second.close().await;
     assert_eq!(terminated(&ends), ["session-1"]);
+}
+
+/// The client that started a session is closed, and its person signed out of it, while
+/// another client of the person's keeps the session: that one calls the broker for it.
+#[tokio::test]
+async fn a_shared_session_whose_starter_is_gone_is_resumed_and_ended_by_another_client() {
+    let ends = Ends::start().await;
+    ends.maps_to_app("echo").await;
+    let signed_out = Arc::new(AtomicBool::new(false));
+    let out = signed_out.clone();
+    let first = Client::new(ends.client.broker(), move || {
+        std::future::ready(match out.load(Ordering::SeqCst) {
+            true => Err(Error::SignInNeeded("signed out".into())),
+            false => Ok(AccessToken::new(token("ann", "ann"))),
+        })
+    });
+    let first = first.unwrap();
+    first.connect("home", "echo").await.unwrap();
+    let second = ends.client_of("ann");
+    let mut stream = second.connect("home", "echo").await.unwrap();
+    first.close().await;
+    drop(first);
+    signed_out.store(true, Ordering::SeqCst);
+
+    ends.drop_connections();
+
+    assert!(answers(&mut stream).await);
+    assert_eq!(ends.state().resumed, [json!({"session": "session-1"})]);
+    assert_eq!(ends.state().asked.len(), 1);
+    // Nothing of the second's holds it now but the second itself.
+    drop(stream);
+    second.close().await;
+    assert_eq!(terminated(&ends), ["session-1"]);
+    ends.until("free", |state| state.served().is_empty()).await;
 }
 
 #[tokio::test]
