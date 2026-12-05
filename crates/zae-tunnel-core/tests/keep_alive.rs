@@ -570,20 +570,15 @@ fn a_client_that_slept_for_ten_minutes_goes_on_with_its_streams() {
 /// #51 promise: less than this.
 const SUSPENSION: u64 = 20 * MINUTE;
 
-/// What a client needs to have another connection once it finds its own dead, when AWS
-/// lets two attempts fail: three attempts, each of which the native driver gives 15
-/// seconds for the broker's resume call and a WebSocket to AWS (`OPENING` in
-/// `crates/zae-tunnel-native/src/connection.rs`), with the core's waits of 1 and then 2
-/// seconds between them (`crates/zae-tunnel-core/src/backoff.rs`).
-const RESUME_NEEDS: u64 = 3 * 15_000 + 1_000 + 2_000;
-
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap()
 }
 
 /// What settings leave a client to resume in, at the worst moment: `away`, less the
 /// suspension, the quiet before a ping of a session with no stream open, and the time a
-/// ping waits for its answer. Decision 45 of #51 calls it the resume.
+/// ping waits for its answer. Decision 45 of #51 calls it the resume. That it is time
+/// enough for one is tested where the time a connection may take to open is set, in
+/// `crates/zae-tunnel-native/src/connection.rs`.
 fn resuming(settings: &Settings) -> Option<u64> {
     let answer = settings.session.answer_timeout?;
     millis(settings.away)
@@ -601,7 +596,7 @@ fn resuming(settings: &Settings) -> Option<u64> {
 fn a_client_suspended_for_just_under_20_minutes_keeps_its_session() {
     let settings = Settings::default();
     let resuming = resuming(&settings).unwrap_or(0);
-    assert!(resuming >= RESUME_NEEDS, "{resuming} ms to resume in");
+    assert!(resuming > 0, "no time to resume in");
     for open in [true, false] {
         let (mut cores, stream, quiet) = match open {
             true => {

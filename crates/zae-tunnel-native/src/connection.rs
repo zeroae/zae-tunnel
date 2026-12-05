@@ -101,3 +101,31 @@ impl<'a> Connection<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use zae_tunnel_core::{backoff, tunnel::Settings};
+
+    use super::OPENING;
+
+    /// How long a client may be suspended and keep its session, as decision 45 of #51
+    /// promises: less than this.
+    const SUSPENSION: Duration = Duration::from_secs(20 * 60);
+
+    /// The core's `away` leaves a client suspended for just under its promise time for
+    /// three attempts at another connection, two of which AWS lets fail, after the quiet
+    /// before a ping of an idle session and the time the ping waits for its answer: the
+    /// margin of decision 45, which `docs/research/2026-12-04-aws-session-behaviour.md`
+    /// counts too.
+    #[test]
+    fn the_default_away_leaves_a_resume_three_attempts_at_a_connection() {
+        let settings = Settings::default();
+        let answer = settings.session.answer_timeout.unwrap();
+        let first = backoff::longer(0);
+        let waits = Duration::from_millis(first + backoff::longer(first));
+        let needs = SUSPENSION + settings.ping_idle + answer + 3 * OPENING + waits;
+        assert!(settings.away >= needs, "{:?} < {needs:?}", settings.away);
+    }
+}

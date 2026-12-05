@@ -2,7 +2,7 @@
 //! are built on (ADR 0004).
 
 pub mod arrival;
-mod backoff;
+pub mod backoff;
 mod clock;
 pub mod control;
 pub mod session;

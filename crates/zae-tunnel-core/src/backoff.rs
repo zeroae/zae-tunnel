@@ -2,11 +2,11 @@ use crate::{UnixMillis, clock::Clock};
 
 /// The first wait, in milliseconds, and the longest. A session that lasts as long as
 /// the longest is none to be slow after.
-pub(crate) const FIRST: u64 = 1_000;
+pub const FIRST: u64 = 1_000;
 const LONGEST: u64 = 60_000;
 
 /// The wait after this one.
-pub(crate) fn longer(wait: u64) -> u64 {
+pub fn longer(wait: u64) -> u64 {
     wait.saturating_mul(2).clamp(FIRST, LONGEST)
 }
 
