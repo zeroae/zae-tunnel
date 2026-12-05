@@ -128,7 +128,8 @@ async fn the_example_ends_its_session_when_the_app_sends_back_something_else() {
 
     let sent = Error::SessionLost("the app sent something else".into());
     assert_eq!(error, Err(sent));
-    assert_eq!(ends.state().terminated, [json!({"session": "session-1"})]);
+    // Once, at `/terminate` or at `/resume`, as the cut transfer's below.
+    assert_eq!(ends.state().ended, ["session-1"]);
 }
 
 #[tokio::test]

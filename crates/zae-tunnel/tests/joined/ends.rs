@@ -456,6 +456,12 @@ impl Inner {
         self.over.insert(session.to_owned());
     }
 
+    /// Ends a session at a client's call, and forgets it.
+    fn forget(&mut self, session: String) {
+        self.end(&session);
+        self.ended.push(session);
+    }
+
     /// Where a session of the stand-in has its stream.
     pub fn stream(&self, session: &str) -> String {
         let streams = self.streams.unwrap();
@@ -681,13 +687,12 @@ async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
 /// The session that a call is about, if it is the caller's and not yet forgotten. It may be
 /// over, as AWS keeps one `Terminating` that its agent ended.
 fn known(
-    broker: &Broker,
+    state: &mut Inner,
     path: &'static str,
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<String, Response> {
-    let mut state = broker.state();
-    let (person, asked) = asked(&mut state, path, headers, body)?;
+    let (person, asked) = asked(state, path, headers, body)?;
     let session = asked["session"].as_str().unwrap();
     let owner = state.clients.get(session).map(|(owner, _)| owner);
     let forgotten = state.ended.iter().any(|ended| ended == session);
@@ -703,17 +708,18 @@ fn no_such_session() -> Response {
 }
 
 async fn resume(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
-    match known(&broker, "/resume", &headers, &body) {
+    let mut state = broker.state();
+    match known(&mut state, "/resume", &headers, &body) {
         // The broker ends one that is over as it says that it does not have it, and the
         // client, told so, asks for no end (`Carried` in
         // `crates/zae-tunnel-client/src/session.rs`). A client that closes its session asks
-        // so when its connection is lost before it hears that the agent ended it.
-        Ok(session) if broker.state().over.contains(&session) => {
-            broker.state().ended.push(session);
+        // to resume it when its connection is lost before it hears that the agent ended it.
+        Ok(session) if state.over.contains(&session) => {
+            state.forget(session);
             no_such_session()
         }
         Ok(session) => {
-            let stream_url = broker.state().stream(&session);
+            let stream_url = state.stream(&session);
             let token = format!("a-further-token-of-{session}");
             json!({"stream_url": stream_url, "token": token})
                 .to_string()
@@ -724,13 +730,12 @@ async fn resume(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -
 }
 
 async fn terminate(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
-    match known(&broker, "/terminate", &headers, &body) {
+    let mut state = broker.state();
+    match known(&mut state, "/terminate", &headers, &body) {
         // One that is over is ended too, as AWS ends one that stays `Terminating`
         // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 2).
         Ok(session) => {
-            let mut state = broker.state();
-            state.end(&session);
-            state.ended.push(session.clone());
+            state.forget(session.clone());
             json!({"session": session}).to_string().into_response()
         }
         Err(refusal) => refusal,
