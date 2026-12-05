@@ -15,7 +15,8 @@ use crate::{
 /// How much of a stream may be on its way, or unread, at once. A stream carries at
 /// most this much a round trip, so yamux's own 256 KiB held one to 13 MB/s over the
 /// 20 ms round trip to AWS's session service. With 2 MiB the session layer's window
-/// limits it instead (`docs/research/2026-12-05-where-a-transfer-spends-its-time.md`).
+/// limits it instead (`docs/research/2026-12-05-where-a-transfer-spends-its-time.md`,
+/// "Answer").
 const WINDOW: u32 = 2 << 20;
 
 /// What one end allows the other.
