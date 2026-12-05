@@ -1145,13 +1145,11 @@ fn what_an_end_holds_of_streams_nobody_reads_stays_under_the_sessions_budget() {
     for end in [End::Client, End::Agent] {
         let mut cores = TwoTunnels::open(Settings::default());
         // As many as the client may open beside its reserved stream.
-        let held = hold_streams(&mut cores, end, STREAMS - 1);
+        let count = STREAMS - 1;
+        let held = hold_streams(&mut cores, end, count);
         assert!(held <= SESSION_BUDGET, "{end:?} sent {held} bytes");
-        // The streams took all of the budget that their windows could grow into.
-        assert!(
-            held > SESSION_BUDGET - STREAM_WINDOW,
-            "{end:?} sent {held} bytes"
-        );
+        // Their windows grew past the first, into the budget.
+        assert!(held > count * FIRST_WINDOW, "{end:?} sent {held} bytes");
     }
 }
 
@@ -1159,11 +1157,9 @@ fn what_an_end_holds_of_streams_nobody_reads_stays_under_the_sessions_budget() {
 fn a_stream_that_is_read_goes_on_when_the_sessions_budget_is_held_by_streams_nobody_reads() {
     for (end, other) in [(End::Client, End::Agent), (End::Agent, End::Client)] {
         let mut cores = TwoTunnels::open(Settings::default());
-        let held = hold_streams(&mut cores, end, STREAMS - 2);
-        assert!(
-            held > SESSION_BUDGET - STREAM_WINDOW,
-            "{end:?} sent {held} bytes"
-        );
+        let count = STREAMS - 2;
+        let held = hold_streams(&mut cores, end, count);
+        assert!(held > count * FIRST_WINDOW, "{end:?} sent {held} bytes");
 
         let read = assert_opened(&mut cores, "web");
         let bytes = payload(4 * STREAM_WINDOW);

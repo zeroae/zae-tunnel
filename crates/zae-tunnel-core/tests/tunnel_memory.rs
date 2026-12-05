@@ -106,8 +106,8 @@ fn memory_is_bounded() {
         )));
         assert_eq!(raw.core.events[1..], [over]);
     });
-    // What they hold is about 2.4 times the window: 4,980,900 bytes for 2 MiB, and
-    // 626,339 for 256 KiB.
+    // What they hold is about 2.4 times the stream's window: 626,339 bytes for the
+    // first, of 256 KiB, and 4,980,900 when it had 2 MiB from the first frame.
     assert!(unknown < 3 * FIRST_WINDOW, "grants held {unknown}");
 
     // A driver that does not take what comes out.

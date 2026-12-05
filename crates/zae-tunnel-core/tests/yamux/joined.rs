@@ -294,7 +294,7 @@ fn fill(pair: &mut Pair, stream: StreamId) -> usize {
 }
 
 #[test]
-fn a_larger_window_goes_out_once_half_of_the_first_was_read() {
+fn a_window_doubles_each_time_half_of_it_was_read_up_to_the_larger() {
     let mut pair = growing(64 * 1024 * 1024);
     let stream = pair.client.open().unwrap();
     // A stream that is not read yet keeps the window every stream starts with.
@@ -305,26 +305,8 @@ fn a_larger_window_goes_out_once_half_of_the_first_was_read() {
     assert_eq!(back, frame(1, 2, 1, 0, b""));
     pair.client.receive(&back);
 
-    let bytes = pattern(2 * 1024 * 1024);
-    let mut written = 0;
-    while let count @ 1.. = pair.client.write(stream, &bytes[written..]).unwrap() {
-        written += count;
-        pair.carry();
-    }
-    let mut received = read(&mut pair.server, stream);
-    assert_eq!(received.len(), WINDOW);
-    assert_eq!(sent(&mut pair.server), frame(1, 0, 1, 1024 * 1024, b""));
-
-    pair.client.receive(&frame(1, 0, 1, 1024 * 1024, b""));
-    pair.carry();
-    while let count @ 1.. = pair.client.write(stream, &bytes[written..]).unwrap() {
-        written += count;
-        pair.carry();
-    }
-    pair.carry();
-    received.extend(read(&mut pair.server, stream));
-    assert_eq!(received.len(), WINDOW + 1024 * 1024);
-    assert!(received == bytes[..WINDOW + 1024 * 1024]);
+    let windows = [0; 4].map(|_| fill(&mut pair, stream));
+    assert_eq!(windows, [WINDOW, 2 * WINDOW, 4 * WINDOW, 4 * WINDOW]);
 }
 
 #[test]
@@ -344,6 +326,27 @@ fn windows_grow_no_further_than_the_budget_lets_them() {
     assert!(events(&mut pair.server).contains(&Event::Reset(first)));
     assert_eq!(fill(&mut pair, second), WINDOW);
     assert_eq!(fill(&mut pair, second), WINDOW + WINDOW / 2);
+}
+
+#[test]
+fn a_budget_below_the_first_windows_of_its_streams_counts_as_theirs() {
+    // More streams than the budget that is the default has first windows for.
+    let limits = Limits {
+        window: 1024 * 1024,
+        streams: 300,
+        ..Limits::default()
+    };
+    let mut pair = Pair {
+        client: Multiplexer::client(limits),
+        server: Multiplexer::server(limits),
+    };
+    let streams: Vec<_> = (0..300).map(|_| pair.client.open().unwrap()).collect();
+    assert_eq!(pair.client.open(), Err(Error::TooManyStreams));
+    pair.carry();
+    // Every one has its first window, and none has room to grow.
+    for stream in streams {
+        assert_eq!([0; 2].map(|_| fill(&mut pair, stream)), [WINDOW; 2]);
+    }
 }
 
 #[test]
