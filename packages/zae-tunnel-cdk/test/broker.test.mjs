@@ -378,6 +378,17 @@ test("a page signs in with a listed redirect, beside the command line's", () => 
   ]);
 });
 
+test("a page that signs out comes back to its listed redirect, beside the command line's ports", () => {
+  const { resources } = deployment({ props: pages });
+  const client = only(resources, "AWS::Cognito::UserPoolClient");
+
+  assert.deepEqual(client.LogoutURLs, [
+    ...SIGNED_OUT,
+    "https://app.example.com/signed-in",
+    "http://localhost:8080/",
+  ]);
+});
+
 test("a redirect that is not a page's is refused", () => {
   const refused = [
     // What a page on the network is sent there, anyone on the way reads.

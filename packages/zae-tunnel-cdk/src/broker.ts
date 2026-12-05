@@ -70,9 +70,12 @@ export interface BrokerProps {
   readonly domains?: BrokerDomain[];
 
   /**
-   * The addresses a page may be sent back to once its person has signed in:
-   * `https://app.example.com/signed-in`. A page on the machine's own loopback
-   * address may use `http`, and any port.
+   * The addresses a page may be sent back to once its person has signed in, or signed
+   * out: `https://app.example.com/signed-in`. A page on the machine's own loopback
+   * address may use `http`. Cognito sends a sign-in back to such a page at any port,
+   * but a sign-out only at the port listed
+   * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+   * test deployment").
    *
    * @default - the command line's loopback redirect only
    */
@@ -616,7 +619,10 @@ export class Broker extends Construct {
           "http://127.0.0.1/callback",
           ...(props.pageRedirects ?? []).map(redirect),
         ],
-        logoutUrls: SIGNED_OUT,
+        logoutUrls: [
+          ...SIGNED_OUT,
+          ...(props.pageRedirects ?? []).map(redirect),
+        ],
       },
     });
     // Left out, Cognito also lets a client send a person's password.
