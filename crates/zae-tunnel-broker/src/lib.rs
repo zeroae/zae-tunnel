@@ -19,6 +19,7 @@
 //!     "authorization_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/authorize",
 //!     "token_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/token",
 //!     "revocation_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/oauth2/revoke",
+//!     "logout_endpoint": "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com/logout",
 //!     "jwks_uri": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example/.well-known/jwks.json",
 //!     "scopes_supported": ["https://tunnel.example.com/broker"],
 //!     "response_types_supported": ["code"],
@@ -39,7 +40,11 @@
 //!   its own addresses.
 //! - `authorization_server` is RFC 8414 metadata for the user pool. At its
 //!   `revocation_endpoint` a client that signs out revokes its refresh token
-//!   (RFC 7009).
+//!   (RFC 7009). `logout_endpoint` is a member of ours: the pool's sign-out page,
+//!   which a client that signs out opens in the browser to end the pool's session
+//!   there. It takes Cognito's own parameters, `client_id` and `logout_uri`, and
+//!   `logout_uri` is `http://127.0.0.1:<any port>/signed-out`. It is not OpenID's
+//!   `end_session_endpoint`, whose parameters are others.
 //!
 //! A sign-in says which broker it is for: the client asks with the broker's URL as it
 //! was given, an origin with no slash at the end, as RFC 8707's `resource`. The access
@@ -770,6 +775,7 @@ impl Broker {
                 "authorization_endpoint": format!("{address}/oauth2/authorize"),
                 "token_endpoint": format!("{address}/oauth2/token"),
                 "revocation_endpoint": format!("{address}/oauth2/revoke"),
+                "logout_endpoint": format!("{address}/logout"),
                 "jwks_uri": format!("{issuer}/.well-known/jwks.json"),
                 "scopes_supported": [scope],
                 "response_types_supported": ["code"],
