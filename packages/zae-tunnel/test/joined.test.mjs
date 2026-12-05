@@ -516,6 +516,50 @@ test("a session that clients share lasts while any of them has it, and its strea
   await assert.rejects(rest(stream), { name: "session lost" });
 });
 
+test("a client that is closed ends no session another client of the person's is joining", async (t) => {
+  const { deployment, clientOf } = await ends(t);
+  const first = clientOf("ann");
+  const stream = await first.connect("home", "echo");
+  // The joining client's second token, asked for once it holds the session, waits.
+  let calls = 0;
+  let answer;
+  const held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  let asked;
+  const askedTwice = new Promise((resolve) => {
+    asked = resolve;
+  });
+  const ann = token("ann", "ann");
+  const joining = new Client(deployment.url, async () => {
+    calls += 1;
+    if (calls !== 2) return ann;
+    asked();
+    await held;
+    return ann;
+  });
+  t.after(() => joining.close());
+
+  const second = joining.connect("home", "echo");
+  await askedTwice;
+  first.close();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  answer();
+  const joined = await second;
+
+  assert.deepEqual(
+    await echo(joined, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  assert.equal(deployment.asked["/sessions"].length, 1);
+  assert.deepEqual(deployment.asked["/terminate"], []);
+  // The closed client's stream goes on in the session that the other has.
+  assert.deepEqual(
+    await echo(stream, Buffer.from("still")),
+    Buffer.from("still"),
+  );
+});
+
 test("each client keeps a shared session for its own idle limit, and a stream holds it while no client does", async (t) => {
   const { deployment, clientOf } = await ends(t);
   const lasting = clientOf("ann");

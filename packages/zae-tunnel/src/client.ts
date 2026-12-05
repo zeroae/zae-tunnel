@@ -506,7 +506,7 @@ export class Client {
     await Promise.all([
       closed,
       ...[...sessions].map((session) =>
-        session.isKept ? session.cap() : session.close(),
+        session.heldByNoOpenClient ? session.close() : session.cap(),
       ),
     ]);
   }

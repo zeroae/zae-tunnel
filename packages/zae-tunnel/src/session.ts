@@ -49,9 +49,8 @@ export class Session {
   #granting = new Map<Caller, Map<string, Promise<void>>>();
   /** No other client is to have it from now on. */
   #unshared = false;
-  /** How many hold it, of which how many clients keep it. */
+  /** How many hold it: clients that keep it, streams, and clients joining it. */
   #holds = 0;
-  #keepers = 0;
   /** What each client kept of it, whose rate caps it has. */
   #kept = new Set<Kept>();
   /** The rate cap that it has. */
@@ -171,15 +170,19 @@ export class Session {
     };
   }
 
-  /** Whether a client other than those that let go of it keeps it. */
-  get isKept(): boolean {
-    return this.#keepers > 0;
+  /**
+   * Whether nothing holds it but the streams of clients that are closed: no client that
+   * is open keeps it, uses it, or is joining it.
+   */
+  get heldByNoOpenClient(): boolean {
+    let uses = 0;
+    for (const kept of this.#kept) if (kept.user.closed) uses += kept.uses;
+    return this.#holds === uses;
   }
 
   /** A client keeps it, and lets go once nobody used it for so many milliseconds. */
   keep(user: User, idleLimit: number | null): Kept {
     const kept = new Kept(this, user, idleLimit, this.hold());
-    this.#keepers += 1;
     this.#kept.add(kept);
     this.cap();
     return kept;
@@ -187,7 +190,6 @@ export class Session {
 
   /** A client let go of it. */
   letGo(kept: Kept): void {
-    this.#keepers -= 1;
     if (kept.uses === 0 && kept.user.closed) this.#kept.delete(kept);
   }
 
