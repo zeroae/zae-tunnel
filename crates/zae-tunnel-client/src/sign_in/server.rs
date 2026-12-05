@@ -316,7 +316,8 @@ impl Server {
 
     /// The address that ends the user pool's session in the browser, and sends it back
     /// to `back`. Its parameters are Cognito's own, which take only `back` as it is
-    /// registered.
+    /// registered (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`,
+    /// section 3 and "Measured on the test deployment").
     pub(super) fn logout(&self, back: &Url) -> Result<Url, Error> {
         let Some(endpoint) = &self.logout_endpoint else {
             return Err(Error::BrokerUnreachable(format!(

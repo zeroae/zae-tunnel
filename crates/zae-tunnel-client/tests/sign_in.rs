@@ -5,7 +5,7 @@ mod stand_in;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stand_in::{Deployment, files, get, merge, sign_in_at, sign_out_at, try_get};
+use stand_in::{Deployment, files, get, get_with, merge, sign_in_at, sign_out_at, try_get};
 use tempfile::TempDir;
 use tokio::{
     net::{TcpSocket, TcpStream},
@@ -876,13 +876,11 @@ async fn signing_out_removes_the_file_and_forgets_the_token() {
         // To sign out when nobody is signed in is no error.
         sign_in.sign_out_in_browser().await.unwrap();
     }
-    // Once to revoke it. Each sign-out sends the browser to the sign-out page.
+    // Once to revoke it. Each sign-out reads the document once, and sends the browser
+    // to the sign-out page.
     let asked = &deployment.state().asked[asked..];
-    let sign_out_page = [DOCUMENT, LOGOUT];
-    assert_eq!(
-        asked,
-        [&[DOCUMENT, REVOKE][..], &sign_out_page.repeat(3)].concat()
-    );
+    let nobody = [DOCUMENT, LOGOUT].repeat(2);
+    assert_eq!(asked, [&[DOCUMENT, REVOKE, LOGOUT][..], &nobody].concat());
 }
 
 #[tokio::test]
@@ -943,6 +941,29 @@ async fn signing_out_ends_the_sign_in_in_the_browser_at_the_user_pools_sign_out_
     assert_eq!(page.status, 200);
     assert!(page.text.contains("signed you out"), "{page:?}");
     assert_eq!(files(machine.folder.path()), []);
+}
+
+#[tokio::test]
+async fn only_the_browsers_page_ends_the_wait_and_not_what_another_page_loads() {
+    let (deployment, machine) = signed_in().await;
+    let back = signed_out_addresses(&deployment)[0].clone();
+
+    let (open, opened) = oneshot::channel();
+    let open = |address: &str| open.send(address.to_owned()).unwrap();
+    let (signed_out, (image, page)) = tokio::join!(machine.sign_in.sign_out(open), async {
+        opened.await.unwrap();
+        // Another page that loads it as an image, while the browser is on its way.
+        let image = get_with(&back, &[("sec-fetch-dest", "image")]).await;
+        let browser = [
+            ("sec-fetch-dest", "document"),
+            ("sec-fetch-mode", "navigate"),
+        ];
+        (image, get_with(&back, &browser).await)
+    });
+
+    signed_out.unwrap();
+    assert_eq!(image.status, 404, "{image:?}");
+    assert_eq!(page.status, 200, "{page:?}");
 }
 
 #[tokio::test]
@@ -1010,7 +1031,8 @@ async fn a_browser_that_does_not_come_back_is_said_and_the_file_is_removed() {
     let error = machine.sign_in.sign_out(open).await.unwrap_err();
 
     let reason = error.to_string();
-    let said = "the browser's sign-in may still hold: the browser did not come back";
+    let said =
+        "the browser's sign-in may still hold: the browser did not come back within 2 minutes";
     assert!(reason.contains(said), "{reason}");
     assert!(!reason.contains("refresh token"), "{reason}");
     assert_eq!(files(machine.folder.path()), []);

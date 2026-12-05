@@ -9,7 +9,10 @@ use std::{
     collections::HashMap,
     net::SocketAddr,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU16, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -115,13 +118,7 @@ impl Deployment {
     pub async fn start() -> Deployment {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        // Ports of its own, which were free a moment ago, as a deployment's are fixed.
-        let mut signed_out = Vec::new();
-        for _ in 0..3 {
-            let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            signed_out.push(port.local_addr().unwrap().port());
-        }
-        let signed_out: Vec<_> = (signed_out.iter())
+        let signed_out: Vec<_> = (signed_out_ports().iter())
             .map(|port| format!("http://127.0.0.1:{port}/signed-out"))
             .collect();
         let state = Arc::new(Mutex::new(State {
@@ -217,6 +214,31 @@ impl Deployment {
         let waited = timeout(Duration::from_secs(20), waited).await;
         waited.unwrap_or_else(|_| panic!("{path} was not asked for {times} times"));
     }
+}
+
+/// Three ports for a deployment's sign-out to come back to, as a deployment's are fixed:
+/// free a moment ago, given to no other deployment of this process, and below the
+/// ports a system picks for a connection (from 32768 on Linux, from 49152 on Windows
+/// and macOS), so that no other test's connection comes to hold one.
+fn signed_out_ports() -> Vec<u16> {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = || {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        20_000 + ((std::process::id() ^ nanos) % 10_000) as u16
+    };
+    let _ = NEXT.compare_exchange(0, start(), Ordering::SeqCst, Ordering::SeqCst);
+    let mut ports = Vec::new();
+    while ports.len() < 3 {
+        let port = NEXT.fetch_add(1, Ordering::SeqCst);
+        assert!(port < 32_768, "no ports are left for sign-outs");
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            ports.push(port);
+        }
+    }
+    ports
 }
 
 /// The network in front of the deployment.
@@ -457,7 +479,9 @@ impl State {
 
     /// The sign-out page, which sends the browser back only to a sign-out URL as it is
     /// registered, port and all, with nothing added, and otherwise to a page that says
-    /// "Invalid request" (as Cognito does, measured on 2026-12-05).
+    /// "Invalid request", as Cognito does
+    /// (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+    /// test deployment").
     fn logout(&mut self, query: &str) -> Response {
         let asked = parameters(query);
         self.logouts.push(asked.clone());
@@ -649,12 +673,24 @@ pub async fn get(url: &str) -> Page {
 }
 
 pub async fn try_get(url: &str) -> std::io::Result<Page> {
+    try_get_with(url, &[]).await
+}
+
+/// Asks for a page with these headers too, as a browser sends them for what it loads.
+pub async fn get_with(url: &str, headers: &[(&str, &str)]) -> Page {
+    try_get_with(url, headers).await.unwrap()
+}
+
+async fn try_get_with(url: &str, headers: &[(&str, &str)]) -> std::io::Result<Page> {
     let url = Url::parse(url).unwrap();
     let (host, port) = (url.host_str().unwrap(), url.port().unwrap());
     let mut stream = TcpStream::connect((host, port)).await?;
     let path = &url[url::Position::BeforePath..];
+    let headers: String = (headers.iter())
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
     let request =
-        format!("GET {path} HTTP/1.1\r\nhost: {host}:{port}\r\nconnection: close\r\n\r\n");
+        format!("GET {path} HTTP/1.1\r\nhost: {host}:{port}\r\n{headers}connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await?;

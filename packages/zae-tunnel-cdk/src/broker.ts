@@ -178,8 +178,10 @@ const MOST_DOMAINS = 9;
 /**
  * Where the browser comes back to once a sign-out has ended Cognito's session in it,
  * so that the command line knows it did. Cognito takes a sign-out URL only as it is
- * registered, port and all, unlike a callback URL (measured on 2026-12-05), so the
- * command line listens on the first of these ports that is free.
+ * registered, port and all, unlike a callback URL, so the command line listens on the
+ * first of these ports that is free
+ * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+ * test deployment").
  */
 const SIGNED_OUT = [21894, 26631, 30413].map(
   (port) => `http://127.0.0.1:${port}/signed-out`,

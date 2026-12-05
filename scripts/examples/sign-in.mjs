@@ -100,9 +100,10 @@ export async function codeOnPage(address, username, password) {
  * Goes to `address`, the sign-out page that `zae-tunnel sign-out` printed, as a browser
  * does, and to the command line's loopback address it sends the run back to.
  *
- * Measured against the test deployment on 2026-12-05: `/logout` answers a 302 to
- * `logout_uri` when it is one of the app client's sign-out URLs, as it is registered,
- * and otherwise to `/login`, which answers 400.
+ * `/logout` answers a 302 to `logout_uri` when it is one of the app client's sign-out
+ * URLs, as it is registered, and otherwise to `/login`, which answers 400
+ * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+ * test deployment").
  */
 export async function signOutOnPage(address) {
   const signal = () => AbortSignal.timeout(PATIENCE);

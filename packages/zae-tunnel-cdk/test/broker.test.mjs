@@ -322,8 +322,9 @@ test("a person who signs out can revoke their refresh token", () => {
 test("a person who signs out ends the browser's sign-in, which comes back to the command line", () => {
   const client = only(deployment().resources, "AWS::Cognito::UserPoolClient");
 
-  // Cognito takes a sign-out URL only as it is registered, port and all (measured on
-  // 2026-12-05), so the command line has a few ports to choose from.
+  // Cognito takes a sign-out URL only as it is registered, port and all, so the command
+  // line has a few ports to choose from (docs/research/2026-12-05-ending-a-cognito-
+  // browser-session.md, "Measured on the test deployment").
   assert.deepEqual(client.LogoutURLs, SIGNED_OUT);
 });
 

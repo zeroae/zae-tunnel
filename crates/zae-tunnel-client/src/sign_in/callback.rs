@@ -90,12 +90,20 @@ impl SignedOut {
         &self.address
     }
 
-    /// Waits for the browser to come back. Nothing it brings is read: the user pool
-    /// sends it here with nothing (measured on 2026-12-05).
+    /// Waits for the browser to come back. The user pool sends it here with nothing
+    /// that ties it to this sign-out (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`,
+    /// "Measured on the test deployment"), so any program on this machine
+    /// can end the wait. What another page loads, such as an image, does not: a browser
+    /// says what it loads in `Sec-Fetch-Dest`, and only a page is the browser coming
+    /// back.
     pub(super) async fn back(self) {
         let path = self.address.path().to_owned();
         wait(self.listener, move |request| {
-            if request.method() != Method::GET || request.uri().path() != path {
+            let loads = request.headers().get("sec-fetch-dest");
+            if request.method() != Method::GET
+                || request.uri().path() != path
+                || loads.is_some_and(|loads| loads != "document")
+            {
                 return Err((StatusCode::NOT_FOUND, "Nothing is here."));
             }
             Ok((

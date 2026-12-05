@@ -48,12 +48,13 @@
 //!   (RFC 7009). `logout_endpoint` is a member of ours: the pool's sign-out page,
 //!   which a client that signs out opens in the browser to end the pool's session
 //!   there. It takes Cognito's own parameters, `client_id` and `logout_uri`, and not
-//!   those of OpenID's `end_session_endpoint`.
+//!   those of OpenID's `end_session_endpoint`
+//!   (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, section 3).
 //! - `post_logout_redirect_uris` are the app client's sign-out URLs, as OpenID names
 //!   a client's: where the browser comes back to, as `logout_uri`, once the pool's
 //!   session in it has ended. Cognito takes one only as it is registered, port and
-//!   all (measured on 2026-12-05), so a command line listens on the first whose port
-//!   is free.
+//!   all (the same note, "Measured on the test deployment"), so a command line
+//!   listens on the first whose port is free.
 //!
 //! A sign-in says which broker it is for: the client asks with the broker's URL as it
 //! was given, an origin with no slash at the end, as RFC 8707's `resource`. The access
