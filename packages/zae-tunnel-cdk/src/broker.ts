@@ -603,6 +603,9 @@ export class Broker extends Construct {
           "http://127.0.0.1/callback",
           ...(props.pageRedirects ?? []).map(redirect),
         ],
+        // Where the browser comes back to once a sign-out has ended Cognito's session
+        // in it, so that the command line knows it did.
+        logoutUrls: ["http://127.0.0.1/signed-out"],
       },
     });
     // Left out, Cognito also lets a client send a person's password.

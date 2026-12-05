@@ -312,6 +312,12 @@ test("a person who signs out can revoke their refresh token", () => {
   assert.equal(client.EnableTokenRevocation, true);
 });
 
+test("a person who signs out ends the browser's sign-in, which comes back to the command line", () => {
+  const client = only(deployment().resources, "AWS::Cognito::UserPoolClient");
+
+  assert.deepEqual(client.LogoutURLs, ["http://127.0.0.1/signed-out"]);
+});
+
 test("the sign-in address is unique to the stack and does not show the account", () => {
   const { resources } = deployment({ env: { account: "111122223333" } });
   const { Domain } = only(resources, "AWS::Cognito::UserPoolDomain");
