@@ -77,6 +77,35 @@ test("the program and the client hold nothing that reads AWS credentials", () =>
   }
 });
 
+test("every note in docs/ that the code points to is there", () => {
+  const sources = run(
+    "git",
+    "ls-files",
+    "--",
+    "crates",
+    "packages",
+    "examples",
+  );
+  const pointers = sources
+    .split("\n")
+    .filter((path) => /\.(rs|ts|mjs|js|py)$/.test(path))
+    .flatMap((path) =>
+      [...read(path).matchAll(/docs\/[\w./-]+\.md/g)].map(([note]) => ({
+        path,
+        note,
+      })),
+    );
+  assert.ok(
+    pointers.some(({ note }) => note.startsWith("docs/research/")),
+    "the code points to no research note",
+  );
+  const tracked = new Set(run("git", "ls-files", "--", "docs").split("\n"));
+  assert.deepEqual(
+    pointers.filter(({ note }) => !tracked.has(note)),
+    [],
+  );
+});
+
 test("every package is packed with the declared version, the licence and its holder", (t) => {
   const packed = mkdtempSync(join(tmpdir(), "zae-tunnel-pack-"));
   t.after(() => rmSync(packed, { recursive: true }));

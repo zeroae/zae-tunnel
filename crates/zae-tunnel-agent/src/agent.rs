@@ -48,7 +48,8 @@ pub struct Settings {
     /// How long the client of a session with the tunnel layer may not be heard before the
     /// agent ends the session. A client that is there pings, and gives a session up after
     /// 25 minutes of not hearing the agent; one may be suspended for less than 20 minutes
-    /// and come back.
+    /// and come back. AWS does not end a session whose client is gone while the agent
+    /// holds its channel: `docs/research/2026-12-04-aws-session-behaviour.md`.
     pub unheard: Duration,
     /// How long the service has to act on each step of a session's close.
     pub settle: Duration,
