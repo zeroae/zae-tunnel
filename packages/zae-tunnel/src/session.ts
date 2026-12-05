@@ -166,7 +166,8 @@ export class Session {
       if (!held) return;
       held = false;
       this.#holds -= 1;
-      if (this.#holds === 0) this.close();
+      // Whoever closes the client hears of a close that failed.
+      if (this.#holds === 0) this.close().catch(() => {});
     };
   }
 
@@ -327,8 +328,17 @@ export class Session {
       this.#closing = new Promise((resolve) => {
         goodbye = resolve;
       });
-      this.#driver.close();
-      goodbye(this.#goodbye());
+      try {
+        this.#driver.close();
+        goodbye(this.#goodbye());
+      } catch (error) {
+        // It is ended all the same; whoever waits for it learns why it was not cleanly.
+        goodbye(
+          this.#goodbye().then(() => {
+            throw error;
+          }),
+        );
+      }
     }
     return this.#closing;
   }

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createServer, connect as tcp } from "node:net";
 import { test } from "node:test";
+import { Driver } from "../dist/driver.js";
 import { Client } from "../dist/index.js";
 import { Deployment, TOKEN, token } from "./stand-in.mjs";
 
@@ -170,6 +171,35 @@ test("a session is kept until its client is closed, which ends it at both ends",
     message: "the client is closed",
   });
   assert.equal(deployment.asked["/sessions"].length, 1);
+});
+
+test("a session whose driver fails to close is still ended, and its close says why", async (t) => {
+  const { deployment, client } = await ends(t);
+  const close = Driver.prototype.close;
+  t.after(() => {
+    Driver.prototype.close = close;
+  });
+  Driver.prototype.close = function () {
+    Driver.prototype.close = close;
+    close.call(this);
+    throw new Error("the core trapped");
+  };
+
+  await client.connect("home", "echo");
+  let timer;
+  const closed = await Promise.race([
+    client.close().then(
+      () => "closed",
+      (error) => error.message,
+    ),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve("hung"), 10_000);
+    }),
+  ]);
+  clearTimeout(timer);
+
+  assert.equal(closed, "the core trapped");
+  assert.deepEqual(deployment.asked["/terminate"], [{ session: "session-1" }]);
 });
 
 test("a stream goes on over the session's next connection when one drops", async (t) => {
