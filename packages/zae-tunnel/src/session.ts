@@ -331,9 +331,14 @@ export class Session {
         caller = each;
         break;
       } catch (error) {
-        // The broker does not have it, as the person's.
+        // The broker does not have it, as the person's of this client's token.
         if (isTunnelError(error, "session lost")) gone = true;
-        // A token that does not hold now may hold later; the agent keeps the session.
+        // What else the broker answers it would answer each; the agent keeps the
+        // session. Another client's token may hold where this one's does not now, and
+        // this one may hold later.
+        else if (!isTunnelError(error, "sign-in needed")) {
+          return driver.disconnected();
+        }
       }
     }
     if (resumed === undefined || caller === undefined) {
@@ -395,7 +400,7 @@ export class Session {
     if (this.#gone) return;
     // AWS ends one that nothing crosses, where no client can have it ended.
     for (const caller of this.#inTurn()) {
-      if (await terminate(caller, this.id)) return;
+      if (!(await terminate(caller, this.id))) return;
     }
   }
 
@@ -666,21 +671,22 @@ async function openStream(
 }
 
 /**
- * Has the broker end a session, as far as that can be done, and says whether it did, or
- * has it no more.
+ * Has the broker end a session, as far as that can be done, and says whether the
+ * client's sign-in did not hold, where another client's may.
  */
 export async function terminate(
   caller: Caller,
   session: string,
 ): Promise<boolean> {
   try {
-    return await Promise.race([
-      caller.call("POST", "/terminate", { session }).then(() => true),
-      sleep(TERMINATING).then(() => false),
+    await Promise.race([
+      caller.call("POST", "/terminate", { session }),
+      sleep(TERMINATING),
     ]);
+    return false;
   } catch (error) {
-    // It ended already, as one does whose agent was told.
-    return isTunnelError(error, "session lost");
+    // What else the broker answers it would answer each, and one that ended is ended.
+    return isTunnelError(error, "sign-in needed");
   }
 }
 

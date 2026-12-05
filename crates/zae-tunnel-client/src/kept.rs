@@ -50,15 +50,16 @@ impl Life {
 
     /// A client keeps it, or opens a stream of it.
     pub(crate) fn held_by(&self, caller: &Arc<Caller>) {
-        self.holds(caller, |holds| holds + 1);
+        self.count(caller, |holds| holds + 1);
     }
 
     /// A client lets go of it, or a stream of it ends.
     pub(crate) fn let_go_by(&self, caller: &Arc<Caller>) {
-        self.holds(caller, |holds| holds.saturating_sub(1));
+        self.count(caller, |holds| holds.saturating_sub(1));
     }
 
-    fn holds(&self, caller: &Arc<Caller>, change: impl FnOnce(usize) -> usize) {
+    /// Changes how much a client holds it, which makes the client the latest to have.
+    fn count(&self, caller: &Arc<Caller>, change: impl FnOnce(usize) -> usize) {
         let mut holders = self.holders.lock().unwrap_or_else(PoisonError::into_inner);
         let at = holders
             .iter()
@@ -99,7 +100,7 @@ impl Drop for Alive {
 pub(crate) struct Kept {
     state: Mutex<State>,
     life: Arc<Life>,
-    /// The client's.
+    /// The client's, which calls the broker for the session.
     caller: Arc<Caller>,
     idle_limit: Option<Duration>,
     runtime: Handle,
