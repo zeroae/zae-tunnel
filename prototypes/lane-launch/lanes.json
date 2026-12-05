@@ -31,8 +31,17 @@
       { "id": "limits", "title": "Limits", "note": "", "tickets": [88] },
       { "id": "pairings", "title": "Pairings and canary", "note": "", "tickets": [90] }
     ] },
-    { "title": "Release", "note": "", "lanes": [
-      { "id": "release", "title": "Release", "note": "", "tickets": [91, 92, 93] }
+    { "title": "Follow-ups", "note": "from reviews and retros: one pull request per ticket, in the order given", "lanes": [
+      { "id": "fu-sessions", "kind": "follow-ups", "title": "Sessions that outlive a pause", "note": "owner decisions in #107, #122 and #105; test deployment", "tickets": [107, 122, 118, 105] },
+      { "id": "fu-shared", "kind": "follow-ups", "title": "Shared sessions", "note": "Rust and npm clients", "tickets": [120, 123] },
+      { "id": "fu-surface", "kind": "follow-ups", "title": "npm and Python surface", "note": "fetch redirects, named refusals", "tickets": [121, 106] },
+      { "id": "fu-rate", "kind": "follow-ups", "title": "Rate", "note": "40 MB/s, measured on the owner's machine", "tickets": [119] },
+      { "id": "fu-credentials", "kind": "follow-ups", "title": "Sign-out and node key", "note": "Cognito sign-out; AWS's key change", "tickets": [98, 100] },
+      { "id": "fu-flaky", "kind": "follow-ups", "title": "Flaky tests", "note": "not in E1, needs triage", "tickets": [102, 103, 124] },
+      { "id": "fu-rules", "kind": "follow-ups", "title": "The repository's own rules", "note": "not in E1, needs triage", "tickets": [108, 109, 110] }
+    ] },
+    { "title": "Release", "note": "after the E1 follow-ups", "lanes": [
+      { "id": "release", "title": "Release", "note": "", "tickets": [91, 92, 93], "after": ["fu-sessions", "fu-shared", "fu-surface", "fu-rate", "fu-credentials"] }
     ] }
   ]
 }

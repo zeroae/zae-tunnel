@@ -3,9 +3,14 @@
 
   serve.py            serve the page on 127.0.0.1, port from lanes.json or LANES_PORT
 
-Each load asks GitHub for the spec's tickets (state, blockers, pull requests) and
-T3 Code for the lane workflow's runs, and draws the lanes from lanes.json with
-that. The page asks again every 30 seconds.
+Each load asks GitHub for the spec's tickets (state, blockers, pull requests),
+and for the follow-ups (issues labelled origin:review or origin:retro, which are
+not sub-issues of the spec), and T3 Code for the lane workflow's runs, and draws
+the lanes from lanes.json with that. The page asks again every 30 seconds.
+
+A lane of `"kind": "follow-ups"` is built one ticket at a time, one pull request
+each, in its order (the workflow runs foresight:implement on each). A lane's
+`"after"` names lanes it waits for although no ticket blocks it.
 
   GET  /        the page
   GET  /board   the graph alone, which the page swaps in
@@ -50,21 +55,21 @@ LIVE = re.compile(r"test deployment|real service|real deployment|against the rea
 OWNER_STEP = re.compile(r"^Live step at merge:\s*(?!none\b)\S", re.M)
 
 QUERY = """
-query($owner: String!, $name: String!, $spec: Int!) {
+fragment ticket on Issue {
+  number title state body url
+  blockedBy(first: 50) { nodes { number state } }
+  closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
+    nodes { number state url isDraft }
+  }
+}
+query($owner: String!, $name: String!, $spec: Int!, $followups: String!) {
   repository(owner: $owner, name: $name) {
     issue(number: $spec) {
       title
-      subIssues(first: 100) {
-        nodes {
-          number title state body url
-          blockedBy(first: 50) { nodes { number state } }
-          closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
-            nodes { number state url isDraft }
-          }
-        }
-      }
+      subIssues(first: 100) { nodes { ...ticket } }
     }
   }
+  search(query: $followups, type: ISSUE, first: 100) { nodes { ...ticket } }
 }
 """
 
@@ -93,13 +98,20 @@ class Kept:
             return self.value, self.problem
 
 
+FOLLOW_UPS = f'repo:{OWNER}/{NAME} is:issue label:"origin:review","origin:retro"'
+
+
 def ask_tickets() -> dict:
-    out = run(GH, "api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={OWNER}", "-F", f"name={NAME}", "-F", f"spec={SPEC}")
-    issue = json.loads(out)["data"]["repository"]["issue"]
+    out = run(GH, "api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={OWNER}", "-F", f"name={NAME}", "-F", f"spec={SPEC}",
+              "-f", f"followups={FOLLOW_UPS}")
+    data = json.loads(out)["data"]
+    issue = data["repository"]["issue"]
     tickets = {}
-    for node in issue["subIssues"]["nodes"]:
+    spec_nodes = issue["subIssues"]["nodes"]
+    for node in spec_nodes + [n for n in data["search"]["nodes"] if n and n["number"] not in {s["number"] for s in spec_nodes}]:
         body = node["body"] or ""
         tickets[node["number"]] = {
+            "follow_up": node not in spec_nodes,
             "number": node["number"],
             "title": node["title"],
             "url": node["url"],
@@ -150,11 +162,17 @@ def longest_chain(tickets: dict) -> list[int]:
         at = max(before, key=of)
 
 
+def lane_done(lane: dict, tickets: dict) -> bool:
+    mine = [tickets[n] for n in lane["tickets"] if n in tickets]
+    return bool(mine) and not any(t["open"] for t in mine)
+
+
 def lane_state(lane: dict, tickets: dict, runs: list[dict]) -> dict:
     mine = [tickets[n] for n in lane["tickets"] if n in tickets]
     missing = [n for n in lane["tickets"] if n not in tickets]
     inside = set(lane["tickets"])
     waits = sorted({b for t in mine if t["open"] for b in t["open_blockers"] if b not in inside})
+    after = [l for l in LANES if l["id"] in lane.get("after", []) and not lane_done(l, tickets)]
     lane_runs = [r for r in runs if r.get("title") == run_title(lane)]
     lane_runs.sort(key=lambda r: r.get("startedAt") or "", reverse=True)
     last = lane_runs[0] if lane_runs else None
@@ -162,15 +180,16 @@ def lane_state(lane: dict, tickets: dict, runs: list[dict]) -> dict:
         status = "done"
     elif last is not None and last.get("status") in UNFINISHED:
         status = "running"
-    elif last is not None:
+    elif last is not None and lane.get("kind") != "follow-ups":
         # The run ended and the lane did not: its thread is where the work is. The
         # same lane is the same run, so a second start would do nothing.
         status = "stopped"
-    elif waits:
+    elif waits or after:
         status = "waiting"
     else:
+        # A follow-up lane whose run ended early starts again from its first open ticket.
         status = "ready"
-    return {"status": status, "waits": waits, "run": last, "missing": missing}
+    return {"status": status, "waits": waits, "after": after, "run": last, "missing": missing, "runs": len(lane_runs)}
 
 
 def ranks(lane: dict, tickets: dict) -> list[list[int]]:
@@ -219,14 +238,17 @@ def lane_card(lane: dict, tickets: dict, runs: list[dict], chain: set[int]) -> s
     count = f'{len(lane["tickets"]) - left} of {len(lane["tickets"])} closed'
     lines = []
     if state["status"] == "waiting":
-        lines.append("Waits on " + ", ".join(f"#{n}" for n in state["waits"]) + ".")
+        lines.append("Waits on " + ", ".join([f"#{n}" for n in state["waits"]] + [l["title"] for l in state["after"]]) + ".")
     if state["missing"]:
-        lines.append("Not under the spec any more: " + ", ".join(f"#{n}" for n in state["missing"]) + ".")
+        lines.append(("Not found among the follow-ups: " if lane.get("kind") == "follow-ups" else "Not under the spec any more: ") + ", ".join(f"#{n}" for n in state["missing"]) + ".")
     last = state["run"]
     if last is not None:
         detail = f': {esc(last["detail"])}' if last.get("detail") else ""
         lines.append(f'Run <code>{esc(last["runId"][:8])}</code> {esc(last["status"])}{detail}')
     buttons = ""
+    if state["status"] == "ready" and lane.get("kind") == "follow-ups" and last is not None:
+        first = next(n for n in lane["tickets"] if n in tickets and tickets[n]["open"])
+        lines.append(f"Its last run ended with tickets open. Start goes on from #{first}, in a new thread.")
     if state["status"] == "ready":
         buttons = (f'<div class="act"><button class="go" data-start="{esc(lane["id"])}">Start this lane</button>'
                    f'<button data-dry="{esc(lane["id"])}">Dry run</button></div>')
@@ -251,10 +273,14 @@ def board() -> str:
     tickets, runs = spec["tickets"], runs or []
     chain = longest_chain(tickets)
     placed = {n for lane in LANES for n in lane["tickets"]}
-    unplaced = sorted(n for n in tickets if n not in placed)
-    closed = sum(1 for t in tickets.values() if not t["open"])
+    unplaced = sorted(n for n, t in tickets.items() if n not in placed and (t["open"] or not t["follow_up"]))
+    of_spec = [t for t in tickets.values() if not t["follow_up"]]
+    closed = sum(1 for t in of_spec if not t["open"])
+    follow = [t for t in tickets.values() if t["follow_up"]]
     out = [problems, f'<div class="summary"><b>{esc(spec["title"])}</b> <span>spec #{SPEC}</span><br>'
-           f'{closed} of {len(tickets)} tickets closed · longest chain left: {len(chain)} tickets · '
+           f'{closed} of {len(of_spec)} tickets closed · '
+           f'{sum(1 for t in follow if not t["open"])} of {len(follow)} follow-ups closed · '
+           f'longest chain left: {len(chain)} tickets · '
            f'GitHub read at {time.strftime("%H:%M:%S", time.localtime(spec["read_at"]))}</div>']
     for i, step in enumerate(CONFIG["steps"], 1):
         last = i == len(CONFIG["steps"]) and not unplaced
@@ -280,7 +306,15 @@ def hook_url() -> str:
     return origin + path
 
 
+STARTING = threading.Lock()  # two clicks at once must not both find a follow-up lane ready
+
+
 def start(lane_id: str, dry: bool) -> tuple[int, dict]:
+    with STARTING:
+        return start_locked(lane_id, dry)
+
+
+def start_locked(lane_id: str, dry: bool) -> tuple[int, dict]:
     lane = next((l for l in LANES if l["id"] == lane_id), None)
     if lane is None:
         return 404, {"problem": f"No lane named {lane_id}."}
@@ -292,10 +326,21 @@ def start(lane_id: str, dry: bool) -> tuple[int, dict]:
     state = lane_state(lane, spec["tickets"], runs or [])
     if state["status"] != "ready":
         return 409, {"problem": f"{lane['title']} is not ready (its state: {state['status']}). Nothing was started."}
-    tickets = [n for n in lane["tickets"] if n in spec["tickets"]]
-    others = sorted(set(spec["tickets"]) - set(tickets))
-    ask = {"lane": lane["id"], "title": run_title(lane), "tickets": tickets, "others": others, "spec": SPEC, "project": CONFIG["project"],
-           "branch": f"e{CONFIG['epic']}/{SPEC}-{lane['id']}", "dryRun": dry, "nonce": str(time.time_ns())}
+    every = spec["tickets"]
+    if lane.get("kind") == "follow-ups":
+        # In the lane's order, open ones only. A run of the lane is keyed by how many came
+        # before it, so a lane whose run ended early can start again.
+        tickets = [n for n in lane["tickets"] if n in every and every[n]["open"]]
+        others = []
+        branch = f"e{CONFIG['epic']}/{lane['id']}"
+        key = f"followups:{SPEC}:{lane['id']}:{state['runs']}"
+    else:
+        tickets = [n for n in lane["tickets"] if n in every]
+        others = sorted(n for n, t in every.items() if not t["follow_up"] and n not in tickets)
+        branch = f"e{CONFIG['epic']}/{SPEC}-{lane['id']}"
+        key = f"lane:{SPEC}:{lane['id']}"
+    ask = {"lane": lane["id"], "title": run_title(lane), "kind": lane.get("kind", "spec"), "tickets": tickets, "others": others,
+           "spec": SPEC, "project": CONFIG["project"], "branch": branch, "key": key, "dryRun": dry, "nonce": str(time.time_ns())}
     request = urllib.request.Request(hook_url(), data=json.dumps(ask).encode(), method="POST",
                                      headers={"content-type": "text/plain"})
     with urllib.request.urlopen(request, timeout=20) as answer:
@@ -354,7 +399,7 @@ PAGE = """<!doctype html>
     border-radius: var(--radius); padding: 8px 10px; margin-top: 4px; display: none; }
   #stamp { color: var(--muted); font-size: 12px; margin-top: 10px; }
 </style></head><body>
-<div class="proto">Prototype. "Start this lane" starts real work: a coordinator on Opus that takes the lane's tickets to one pull request.</div>
+<div class="proto">Prototype. "Start this lane" starts real work: a coordinator on Opus that takes the lane's tickets to one pull request. A follow-up lane takes its tickets one at a time, a pull request each, and waits for each merge.</div>
 <div class="legend">
   <span><span class="chip crit">#n</span> on the longest chain left</span>
   <span><span class="chip"><span class="dot"></span>#n</span> needs the live test deployment</span>
