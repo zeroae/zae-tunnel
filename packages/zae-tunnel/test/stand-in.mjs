@@ -78,6 +78,8 @@ export class Deployment {
   tunnels = [];
   /** How many seconds a grant holds. */
   grantHolds = 3600;
+  /** The mapping that its grants are for, if it is not the one that is asked for. */
+  grants = null;
   /** What crossed the client's socket, both ways: `[byClient, bytes]`. */
   crossed = [];
   /** The box's mappings: where each leads. */
@@ -141,7 +143,7 @@ export class Deployment {
     const header = { alg: "ES256", kid: "key-1" };
     const claims = {
       aud: "tunnel-1",
-      mapping,
+      mapping: this.grants ?? mapping,
       sub: "owner-1",
       cnf: { jwk: clientKey },
       protocol: "Noise_IK_25519_ChaChaPoly_SHA256",

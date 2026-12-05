@@ -288,6 +288,39 @@ test("the agent's refusals and the broker's errors reach the caller by their nam
   }
 });
 
+// Two callers start one session together, the first for a mapping that the agent refuses.
+// The agent refuses a mapping by its stream, once the session is open, so the other caller
+// reaches its own mapping through that session, and only the first is refused, by its name.
+// In the second, the start's grant is for the other caller's mapping, which asks for none;
+// the refused caller asks for one again, and is given another that is not for its mapping.
+for (const [refusal, refused, grants, granted] of [
+  ["mapping unknown", "ghost", null, ["echo"]],
+  ["mapping not allowed", "http", "echo", ["http"]],
+]) {
+  test(`a ${refusal} at a shared start reaches only its caller`, async (t) => {
+    const { deployment, client } = await ends(t);
+    await deployment.mapsToEcho("http");
+    deployment.grants = grants;
+
+    const [a, b] = await Promise.all([
+      client.connect("home", refused),
+      client.connect("home", "echo"),
+    ]);
+
+    assert.deepEqual(await echo(b, Buffer.from("hello")), Buffer.from("hello"));
+    await assert.rejects(rest(a), { name: "refused", refusal });
+    // The start was the refused mapping's, and the only one.
+    assert.deepEqual(
+      deployment.asked["/sessions"].map(({ mapping }) => mapping),
+      [refused],
+    );
+    assert.deepEqual(
+      deployment.asked["/grants"].map(({ mapping }) => mapping),
+      granted,
+    );
+  });
+}
+
 test("after a start that failed, the next waits, longer each time", async (t) => {
   const { deployment, client } = await ends(t);
   const offline = { error: "tunnel_offline", message: "why" };
