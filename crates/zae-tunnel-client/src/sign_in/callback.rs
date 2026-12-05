@@ -35,6 +35,10 @@ type Answer = Result<String, Error>;
 /// The state the answer has to carry, until an answer has.
 type Awaited = Arc<Mutex<Option<String>>>;
 
+/// What a request is, with the page to answer it: what was waited for, or what to tell
+/// whoever asked.
+type Accepted<T> = Result<(T, &'static str), (StatusCode, &'static str)>;
+
 pub(super) struct Callback {
     listener: TcpListener,
     redirect: Url,
@@ -58,34 +62,83 @@ impl Callback {
     /// ask for this address.
     pub(super) async fn answer(self, state: &str) -> Answer {
         let awaited = Arc::new(Mutex::new(Some(state.to_owned())));
-        let (answers, mut answered) = mpsc::channel(1);
-        let mut connections = JoinSet::new();
-        loop {
-            tokio::select! {
-                accepted = self.listener.accept() => match accepted {
-                    Ok((stream, _)) => {
-                        connections.spawn(serve(stream, Arc::clone(&awaited), answers.clone()));
-                    }
-                    // The system has no room for a connection now.
-                    Err(_) => sleep(Duration::from_millis(100)).await,
-                },
-                Some(_) = connections.join_next() => {}
-                Some(answer) = answered.recv() => return answer,
+        wait(self.listener, move |request| accept(request, &awaited)).await
+    }
+}
+
+/// Where the browser comes back to once the user pool's session in it has ended.
+pub(super) struct SignedOut {
+    listener: TcpListener,
+    address: Url,
+}
+
+impl SignedOut {
+    /// Listens at the first of the addresses whose port is free. Each is on
+    /// `127.0.0.1`, with a port.
+    pub(super) async fn listen(addresses: &[Url]) -> Option<SignedOut> {
+        for address in addresses {
+            let port = address.port()?;
+            if let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                let address = address.clone();
+                return Some(SignedOut { listener, address });
             }
+        }
+        None
+    }
+
+    pub(super) fn address(&self) -> &Url {
+        &self.address
+    }
+
+    /// Waits for the browser to come back. Nothing it brings is read: the user pool
+    /// sends it here with nothing (measured on 2026-12-05).
+    pub(super) async fn back(self) {
+        let path = self.address.path().to_owned();
+        wait(self.listener, move |request| {
+            if request.method() != Method::GET || request.uri().path() != path {
+                return Err((StatusCode::NOT_FOUND, "Nothing is here."));
+            }
+            Ok((
+                (),
+                "zae-tunnel signed you out in this browser. You can close this page.",
+            ))
+        })
+        .await;
+    }
+}
+
+/// Serves each request that comes, until one is what `accept` waits for.
+async fn wait<T: Send + 'static>(
+    listener: TcpListener,
+    accept: impl Fn(&Request<Incoming>) -> Accepted<T> + Clone + Send + Sync + 'static,
+) -> T {
+    let (answers, mut answered) = mpsc::channel(1);
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    connections.spawn(serve(stream, accept.clone(), answers.clone()));
+                }
+                // The system has no room for a connection now.
+                Err(_) => sleep(Duration::from_millis(100)).await,
+            },
+            Some(_) = connections.join_next() => {}
+            Some(answer) = answered.recv() => return answer,
         }
     }
 }
 
-/// Serves one request. An answer is passed on after the browser has its page.
-async fn serve(stream: TcpStream, awaited: Awaited, answers: mpsc::Sender<Answer>) {
+/// Serves one request. What it brings is passed on after the browser has its page.
+async fn serve<T>(
+    stream: TcpStream,
+    accept: impl Fn(&Request<Incoming>) -> Accepted<T>,
+    answers: mpsc::Sender<T>,
+) {
     let found = Mutex::new(None);
     let service = service_fn(|request| {
-        let (status, page) = match accept(&request, &awaited) {
-            Ok(answer) => {
-                let page = match &answer {
-                    Ok(_) => "zae-tunnel has what it needs. You can close this page.",
-                    Err(_) => "You are not signed in. Go back to zae-tunnel to read why.",
-                };
+        let (status, page) = match accept(&request) {
+            Ok((answer, page)) => {
                 *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
                 (StatusCode::OK, page)
             }
@@ -108,11 +161,8 @@ async fn serve(stream: TcpStream, awaited: Awaited, answers: mpsc::Sender<Answer
     }
 }
 
-/// The answer a request brings, or what to tell whoever asked.
-fn accept(
-    request: &Request<Incoming>,
-    awaited: &Awaited,
-) -> Result<Answer, (StatusCode, &'static str)> {
+/// The answer a request brings, with its page, or what to tell whoever asked.
+fn accept(request: &Request<Incoming>, awaited: &Awaited) -> Accepted<Answer> {
     if request.method() != Method::GET || request.uri().path() != "/callback" {
         return Err((StatusCode::NOT_FOUND, "Nothing is here."));
     }
@@ -144,5 +194,9 @@ fn accept(
         return Err(not_it);
     }
     *awaited = None;
-    Ok(answer)
+    let page = match &answer {
+        Ok(_) => "zae-tunnel has what it needs. You can close this page.",
+        Err(_) => "You are not signed in. Go back to zae-tunnel to read why.",
+    };
+    Ok((answer, page))
 }

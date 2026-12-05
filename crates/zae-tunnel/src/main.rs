@@ -95,8 +95,11 @@
 //! - `zae-tunnel status <BROKER>` says whether the sign-in still holds. It renews the
 //!   access token, and asks nothing.
 //! - `zae-tunnel sign-out <BROKER>` removes the sign-in from this machine, and revokes
-//!   its refresh token. When that fails, as with no network, it says so and the
-//!   sign-in is removed all the same.
+//!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
+//!   that the next sign-in there asks for the password again, and waits up to two
+//!   minutes for the browser to come back. When any of that fails, as with no network,
+//!   it says so and the sign-in is removed all the same. Sign-ins on other machines
+//!   and in other browsers hold.
 //! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
 //!   a tunnel of that name on a box. It prints the code alone on its standard output,
 //!   and how long it holds on its standard error. The code is a secret while it holds.
@@ -333,6 +336,7 @@ async fn run(command: Commands) -> Result<String, String> {
         Commands::Service(command) => service::run(&command).await,
         Commands::SignIn(Deployment { broker }) => {
             let sign_in = sign_in(&broker)?;
+            let open = |address: &str| open(TO_SIGN_IN, address);
             sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
             Ok(format!("Signed in to {broker}."))
         }
@@ -342,7 +346,8 @@ async fn run(command: Commands) -> Result<String, String> {
             Ok(format!("Signed in to {broker}."))
         }
         Commands::SignOut(Deployment { broker }) => {
-            let sign_out = sign_in(&broker)?.sign_out().await;
+            let open = |address: &str| open(TO_SIGN_OUT, address);
+            let sign_out = sign_in(&broker)?.sign_out(open).await;
             sign_out.map_err(|error| error.to_string())?;
             Ok(format!("Signed out of {broker}."))
         }
@@ -685,9 +690,17 @@ fn variable(name: &str) -> Option<OsString> {
     env::var_os(name).filter(|value| !value.is_empty())
 }
 
-/// Opens the address in a browser. It is printed too, for when none opens.
-fn open(address: &str) {
-    eprintln!("To sign in, open this address in a browser on this machine:\n\n{address}\n");
+/// What a sign-in says of the address it opens.
+const TO_SIGN_IN: &str = "To sign in, open this address in a browser on this machine:";
+
+/// What a sign-out says of the address it opens.
+const TO_SIGN_OUT: &str =
+    "To sign out in the browser too, open this address in the browser you signed in with:";
+
+/// Opens the address in a browser, after saying what for. It is printed too, for when
+/// none opens.
+fn open(what_for: &str, address: &str) {
+    eprintln!("{what_for}\n\n{address}\n");
     let failed = |error| eprintln!("The browser could not be opened: {error}");
     match variable(BROWSER) {
         Some(browser) => {

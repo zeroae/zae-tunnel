@@ -87,6 +87,8 @@ pub struct State {
     pub token_requests: Vec<HashMap<String, String>>,
     /// Every request to the revocation endpoint, in order.
     pub revocations: Vec<HashMap<String, String>>,
+    /// Every request for the sign-out page, in order.
+    pub logouts: Vec<HashMap<String, String>>,
     /// Every access token given.
     pub access_tokens: Vec<String>,
     /// Every access token a call brought, in order.
@@ -113,15 +115,26 @@ impl Deployment {
     pub async fn start() -> Deployment {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        // Ports of its own, which were free a moment ago, as a deployment's are fixed.
+        let mut signed_out = Vec::new();
+        for _ in 0..3 {
+            let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            signed_out.push(port.local_addr().unwrap().port());
+        }
+        let signed_out: Vec<_> = (signed_out.iter())
+            .map(|port| format!("http://127.0.0.1:{port}/signed-out"))
+            .collect();
         let state = Arc::new(Mutex::new(State {
             document: json!({
                 "client_id": CLIENT_ID,
                 "scope": format!("{url}/broker"),
+                "post_logout_redirect_uris": signed_out,
                 "authorization_server": {
                     "issuer": format!("{url}/us-east-1_Pool"),
                     "authorization_endpoint": format!("{url}/oauth2/authorize"),
                     "token_endpoint": format!("{url}/oauth2/token"),
                     "revocation_endpoint": format!("{url}/oauth2/revoke"),
+                    "logout_endpoint": format!("{url}/logout"),
                     "jwks_uri": format!("{url}/us-east-1_Pool/.well-known/jwks.json"),
                     "scopes_supported": [format!("{url}/broker")],
                     "response_types_supported": ["code"],
@@ -150,6 +163,7 @@ impl Deployment {
             asked: Vec::new(),
             token_requests: Vec::new(),
             revocations: Vec::new(),
+            logouts: Vec::new(),
             access_tokens: Vec::new(),
             brought: Vec::new(),
             refresh_tokens: Vec::new(),
@@ -288,6 +302,7 @@ fn done(
         (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
         (Method::POST, "/oauth2/token") => state.token(body),
         (Method::POST, "/oauth2/revoke") => state.revoke(body),
+        (Method::GET, "/logout") => state.logout(uri.query().unwrap_or_default()),
         (method, "/tunnels") => state.call(&method, headers, body),
         (Method::POST, "/remove") => state.remove(headers, body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
@@ -438,6 +453,26 @@ impl State {
         };
         self.refresh_tokens.retain(|held| held != token);
         ().into_response()
+    }
+
+    /// The sign-out page, which sends the browser back only to a sign-out URL as it is
+    /// registered, port and all, with nothing added, and otherwise to a page that says
+    /// "Invalid request" (as Cognito does, measured on 2026-12-05).
+    fn logout(&mut self, query: &str) -> Response {
+        let asked = parameters(query);
+        self.logouts.push(asked.clone());
+        let registered = self.document["post_logout_redirect_uris"].as_array();
+        let back = asked.get("logout_uri").filter(|back| {
+            registered.is_some_and(|registered| registered.iter().any(|it| it == *back))
+        });
+        match back {
+            Some(back) if asked.get("client_id").map(String::as_str) == Some(CLIENT_ID) => (
+                axum::http::StatusCode::FOUND,
+                [(header::LOCATION, back.clone())],
+            )
+                .into_response(),
+            _ => (axum::http::StatusCode::BAD_REQUEST, "Invalid request").into_response(),
+        }
     }
 
     /// Who answers a call that is about sessions, once API Gateway took its token.
@@ -642,6 +677,14 @@ pub async fn try_get(url: &str) -> std::io::Result<Page> {
 pub async fn sign_in_at(address: &str) -> String {
     let page = get(address).await;
     page.location.clone().unwrap_or_else(|| panic!("{page:?}"))
+}
+
+/// Goes to the sign-out page as a browser does, and to where it is sent back, and
+/// returns the page there.
+pub async fn sign_out_at(address: &str) -> Page {
+    let page = get(address).await;
+    let back = page.location.clone().unwrap_or_else(|| panic!("{page:?}"));
+    get(&back).await
 }
 
 /// Every file under the folder, with what it holds.

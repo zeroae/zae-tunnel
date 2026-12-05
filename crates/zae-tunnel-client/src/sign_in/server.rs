@@ -1,6 +1,6 @@
 //! The authorization server, as the broker's metadata document describes it.
 
-use std::time::SystemTime;
+use std::{net::Ipv4Addr, time::SystemTime};
 
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
@@ -16,7 +16,7 @@ use oauth2::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use url::{Url, form_urlencoded};
+use url::{Host, Url, form_urlencoded};
 
 use super::store::Kept;
 use crate::{
@@ -32,6 +32,10 @@ use crate::{
 struct Document {
     client_id: String,
     scope: String,
+    /// Where the browser comes back to once a sign-out has ended the user pool's
+    /// session in it. A broker's first releases named none.
+    #[serde(default)]
+    post_logout_redirect_uris: Vec<String>,
     authorization_server: Metadata,
 }
 
@@ -43,6 +47,9 @@ struct Metadata {
     authorization_endpoint: String,
     token_endpoint: String,
     revocation_endpoint: Option<String>,
+    /// The user pool's sign-out page, a member of ours. A broker's first releases
+    /// named none.
+    logout_endpoint: Option<String>,
     jwks_uri: String,
     response_types_supported: Vec<String>,
     #[serde(default)]
@@ -64,6 +71,10 @@ pub(super) struct Server {
     token_endpoint: Url,
     /// Where a refresh token is revoked. A broker's first releases named none.
     revocation_endpoint: Option<Url>,
+    /// Where the browser ends the user pool's session in it.
+    logout_endpoint: Option<Url>,
+    /// Where the browser may come back to from there, each on `127.0.0.1`.
+    signed_out: Vec<Url>,
     jwks_uri: Url,
 }
 
@@ -87,7 +98,9 @@ impl Server {
     ///   could send a person to another server's sign-in and have the code, with its
     ///   verifier, or the refresh token brought to itself.
     /// - The authorization endpoint has no parameters of its own. One could ask for
-    ///   the token of another broker beside ours.
+    ///   the token of another broker beside ours. Nor has the sign-out page.
+    /// - Where the browser comes back to from a sign-out is on `127.0.0.1`, which is
+    ///   where the program listens.
     /// - It takes the code grant of a public client with the S256 challenge.
     pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
         let url = broker.join("/.well-known/zae-tunnel");
@@ -96,6 +109,7 @@ impl Server {
         let Document {
             client_id,
             scope,
+            post_logout_redirect_uris,
             authorization_server: metadata,
         } = serde_json::from_slice(&document)
             .map_err(|error| wrong(words(&error.to_string(), None)))?;
@@ -143,6 +157,40 @@ impl Server {
                 "revocation_endpoint and token_endpoint are not of one server".into(),
             ));
         }
+        let logout_endpoint = metadata.logout_endpoint;
+        let logout_endpoint = logout_endpoint
+            .map(|endpoint| address("logout_endpoint", &endpoint))
+            .transpose()?;
+        if let Some(endpoint) = &logout_endpoint {
+            if endpoint.origin() != token_endpoint.origin() {
+                return Err(wrong(
+                    "logout_endpoint and token_endpoint are not of one server".into(),
+                ));
+            }
+            if endpoint.query().is_some() || endpoint.fragment().is_some() {
+                return Err(wrong("logout_endpoint has more than a path".into()));
+            }
+        }
+        let signed_out = post_logout_redirect_uris
+            .iter()
+            .map(|address| match Url::parse(address) {
+                Ok(url)
+                    if url.scheme() == "http"
+                        && url.host() == Some(Host::Ipv4(Ipv4Addr::LOCALHOST))
+                        && url.port().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none() =>
+                {
+                    Ok(url)
+                }
+                _ => Err(wrong(
+                    "post_logout_redirect_uris has one that is not http://127.0.0.1 with a port"
+                        .into(),
+                )),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
         // Below the issuer's own path: at Cognito every pool has the same origin.
         let pool = format!("{}/", issuer.path().trim_end_matches('/'));
@@ -177,6 +225,8 @@ impl Server {
             authorization_endpoint,
             token_endpoint,
             revocation_endpoint,
+            logout_endpoint,
+            signed_out,
             jwks_uri,
             issuer: metadata.issuer,
         })
@@ -257,6 +307,29 @@ impl Server {
             "answered {status} {}",
             words(&refusal.error, None)
         )))
+    }
+
+    /// Where the browser may come back to from the sign-out page.
+    pub(super) fn signed_out(&self) -> &[Url] {
+        &self.signed_out
+    }
+
+    /// The address that ends the user pool's session in the browser, and sends it back
+    /// to `back`. Its parameters are Cognito's own, which take only `back` as it is
+    /// registered.
+    pub(super) fn logout(&self, back: &Url) -> Result<Url, Error> {
+        let Some(endpoint) = &self.logout_endpoint else {
+            return Err(Error::BrokerUnreachable(format!(
+                "{} names no logout_endpoint",
+                self.broker
+            )));
+        };
+        let mut address = endpoint.clone();
+        address
+            .query_pairs_mut()
+            .append_pair("client_id", &self.client_id)
+            .append_pair("logout_uri", back.as_str());
+        Ok(address)
     }
 
     /// A refresh token of this server's as it is kept.
