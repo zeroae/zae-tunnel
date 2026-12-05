@@ -86,13 +86,15 @@ where
     };
     let receive = reader.read_exact(&mut answer);
     tokio::try_join!(send, receive).map_err(named)?;
-    client.close().await;
     if answer != payload.as_bytes() {
         return Err(Error::SessionLost("the app sent something else".into()));
     }
-    // Both ways are done, and nothing more crosses.
+    // Both ways are done, and nothing more crosses. The app's end comes after the last of
+    // what it sent back, and closing the client ends the session with only what its
+    // streams hold by then (`Client::close`), so the end is read first.
     let mut rest = Vec::new();
     reader.read_to_end(&mut rest).await.map_err(named)?;
+    client.close().await;
 
     let crossed = tap.crossed();
     Ok(Shown {
