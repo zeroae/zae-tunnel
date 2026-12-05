@@ -14,6 +14,10 @@ use zae_tunnel_core::{
 /// When the grant of the handshake ends, in milliseconds.
 const END: u64 = EXPIRES * 1000;
 
+/// The most mappings that a session holds a grant for: `GRANTS` in
+/// `src/tunnel/agent.rs`.
+const GRANTS: usize = 256;
+
 /// How long a client that is heard has for a fresh grant, in milliseconds.
 fn grace() -> u64 {
     millis(Settings::default().grace)
@@ -429,7 +433,7 @@ fn a_grant_whose_held_streams_are_gone_leaves_its_place_to_another() {
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = opened(&mut cores, "web");
     // The session holds as many grants as it may: the handshake's, and these.
-    for count in 1..256 {
+    for count in 1..GRANTS {
         let grant = Grant {
             expires: EXPIRES + 3600,
             ..cores.grant_for(&format!("m{count}"))
@@ -445,14 +449,15 @@ fn a_grant_whose_held_streams_are_gone_leaves_its_place_to_another() {
     cores.agent.events.clear();
     cores.client.events.clear();
 
+    let one_more = format!("m{GRANTS}");
     let grant = Grant {
         expires: EXPIRES + 3600,
-        ..cores.grant_for("m256")
+        ..cores.grant_for(&one_more)
     };
     cores.further_grant(&broker().sign(&grant)).unwrap();
     cores.run();
 
-    let mapping = "m256".into();
+    let mapping = one_more;
     assert_eq!(cores.client.events, [Event::Granted { mapping }]);
     assert_eq!(cores.agent.events, []);
 }
