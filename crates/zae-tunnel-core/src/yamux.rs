@@ -29,8 +29,11 @@
 //! ```
 //!
 //! Every buffer is bounded. `write` takes what fits, and a stream that is not
-//! read is one whose peer may send a window and no more. A peer that sends more,
-//! or anything else yamux does not allow, ends the connection.
+//! read is one whose peer may send a window and no more. A stream's window starts
+//! at yamux's 256 KiB, and grows only once it is read, out of what the connection's
+//! budget has left, so what the streams of a connection hold unread stays within
+//! that budget, however many there are. A peer that sends more, or anything else
+//! yamux does not allow, ends the connection.
 
 mod error;
 mod frame;
@@ -62,18 +65,28 @@ const ANSWERS: usize = 1024;
 pub struct Limits {
     /// How much of a stream the peer may send ahead of what is read of it, which
     /// is also the most this end holds of a stream that is not read. yamux starts
-    /// every stream with 256 KiB, so less than that counts as that.
+    /// every stream with 256 KiB, so less than that counts as that, and a stream's
+    /// window grows past that only as the budget lets it.
     pub window: u32,
     /// How many streams each end may have open at once. One more of the peer's is
     /// refused.
     pub streams: usize,
+    /// The most this end holds unread of all its streams at once, as libp2p's yamux
+    /// keeps a budget for a connection (its `max_connection_receive_window`). Every
+    /// stream has 256 KiB of it from the start, so a stream for which that is not
+    /// left is refused as one too many; what the streams' first windows leave is
+    /// what their windows grow into.
+    pub budget: usize,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
+        let streams = 256;
         Limits {
             window: FIRST_WINDOW,
-            streams: 256,
+            streams,
+            // The first windows of as many streams as both ends may open.
+            budget: 2 * streams * FIRST_WINDOW as usize,
         }
     }
 }
@@ -121,9 +134,14 @@ struct Payload {
 
 /// One end of a connection.
 pub struct Multiplexer {
-    /// The window of every stream, at this end.
+    /// The window that a stream that is read grows to, at this end.
     window: u32,
     max_streams: usize,
+    budget: usize,
+    /// The windows of the streams that are there, which stay within the budget.
+    promised: usize,
+    /// How much those windows grew past their first.
+    grown: usize,
     /// What is left of this end's ids over two.
     parity: u32,
     /// The id of the next stream that this end opens, if one is left.
@@ -171,6 +189,9 @@ impl Multiplexer {
         Multiplexer {
             window: limits.window.max(FIRST_WINDOW),
             max_streams: limits.streams,
+            budget: limits.budget,
+            promised: 0,
+            grown: 0,
             parity: first_id % 2,
             next_id: Some(first_id),
             peer_ids: Ids::default(),
@@ -196,12 +217,12 @@ impl Multiplexer {
     pub fn open(&mut self) -> Result<StreamId, Error> {
         self.check()?;
         let id = self.next_id.ok_or(Error::TooManyStreams)?;
-        if self.open_beside(id) >= self.max_streams {
+        if !self.has_room_beside(id) {
             return Err(Error::TooManyStreams);
         }
         self.next_id = id.checked_add(2);
         let id = StreamId(id);
-        self.streams.insert(id, Stream::new(frame::SYN));
+        self.insert(id, Stream::new(frame::SYN));
         self.wants_control(id);
         Ok(id)
     }
@@ -227,12 +248,17 @@ impl Multiplexer {
     /// this end has finished it and read it to its end, or either end reset it.
     pub fn read(&mut self, stream: StreamId, buffer: &mut [u8]) -> Result<Read, Error> {
         let id = stream;
-        let window = self.window;
+        let (most, left) = (self.window, self.left_to_grow());
         let stream = self.live(id)?;
         if !stream.unread.is_empty() {
             // Reading what is in memory does not fail.
             let count = io::Read::read(&mut stream.unread, buffer).unwrap_or(0);
-            if stream.window_read(window) >= window / 2 {
+            if stream.window_read() >= stream.window / 2 {
+                // A stream that is read grows its window, as far as the budget lets it.
+                let grows = (most - stream.window).min(u32::try_from(left).unwrap_or(u32::MAX));
+                stream.window += grows;
+                self.promised += grows as usize;
+                self.grown += grows as usize;
                 self.wants_control(id);
             }
             return Ok(Read::Bytes(count));
@@ -447,12 +473,12 @@ impl Multiplexer {
         if !self.peer_ids.take(id.0) {
             return Err("a stream with an id that was used");
         }
-        if self.open_beside(id.0) >= self.max_streams {
+        if !self.has_room_beside(id.0) {
             return self.answer(Header::new(frame::WINDOW_UPDATE, frame::RST, id.0, 0));
         }
         let mut stream = Stream::new(frame::ACK);
         stream.opened = true;
-        self.streams.insert(id, stream);
+        self.insert(id, stream);
         self.wants_control(id);
         self.has_event(id);
         Ok(())
@@ -584,7 +610,7 @@ impl Multiplexer {
             let (flags, update) = match stream.phase {
                 Phase::Live => {
                     let flags = mem::take(&mut stream.opening);
-                    (flags, stream.window_read(self.window))
+                    (flags, stream.window_read())
                 }
                 Phase::ResetHere => (frame::RST, 0),
                 Phase::ResetByPeer => continue,
@@ -665,10 +691,25 @@ impl Multiplexer {
         self.ended.map_or(Ok(()), Err)
     }
 
-    /// How many streams are open that the end of this id opened.
-    fn open_beside(&self, id: u32) -> usize {
+    /// Whether a stream of this id can be there beside the others: the end that
+    /// opens it has fewer open than it may, and the budget has its first window.
+    fn has_room_beside(&self, id: u32) -> bool {
         let streams = self.streams.keys();
-        streams.filter(|stream| stream.0 % 2 == id % 2).count()
+        let open = streams.filter(|stream| stream.0 % 2 == id % 2).count();
+        open < self.max_streams && self.promised + FIRST_WINDOW as usize <= self.budget
+    }
+
+    /// What the budget has left for windows to grow into: the first windows of as
+    /// many streams as one end may open stay in it, as libp2p's yamux keeps them.
+    fn left_to_grow(&self) -> usize {
+        let first_windows = self.max_streams * FIRST_WINDOW as usize;
+        let left = self.budget.saturating_sub(first_windows + self.grown);
+        left.min(self.budget - self.promised)
+    }
+
+    fn insert(&mut self, id: StreamId, stream: Stream) {
+        self.promised += stream.window as usize;
+        self.streams.insert(id, stream);
     }
 
     /// A stream that neither end has reset.
@@ -686,7 +727,10 @@ impl Multiplexer {
     }
 
     fn forget(&mut self, id: StreamId) {
-        self.streams.remove(&id);
+        if let Some(stream) = self.streams.remove(&id) {
+            self.promised -= stream.window as usize;
+            self.grown -= (stream.window - FIRST_WINDOW) as usize;
+        }
         for queue in [&mut self.control, &mut self.data, &mut self.events] {
             queue.retain(|queued| *queued != id);
         }

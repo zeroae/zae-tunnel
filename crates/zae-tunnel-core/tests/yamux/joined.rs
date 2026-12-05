@@ -1,6 +1,6 @@
 //! Two of our multiplexers, joined in memory.
 
-use zae_tunnel_core::yamux::{Error, Event, GoAway, Limits, Multiplexer, Read};
+use zae_tunnel_core::yamux::{Error, Event, GoAway, Limits, Multiplexer, Read, StreamId};
 
 use crate::{events, frame, read, read_to, sent};
 
@@ -268,22 +268,41 @@ fn a_window_is_updated_once_half_of_it_was_read() {
     assert_eq!(sent(&mut pair.server), b"");
 }
 
-#[test]
-fn a_larger_window_goes_out_with_the_first_frame() {
+/// Two ends that let a stream's window grow to 1 MiB, out of this budget.
+fn growing(budget: usize) -> Pair {
     let limits = Limits {
         window: 1024 * 1024,
-        ..Limits::default()
+        streams: 2,
+        budget,
     };
-    let mut pair = Pair {
+    Pair {
         client: Multiplexer::client(limits),
         server: Multiplexer::server(limits),
-    };
+    }
+}
+
+/// Writes to a stream until it takes no more, and says what the other end then
+/// reads of it. What waited to go out goes out into the room that the read made.
+fn fill(pair: &mut Pair, stream: StreamId) -> usize {
+    let bytes = [0; 64 * 1024];
+    while pair.client.write(stream, &bytes).unwrap() > 0 {
+        pair.carry();
+    }
+    let received = read(&mut pair.server, stream).len();
+    pair.carry();
+    received
+}
+
+#[test]
+fn a_larger_window_goes_out_once_half_of_the_first_was_read() {
+    let mut pair = growing(64 * 1024 * 1024);
     let stream = pair.client.open().unwrap();
+    // A stream that is not read yet keeps the window every stream starts with.
     let out = sent(&mut pair.client);
-    assert_eq!(out, frame(1, 1, 1, 768 * 1024, b""));
+    assert_eq!(out, frame(1, 1, 1, 0, b""));
     pair.server.receive(&out);
     let back = sent(&mut pair.server);
-    assert_eq!(back, frame(1, 2, 1, 768 * 1024, b""));
+    assert_eq!(back, frame(1, 2, 1, 0, b""));
     pair.client.receive(&back);
 
     let bytes = pattern(2 * 1024 * 1024);
@@ -292,7 +311,39 @@ fn a_larger_window_goes_out_with_the_first_frame() {
         written += count;
         pair.carry();
     }
-    assert!(read(&mut pair.server, stream) == bytes[..1024 * 1024]);
+    let mut received = read(&mut pair.server, stream);
+    assert_eq!(received.len(), WINDOW);
+    assert_eq!(sent(&mut pair.server), frame(1, 0, 1, 1024 * 1024, b""));
+
+    pair.client.receive(&frame(1, 0, 1, 1024 * 1024, b""));
+    pair.carry();
+    while let count @ 1.. = pair.client.write(stream, &bytes[written..]).unwrap() {
+        written += count;
+        pair.carry();
+    }
+    pair.carry();
+    received.extend(read(&mut pair.server, stream));
+    assert_eq!(received.len(), WINDOW + 1024 * 1024);
+    assert!(received == bytes[..WINDOW + 1024 * 1024]);
+}
+
+#[test]
+fn windows_grow_no_further_than_the_budget_lets_them() {
+    // The first windows of two streams, and room for one of them to grow by half.
+    let mut pair = growing(2 * WINDOW + WINDOW / 2);
+    let first = pair.client.open().unwrap();
+    let second = pair.client.open().unwrap();
+    assert_eq!(fill(&mut pair, first), WINDOW);
+    assert_eq!(fill(&mut pair, second), WINDOW);
+    assert_eq!(fill(&mut pair, first), WINDOW + WINDOW / 2);
+    assert_eq!(fill(&mut pair, second), WINDOW);
+
+    // What a stream grew by is the budget's again once it is over.
+    pair.client.reset(first);
+    pair.carry();
+    assert!(events(&mut pair.server).contains(&Event::Reset(first)));
+    assert_eq!(fill(&mut pair, second), WINDOW);
+    assert_eq!(fill(&mut pair, second), WINDOW + WINDOW / 2);
 }
 
 #[test]

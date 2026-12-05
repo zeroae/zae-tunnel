@@ -235,6 +235,34 @@ fn this_end_opens_no_stream_over_the_limit() {
 }
 
 #[test]
+fn a_stream_the_budget_has_no_first_window_for_is_refused() {
+    // The first windows of three streams, for streams of both ends.
+    let limits = Limits {
+        budget: 3 * 256 * 1024,
+        ..Limits::default()
+    };
+    let mut server = Multiplexer::server(limits);
+    server.receive(&[open(1), open(3)].concat());
+    let mine = server.open().unwrap();
+    assert_eq!(server.open(), Err(Error::TooManyStreams));
+    server.receive(&open(5));
+    assert_eq!(opened(&mut server).len(), 2);
+    let answers = [
+        frame(1, 8, 5, 0, b""),
+        frame(1, 2, 1, 0, b""),
+        frame(1, 2, 3, 0, b""),
+        frame(1, 1, 2, 0, b""),
+    ];
+    assert_eq!(sent(&mut server), answers.concat());
+
+    // A stream that is over leaves its first window to another.
+    server.reset(mine);
+    assert_eq!(sent(&mut server), frame(1, 8, 2, 0, b""));
+    server.receive(&open(7));
+    assert_eq!(opened(&mut server).len(), 1);
+}
+
+#[test]
 fn more_to_answer_than_is_kept_ends_the_connection() {
     let ping = frame(2, 1, 0, 7, b"");
     assert_violation(&[ping.repeat(1025)]);

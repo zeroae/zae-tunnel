@@ -12,17 +12,23 @@ use crate::{
     yamux::{self, GoAway, Limits, Multiplexer, Read, StreamId},
 };
 
-/// How much of a stream may be on its way, or unread, at once. A stream carries at
-/// most this much a round trip, so yamux's own 256 KiB held one to 13 MB/s over the
-/// 20 ms round trip to AWS's session service. With 2 MiB the session layer's window
-/// limits it instead (`docs/research/2026-12-05-where-a-transfer-spends-its-time.md`,
+/// How much of a stream that is read may be on its way, or unread, at once, as far
+/// as `BUDGET` lets it. A stream carries at most this much a round trip, so yamux's
+/// own 256 KiB held one to 13 MB/s over the 20 ms round trip to AWS's session
+/// service. With 2 MiB the session layer's window limits it instead (`docs/research/2026-12-05-where-a-transfer-spends-its-time.md`,
 /// "Answer").
 const WINDOW: u32 = 2 << 20;
+
+/// The most an end holds unread of all of a session's streams. Each of the 256 streams
+/// the client may open has yamux's 256 KiB of it, 64 MiB in all, and the 8 MiB left
+/// lets four streams at once have the whole of `WINDOW`.
+const BUDGET: usize = 72 << 20;
 
 /// What one end allows the other.
 fn limits() -> Limits {
     Limits {
         window: WINDOW,
+        budget: BUDGET,
         ..Limits::default()
     }
 }
