@@ -376,14 +376,17 @@ impl Client {
 }
 
 impl Caller {
-    /// Has the broker end a session, as far as that can be done, and says whether it did.
+    /// Has the broker end a session, as far as that can be done, and says whether it did,
+    /// or has it no more.
     async fn terminate(&self, session: &SessionId) -> bool {
         let request = KnownSession {
             session: session.clone(),
         };
         let request = Some(json!(request));
         let terminated = self.call::<KnownSession>(Method::POST, "/terminate", request);
-        matches!(timeout(TERMINATING, terminated).await, Ok(Ok(_)))
+        let answered = timeout(TERMINATING, terminated).await;
+        // It ended already, as one does whose agent was told.
+        matches!(answered, Ok(Ok(_) | Err(Error::SessionLost(_))))
     }
 
     /// Opens the WebSocket at a session's stream address.
