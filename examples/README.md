@@ -72,7 +72,7 @@ $ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example hold "$URL" home echo 300
 echoes: 301, sessions started: 1, further grants: 4
 ```
 
-A client asks for a fresh grant when half of the last one's time is over, about once a minute here. Where none is given, the box closes the stream two minutes after the last, and the program prints `refused: grant expired`.
+A client asks for a fresh grant when half of the last one's time is over, about once a minute here. Once the last runs out, two minutes after it was given, the stream moves nothing until a fresh one comes: a client that slept past it gets one as it wakes, and its stream goes on. Where none is given, the box closes the stream a minute after it hears the client, and the program prints `refused: grant expired`.
 
 ### Listening
 

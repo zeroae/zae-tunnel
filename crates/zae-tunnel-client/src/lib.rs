@@ -93,8 +93,10 @@ impl fmt::Debug for AccessToken {
 ///
 /// A stream is open by a grant of the broker's, which lives for an hour or less. While it
 /// is open, the client gets a fresh one in time, with a token as each call of it needs one,
-/// also after the client itself was dropped. Where the broker gives none, the box closes
-/// the stream once the grant ran out. A client that has no stream open makes no calls.
+/// also after the client itself was dropped. Once the grant ran out the stream moves
+/// nothing until a fresh one comes, as one does when a client that slept past it wakes,
+/// and where the broker gives none, the box closes it a minute after it hears the client.
+/// A client that has no stream open makes no calls.
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
 
