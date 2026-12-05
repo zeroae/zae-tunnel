@@ -273,12 +273,15 @@ export class PageSignIn {
     this.#held = undefined;
     this.#keep({});
     const reasons: string[] = [];
-    if (signedIn?.revocationEndpoint !== undefined) {
-      const failed = await revoke(
-        signedIn.revocationEndpoint,
-        signedIn.refreshToken,
-        signedIn.clientId,
-      );
+    if (signedIn !== undefined) {
+      const failed =
+        signedIn.revocationEndpoint === undefined
+          ? `${this.broker} names no revocation_endpoint`
+          : await revoke(
+              signedIn.revocationEndpoint,
+              signedIn.refreshToken,
+              signedIn.clientId,
+            );
       if (failed !== undefined) reasons.push(failed);
     }
     let page: URL;
@@ -460,7 +463,8 @@ async function readServer(broker: URL): Promise<Server> {
       "authorization_endpoint and token_endpoint are not of one server",
     );
   }
-  // A member that is null names nothing, as serde reads it for the Rust client.
+  // A member that is null names nothing, as serde reads it for the Rust client
+  // (crates/zae-tunnel-client/src/sign_in/server.rs).
   const revocation =
     metadata.revocation_endpoint == null
       ? undefined
