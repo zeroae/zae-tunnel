@@ -823,6 +823,8 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
 
     /// Answers a further grant, or asks for the key that it names.
     fn check_further(&mut self, grant: &[u8], ask: bool) -> Result<(), Error> {
+        // A grant whose held streams ended since leaves its place first.
+        self.close_run_out();
         let (Some(streams), Some(agent)) = (&mut self.streams, &mut self.agent) else {
             return Ok(());
         };

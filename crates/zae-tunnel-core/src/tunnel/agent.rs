@@ -120,7 +120,8 @@ impl Agent {
 
     /// The mappings whose grants ran out since it was last asked and that have streams,
     /// as `has_streams` says, whose streams are to be held. One with none has nothing to
-    /// wait for, and leaves its place.
+    /// wait for, and leaves its place, as one does whose held streams have all ended: the
+    /// client then counts it no more among the grants the session holds.
     pub(super) fn run_out(
         &mut self,
         clock: &Clock,
@@ -128,14 +129,17 @@ impl Agent {
     ) -> Vec<String> {
         let mut run_out = Vec::new();
         for (mapping, held) in &mut self.grants {
-            if !held.ran_out(clock) || held.streams != Lapse::Live {
-                continue;
+            match held.streams {
+                Lapse::Held { .. } if !has_streams(mapping) => held.streams = Lapse::Closed,
+                Lapse::Live if held.ran_out(clock) => {
+                    held.streams = match has_streams(mapping) {
+                        true => Lapse::Held { heard: None },
+                        false => Lapse::Closed,
+                    };
+                    run_out.push(mapping.clone());
+                }
+                _ => {}
             }
-            held.streams = match has_streams(mapping) {
-                true => Lapse::Held { heard: None },
-                false => Lapse::Closed,
-            };
-            run_out.push(mapping.clone());
         }
         run_out
     }

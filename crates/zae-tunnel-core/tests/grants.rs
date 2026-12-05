@@ -223,7 +223,7 @@ fn a_fresh_grant_for_the_mapping_keeps_its_streams_open_and_nothing_else_does() 
     let mut closed = TwoTunnels::open(Settings::default());
     std::mem::swap(&mut cores, &mut closed);
     closed.agent.events.clear();
-    // Its client is heard as it answers the agent's pings, and has a minute from then.
+    // Its client is heard as it answers the agent's pings, and has the grace from then.
     pass(&mut closed, END + heard_within() + grace());
     assert_eq!(closed.agent.events, [expired(web)]);
 
@@ -405,8 +405,10 @@ fn with_no_fresh_grant_streams_close_the_grace_after_the_client_is_heard_and_not
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = opened(&mut cores, "web");
     at(&mut cores, END - MINUTE);
-    // Just short of the time after which the agent takes its client to be gone.
-    asleep(&mut cores, END + 20 * MINUTE);
+    // Just short of the time after which the agent takes its client, last heard then, to
+    // be gone (`away`, which `docs/research/2026-12-04-aws-session-behaviour.md` explains).
+    let away = millis(Settings::default().away);
+    asleep(&mut cores, END - MINUTE + away - 1);
     assert_eq!(cores.agent.events, []);
 
     wake(&mut cores);
@@ -420,6 +422,39 @@ fn with_no_fresh_grant_streams_close_the_grace_after_the_client_is_heard_and_not
     assert_eq!(cores.agent.events, [expired(stream)]);
     assert!(cores.client.events.contains(&expired(stream)));
     assert_eq!(cores.agent.read.get(&stream), None);
+}
+
+#[test]
+fn a_grant_whose_held_streams_are_gone_leaves_its_place_to_another() {
+    let mut cores = TwoTunnels::open(Settings::default());
+    let stream = opened(&mut cores, "web");
+    // The session holds as many grants as it may: the handshake's, and these.
+    for count in 1..256 {
+        let grant = Grant {
+            expires: EXPIRES + 3600,
+            ..cores.grant_for(&format!("m{count}"))
+        };
+        cores.further_grant(&broker().sign(&grant)).unwrap();
+        cores.run();
+    }
+    // The one of the handshake runs out, and the client is done with its stream.
+    at(&mut cores, END);
+    cores.client.reset(END, stream);
+    cores.run();
+    assert_eq!(cores.agent.events, [Event::Reset(stream)]);
+    cores.agent.events.clear();
+    cores.client.events.clear();
+
+    let grant = Grant {
+        expires: EXPIRES + 3600,
+        ..cores.grant_for("m256")
+    };
+    cores.further_grant(&broker().sign(&grant)).unwrap();
+    cores.run();
+
+    let mapping = "m256".into();
+    assert_eq!(cores.client.events, [Event::Granted { mapping }]);
+    assert_eq!(cores.agent.events, []);
 }
 
 #[test]
