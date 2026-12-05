@@ -172,9 +172,14 @@ async function fetchOnce(
   const { signal } = hop;
   signal.throwIfAborted();
   const whole = body instanceof Uint8Array ? body : undefined;
+  // A redirect can name a user and password, which the Fetch standard sends only to
+  // answer a 401: the app is sent neither.
+  const url = new URL(hop.url);
+  url.username = "";
+  url.password = "";
   const head: RequestHead = {
     method: hop.method,
-    url: hop.url.href,
+    url: url.href,
     headers: [...hop.headers],
     body:
       body instanceof ReadableStream

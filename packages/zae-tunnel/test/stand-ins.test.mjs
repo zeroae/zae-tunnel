@@ -233,6 +233,16 @@ test("a redirect out of the mapping's origin, or past 20, fails as fetch does", 
   assert.equal(named.url, "http://app.example:8080/request");
   assert.equal((await named.json()).headers.host, "app.example:8080");
 
+  // A user and password stay in the URL, and the app is sent neither, as the global
+  // fetch sends them only to answer a 401.
+  const withUser = await to("http://u:p@localhost/request");
+  assert.equal(withUser.status, 201);
+  assert.equal(withUser.url, "http://u:p@localhost/request");
+  const seenNamed = await withUser.json();
+  assert.equal(seenNamed.url, "/request");
+  assert.equal(seenNamed.headers.host, "localhost");
+  assert.equal(seenNamed.headers.authorization, undefined);
+
   const twenty = await fetch("/hops/20");
   assert.equal(twenty.status, 201);
   assert.equal(twenty.redirected, true);
