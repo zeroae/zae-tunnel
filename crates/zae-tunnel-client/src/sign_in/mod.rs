@@ -46,7 +46,7 @@ const EARLY: Duration = Duration::from_secs(60);
 
 /// How long a sign-out waits for the browser to come back from the sign-out page:
 /// long enough to copy the address into a browser that did not open.
-const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
+pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 
 /// A person's sign-in to a broker: OAuth's authorization code grant with PKCE
 /// (RFC 7636) and a loopback redirect (RFC 8252).

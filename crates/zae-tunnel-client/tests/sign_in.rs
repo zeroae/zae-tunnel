@@ -13,7 +13,7 @@ use tokio::{
     time::timeout,
 };
 use url::Url;
-use zae_tunnel_client::{AccessToken, Client, Error, SignIn};
+use zae_tunnel_client::{AccessToken, BROWSER_PATIENCE, Client, Error, SignIn};
 
 /// A sign-out with a browser that does as it should at the sign-out page.
 trait SignsOutInBrowser {
@@ -1031,9 +1031,11 @@ async fn a_browser_that_does_not_come_back_is_said_and_the_file_is_removed() {
     let error = machine.sign_in.sign_out(open).await.unwrap_err();
 
     let reason = error.to_string();
-    let said =
-        "the browser's sign-in may still hold: the browser did not come back within 2 minutes";
-    assert!(reason.contains(said), "{reason}");
+    let minutes = BROWSER_PATIENCE.as_secs() / 60;
+    let said = format!(
+        "the browser's sign-in may still hold: the browser did not come back within {minutes} minutes"
+    );
+    assert!(reason.contains(&said), "{reason}");
     assert!(!reason.contains("refresh token"), "{reason}");
     assert_eq!(files(machine.folder.path()), []);
     assert_eq!(deployment.state().refresh_tokens, [""; 0]);
