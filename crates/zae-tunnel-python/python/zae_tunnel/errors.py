@@ -85,8 +85,8 @@ class CapReached(Error):
     or the whole deployment may make in a day. The reason says which. No session was
     started. Until ``retry_after`` has passed, asking again gets the same answer, unless
     one of the person's sessions ended meanwhile. An app waits that long, or tells its
-    person, who can end a session elsewhere when the cap is on live sessions. It is a limit that the deployment's owner set and can raise; AWS's
-    own is :class:`Busy`."""
+    person, who can end a session elsewhere when the cap is on live sessions. It is a
+    limit that the deployment's owner set and can raise; AWS's own is :class:`Busy`."""
 
     name = "cap reached"
 
