@@ -141,7 +141,7 @@ export async function tunnelFetch(
   }
 }
 
-const UTF8 = new TextDecoder();
+const UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /** Lets go of a redirect's body, and so of its stream. */
 function discard(response: Response): void {

@@ -107,6 +107,12 @@ test("fetch follows a redirect within the mapping's origin by default", async (t
     `/redirect/302?to=${encodeURIComponent("/request?q=café")}`,
   );
   assert.equal((await accented.json()).url, "/request?q=caf%C3%A9");
+  // A byte-order mark is part of the location, as the global fetch keeps it.
+  const marked = await fetch(
+    `/redirect/302?to=${encodeURIComponent("\uFEFF/request")}`,
+  );
+  assert.equal(marked.url, "http://localhost/redirect/%EF%BB%BF/request");
+  await marked.arrayBuffer();
 
   const direct = await fetch("/request");
   assert.equal(direct.redirected, false);
