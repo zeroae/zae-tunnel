@@ -3,7 +3,8 @@
  * mappings a page reaches through `fetch` and `WebSocket` stand-ins, and which lists the
  * person's tunnels. Each tab has a session of its own to a tunnel, ended 30 minutes
  * after its last stream by default. Its errors are {@link TunnelError}s, under the same
- * names as in every client.
+ * names as in every client; {@link TunnelError} says how an app tells `cap reached`, a
+ * limit of the deployment's, from `busy`, AWS's own, and what it does with each.
  *
  * {@link PageSignIn} signs the page's person in, with PKCE and an ordinary redirect;
  * it is optional. Listening on a port and connecting a stream are Node's: a page has

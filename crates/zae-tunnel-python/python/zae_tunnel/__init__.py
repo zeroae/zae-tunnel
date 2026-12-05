@@ -10,7 +10,8 @@ that does: one session for each tunnel, paid for once, kept through a network th
 drops for a while, and a fresh one after a session that was lost.
 
 Its errors are the exceptions of :mod:`zae_tunnel.errors`, under the same names as in
-Rust.
+Rust. That module says how an app tells :class:`CapReached`, a limit of the deployment's,
+from :class:`Busy`, AWS's own, and what it does with each.
 
 ::
 
