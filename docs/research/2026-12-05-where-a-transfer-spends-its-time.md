@@ -55,6 +55,8 @@ Once the stream's window was out of the way, sending and receiving each ran at a
 
 The tunnel layer gives each stream a window of 2 MiB instead of yamux's starting 256 KiB (`crates/zae-tunnel-core/src/tunnel/streams.rs`). Both ends are ours, and each says its window to the other in yamux's published way, with a window update on a stream's first frame, so nothing else changes on the wire. What a stream that is not read can hold grows with its window: up to 2 MiB of the stream and 64 KiB waiting to go out, instead of 256 and 64 KiB.
 
+Changed since (2026-12-05, #129): a stream's window starts at yamux's 256 KiB and doubles each time half of it was read, up to 2 MiB, out of a budget of 72 MiB that an end keeps for all of a session's streams, as libp2p's yamux keeps one for a connection. The first windows of the 256 streams a session may have take 64 MiB of it, and the 8 MiB left lets about four streams have the whole 2 MiB at once. So a stream that is never read holds 256 KiB, and an end holds at most 72 MiB unread however many streams there are, where with 2 MiB from the first frame it could hold about 512 MiB. `round_trip.rs` still measures 40 MB/s each way at 20 ms.
+
 ## What was not measured
 
 - A round trip much longer than 20 ms: a client on another continent from its region, or a slow link. At 30 ms the session window allows about 28 MB/s (table 1), below the target. The target holds for this machine, not for every machine.

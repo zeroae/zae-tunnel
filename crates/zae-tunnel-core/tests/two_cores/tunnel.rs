@@ -28,8 +28,18 @@ pub const EXPIRES: u64 = START / 1000 + 60 * 60;
 
 pub const START: u64 = 1_764_633_600_000;
 
-/// How much of a stream the tunnel layer lets be on its way, or unread, at each end.
+/// How much of a stream the tunnel layer lets be on its way, or unread, at each end,
+/// once the stream is read.
 pub const STREAM_WINDOW: usize = 2 << 20;
+
+/// The window of a stream that was never read: yamux's first, at both ends.
+pub const FIRST_WINDOW: usize = 256 * 1024;
+
+/// The most that an end holds unread of all the streams of its session at once.
+pub const SESSION_BUDGET: usize = 72 << 20;
+
+/// How many streams the client may have open at once, its reserved stream among them.
+pub const STREAMS: usize = 256;
 
 /// A key that signs grants.
 pub struct Broker {
