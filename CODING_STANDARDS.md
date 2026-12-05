@@ -1,6 +1,6 @@
 # Coding standards (read at review)
 
-The judgement calls a reviewer checks on a diff, its pull request's body and its commit messages. A rule that a check can hold is a check instead, and the last section names the check that holds each one. How to build and test is in `CLAUDE.md`, decisions are in `docs/adr/`, and the words are in `GLOSSARY.md`. `scripts/standards.test.mjs` holds this file to its form: a why for each rule, and every check the last section names still there.
+The judgement calls a reviewer checks on a diff, its pull request's body and its commit messages. A rule that a check can hold is a check instead, and the last section names the check that holds each one. How to build and test is in `CLAUDE.md`, decisions are in `docs/adr/`, and the words are in `GLOSSARY.md`. `scripts/standards.test.mjs` holds this file to its form: a why for each rule, and every check the last section names still run on a pull request.
 
 ## A fact about AWS's behaviour is measured, and cited by date and recording
 
@@ -10,7 +10,7 @@ Why (2026-12-04, pull request #104): its review finding 3, that any `ValidationE
 
 ## A test of a live answer replays a recording of a live run
 
-A test of what AWS, or AWS's own code, answers replays a recording made from a live run or from that code, never an answer typed by hand: `crates/zae-tunnel-agent/tests/recordings/` for what crosses between the agent and AWS, `crates/zae-tunnel-core/tests/aws/` for what AWS's agent and client send each other. Each folder's README says what ran, at which version, when, and how to make the recording again, and a new recording comes with a line there. A stand-in that shapes an answer by hand, where no recording has one (a refusal, a fault), says in a comment where its shape was measured. A test whose expected answer from AWS has no recording or measurement behind it is a finding.
+A test of what AWS, or AWS's own code, answers replays a recording made from a live run or from that code, never an answer typed by hand: `crates/zae-tunnel-agent/tests/recordings/` for what crosses between the agent and AWS, `crates/zae-tunnel-core/tests/aws/` for what AWS's agent and client send each other. Each folder's README says what ran, at which version, when, and how to make the recording again, and a new recording comes with a line there. A stand-in may shape by hand a refusal or a fault that no recording holds, to test how our code takes that kind of answer (`crates/zae-tunnel-broker/tests/faults/`); where our code relies on the particular answer AWS gives, its error code or its words, that answer is measured first, as the rule above says, and the stand-in gives what was measured. A test that asserts what AWS answers with no recording or measurement behind it is a finding.
 
 Why (2026-12-03): no check on a pull request may hold a credential, so its tests call no AWS, and an answer typed by hand is only what its author expected AWS to say. The agent's tests replay a live run of 2026-12-03, with each secret replaced by a placeholder, and the protocol core's replay what AWS's own code sent on 2026-12-02; the agent's `NODE_UNKNOWN` rests on a recording of AWS refusing a deregistered node (`node-removed.jsonl`).
 

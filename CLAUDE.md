@@ -38,7 +38,7 @@ Single-context: `GLOSSARY.md` at the repo root, created lazily. Decisions that b
 
 ### Coding standards
 
-A review checks a diff against `CODING_STANDARDS.md`, this repository's judgement calls, each with why, and the checks that hold the rest.
+A review checks a diff against `CODING_STANDARDS.md`, this repository's judgement calls, each with why, and the checks that hold the rest; `scripts/standards.test.mjs` keeps the checks it names real.
 
 ### Security controls
 
