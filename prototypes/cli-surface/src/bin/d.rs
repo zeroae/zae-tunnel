@@ -63,7 +63,7 @@ enum Auth {
         all: bool,
     },
     /// Say who is signed in to each broker
-    Status,
+    Whoami,
 }
 
 #[derive(Subcommand)]
@@ -132,7 +132,7 @@ fn main() {
     match c {
         C::Auth(Auth::Login { url, name }) => login(&g, url.as_deref(), name.as_deref(), false),
         C::Auth(Auth::Logout { all }) => logout(&g, all),
-        C::Auth(Auth::Status) | C::Broker(BrokerC::List) => status(&g),
+        C::Auth(Auth::Whoami) | C::Broker(BrokerC::List) => status(&g),
         C::Broker(BrokerC::Use { broker }) => use_broker(&broker),
         C::Broker(BrokerC::Rename { old, new }) => rename_broker(&old, &new),
         C::Broker(BrokerC::Remove { broker }) => forget_broker(&broker),

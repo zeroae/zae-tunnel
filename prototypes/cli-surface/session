@@ -22,7 +22,7 @@ a)
   z service install ;;
 b)
   z auth login https://tunnel.example.org --name lab
-  z auth status
+  z auth whoami
   z tunnel list
   z tunnel list --broker home
   z tunnel create garage --broker home
@@ -39,7 +39,7 @@ b)
   z box service install ;;
 d)
   z auth login https://tunnel.example.org --name lab
-  z auth status
+  z auth whoami
   z list
   z list --broker home
   z create garage --broker home
