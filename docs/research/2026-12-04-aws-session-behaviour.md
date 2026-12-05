@@ -12,7 +12,7 @@ Whatever the session's client does. A session whose client was killed was still 
 
 **Beyond AWS's documentation.** [Session Manager's idle timeout](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) is 20 minutes by default, and [ending a session](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-end.html) says that on it "Session Manager doesn't call `TerminateSession`, but it does close the underlying channel". Neither page says what happens to a `Port` session whose client is gone while the agent stays: the timeout did not end it.
 
-**Relied on by** the agent's limit on an unheard client (`unheard` in `crates/zae-tunnel-agent/src/agent.rs`): with no client heard for 20 minutes, the agent ends the session and tells AWS, since nobody else will. The broker's `has_ended` (`crates/zae-tunnel-broker/src/sessions.rs`) too: until then, AWS lists such a session as live, and it keeps its place among its owner's live sessions.
+**Relied on by** the agent's limit on an unheard client (`away` in `crates/zae-tunnel-core/src/tunnel.rs`): with no client heard for 22 minutes, the agent ends the session and tells AWS, since nobody else will. The 2 minutes beyond the 20 a client may be suspended are one ping of an idle session, the 5 seconds a ping waits for its answer, and the resume (the owner, 2026-12-05, on #107). The broker's `has_ended` (`crates/zae-tunnel-broker/src/sessions.rs`) too: until then, AWS lists such a session as live, and it keeps its place among its owner's live sessions.
 
 ## 2. A session our agent ends stays `Terminating` in AWS's history
 

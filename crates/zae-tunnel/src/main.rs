@@ -146,7 +146,7 @@
 //! - `ZAE_TUNNEL_RECORD` is a file to make, in which what crosses to AWS and the
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
 //! - `ZAE_TUNNEL_UNHEARD` is for how many seconds the client of a session may not be
-//!   heard before the agent ends the session, in place of 20 minutes.
+//!   heard before the agent ends the session, in place of 22 minutes.
 
 mod mapping;
 mod service;
@@ -542,7 +542,7 @@ async fn run_tunnels(
         configuration: Configuration::new(folder.join(CONFIGURATION)),
         ..Settings::default()
     };
-    settings.unheard = unheard.unwrap_or(settings.unheard);
+    settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
     zae_tunnel_agent::run(
         &tunnels(folder),

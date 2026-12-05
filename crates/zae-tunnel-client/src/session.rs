@@ -40,11 +40,6 @@ use crate::{
 /// client that this one was last checked against, and reports as its own.
 const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
 
-/// How long the agent may not be heard before its session is lost. AWS ends one that
-/// nothing crosses after 20 minutes, and keeps for good one whose client pings an agent
-/// that has started anew.
-const AWAY: Duration = Duration::from_secs(25 * 60);
-
 /// How long the broker may take to end a session.
 const TERMINATING: Duration = Duration::from_secs(5);
 
@@ -440,7 +435,7 @@ impl Carried {
     /// Carries the session until nobody uses it, it is closed or it is gone, and has the
     /// broker end it.
     async fn run(self, mut driver: Driver, socket: WebSocket) {
-        let mut connection = Connection::new(socket, |unheard| self.resume(unheard));
+        let mut connection = Connection::new(socket, |away| self.resume(away));
         loop {
             match connection.next(&mut driver).await {
                 Happened::Unused => driver.close(),
@@ -478,9 +473,10 @@ impl Carried {
         drop(self.alive);
     }
 
-    /// Opens another connection of the session.
-    async fn resume(&self, unheard: Duration) -> Reopened {
-        if unheard >= AWAY {
+    /// Opens another connection of the session, unless the agent has not been heard for so
+    /// long that it has ended the session.
+    async fn resume(&self, away: bool) -> Reopened {
+        if away {
             return Err(NotReopened::Gone);
         }
         let request = KnownSession {
@@ -501,7 +497,7 @@ impl Carried {
                 // may hold later, as one that ran out while the app gets another.
                 Err(Error::SignInNeeded(_)) => continue,
                 // What else the broker answers it would answer each. The agent keeps the
-                // session until `AWAY`.
+                // session until the core's `away`.
                 Err(_) => return Err(NotReopened::NotNow),
             };
             let socket = caller.open_stream(&stream_url).await;

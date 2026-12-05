@@ -34,22 +34,22 @@ type Reopening<'a> = Pin<Box<dyn Future<Output = Reopened> + Send + 'a>>;
 /// A session's connection, and the next where that is lost.
 pub struct Connection<'a> {
     socket: Option<WebSocket>,
-    reopen: Box<dyn FnMut(Duration) -> Reopening<'a> + Send + 'a>,
+    reopen: Box<dyn FnMut(bool) -> Reopening<'a> + Send + 'a>,
     opening: Option<Reopening<'a>>,
 }
 
 impl<'a> Connection<'a> {
-    /// `reopen` asks for the next, and is given for how long the other end has not been
-    /// heard.
+    /// `reopen` asks for the next, and is given whether the other end has not been heard
+    /// for so long that the session is taken to be gone, as [`Driver::is_away`] says.
     pub fn new<O, F>(socket: WebSocket, mut reopen: O) -> Connection<'a>
     where
-        O: FnMut(Duration) -> F + Send + 'a,
+        O: FnMut(bool) -> F + Send + 'a,
         F: Future<Output = Reopened> + Send + 'a,
     {
         Connection {
             socket: Some(socket),
-            reopen: Box::new(move |unheard| {
-                let opening = timeout(OPENING, reopen(unheard));
+            reopen: Box::new(move |away| {
+                let opening = timeout(OPENING, reopen(away));
                 Box::pin(async { opening.await.unwrap_or(Err(NotReopened::NotNow)) })
             }),
             opening: None,
@@ -70,7 +70,7 @@ impl<'a> Connection<'a> {
                 happened = driver.next(self.socket.as_mut()) => match happened {
                     Happened::Reconnect => {
                         self.let_go();
-                        self.opening = Some((self.reopen)(driver.unheard()));
+                        self.opening = Some((self.reopen)(driver.is_away()));
                         continue;
                     }
                     happened => return happened,

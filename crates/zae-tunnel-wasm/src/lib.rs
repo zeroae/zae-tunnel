@@ -410,16 +410,17 @@ pub unsafe extern "C" fn zt_client_key(core: *mut Core) -> i32 {
     }
 }
 
-/// For how long the other end has not been heard, in milliseconds.
+/// 1 where the other end has not been heard for so long that the session is taken to be
+/// gone, as [`Tunnel::is_away`] says.
 ///
 /// # Safety
 ///
 /// See [`core`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn zt_unheard(core: *mut Core, now: f64) -> f64 {
+pub unsafe extern "C" fn zt_is_away(core: *mut Core, now: f64) -> i32 {
     // SAFETY: as the caller promises.
     let core = unsafe { self::core(core) };
-    core.tunnel.unheard(at(now)).as_millis() as f64
+    core.tunnel.is_away(at(now)).into()
 }
 
 /// 1 where the other end has all that this one was given to send.

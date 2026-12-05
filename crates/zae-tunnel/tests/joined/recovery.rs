@@ -15,7 +15,7 @@ use tokio::{
     net::TcpStream,
     time::{sleep, timeout},
 };
-use zae_tunnel_agent::{Event, Settings};
+use zae_tunnel_agent::Event;
 use zae_tunnel_client::{AccessToken, Client, Error, Stream};
 
 use crate::{
@@ -498,11 +498,9 @@ async fn an_agent_whose_client_is_away_closes_its_apps_connections_when_aws_ends
 #[tokio::test]
 async fn an_agent_ends_a_session_whose_client_it_has_not_heard_from_for_long_enough() {
     let unheard = Duration::from_secs(1);
-    let ends = Ends::with(Settings {
-        unheard,
-        ..settings()
-    })
-    .await;
+    let mut settings = settings();
+    settings.tunnel.away = unheard;
+    let ends = Ends::with(settings).await;
     let app = app_of_ones_own(&ends).await;
     ends.maps_to_app("echo").await;
     let listener = listen(&ends.client, "own").await;
