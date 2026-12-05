@@ -4,6 +4,12 @@ Each is an exception whose class is the Rust client's name for it, as
 ``SessionLost`` is ``Error::SessionLost``, and whose ``name`` is the name it has in
 words, as ``"session lost"``. Each holds its ``reason``, in words for a person; none
 holds a token. ``str()`` of one is its name and its reason: ``session lost: ...``.
+
+The broker refuses to start a session in two ways, which an app tells apart:
+:class:`CapReached`, a limit the deployment's owner set, with the seconds to wait
+before asking again, and :class:`Busy`, AWS's own limit on how many sessions start
+each second, which passes in seconds. :class:`BrokerUnreachable` is neither: the broker
+could not be asked, or answered something else.
 """
 
 from __future__ import annotations
@@ -72,7 +78,15 @@ class InvalidName(Error):
 
 class CapReached(Error):
     """The deployment gives the person no more of something for now. ``retry_after``
-    is how many seconds to wait before asking again, as the broker said it."""
+    is how many seconds to wait before asking again, as the broker said it.
+
+    The person, or the deployment, has had as much as the deployment's owner allows:
+    as many live sessions as a person may have at once, or as many starts as a person
+    or the whole deployment may make in a day. The reason says which. No session was
+    started. Until ``retry_after`` has passed, asking again gets the same answer, unless
+    one of the person's sessions ended meanwhile. An app waits that long, or tells its
+    person, who can end a session elsewhere when the cap is on live sessions. It is a limit that the deployment's owner set and can raise; AWS's
+    own is :class:`Busy`."""
 
     name = "cap reached"
 
@@ -83,7 +97,12 @@ class CapReached(Error):
 
 class Busy(Error):
     """AWS starts no more sessions in the account for now. It is not the deployment's
-    cap."""
+    cap.
+
+    AWS starts only a few sessions each second in an account, whoever asks, and this
+    passes in seconds. No session was started, and nothing was counted. An app asks
+    again: the client waits before its next start to the tunnel, a second at first and
+    longer each time up to a minute, so asking again at once does not loop."""
 
     name = "busy"
 
