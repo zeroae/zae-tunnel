@@ -469,11 +469,12 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   assert.match(linuxAlone.run, /exit 1/);
   // Long enough for every check of the full list, each within its own time, those in
   // the background beside the rest, and 20 minutes to set up and tear down, so that a
-  // slow check fails before GitHub cuts off the teardown.
-  const [, full] = /&& (\d+) \|\| 20 \}\}$/.exec(jobs.run["timeout-minutes"]);
+  // slow check fails before GitHub cuts off the teardown. The short subset has 30, for
+  // the browser example's 100 MB each way and its Chromium.
+  const [, full] = /&& (\d+) \|\| 30 \}\}$/.exec(jobs.run["timeout-minutes"]);
   assert.equal(
     jobs.run["timeout-minutes"],
-    `\${{ (github.event_name == 'schedule' || inputs.list == 'full') && ${full} || 20 }}`,
+    `\${{ (github.event_name == 'schedule' || inputs.list == 'full') && ${full} || 30 }}`,
   );
   const sum = (checks) =>
     checks.reduce((total, { minutes }) => total + minutes, 0);
