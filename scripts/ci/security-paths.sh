@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Which paths are a security control. foresight:review pipes a diff's changed paths
+# into `controls`, and runs its Security reviewer when anything is printed, or when the
+# script fails:
+#
+#   git -c core.quotePath=false diff --name-only --no-renames <base>...<head> \
+#     | scripts/ci/security-paths.sh controls
+#
+#   scripts/ci/security-paths.sh list       the controls, in order
+#   scripts/ci/security-paths.sh controls   paths on stdin, the controls they touch on stdout:
+#                                           each once, in list order; nothing when none is
+#                                           touched. No path at all, or a path git quoted,
+#                                           fails, since neither can be judged.
+#   scripts/ci/security-paths.sh dead       paths on stdin (all the tracked ones), the table's
+#                                           lines that match none of them that is a control's
+#                                           code, as "control glob"
+#
+# The table names the code and configuration that DECIDE or ENFORCE. A path under a
+# line counts unless it is a document (*.md) or a test: a file under a tests/ or test/
+# folder, or one named test_*.py or *.test.*. A path may be in several controls, and
+# every line that matches counts. A glob is matched against the whole path by bash's
+# [[ == ]], where * also crosses "/". A shape this header does not name counts, since a
+# wrong yes costs one review and a wrong no an unreviewed control.
+#
+# Git quotes a name that holds a double quote, a backslash or a control character even
+# with core.quotePath=false, and such a line would match no glob. A carriage return at a
+# line's end is dropped.
+#
+# Cargo.lock is not in the table, though it pins the crypto crates' versions: nearly every
+# change of a dependency changes it, and Security would run on each.
+#
+# scripts/security-paths.test.mjs fails on a line that matches no tracked file, so a
+# renamed file cannot leave the table unseen; a NEW file of a control still needs its
+# line added by hand, and a row in that test.
+set -euo pipefail
+usage="usage: security-paths.sh list | controls | dead"
+
+CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
+
+# Access decisions: who may register, start, resume, end or remove, and whose a tunnel is.
+# Grants: the broker mints them (sessions.rs) with keys in KMS. The agent's core checks
+# each grant, checks that the client holds the grant's key, and checks the mapping each
+# stream names against the grants it holds. The agent fetches the keys it trusts from its
+# broker (service.rs). The manifests choose the signatures' and the encryption's suites.
+# Sign-in: the client's and the page's, and the broker's check of a token's audience.
+# Plain access: what a person at the box turns on, what lets a plain session in, and
+# the reading of whether a session that may be plain speaks the tunnel layer.
+# Node credentials: the keys that prove to AWS that the box is a tunnel's node, how
+# they sign, where they are kept and removed, and what a recording leaves out of them.
+# IAM: the construct's roles and policies, our account's (all of infra/), and every
+# workflow, since a workflow holds the token GitHub gives it and may assume a role.
+TABLE='
+access-decisions  crates/zae-tunnel-broker/src/lib.rs
+access-decisions  crates/zae-tunnel-broker/src/caller.rs
+access-decisions  crates/zae-tunnel-broker/src/sessions.rs
+access-decisions  crates/zae-tunnel-broker/src/tunnels.rs
+access-decisions  crates/zae-tunnel-broker/src/reports.rs
+access-decisions  crates/zae-tunnel-types/src/record.rs
+
+grants            crates/zae-tunnel-grant/*
+grants            crates/zae-tunnel-broker/src/grant_keys.rs
+grants            crates/zae-tunnel-broker/src/sessions.rs
+grants            crates/zae-tunnel-broker/Cargo.toml
+grants            crates/zae-tunnel-core/src/tunnel.rs
+grants            crates/zae-tunnel-core/src/tunnel/agent.rs
+grants            crates/zae-tunnel-core/src/tunnel/noise.rs
+grants            crates/zae-tunnel-core/src/tunnel/reserved.rs
+grants            crates/zae-tunnel-core/src/tunnel/streams.rs
+grants            crates/zae-tunnel-core/Cargo.toml
+grants            crates/zae-tunnel-agent/src/service.rs
+
+sign-in           crates/zae-tunnel-client/src/sign_in/*
+sign-in           packages/zae-tunnel/src/sign-in.ts
+sign-in           crates/zae-tunnel-broker/src/lib.rs
+sign-in           crates/zae-tunnel-broker/src/caller.rs
+sign-in           packages/zae-tunnel-cdk/src/broker.ts
+
+plain-access      crates/zae-tunnel-agent/src/mappings.rs
+plain-access      crates/zae-tunnel-agent/src/plain.rs
+plain-access      crates/zae-tunnel-agent/src/server.rs
+plain-access      crates/zae-tunnel/src/mapping.rs
+plain-access      crates/zae-tunnel-core/src/arrival.rs
+plain-access      crates/zae-tunnel-native/src/plain.rs
+
+node-credentials  crates/zae-tunnel-agent/src/key.rs
+node-credentials  crates/zae-tunnel-agent/src/sign.rs
+node-credentials  crates/zae-tunnel-agent/src/node.rs
+node-credentials  crates/zae-tunnel-agent/src/register.rs
+node-credentials  crates/zae-tunnel-agent/src/unregister.rs
+node-credentials  crates/zae-tunnel-agent/src/tunnels.rs
+node-credentials  crates/zae-tunnel-agent/src/service.rs
+node-credentials  crates/zae-tunnel-agent/src/recording.rs
+node-credentials  crates/zae-tunnel-agent/Cargo.toml
+
+iam               packages/zae-tunnel-cdk/src/broker.ts
+iam               infra/*
+iam               .github/workflows/*
+'
+
+NAMES=() GLOBS=()
+while read -r name glob rest; do
+  [ -n "$name" ] || continue
+  case " ${CONTROLS[*]} " in
+    *" $name "*) ;;
+    *) echo "security-paths.sh: '$name' is not one of: ${CONTROLS[*]}" >&2; exit 1 ;;
+  esac
+  [ -n "$glob" ] && [ -z "$rest" ] || { echo "security-paths.sh: not a 'control glob' line: $name $glob $rest" >&2; exit 1; }
+  NAMES+=("$name") GLOBS+=("$glob")
+done <<<"$TABLE"
+
+is_control_material() {  # a path that is neither a document nor a test
+  case "$1" in *.md | tests/* | */tests/* | test/* | */test/*) return 1 ;; esac
+  case "${1##*/}" in test_*.py | *.test.*) return 1 ;; esac
+  return 0
+}
+
+control_material() {  # stdin's paths that are a control's material, or a failure
+  local p
+  while IFS= read -r p || [ -n "$p" ]; do
+    p=${p%$'\r'}
+    case "$p" in
+      '') continue ;;
+      '"'*) echo "security-paths.sh: a path git quoted, which this script cannot read: $p" >&2; return 1 ;;
+    esac
+    if is_control_material "$p"; then printf '%s\n' "$p"; fi
+  done
+}
+
+matching_lines() {  # stdin's paths, as the index in the table of each line one matches
+  local p i
+  while IFS= read -r p; do
+    for i in "${!GLOBS[@]}"; do
+      # shellcheck disable=SC2053  # the right side is a glob on purpose
+      if [[ $p == ${GLOBS[$i]} ]]; then printf '%s\n' "$i"; fi
+    done
+  done
+}
+
+[ $# -eq 1 ] || { echo "$usage" >&2; exit 2; }
+case "$1" in
+  list) printf '%s\n' "${CONTROLS[@]}" ;;
+  controls)
+    input=$(cat)
+    [ -n "${input//[$'\r\n']/}" ] || { echo "security-paths.sh: no paths on stdin" >&2; exit 1; }
+    material=$(control_material <<<"$input")
+    touched=" "
+    while read -r i; do touched+="${NAMES[$i]} "; done < <(matching_lines <<<"$material")
+    for name in "${CONTROLS[@]}"; do
+      case "$touched" in *" $name "*) printf '%s\n' "$name" ;; esac
+    done
+    ;;
+  dead)
+    material=$(control_material)
+    reached=" $(matching_lines <<<"$material" | tr '\n' ' ')"
+    for i in "${!GLOBS[@]}"; do
+      case "$reached" in *" $i "*) ;; *) printf '%s %s\n' "${NAMES[$i]}" "${GLOBS[$i]}" ;; esac
+    done
+    ;;
+  *) echo "$usage" >&2; exit 2 ;;
+esac

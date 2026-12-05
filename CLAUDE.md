@@ -35,3 +35,7 @@ The five triage states, as `triage:` labels (`triage:needs-triage`, `triage:need
 ### Domain docs
 
 Single-context: `GLOSSARY.md` at the repo root, created lazily. Decisions that bind more than one part are ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+
+### Security controls
+
+`scripts/ci/security-paths.sh` lists the paths of this repository's security controls: the broker's access decisions, grants, sign-in, plain access, the agent's node credentials and IAM. `foresight:review` runs its Security reviewer when `controls` names one for a diff. A new file of a control needs a line in its table and a row in `scripts/security-paths.test.mjs` by hand; the test catches only a line whose file is gone.
