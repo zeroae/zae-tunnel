@@ -11,7 +11,9 @@ use bytes::Bytes;
 use serde_json::json;
 use two_cores::{
     End, payload, random, read, stream, time,
-    tunnel::{Broker, EXPIRES, RawChannel, START, TwoTunnels, broker, grant, raw_grant},
+    tunnel::{
+        Broker, EXPIRES, RawChannel, START, STREAM_WINDOW, TwoTunnels, broker, grant, raw_grant,
+    },
 };
 use zae_tunnel_core::{
     grant::{Fault, Grant, Keys, Protocol, PublicKey, Refusal},
@@ -887,7 +889,8 @@ fn what_a_stream_has_no_window_for_is_not_delivered() {
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = cores.client.open(cores.now, "web").unwrap();
     cores.agent.held.insert(stream);
-    for _ in 0..8 {
+    // More than the stream's window.
+    for _ in 0..2 * STREAM_WINDOW / (64 * 1024) {
         let taken = cores.client.write(cores.now, stream, &[7; 64 * 1024]);
         taken.unwrap();
         cores.run();
@@ -1102,7 +1105,7 @@ fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
         let echo = assert_opened(&mut cores, "web");
         cores.core(other).held.insert(held);
 
-        let bytes = payload(1 << 20);
+        let bytes = payload(2 * STREAM_WINDOW);
         let mut written = 0;
         for _ in 0..1000 {
             let now = cores.now;
@@ -1114,7 +1117,7 @@ fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
             }
         }
         // A window of the stream's, and what waits to go out.
-        assert_eq!(written, (256 + 64) * 1024);
+        assert_eq!(written, STREAM_WINDOW + 64 * 1024);
 
         cores.write_to(end, echo, b"echo");
         cores.run();

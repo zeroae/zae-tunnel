@@ -12,6 +12,21 @@ use crate::{
     yamux::{self, GoAway, Limits, Multiplexer, Read, StreamId},
 };
 
+/// How much of a stream may be on its way, or unread, at once. A stream carries at
+/// most this much a round trip, so yamux's own 256 KiB held one to 13 MB/s over the
+/// 20 ms round trip to AWS's session service. With 2 MiB the session layer's window
+/// limits it instead (`docs/research/2026-12-05-where-a-transfer-spends-its-time.md`,
+/// "Answer").
+const WINDOW: u32 = 2 << 20;
+
+/// What one end allows the other.
+fn limits() -> Limits {
+    Limits {
+        window: WINDOW,
+        ..Limits::default()
+    }
+}
+
 /// What happened to a stream.
 pub(super) enum Happened {
     /// What its driver is to know, or nothing.
@@ -48,7 +63,7 @@ enum Untold {
 impl Streams {
     /// The client's, which opens the reserved stream.
     pub(super) fn client() -> Streams {
-        let mut streams = Streams::new(Multiplexer::client(Limits::default()), true);
+        let mut streams = Streams::new(Multiplexer::client(limits()), true);
         let stream = streams.mux.open();
         let stream = stream.expect("no limit is below one stream");
         streams.reserved.opened(stream);
@@ -58,7 +73,7 @@ impl Streams {
     }
 
     pub(super) fn agent() -> Streams {
-        let mut streams = Streams::new(Multiplexer::server(Limits::default()), false);
+        let mut streams = Streams::new(Multiplexer::server(limits()), false);
         let supports = [reserved::GRANT];
         streams.reserved.send(reserved::SUPPORTS, &supports);
         streams

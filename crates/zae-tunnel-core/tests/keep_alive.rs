@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, mem, time::Duration};
 use bytes::Bytes;
 use two_cores::{
     End, forge, payload, read, stream, time,
-    tunnel::{Core, START, TwoTunnels},
+    tunnel::{Core, START, STREAM_WINDOW, TwoTunnels},
 };
 use zae_tunnel_core::{
     Backoff,
@@ -576,7 +576,7 @@ fn an_agent_without_a_client_takes_a_window_of_a_stream_and_no_more() {
         taken += cores.agent.write(cores.now, stream, &bytes).unwrap();
     }
     // What yamux lets go ahead of the client, and what waits.
-    assert!(taken <= (256 + 64) * 1024, "{taken} bytes");
+    assert!(taken <= STREAM_WINDOW + 64 * 1024, "{taken} bytes");
     assert_eq!(an_hour_alone(&mut cores), (0, 0));
 }
 

@@ -28,6 +28,9 @@ pub const EXPIRES: u64 = START / 1000 + 60 * 60;
 
 pub const START: u64 = 1_764_633_600_000;
 
+/// How much of a stream the tunnel layer lets be on its way, or unread, at each end.
+pub const STREAM_WINDOW: usize = 2 << 20;
+
 /// A key that signs grants.
 pub struct Broker {
     id: &'static str,
