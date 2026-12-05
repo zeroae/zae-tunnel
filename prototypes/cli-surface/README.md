@@ -5,7 +5,7 @@ Throwaway code that answers one question: what should a person type? It never re
 would do against a fake configuration: two brokers, `work` (the default) and `home`, and a
 box with three tunnels, two of them named `desk`. Nothing is kept between two runs.
 
-    ./try a --help              # one command of shape a, b or c
+    ./try a --help              # one command of shape a, b, c or d
     ./try c connect web.desk db.desk:5432
     ZAE_TUNNEL_BROKER=home ./try b tunnel list
     ./session b                 # a sample session of a shape
@@ -21,3 +21,7 @@ box with three tunnels, two of them named `desk`. Nothing is kept between two ru
 The same in all three: `--broker <name|URL>`, `ZAE_TUNNEL_BROKER`, a stored default,
 `--json`, `--plain-access on|off` as a flag, and `TUNNEL@BROKER` on a box where two tunnels
 share a name.
+
+Shape D (after the owner tried the three, 2026-12-05) is B with the tunnel's commands a
+layer higher: `list`, `create`, `delete`, `connect desk web db:5432`, beside `auth …`,
+`broker …` and `box …`.
