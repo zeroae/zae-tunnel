@@ -129,8 +129,9 @@ jobs:
           cd "$RUNNER_TEMP/examples"
           tar -xf examples.tar
       # Headless Chromium for the browser example, in Playwright's cache, with what it
-      # needs of the system.
-      - run: node "$RUNNER_TEMP/examples/browser-example/node_modules/playwright-core/cli.js" install --with-deps chromium-headless-shell
+      # needs of the system. Not for the full list, which opens no browser.
+      - if: env.LIST != 'full'
+        run: node "$RUNNER_TEMP/examples/browser-example/node_modules/playwright-core/cli.js" install --with-deps chromium-headless-shell
       # The run's role is the test deployment's own (infra/deployments.ts), in the
       # account of the role that deploys it. The account's id is masked before it shows.
       - id: role

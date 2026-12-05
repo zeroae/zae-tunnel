@@ -534,6 +534,13 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
   assert.equal(signIn["role-to-assume"], "${{ steps.role.outputs.arn }}");
 });
 
+test("the full list installs no browser, since none of its checks opens one", () => {
+  const chromium = examplesRun().jobs.run.steps.find(({ run }) =>
+    run?.includes("chromium-headless-shell"),
+  );
+  assert.equal(chromium.if, "env.LIST != 'full'");
+});
+
 test("the run's role is the test deployment's examples role, in the deploy role's account, and the account's id is masked", () => {
   const step = examplesRun().jobs.run.steps.find(({ id }) => id === "role");
   const output = mkdtempSync(join(tmpdir(), "zae-tunnel-role-"));
