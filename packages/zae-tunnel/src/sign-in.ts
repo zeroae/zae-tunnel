@@ -67,6 +67,8 @@ export interface PageSignInOptions {
  *
  * ```js
  * const signIn = new PageSignIn(broker);
+ * // On the page a sign-out came back to, this throws `sign-out incomplete` once when
+ * // the sign-out could not do all it should.
  * if (!(await signIn.complete())) await signIn.signIn(); // the page goes away
  * const client = new Client(broker, signIn.accessToken);
  * ```
