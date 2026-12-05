@@ -23,6 +23,8 @@ pub(super) struct Agent {
     pub(super) client: Option<PublicKey>,
     /// The mappings the session holds a grant for.
     grants: BTreeMap<String, Held>,
+    /// The mappings whose grants ran out, and then came fresh, since it was last asked.
+    renewed: Vec<String>,
 }
 
 struct Held {
@@ -31,8 +33,20 @@ struct Held {
     /// The same by the time that has passed, which goes on where the date waits after a
     /// step backwards.
     runs_out: u64,
-    /// The mapping's streams were closed because it ran out.
-    closed: bool,
+    /// What became of the mapping's streams.
+    streams: Lapse,
+}
+
+/// What became of a mapping's streams as its grant ran out.
+#[derive(Clone, Copy, PartialEq)]
+enum Lapse {
+    /// It has not run out, as far as the agent's core knows yet.
+    Live,
+    /// They are held, and wait for a fresh grant. Since when the client was heard after
+    /// it ran out, by the time that has passed.
+    Held { heard: Option<u64> },
+    /// They were closed.
+    Closed,
 }
 
 impl Agent {
@@ -43,6 +57,7 @@ impl Agent {
             mappings,
             client: None,
             grants: BTreeMap::new(),
+            renewed: Vec::new(),
         }
     }
 
@@ -73,7 +88,10 @@ impl Agent {
     fn hold(&mut self, grant: Grant, clock: &Clock) -> Option<&Held> {
         let date = clock.date();
         if self.grants.len() == GRANTS {
-            self.grants.retain(|_, held| !ran_out(held.expires, date));
+            // One whose streams wait for a fresh grant stays.
+            let waits = |held: &Held| matches!(held.streams, Lapse::Held { .. });
+            self.grants
+                .retain(|_, held| !ran_out(held.expires, date) || waits(held));
         }
         if self.grants.len() == GRANTS && !self.grants.contains_key(&grant.mapping) {
             return None;
@@ -82,35 +100,85 @@ impl Agent {
         let fresh = Held {
             expires: grant.expires,
             runs_out: clock.elapsed().saturating_add(left),
-            closed: false,
+            streams: Lapse::Live,
         };
         match self.grants.entry(grant.mapping) {
             Entry::Vacant(entry) => Some(entry.insert(fresh)),
             Entry::Occupied(entry) => {
+                let mapping = entry.key().clone();
                 let held = entry.into_mut();
                 if fresh.expires > held.expires {
-                    *held = fresh;
+                    let was = mem::replace(held, fresh);
+                    if matches!(was.streams, Lapse::Held { .. }) && !held.ran_out(clock) {
+                        self.renewed.push(mapping);
+                    }
                 }
                 Some(held)
             }
         }
     }
 
-    /// The mappings whose grants ran out since it was last asked.
-    pub(super) fn run_out(&mut self, clock: &Clock) -> Vec<String> {
+    /// The mappings whose grants ran out since it was last asked and that have streams,
+    /// as `has_streams` says, whose streams are to be held. One with none has nothing to
+    /// wait for, and leaves its place, as one does whose held streams have all ended: the
+    /// client then counts it no more among the grants the session holds.
+    pub(super) fn run_out(
+        &mut self,
+        clock: &Clock,
+        has_streams: impl Fn(&str) -> bool,
+    ) -> Vec<String> {
         let mut run_out = Vec::new();
         for (mapping, held) in &mut self.grants {
-            if held.ran_out(clock) && !mem::replace(&mut held.closed, true) {
-                run_out.push(mapping.clone());
+            match held.streams {
+                Lapse::Held { .. } if !has_streams(mapping) => held.streams = Lapse::Closed,
+                Lapse::Live if held.ran_out(clock) => {
+                    held.streams = match has_streams(mapping) {
+                        true => Lapse::Held { heard: None },
+                        false => Lapse::Closed,
+                    };
+                    run_out.push(mapping.clone());
+                }
+                _ => {}
             }
         }
         run_out
     }
 
-    /// When the next grant runs out, by the time that has passed.
-    pub(super) fn next_run_out(&self) -> Option<u64> {
-        let held = self.grants.values().filter(|held| !held.closed);
-        held.map(|held| held.runs_out).min()
+    /// The mappings whose grants ran out and came fresh since it was last asked, whose
+    /// streams are to be let go.
+    pub(super) fn renewed(&mut self) -> Vec<String> {
+        mem::take(&mut self.renewed)
+    }
+
+    /// The mappings whose streams are to be closed now: no fresh grant came for them in
+    /// the `grace` that the client had, in milliseconds, from when it was heard after their
+    /// grants ran out. `heard` is when it was last heard, by the time that has passed.
+    pub(super) fn overdue(&mut self, clock: &Clock, heard: u64, grace: u64) -> Vec<String> {
+        let mut overdue = Vec::new();
+        for (mapping, held) in &mut self.grants {
+            let Lapse::Held { heard: since } = &mut held.streams else {
+                continue;
+            };
+            if since.is_none() && heard >= held.runs_out {
+                *since = Some(heard);
+            }
+            if since.is_some_and(|since| since.saturating_add(grace) <= clock.elapsed()) {
+                held.streams = Lapse::Closed;
+                overdue.push(mapping.clone());
+            }
+        }
+        overdue
+    }
+
+    /// When there is next something to do about a grant, by the time that has passed: one
+    /// runs out, or the `grace` a client had for a fresh one is over.
+    pub(super) fn next_run_out(&self, grace: u64) -> Option<u64> {
+        let due = |held: &Held| match held.streams {
+            Lapse::Live => Some(held.runs_out),
+            Lapse::Held { heard } => heard.map(|heard| heard.saturating_add(grace)),
+            Lapse::Closed => None,
+        };
+        self.grants.values().filter_map(due).min()
     }
 
     /// Why a stream to a mapping is refused, if it is. A client learns nothing of a

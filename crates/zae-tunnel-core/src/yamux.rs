@@ -244,6 +244,9 @@ impl Multiplexer {
     pub fn read(&mut self, stream: StreamId, buffer: &mut [u8]) -> Result<Read, Error> {
         let id = stream;
         let stream = self.live(id)?;
+        if stream.held {
+            return Ok(Read::Waiting);
+        }
         if !stream.unread.is_empty() {
             // Reading what is in memory does not fail.
             let count = io::Read::read(&mut stream.unread, buffer).unwrap_or(0);
@@ -301,6 +304,29 @@ impl Multiplexer {
         }
         stream.mute();
         true
+    }
+
+    /// Moves nothing more of a stream, either way, until it is [let go](Multiplexer::let_go):
+    /// none of its bytes, nor its end, goes out, and what came in is not read. What its
+    /// caller writes waits, and its reset still goes out.
+    pub(crate) fn hold(&mut self, stream: StreamId) {
+        if let Ok(stream) = self.live(stream) {
+            stream.held = true;
+        }
+    }
+
+    /// Moves a stream that was held again, from where it was.
+    pub(crate) fn let_go(&mut self, stream: StreamId) {
+        let id = stream;
+        let Ok(stream) = self.live(id) else {
+            return;
+        };
+        if !mem::replace(&mut stream.held, false) {
+            return;
+        }
+        stream.readable |= !stream.unread.is_empty() || stream.peer_finished;
+        self.has_event(id);
+        self.wants_data(id);
     }
 
     /// Asks the peer for a pong of this value. It takes the place of a ping that
@@ -639,7 +665,7 @@ impl Multiplexer {
             return false;
         };
         stream.in_data = false;
-        if stream.phase != Phase::Live {
+        if stream.phase != Phase::Live || stream.held {
             return false;
         }
         let window = stream.send_window as usize;

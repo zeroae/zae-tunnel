@@ -199,6 +199,16 @@ impl Streams {
         self.all().filter(to).collect()
     }
 
+    /// Moves nothing more of a stream, either way, until it is let go.
+    pub(super) fn hold(&mut self, stream: StreamId) {
+        self.mux.hold(stream);
+    }
+
+    /// Moves a stream that was held again.
+    pub(super) fn let_go(&mut self, stream: StreamId) {
+        self.mux.let_go(stream);
+    }
+
     /// Closes a stream that the agent had let through, whatever its client does. Nothing
     /// more of it goes out, or comes to the driver.
     pub(super) fn close(&mut self, stream: StreamId, reason: Refusal) {

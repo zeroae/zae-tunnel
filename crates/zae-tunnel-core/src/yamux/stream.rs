@@ -49,6 +49,8 @@ pub(super) struct Stream {
     pub(super) writable: bool,
     /// A write was cut short, and no event has said that there is room.
     pub(super) blocked: bool,
+    /// Nothing of it moves, either way, until it is let go.
+    pub(super) held: bool,
 }
 
 impl Stream {
@@ -72,11 +74,15 @@ impl Stream {
             readable: false,
             writable: false,
             blocked: false,
+            held: false,
         }
     }
 
     /// Whether a data frame can go out.
     pub(super) fn has_data(&self) -> bool {
+        if self.held {
+            return false;
+        }
         match self.unsent.is_empty() {
             true => self.finished && !self.fin_sent,
             false => self.send_window > 0,
@@ -110,6 +116,7 @@ impl Stream {
         self.finished = self.fin_sent;
         self.readable = false;
         self.writable = false;
+        self.held = false;
     }
 
     /// Whether both ends are done with it.
