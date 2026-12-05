@@ -7,7 +7,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -360,6 +363,24 @@ async fn an_agent_that_starts_with_a_broken_list_says_so_serves_none_and_keeps_t
     a_box.stop().await;
 }
 
+/// What a reader has read, which the writers wait on.
+#[derive(Default)]
+struct Reads {
+    begun: AtomicU64,
+    finished: Mutex<u64>,
+    one_finished: Condvar,
+}
+
+impl Reads {
+    /// Waits for a read that begins after now to finish.
+    fn wait_for_one(&self) {
+        let begun = self.begun.load(Ordering::SeqCst);
+        let finished = self.finished.lock().unwrap();
+        let wait = self.one_finished.wait_while(finished, |it| *it <= begun);
+        drop(wait.unwrap());
+    }
+}
+
 #[test]
 fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let home = tempfile::tempdir().unwrap();
@@ -368,41 +389,72 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let tunnels = Tunnels::new(home.path().join("tunnels"));
     let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
     let done = AtomicBool::new(false);
+    let reads = Reads::default();
 
-    let seen = thread::scope(|scope| {
+    let (seen, wrong, written) = thread::scope(|scope| {
+        // It reads on to the end whatever it finds, so that no writer waits for it in vain.
         let reader = scope.spawn(|| {
-            let mut seen = BTreeSet::new();
+            let (mut seen, mut wrong) = (BTreeSet::new(), Vec::new());
             while !done.load(Ordering::SeqCst) {
-                let count = list().read().expect("it is whole").len();
-                assert!(seen.last().is_none_or(|last| *last <= count));
-                seen.insert(count);
+                reads.begun.fetch_add(1, Ordering::SeqCst);
+                match list().read() {
+                    Ok(all) if seen.last().is_some_and(|last| *last > all.len()) => {
+                        wrong.push(format!("{} after {seen:?}", all.len()));
+                    }
+                    Ok(all) => {
+                        seen.insert(all.len());
+                    }
+                    Err(error) => wrong.push(format!("{error:?}")),
+                }
+                *reads.finished.lock().unwrap() += 1;
+                reads.one_finished.notify_all();
             }
-            seen
+            (seen, wrong)
         });
+        // Each waits after each of its changes for a read, which then comes between it and
+        // the writer's next, however the threads are scheduled.
         let writers: Vec<_> = (0..8)
             .map(|writer| {
+                let (list, reads) = (&list, &reads);
                 scope.spawn(move || {
                     for one in 0..8 {
                         let mapping = mapped(&format!("m{writer}{one}"), "8080");
                         list().change(|all| all.add(mapping)).unwrap();
+                        reads.wait_for_one();
                     }
                 })
             })
             .collect();
-        for writer in writers {
-            writer.join().unwrap();
-        }
+        let written: Vec<_> = writers.into_iter().map(|it| it.join()).collect();
         done.store(true, Ordering::SeqCst);
-        reader.join().unwrap()
+        let (seen, wrong) = reader.join().unwrap();
+        (seen, wrong, written)
     });
 
-    assert!(seen.len() > 2, "{seen:?}");
+    assert!(written.iter().all(Result::is_ok));
+    assert_eq!(wrong, Vec::<String>::new());
+    // The first read after the first change comes before any writer's second.
+    assert!(seen.iter().any(|count| (1..64).contains(count)), "{seen:?}");
     assert_eq!(list().read().unwrap().len(), 64);
     let full = list().change(|all| all.add(mapped("one-more", "1")));
     assert!(
         matches!(full, Err(OwnListError::Refused(MappingsError::Full))),
         "{full:?}"
     );
+    // One that reads with no lock, as a person's `cat` does, reads on in the list that it
+    // opened, whole, while a change is made. Elsewhere a file that is open is not always
+    // replaced, and only the lock keeps what is read whole.
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        let mut opened = fs::File::open(folder.join("mappings.json")).unwrap();
+        let name = "m00".parse().unwrap();
+        list().change(|all| all.remove(&name)).unwrap();
+        let mut text = Vec::new();
+        opened.read_to_end(&mut text).unwrap();
+        let read: Value = serde_json::from_slice(&text).expect("it is whole");
+        assert_eq!(read["mappings"].as_array().map(Vec::len), Some(64));
+    }
     // Nothing is left beside it, and all of it is the user's alone.
     let mut names = Vec::new();
     for entry in fs::read_dir(&folder).unwrap() {
