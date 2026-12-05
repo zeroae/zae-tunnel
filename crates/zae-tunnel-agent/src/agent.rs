@@ -49,8 +49,10 @@ pub struct Settings {
     pub settle: Duration,
     /// What the box's person sets.
     pub configuration: Configuration,
-    /// Of each session's core. How long the client of a session with the tunnel layer may
-    /// not be heard before the agent ends the session is its `away`.
+    /// Of each session's core. Its `away` is how long the client of a session with the
+    /// tunnel layer may not be heard before the agent ends the session, since AWS does not
+    /// end one whose client is gone while the agent holds its channel:
+    /// `docs/research/2026-12-04-aws-session-behaviour.md`.
     pub tunnel: tunnel::Settings,
 }
 
