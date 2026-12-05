@@ -64,7 +64,7 @@ jobs:
           exe=""
           if [[ "$RUNNER_OS" == Windows ]]; then exe=.exe; fi
           cd target/release
-          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe" python node-example browser-example
+          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe" node-example browser-example python
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: examples
