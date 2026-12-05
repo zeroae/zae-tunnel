@@ -208,11 +208,11 @@ impl Server {
         let mut asking: Option<Asking<'_>> = None;
         let mut streams = JoinSet::new();
         let mut open = false;
-        let away = sleep(self.settings.unheard.min(LOOK));
+        let away = sleep(self.settings.tunnel.away.min(LOOK));
         let mut away = pin!(away);
         let ended = loop {
             tokio::select! {
-                () = &mut away => match self.settings.unheard.checked_sub(driver.unheard()) {
+                () = &mut away => match self.settings.tunnel.away.checked_sub(driver.unheard()) {
                     Some(left) if !left.is_zero() => {
                         away.as_mut().reset(Instant::now() + left.min(LOOK));
                     }

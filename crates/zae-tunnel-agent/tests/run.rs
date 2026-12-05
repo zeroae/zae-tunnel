@@ -324,10 +324,8 @@ async fn a_session_whose_channel_aws_refuses_for_long_enough_has_ended() {
 #[tokio::test]
 async fn a_session_whose_client_is_not_heard_from_for_long_enough_is_ended_and_aws_told() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let settings = zae_tunnel_agent::Settings {
-        unheard: Duration::from_millis(300),
-        ..settings()
-    };
+    let mut settings = settings();
+    settings.tunnel.away = Duration::from_millis(300);
     let mut a_box = serving(&aws, settings).await;
     let began = std::time::Instant::now();
 

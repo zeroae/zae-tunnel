@@ -321,7 +321,7 @@ export class Session {
    */
   async #resume(): Promise<void> {
     const driver = this.#driver;
-    if (driver.core.unheard() >= AWAY) return driver.lost();
+    if (driver.core.isAway()) return driver.lost();
     let resumed: { stream_url?: unknown; token?: unknown } | undefined;
     let caller: Caller | undefined;
     let gone = false;
@@ -606,12 +606,6 @@ function isStarted(started: unknown): started is Started {
     it.tunnel_key !== null
   );
 }
-
-/**
- * How long the agent may not be heard before its session is lost. AWS ends one that
- * nothing crosses after 20 minutes.
- */
-const AWAY = 25 * 60_000;
 
 /** How long a WebSocket to a session may take to open. */
 const OPENING = 15_000;

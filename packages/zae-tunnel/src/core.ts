@@ -17,7 +17,7 @@ interface Exports {
   zt_poll(core: number, now: number): number;
   zt_until(core: number): number;
   zt_client_key(core: number): number;
-  zt_unheard(core: number, now: number): number;
+  zt_is_away(core: number, now: number): number;
   zt_is_delivered(core: number): number;
   zt_holds_grant(core: number, now: number, length: number): number;
   zt_further_grant(core: number, now: number, length: number): number;
@@ -284,9 +284,12 @@ export class Core {
     return takenJson(this.#wasm);
   }
 
-  /** For how long the other end has not been heard, in milliseconds. */
-  unheard(): number {
-    return this.#wasm.zt_unheard(this.#live(), now());
+  /**
+   * Whether the other end has not been heard for so long that the session is taken to be
+   * gone: the agent has ended it.
+   */
+  isAway(): boolean {
+    return this.#wasm.zt_is_away(this.#live(), now()) === 1;
   }
 
   isDelivered(): boolean {

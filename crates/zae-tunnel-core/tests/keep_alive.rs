@@ -566,6 +566,118 @@ fn a_client_that_slept_for_ten_minutes_goes_on_with_its_streams() {
     assert_eq!(events, [&[][..], &[]]);
 }
 
+/// How long a client may be suspended and keep its session, as #76 and decision 45 of
+/// #51 promise: less than this.
+const SUSPENSION: u64 = 20 * MINUTE;
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap()
+}
+
+/// What settings leave a client to resume in, at the worst moment: `away`, less the
+/// suspension, the quiet before a ping of a session with no stream open, and the time a
+/// ping waits for its answer. Decision 45 of #51 calls it the resume. That it is time
+/// enough for one is tested where the time a connection may take to open is set, in
+/// `crates/zae-tunnel-native/src/connection.rs`.
+fn resuming(settings: &Settings) -> Option<u64> {
+    let answer = settings.session.answer_timeout?;
+    millis(settings.away)
+        .checked_sub(SUSPENSION)?
+        .checked_sub(millis(settings.ping_idle))?
+        .checked_sub(millis(answer))
+}
+
+/// With the default settings, a client suspended for just under what it is promised, at
+/// the worst moment, comes back to its session, with or without a stream open. The worst
+/// moment is the last before a ping, when the agent has not heard the client for the
+/// longest. Neither core ends the session: its driver does when [`Tunnel::is_away`] says
+/// so, so that is what is asked of each core when its driver would ask it.
+#[test]
+fn a_client_suspended_for_just_under_20_minutes_keeps_its_session() {
+    let settings = Settings::default();
+    let resuming = resuming(&settings).unwrap_or(0);
+    assert!(resuming > 0, "no time to resume in");
+    for open in [true, false] {
+        let (mut cores, stream, quiet) = match open {
+            true => {
+                let (cores, stream) = with_stream(settings.clone());
+                (cores, Some(stream), settings.ping_in_use)
+            }
+            false => (TwoTunnels::open(settings.clone()), None, settings.ping_idle),
+        };
+        wait(&mut cores, millis(quiet) - 1);
+        for end in ENDS {
+            assert_eq!(sent(cores.core(end)), 0, "{end:?}");
+        }
+        alone(&mut cores, SUSPENSION - 1);
+        cores.agent.events.clear();
+
+        // It wakes, and its connection is dead: its ping goes nowhere.
+        let woke = cores.now;
+        cores.client.poll(woke);
+        assert_eq!(sent(&cores.client), 1, "open: {open}");
+        cores.client.outgoing.clear();
+        while !cores.client.events.contains(&Event::Reconnect) {
+            let next = cores.client.next_call.unwrap();
+            assert!(next <= woke + 5_000, "open: {open}");
+            cores.now = next;
+            cores.client.poll(next);
+        }
+        cores.client.events.clear();
+        // Its driver asks whether to resume, or to start another session.
+        let now = cores.now;
+        assert!(!cores.client.tunnel.is_away(time(now)), "open: {open}");
+
+        // The agent does not end the session before the client is back.
+        cores.now += resuming;
+        let now = cores.now;
+        assert!(!cores.agent.tunnel.is_away(time(now)), "open: {open}");
+        alone(&mut cores, 0);
+        cores
+            .client
+            .handle(now, Input::Connected { token: "token" });
+        let mut network = Network::new(cores);
+        network.run(2_000);
+
+        let cores = &mut network.cores;
+        let now = cores.now;
+        let stream = stream.unwrap_or_else(|| cores.client.open(now, "web").unwrap());
+        cores.write_to(End::Client, stream, b"after");
+        network.run(1_000);
+        let cores = &network.cores;
+        assert_eq!(
+            cores.agent.read.get(&stream).map(Vec::as_slice),
+            Some(&b"after"[..])
+        );
+        let events = [&cores.client.events[..], &cores.agent.events[..]];
+        assert!(
+            events
+                .iter()
+                .flat_map(|it| it.iter())
+                .all(|it| matches!(it, Event::Opened { .. })),
+            "open: {open}, {events:?}"
+        );
+    }
+}
+
+/// Each end takes the session to be gone once it has not heard the other for `away`, and
+/// not before, whether or not its driver called it meanwhile: the agent's waits on
+/// nothing once its client is away, and the client's was suspended.
+#[test]
+fn each_end_takes_the_session_to_be_gone_after_away_and_not_before() {
+    let settings = Settings::default();
+    let away = millis(settings.away);
+    for (unheard, gone) in [(away - 1, false), (away, true)] {
+        let mut cores = TwoTunnels::open(settings.clone());
+        alone(&mut cores, unheard);
+        let now = cores.now;
+        for end in ENDS {
+            let is_away = cores.core(end).tunnel.is_away(time(now));
+            assert_eq!(is_away, gone, "{end:?} after {unheard} ms");
+        }
+    }
+}
+
 #[test]
 fn an_agent_without_a_client_takes_a_window_of_a_stream_and_no_more() {
     let (mut cores, stream) = without_client();
