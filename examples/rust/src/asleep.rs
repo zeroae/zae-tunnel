@@ -99,11 +99,16 @@ mod tests {
 
     /// A client that says when it was stopped for at least `slept`, by the time that
     /// passed between its `ready` and the line it read.
+    #[cfg(unix)]
     const CLIENT: &str = r#"
         began=$(date +%s); echo ready; read -r line
         echo "stopped for at least: $(( $(date +%s) - began ))"
     "#;
 
+    // Only where a process can be stopped: on Windows, the `kill` of Git's shell cannot
+    // stop a native process (it exited with 1 on GitHub's runner, 2026-12-04), and the
+    // full list runs on Linux alone.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_client_that_is_ready_is_stopped_continued_and_given_a_line() {
         let shell = Path::new("sh");
