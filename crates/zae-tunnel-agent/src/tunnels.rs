@@ -182,7 +182,9 @@ impl Tunnels {
     }
 
     /// Keeps the addresses of a tunnel's broker in place of those before. A tunnel whose
-    /// registration is gone, as after it was removed, is not written again.
+    /// folder is gone, as after it was removed, is not written again: its folder is not
+    /// made again. As with `rewrite`, a removal that runs meanwhile, between its keys and
+    /// its folder, can find the file here and fail to remove the folder, and says so.
     pub(crate) fn keep_addresses(&self, id: &TunnelId, addresses: &[String]) -> io::Result<()> {
         let folder = self.folder.join(id.as_str());
         let file = folder.join(ADDRESSES);
