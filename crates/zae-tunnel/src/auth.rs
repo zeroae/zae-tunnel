@@ -185,7 +185,19 @@ async fn logout_all(folder: &Path) -> Result<String, String> {
             }
         }
     }
-    Brokers::default().write(folder)?;
+    // Read again, since the person took a while in the browser, and keep a sign-in made
+    // meanwhile. The others are gone from this machine whatever else failed.
+    let mut left = Brokers::read(folder)?;
+    left.signed_in
+        .retain(|url| !brokers.signed_in.contains(url));
+    if left
+        .default
+        .as_ref()
+        .is_some_and(|url| brokers.signed_in.contains(url))
+    {
+        left.default = None;
+    }
+    left.write(folder)?;
     let said = said.join("\n");
     match failed {
         false => Ok(said),

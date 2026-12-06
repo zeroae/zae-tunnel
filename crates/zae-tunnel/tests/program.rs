@@ -297,6 +297,28 @@ async fn signing_out_of_every_broker_leaves_nothing_on_the_machine() {
 }
 
 #[tokio::test]
+async fn signing_out_of_every_broker_keeps_a_sign_in_made_meanwhile() {
+    let (work, home) = signed_in().await;
+    let own = Deployment::start().await;
+    let program = program(home.path(), &["auth", "logout", "--all"]);
+
+    // While the browser is at the first sign-out page, another terminal signs in.
+    let run = with_browser(program, async |address| {
+        assert!(sign_in(home.path(), &own.url).await.succeeded);
+        sign_out_at(&address).await
+    })
+    .await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(run.stdout, format!("Signed out of {}.\n", work.url));
+    let whoami = said(home.path(), &["auth", "whoami"]).await;
+    assert!(
+        whoami.starts_with(&format!("{}: signed in as ", own.url)),
+        "{whoami}"
+    );
+}
+
+#[tokio::test]
 async fn the_old_sign_in_commands_are_gone_and_no_variable_chooses_a_broker() {
     let deployment = Deployment::start().await;
     let home = tempfile::tempdir().unwrap();
