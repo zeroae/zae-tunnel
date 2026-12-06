@@ -324,9 +324,9 @@ impl Node {
             return None;
         }
         let mut keys = self.keys.lock().await;
-        let public = match &keys.next {
+        let (public, again) = match &keys.next {
             // AWS has the node's key and not this one, which it is told of again.
-            Some(next) if not_taken => next.public(),
+            Some(next) if not_taken => (next.public(), true),
             // AWS may have taken it already: the next credentials settle that first.
             Some(_) => {
                 self.new_key.fetch_or(forced, Ordering::Relaxed);
@@ -350,7 +350,7 @@ impl Node {
                     let why = format!("the new key could not be kept: {error}");
                     return Some(Event::KeyNotChanged(Error::Unexpected(why)));
                 }
-                public
+                (public, false)
             }
         };
         let identity = Identity::Node {
@@ -367,8 +367,9 @@ impl Node {
                 self.keep_or_settle_later(&keys);
                 Event::KeyChanged
             }
-            // AWS did not take it.
-            Err(error @ Error::Refused { .. }) => {
+            // AWS did not take it. One told again may be one it took before, whatever
+            // it says now, so that one is kept.
+            Err(error @ Error::Refused { .. }) if !again => {
                 keys.next = None;
                 self.keep_or_settle_later(&keys);
                 Event::KeyNotChanged(error)

@@ -200,6 +200,35 @@ async fn a_kept_key_that_aws_does_not_take_is_sent_to_it_again_whatever_it_answe
 }
 
 #[tokio::test]
+async fn a_kept_key_whose_second_sending_aws_refuses_is_kept_still() {
+    let aws = Aws::replay(&RECORDINGS).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    let before = kept(&a_box);
+    // AWS may hold it all the same, as when it took it and does not use it yet.
+    let made = NodeKey::generate();
+    aws.never_took(&made.public());
+    let refusal = json!({"__type": "InvalidSignatureException", "message": "no"});
+    aws.refuse("UpdateManagedInstancePublicKey", 400, refusal);
+    let pending = Registration {
+        next_private_key: Some(made.private()),
+        ..before.clone()
+    };
+    keep(&a_box, &pending);
+
+    a_box.start(&aws);
+    a_box
+        .until(&aws, "home", |event| {
+            matches!(event, Event::KeyUnsettled(Error::Refused { kind, .. }) if kind == "InvalidSignatureException")
+        })
+        .await;
+    a_box.stop().await;
+
+    aws.assert_as_recorded();
+    assert_eq!(kept(&a_box), pending);
+}
+
+#[tokio::test]
 async fn a_new_key_that_aws_refuses_is_told_of_and_the_node_keeps_its_own() {
     let aws = Aws::replay(&RECORDINGS).await;
     let mut a_box = Box::new();
