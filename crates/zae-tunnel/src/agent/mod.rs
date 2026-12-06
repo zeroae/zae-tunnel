@@ -39,6 +39,10 @@ const MADE: &str = "Made by `zae-tunnel agent install`";
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Run the tunnels that are registered on this machine, until stopped
+    ///
+    /// With nothing to serve, it waits, and runs each tunnel that is registered meanwhile.
+    Run,
     /// Start the agent now, and whenever you log in
     ///
     /// It starts this program from where it is now. After you move it, or put another
@@ -83,6 +87,7 @@ enum State {
 
 pub async fn run(command: &Commands) -> Result<String, String> {
     match command {
+        Commands::Run => crate::run_in_foreground().await,
         Commands::Install => install(),
         Commands::Uninstall => {
             let Some(removed) = system::uninstall()? else {

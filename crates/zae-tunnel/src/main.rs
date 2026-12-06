@@ -6,9 +6,9 @@
 //!   code and does not show it, or reads it as a line of its standard input where that
 //!   is no terminal. It takes the code as no argument, since a process's arguments are
 //!   shown to every other user of this machine.
-//! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
+//! - `zae-tunnel agent run` is the agent. It runs every tunnel that is registered on this
 //!   device, and each that is registered meanwhile, in the foreground until it is
-//!   stopped. It reports each to its broker, and prints a line for what happens to
+//!   stopped. With none registered, it waits for one. It reports each to its broker, and prints a line for what happens to
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
 //!   closes any other that this machine turned no plain access on for. Why it did is in the
 //!   line that it prints, and not for the caller. Once AWS refuses a tunnel's node, it
@@ -168,7 +168,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Four more are for tests of the agent, with `register` and `run`:
+//! Four more are for tests of the agent, with `register` and `agent run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -238,12 +238,11 @@ const HELP: &str = "\
   \x1b[1mconnect\x1b[0m            Open a port of this machine that leads to a service, until stopped
   \x1b[1mremove\x1b[0m             Remove a tunnel of yours: its sessions end, and its device serves it no more
   \x1b[1munregister\x1b[0m         Remove a tunnel of this machine through its broker, and then its keys
-  \x1b[1mrun\x1b[0m                Run the tunnels that are registered on this machine, until stopped
 
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mservice\x1b[0m            What the tunnels of this machine lead to: add, change, remove, plain-access, list
   \x1b[1mauth\x1b[0m               Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
-  \x1b[1magent\x1b[0m              Start the agent when you log in, or undo that: install, uninstall
+  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall
 
 \x1b[1;4mOptions:\x1b[0m
 {options}{after-help}";
@@ -285,8 +284,6 @@ enum Commands {
         #[arg(hide = true)]
         not_the_code: Vec<OsString>,
     },
-    /// Run the tunnels that are registered on this machine, until stopped
-    Run,
     /// Remove a tunnel of this machine through its broker, which ends its sessions, and
     /// then its keys
     ///
@@ -299,7 +296,7 @@ enum Commands {
     /// Decide what the tunnels of this machine lead to
     #[command(subcommand)]
     Service(service::Commands),
-    /// Start the agent when you log in, or undo that
+    /// The agent of this machine, which runs its tunnels
     #[command(subcommand)]
     Agent(agent::Commands),
     /// Sign in to brokers and out of them, and choose the default
@@ -403,7 +400,6 @@ async fn run(command: Commands) -> Result<String, String> {
             }
             register().await
         }
-        Commands::Run => run_in_foreground().await,
         Commands::Unregister { tunnel } => unregister(&tunnel).await,
         Commands::Service(command) => {
             let folder = folder()?;
@@ -521,7 +517,7 @@ async fn register() -> Result<String, String> {
     })?;
     let next = match Lock::take(&lock(&folder)) {
         Ok(None) => "The agent that runs on this machine brings it online.",
-        _ => "To bring it online: zae-tunnel run",
+        _ => "To bring it online: zae-tunnel agent run",
     };
     Ok(format!("Registered {}.\n{next}", registration.name))
 }
@@ -571,7 +567,7 @@ fn read_code() -> io::Result<String> {
     Ok(code)
 }
 
-async fn run_in_foreground() -> Result<String, String> {
+pub(crate) async fn run_in_foreground() -> Result<String, String> {
     let folder = folder()?;
     let file = lock(&folder);
     let until = Instant::now() + PATIENCE;

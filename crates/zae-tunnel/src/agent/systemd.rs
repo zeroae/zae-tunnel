@@ -21,7 +21,7 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
     let before = made(&file)?;
     manager(
         "the agent cannot start when you log in",
-        "\nTo run it in the foreground: zae-tunnel run",
+        "\nTo run it in the foreground: zae-tunnel agent run",
     )?;
     let runs = systemctl(&["is-active", "--quiet", UNIT]).is_ok();
     let uid = getuid().to_string();

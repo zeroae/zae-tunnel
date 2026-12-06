@@ -282,7 +282,7 @@ fn with_no_systemd_manager_of_the_persons_own_nothing_is_installed() {
         run.stderr,
         "you have no systemd manager of your own here, so the agent cannot start when you log \
          in: systemctl: Failed to connect to bus: No medium found\n\
-         To run it in the foreground: zae-tunnel run\n"
+         To run it in the foreground: zae-tunnel agent run\n"
     );
     assert!(!person.home.path().join(".config").exists());
     // Nor with no systemd at all.
