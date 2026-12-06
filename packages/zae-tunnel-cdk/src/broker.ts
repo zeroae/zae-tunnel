@@ -729,10 +729,11 @@ function signInLife(life: Duration | undefined): Duration | undefined {
   if (life === undefined) return undefined;
   // What Cognito takes for a refresh token, "any value between 60 minutes and 10
   // years", given to the client in minutes. It "expires 30 days after your application
-  // user signs into your user pool" by default, and a refresh with no rotation returns
-  // new access and ID tokens only (the refresh token page of Cognito's guide, read
-  // 2026-12-06: docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-
-  // pools-using-the-refresh-token.html).
+  // user signs into your user pool" by default. A refresh with no rotation returns new
+  // access and ID tokens only, and rotation "doesn't extend the window", so a sign-in
+  // lasts this long whatever the client does (the refresh token page of Cognito's
+  // guide, read 2026-12-06: docs.aws.amazon.com/cognito/latest/developerguide/amazon-
+  // cognito-user-pools-using-the-refresh-token.html).
   const seconds = life.toSeconds();
   if (seconds < 3600 || seconds > 3650 * 86400 || seconds % 60 !== 0) {
     throw new Error(
