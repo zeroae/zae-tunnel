@@ -47,7 +47,11 @@ pub enum Commands {
     /// List the brokers of this machine, who is signed in to each, and the default
     ///
     /// It renews each sign-in, to say whether it still works, and asks nothing.
-    Whoami,
+    Whoami {
+        /// Print them as one JSON document
+        #[arg(long)]
+        json: bool,
+    },
     /// Make a broker that you are signed in to the default
     Switch {
         /// The broker's host or URL
@@ -61,11 +65,11 @@ const BROKERS: &str = "brokers.json";
 /// The brokers that somebody signed in to on this machine, and the default one, each by
 /// its URL.
 #[derive(Default, Serialize, Deserialize)]
-struct Brokers {
+pub struct Brokers {
     #[serde(default)]
-    default: Option<String>,
+    pub default: Option<String>,
     #[serde(default)]
-    signed_in: Vec<String>,
+    pub signed_in: Vec<String>,
 }
 
 /// Runs a command, and returns what it says or the error to print.
@@ -74,7 +78,7 @@ pub async fn run(command: Commands, folder: &Path) -> Result<String, String> {
         Commands::Login { broker } => login(broker, folder).await,
         Commands::Logout { all: true, .. } => logout_all(folder).await,
         Commands::Logout { broker, .. } => logout(broker, folder).await,
-        Commands::Whoami => whoami(folder).await,
+        Commands::Whoami { json } => whoami(folder, json).await,
         Commands::Switch { broker } => {
             let url = url(&broker);
             let mut brokers = Brokers::read(folder)?;
@@ -189,8 +193,11 @@ async fn logout_all(folder: &Path) -> Result<String, String> {
     }
 }
 
-async fn whoami(folder: &Path) -> Result<String, String> {
+async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     let brokers = Brokers::read(folder)?;
+    if json {
+        return whoami_json(folder, &brokers).await;
+    }
     if brokers.signed_in.is_empty() {
         return Err(
             "You are signed in to no broker.\nTo sign in: zae-tunnel auth login BROKER".into(),
@@ -225,12 +232,50 @@ async fn whoami(folder: &Path) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// What `auth whoami --json` prints: one document, whether or not each sign-in holds.
+async fn whoami_json(folder: &Path, brokers: &Brokers) -> Result<String, String> {
+    let mut listed = Vec::new();
+    let mut failed = Vec::new();
+    for url in &brokers.signed_in {
+        let token = sign_in(url, folder)?.access_token().await;
+        let (person, error) = match token {
+            Ok(token) => (Some(person(&token)), None),
+            Err(error) => {
+                failed.push(format!("{}: {error}", shown(url)));
+                (None, Some(error.to_string()))
+            }
+        };
+        listed.push(serde_json::json!({
+            "broker": url,
+            "default": brokers.default.as_ref() == Some(url),
+            "person": person,
+            "error": error,
+        }));
+    }
+    let document = serde_json::json!({"default": brokers.default, "brokers": listed});
+    let document = serde_json::to_string_pretty(&document).unwrap_or_default();
+    if brokers.signed_in.is_empty() {
+        failed.push(
+            "You are signed in to no broker.\nTo sign in: zae-tunnel auth login BROKER".into(),
+        );
+    } else if !failed.is_empty() {
+        failed.push("To sign in again: zae-tunnel auth login BROKER".into());
+    }
+    match failed.is_empty() {
+        true => Ok(document),
+        false => {
+            crate::print(&document)?;
+            Err(failed.join("\n"))
+        }
+    }
+}
+
 impl Brokers {
     fn file(folder: &Path) -> PathBuf {
         folder.join(BROKERS)
     }
 
-    fn read(folder: &Path) -> Result<Brokers, String> {
+    pub fn read(folder: &Path) -> Result<Brokers, String> {
         let file = Brokers::file(folder);
         let unreadable = |why: String| format!("{}: {why}", file.display());
         match fs::read(&file) {
@@ -261,7 +306,7 @@ impl Brokers {
 
     /// Why a command that needs the default broker fails without one, with the brokers
     /// to choose from.
-    fn no_default(&self) -> String {
+    pub fn no_default(&self) -> String {
         let mut said = String::from(
             "there is no default broker, since you signed out of it: name a broker, or make \
              one the default with zae-tunnel auth switch BROKER\nYou are signed in to:",

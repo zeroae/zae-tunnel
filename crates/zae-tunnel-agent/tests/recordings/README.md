@@ -38,7 +38,7 @@ ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel r
 # tests that read it.
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 
-# Ctrl+C after it prints that the tunnel is online and `zae-tunnel tunnels` no longer
+# Ctrl+C after it prints that the tunnel is online and `zae-tunnel list` no longer
 # says that it is not registered yet.
 ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/online.jsonl zae-tunnel run
 

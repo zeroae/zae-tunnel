@@ -63,7 +63,7 @@ curl -s -w '\n%{http_code}\n' --aws-sigv4 aws:amz:us-east-1:execute-api \
   -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
 ```
 
-The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its services, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
+The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its services, and `zae-tunnel list "$URL"` no longer says that it is not registered yet:
 
 ```bash
 key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
@@ -80,16 +80,16 @@ A change on the device is listed from any machine, here from a folder `$me` that
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run    # in another terminal, until it is online
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
-sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  127.0.0.1:8080
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  127.0.0.1:8080
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service change home web localhost:3000
-sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  localhost:3000
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  localhost:3000
 
 # Stop the agent (Ctrl+C) and start it again: the same.
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service list
-ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service remove home web
-sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, no services
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, no services
 ```
 
 To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:

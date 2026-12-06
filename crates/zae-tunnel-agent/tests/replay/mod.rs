@@ -42,8 +42,13 @@ use zae_tunnel_types::RegistrationCode;
 
 /// A registration code for a tunnel.
 pub fn code(tunnel: &str, name: &str) -> RegistrationCode {
+    code_at("https://broker.example", tunnel, name)
+}
+
+/// A registration code for a tunnel of another broker.
+pub fn code_at(broker: &str, tunnel: &str, name: &str) -> RegistrationCode {
     let code = json!({
-        "broker": "https://broker.example",
+        "broker": broker,
         "region": "us-east-1",
         "tunnel": tunnel,
         "name": name,

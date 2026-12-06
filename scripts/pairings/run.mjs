@@ -239,7 +239,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     );
 
     const tunnels = async () =>
-      tunnelNames((await undo(me, "tunnels", broker)).stdout);
+      tunnelNames((await undo(me, "list", broker, "--json")).stdout);
     // What an earlier run left, and another run that goes on: runs share the user. The
     // run is named once it has room.
     const name = await makeRoom({

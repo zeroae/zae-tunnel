@@ -206,13 +206,9 @@ function startedAt(name) {
   return time === undefined ? NaN : parseInt(time, 36);
 }
 
-/** The tunnels that `zae-tunnel tunnels` lists: each name is at the start of a line. */
+/** The names of the tunnels that `zae-tunnel list BROKER --json` lists. */
 export function tunnelNames(output) {
-  if (output.trim() === "You have no tunnels.") return [];
-  return output
-    .split("\n")
-    .filter((line) => line !== "" && !/^\s/.test(line))
-    .map((line) => line.trim());
+  return JSON.parse(output).tunnels.map((tunnel) => tunnel.name);
 }
 
 /** Why the count of the sessions a run started is wrong, or nothing. */
