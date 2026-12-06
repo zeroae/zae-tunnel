@@ -20,8 +20,8 @@ permissions:
 # the runner to its one job, and names the job by hand because `github.job` is
 # empty inside `runs-on`.
 jobs:
-  # Windows and macOS run on GitHub-hosted runners, which GitHub stopped starting on
-  # 2026-12-06 for the account's billing (#180): put them back in `os` to run them.
+  # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180):
+  # put them back in `os` to run them.
   rust:
     strategy:
       fail-fast: false
