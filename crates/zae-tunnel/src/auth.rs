@@ -195,78 +195,67 @@ async fn logout_all(folder: &Path) -> Result<String, String> {
 
 async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     let brokers = Brokers::read(folder)?;
+    let mut checked = Vec::new();
+    for url in &brokers.signed_in {
+        let token = sign_in(url, folder)?.access_token().await;
+        checked.push((url, token.map(|token| person(&token))));
+    }
+    let named = |url: &String| match brokers.default.as_ref() == Some(url) {
+        true => format!("{} (default)", shown(url)),
+        false => shown(url).to_owned(),
+    };
+    // What each broker says, and whether its sign-in works.
+    let said: Vec<_> = checked
+        .iter()
+        .map(|(url, person)| match person {
+            Ok(person) => Ok(format!("{}: signed in as {person}", named(url))),
+            // With what mends it, where a sign-in does.
+            Err(error) => Err(format!("{}: {}", named(url), crate::advice(error, url))),
+        })
+        .collect();
+    let none = "You are signed in to no broker.\nTo sign in: zae-tunnel auth login BROKER";
     if json {
-        return whoami_json(folder, &brokers).await;
+        // One document, whether or not each sign-in holds.
+        let listed: Vec<_> = checked
+            .iter()
+            .map(|(url, person)| {
+                serde_json::json!({
+                    "broker": url,
+                    "default": brokers.default.as_ref() == Some(*url),
+                    "person": person.as_ref().ok(),
+                    "error": person.as_ref().err().map(ToString::to_string),
+                })
+            })
+            .collect();
+        let document = serde_json::json!({"default": brokers.default, "brokers": listed});
+        let document = serde_json::to_string_pretty(&document).unwrap_or_default();
+        let mut failed: Vec<_> = said.into_iter().filter_map(Result::err).collect();
+        if brokers.signed_in.is_empty() {
+            failed.push(none.into());
+        }
+        if failed.is_empty() {
+            return Ok(document);
+        }
+        crate::print(&document)?;
+        return Err(failed.join("\n"));
     }
     if brokers.signed_in.is_empty() {
-        return Err(
-            "You are signed in to no broker.\nTo sign in: zae-tunnel auth login BROKER".into(),
-        );
+        return Err(none.into());
     }
-    let mut lines = Vec::new();
-    let mut failed = false;
-    for url in &brokers.signed_in {
-        let default = match brokers.default.as_ref() == Some(url) {
-            true => " (default)",
-            false => "",
-        };
-        let shown = shown(url);
-        let token = sign_in(url, folder)?.access_token().await;
-        lines.push(match token {
-            Ok(token) => format!("{shown}{default}: signed in as {}", person(&token)),
-            Err(error) => {
-                failed = true;
-                format!("{shown}{default}: {error}")
-            }
-        });
-    }
+    let failed = said.iter().any(Result::is_err);
+    let mut lines: Vec<_> = said
+        .into_iter()
+        .map(|it| it.unwrap_or_else(|it| it))
+        .collect();
     if brokers.default.is_none() {
         lines.push(
             "There is no default broker.\nTo choose one: zae-tunnel auth switch BROKER".into(),
         );
     }
-    if failed {
-        lines.push("To sign in again: zae-tunnel auth login BROKER".into());
-        return Err(lines.join("\n"));
-    }
-    Ok(lines.join("\n"))
-}
-
-/// What `auth whoami --json` prints: one document, whether or not each sign-in holds.
-async fn whoami_json(folder: &Path, brokers: &Brokers) -> Result<String, String> {
-    let mut listed = Vec::new();
-    let mut failed = Vec::new();
-    for url in &brokers.signed_in {
-        let token = sign_in(url, folder)?.access_token().await;
-        let (person, error) = match token {
-            Ok(token) => (Some(person(&token)), None),
-            Err(error) => {
-                failed.push(format!("{}: {error}", shown(url)));
-                (None, Some(error.to_string()))
-            }
-        };
-        listed.push(serde_json::json!({
-            "broker": url,
-            "default": brokers.default.as_ref() == Some(url),
-            "person": person,
-            "error": error,
-        }));
-    }
-    let document = serde_json::json!({"default": brokers.default, "brokers": listed});
-    let document = serde_json::to_string_pretty(&document).unwrap_or_default();
-    if brokers.signed_in.is_empty() {
-        failed.push(
-            "You are signed in to no broker.\nTo sign in: zae-tunnel auth login BROKER".into(),
-        );
-    } else if !failed.is_empty() {
-        failed.push("To sign in again: zae-tunnel auth login BROKER".into());
-    }
-    match failed.is_empty() {
-        true => Ok(document),
-        false => {
-            crate::print(&document)?;
-            Err(failed.join("\n"))
-        }
+    // Where any sign-in fails, the whole list goes to the standard error.
+    match failed {
+        true => Err(lines.join("\n")),
+        false => Ok(lines.join("\n")),
     }
 }
 

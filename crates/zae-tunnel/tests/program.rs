@@ -375,12 +375,24 @@ async fn a_renewal_that_fails_is_printed_by_its_name() {
     assert!(!run.succeeded);
     let said = format!("{url} (default): sign-in needed: ");
     assert!(run.stderr.starts_with(&said), "{run:?}");
+    // The advice names the broker whose sign-in ran out.
+    let advice = format!("\nTo sign in: zae-tunnel auth login {url}\n");
+    assert!(run.stderr.ends_with(&advice), "{run:?}");
 
     deployment.stop();
-    let run = self::run(home.path(), &["auth", "whoami"]).await;
-    assert!(!run.succeeded);
-    let said = format!("{url} (default): broker unreachable: ");
-    assert!(run.stderr.starts_with(&said), "{run:?}");
+    for json in [false, true] {
+        let arguments = [
+            &["auth", "whoami"][..],
+            if json { &["--json"] } else { &[] },
+        ]
+        .concat();
+        let run = self::run(home.path(), &arguments).await;
+        assert!(!run.succeeded);
+        let said = format!("{url} (default): broker unreachable: ");
+        assert!(run.stderr.starts_with(&said), "{run:?}");
+        // A sign-in again mends no broker that does not answer.
+        assert!(!run.stderr.contains("auth login"), "{run:?}");
+    }
 }
 
 #[tokio::test]
@@ -907,7 +919,8 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
     let error = document["brokers"][0]["error"].as_str().unwrap();
     assert!(error.starts_with("broker unreachable: "), "{error}");
     assert_eq!(document["brokers"][1]["person"], "a-person");
-    let said = format!("{}: broker unreachable: ", work_url);
+    // The standard error says it as the text does.
+    let said = format!("{work_url} (default): broker unreachable: ");
     assert!(whoami.stderr.starts_with(&said), "{whoami:?}");
 }
 
