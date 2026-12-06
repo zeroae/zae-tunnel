@@ -321,8 +321,10 @@ impl Sessions {
 
     /// Those of an owner's places whose sessions are over, and whose records are removed.
     /// A session is over when AWS lists it among those that ended, and when no client was
-    /// given it once its start can be under way no more. The broker is not told when AWS
-    /// ends a session, as it does one that is idle for its timeout.
+    /// given it once its start can be under way no more. The broker is not told when a
+    /// session ends otherwise, as when its agent ends one whose client it has not heard for
+    /// its `away` and tells AWS; AWS's idle timeout ends none
+    /// (`docs/research/2026-12-04-aws-session-behaviour.md`, facts 1 and 8).
     async fn over(&self, owner: &Owner, live: &[String]) -> Result<Vec<String>, Refusal> {
         let records = self.records(owner).await?;
         let now = self.now().as_secs();

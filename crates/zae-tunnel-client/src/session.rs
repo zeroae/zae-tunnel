@@ -363,7 +363,10 @@ impl Client {
         match opened {
             Ok(socket) => Ok((started.session, driver, socket)),
             Err(error) => {
-                // AWS ends one that nothing crosses.
+                // Where this fails, its agent, where it holds the session's channel, ends it
+                // once no client is heard for its `away`, and tells AWS
+                // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1): AWS does not
+                // end one that nothing crosses (fact 8).
                 let _ = caller.terminate(&started.session).await;
                 Err(error)
             }
@@ -455,7 +458,10 @@ impl Carried {
                 socket.close().await;
             }
         };
-        // AWS ends one that nothing crosses, where no client can have it ended.
+        // Where no client can have it ended, its agent, where it holds the session's channel,
+        // ends it once no client is heard for its `away`, and tells AWS
+        // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1): AWS does not end one
+        // that nothing crosses (fact 8).
         let end = async {
             if self.gone.load(Ordering::Relaxed) {
                 return;

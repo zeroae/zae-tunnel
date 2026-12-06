@@ -172,8 +172,10 @@ impl fmt::Display for CountedCode {
 /// `kept` is set to AWS's id for the session once AWS has answered. So there is an item
 /// for every session that AWS may have started, and one with AWS's id for every session
 /// that a client was given. One with a time is of a start under way, or of one that
-/// nobody knows the outcome of: no client has that session's token, and AWS ends it
-/// when nothing is heard of it for its idle timeout. It can be told from others by its
+/// nobody knows the outcome of: no client has that session's token, and its agent, where
+/// it holds the session's channel, ends it once no client is heard for its `away`, since
+/// AWS's idle timeout does not (`docs/research/2026-12-04-aws-session-behaviour.md`, facts 1
+/// and 8). It can be told from others by its
 /// `Reason`, which is this session's id.
 ///
 /// Whoever learns that a session ended deletes its item, and its place among
