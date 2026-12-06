@@ -912,6 +912,25 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
         listed.stderr.starts_with("broker unreachable: "),
         "{listed:?}"
     );
+    // show is list for one tunnel: the device's record, and the broker's error.
+    let shown = run(home.path(), &["show", "desk"]).await;
+    assert!(!shown.succeeded, "{shown:?}");
+    assert_eq!(
+        shown.stdout,
+        format!("{work_url}/desk  registered on this machine, its state unknown\n  no services\n"),
+    );
+    assert!(
+        shown.stderr.starts_with("broker unreachable: "),
+        "{shown:?}"
+    );
+    let shown = run(home.path(), &["show", "desk", "--json"]).await;
+    assert!(!shown.succeeded, "{shown:?}");
+    let document: serde_json::Value = serde_json::from_str(&shown.stdout).unwrap();
+    assert_eq!(document["state"], "unknown");
+    assert!(
+        shown.stderr.starts_with("broker unreachable: "),
+        "{shown:?}"
+    );
     let whoami = run(home.path(), &["auth", "whoami", "--json"]).await;
     assert!(!whoami.succeeded, "{whoami:?}");
     let document: serde_json::Value = serde_json::from_str(&whoami.stdout).unwrap();
@@ -922,6 +941,24 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
     // The standard error says it as the text does.
     let said = format!("{work_url} (default): broker unreachable: ");
     assert!(whoami.stderr.starts_with(&said), "{whoami:?}");
+}
+
+#[tokio::test]
+async fn show_prints_one_json_document_where_the_device_s_services_cannot_be_read() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let services = home.path().join("tunnels/id-of-desk/services.json");
+    std::fs::write(services, "not a list of services").unwrap();
+
+    let text = said(home.path(), &["show", "desk"]).await;
+    let shown = json(home.path(), &["show", "desk", "--json"]).await;
+
+    assert!(text.contains("not readable: "), "{text}");
+    assert_eq!(shown["services"], json!(null));
+    let why = shown["services_unreadable"].as_str().unwrap_or_default();
+    assert!(!why.is_empty(), "{shown}");
 }
 
 #[tokio::test]

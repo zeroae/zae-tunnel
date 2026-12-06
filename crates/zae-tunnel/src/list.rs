@@ -160,20 +160,28 @@ pub async fn show(
     let machine = Machine::read(folder, tunnels)?;
     let named = name::resolve(given, &machine)?;
     let url = &named.broker;
+    // Why the broker could not say it, where it was asked and failed.
+    let mut failed = None;
     // A broker that nobody is signed in to is not asked of a tunnel registered here.
     let (state, listed) = match &named.here {
         Some(_) if !machine.is_signed_in(url) => (State::Unknown, Services::default()),
-        _ => {
-            let listed = client(url)?.tunnels().await;
-            let listed = listed.map_err(|error| advice(&error, url))?;
-            let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
-            match tunnel {
-                Some(tunnel) => (State::of(tunnel.code_expires_in), tunnel.services),
-                // Another owner's, on this device: as `list` says it.
-                None if named.here.is_some() => (State::Unknown, Services::default()),
-                None => return Err(named.missing(&machine)),
+        _ => match client(url)?.tunnels().await {
+            Ok(listed) => {
+                let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
+                match tunnel {
+                    Some(tunnel) => (State::of(tunnel.code_expires_in), tunnel.services),
+                    // Another owner's, on this device: as `list` says it.
+                    None if named.here.is_some() => (State::Unknown, Services::default()),
+                    None => return Err(named.missing(&machine)),
+                }
             }
-        }
+            // One registered here is shown from the device's record, as `list` shows it.
+            Err(error) if named.here.is_some() => {
+                failed = Some(advice(&error, url));
+                (State::Unknown, Services::default())
+            }
+            Err(error) => return Err(advice(&error, url)),
+        },
     };
     // On the tunnel's device, its own list, which says plain access too.
     let (services, plain) = match &named.here {
@@ -194,26 +202,34 @@ pub async fn show(
         broker: named.broker.clone(),
         name: named.name.clone(),
     };
-    if json {
-        let mut shown = entry.json();
-        if let Some(Value::Array(services)) = shown.get_mut("services") {
-            for service in services {
-                let name = service["name"].as_str().unwrap_or_default();
-                let on = plain.as_ref().map(|plain| plain.contains(name));
-                service["plain_access"] = json!(on);
+    let said = match json {
+        true => {
+            let mut shown = entry.json();
+            if let Some(Value::Array(services)) = shown.get_mut("services") {
+                for service in services {
+                    let name = service["name"].as_str().unwrap_or_default();
+                    let on = plain.as_ref().map(|plain| plain.contains(name));
+                    service["plain_access"] = json!(on);
+                }
             }
+            document(&shown)
         }
-        return match &entry.services {
-            Ok(_) => Ok(document(&shown)),
-            Err(why) => Err(format!("its services cannot be read: {why}")),
-        };
+        false => {
+            let mut lines = vec![format!("{}  {}", entry.full_name(), entry.said())];
+            lines.extend(entry.service_lines(plain.as_ref()));
+            if entry.here.is_none() {
+                lines.push("Plain access to its services is known at its device alone.".into());
+            }
+            lines.join("\n")
+        }
+    };
+    match failed {
+        None => Ok(said),
+        Some(failed) => {
+            print(&said)?;
+            Err(failed)
+        }
     }
-    let mut lines = vec![format!("{}  {}", entry.full_name(), entry.said())];
-    lines.extend(entry.service_lines(plain.as_ref()));
-    if entry.here.is_none() {
-        lines.push("Plain access to its services is known at its device alone.".into());
-    }
-    Ok(lines.join("\n"))
 }
 
 /// One JSON document, as it is printed.
@@ -280,7 +296,6 @@ impl Entry {
             State::Registered => "registered",
             State::Unknown => "unknown",
         };
-        let services = self.services.as_ref().ok();
         let mut entry = json!({
             "full_name": format!("{}/{}", auth::shown(&self.broker), self.name),
             "broker": self.broker,
@@ -288,10 +303,13 @@ impl Entry {
             "default": self.default,
             "state": state,
             "registered_here": self.here.is_some(),
-            "services": services.map_or(json!([]), |services| json!(services)),
+            "services": self.services.as_ref().ok(),
         });
         if let State::Waiting(seconds) = self.state {
             entry["code_expires_in"] = json!(seconds);
+        }
+        if let Err(why) = &self.services {
+            entry["services_unreadable"] = json!(why);
         }
         entry
     }
