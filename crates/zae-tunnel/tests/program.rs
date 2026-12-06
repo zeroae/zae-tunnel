@@ -1345,7 +1345,6 @@ async fn the_help_says_what_the_commands_do() {
     assert!(tunnels < groups && groups < options && options < names && names < environment);
     for said in [
         "  register ",
-        "  run ",
         "  registration-code ",
         "  list ",
         "  show ",
@@ -1356,12 +1355,14 @@ async fn the_help_says_what_the_commands_do() {
         "  agent ",
         "  auth ",
         "login, logout, whoami, switch",
+        "run, install, uninstall, set",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
     ] {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
     for gone in [
+        "  run ",
         "  sign-in",
         "  sign-out",
         "  status",

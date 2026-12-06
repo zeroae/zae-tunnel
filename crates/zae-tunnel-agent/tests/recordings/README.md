@@ -40,10 +40,10 @@ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 
 # Ctrl+C after it prints that the tunnel is online and `zae-tunnel list` no longer
 # says that it is not registered yet.
-ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/online.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/online.jsonl zae-tunnel agent run
 
 # Ctrl+C after it prints that it closed a session.
-ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/session.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/session.jsonl zae-tunnel agent run
 
 # Each run reports too, and more than once if AWS does not list the node yet. The last
 # report is kept, in a file of its own.
@@ -72,7 +72,7 @@ aws ssm get-connection-status --region us-east-1 --target "$node"
 aws ssm start-session --region us-east-1 --target "$node"
 ```
 
-The node is `Online` while `zae-tunnel run` runs and `ConnectionLost` after it stops, and the session ends by itself. Read what was recorded before it is committed, and run `cargo test -p zae-tunnel-agent -p zae-tunnel` with it.
+The node is `Online` while `zae-tunnel agent run` runs and `ConnectionLost` after it stops, and the session ends by itself. Read what was recorded before it is committed, and run `cargo test -p zae-tunnel-agent -p zae-tunnel` with it.
 
 ## A changed key
 
@@ -83,10 +83,10 @@ old=$(mktemp -d)
 cp -a "$device"/. "$old"   # the device with its old key
 
 # Ctrl+C after it prints that its node has a new key and that it is online.
-ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_NEW_KEY=1 ZAE_TUNNEL_RECORD=$out/changed.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_NEW_KEY=1 ZAE_TUNNEL_RECORD=$out/changed.jsonl zae-tunnel agent run
 
 # Ctrl+C after it prints that it is offline.
-ZAE_TUNNEL_CONFIG_DIR=$old ZAE_TUNNEL_RECORD=$out/old-key.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$old ZAE_TUNNEL_RECORD=$out/old-key.jsonl zae-tunnel agent run
 
 change=$(jq -s 'map(select(.request.headers["x-amz-target"] ==
   "AmazonSSM.UpdateManagedInstancePublicKey"))[0].exchange' $out/changed.jsonl)
@@ -98,7 +98,7 @@ The two runs that are not kept as recordings, each of which is to print that it 
 
 ```bash
 # The device with its new key, started again.
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent run
 
 # A device as a run that stopped after AWS took the new key, and before it kept it, leaves it:
 # the old key, and the new one pending. It comes online with the new one, and keeps it.
@@ -108,7 +108,7 @@ file=$(ls "$stopped"/tunnels/*/registration.json)
 jq --arg next "$(jq -r .private_key "$device"/tunnels/*/registration.json)" \
   '. + {next_private_key: $next}' "$file" > "$file.new" && mv "$file.new" "$file"
 chmod 600 "$file"
-ZAE_TUNNEL_CONFIG_DIR=$stopped zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$stopped zae-tunnel agent run
 jq 'has("next_private_key")' "$file"   # false
 ```
 

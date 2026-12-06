@@ -88,7 +88,7 @@ struct Agent {
 
 impl Agent {
     fn start(aws: &Aws, home: &Path) -> Agent {
-        Agent::of(&mut program(aws, home, &["run"]))
+        Agent::of(&mut program(aws, home, &["agent", "run"]))
     }
 
     fn of(program: &mut Command) -> Agent {
@@ -133,7 +133,7 @@ async fn a_pasted_code_registers_a_tunnel_with_no_sign_in() {
     assert!(run.succeeded, "{run:?}");
     assert_eq!(
         run.stdout,
-        "Registered home.\nTo bring it online: zae-tunnel run\n"
+        "Registered home.\nTo bring it online: zae-tunnel agent run\n"
     );
     assert_eq!(run.stderr, "");
     aws.assert_as_recorded();
@@ -247,7 +247,7 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
         .await;
 
     // There is no second process.
-    let other = with_input(program(&aws, home.path(), &["run"]), "").await;
+    let other = with_input(program(&aws, home.path(), &["agent", "run"]), "").await;
     assert!(!other.succeeded);
     assert!(
         other.stderr.starts_with("an agent runs already"),
@@ -270,6 +270,42 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
     aws.until("both are offline", |state| state.online.is_empty())
         .await;
     aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn the_agent_runs_and_waits_on_a_machine_with_nothing_to_serve() {
+    let aws = Aws::replay(&["register", "online"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut agent = Agent::start(&aws, home.path());
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let ended = agent.program.try_wait().unwrap();
+    assert!(ended.is_none(), "it ended: {ended:?}");
+
+    // What it waited for, it serves.
+    let registered = register(&aws, home.path(), "id-of-desk", "desk").await;
+    assert_eq!(
+        registered.stdout,
+        "Registered desk.\nThe agent that runs on this machine brings it online.\n"
+    );
+    agent.until("desk: online").await;
+}
+
+#[tokio::test]
+async fn the_agents_old_commands_are_gone_with_no_alias() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    for (old, word) in [
+        (&["run"][..], "run"),
+        (&["service", "install"], "install"),
+        (&["service", "uninstall"], "uninstall"),
+    ] {
+        let run = command(&aws, home.path(), old).await;
+        assert!(!run.succeeded, "{run:?}");
+        let said = format!("error: unrecognized subcommand '{word}'\n");
+        assert!(run.stderr.starts_with(&said), "{old:?}: {run:?}");
+    }
+    assert!(!home.path().join("agent.lock").exists());
 }
 
 #[tokio::test]
@@ -382,9 +418,12 @@ async fn an_agent_that_is_started_with_nohup_outlives_its_terminal() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), TUNNEL, "home").await;
-    let run = program(&aws, home.path(), &["run"]);
+    let run = program(&aws, home.path(), &["agent", "run"]);
     let mut nohup = Command::new("nohup");
-    nohup.arg(run.as_std().get_program()).arg("run").env_clear();
+    nohup
+        .arg(run.as_std().get_program())
+        .args(["agent", "run"])
+        .env_clear();
     for (name, value) in run.as_std().get_envs() {
         nohup.env(name, value.unwrap());
     }
@@ -436,7 +475,7 @@ async fn a_session_is_closed_and_a_recording_holds_no_secret() {
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), TUNNEL, "home").await;
     let file = home.path().join("recording.jsonl");
-    let mut command = program(&aws, home.path(), &["run"]);
+    let mut command = program(&aws, home.path(), &["agent", "run"]);
     command.env("ZAE_TUNNEL_RECORD", &file);
     let mut program = command.spawn().unwrap();
     let printed = BufReader::new(program.stdout.take().unwrap()).lines();
@@ -466,7 +505,7 @@ async fn a_node_changes_its_key_once_for_a_check_and_is_online_with_the_new_one(
         .join(TUNNEL)
         .join("registration.json");
     let before = fs::read_to_string(&file).unwrap();
-    let mut command = program(&aws, home.path(), &["run"]);
+    let mut command = program(&aws, home.path(), &["agent", "run"]);
     command.env("ZAE_TUNNEL_NEW_KEY", "1");
     let mut agent = Agent::of(&mut command);
 
@@ -492,7 +531,7 @@ async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), TUNNEL, "home").await;
-    let mut command = program(&aws, home.path(), &["run"]);
+    let mut command = program(&aws, home.path(), &["agent", "run"]);
     command.env("ZAE_TUNNEL_UNHEARD", "1");
     let mut agent = Agent::of(&mut command);
 
@@ -510,7 +549,7 @@ async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
     agent.program.kill().await.unwrap();
 
     for wrong in ["0", "twenty", "-1"] {
-        let mut program = program(&aws, home.path(), &["run"]);
+        let mut program = program(&aws, home.path(), &["agent", "run"]);
         program.env("ZAE_TUNNEL_UNHEARD", wrong);
         let run = with_input(program, "").await;
         assert!(!run.succeeded, "{wrong}");
@@ -532,7 +571,7 @@ async fn what_stands_in_for_aws_is_on_this_machine() {
         "http://127.0.0.1@203.0.113.7",
         "127.0.0.1:80",
     ] {
-        let mut program = program(&aws, home.path(), &["run"]);
+        let mut program = program(&aws, home.path(), &["agent", "run"]);
         program.env("ZAE_TUNNEL_ENDPOINT", elsewhere);
         let run = with_input(program, "").await;
         assert!(!run.succeeded, "{elsewhere}");
@@ -721,7 +760,7 @@ async fn a_code_is_not_shown_at_a_terminal() {
     person.write_all(format!("{code}\n").as_bytes()).unwrap();
     let ended = timeout(Duration::from_secs(20), running.wait()).await;
     assert!(ended.unwrap().unwrap().success());
-    while !screen.contains("zae-tunnel run") {
+    while !screen.contains("zae-tunnel agent run") {
         assert!(next(&mut screen), "{screen:?}");
     }
 
@@ -763,7 +802,7 @@ async fn a_person_at_the_device_adds_changes_lists_and_removes_services() {
     register(&aws, home, "id-of-desk", "desk").await;
     let asked = aws.state().asked.len();
 
-    let next = "To serve it: zae-tunnel run\n";
+    let next = "To serve it: zae-tunnel agent run\n";
     assert_eq!(
         said(&aws, home, &["add", "home", "web", "8080"]).await,
         format!("Added web to home, to 127.0.0.1:8080.\n{next}")
@@ -839,7 +878,7 @@ async fn a_person_at_the_device_turns_plain_access_to_one_service_on_and_off() {
     let off = "home\n  echo  127.0.0.1:9000\n  web  127.0.0.1:8080\n";
     assert_eq!(said(&aws, home, &["list"]).await, off);
 
-    let next = "To serve it: zae-tunnel run\n";
+    let next = "To serve it: zae-tunnel agent run\n";
     assert_eq!(
         said(&aws, home, &["plain-access", "home", "echo", "on"]).await,
         format!(
@@ -1045,6 +1084,78 @@ async fn the_agent_reads_the_machines_configuration_and_takes_up_a_change() {
     agent.until(says).await;
     std::fs::remove_file(&file).unwrap();
     agent.until("this machine: sends with no rate cap").await;
+}
+
+#[tokio::test]
+async fn agent_set_sets_what_the_agent_sends_and_the_agent_that_runs_takes_it_up() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("agent.json");
+
+    let set = command(&aws, home.path(), &["agent", "set", "--rate-cap", "250000"]).await;
+    assert!(set.succeeded, "{set:?}");
+    assert_eq!(
+        set.stdout,
+        "The agent of this machine sends at most 250000 bytes a second in each session.\n\
+         It takes this up when it runs: zae-tunnel agent run\n"
+    );
+    let mut agent = Agent::start(&aws, home.path());
+    agent
+        .until("this machine: sends at most 250000 bytes a second in a session")
+        .await;
+
+    let set = command(
+        &aws,
+        home.path(),
+        &["agent", "set", "--rate-cap", "1000000"],
+    )
+    .await;
+    assert!(set.succeeded, "{set:?}");
+    assert_eq!(
+        set.stdout,
+        "The agent of this machine sends at most 1000000 bytes a second in each session.\n\
+         The agent that runs takes this up within seconds, in its open sessions too.\n"
+    );
+    agent
+        .until("this machine: sends at most 1000000 bytes a second in a session")
+        .await;
+
+    let off = command(&aws, home.path(), &["agent", "set", "--rate-cap", "off"]).await;
+    assert!(off.succeeded, "{off:?}");
+    assert!(
+        off.stdout
+            .starts_with("The agent of this machine sends with no rate cap.\n"),
+        "{off:?}"
+    );
+    agent.until("this machine: sends with no rate cap").await;
+    let kept = fs::read_to_string(&file).unwrap();
+
+    for bad in ["0", "-1", "1MB", "OFF", ""] {
+        let given = format!("--rate-cap={bad}");
+        let refused = command(&aws, home.path(), &["agent", "set", &given]).await;
+        assert!(!refused.succeeded, "{bad}: {refused:?}");
+        let said = format!("error: invalid value '{bad}' for '--rate-cap <BYTES|off>'");
+        assert!(refused.stderr.starts_with(&said), "{bad}: {refused:?}");
+    }
+    let nothing = command(&aws, home.path(), &["agent", "set"]).await;
+    assert!(!nothing.succeeded, "{nothing:?}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), kept);
+
+    // What a person broke by hand is theirs to mend.
+    fs::write(&file, "{\"rate_cap\": 1000").unwrap();
+    let refused = command(&aws, home.path(), &["agent", "set", "--rate-cap", "5"]).await;
+    assert!(!refused.succeeded, "{refused:?}");
+    assert!(
+        refused.stderr.starts_with(&format!("{}: ", file.display())),
+        "{refused:?}"
+    );
+    assert!(
+        refused.stderr.ends_with(
+            "\nIt is left as it is: mend it, or remove it, and set the rate cap again.\n"
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"rate_cap\": 1000");
 }
 
 /// Runs the program, with nothing on its standard input.

@@ -82,7 +82,7 @@ pub fn run(
 ) -> Result<String, String> {
     let next = || match runs() {
         true => "The agent that runs on this machine takes it up within seconds.",
-        false => "To serve it: zae-tunnel run",
+        false => "To serve it: zae-tunnel agent run",
     };
     match command {
         Commands::Add { service, target } => {
