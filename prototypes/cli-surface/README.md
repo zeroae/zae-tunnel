@@ -5,7 +5,7 @@ Throwaway code that answers one question: what should a person type? It never re
 would do against a fake configuration: two brokers, `work` (the default) and `home`, and a
 box with three tunnels, two of them named `desk`. Nothing is kept between two runs.
 
-    ./try a --help              # one command of shape a to f
+    ./try a --help              # one command of shape a to g
     ./try c connect web.desk db.desk:5432
     ZAE_TUNNEL_BROKER=home ./try b tunnel list
     ./session b                 # a sample session of a shape
@@ -71,3 +71,6 @@ D and E say "service" where the glossary says "mapping", to try the word: `expos
 `unexpose` in D, the `service` group in E. Shapes A to C still say "mapping".
 
 Shape F is D with `run`, `install` and `uninstall` under `agent`, and nothing else grouped.
+
+Shape G has the tunnel's own commands at the top (`list`, `show`, `create`, `delete`,
+`connect`, `disconnect`) and the rest under `service`, `auth` and `agent`.

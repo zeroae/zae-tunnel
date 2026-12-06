@@ -1,5 +1,5 @@
 #!/bin/sh
-# PROTOTYPE. Usage: ./session <a|b|c|d|e|f>. Runs a short sample session of one shape.
+# PROTOTYPE. Usage: ./session <a|b|c|d|e|f|g>. Runs a short sample session of one shape.
 here=$(cd "$(dirname "$0")" && pwd)
 z() { printf '\n$ zae-tunnel %s\n' "$*"; "$here/try" "$shape" "$@" 2>&1; }
 shape=$1
@@ -114,6 +114,78 @@ f)
   z allow nas localhost:8081
   z disallow nas localhost:8081
   z delete nas ;;
+g)
+  z auth login tunnel.example.org
+  z auth whoami
+  z list
+  z show desk
+  z show laptop
+  z create garage
+  z create k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/garage
+  z create garage --here
+  z connect desk
+  z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web files:4450
+  z connect desk db:5432 --save
+  z connect desk web --save
+  z disconnect desk db
+  z service add laptop api localhost:8080
+  z service remove laptop api
+  z service add laptop api --plain-access on
+  z service add desk api 8080
+  z service add nas photos 8081
+  z service add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
+  z delete laptop
+  z delete desk
+  z auth switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
+  z agent install
+  z agent run
+  echo; echo "# on a box that nobody signed in on (the stub is told so with FAKE_SIGNED_OUT=1)"
+  export FAKE_SIGNED_OUT=1
+  z create garage
+  z create
+  z service add nas photos 8081
+  z service add nas photos --plain-access on
+  z service remove nas photos
+  z service add desk api 8080
+  z service allow nas localhost:8081
+  z service disallow nas localhost:8081
+  z delete nas ;;
+f)
+  z auth login tunnel.example.org
+  z auth whoami
+  z list
+  z show desk
+  z show laptop
+  z create garage
+  z create k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/garage
+  z create garage --here
+  z connect desk
+  z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web files:4450
+  z connect desk db:5432 --save
+  z connect desk web --save
+  z disconnect desk db
+  z service add laptop api localhost:8080
+  z service remove laptop api
+  z service add laptop api --plain-access on
+  z service add desk api 8080
+  z service add nas photos 8081
+  z service add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
+  z delete laptop
+  z delete desk
+  z auth switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
+  z agent install
+  z agent run
+  echo; echo "# on a box that nobody signed in on (the stub is told so with FAKE_SIGNED_OUT=1)"
+  export FAKE_SIGNED_OUT=1
+  z create garage
+  z create
+  z service add nas photos 8081
+  z service add nas photos --plain-access on
+  z service remove nas photos
+  z service add desk api 8080
+  z service allow nas localhost:8081
+  z service disallow nas localhost:8081
+  z delete nas ;;
 e)
   z auth login tunnel.example.org
   z auth whoami
@@ -169,5 +241,5 @@ c)
   z box unregister desk
   z box unregister desk@home
   z box service install ;;
-*) echo "usage: ./session <a|b|c|d|e|f>"; exit 2 ;;
+*) echo "usage: ./session <a|b|c|d|e|f|g>"; exit 2 ;;
 esac
