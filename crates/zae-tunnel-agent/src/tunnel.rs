@@ -142,6 +142,9 @@ impl Tunnel {
             if unknown && !was_unknown {
                 self.say(Event::NodeUnknown(self.name.to_string()));
             }
+            for settled in self.node.settled() {
+                self.say(settled);
+            }
             // After the heartbeat, which it does not hold up.
             if let Some(change) = self.node.change_key().await {
                 self.say(change);

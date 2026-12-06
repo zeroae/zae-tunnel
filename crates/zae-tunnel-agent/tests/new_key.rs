@@ -140,6 +140,10 @@ async fn a_stop_after_aws_took_the_new_key_and_before_the_agent_heard_leaves_it(
     let after = kept(&a_box);
     assert_eq!(after.private_key, next);
     assert_eq!(after.next_private_key, None);
+    // Told by the run that found it out.
+    let events = a_box.events("home");
+    let changed = events.iter().filter(|it| **it == Event::KeyChanged);
+    assert_eq!(changed.count(), 1, "{events:?}");
 }
 
 #[tokio::test]
@@ -165,6 +169,11 @@ async fn a_stop_after_the_new_key_is_kept_and_before_aws_is_told_leaves_the_old_
         .await;
     aws.until("the node is online", |state| state.online.contains(&node))
         .await;
+    a_box
+        .until(&aws, "home", |event| {
+            matches!(event, Event::KeyNotChanged(refusal) if refusal.to_string().contains("InvalidSignatureException"))
+        })
+        .await;
     a_box.stop().await;
 
     aws.assert_as_recorded();
@@ -174,6 +183,45 @@ async fn a_stop_after_the_new_key_is_kept_and_before_aws_is_told_leaves_the_old_
             .asked("UpdateManagedInstancePublicKey")
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn a_new_key_that_aws_does_not_say_it_lacks_is_kept_beside_the_old_one() {
+    let aws = Aws::replay(&RECORDINGS).await;
+    let mut a_box = Box::new();
+    let node = a_box.register(&aws, "home").await;
+    let before = kept(&a_box);
+    // AWS may have it, and its answer to it says nothing of the key.
+    let made = NodeKey::generate();
+    aws.never_took(&made.public());
+    aws.answer_unheld_keys(
+        400,
+        json!({"__type": "ThrottlingException", "message": "slow"}),
+    );
+    let pending = Registration {
+        next_private_key: Some(made.private()),
+        ..before.clone()
+    };
+    keep(&a_box, &pending);
+
+    a_box.start(&aws);
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+    aws.until("the node is online", |state| state.online.contains(&node))
+        .await;
+    a_box.stop().await;
+
+    aws.assert_as_recorded();
+    assert_eq!(kept(&a_box), pending);
+    let events = a_box.events("home");
+    let told = events.iter().filter(|it| {
+        matches!(
+            it,
+            Event::KeyChanged | Event::KeyNotChanged(_) | Event::KeyUnsettled(_)
+        )
+    });
+    assert_eq!(told.count(), 0, "{events:?}");
 }
 
 #[tokio::test]

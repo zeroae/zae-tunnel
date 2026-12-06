@@ -114,6 +114,9 @@ pub struct Inner {
     retired: HashMap<String, Vec<String>>,
     /// Public keys that a node signs with and that were never its own.
     strangers: Vec<String>,
+    /// What a request signed with a key that the node does not have gets, if not what
+    /// AWS answers.
+    unheld: Option<(u16, Value)>,
     /// The lowest version of the agent, if not its own.
     lowest: Option<String>,
     replayed: HashSet<usize>,
@@ -203,6 +206,12 @@ impl Aws {
     /// node signed with a key that AWS does not take.
     pub fn never_took(&self, public: &str) {
         self.state().strangers.push(public.to_owned());
+    }
+
+    /// Answers a request signed with a key that the node does not have like this, as AWS
+    /// might when it cannot check the key this time.
+    pub fn answer_unheld_keys(&self, status: u16, body: Value) {
+        self.state().unheld = Some((status, body));
     }
 
     /// Accepts no agent of a lower version.
@@ -337,6 +346,10 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
             return (status, body).into_response();
         }
         if matches!(&signature, Err(why) if why == RETIRED) {
+            if let Some((status, body)) = &state.unheld {
+                let status = StatusCode::from_u16(*status).unwrap();
+                return (status, body.to_string()).into_response();
+            }
             // What AWS answers to a key that it does not take.
             let answer = &read("key-not-taken")[0].answer;
             let status = StatusCode::from_u16(answer["status"].as_u64().unwrap() as u16);

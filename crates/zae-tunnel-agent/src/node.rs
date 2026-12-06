@@ -1,7 +1,11 @@
 //! A managed node, as AWS's service knows this box for one tunnel.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    mem,
+    sync::{
+        Mutex as Plain, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -25,6 +29,15 @@ use crate::{
 /// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
 const NODE_UNKNOWN: &str = "AccessDeniedException";
 
+/// What AWS calls its refusal of a request that is signed with a key that is not the one
+/// it has for the node. Measured with the key that the node had before AWS took another,
+/// on 2026-12-05, US Eastern, in `tests/recordings/key-not-taken.jsonl`, and written down
+/// in `docs/research/2026-12-04-aws-session-behaviour.md`, fact 6. AWS checks a signature
+/// against the one public key it has for the node, so a key it never took is such a key
+/// too; were it to answer such a key otherwise, the node keeps both keys, and asks with
+/// both, until AWS says so.
+const KEY_NOT_HELD: &str = "InvalidSignatureException";
+
 pub(crate) struct Node {
     service: Service,
     registration: Registration,
@@ -36,6 +49,9 @@ pub(crate) struct Node {
     new_key: AtomicBool,
     /// Whether AWS asked for a new key of it, with the credentials it gave last.
     asked: AtomicBool,
+    /// What became of a key that AWS may have taken, once that is settled, which its
+    /// tunnel tells.
+    settled: Plain<Vec<Event>>,
     broker: Broker,
     /// The public half of the tunnel's encryption key.
     public_key: PublicKey,
@@ -86,6 +102,7 @@ impl Node {
             keys: Mutex::new(keys),
             new_key: AtomicBool::new(false),
             asked: AtomicBool::new(false),
+            settled: Plain::default(),
             broker,
             public_key: encryption_key.map_err(not_a_key)?.public(),
             registration,
@@ -99,6 +116,12 @@ impl Node {
     pub(crate) fn with_new_key(self) -> Node {
         self.new_key.store(true, Ordering::Relaxed);
         self
+    }
+
+    /// What became of the keys that AWS may have taken, since this was last asked.
+    pub(crate) fn settled(&self) -> Vec<Event> {
+        let mut settled = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
+        mem::take(&mut *settled)
     }
 
     /// Whether AWS no longer knows the node, as it said the last time it was asked for
@@ -239,24 +262,40 @@ impl Node {
     /// that AWS may have taken in place of it, it asks with that one first, and keeps the
     /// one that AWS takes.
     async fn role(&self, keys: &mut Keys) -> Result<Credentials, Error> {
-        if let Some(next) = &keys.next
-            && let Ok(credentials) = self.role_with(next).await
-        {
-            keys.current = keys.next.take().expect("it is there");
-            self.keep_or_settle_later(keys);
-            self.unknown.store(false, Ordering::Relaxed);
-            return Ok(credentials);
+        let mut not_held = None;
+        if let Some(next) = &keys.next {
+            match self.role_with(next).await {
+                Ok(credentials) => {
+                    keys.current = keys.next.take().expect("it is there");
+                    self.keep_or_settle_later(keys);
+                    self.unknown.store(false, Ordering::Relaxed);
+                    self.settle(Event::KeyChanged);
+                    return Ok(credentials);
+                }
+                Err(refusal) if refusal.is(KEY_NOT_HELD) => {
+                    not_held = Some(refusal);
+                }
+                // It may be that AWS has it, and did not say so this time.
+                Err(_) => {}
+            }
         }
         let answer = self.role_with(&keys.current).await;
-        let unknown = matches!(&answer, Err(Error::Refused { kind, .. }) if kind == NODE_UNKNOWN);
+        let unknown = answer
+            .as_ref()
+            .is_err_and(|refusal| refusal.is(NODE_UNKNOWN));
         self.unknown.store(unknown, Ordering::Relaxed);
-        // AWS refuses a key at once when it took another in its place
-        // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 6), so a node whose
-        // key AWS takes never had the other one taken.
-        if answer.is_ok() && keys.next.take().is_some() {
+        // AWS does not have the one, and has the other.
+        if let (Ok(_), Some(refusal)) = (&answer, not_held) {
+            keys.next = None;
             self.keep_or_settle_later(keys);
+            self.settle(Event::KeyNotChanged(refusal));
         }
         answer
+    }
+
+    fn settle(&self, event: Event) {
+        let mut settled = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
+        settled.push(event);
     }
 
     async fn role_with(&self, key: &NodeKey) -> Result<Credentials, Error> {

@@ -24,7 +24,8 @@ impl Draft {
     pub fn beside(file: &Path) -> io::Result<Draft> {
         let folder = file.parent().unwrap_or(Path::new("."));
         if !file.try_exists()? {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "the file is gone"));
+            let gone = format!("{} is gone", file.display());
+            return Err(io::Error::new(io::ErrorKind::NotFound, gone));
         }
         Ok(Draft(NamedTempFile::new_in(folder)?))
     }
@@ -85,7 +86,11 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "new");
 
         fs::remove_dir_all(&folder).unwrap();
-        assert!(Draft::beside(&file).is_err());
+        let Err(gone) = Draft::beside(&file) else {
+            panic!("a draft beside a file that is gone");
+        };
+        let gone = gone.to_string();
+        assert!(gone.contains(&*file.to_string_lossy()), "{gone}");
         assert!(!folder.exists());
     }
 }

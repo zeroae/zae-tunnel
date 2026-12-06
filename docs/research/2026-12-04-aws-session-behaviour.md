@@ -70,7 +70,7 @@ And the session's client keeps working.
 
 **What we take from that.** AWS's own agent fails to change its key in ordinary ways (no network, a full disk) and runs on with the old one, so a node that does not answer at once is not cut off at once. That is an inference from its code, not a promise: how long AWS takes the old key after it asked is unknown.
 
-**Relied on by** the agent's `change_key` and `role` (`crates/zae-tunnel-agent/src/node.rs`): it changes the key when AWS asks, as AWS's agent does, and runs on with the old key when the change fails. Unlike AWS's agent, it keeps the new key in the registration (`next_private_key`) before AWS is told, so a process that stops at any point leaves a key AWS takes. Since AWS refuses the old key as soon as it takes another, a node whose current key AWS takes drops the pending one, whatever AWS answered to it: nothing relies on the words of that refusal.
+**Relied on by** the agent's `change_key` and `role` (`crates/zae-tunnel-agent/src/node.rs`): it changes the key when AWS asks, as AWS's agent does, and runs on with the old key when the change fails. Unlike AWS's agent, it keeps the new key in the registration (`next_private_key`) before AWS is told, so a process that stops at any point leaves a key AWS takes. A minute after it took another, AWS refused the old key with `InvalidSignatureException`; how soon it starts to is not measured, so the agent drops the pending key only when AWS answers it with that refusal and takes the current one (`KEY_NOT_HELD`), and keeps both, asking with both, after any other answer, such as a timeout or throttling. Were AWS to answer a key it does not have otherwise, the node would keep asking with a key that AWS never took, and lose nothing.
 
 ## Not measured
 
