@@ -113,13 +113,16 @@ async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart(
     let told = [json!([]), json!([web(8080)]), json!([web(9090)]), json!([])];
     assert_eq!(of_home(&aws), told);
     assert_eq!(aws.state().asked("POST report").len(), 5);
-    let sent: Vec<_> = aws
-        .state()
-        .asked("POST report")
-        .iter()
-        .map(|it| it.body["sent"].as_u64())
-        .collect();
-    assert!(sent.is_sorted(), "{sent:?}");
+    // Each tunnel dates its reports one after the other (`tell` in
+    // `crates/zae-tunnel-agent/src/tunnel.rs`); two tunnels' reports may arrive in either
+    // order.
+    for tunnel in ["id-of-home", "id-of-desk"] {
+        let state = aws.state();
+        let reports = state.asked("POST report").into_iter();
+        let reports = reports.filter(|it| it.body["tunnel"] == tunnel);
+        let sent: Vec<_> = reports.map(|it| it.body["sent"].as_u64()).collect();
+        assert!(!sent.is_empty() && sent.is_sorted(), "{tunnel}: {sent:?}");
+    }
     // The tunnel ran on.
     assert_eq!(aws.state().asked("GET control-channel").len(), channels);
     assert_eq!(aws.state().asked("RegisterManagedInstance").len(), 2);
