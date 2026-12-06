@@ -303,10 +303,12 @@ impl Server {
     /// Past those attempts, as through a network outage that outlasts them, AWS is not told,
     /// and neither is it where a send that this machine took on a channel that an outage had
     /// broken unseen never reached AWS. No length of asking would outlast every outage. AWS
-    /// then ends the session only when something calls TerminateSession on it: not on its
-    /// idle timeout, nor when the node is deregistered, nor when AWS's client exits without
-    /// ending it, and it lists the session as connected meanwhile, for up to six hours as
-    /// measured, while AWS's client resumes it every few seconds
+    /// then ends the session only when something calls TerminateSession on it, as a client
+    /// with the tunnel layer does through its broker when it ends its session
+    /// (`crates/zae-tunnel-client/src/session.rs`); nothing of ours does for a plain one.
+    /// AWS's idle timeout does not end it, nor the node's deregistration, nor AWS's client
+    /// exiting without ending it: AWS lists it as connected meanwhile, as measured for six
+    /// hours until it was terminated, and AWS's client resumes it every few seconds
     /// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 8).
     pub(crate) async fn end(
         &self,
