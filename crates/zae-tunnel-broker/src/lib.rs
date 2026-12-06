@@ -232,9 +232,10 @@
 //!
 //! - an owner's live sessions: a session holds its place from its start until the broker
 //!   learns that it ended, by a call to terminate it or to resume it, or from AWS. AWS does
-//!   not tell the broker when it ends one, as it does a session that is idle for its
-//!   timeout, so the broker asks AWS which of the owner's sessions ended when it finds the
-//!   places all taken. A start whose outcome nobody knows holds its place for a minute;
+//!   not tell the broker when a session ends otherwise, as when its agent ends one whose
+//!   client it has not heard for its `away` (AWS's idle timeout ends none:
+//!   `docs/research/2026-12-04-aws-session-behaviour.md`, facts 1 and 8), so the broker asks
+//!   AWS which of the owner's sessions ended when it finds the places all taken. A start whose outcome nobody knows holds its place for a minute;
 //! - the sessions that an owner starts in a day;
 //! - the sessions that the deployment starts in a day, of all its owners.
 //!

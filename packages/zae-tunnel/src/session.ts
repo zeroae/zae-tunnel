@@ -398,9 +398,10 @@ export class Session {
     this.#driver.free();
     this.#ended();
     if (this.#gone) return;
-    // Where no client can have it ended, its agent ends it once no client is heard for its
-    // `away`, and tells AWS (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1):
-    // AWS does not end one that nothing crosses (fact 8).
+    // Where no client can have it ended, its agent, where it holds the session's channel,
+    // ends it once no client is heard for its `away`, and tells AWS
+    // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1): AWS does not end one
+    // that nothing crosses (fact 8).
     for (const caller of this.#inTurn()) {
       if (!(await terminate(caller, this.id))) return;
     }

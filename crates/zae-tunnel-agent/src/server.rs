@@ -302,8 +302,9 @@ impl Server {
     ///
     /// Past those attempts, as through a network outage that outlasts them, AWS is not told,
     /// and neither is it where a send that this machine took on a channel that an outage had
-    /// broken unseen never reached AWS: AWS answers a `Terminating` that it took with nothing
-    /// on the channel, so a send that went through is all that the agent can know of it
+    /// broken unseen never reached AWS: AWS sends nothing in answer to a `Terminating` that it
+    /// took, and leaves the channel open, so a send that went through is all that the agent
+    /// can know of it
     /// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 9). No length of asking
     /// would outlast every outage. AWS then ends the session only when something calls
     /// TerminateSession on it, as a client with the tunnel layer asks its broker to, once,

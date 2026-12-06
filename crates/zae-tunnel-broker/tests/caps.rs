@@ -156,8 +156,8 @@ async fn a_start_past_the_deployments_daily_cap_is_refused_and_counts_for_nobody
     );
 }
 
-/// Ends a session with the account's own credentials, as AWS's idle timeout ends one: the
-/// broker is not told.
+/// Ends a session with the account's own credentials, as its agent ends one whose client it
+/// has not heard for its `away`: the broker is not told.
 async fn end_outside(deployment: &Deployment, person: &str, session: &str) {
     let records = deployment.session_records(person).await;
     let record = records.iter().find(|record| record.id.as_str() == session);
