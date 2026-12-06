@@ -15,19 +15,19 @@ Environment:
 
 const HELP: &str = "{about}
 
-Usage: {usage}
+{usage-heading} {usage}
 
-Tunnels:
-  list     List your tunnels at every broker, by their full names
-  create   Make a tunnel, and print the code that registers it on a box
-  delete   Remove a tunnel of yours
-  connect  Open ports of this machine that lead to a tunnel's mappings
+\x1b[1;4mTunnels:\x1b[0m
+  \x1b[1mlist\x1b[0m     List your tunnels at every broker, by their full names
+  \x1b[1mcreate\x1b[0m   Make a tunnel, and print the code that registers it on a box
+  \x1b[1mdelete\x1b[0m   Remove a tunnel of yours
+  \x1b[1mconnect\x1b[0m  Open ports of this machine that lead to a tunnel's mappings
 
-Command groups:
-  auth     Sign in to brokers and out of them, and choose the default
-  box      This box: the tunnels registered on it, their mappings and its agent
+\x1b[1;4mCommand groups:\x1b[0m
+  \x1b[1mauth\x1b[0m     Sign in to brokers and out of them, and choose the default
+  \x1b[1mbox\x1b[0m      This box: the tunnels registered on it, their mappings and its agent
 
-Options:
+\x1b[1;4mOptions:\x1b[0m
 {options}
 
 {after-help}";
