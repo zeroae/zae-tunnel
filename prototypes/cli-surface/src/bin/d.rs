@@ -33,6 +33,28 @@ const HELP: &str = "{about}
 
 {after-help}";
 
+const BOX_HELP: &str = "{about}
+
+{usage-heading} {usage}
+
+\x1b[1;4mTunnels of this box:\x1b[0m
+  \x1b[1mregister\x1b[0m    Register a tunnel on this box with a one-use code, which it asks for
+  \x1b[1munregister\x1b[0m  Remove a tunnel from this box, through its broker
+  \x1b[1mlist\x1b[0m        List the tunnels of this box, their mappings and what may be mapped from elsewhere
+
+\x1b[1;4mMappings:\x1b[0m
+  \x1b[1mmap\x1b[0m         Add a mapping to a tunnel of this box, or change one
+  \x1b[1munmap\x1b[0m       Remove a mapping
+  \x1b[1mallow\x1b[0m       Let a tunnel's owner map a target of this box from elsewhere, or no longer
+
+\x1b[1;4mThe agent:\x1b[0m
+  \x1b[1mrun\x1b[0m         Run the tunnels registered on this box, until stopped
+  \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
+  \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
+
+\x1b[1;4mOptions:\x1b[0m
+{options}";
+
 #[derive(Parser)]
 #[command(name = "zae-tunnel", bin_name = "zae-tunnel", about = "Reaches a local port on a box through a tunnel in your own AWS account", help_template = HELP, after_help = AFTER)]
 struct Cli {
@@ -85,7 +107,7 @@ enum C {
         target: String,
     },
     /// This box: the tunnels registered on it, their mappings and its agent
-    #[command(subcommand, name = "box")]
+    #[command(subcommand, name = "box", help_template = BOX_HELP)]
     Box_(BoxC),
 }
 
