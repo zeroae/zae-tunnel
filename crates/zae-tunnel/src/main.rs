@@ -805,4 +805,30 @@ mod tests {
         assert_eq!(sorted(tunnels_listed.collect()), sorted(tunnels));
         assert_eq!(sorted(groups_listed.collect()), sorted(groups));
     }
+
+    /// Every command, hidden or not, by its full spelling.
+    fn every(command: &clap::Command, path: &str, found: &mut Vec<(String, clap::Command)>) {
+        for it in command.get_subcommands() {
+            let spelled = format!("{path} {}", it.get_name()).trim_start().to_owned();
+            every(it, &spelled, found);
+            found.push((spelled, it.clone()));
+        }
+    }
+
+    #[test]
+    fn only_list_show_and_auth_whoami_take_json() {
+        let mut found = Vec::new();
+        every(&Arguments::command(), "", &mut found);
+        let mut taking: Vec<String> = found
+            .into_iter()
+            .filter(|(_, command)| {
+                command
+                    .get_arguments()
+                    .any(|it| it.get_long() == Some("json"))
+            })
+            .map(|(spelled, _)| spelled)
+            .collect();
+        taking.sort();
+        assert_eq!(taking, ["auth whoami", "list", "show"]);
+    }
 }
