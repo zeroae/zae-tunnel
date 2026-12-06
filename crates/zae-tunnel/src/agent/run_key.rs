@@ -14,7 +14,7 @@ use super::{failed, make, remove};
 use crate::plain;
 
 /// What the command has after the program.
-pub const START: &str = " service start";
+pub const START: &str = " agent start";
 
 /// What Windows takes of a command in the Run key.
 const LONGEST: usize = 260;
@@ -152,7 +152,7 @@ mod tests {
             r"C:\%no such%\%TEMP\zae-tunnel.exe",
         ] {
             let command = command(program, set);
-            assert_eq!(command.unwrap(), format!("\"{program}\" service start"));
+            assert_eq!(command.unwrap(), format!("\"{program}\" agent start"));
         }
     }
 
@@ -178,13 +178,13 @@ mod tests {
     #[test]
     fn an_agent_stops_once_it_is_no_longer_installed() {
         let place = tempfile::tempdir().unwrap();
-        let kept = Kept::new(place.path().join("service"));
+        let kept = Kept::new(place.path().join("agent"));
         assert_eq!(kept.folder().unwrap(), None);
         kept.keep(r"C:\é").unwrap();
         assert_eq!(kept.folder().unwrap().as_deref(), Some(r"C:\é"));
         assert!(!kept.runs());
 
-        let agents = Kept::new(place.path().join("service"));
+        let agents = Kept::new(place.path().join("agent"));
         let running = Lock::take(&agents.running()).unwrap().unwrap();
         let agent = thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -201,11 +201,11 @@ mod tests {
         agent.join().unwrap();
         assert_eq!(kept.folder().unwrap(), None);
         kept.clear().unwrap();
-        assert!(!place.path().join("service").exists());
+        assert!(!place.path().join("agent").exists());
         // A second time is harmless.
         kept.stop(Duration::ZERO).unwrap();
         kept.clear().unwrap();
-        assert!(!place.path().join("service").exists());
+        assert!(!place.path().join("agent").exists());
     }
 
     #[test]

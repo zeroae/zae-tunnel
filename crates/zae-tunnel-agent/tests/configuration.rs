@@ -27,7 +27,7 @@ fn start(a_box: &mut Box, aws: &Aws, text: Option<&str>) {
         configuration,
         ..settings()
     };
-    a_box.start_on(aws.service(), settings);
+    a_box.start_on(aws.remote(), settings);
 }
 
 /// Puts a text there at once.

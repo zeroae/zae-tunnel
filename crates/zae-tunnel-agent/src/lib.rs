@@ -10,7 +10,7 @@
 //! none but the holder of a valid grant of its broker's, or a plain session to a mapping
 //! that the box turned [plain access](OwnList#plain-access) on for. The box's
 //! [`Configuration`] is what else its person sets, as the most that a session sends. A
-//! [`Service`] is AWS's, or what stands in for it in a test.
+//! [`Remote`] is AWS's, or what stands in for it in a test.
 
 mod agent;
 mod clock;
@@ -22,8 +22,8 @@ mod node;
 mod plain;
 pub mod recording;
 mod register;
+mod remote;
 mod server;
-mod service;
 pub mod sign;
 mod tunnel;
 mod tunnels;
@@ -36,8 +36,8 @@ pub use error::Error;
 pub use key::{NodeKey, NotAKey};
 pub use mappings::{OwnList, OwnListError};
 pub use register::{RegisterError, register};
+pub use remote::{NotThisMachine, Remote};
 pub use server::{Server, Started};
-pub use service::{NotThisMachine, Service};
 pub use tunnels::{FindError, Kept, Registration, Tunnels};
 pub use unregister::{UnregisterError, Unregistered, unregister};
 pub use version::{AGENT_NAME, AGENT_VERSION};

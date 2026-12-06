@@ -205,7 +205,7 @@ fn job(agent: &Agent, log: &Path) -> Result<String, String> {
     let log = escaped(log)?;
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
-<!-- {MADE}. To undo it: zae-tunnel service uninstall -->
+<!-- {MADE}. To undo it: zae-tunnel agent uninstall -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -386,7 +386,7 @@ esac
             fs::read_to_string(&plist).unwrap(),
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
-<!-- Made by `zae-tunnel service install`. To undo it: zae-tunnel service uninstall -->
+<!-- Made by `zae-tunnel agent install`. To undo it: zae-tunnel agent uninstall -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>

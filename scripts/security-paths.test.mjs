@@ -45,7 +45,7 @@ const PATHS = [
   ["crates/zae-tunnel-core/src/tunnel/reserved.rs", "grants"],
   ["crates/zae-tunnel-core/src/tunnel/streams.rs", "grants"],
   ["crates/zae-tunnel-core/Cargo.toml", "grants"],
-  ["crates/zae-tunnel-agent/src/service.rs", "grants node-credentials"],
+  ["crates/zae-tunnel-agent/src/remote.rs", "grants node-credentials"],
 
   ["crates/zae-tunnel-client/src/sign_in/store.rs", "sign-in"],
   ["packages/zae-tunnel/src/sign-in.ts", "sign-in"],

@@ -171,7 +171,7 @@ fn unit(agent: &Agent) -> Result<String, String> {
         format!("{} run", quoted(program))
     };
     Ok(format!(
-        "# {MADE}. To undo it: zae-tunnel service uninstall\n\
+        "# {MADE}. To undo it: zae-tunnel agent uninstall\n\
          [Unit]\n\
          Description=zae-tunnel: the tunnels of this box\n\
          \n\

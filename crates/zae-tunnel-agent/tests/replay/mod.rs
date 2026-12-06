@@ -36,7 +36,7 @@ use rsa::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::broadcast, time::sleep};
-use zae_tunnel_agent::{Service, recording};
+use zae_tunnel_agent::{Remote, recording};
 use zae_tunnel_core::session::Frame;
 use zae_tunnel_types::RegistrationCode;
 
@@ -157,8 +157,8 @@ impl Aws {
         Aws { url, shared }
     }
 
-    pub fn service(&self) -> Service {
-        Service::aws().unwrap().at(&self.url).unwrap()
+    pub fn remote(&self) -> Remote {
+        Remote::aws().unwrap().at(&self.url).unwrap()
     }
 
     pub fn state(&self) -> MutexGuard<'_, Inner> {

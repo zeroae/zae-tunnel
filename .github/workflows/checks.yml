@@ -61,7 +61,7 @@ jobs:
           ZAE_TUNNEL_TEST_INSTALL: 1
 
   # Fargate has no systemd, so this one is always GitHub-hosted.
-  service-on-linux:
+  agent-install-on-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

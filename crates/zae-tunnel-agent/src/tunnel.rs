@@ -25,8 +25,8 @@ use crate::{
     clock::{Backoff, Moment, wait},
     error::words,
     node::{Node, platform},
+    remote::Channel,
     server::{Server, Started},
-    service::Channel,
     version::needed,
 };
 

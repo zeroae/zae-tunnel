@@ -10,7 +10,7 @@ use std::{
 
 use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle, time::timeout};
-use zae_tunnel_agent::{Event, OwnList, Service, Settings, Tunnels, register, run};
+use zae_tunnel_agent::{Event, OwnList, Remote, Settings, Tunnels, register, run};
 use zae_tunnel_types::{Mapping, TunnelId};
 
 use crate::replay::{Aws, code};
@@ -68,15 +68,15 @@ impl Box {
     /// Registers a tunnel, and gives its node's id.
     pub async fn register(&self, aws: &Aws, name: &str) -> String {
         let code = code(&format!("id-of-{name}"), name);
-        let registration = register(&code, &self.tunnels, &aws.service()).await;
+        let registration = register(&code, &self.tunnels, &aws.remote()).await;
         registration.unwrap().instance_id
     }
 
     pub fn start(&mut self, aws: &Aws) {
-        self.start_on(aws.service(), settings());
+        self.start_on(aws.remote(), settings());
     }
 
-    pub fn start_on(&mut self, service: Service, settings: Settings) {
+    pub fn start_on(&mut self, remote: Remote, settings: Settings) {
         let events = self.events.clone();
         let report = Arc::new(move |name: &str, event: &Event| {
             events
@@ -88,7 +88,7 @@ impl Box {
         let tunnels = self.tunnels.clone();
         let running = tokio::spawn(async move {
             let stopped = async { drop(stopped.await) };
-            run(&tunnels, &service, &settings, report, stopped).await;
+            run(&tunnels, &remote, &settings, report, stopped).await;
         });
         self.running = Some((stop, running));
     }

@@ -17,7 +17,7 @@ async fn a_code_registers_a_tunnel_and_all_it_says_is_kept() {
     let home = tempfile::tempdir().unwrap();
     let tunnels = Tunnels::new(home.path().join("tunnels"));
 
-    let registration = register(&code(TUNNEL, "home"), &tunnels, &aws.service()).await;
+    let registration = register(&code(TUNNEL, "home"), &tunnels, &aws.remote()).await;
 
     let registration = registration.unwrap();
     aws.assert_as_recorded();
@@ -62,7 +62,7 @@ async fn each_tunnel_has_an_encryption_key_of_its_own() {
 
     let mut keys = Vec::new();
     for (tunnel, name) in [(TUNNEL, "home"), ("another", "desk")] {
-        let registration = register(&code(tunnel, name), &tunnels, &aws.service()).await;
+        let registration = register(&code(tunnel, name), &tunnels, &aws.remote()).await;
         let key = registration.unwrap().encryption_key;
         let key: [u8; 32] = BASE64_STANDARD.decode(key).unwrap().try_into().unwrap();
         // It has been made with the system's randomness.
@@ -86,7 +86,7 @@ async fn a_code_works_once() {
     let home = tempfile::tempdir().unwrap();
     let tunnels = Tunnels::new(home.path().join("tunnels"));
 
-    let again = register(&code(TUNNEL, "home"), &tunnels, &aws.service()).await;
+    let again = register(&code(TUNNEL, "home"), &tunnels, &aws.remote()).await;
 
     aws.assert_as_recorded();
     let error = again.unwrap_err();
@@ -105,10 +105,10 @@ async fn a_tunnel_that_is_registered_here_is_not_registered_again() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let tunnels = Tunnels::new(home.path().join("tunnels"));
-    let first = register(&code(TUNNEL, "home"), &tunnels, &aws.service()).await;
+    let first = register(&code(TUNNEL, "home"), &tunnels, &aws.remote()).await;
     let first = first.unwrap();
 
-    let again = register(&code(TUNNEL, "home"), &tunnels, &aws.service()).await;
+    let again = register(&code(TUNNEL, "home"), &tunnels, &aws.remote()).await;
 
     assert!(matches!(again, Err(RegisterError::Already)), "{again:?}");
     assert_eq!(aws.state().asked.len(), 1);
@@ -159,12 +159,12 @@ async fn a_failure_says_which_and_leaves_the_code_to_be_tried_again() {
             status,
             json!({"__type": kind, "message": "no"}),
         );
-        let error = register(&code(TUNNEL, "home"), &tunnels, &aws.service()).await;
+        let error = register(&code(TUNNEL, "home"), &tunnels, &aws.remote()).await;
         assert_eq!(error.unwrap_err().to_string(), said);
     }
     // Each can be tried again, where it is of use.
     aws.recover();
-    register(&code(TUNNEL, "home"), &tunnels, &aws.service())
+    register(&code(TUNNEL, "home"), &tunnels, &aws.remote())
         .await
         .unwrap();
 }
@@ -182,7 +182,7 @@ async fn a_code_that_no_broker_made_asks_nothing() {
     ] {
         let mut code = code(tunnel, "home");
         code.region = region.into();
-        let error = register(&code, &tunnels, &aws.service()).await;
+        let error = register(&code, &tunnels, &aws.remote()).await;
         assert!(matches!(error, Err(RegisterError::Malformed)), "{error:?}");
     }
     // What a report would go to.
@@ -197,7 +197,7 @@ async fn a_code_that_no_broker_made_asks_nothing() {
     ] {
         let mut code = code(TUNNEL, "home");
         code.broker = broker.into();
-        let error = register(&code, &tunnels, &aws.service()).await;
+        let error = register(&code, &tunnels, &aws.remote()).await;
         let malformed = matches!(error, Err(RegisterError::Malformed));
         assert!(malformed, "{broker}: {error:?}");
     }
@@ -218,7 +218,7 @@ async fn what_is_kept_is_its_users_alone() {
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
 
     let tunnels = Tunnels::new(&folder);
-    register(&code(TUNNEL, "home"), &tunnels, &aws.service())
+    register(&code(TUNNEL, "home"), &tunnels, &aws.remote())
         .await
         .unwrap();
 

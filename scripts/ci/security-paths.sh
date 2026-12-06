@@ -41,7 +41,7 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # Grants: the broker mints them (sessions.rs) with keys in KMS. The agent's core checks
 # each grant, checks that the client holds the grant's key, and checks the mapping each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
-# broker (service.rs). The manifests choose the signatures' and the encryption's suites.
+# broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience.
 # Plain access: what a person at the box turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
@@ -67,7 +67,7 @@ grants            crates/zae-tunnel-core/src/tunnel/noise.rs
 grants            crates/zae-tunnel-core/src/tunnel/reserved.rs
 grants            crates/zae-tunnel-core/src/tunnel/streams.rs
 grants            crates/zae-tunnel-core/Cargo.toml
-grants            crates/zae-tunnel-agent/src/service.rs
+grants            crates/zae-tunnel-agent/src/remote.rs
 
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
@@ -88,7 +88,7 @@ node-credentials  crates/zae-tunnel-agent/src/node.rs
 node-credentials  crates/zae-tunnel-agent/src/register.rs
 node-credentials  crates/zae-tunnel-agent/src/unregister.rs
 node-credentials  crates/zae-tunnel-agent/src/tunnels.rs
-node-credentials  crates/zae-tunnel-agent/src/service.rs
+node-credentials  crates/zae-tunnel-agent/src/remote.rs
 node-credentials  crates/zae-tunnel-agent/src/recording.rs
 node-credentials  crates/zae-tunnel-agent/Cargo.toml
 

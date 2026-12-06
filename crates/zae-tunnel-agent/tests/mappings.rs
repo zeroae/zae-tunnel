@@ -175,7 +175,7 @@ async fn a_change_is_reported_at_once_though_the_broker_refused_the_report_befor
         refused: Duration::from_secs(60),
         ..settings()
     };
-    a_box.start_on(aws.service(), patient);
+    a_box.start_on(aws.remote(), patient);
     a_box
         .until(&aws, "home", |event| matches!(event, Event::NotReported(_)))
         .await;

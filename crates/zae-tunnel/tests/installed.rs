@@ -49,8 +49,8 @@ impl Person {
             .unwrap()
     }
 
-    fn service(&self, verb: &str) -> String {
-        let output = self.run(&["service", verb]);
+    fn agent(&self, verb: &str) -> String {
+        let output = self.run(&["agent", verb]);
         assert!(output.status.success(), "{verb}: {output:?}");
         let said = String::from_utf8(output.stdout).unwrap();
         println!("{said}");
@@ -65,7 +65,7 @@ impl Person {
 
 impl Drop for Person {
     fn drop(&mut self) {
-        self.run(&["service", "uninstall"]);
+        self.run(&["agent", "uninstall"]);
     }
 }
 
@@ -99,7 +99,7 @@ fn the_system_starts_the_agent_and_removes_it() {
     let before = system::before();
     let person = Person::new(system::name(before));
 
-    let said = person.service("install");
+    let said = person.agent("install");
     assert!(said.starts_with("The agent runs now,"), "{said}");
     let first = until("the system starts the agent", system::agent);
     system::assert_runs(first, &person.program);
@@ -110,7 +110,7 @@ fn the_system_starts_the_agent_and_removes_it() {
     system::assert_installed(before, &said);
 
     system::turn_off();
-    person.service("install");
+    person.agent("install");
     assert_eq!(system::agent(), Some(first), "it goes on");
     assert!(!system::is_off());
 
@@ -125,7 +125,7 @@ fn the_system_starts_the_agent_and_removes_it() {
     system::assert_runs(second, &person.program);
     until("the second has its lock", || person.locked().then_some(()));
 
-    let said = person.service("uninstall");
+    let said = person.agent("uninstall");
     assert!(said.starts_with("The agent is stopped,"), "{said}");
     until("the agent is gone", || {
         system::agent().is_none().then_some(())
@@ -134,17 +134,17 @@ fn the_system_starts_the_agent_and_removes_it() {
     assert!(!system::installed());
     system::assert_as_before(before);
 
-    let said = person.service("uninstall");
+    let said = person.agent("uninstall");
     assert!(said.starts_with("Nothing is installed"), "{said}");
 
     if !system::stays_installable(before) {
         println!("not run: the removal of an agent whose file is gone");
         return;
     }
-    person.service("install");
+    person.agent("install");
     until("the system starts the agent", system::agent);
     system::lose_the_file();
-    let said = person.service("uninstall");
+    let said = person.agent("uninstall");
     assert!(said.starts_with("The agent is stopped,"), "{said}");
     until("the agent is gone", || {
         system::agent().is_none().then_some(())
@@ -380,7 +380,7 @@ mod system {
 
     fn kept() -> PathBuf {
         let local = dirs::data_local_dir().unwrap();
-        local.join("zae-tunnel").join("service")
+        local.join("zae-tunnel").join("agent")
     }
 
     /// Nothing that is put back.
@@ -404,7 +404,7 @@ mod system {
     pub fn agent() -> Option<u32> {
         let script = "$ErrorActionPreference = 'Stop'; \
             Get-CimInstance Win32_Process -Filter \"Name='zae-tunnel.exe'\" | \
-            Where-Object { $_.CommandLine -like '* service agent' } | \
+            Where-Object { $_.CommandLine -like '* agent agent' } | \
             ForEach-Object { $_.ProcessId }";
         let arguments = ["-NoProfile", "-NonInteractive", "-Command", script];
         let found = printed("powershell.exe", &arguments).expect("PowerShell runs");
@@ -415,7 +415,7 @@ mod system {
 
     pub fn assert_runs(_: u32, program: &Path) {
         let program = program.to_str().unwrap();
-        assert_eq!(value(), Some(format!("\"{program}\" service start")));
+        assert_eq!(value(), Some(format!("\"{program}\" agent start")));
     }
 
     pub fn assert_installed(_: bool, said: &str) {

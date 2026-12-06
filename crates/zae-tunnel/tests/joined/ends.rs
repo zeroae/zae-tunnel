@@ -32,7 +32,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 use tokio_tungstenite::tungstenite::handshake::server;
-use zae_tunnel_agent::{Event, OwnList, Registration, Server, Service, Settings, Started, Tunnels};
+use zae_tunnel_agent::{Event, OwnList, Registration, Remote, Server, Settings, Started, Tunnels};
 use zae_tunnel_client::{AccessToken, Client};
 use zae_tunnel_core::{
     grant::{Grant, GrantKey, Protocol, PublicKey, signed},
@@ -239,10 +239,10 @@ impl Ends {
         let report = Arc::new(move |_: &str, event: &Event| {
             told.state().events.push(event.clone());
         });
-        let service = Service::aws().unwrap();
+        let remote = Remote::aws().unwrap();
         let server = Server::new(
             &registration,
-            service,
+            remote,
             settings,
             report,
             list.clone(),

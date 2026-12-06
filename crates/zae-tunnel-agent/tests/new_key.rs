@@ -270,7 +270,7 @@ async fn a_key_made_for_a_check_while_aws_asks_for_one_is_one_key() {
         new_key: true,
         ..settings()
     };
-    a_box.start_on(aws.service(), forced);
+    a_box.start_on(aws.remote(), forced);
     a_box
         .until(&aws, "home", |event| *event == Event::KeyChanged)
         .await;

@@ -26,7 +26,7 @@ use zae_tunnel_native::{
 use zae_tunnel_types::{LocalTarget, Mappings};
 
 use crate::{
-    AGENT_VERSION, Error, Event, NotAKey, OwnList, Registration, Report, Service, Settings,
+    AGENT_VERSION, Error, Event, NotAKey, OwnList, Registration, Remote, Report, Settings,
     clock::{Backoff, Moment, wait},
     error::words,
     key::EncryptionKey,
@@ -61,7 +61,7 @@ pub struct Server {
     tunnel: String,
     key: EncryptionKey,
     broker: Broker,
-    service: Service,
+    remote: Remote,
     pub(crate) settings: Settings,
     report: Report,
     pub(crate) list: Arc<OwnList>,
@@ -94,7 +94,7 @@ impl Server {
     /// none.
     pub fn new(
         registration: &Registration,
-        service: Service,
+        remote: Remote,
         settings: Settings,
         report: Report,
         list: Arc<OwnList>,
@@ -108,7 +108,7 @@ impl Server {
             tunnel: registration.tunnel.as_str().to_owned(),
             key: key.map_err(|error: NotAKey| error.to_string())?,
             broker,
-            service,
+            remote,
             settings,
             report,
             list,
@@ -402,7 +402,7 @@ impl Server {
                 if known.asked > asked {
                     return known.keys;
                 }
-                match self.service.grant_keys(&self.broker).await {
+                match self.remote.grant_keys(&self.broker).await {
                     Ok(keys) => {
                         let mut known = self.known();
                         known.keys = keys.clone();

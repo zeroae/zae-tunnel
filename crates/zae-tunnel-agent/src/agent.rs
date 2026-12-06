@@ -17,7 +17,7 @@ use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::{Mappings, TunnelId};
 
 use crate::{
-    Configuration, Error, OwnList, Registration, Service, Tunnels, clock::wait, node::Node,
+    Configuration, Error, OwnList, Registration, Remote, Tunnels, clock::wait, node::Node,
     server::Server, tunnel::Tunnel, version::VERSION,
 };
 
@@ -194,14 +194,14 @@ impl Lock {
 /// stops no other.
 pub async fn run(
     tunnels: &Tunnels,
-    service: &Service,
+    remote: &Remote,
     settings: &Settings,
     report: Report,
     stop: impl Future<Output = ()>,
 ) {
     let mut agent = Agent {
         tunnels,
-        service,
+        remote,
         settings,
         report,
         running: HashMap::new(),
@@ -222,7 +222,7 @@ pub async fn run(
 
 struct Agent<'a> {
     tunnels: &'a Tunnels,
-    service: &'a Service,
+    remote: &'a Remote,
     settings: &'a Settings,
     report: Report,
     running: HashMap<TunnelId, Running>,
@@ -365,7 +365,7 @@ impl Agent<'_> {
             return Ok(());
         }
         let node = Node::new(
-            self.service.clone(),
+            self.remote.clone(),
             registration.clone(),
             self.tunnels.clone(),
         )?;
@@ -386,7 +386,7 @@ impl Agent<'_> {
         let (mappings, changed) = watch::channel(current);
         let server = Server::new(
             &registration,
-            self.service.clone(),
+            self.remote.clone(),
             self.settings.clone(),
             self.report.clone(),
             list.clone(),

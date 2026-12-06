@@ -175,7 +175,7 @@ async fn a_session_that_plain_access_may_let_in_ends_where_its_client_never_open
     a_box.plain_access("home", "echo");
     let mut settings = settings();
     settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
-    a_box.start_on(aws.service(), settings);
+    a_box.start_on(aws.remote(), settings);
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
@@ -230,7 +230,7 @@ async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
     a_box.register(&aws, "home").await;
     let mut settings = settings();
     settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
-    a_box.start_on(aws.service(), settings);
+    a_box.start_on(aws.remote(), settings);
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
@@ -270,7 +270,7 @@ async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
 async fn serving(aws: &Aws, settings: zae_tunnel_agent::Settings) -> Box {
     let mut a_box = Box::new();
     a_box.register(aws, "home").await;
-    a_box.start_on(aws.service(), settings);
+    a_box.start_on(aws.remote(), settings);
     a_box
         .until(aws, "home", |event| *event == Event::Online)
         .await;
@@ -433,7 +433,7 @@ async fn a_lost_control_channel_comes_back() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let node = a_box.register(&aws, "home").await;
-    a_box.start_on(aws.service(), impatient());
+    a_box.start_on(aws.remote(), impatient());
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
@@ -468,7 +468,7 @@ async fn a_channel_that_is_there_stays_open_though_nothing_is_said() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
-    a_box.start_on(aws.service(), impatient());
+    a_box.start_on(aws.remote(), impatient());
     a_box
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
@@ -674,12 +674,12 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut a_box = Box::new();
     let file = a_box.home.path().join("recording.jsonl");
-    let service = aws.service().recorded(Recorder::create(&file).unwrap());
+    let remote = aws.remote().recorded(Recorder::create(&file).unwrap());
     let code = code("id-of-home", "home");
-    let registration = register(&code, &a_box.tunnels, &service).await.unwrap();
+    let registration = register(&code, &a_box.tunnels, &remote).await.unwrap();
     // As the recorded report has it.
     a_box.add("home", "the-mapping", "nas.home.arpa:8080");
-    a_box.start_on(service, settings());
+    a_box.start_on(remote, settings());
     let closed = Event::SessionClosed("Standard_Stream".into());
     a_box.until(&aws, "home", |event| *event == closed).await;
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
@@ -742,7 +742,7 @@ async fn a_refusal_is_recorded_without_what_it_names() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let mut a_box = Box::new();
     let file = a_box.home.path().join("recording.jsonl");
-    let service = aws.service().recorded(Recorder::create(&file).unwrap());
+    let remote = aws.remote().recorded(Recorder::create(&file).unwrap());
     a_box.register(&aws, "home").await;
     let named = [
         "arn:aws:sts::123456789012:assumed-role/Box/mi-0fedcba9876543210",
@@ -770,7 +770,7 @@ async fn a_refusal_is_recorded_without_what_it_names() {
             "Later": {"Field": [request]},
         }),
     );
-    a_box.start_on(service, settings());
+    a_box.start_on(remote, settings());
     aws.until("both are refused", |state| {
         ["GET control-channel", "UpdateInstanceInformation"]
             .iter()

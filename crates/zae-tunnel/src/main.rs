@@ -28,8 +28,8 @@
 //!   lists this box's tunnels and their mappings, or those of the one it is given.
 //! - `zae-tunnel mapping plain-access <TUNNEL> <NAME> <on|off>` turns plain access to a
 //!   mapping on or off. **Plain access skips the encryption and the grant**, as below.
-//! - `zae-tunnel service install` starts the agent now and whenever its person logs in,
-//!   and `zae-tunnel service uninstall` stops it and removes all that `install` set.
+//! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
+//!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
 //!
 //! A mapping's name is up to 63 lower case letters and digits, with single hyphens between
@@ -66,7 +66,7 @@
 //! While it cannot read the file it says so, and the last cap that it could read holds.
 //! What the other end sends is under that end's own cap, as `connect --rate-cap` sets it.
 //!
-//! `service install` uses the system's own mechanism for one person, and says what it
+//! `agent install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
 //!
 //! - On Linux, a unit of the person's systemd manager, which starts the agent again
@@ -82,10 +82,10 @@
 //!
 //! What is installed starts the program from where it was when `install` ran, with the
 //! folder that was in use then. A program that is moved or removed does not start from
-//! then on, which only Linux's log says: run `service install` again from
+//! then on, which only Linux's log says: run `agent install` again from
 //! the new place. One that is replaced in its place runs on as it was until it is
-//! started again: run `service uninstall` before it is replaced, which Windows needs,
-//! and `service install` after.
+//! started again: run `agent uninstall` before it is replaced, which Windows needs,
+//! and `agent install` after.
 //!
 //! These are for signing in to a deployment and for an owner's tunnels. Each takes the
 //! broker's URL, and reads everything else of the deployment from the broker:
@@ -154,8 +154,8 @@
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
 
+mod agent;
 mod mapping;
-mod service;
 
 use std::{
     env,
@@ -173,7 +173,7 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
-    Configuration, Error as NodeError, Event, Lock, RegisterError, Service, Settings, Tunnels,
+    Configuration, Error as NodeError, Event, Lock, RegisterError, Remote, Settings, Tunnels,
     UnregisterError, Unregistered, recording::Recorder,
 };
 use zae_tunnel_client::{
@@ -239,7 +239,7 @@ enum Commands {
     Mapping(mapping::Commands),
     /// Start the agent when you log in, or undo that
     #[command(subcommand)]
-    Service(service::Commands),
+    Agent(agent::Commands),
     /// Sign in to a deployment through your browser
     SignIn(Deployment),
     /// Say whether you are signed in to a deployment
@@ -337,7 +337,7 @@ async fn run(command: Commands) -> Result<String, String> {
             let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
             mapping::run(command, &tunnels(&folder), runs)
         }
-        Commands::Service(command) => service::run(&command).await,
+        Commands::Agent(command) => agent::run(&command).await,
         Commands::SignIn(Deployment { broker }) => {
             let sign_in = sign_in(&broker)?;
             let open = |address: &str| open(TO_SIGN_IN, address);
@@ -438,11 +438,11 @@ async fn connect(
 
 async fn register() -> Result<String, String> {
     let folder = folder()?;
-    let service = service()?;
+    let remote = remote()?;
     let code = read_code().map_err(|error| format!("no code can be read: {error}"))?;
     let code: RegistrationCode = code.parse().map_err(|error| format!("{error}"))?;
     let tunnels = tunnels(&folder);
-    let registered = zae_tunnel_agent::register(&code, &tunnels, &service).await;
+    let registered = zae_tunnel_agent::register(&code, &tunnels, &remote).await;
     let registration = registered.map_err(|error| {
         let another = format!(
             "where you are signed in: zae-tunnel registration-code {} {}",
@@ -454,7 +454,7 @@ async fn register() -> Result<String, String> {
                 format!("{error}\nTo get another, {another}")
             }
             // AWS may have registered the box all the same.
-            RegisterError::Service(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
+            RegisterError::Remote(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
                 format!(
                     "{error}\nThe registration code may be used now. If it is, get \
                      another, {another}"
@@ -472,7 +472,7 @@ async fn register() -> Result<String, String> {
 
 async fn unregister(called: &str) -> Result<String, String> {
     let tunnels = tunnels(&folder()?);
-    let removed = zae_tunnel_agent::unregister(called, &tunnels, &service()?).await;
+    let removed = zae_tunnel_agent::unregister(called, &tunnels, &remote()?).await;
     let removed = removed.map_err(|error| match &error {
         UnregisterError::Broker(_) => {
             // The name, in case another owner's tunnel on this box has its id.
@@ -541,7 +541,7 @@ async fn run_tunnels(
     _lock: Lock,
     stop: impl Future<Output = ()>,
 ) -> Result<String, String> {
-    let service = service()?;
+    let remote = remote()?;
     let unheard = unheard()?;
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
@@ -554,14 +554,7 @@ async fn run_tunnels(
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
     settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
-    zae_tunnel_agent::run(
-        &tunnels(folder),
-        &service,
-        &settings,
-        Arc::new(report),
-        stop,
-    )
-    .await;
+    zae_tunnel_agent::run(&tunnels(folder), &remote, &settings, Arc::new(report), stop).await;
     Ok("Stopped.".into())
 }
 
@@ -592,19 +585,19 @@ async fn stopped() {
 }
 
 /// AWS's services, or what is in their place.
-fn service() -> Result<Service, String> {
-    let mut service = Service::aws().map_err(|error| error.to_string())?;
+fn remote() -> Result<Remote, String> {
+    let mut remote = Remote::aws().map_err(|error| error.to_string())?;
     if let Some(endpoint) = variable(ENDPOINT) {
         let endpoint = endpoint.to_string_lossy();
-        let at = service.at(&endpoint);
-        service = at.map_err(|_| format!("{ENDPOINT} is no address of this machine"))?;
+        let at = remote.at(&endpoint);
+        remote = at.map_err(|_| format!("{ENDPOINT} is no address of this machine"))?;
     }
     if let Some(file) = variable(RECORD) {
         let recorder = Recorder::create(Path::new(&file));
         let failed = |error| format!("{}: {error}", file.display());
-        service = service.recorded(recorder.map_err(failed)?);
+        remote = remote.recorded(recorder.map_err(failed)?);
     }
-    Ok(service)
+    Ok(remote)
 }
 
 /// How long a session's client may not be heard, where a test says.
