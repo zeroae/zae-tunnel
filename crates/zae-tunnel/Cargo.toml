@@ -10,13 +10,18 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 clap = { version = "4.6.10", features = ["derive"] }
 dirs = "7.0.0"
 rpassword = "7.5.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "signal", "time"] }
+url = "2.5.9"
 webbrowser = { version = "1.2.8", features = ["hardened"] }
 zae-tunnel-agent = { path = "../zae-tunnel-agent" }
 zae-tunnel-client = { path = "../zae-tunnel-client" }
+zae-tunnel-native = { path = "../zae-tunnel-native", features = ["files"] }
 zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [target.'cfg(unix)'.dependencies]

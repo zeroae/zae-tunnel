@@ -87,19 +87,32 @@
 //! started again: run `agent uninstall` before it is replaced, which Windows needs,
 //! and `agent install` after.
 //!
-//! These are for signing in to a deployment and for an owner's tunnels. Each takes the
-//! broker's URL, and reads everything else of the deployment from the broker:
+//! These are for signing in to brokers and for an owner's tunnels. A broker is named by
+//! its host, as in `tunnel.example.com`, which is the URL `https://tunnel.example.com`, or
+//! by its URL: the two name the same broker. Everything else of a deployment is read from
+//! its broker.
 //!
-//! - `zae-tunnel sign-in <BROKER>` signs a person in through their browser. It prints
-//!   the address it opens, so a browser that does not open can be given it by hand.
-//! - `zae-tunnel status <BROKER>` says whether the sign-in still holds. It renews the
-//!   access token, and asks nothing.
-//! - `zae-tunnel sign-out <BROKER>` removes the sign-in from this machine, and revokes
+//! - `zae-tunnel auth login [BROKER]` signs a person in through their browser. It prints
+//!   the address it opens, so a browser that does not open can be given it by hand. The
+//!   first broker signed in to on a machine becomes the default broker, and so does one
+//!   signed in to while there is no default. With no broker it signs in again to the
+//!   default broker.
+//! - `zae-tunnel auth whoami` lists every broker that somebody signed in to on this
+//!   machine, who is signed in to each, and which is the default. It renews each access
+//!   token, to say whether the sign-in still holds, and asks nothing. It fails when one
+//!   does not hold, or when nobody is signed in.
+//! - `zae-tunnel auth switch <BROKER>` makes a broker that somebody is signed in to the
+//!   default.
+//! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine, and revokes
 //!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
 //!   that the next sign-in there asks for the password again, and waits up to two
 //!   minutes for the browser to come back. When any of that fails, as with no network,
 //!   it says so and the sign-in is removed all the same. Sign-ins on other machines
-//!   and in other browsers hold.
+//!   and in other browsers hold. With no broker it signs out of the default broker, and
+//!   with `--all` out of every one. Signing out of the default broker leaves no default:
+//!   while somebody is signed in to another, `auth login` and `auth logout` with no
+//!   broker then fail and name the brokers left, until `auth switch` or the next sign-in
+//!   sets one.
 //! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
 //!   a tunnel of that name on a device. It prints the code alone on its standard output,
 //!   and how long it holds on its standard error. The code is a secret while it holds.
@@ -129,7 +142,8 @@
 //! configuration folder: `~/.config/zae-tunnel` (or under `XDG_CONFIG_HOME`) on Linux,
 //! `~/Library/Application Support/zae-tunnel` on macOS, `zae-tunnel` in the local
 //! profile folder (`%LOCALAPPDATA%`) on Windows. A sign-in is a refresh token, in a
-//! file for each broker in the `sign-in` folder there. A tunnel that is registered on
+//! file for each broker in the `sign-in` folder there, and `brokers.json` beside it lists
+//! the brokers signed in to and the default one. A tunnel that is registered on
 //! this machine is a file in a folder of its own in `tunnels`, with the key that proves to
 //! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services
 //! are `services.json` there, beside `services.lock`, which a command holds. Nothing here
@@ -155,6 +169,7 @@
 //!   has seen AWS do yet.
 
 mod agent;
+mod auth;
 mod service;
 
 use std::{
@@ -165,9 +180,8 @@ use std::{
     num::NonZeroU64,
     path::{Path, PathBuf},
     pin::pin,
-    process::{Command, ExitCode, Stdio},
+    process::ExitCode,
     sync::Arc,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -176,9 +190,7 @@ use zae_tunnel_agent::{
     Configuration, Error as NodeError, Event, Lock, RegisterError, Remote, Settings, Tunnels,
     UnregisterError, Unregistered, recording::Recorder,
 };
-use zae_tunnel_client::{
-    CONFIG_DIR, Client, Error, ListenOptions, SignIn, Tunnel, configuration_folder,
-};
+use zae_tunnel_client::{CONFIG_DIR, Client, Error, ListenOptions, Tunnel, configuration_folder};
 use zae_tunnel_types::RegistrationCode;
 
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
@@ -197,7 +209,36 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// More than any registration code.
 const LONGEST_CODE: u64 = 64 * 1024;
 
-const ENVIRONMENT: &str = "\
+/// The top help, by hand, since `clap` has no headings for commands (ADR 0006). A test
+/// keeps it the same as the commands.
+const HELP: &str = "\
+{about}
+
+{usage-heading} {usage}
+
+\x1b[1;4mTunnels:\x1b[0m
+  \x1b[1mtunnels\x1b[0m            List your tunnels and their services
+  \x1b[1mregistration-code\x1b[0m  Get a one-use code that registers a tunnel on a device
+  \x1b[1mregister\x1b[0m           Register a tunnel on this machine with a one-use code, which it asks for
+  \x1b[1mconnect\x1b[0m            Open a port of this machine that leads to a service, until stopped
+  \x1b[1mremove\x1b[0m             Remove a tunnel of yours: its sessions end, and its device serves it no more
+  \x1b[1munregister\x1b[0m         Remove a tunnel of this machine through its broker, and then its keys
+  \x1b[1mrun\x1b[0m                Run the tunnels that are registered on this machine, until stopped
+
+\x1b[1;4mCommand groups:\x1b[0m
+  \x1b[1mservice\x1b[0m            What the tunnels of this machine lead to: add, change, remove, plain-access, list
+  \x1b[1mauth\x1b[0m               Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
+  \x1b[1magent\x1b[0m              Start the agent when you log in, or undo that: install, uninstall
+
+\x1b[1;4mOptions:\x1b[0m
+{options}{after-help}";
+
+/// What the top help says after the options: how a broker is named, and the environment.
+const AFTER: &str = "\
+A broker is named by its host, as in tunnel.example.com, or by its URL. The first broker
+you sign in to on a machine is the default broker, until `auth switch` chooses another,
+and `auth login` and `auth logout` with no broker named are for it.
+
 Environment:
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in, in place of
                          the user's own configuration folder
@@ -206,7 +247,7 @@ Environment:
 
 /// Reaches a local port on a device through a tunnel in your own AWS account.
 #[derive(Parser)]
-#[command(version, after_help = ENVIRONMENT)]
+#[command(version, help_template = HELP, after_help = AFTER)]
 struct Arguments {
     #[command(subcommand)]
     command: Commands,
@@ -240,12 +281,9 @@ enum Commands {
     /// Start the agent when you log in, or undo that
     #[command(subcommand)]
     Agent(agent::Commands),
-    /// Sign in to a deployment through your browser
-    SignIn(Deployment),
-    /// Say whether you are signed in to a deployment
-    Status(Deployment),
-    /// Sign out of a deployment on this machine
-    SignOut(Deployment),
+    /// Sign in to brokers and out of them, and choose the default
+    #[command(subcommand)]
+    Auth(auth::Commands),
     /// Get a one-use code that registers a tunnel on a device
     RegistrationCode {
         #[command(flatten)]
@@ -289,7 +327,7 @@ enum Commands {
 
 #[derive(Args)]
 struct Deployment {
-    /// The broker's URL, which starts with https://
+    /// The broker's host, as in tunnel.example.com, or its URL
     broker: String,
 }
 
@@ -338,23 +376,7 @@ async fn run(command: Commands) -> Result<String, String> {
             service::run(command, &tunnels(&folder), runs)
         }
         Commands::Agent(command) => agent::run(&command).await,
-        Commands::SignIn(Deployment { broker }) => {
-            let sign_in = sign_in(&broker)?;
-            let open = |address: &str| open(TO_SIGN_IN, address);
-            sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
-            Ok(format!("Signed in to {broker}."))
-        }
-        Commands::Status(Deployment { broker }) => {
-            let token = client(&broker)?.access_token().await;
-            token.map_err(|error| advice(&error, &broker))?;
-            Ok(format!("Signed in to {broker}."))
-        }
-        Commands::SignOut(Deployment { broker }) => {
-            let open = |address: &str| open(TO_SIGN_OUT, address);
-            let sign_out = sign_in(&broker)?.sign_out(open).await;
-            sign_out.map_err(|error| error.to_string())?;
-            Ok(format!("Signed out of {broker}."))
-        }
+        Commands::Auth(command) => auth::run(command, &folder()?).await,
         Commands::RegistrationCode { deployment, name } => {
             let broker = deployment.broker;
             let code = client(&broker)?.registration_code(&name).await;
@@ -655,10 +677,11 @@ fn minutes(seconds: u64) -> String {
     }
 }
 
-/// The client of whoever is signed in.
+/// The client of whoever is signed in to the broker that a person named.
 fn client(broker: &str) -> Result<Client, String> {
-    let sign_in = sign_in(broker)?;
-    let client = Client::new(broker, move || {
+    let broker = auth::url(broker);
+    let sign_in = auth::sign_in(&broker, &folder()?)?;
+    let client = Client::new(&broker, move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
     });
@@ -668,13 +691,13 @@ fn client(broker: &str) -> Result<Client, String> {
 /// The error, and what to do about it where that is known.
 fn advice(error: &Error, broker: &str) -> String {
     match error {
-        Error::SignInNeeded(_) => format!("{error}\nTo sign in: zae-tunnel sign-in {broker}"),
+        Error::SignInNeeded(_) => {
+            let broker = auth::url(broker);
+            let broker = auth::shown(&broker);
+            format!("{error}\nTo sign in: zae-tunnel auth login {broker}")
+        }
         _ => error.to_string(),
     }
-}
-
-fn sign_in(broker: &str) -> Result<SignIn, String> {
-    SignIn::new(broker, folder()?.join("sign-in")).map_err(|error| error.to_string())
 }
 
 /// The folder that everything is kept in.
@@ -688,34 +711,71 @@ fn variable(name: &str) -> Option<OsString> {
     env::var_os(name).filter(|value| !value.is_empty())
 }
 
-/// What a sign-in says of the address it opens.
-const TO_SIGN_IN: &str = "To sign in, open this address in a browser on this machine:";
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
 
-/// What a sign-out says of the address it opens.
-const TO_SIGN_OUT: &str =
-    "To sign out in the browser too, open this address in the browser you signed in with:";
+    use super::*;
 
-/// Opens the address in a browser, after saying what for. It is printed too, for when
-/// none opens.
-fn open(what_for: &str, address: &str) {
-    eprintln!("{what_for}\n\n{address}\n");
-    let failed = |error| eprintln!("The browser could not be opened: {error}");
-    match variable(BROWSER) {
-        Some(browser) => {
-            let started = Command::new(browser)
-                .arg(address)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-            if let Err(error) = started {
-                failed(error);
+    /// The commands that a part of the top help lists, each with what it says after its
+    /// name.
+    fn part(heading: &str) -> Vec<(String, String)> {
+        let plain = strip(HELP);
+        let heading = format!("{heading}:");
+        let mut lines = plain.lines().skip_while(|line| *line != heading).skip(1);
+        let mut listed = Vec::new();
+        while let Some(line) = lines.next().filter(|line| line.starts_with("  ")) {
+            let (name, about) = line.trim_start().split_once(' ').unwrap();
+            listed.push((name.to_owned(), about.trim_start().to_owned()));
+        }
+        listed
+    }
+
+    /// The text with no escape that styles it.
+    fn strip(text: &str) -> String {
+        let mut plain = String::new();
+        let mut rest = text;
+        while let Some((before, after)) = rest.split_once('\x1b') {
+            plain.push_str(before);
+            rest = after.split_once('m').map_or("", |(_, after)| after);
+        }
+        plain + rest
+    }
+
+    fn shown(command: &clap::Command) -> impl Iterator<Item = &clap::Command> {
+        let shown = command.get_subcommands();
+        shown.filter(|it| !it.is_hide_set() && it.get_name() != "help")
+    }
+
+    #[test]
+    fn the_top_help_lists_every_command_in_its_part() {
+        let program = Arguments::command();
+        let mut tunnels = Vec::new();
+        let mut groups = Vec::new();
+        for command in shown(&program) {
+            let name = command.get_name().to_owned();
+            match command.has_subcommands() {
+                false => tunnels.push((name, Vec::new())),
+                true => groups.push((
+                    name,
+                    shown(command).map(|it| it.get_name().into()).collect(),
+                )),
             }
         }
-        None => {
-            let address = address.to_owned();
-            // Some browsers return only once they are closed.
-            thread::spawn(move || webbrowser::open(&address).unwrap_or_else(failed));
-        }
+        let sorted = |mut listed: Vec<(String, Vec<String>)>| {
+            listed.sort();
+            listed
+        };
+        let tunnels_listed = part("Tunnels")
+            .into_iter()
+            .map(|(name, _)| (name, Vec::new()));
+        // A group's line ends with its commands.
+        let groups_listed = part("Command groups").into_iter().map(|(name, about)| {
+            let commands = about.rsplit_once(": ").map_or("", |(_, commands)| commands);
+            (name, commands.split(", ").map(str::to_owned).collect())
+        });
+
+        assert_eq!(sorted(tunnels_listed.collect()), sorted(tunnels));
+        assert_eq!(sorted(groups_listed.collect()), sorted(groups));
     }
 }

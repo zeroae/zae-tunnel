@@ -221,7 +221,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     const signingIn = start(
       "sign-in",
       program("zae-tunnel"),
-      ["sign-in", broker],
+      ["auth", "login", broker],
       {
         env: env(me),
         log: (line) =>

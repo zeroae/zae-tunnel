@@ -18,7 +18,7 @@ from :class:`Busy`, AWS's own, and what it does with each.
     import asyncio, zae_tunnel
 
     async def main():
-        sign_in = zae_tunnel.SignIn(BROKER)  # as `zae-tunnel sign-in` left it
+        sign_in = zae_tunnel.SignIn(BROKER)  # as `zae-tunnel auth login` left it
         async with zae_tunnel.Client(BROKER, sign_in.access_token) as client:
             reader, writer = await client.connect("home", "echo")
             writer.write(b"hello")
@@ -255,7 +255,7 @@ class Client:
 
 
 class SignIn:
-    """Our own sign-in, as the command line keeps it: ``zae-tunnel sign-in <broker>``
+    """Our own sign-in, as the command line keeps it: ``zae-tunnel auth login <broker>``
     signs a person in, and this gives a current access token of that sign-in, renewed as
     it needs to be. Its :meth:`access_token` is a token function for :class:`Client`.
 

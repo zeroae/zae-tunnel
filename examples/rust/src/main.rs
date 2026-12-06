@@ -48,7 +48,7 @@
 //!   AWS started outside the broker. `ANSWER` is a file with AWS's answer to
 //!   `StartSession`, and `TUNNEL_KEY` the `x` of the tunnel's key as a JWK.
 //!
-//! It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps. What fails is printed by
+//! It uses the sign-in that `zae-tunnel auth login <BROKER>` keeps. What fails is printed by
 //! the name of its error, and the program exits with 1.
 
 use std::{env, num::NonZeroU64, path::PathBuf, pin::Pin, process::ExitCode, time::Duration};

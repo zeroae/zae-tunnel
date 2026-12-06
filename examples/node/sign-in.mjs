@@ -1,4 +1,4 @@
-// The sign-in that `zae-tunnel sign-in <BROKER>` keeps, as an access token function: a
+// The sign-in that `zae-tunnel auth login <BROKER>` keeps, as an access token function: a
 // program of your own has a sign-in of its own, and gives the client its function.
 //
 // The command line keeps the refresh token in a file of its folder, one for each broker.

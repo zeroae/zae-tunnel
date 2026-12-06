@@ -29,7 +29,7 @@ async fn the_program_opens_the_address_in_a_browser() {
     let home = tempfile::tempdir().unwrap();
     let mut program = Command::new(env!("CARGO_BIN_EXE_zae-tunnel"));
     program
-        .args(["sign-in", &deployment.url])
+        .args(["auth", "login", &deployment.url])
         .env("ZAE_TUNNEL_CONFIG_DIR", home.path())
         .env("ZAE_TUNNEL_BROWSER", std::env::current_exe().unwrap());
 
