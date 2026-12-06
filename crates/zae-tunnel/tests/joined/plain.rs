@@ -14,7 +14,7 @@ use tokio::{
 use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{Error, Refusal};
 use zae_tunnel_core::session::{
-    Received, Role,
+    Frame, Received, Role,
     plain::{Event as PlainEvent, Input, Output, PlainSession, StreamId},
 };
 use zae_tunnel_native::{Incoming, WebSocket, driver, plain};
@@ -722,6 +722,53 @@ async fn an_agent_ends_a_plain_session_whose_client_it_has_not_heard_from_for_lo
     ends.until("free", |state| state.served().is_empty()).await;
     assert_aws_told(&ends);
     drop(plain);
+}
+
+#[tokio::test]
+async fn an_agent_that_ends_a_plain_session_while_its_channel_is_lost_tells_aws_on_another() {
+    let unheard = Duration::from_secs(1);
+    let ends = Ends::with(unheard_for(unheard)).await;
+    let (app, its_port) = mapped_app(&ends, "echo").await;
+    ends.plain_access("echo", true);
+    let mut plain = Plain::start(&ends, &port(&its_port)).await;
+    let stream = plain.connect().await;
+    plain.write(stream, b"hello");
+    let mut connection = plain.during(app.accept()).await.unwrap().0;
+    let mut had = [0; 5];
+    plain.during(connection.read_exact(&mut had)).await.unwrap();
+
+    // The box's network drops, and stays down for longer than the client may be away.
+    ends.drop_connections();
+    plain.gone().await;
+    let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
+    let Event::SessionEnded(why) = ends.event("end of the session", ended).await else {
+        unreachable!();
+    };
+    assert_eq!(why, UNHEARD);
+
+    // It comes back while the agent still asks for another channel.
+    let _aws = ends.connect_to(&plain.id).await;
+    ends.until("free", |state| state.served().is_empty()).await;
+    let opens = opens_sent(&ends);
+    assert_eq!(opens.len(), 2, "{opens:?}");
+    assert_eq!(opens[1]["TokenValue"], "the-agents-token");
+    assert_eq!(opens[1]["ClientId"], opens[0]["ClientId"]);
+    assert_aws_told(&ends);
+}
+
+/// The open messages that the agent sent, one for each channel, in order.
+fn opens_sent(ends: &Ends) -> Vec<serde_json::Value> {
+    let crossed = ends.crossed();
+    let texts = crossed
+        .0
+        .iter()
+        .filter_map(|(by_client, frame)| match frame {
+            Frame::Text(text) if !by_client => serde_json::from_str(text).ok(),
+            _ => None,
+        });
+    texts
+        .filter(|open: &serde_json::Value| open.get("TokenValue").is_some())
+        .collect()
 }
 
 #[tokio::test]

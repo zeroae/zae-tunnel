@@ -20,7 +20,7 @@ use zae_tunnel_core::{
     tunnel::{self, Input, Role},
 };
 use zae_tunnel_native::{
-    Broker, Connection, NotReopened, Reopened, WebSocket,
+    Broker, Connection, LastChannel, NotReopened, Reopened, WebSocket,
     driver::{self, Driver, Happened, Link, Stream},
 };
 use zae_tunnel_types::{LocalTarget, Mappings};
@@ -287,25 +287,46 @@ impl Server {
             true => Event::SessionEnded(why),
             false => Event::SessionRefused(why),
         });
+        let client_id = driver.client_id();
         // The streams know, and have what came in.
         drop(driver);
-        self.end(&session_id, connection.into_socket(), over, streams)
+        self.end((&session_id, &client_id), connection, over, streams)
             .await;
     }
 
-    /// Ends a session, whose streams have what came in. AWS is told of it over its
-    /// channel, unless it is over or has none.
+    /// Ends a session, whose streams have what came in, and whose client id is the one its
+    /// channels were asked for with. Unless it is over, AWS is told of it over its channel,
+    /// or over another where it has none: nobody else tells AWS, which keeps it live
+    /// meanwhile (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1).
     pub(crate) async fn end(
         &self,
-        session_id: &str,
-        socket: Option<WebSocket>,
+        (session_id, client_id): (&str, &str),
+        connection: Connection<'_>,
         over: bool,
         mut streams: JoinSet<()>,
     ) {
         let drained = async { while streams.join_next().await.is_some() {} };
         let ended = async {
-            let Some(mut socket) = socket.filter(|_| !over) else {
+            if over {
                 return;
+            }
+            let mut socket = match connection.into_last_channel().await {
+                Some(LastChannel::Carried(socket)) => socket,
+                Some(LastChannel::Opened { mut socket, token }) => {
+                    let open = session::reopening(
+                        &self.instance_id,
+                        client_id,
+                        &token,
+                        &mut driver::random,
+                    );
+                    if socket.send(open).await.is_err() {
+                        socket.close().await;
+                        return;
+                    }
+                    sleep(self.settings.settle).await;
+                    socket
+                }
+                None => return,
             };
             let frame = session::terminating(driver::now(), session_id, &mut driver::random);
             if socket.send(frame).await.is_ok() {

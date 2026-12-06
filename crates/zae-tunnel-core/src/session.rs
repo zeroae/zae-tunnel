@@ -105,7 +105,7 @@ pub use message::Received;
 use message::{Message, payload};
 use pace::Pace;
 use receiving::{EARLY, Receiving, Unread};
-pub use refusal::{Refusal, RefusalFrames, terminating};
+pub use refusal::{Refusal, RefusalFrames, reopening, terminating};
 use sending::Sending;
 
 /// The bytes at which a handshake's message that is not whole is too long.

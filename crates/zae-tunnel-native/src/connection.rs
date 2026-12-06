@@ -92,6 +92,15 @@ pub type Reopened = Result<(WebSocket, String), NotReopened>;
 
 type Reopening<'a> = Pin<Box<dyn Future<Output = Reopened> + Send + 'a>>;
 
+/// The channel that a session is ended on.
+pub enum LastChannel {
+    /// The one that it was carried over.
+    Carried(WebSocket),
+    /// One that opened after the session was carried for the last time, with its token:
+    /// nothing has crossed it, not even the message that has to come first.
+    Opened { socket: WebSocket, token: String },
+}
+
 /// A session's connection, and the next where that is lost.
 pub struct Connection<'a> {
     socket: Option<WebSocket>,
@@ -155,6 +164,20 @@ impl<'a> Connection<'a> {
     /// The WebSocket that there is. It may be of no more use.
     pub fn into_socket(self) -> Option<WebSocket> {
         self.socket
+    }
+
+    /// The channel to end the session on: the one there is, else the one being opened,
+    /// else one more, asked for now. `None` where none opens in time.
+    pub async fn into_last_channel(mut self) -> Option<LastChannel> {
+        if let Some(socket) = self.socket.take() {
+            return Some(LastChannel::Carried(socket));
+        }
+        let opening = match self.opening.take() {
+            Some(opening) => opening,
+            None => (self.reopen)(false),
+        };
+        let (socket, token) = opening.await.ok()?;
+        Some(LastChannel::Opened { socket, token })
     }
 
     /// Nobody waits for the goodbye of one that may be dead.

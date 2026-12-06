@@ -245,6 +245,11 @@ impl Driver {
         self.0.state().session.unheard(now())
     }
 
+    /// The id that the channels are asked for with.
+    pub fn client_id(&self) -> String {
+        self.0.state().session.client_id()
+    }
+
     /// Carries the session, until there is something to act on, over the WebSocket there
     /// is, or with none while another is asked for. It may be dropped before, and called
     /// again.

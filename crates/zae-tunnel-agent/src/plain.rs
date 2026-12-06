@@ -83,8 +83,8 @@ impl Server {
                 }
             };
             self.say(Event::SessionRefused(why));
-            let socket = connection.into_socket();
-            self.end(&started.session_id, socket, ended_by_aws, JoinSet::new())
+            let ids = (started.session_id.as_str(), arriving.client_id());
+            self.end((ids.0, &ids.1), connection, ended_by_aws, JoinSet::new())
                 .await;
             return Ok(());
         };
@@ -162,9 +162,10 @@ impl Server {
         };
         self.say(Event::SessionEnded(why));
         let over = matches!(&ended, Ended::By(plain::Error::Session(error)) if is_over(error));
+        let client_id = driver.client_id();
         // The streams know, and have what came in.
         drop(driver);
-        self.end(&started.session_id, connection.into_socket(), over, streams)
+        self.end((&started.session_id, &client_id), connection, over, streams)
             .await;
     }
 
