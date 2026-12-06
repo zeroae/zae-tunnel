@@ -46,3 +46,6 @@ tunnel and registers it on this machine at once. `box` keeps `register`, `list` 
 
 And `create` took `box register` in: not signed in (try `FAKE_SIGNED_OUT=1 ./try d create`),
 or with `--code`, it asks for a registration code. `box` keeps `list` and `allow`.
+
+Last, `box` is gone from D: `list` marks the tunnels registered here and shows their
+mappings, and `allow` is beside `map`. Only `auth` is a group.

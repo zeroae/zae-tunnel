@@ -338,7 +338,7 @@ pub fn status_fq() {
 
 pub fn tunnels_fq(only: Option<&str>) {
     let only = only.map(find);
-    println!("  {:<30} {:<8} MAPPINGS", "TUNNEL", "STATE");
+    println!("  {:<30} {:<8} {:<5} MAPPINGS", "TUNNEL", "STATE", "HERE");
     for b in BROKERS {
         if only.is_some_and(|o| o.name != b.name) {
             continue;
@@ -347,7 +347,8 @@ pub fn tunnels_fq(only: Option<&str>) {
             let mark = if b.name == DEFAULT { "*" } else { " " };
             let state = if *online { "online" } else { "offline" };
             let names: Vec<&str> = mappings.iter().map(|m| m.0).collect();
-            println!("{mark} {:<30} {:<8} {}", format!("{}/{tunnel}", shown(b)), state, names.join(", "));
+            let here = if ON_BOX.iter().any(|(t, x)| t == tunnel && *x == b.name) { "yes" } else { "-" };
+            println!("{mark} {:<30} {:<8} {:<5} {}", format!("{}/{tunnel}", shown(b)), state, here, names.join(", "));
         }
     }
     println!("\n* of the default broker: its tunnels can be named without it, as in `desk`");
@@ -387,7 +388,7 @@ pub fn box_list_fq() {
     }
     println!("\nMay be mapped from elsewhere:");
     println!("  tunnel.dev.zeroae.com/desk  localhost:8080, localhost:9000");
-    println!("\n(a box knows a broker by its host alone, and has no default: a bare name works where only one tunnel here has it)");
+    println!("\n(listed with no sign-in: a box knows its tunnels' brokers by their hosts)");
 }
 
 pub fn box_act(tunnel: &str, what: &str) {
@@ -405,7 +406,7 @@ pub fn box_unregister_fq(tunnel: &str) {
 pub fn new_mapping_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
     let b = resolve(g);
     would(&format!("ask the broker to add mapping `{name}` -> {target} to `{}/{tunnel}`", shown(b)));
-    println!("       its box takes it only if someone there allowed {target}:  zae-tunnel box allow {tunnel} {target}");
+    println!("       its box takes it only if someone there allowed {target}:  zae-tunnel allow {tunnel} {target}");
 }
 
 pub fn remove_mapping_remote(g: &Globals, tunnel: &str, name: &str) {

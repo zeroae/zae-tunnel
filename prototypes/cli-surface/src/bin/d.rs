@@ -1,4 +1,4 @@
-//! PROTOTYPE. Shape D: the tunnel's commands at the top, `auth` and `box` as nouns, and a
+//! PROTOTYPE. Shape D: every command at the top but `auth`, in groups in the help, and a
 //! tunnel named [BROKER/]TUNNEL everywhere, as gh names a repository [HOST/]OWNER/REPO.
 //! A broker is its host (`tunnel.dev.zeroae.com`) or the name given at login (`home`).
 //! There is no --broker: the name carries it, and a bare name is the default broker's.
@@ -18,7 +18,7 @@ const HELP: &str = "{about}
 {usage-heading} {usage}
 
 \x1b[1;4mTunnels:\x1b[0m
-  \x1b[1mlist\x1b[0m        List your tunnels at every broker, by their full names, and what is kept connected
+  \x1b[1mlist\x1b[0m        List your tunnels at every broker, and what this machine has: its tunnels and kept connections
   \x1b[1mcreate\x1b[0m      Make a tunnel, and register it on a box with a one-use code
   \x1b[1mdelete\x1b[0m      Remove a tunnel
 
@@ -27,35 +27,20 @@ const HELP: &str = "{about}
   \x1b[1mdisconnect\x1b[0m  Keep a mapping connected no more
   \x1b[1mmap\x1b[0m         Add a mapping to a tunnel, or change one
   \x1b[1munmap\x1b[0m       Remove a mapping
+  \x1b[1mallow\x1b[0m       On a tunnel's box: let its owner map a target from elsewhere
 
 \x1b[1;4mThe agent of this machine:\x1b[0m
-  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and its box's tunnels
+  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and the tunnels registered on it
   \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
   \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
 
-\x1b[1;4mCommand groups:\x1b[0m
-  \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, and choose the default
-  \x1b[1mbox\x1b[0m         This machine as a box: the tunnels registered on it and their mappings
+\x1b[1;4mSign-in:\x1b[0m
+  \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
 
 \x1b[1;4mOptions:\x1b[0m
 {options}
 
 {after-help}";
-
-const BOX_HELP: &str = "{about}
-
-{usage-heading} {usage}
-
-\x1b[1;4mTunnels of this box:\x1b[0m
-  \x1b[1mlist\x1b[0m        List the tunnels of this box, their mappings and what may be mapped from elsewhere
-
-\x1b[1;4mMappings:\x1b[0m
-  \x1b[1mallow\x1b[0m       Let a tunnel's owner map a target of this box from elsewhere, or no longer
-
-The agent runs these tunnels: see `zae-tunnel run` and `zae-tunnel install`.
-
-\x1b[1;4mOptions:\x1b[0m
-{options}";
 
 #[derive(Parser)]
 #[command(name = "zae-tunnel", bin_name = "zae-tunnel", about = "Reaches a local port on a box through a tunnel in your own AWS account", help_template = HELP, after_help = AFTER)]
@@ -75,7 +60,7 @@ enum C {
     /// Sign in to brokers and out of them, and choose the default
     #[command(subcommand)]
     Auth(Auth),
-    /// List your tunnels at every broker, by their full names
+    /// List your tunnels at every broker, and what this machine has: its tunnels and kept connections
     List {
         /// Of this broker alone
         broker: Option<String>,
@@ -129,7 +114,7 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
         /// None: every kept mapping of the tunnel
         mappings: Vec<String>,
     },
-    /// Run what this machine has, until stopped: its kept connections and its box's tunnels
+    /// Run what this machine has, until stopped: its kept connections and the tunnels registered on it
     Run,
     /// Start the agent now, and whenever you log in
     Install,
@@ -157,9 +142,16 @@ there allowed with `box allow`. Plain access can be changed on the box alone.")]
         tunnel: String,
         name: String,
     },
-    /// This machine as a box: the tunnels registered on it and their mappings
-    #[command(subcommand, name = "box", help_template = BOX_HELP)]
-    Box_(BoxC),
+    /// On a tunnel's box: let its owner map a target of this box from elsewhere, or no longer
+    Allow {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        /// As in 8080 or 192.168.1.10:22
+        target: String,
+        /// Take the target off the list instead
+        #[arg(long)]
+        remove: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -185,21 +177,6 @@ enum Auth {
     Switch { broker: String },
 }
 
-#[derive(Subcommand)]
-enum BoxC {
-    /// List the tunnels of this box, their mappings and what may be mapped from elsewhere
-    List,
-    /// Let a tunnel's owner map a target of this box from elsewhere, or no longer
-    Allow {
-        #[arg(value_name = "[BROKER/]TUNNEL")]
-        tunnel: String,
-        target: String,
-        /// Take the target off the list instead
-        #[arg(long)]
-        remove: bool,
-    },
-}
-
 fn main() {
     let Cli { json, verbose, c } = Cli::parse();
     let at = |broker: Option<String>| Globals { broker, json, verbose };
@@ -217,7 +194,11 @@ fn main() {
         C::Auth(Auth::Logout { broker, all }) => logout(&at(broker), all),
         C::Auth(Auth::Whoami) => status_fq(),
         C::Auth(Auth::Switch { broker }) => use_broker(&broker),
-        C::List { broker } => tunnels_fq(broker.as_deref()),
+        C::List { broker } => {
+            tunnels_fq(broker.as_deref());
+            println!("\nRegistered on this machine:");
+            box_list_fq()
+        }
         C::Create { tunnel, here, code } => {
             let signed_out = std::env::var("FAKE_SIGNED_OUT").is_ok();
             if code || signed_out {
@@ -288,7 +269,7 @@ fn main() {
             println!("would: run until stopped, as the agent of this machine:\n");
             println!("Kept connections:");
             kept();
-            println!("\nTunnels of this box:");
+            println!("\nTunnels registered on this machine:");
             box_list_fq()
         }
         C::Install => service(true),
@@ -328,11 +309,15 @@ fn main() {
                 remove_mapping_remote(&at(b), &t, &name)
             }
         },
-        C::Box_(BoxC::List) => box_list_fq(),
-        C::Box_(BoxC::Allow { tunnel, target, remove }) => box_act(
-            &tunnel,
-            &if remove { format!("no longer let the owner map {target} from elsewhere, for") } else { format!("let the owner map {target} from elsewhere, for") },
-        ),
+        C::Allow { tunnel, target, remove } => match here(&tunnel) {
+            Err(()) => std::process::exit(1),
+            Ok(Some(full)) if remove => println!("would: no longer let the owner of `{full}` map {target} from elsewhere"),
+            Ok(Some(full)) => println!("would: let the owner of `{full}` map {target} from elsewhere"),
+            Ok(None) => {
+                eprintln!("error: `{tunnel}` is not registered on this machine. Only someone at a tunnel's box says what may be mapped from elsewhere");
+                std::process::exit(1)
+            }
+        },
     }
 }
 

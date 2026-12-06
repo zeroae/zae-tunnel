@@ -68,16 +68,16 @@ d)
   echo; echo "# (a box nobody signed in on: the stub is told so with FAKE_SIGNED_OUT=1)"
   FAKE_SIGNED_OUT=1 z create
   z create --code
-  z box list
   z map nas photos 8081
   z map nas photos --plain-access on
   z unmap nas photos
   z map desk api 8080
-  z box allow nas localhost:8081
+  z allow nas localhost:8081
+  z allow laptop localhost:8081
   z delete nas
   z delete desk
   z delete tunnel.dev.zeroae.com/desk
-  z box list ;;
+  z list ;;
 c)
   z login https://tunnel.example.org --name lab
   z whoami
