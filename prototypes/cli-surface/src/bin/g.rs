@@ -7,8 +7,8 @@ use cli_surface_prototype::flat;
 const GROUPS: &[(&str, &str, &[(&str, &str)])] = &[
     (
         "service",
-        "What a tunnel leads to on its box: add, remove, allow, disallow",
-        &[("add", "expose"), ("remove", "unexpose"), ("allow", "allow"), ("disallow", "disallow")],
+        "What a tunnel leads to on its box: add, set, remove, allow, disallow",
+        &[("add", "expose"), ("set", "expose"), ("remove", "unexpose"), ("allow", "allow"), ("disallow", "disallow")],
     ),
     (
         "auth",
@@ -17,8 +17,8 @@ const GROUPS: &[(&str, &str, &[(&str, &str)])] = &[
     ),
     (
         "agent",
-        "The agent of this machine, which runs its saved listeners and its tunnels: run, install, uninstall",
-        &[("run", "run"), ("install", "install"), ("uninstall", "uninstall")],
+        "The agent of this machine, which runs its saved listeners and its tunnels: run, install, uninstall, status, set",
+        &[("run", "run"), ("install", "install"), ("uninstall", "uninstall"), ("status", "status"), ("set", "set")],
     ),
 ];
 
@@ -35,9 +35,9 @@ const HELP: &str = "{about}
   \x1b[1mdisconnect\x1b[0m  Forget a saved listener, and close its port
 
 \x1b[1;4mCommand groups:\x1b[0m
-  \x1b[1mservice\x1b[0m     What a tunnel leads to on its box: add, remove, allow, disallow
+  \x1b[1mservice\x1b[0m     What a tunnel leads to on its box: add, set, remove, allow, disallow
   \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
-  \x1b[1magent\x1b[0m       The agent of this machine, which runs its saved listeners and its tunnels: run, install, uninstall
+  \x1b[1magent\x1b[0m       The agent of this machine, which runs its saved listeners and its tunnels: run, install, uninstall, status, set
 
 \x1b[1;4mOptions:\x1b[0m
 {options}
@@ -63,6 +63,11 @@ fn main() {
         let mut g = Command::new(*group).about(*about).subcommand_required(true).arg_required_else_help(true);
         for (here, there) in *commands {
             let c = flat.get_subcommands().find(|c| c.get_name() == *there).unwrap().clone();
+            let c = match (*group, *here) {
+                ("service", "add") => c.about("Add a service to a tunnel: at once on the tunnel's box, through the broker from elsewhere"),
+                ("service", "set") => c.about("Change a service's target, or its plain access"),
+                _ => c,
+            };
             g = g.subcommand(c.name(*here));
         }
         cli = cli.subcommand(g);
@@ -75,7 +80,15 @@ fn main() {
     {
         args.remove(at);
         if let Some(verb) = args.iter_mut().skip(at).find(|a| group.2.iter().any(|c| c.0 == *a)) {
+            let only = match (group.0, verb.as_str()) {
+                ("service", "add") => Some("new"),
+                ("service", "set") => Some("change"),
+                _ => None,
+            };
             *verb = group.2.iter().find(|c| c.0 == verb).unwrap().1.to_string();
+            if let Some(only) = only {
+                args.push(format!("--only={only}"));
+            }
         }
     }
     flat::run(args)

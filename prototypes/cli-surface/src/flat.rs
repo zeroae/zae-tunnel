@@ -159,6 +159,17 @@ there allowed with `allow`. Plain access can be changed on the box alone.")]
         /// Let a plain session reach it, with no encryption and no grant. On the box alone
         #[arg(long, value_name = "on|off")]
         plain_access: Option<Switch>,
+        /// Shape G's `service add` (new) and `service set` (change)
+        #[arg(long, hide = true, value_parser = ["new", "change"])]
+        only: Option<String>,
+    },
+    /// Say whether the agent runs and is installed, what it is set to, and what it serves
+    Status,
+    /// Change a setting of the agent, which it takes up at once
+    Set {
+        /// The most bytes a second that this machine's agent sends to a client, in each session, or `off`
+        #[arg(long, value_name = "BYTES|off", required = true)]
+        rate_cap: String,
     },
     /// Remove a service: at once on the tunnel's box, through the broker from elsewhere
     Unexpose {
@@ -269,12 +280,52 @@ pub fn run(args: Vec<String>) {
         }
         C::Install => service(true),
         C::Uninstall => service(false),
-        C::Expose { tunnel, name, target, plain_access } => match here(&tunnel) {
+        C::Status => {
+            println!("The agent of this machine");
+            println!("  running:    yes, since 09:14 today, started at login");
+            println!("  installed:  yes (`agent uninstall` removes it)");
+            println!("  rate cap:   1000000 bytes a second to a client, in each session (`agent set --rate-cap`)\n");
+            println!("Saved listeners:");
+            kept();
+            println!("\nTunnels registered on this machine:");
+            box_list_fq()
+        }
+        C::Set { rate_cap } => {
+            if rate_cap == "off" {
+                println!("would: let the agent of this machine send with no rate cap, from now on and in the sessions that are open");
+            } else {
+                println!("would: have the agent of this machine send at most {rate_cap} bytes a second to a client, in each session,");
+                println!("       from now on and in the sessions that are open");
+            }
+        }
+        C::Expose { tunnel, name, target, plain_access, only } => {
+            let known = ["web", "db", "files", "ssh"].contains(&name.as_str());
+            match only.as_deref() {
+                Some("new") if known => {
+                    eprintln!("error: `{tunnel}` has a service `{name}` already. `zae-tunnel service set {tunnel} {name} …` changes it");
+                    std::process::exit(1)
+                }
+                Some("new") if target.is_none() => {
+                    eprintln!("error: say where the service leads, as in `service add {tunnel} {name} 8080`");
+                    std::process::exit(2)
+                }
+                Some("change") if !known => {
+                    eprintln!("error: `{tunnel}` has no service `{name}`. `zae-tunnel service add {tunnel} {name} TARGET` adds it");
+                    std::process::exit(1)
+                }
+                Some("change") if target.is_none() && plain_access.is_none() => {
+                    eprintln!("error: say what to change: a TARGET, or --plain-access on|off");
+                    std::process::exit(2)
+                }
+                _ => {}
+            }
+            let adding = if only.is_some() { "" } else { " adding it if new" };
+            match here(&tunnel) {
             Err(()) => std::process::exit(1),
             Ok(Some(full)) => {
                 println!("[{full} is registered on this machine: changing it here, with no broker]");
                 match target {
-                    Some(t) => println!("would: expose `{name}` of `{full}`, leading to {t}{} adding it if new", plain(plain_access)),
+                    Some(t) => println!("would: expose `{name}` of `{full}`, leading to {t}{}{adding}", plain(plain_access)),
                     None => println!("would: change service `{name}` of `{full}`{}", plain(plain_access).trim_end_matches(',')),
                 }
             }
@@ -291,7 +342,8 @@ pub fn run(args: Vec<String>) {
                 println!("[{tunnel} is not registered on this machine: asking its broker]");
                 new_service_remote(&at(b), &t, &name, &target)
             }
-        },
+        }
+        }
         C::Unexpose { tunnel, name } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
             Ok(Some(full)) => {

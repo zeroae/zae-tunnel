@@ -130,7 +130,7 @@ g)
   z disconnect desk db
   z service add laptop api localhost:8080
   z service remove laptop api
-  z service add laptop api --plain-access on
+  z service set laptop ssh --plain-access on
   z service add desk api 8080
   z service add nas photos 8081
   z service add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
@@ -139,12 +139,17 @@ g)
   z auth switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
   z agent install
   z agent run
+  z agent status
+  z agent set --rate-cap 1000000
+  z agent set --rate-cap off
   echo; echo "# on a box that nobody signed in on (the stub is told so with FAKE_SIGNED_OUT=1)"
   export FAKE_SIGNED_OUT=1
   z create garage
   z create
   z service add nas photos 8081
-  z service add nas photos --plain-access on
+  z service set nas web --plain-access on
+  z service set nas web 192.168.1.10:9090
+  z service add nas web 8080
   z service remove nas photos
   z service add desk api 8080
   z service allow nas localhost:8081
@@ -166,7 +171,7 @@ f)
   z disconnect desk db
   z service add laptop api localhost:8080
   z service remove laptop api
-  z service add laptop api --plain-access on
+  z service set laptop ssh --plain-access on
   z service add desk api 8080
   z service add nas photos 8081
   z service add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
@@ -175,12 +180,17 @@ f)
   z auth switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
   z agent install
   z agent run
+  z agent status
+  z agent set --rate-cap 1000000
+  z agent set --rate-cap off
   echo; echo "# on a box that nobody signed in on (the stub is told so with FAKE_SIGNED_OUT=1)"
   export FAKE_SIGNED_OUT=1
   z create garage
   z create
   z service add nas photos 8081
-  z service add nas photos --plain-access on
+  z service set nas web --plain-access on
+  z service set nas web 192.168.1.10:9090
+  z service add nas web 8080
   z service remove nas photos
   z service add desk api 8080
   z service allow nas localhost:8081

@@ -74,3 +74,6 @@ Shape F is D with `run`, `install` and `uninstall` under `agent`, and nothing el
 
 Shape G has the tunnel's own commands at the top (`list`, `show`, `create`, `delete`,
 `connect`, `disconnect`) and the rest under `service`, `auth` and `agent`.
+
+**G is what the owner chose, on 2026-12-05.** It also has `service set` (a change; `service add`
+is for a new one), `agent status` and `agent set --rate-cap`. The record is ADR 0006.
