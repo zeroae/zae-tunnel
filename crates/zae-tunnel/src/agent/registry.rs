@@ -82,6 +82,12 @@ pub fn install(agent: &Agent, _: Option<&Earlier>) -> Result<Installed, String> 
     })
 }
 
+/// The agent's value in the Run key, where `install` set it.
+pub fn installed() -> Result<Option<String>, String> {
+    let set = entry()?.is_some();
+    Ok(set.then(|| format!(r"registry: HKEY_CURRENT_USER\{RUN}, value {NAME}")))
+}
+
 pub fn uninstall() -> Result<Option<Vec<String>>, String> {
     let kept = kept()?;
     if entry()?.is_none() && kept.folder()?.is_none() && !kept.log().exists() {

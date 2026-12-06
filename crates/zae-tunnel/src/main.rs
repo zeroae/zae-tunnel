@@ -31,6 +31,12 @@
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
+//! - `zae-tunnel agent status` says whether the agent runs, and whether it is installed,
+//!   the most it sends, and each tunnel registered here by its full name, with its
+//!   services. Of an agent that runs, these are what it serves, as it wrote them at its last
+//!   look: where a list cannot be read, it serves the last one that could. Of none, they are
+//!   what this machine's files say, which an agent serves when it runs. It asks the agent
+//!   nothing: there is no socket between the two.
 //! - `zae-tunnel agent set --rate-cap <BYTES|off>` sets what the agent sends, as below.
 //!
 //! A service's name is up to 63 lower case letters and digits, with single hyphens between
@@ -168,8 +174,10 @@
 //! the brokers signed in to and the default one. A tunnel that is registered on
 //! this machine is a file in a folder of its own in `tunnels`, with the key that proves to
 //! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services
-//! are `services.json` there, beside `services.lock`, which a command holds. Nothing here
-//! reads, asks for or stores the AWS credentials of a person.
+//! are `services.json` there, beside `services.lock`, which a command holds. The agent
+//! holds `agent.lock` while it runs, and writes what it serves to `agent-status.json`
+//! whenever a look finds that another. Nothing here reads, asks for or stores the AWS
+//! credentials of a person.
 //!
 //! Two environment variables change where things are:
 //!
@@ -252,7 +260,7 @@ const HELP: &str = "\
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mservice\x1b[0m            What the tunnels of this machine lead to: add, change, remove, plain-access, list
   \x1b[1mauth\x1b[0m               Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
-  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall, set
+  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall, status, set
 
 \x1b[1;4mOptions:\x1b[0m
 {options}{after-help}";
@@ -615,8 +623,19 @@ async fn run_tunnels(
     };
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
     settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
+    agent::status::forget(folder);
+    let serving = settings.serving.subscribe();
+    let told = |why: &str| {
+        let _ = writeln!(io::stdout(), "this machine: {why}");
+    };
     eprintln!("Running the tunnels of this machine. To stop: Ctrl+C");
-    zae_tunnel_agent::run(&tunnels(folder), &remote, &settings, Arc::new(report), stop).await;
+    let tunnels = tunnels(folder);
+    let run = zae_tunnel_agent::run(&tunnels, &remote, &settings, Arc::new(report), stop);
+    tokio::select! {
+        biased;
+        () = run => {}
+        () = agent::status::tell(folder, serving, told) => {}
+    }
     Ok("Stopped.".into())
 }
 

@@ -118,6 +118,12 @@ pub fn install(agent: &Agent, earlier: Option<&Earlier>) -> Result<Installed, St
     })
 }
 
+/// The agent's unit, where `install` made it.
+pub fn installed() -> Result<Option<String>, String> {
+    let file = file()?;
+    Ok(made(&file)?.map(|_| format!("unit: {}", shown(&file))))
+}
+
 pub fn uninstall() -> Result<Option<Vec<String>>, String> {
     let Some((file, unit)) = old()? else {
         return uninstall_unit();

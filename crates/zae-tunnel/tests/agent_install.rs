@@ -660,3 +660,35 @@ fn lingering_is_off_again_where_the_unit_of_a_second_install_cannot_be_written()
     assert!(!linger.exists());
     assert!(person.unit().exists());
 }
+
+#[test]
+fn agent_status_says_whether_the_agent_is_installed() {
+    let person = Person::new();
+    let home = person.home.path().display();
+    let not_installed = "It is not installed, so it does not start when you log in. To install \
+                         it: zae-tunnel agent install\n";
+    let second = |run: Run| {
+        assert!(run.succeeded && run.stderr.is_empty(), "{run:?}");
+        let mut lines = run.stdout.split_inclusive('\n').skip(1);
+        let installed = lines.next().unwrap_or_default().to_owned();
+        match installed.starts_with("It is installed") {
+            true => installed + lines.next().unwrap_or_default(),
+            false => installed,
+        }
+    };
+
+    assert_eq!(second(person.agent("status")), not_installed);
+    assert!(person.agent("install").succeeded);
+    person.calls();
+    assert_eq!(
+        second(person.agent("status")),
+        format!(
+            "It is installed, and starts when you log in.\n\
+             \x20 unit: {home}/.config/systemd/user/zae-tunnel-agent.service\n"
+        )
+    );
+    // It changes nothing of systemd's.
+    assert_eq!(person.calls(), Vec::<String>::new());
+    assert!(person.agent("uninstall").succeeded);
+    assert_eq!(second(person.agent("status")), not_installed);
+}
