@@ -20,10 +20,10 @@ import {
 import type { TunnelStream } from "./stream.js";
 import { type TunnelWebSocket, webSocketClass } from "./websocket.js";
 
-/** A mapping of a tunnel, by their names. */
+/** A service of a tunnel, by their names. */
 export interface Target {
   tunnel: string;
-  mapping: string;
+  service: string;
 }
 
 /** A tunnel of the person's, as the broker lists it. */
@@ -31,18 +31,18 @@ export interface Tunnel {
   name: string;
   /** The seconds left to use its registration code, while no box has. */
   codeExpiresIn?: number;
-  /** Its mappings, as its box last reported them. */
-  mappings: { name: string; host: string; port: number }[];
+  /** Its services, as its box last reported them. */
+  services: { name: string; host: string; port: number }[];
 }
 
 /**
- * Stand-ins for `fetch` and `WebSocket` that reach the app a mapping leads to, in
+ * Stand-ins for `fetch` and `WebSocket` that reach the app a service leads to, in
  * plain HTTP/1.1. Each request and each WebSocket has a stream of its own, in the
  * client's session to the tunnel.
  */
-export interface Mapping {
+export interface Service {
   readonly tunnel: string;
-  readonly mapping: string;
+  readonly service: string;
   /**
    * As the global `fetch`, to the app on the box. A URL that names no host is taken
    * against `http://localhost/`; one that does names the `host` that the app is sent.
@@ -52,7 +52,7 @@ export interface Mapping {
    * standard's rules for the method and the body, unless `init.redirect` says
    * otherwise: `"error"` rejects, and `"manual"` gives the redirect as the app sent it.
    * A redirect is followed only within the origin of the URL it was asked of, since the
-   * mapping leads to one app; one that leaves it fails as a network error does, with a
+   * service leads to one app; one that leaves it fails as a network error does, with a
    * `TypeError`.
    */
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -104,11 +104,11 @@ function rateCap(bytesPerSecond: number | null): number | null {
   return bytesPerSecond;
 }
 
-/** A mapping, by its tunnel's name and its own, as names that can be. */
-export async function target(tunnel: string, mapping: string): Promise<Target> {
-  const why = await badName(tunnel, mapping);
+/** A service, by its tunnel's name and its own, as names that can be. */
+export async function target(tunnel: string, service: string): Promise<Target> {
+  const why = await badName(tunnel, service);
   if (why !== undefined) throw new TunnelError("invalid name", why);
-  return { tunnel, mapping };
+  return { tunnel, service };
 }
 
 /**
@@ -116,7 +116,7 @@ export async function target(tunnel: string, mapping: string): Promise<Target> {
  * from a deployment than the broker's URL.
  *
  * It uses one session for each tunnel, which is paid for once, however many streams to
- * however many of the tunnel's mappings it has. It starts the session for the first of
+ * however many of the tunnel's services it has. It starts the session for the first of
  * them, and keeps it until it is {@link Client.close | closed}, or for as long as its
  * {@link ClientOptions.idleLimit | idle limit} says. After a session that could not
  * start or was short-lived, the next waits, longer each time up to a minute, as do
@@ -137,10 +137,10 @@ export class Client {
   readonly #caller: Caller;
   #listeners = new Set<Listener>();
   /**
-   * The session that it keeps to each tunnel, or its start, and the mapping it was
+   * The session that it keeps to each tunnel, or its start, and the service it was
    * started for.
    */
-  #sessions = new Map<string, { mapping: string; kept: Promise<Kept> }>();
+  #sessions = new Map<string, { service: string; kept: Promise<Kept> }>();
   /** What it kept of each session that it has had, while that goes on. */
   #had = new Set<Kept>();
   /** What its sessions know of it. */
@@ -189,8 +189,8 @@ export class Client {
   }
 
   /**
-   * The person's tunnels, by name, each with its mappings as its box last reported them.
-   * A mapping that this release cannot read is left out, and hides nothing beside it.
+   * The person's tunnels, by name, each with its services as its box last reported them.
+   * A service that this release cannot read is left out, and hides nothing beside it.
    */
   async tunnels(): Promise<Tunnel[]> {
     const listed = await this.#caller.call<unknown>("GET", "/tunnels");
@@ -203,32 +203,32 @@ export class Client {
         `${this.broker}/tunnels: ${words(read)}`,
       );
     }
-    return read.map(({ name, code_expires_in, mappings }) => ({
+    return read.map(({ name, code_expires_in, services }) => ({
       name,
       ...(code_expires_in === undefined
         ? {}
         : { codeExpiresIn: code_expires_in }),
-      mappings: mappings.map(({ name, host, port }) => ({ name, host, port })),
+      services: services.map(({ name, host, port }) => ({ name, host, port })),
     }));
   }
 
   /**
-   * Opens a port of this machine that leads to a mapping of a tunnel, by their names,
+   * Opens a port of this machine that leads to a service of a tunnel, by their names,
    * for software that cannot open a stream itself. By default it is at `127.0.0.1`, on
    * a port that the system picks.
    *
    * **Any program on the machine can use the port**, whoever runs it, and reaches the
    * app on the box as this client's person.
    *
-   * The broker is asked whether the person has the mapping, and what they do not have
+   * The broker is asked whether the person has the service, and what they do not have
    * fails at once. That starts no session.
    */
   async listen(
     tunnel: string,
-    mapping: string,
+    service: string,
     options: ListenOptions = {},
   ): Promise<Listener> {
-    const named = await target(tunnel, mapping);
+    const named = await target(tunnel, service);
     await this.#check(named);
     const listener = await listen(named, options, (it) => this.#open(it));
     this.#listeners.add(listener);
@@ -236,27 +236,27 @@ export class Client {
   }
 
   /**
-   * Opens a stream to a mapping of a tunnel, by their names, in the client's session to
+   * Opens a stream to a service of a tunnel, by their names, in the client's session to
    * the tunnel. If there is none, one is started, and none before this is called.
    *
    * The stream is open once the agent has let the client in, and has the broker's grant
-   * for the mapping. Whether the agent knows the mapping shows on the stream, which can
+   * for the service. Whether the agent knows the service shows on the stream, which can
    * be written to at once.
    */
-  async connect(tunnel: string, mapping: string): Promise<TunnelStream> {
-    return this.#open(await target(tunnel, mapping));
+  async connect(tunnel: string, service: string): Promise<TunnelStream> {
+    return this.#open(await target(tunnel, service));
   }
 
   /**
-   * The `fetch` and `WebSocket` stand-ins of a mapping of a tunnel, by their names. A
+   * The `fetch` and `WebSocket` stand-ins of a service of a tunnel, by their names. A
    * page uses them in place of the browser's, and a program in Node can too. Nothing is
    * asked of the broker before one is used.
    */
-  mapping(tunnel: string, mapping: string): Mapping {
-    const stream = async () => this.#stream(await target(tunnel, mapping));
+  service(tunnel: string, service: string): Service {
+    const stream = async () => this.#stream(await target(tunnel, service));
     return {
       tunnel,
-      mapping,
+      service,
       fetch: (input, init) => tunnelFetch(stream, input, init),
       WebSocket: webSocketClass(stream),
     };
@@ -281,19 +281,19 @@ export class Client {
     for (const kept of this.#had) kept.session.cap();
   }
 
-  /** Opens a stream to a mapping, as Node's duplex stream. */
+  /** Opens a stream to a service, as Node's duplex stream. */
   async #open(named: Target): Promise<TunnelStream> {
     // Node's alone, which a page does not load.
     const { TunnelStream } = await import("./stream.js");
     return new TunnelStream(await this.#stream(named));
   }
 
-  /** Opens a stream to a mapping. */
+  /** Opens a stream to a service. */
   async #stream(named: Target): Promise<DriverStream> {
     const use = await this.#session(named);
     try {
-      await use.session.granted(this.#caller, named.mapping);
-      return use.session.open(use, named.mapping);
+      await use.session.granted(this.#caller, named.service);
+      return use.session.open(use, named.service);
     } catch (error) {
       use.release();
       throw error;
@@ -301,7 +301,7 @@ export class Client {
   }
 
   /**
-   * A use of the session to a mapping's tunnel. If the client keeps none, it joins that
+   * A use of the session to a service's tunnel. If the client keeps none, it joins that
    * of another client of the person's, or starts one.
    */
   async #session(named: Target): Promise<Use> {
@@ -309,7 +309,7 @@ export class Client {
       this.#isClosed();
       let known = this.#sessions.get(named.tunnel);
       if (known === undefined) {
-        const started = { mapping: named.mapping, kept: this.#join(named) };
+        const started = { service: named.service, kept: this.#join(named) };
         this.#sessions.set(named.tunnel, started);
         // The next starts anew.
         started.kept.catch(() => this.#forget(named.tunnel, started));
@@ -321,10 +321,10 @@ export class Client {
         if (use !== undefined) return use;
         this.#forget(named.tunnel, known);
       } catch (error) {
-        // It is true of the mapping that somebody else wanted.
+        // It is true of the service that somebody else wanted.
         const another =
-          isTunnelError(error, "no such mapping") &&
-          known.mapping !== named.mapping;
+          isTunnelError(error, "no such service") &&
+          known.service !== named.service;
         if (!another) throw error;
       }
     }
@@ -347,7 +347,7 @@ export class Client {
   }
 
   /**
-   * The session that another client of the person's has to a mapping's tunnel, once the
+   * The session that another client of the person's has to a service's tunnel, once the
    * broker has given this one a grant for it, or else one that this client starts.
    */
   async #join(named: Target): Promise<Kept> {
@@ -386,13 +386,13 @@ export class Client {
         // The one before may have run out while this client waited.
         const current = await this.#caller.accessToken();
         if (personOf(current) !== person) continue;
-        await there.session.ask(this.#caller, current, named.mapping);
+        await there.session.ask(this.#caller, current, named.service);
         return this.#keep(there.session);
       } catch (error) {
         // It ended meanwhile, or the broker does not know it as the person's.
         if (isTunnelError(error, "session lost")) {
           there.session.shareNoMore();
-        } else if (isTunnelError(error, "no such mapping")) {
+        } else if (isTunnelError(error, "no such service")) {
           // It may be to the tunnel that had the name before.
           await this.#check(named);
           there.session.shareNoMore();
@@ -496,13 +496,13 @@ export class Client {
       // Nothing was started, for a reason that is not the tunnel's.
       const notTheTunnels =
         isTunnelError(error, "sign-in needed") ||
-        isTunnelError(error, "no such mapping");
+        isTunnelError(error, "no such service");
       if (!notTheTunnels) turn.ended();
       throw error;
     }
   }
 
-  /** Asks whether the person has a mapping, which starts no session. */
+  /** Asks whether the person has a service, which starts no session. */
   async #check(named: Target): Promise<void> {
     await this.#caller.call("POST", "/check", named);
   }

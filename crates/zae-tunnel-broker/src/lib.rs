@@ -149,7 +149,7 @@
 //!
 //! ## `GET /tunnels`
 //!
-//! Lists the caller's tunnels, by name, with each one's mappings as its box last
+//! Lists the caller's tunnels, by name, with each one's services as its box last
 //! reported them:
 //!
 //! ```json
@@ -157,9 +157,9 @@
 //!   "tunnels": [
 //!     {
 //!       "name": "desk",
-//!       "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}]
+//!       "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}]
 //!     },
-//!     {"name": "home", "code_expires_in": 540, "mappings": []}
+//!     {"name": "home", "code_expires_in": 540, "services": []}
 //!   ]
 //! }
 //! ```
@@ -170,25 +170,25 @@
 //!
 //! ## `POST /check`
 //!
-//! Says whether the caller has a mapping of a tunnel, as its box last reported, and
+//! Says whether the caller has a service of a tunnel, as its box last reported, and
 //! starts nothing:
 //!
 //! ```json
-//! {"tunnel": "home", "mapping": "web"}
+//! {"tunnel": "home", "service": "web"}
 //! ```
 //!
 //! It is answered with status 200 and the same two. What the caller does not have is
-//! `no_such_mapping`, in one answer, whether it is not there, has no such mapping or is
-//! someone else's. That a tunnel has the mapping does not say that its agent runs.
+//! `no_such_service`, in one answer, whether it is not there, has no such service or is
+//! someone else's. That a tunnel has the service does not say that its agent runs.
 //!
 //! ## `POST /sessions`
 //!
-//! Starts a session to a tunnel of the caller's, with a grant for one mapping of it:
+//! Starts a session to a tunnel of the caller's, with a grant for one service of it:
 //!
 //! ```json
 //! {
 //!   "tunnel": "home",
-//!   "mapping": "web",
+//!   "service": "web",
 //!   "client_key": {"kty": "OKP", "crv": "X25519", "x": "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"},
 //!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"]
 //! }
@@ -213,12 +213,12 @@
 //! - `session` is what the broker calls the session.
 //! - `stream_url` and `token` open its stream. Both are AWS's, and the token is in this
 //!   answer alone: the broker keeps and logs none.
-//! - `grant` is what the agent lets the client in by. It names the tunnel, the mapping,
+//! - `grant` is what the agent lets the client in by. It names the tunnel, the service,
 //!   the owner, the client's key and the protocol: the first of those the agent reported
 //!   that the client offers. It lives for a setting of the deployment.
 //! - `tunnel_key` is the tunnel's public key, as a JWK.
 //!
-//! A mapping that the caller does not have is `no_such_mapping`, as the check answers.
+//! A service that the caller does not have is `no_such_service`, as the check answers.
 //! A tunnel is offline when AWS says that its agent holds no channel, and when its agent
 //! never reported its key. No session has started then, and none is paid for.
 //!
@@ -261,11 +261,11 @@
 //! Gives a further grant within a session of the caller's, and starts nothing:
 //!
 //! ```json
-//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11", "mapping": "ssh"}
+//! {"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11", "service": "ssh"}
 //! ```
 //!
 //! - `session` is what the broker called the session as it started it.
-//! - `mapping` is one of the tunnel that the session is to, as its box last reported.
+//! - `service` is one of the tunnel that the session is to, as its box last reported.
 //!
 //! It is answered with status 201:
 //!
@@ -273,11 +273,11 @@
 //! {"grant": "eyJhbGciOiJFUzI1NiIs..."}
 //! ```
 //!
-//! The grant is as the first one was, for this mapping: the client's key and the protocol
+//! The grant is as the first one was, for this service: the client's key and the protocol
 //! are the session's, so it is of use to nobody else, and in no other session. What the
 //! caller did not start is `no_such_session`, in one answer, whether it is not there,
-//! someone else's, or one that the broker learned ended. A mapping that the session's tunnel does not have is `no_such_mapping`,
-//! and so is every mapping of a tunnel that is gone, whatever has its name since.
+//! someone else's, or one that the broker learned ended. A service that the session's tunnel does not have is `no_such_service`,
+//! and so is every service of a tunnel that is gone, whatever has its name since.
 //!
 //! ## `POST /resume`
 //!
@@ -348,7 +348,7 @@
 //!   "tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
 //!   "public_key": {"kty": "OKP", "crv": "X25519", "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"},
 //!   "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
-//!   "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+//!   "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
 //!   "sent": 1796273671000
 //! }
 //! ```
@@ -357,14 +357,14 @@
 //! - `public_key` is the public half of the tunnel's encryption key, as a JWK.
 //! - `protocols` is what the agent can encrypt a session with, the best first, from 1 to
 //!   16 names.
-//! - `mappings` is all that the box has, at most 64, which take the place of those before.
+//! - `services` is all that the box has, at most 64, which take the place of those before.
 //!   A name is up to 63 lower case letters and digits, with single hyphens between them. A
 //!   host is the name of one or an address, with no brackets, and no URL.
 //! - `sent` is when it was sent, in milliseconds since 1970 by the box's clock. A report
 //!   that was sent before the one that is recorded is `report_outdated`, however late it
 //!   comes, and one that is more than 15 minutes ahead of the broker's clock is refused.
 //!
-//! This is the one call that changes a tunnel's mappings here, and what is here is a copy:
+//! This is the one call that changes a tunnel's services here, and what is here is a copy:
 //! the agent serves by the box's own list, and takes nothing of it from an answer.
 //!
 //! The broker takes it only from the node that registered the tunnel, and marks the
@@ -424,7 +424,7 @@
 //! | `invalid_name`         | 400    | The name is not one a tunnel can have              |
 //! | `name_taken`           | 409    | The caller already uses the name                   |
 //! | `cap_reached`          | 429    | The caller, or the deployment, has reached a cap   |
-//! | `no_such_mapping`      | 404    | The caller has no such mapping of such a tunnel    |
+//! | `no_such_service`      | 404    | The caller has no such service of such a tunnel    |
 //! | `no_such_session`      | 404    | The caller has no such session                     |
 //! | `no_such_tunnel`       | 404    | The caller has no tunnel of this name              |
 //! | `tunnel_offline`       | 409    | The tunnel's agent is not running, or never was    |
@@ -608,10 +608,10 @@ impl Broker {
             .tunnels
             .registered(&caller.owner, &target.tunnel)
             .await?;
-        let has = tunnel.is_some_and(|tunnel| tunnel.has(&target.mapping));
+        let has = tunnel.is_some_and(|tunnel| tunnel.has(&target.service));
         match has {
             true => Ok(json(StatusCode::OK, &target)),
-            false => Err(Refusal::NoSuchMapping),
+            false => Err(Refusal::NoSuchService),
         }
     }
 
@@ -624,7 +624,7 @@ impl Broker {
                 .registered(&caller.owner, &request.target.tunnel),
             self.grant_keys.ready(),
         );
-        let tunnel = tunnel?.ok_or(Refusal::NoSuchMapping)?;
+        let tunnel = tunnel?.ok_or(Refusal::NoSuchService)?;
         ready?;
         let (name, id) = (tunnel.name.clone(), tunnel.id.clone());
         let started = self
@@ -636,7 +636,7 @@ impl Broker {
         let tunnel = self.tunnels.registered(&caller.owner, &name).await;
         let still = tunnel.and_then(|tunnel| match tunnel {
             Some(tunnel) if tunnel.id == id => Ok(()),
-            _ => Err(Refusal::NoSuchMapping),
+            _ => Err(Refusal::NoSuchService),
         });
         if let Err(refusal) = still {
             let session = self.sessions.known(&caller.owner, &started.session).await;
@@ -648,10 +648,10 @@ impl Broker {
         Ok(json(StatusCode::CREATED, &started))
     }
 
-    /// Grants a further mapping to the client of a session, and starts nothing.
+    /// Grants a further service to the client of a session, and starts nothing.
     async fn grant(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
-        let GrantRequest { session, mapping } = body(request, LARGEST_BODY)?;
+        let GrantRequest { session, service } = body(request, LARGEST_BODY)?;
         let session = self.sessions.known(&caller.owner, &session).await?;
         let session = session.ok_or(Refusal::NoSuchSession)?;
         let tunnel = self
@@ -660,14 +660,14 @@ impl Broker {
             .await?;
         // The name may be another tunnel's since.
         let tunnel = tunnel.filter(|tunnel| tunnel.id == session.tunnel);
-        let mapped = tunnel.is_some_and(|tunnel| tunnel.has(&mapping));
-        if !mapped {
-            return Err(Refusal::NoSuchMapping);
+        let served = tunnel.is_some_and(|tunnel| tunnel.has(&service));
+        if !served {
+            return Err(Refusal::NoSuchService);
         }
         let owner = &caller.owner;
         let grant = self
             .sessions
-            .grant(owner, session, mapping, &self.grant_keys);
+            .grant(owner, session, service, &self.grant_keys);
         let further = FurtherGrant {
             grant: grant.await?,
         };
@@ -813,7 +813,7 @@ const LONGEST: Duration = Duration::from_secs(26);
 /// More than any call needs but a report.
 const LARGEST_BODY: usize = 4096;
 
-/// More than a report needs that has the most mappings, each of about 350 bytes at the
+/// More than a report needs that has the most services, each of about 350 bytes at the
 /// longest, and the most protocols.
 const LARGEST_REPORT: usize = 32 * 1024;
 

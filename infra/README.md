@@ -50,7 +50,7 @@ It takes a registered tunnel, as in [the agent's live run](../crates/zae-tunnel-
 ```bash
 tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
 body=$(jq -nc --arg tunnel "$tunnel" '{$tunnel, protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
-  mappings: [], sent: (now * 1000 | floor), public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
+  services: [], sent: (now * 1000 | floor), public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
 
 # 403 and {"message":"Forbidden"}, API Gateway's own: no signature.
 curl -s -w '\n%{http_code}\n' -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
@@ -63,7 +63,7 @@ curl -s -w '\n%{http_code}\n' --aws-sigv4 aws:amz:us-east-1:execute-api \
   -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
 ```
 
-The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its mappings, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
+The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its services, and `zae-tunnel tunnels "$URL"` no longer says that it is not registered yet:
 
 ```bash
 key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
@@ -71,7 +71,7 @@ key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index
   --expression-attribute-values "{\":id\":{\"S\":\"$tunnel\"}}" \
   --query 'Items[0].{pk: pk, sk: sk}' --output json)
 aws dynamodb get-item --region us-east-1 --table-name zae-tunnel-test --key "$key" \
-  --projection-expression kept,public_key,protocols,mappings,reported
+  --projection-expression kept,public_key,protocols,services,reported
 ```
 
 A change on the box is listed from any machine, here from a folder `$me` that somebody signed in with. `home` is the tunnel's name on the box:
@@ -79,17 +79,17 @@ A change on the box is listed from any machine, here from a folder `$me` that so
 ```bash
 ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run    # in another terminal, until it is online
 
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home web 8080
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service add home web 8080
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  127.0.0.1:8080
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping change home web localhost:3000
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service change home web localhost:3000
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  localhost:3000
 
 # Stop the agent (Ctrl+C) and start it again: the same.
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping list
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service list
 ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"
 
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping remove home web
-sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, no mappings
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service remove home web
+sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, no services
 ```
 
 To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:
@@ -129,7 +129,7 @@ The difference between two counts is the number of sessions that were started be
 
 ### What a client keeps
 
-A client keeps its session through a network that carries nothing for a while, and a machine that sleeps, and ends it when it is done. With `$URL`, `$box`, `$me`, the test app's `echo` mapped on the box, and `sessions` and `starts` as above:
+A client keeps its session through a network that carries nothing for a while, and a machine that sleeps, and ends it when it is done. With `$URL`, `$box`, `$me`, a service `echo` at the test app's `echo` on the box, and `sessions` and `starts` as above:
 
 ```bash
 # A minute in which this machine's network carries nothing, in the middle of 64 MiB that
@@ -203,12 +203,12 @@ A check whose first call starts a session, or whose last one is refused, says th
 
 ### What a plain session reaches
 
-A box closes a plain session, as AWS's own client opens one, unless a person there turned plain access on for a mapping. Plain access skips the encryption and the grant. To check, with the AWS credentials of a person who may start sessions, AWS's Session Manager plugin, and a registered tunnel `home` whose folder is `$box` and whose agent runs:
+A box closes a plain session, as AWS's own client opens one, unless a person there turned plain access on for a service. Plain access skips the encryption and the grant. To check, with the AWS credentials of a person who may start sessions, AWS's Session Manager plugin, and a registered tunnel `home` whose folder is `$box` and whose agent runs:
 
 ```bash
 node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
 export ZAE_TUNNEL_CONFIG_DIR=$box
-zae-tunnel mapping add home echo <the port of the test app's echo>
+zae-tunnel service add home echo <the port of the test app's echo>
 
 # Opens a session with the deployment's document, sends a line to the port that AWS's
 # client opens, and prints what comes back. The session ends after 30 seconds.
@@ -224,17 +224,17 @@ plain() (
 )
 
 plain --document-name zae-tunnel-test-port           # nothing: the agent closes it after 15 s
-zae-tunnel mapping plain-access home echo on
+zae-tunnel service plain-access home echo on
 plain --document-name zae-tunnel-test-port           # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<the port of the test app's echo>,localPortNumber=0   # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<another port of the box>,localPortNumber=0           # nothing
-zae-tunnel mapping plain-access home echo off
+zae-tunnel service plain-access home echo off
 plain --document-name zae-tunnel-test-port           # nothing
 ```
 
-The agent prints a line for each: `let nobody into a session` or `a plain session to mapping echo is open`.
+The agent prints a line for each: `let nobody into a session` or `a plain session to service echo is open`.
 
 ## The role GitHub Actions deploys with
 
@@ -270,7 +270,7 @@ The test deployment holds what the run needs, and nothing of it is stored in Git
 - the user `examples@example.invalid`, to whom nothing is sent. Each run gives it a fresh password, which only that run knows, and signs in with it on the hosted page by script, since a token with our scope and audience comes only from there;
 - the role `PowerUserPB-zae-tunnel-test-examples-us-east-1`, which only a job of `examples.yml` on `main` may assume. It may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes. For the full list, it acts as the account's own credentials do: it may start a session as the test deployment's broker may, to a node with the test deployment's tag and with its session document alone, which is the stranger's, and end a session that the test deployment's broker started, and no other, which is how a session is lost from outside. The run finds it in the account of `AWS_DEPLOY_ROLE_ARN`.
 
-**The run's job may ask GitHub for a token while it runs programs built from dependencies.** They are built in another job, which can ask for none, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What a hostile one could reach is what the examples' role allows: another user's password in the test pool, what SSM lists, a session to a box of the test deployment, which no box lets in without a grant that the broker signed, unless the box turned plain access on for exactly one mapping, since the deployment's session document leads only to the one mapping with plain access (the pairings' run turns it on for two, so its tunnel is out of reach), and the end of a session of the test deployment's. The deploy role lets in no token of that workflow, which is why the run is a workflow of its own.
+**The run's job may ask GitHub for a token while it runs programs built from dependencies.** They are built in another job, which can ask for none, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What a hostile one could reach is what the examples' role allows: another user's password in the test pool, what SSM lists, a session to a box of the test deployment, which no box lets in without a grant that the broker signed, unless the box turned plain access on for exactly one service, since the deployment's session document leads only to the one service with plain access (the pairings' run turns it on for two, so its tunnel is out of reach), and the end of a session of the test deployment's. The deploy role lets in no token of that workflow, which is why the run is a workflow of its own.
 
 To run it from a machine, with the AWS credentials of a person of the account:
 
@@ -296,9 +296,9 @@ The test deployment holds what it needs, and the construct holds none of it:
 
 - the user `pairings@example.invalid`, as the examples' run has its own, so that neither run removes the other's tunnel;
 - the role `PowerUserPB-zae-tunnel-test-pairings-node-us-east-1`, which AWS's agent registers with: the heartbeat and the four `ssmmessages` channel calls, as a tunnel's node has, without the call to the broker;
-- the role `PowerUserPB-zae-tunnel-test-pairings-us-east-1`, which only a job of `pairings.yml` on `main` may assume. As the examples' role does, it may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes; it may not start or end a session as the test broker does. Besides, it may create an activation with the tag `zae-tunnel-pairing` and the node role above, and delete activations; deregister a node with that tag; start a session, with AWS's document `AWS-StartPortForwardingSession` alone, to such a node or to one of the test deployment's; and end a session it started. Our agent serves such a session only to a mapping whose plain access is on.
+- the role `PowerUserPB-zae-tunnel-test-pairings-us-east-1`, which only a job of `pairings.yml` on `main` may assume. As the examples' role does, it may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes; it may not start or end a session as the test broker does. Besides, it may create an activation with the tag `zae-tunnel-pairing` and the node role above, and delete activations; deregister a node with that tag; start a session, with AWS's document `AWS-StartPortForwardingSession` alone, to such a node or to one of the test deployment's; and end a session it started. Our agent serves such a session only to a service whose plain access is on.
 
-**The run's job may ask GitHub for a token while it runs programs built from dependencies,** as the examples' run does, and also AWS's agent and client, downloaded from AWS. What a hostile one could reach is what the pairings' role allows: another user's password in the test pool, what SSM lists, a session to a node of the test deployment's, which reaches a mapping with plain access alone, and the activations of the account.
+**The run's job may ask GitHub for a token while it runs programs built from dependencies,** as the examples' run does, and also AWS's agent and client, downloaded from AWS. What a hostile one could reach is what the pairings' role allows: another user's password in the test pool, what SSM lists, a session to a node of the test deployment's, which reaches a service with plain access alone, and the activations of the account.
 
 To run it from a machine with Linux and Docker, with the AWS credentials of a person of the account, once the stack holds the above:
 

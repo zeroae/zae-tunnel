@@ -30,9 +30,9 @@ pub enum Error {
     Busy(String),
     /// The tunnel's agent is not running, or does not answer.
     TunnelOffline(String),
-    /// The person has no such mapping of such a tunnel, or no such tunnel, as far as the
+    /// The person has no such service of such a tunnel, or no such tunnel, as far as the
     /// broker knows.
-    NoSuchMapping(String),
+    NoSuchService(String),
     /// The tunnel's agent refuses the client, or a stream of its, for this reason.
     Refused(Refusal),
     /// This machine does not give a listener the port, or the address, it is to have.
@@ -55,7 +55,7 @@ impl Error {
             Error::CapReached { .. } => "cap reached",
             Error::Busy(_) => "busy",
             Error::TunnelOffline(_) => "tunnel offline",
-            Error::NoSuchMapping(_) => "no such mapping",
+            Error::NoSuchService(_) => "no such service",
             Error::Refused(_) => "refused",
             Error::PortUnavailable(_) => "port unavailable",
             Error::TooManyStreams(_) => "too many streams",
@@ -80,7 +80,7 @@ impl fmt::Display for Error {
             | Error::CapReached { reason, .. }
             | Error::Busy(reason)
             | Error::TunnelOffline(reason)
-            | Error::NoSuchMapping(reason)
+            | Error::NoSuchService(reason)
             | Error::PortUnavailable(reason)
             | Error::TooManyStreams(reason)
             | Error::SessionLost(reason) => reason,

@@ -168,8 +168,8 @@ impl Tunnels {
         }
     }
 
-    /// The box's list of a tunnel's mappings.
-    pub fn mappings(&self, id: &TunnelId) -> OwnList {
+    /// The box's list of a tunnel's services.
+    pub fn services(&self, id: &TunnelId) -> OwnList {
         OwnList::new(self.folder.join(id.as_str()))
     }
 

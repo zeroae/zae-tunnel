@@ -157,10 +157,10 @@ export class Caller {
         throw new TunnelError("busy", message);
       case "tunnel_offline":
         throw new TunnelError("tunnel offline", message);
-      // One of the tunnel, as one of its mappings is.
-      case "no_such_mapping":
+      // One of the tunnel, as one of its services is.
+      case "no_such_service":
       case "no_such_tunnel":
-        throw new TunnelError("no such mapping", message);
+        throw new TunnelError("no such service", message);
       // It is gone, and its record with it.
       case "no_such_session":
         throw new TunnelError("session lost", message);

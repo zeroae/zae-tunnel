@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use stand_in::Deployment;
-use zae_tunnel_client::{AccessToken, Client, Error, Mapping};
+use zae_tunnel_client::{AccessToken, Client, Error, Service};
 
 /// A client whose app holds a token that the deployment takes.
 async fn client() -> (Deployment, Client) {
@@ -34,15 +34,15 @@ async fn an_owner_gets_a_registration_code_for_a_named_tunnel() {
 }
 
 #[tokio::test]
-async fn an_owners_tunnels_are_listed_with_their_mappings() {
+async fn an_owners_tunnels_are_listed_with_their_services() {
     let (deployment, client) = client().await;
     assert_eq!(client.tunnels().await.unwrap(), []);
     client.registration_code("home").await.unwrap();
     deployment.state().tunnels.push(json!({
         "name": "desk",
-        "mappings": [
+        "services": [
             {"name": "web", "host": "127.0.0.1", "port": 8080, "more": 1},
-            // No mapping of this release, which hides nothing beside it.
+            // No service of this release, which hides nothing beside it.
             {"name": "No Name", "host": "127.0.0.1", "port": 8080},
         ],
         "more": 1,
@@ -53,15 +53,15 @@ async fn an_owners_tunnels_are_listed_with_their_mappings() {
     assert_eq!(tunnels.len(), 2);
     assert_eq!(tunnels[0].name.as_str(), "home");
     assert_eq!(tunnels[0].code_expires_in, Some(600));
-    assert!(tunnels[0].mappings.is_empty());
+    assert!(tunnels[0].services.is_empty());
     assert_eq!(tunnels[1].name.as_str(), "desk");
     assert_eq!(tunnels[1].code_expires_in, None);
-    let web = Mapping {
+    let web = Service {
         name: "web".parse().unwrap(),
         target: "127.0.0.1:8080".parse().unwrap(),
     };
-    let mappings: Vec<_> = tunnels[1].mappings.iter().collect();
-    assert_eq!(mappings, [web]);
+    let services: Vec<_> = tunnels[1].services.iter().collect();
+    assert_eq!(services, [web]);
 }
 
 #[tokio::test]
@@ -166,7 +166,7 @@ async fn an_answer_that_is_not_the_brokers_is_broker_unreachable_and_shows_no_to
         ),
         (201, r#"{"code":"","expires_in":600}"#),
         (200, "{}"),
-        (200, r#"{"tunnels":[{"name":"No Name","mappings":[]}]}"#),
+        (200, r#"{"tunnels":[{"name":"No Name","services":[]}]}"#),
         (404, r#"{"message":"Not Found"}"#),
         (400, another),
         (503, unavailable),
@@ -214,9 +214,9 @@ async fn an_owner_removes_a_tunnel_by_its_name_through_the_broker() {
     let error = client.remove("home").await.unwrap_err();
     assert_eq!(
         error,
-        Error::NoSuchMapping("you have no tunnel named home".into())
+        Error::NoSuchService("you have no tunnel named home".into())
     );
-    assert_eq!(error.name(), "no such mapping");
+    assert_eq!(error.name(), "no such service");
     // Nothing is sent for a name that no tunnel can have.
     let asked = deployment.state().asked.len();
     let error = client.remove("Home").await.unwrap_err();

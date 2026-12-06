@@ -3,7 +3,7 @@ use std::fmt;
 /// Why a session ended.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
-    /// The service closed the session's channel, with the words that are here.
+    /// AWS closed the session's channel, with the words that are here.
     ChannelClosed(String),
     /// The handshake failed, for the reason that is here.
     HandshakeFailed(String),

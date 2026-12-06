@@ -28,14 +28,14 @@ pub struct Cut {
     pub stayed_open: bool,
 }
 
-/// Sends `length` bytes through a listener for a mapping to an app that sends back what it
+/// Sends `length` bytes through a listener for a service at an app that sends back what it
 /// gets, and has the client's network carry nothing for `cut` once a quarter of them are
 /// back.
 pub async fn cut<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     cut: Duration,
     length: usize,
 ) -> Result<Cut, Error>
@@ -45,7 +45,7 @@ where
 {
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
-    let listener = client.listen(tunnel, mapping, ListenOptions::default());
+    let listener = client.listen(tunnel, service, ListenOptions::default());
     let listener = listener.await?;
     let lost = |error: std::io::Error| Error::SessionLost(error.to_string());
     let connection = TcpStream::connect(listener.local_addr()).await;

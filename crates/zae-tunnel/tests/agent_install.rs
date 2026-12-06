@@ -82,12 +82,12 @@ impl Person {
         command
     }
 
-    fn service(&self, verb: &str) -> Run {
+    fn agent(&self, verb: &str) -> Run {
         let Output {
             status,
             stdout,
             stderr,
-        } = self.command(&["service", verb]).output().unwrap();
+        } = self.command(&["agent", verb]).output().unwrap();
         Run {
             succeeded: status.success(),
             stdout: String::from_utf8(stdout).unwrap(),
@@ -137,7 +137,7 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
     let home = person.home.path().display();
     let uid = me(person.home.path());
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(run.succeeded, "{run:?}");
     assert_eq!(run.stderr, "");
@@ -150,14 +150,14 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
              \x20 logs: journalctl --user --unit zae-tunnel.service\n\
              \x20 lingering: turned on, so the agent starts when the box does, and runs on \
              when you log out\n\
-             To undo this: zae-tunnel service uninstall\n",
+             To undo this: zae-tunnel agent uninstall\n",
             program = person.program.display(),
         )
     );
     assert_eq!(
         fs::read_to_string(person.unit()).unwrap(),
         format!(
-            "# Made by `zae-tunnel service install`. To undo it: zae-tunnel service uninstall\n\
+            "# Made by `zae-tunnel agent install`. To undo it: zae-tunnel agent uninstall\n\
              [Unit]\n\
              Description=zae-tunnel: the tunnels of this box\n\
              \n\
@@ -213,7 +213,7 @@ fn a_path_of_any_letters_is_the_same_path_to_systemd() {
         executable(&person.program, &moved);
         person.program = moved;
         let output = person
-            .command(&["service", "install"])
+            .command(&["agent", "install"])
             .env("ZAE_TUNNEL_CONFIG_DIR", &folder_of_it)
             .output()
             .unwrap();
@@ -234,7 +234,7 @@ fn lingering_that_is_on_already_is_left_as_it_is() {
     let person = Person::new();
     fs::write(person.tools().join("linger"), "").unwrap();
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(run.succeeded, "{run:?}");
     let said = "  lingering: on already, so the agent starts when the box does, and runs on \
@@ -251,7 +251,7 @@ fn where_lingering_is_not_allowed_the_output_says_that_the_agent_stops_at_logout
     person.refuse("show-user", "User ID is not logged in or lingering");
     person.refuse("enable-linger", "Could not enable linger: Access denied");
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(run.succeeded, "{run:?}");
     let said = format!(
@@ -263,7 +263,7 @@ fn where_lingering_is_not_allowed_the_output_says_that_the_agent_stops_at_logout
     assert!(person.unit().exists());
     // Nothing of ours to turn off.
     person.calls();
-    assert!(person.service("uninstall").succeeded);
+    assert!(person.agent("uninstall").succeeded);
     let asked = person.calls().join("\n");
     assert!(!asked.contains("linger"), "{asked}");
 }
@@ -275,7 +275,7 @@ fn with_no_systemd_manager_of_the_persons_own_nothing_is_installed() {
         "show-environment",
         "Failed to connect to bus: No medium found",
     );
-    let run = person.service("install");
+    let run = person.agent("install");
     assert!(!run.succeeded, "{run:?}");
     assert_eq!(run.stdout, "");
     assert_eq!(
@@ -287,7 +287,7 @@ fn with_no_systemd_manager_of_the_persons_own_nothing_is_installed() {
     assert!(!person.home.path().join(".config").exists());
     // Nor with no systemd at all.
     fs::remove_file(person.tools().join("systemctl")).unwrap();
-    let run = person.service("install");
+    let run = person.agent("install");
     assert!(!run.succeeded);
     assert!(run.stderr.contains("systemctl: No such file"), "{run:?}");
     assert!(!person.home.path().join(".config").exists());
@@ -297,10 +297,10 @@ fn with_no_systemd_manager_of_the_persons_own_nothing_is_installed() {
 fn a_second_command_removes_all_that_the_first_installed() {
     let person = Person::new();
     let uid = me(person.home.path());
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
     person.calls();
 
-    let run = person.service("uninstall");
+    let run = person.agent("uninstall");
 
     assert!(run.succeeded, "{run:?}");
     assert_eq!(run.stderr, "");
@@ -327,7 +327,7 @@ fn a_second_command_removes_all_that_the_first_installed() {
         ]
     );
 
-    let again = person.service("uninstall");
+    let again = person.agent("uninstall");
     assert!(again.succeeded, "{again:?}");
     assert_eq!(
         again.stdout,
@@ -344,15 +344,15 @@ fn a_second_command_removes_all_that_the_first_installed() {
 #[test]
 fn a_manager_that_ends_with_the_lingering_is_no_failure() {
     let person = Person::new();
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
     fs::write(person.tools().join("logged-out"), "").unwrap();
 
-    let run = person.service("uninstall");
+    let run = person.agent("uninstall");
 
     assert!(run.succeeded, "{run:?}");
     assert!(run.stdout.contains("  lingering: turned off"), "{run:?}");
     assert!(!person.unit().exists());
-    let again = person.service("uninstall");
+    let again = person.agent("uninstall");
     let nothing = again.stdout.starts_with("Nothing is installed");
     assert!(nothing, "{again:?}");
 }
@@ -367,7 +367,7 @@ fn an_agent_without_its_file_is_removed_whole() {
     };
     for (runs, starts) in [(true, true), (true, false), (false, true)] {
         let person = Person::new();
-        assert!(person.service("install").succeeded);
+        assert!(person.agent("install").succeeded);
         let link = wanted(&person);
         if starts {
             std::os::unix::fs::symlink(person.unit(), &link).unwrap();
@@ -378,7 +378,7 @@ fn an_agent_without_its_file_is_removed_whole() {
         fs::remove_file(person.unit()).unwrap();
         person.calls();
 
-        let run = person.service("uninstall");
+        let run = person.agent("uninstall");
 
         assert!(run.succeeded, "{run:?}");
         // Whether it was turned on by us, the file said.
@@ -397,7 +397,7 @@ fn an_agent_without_its_file_is_removed_whole() {
     fs::write(person.tools().join("fragment"), format!("{theirs}\n")).unwrap();
     let link = wanted(&person);
     std::os::unix::fs::symlink(theirs, &link).unwrap();
-    let run = person.service("uninstall");
+    let run = person.agent("uninstall");
     assert!(run.stdout.starts_with("Nothing is installed"), "{run:?}");
     assert!(person.tools().join("active").exists());
     assert!(link.is_symlink());
@@ -407,9 +407,9 @@ fn an_agent_without_its_file_is_removed_whole() {
 fn lingering_that_was_on_before_stays_on() {
     let person = Person::new();
     fs::write(person.tools().join("linger"), "").unwrap();
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
 
-    let run = person.service("uninstall");
+    let run = person.agent("uninstall");
 
     assert!(run.succeeded, "{run:?}");
     assert!(
@@ -422,11 +422,11 @@ fn lingering_that_was_on_before_stays_on() {
 #[test]
 fn a_second_install_interrupts_nothing_and_still_knows_that_lingering_was_off() {
     let mut person = Person::new();
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
     let unit = fs::read_to_string(person.unit()).unwrap();
     person.calls();
 
-    let again = person.service("install");
+    let again = person.agent("install");
 
     assert!(again.succeeded, "{again:?}");
     assert!(again.stdout.starts_with("The agent runs now,"), "{again:?}");
@@ -438,14 +438,14 @@ fn a_second_install_interrupts_nothing_and_still_knows_that_lingering_was_off() 
     let moved = person.home.path().join("moved");
     executable(&person.program, &moved);
     person.program = moved;
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
     let asked = person.calls().join("\n");
     assert!(
         asked.contains("--user restart zae-tunnel.service"),
         "{asked}"
     );
 
-    assert!(person.service("uninstall").succeeded);
+    assert!(person.agent("uninstall").succeeded);
     assert!(!person.tools().join("linger").exists());
 }
 
@@ -454,7 +454,7 @@ fn an_agent_that_cannot_start_leaves_nothing_installed() {
     let person = Person::new();
     person.refuse("start", "Unit zae-tunnel.service failed to load");
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(!run.succeeded, "{run:?}");
     assert_eq!(
@@ -474,12 +474,12 @@ fn a_unit_of_somebody_elses_making_is_left_alone() {
     fs::create_dir_all(person.unit().parent().unwrap()).unwrap();
     fs::write(person.unit(), theirs).unwrap();
     for verb in ["install", "uninstall"] {
-        let run = person.service(verb);
+        let run = person.agent(verb);
         assert!(!run.succeeded, "{run:?}");
         assert_eq!(
             run.stderr,
             format!(
-                "{}: `zae-tunnel service install` did not make this file, so it is left as it is\n",
+                "{}: `zae-tunnel agent install` did not make this file, so it is left as it is\n",
                 person.unit().display()
             )
         );
@@ -495,7 +495,7 @@ fn an_agent_in_the_foreground_is_told_of() {
     let folder = person.home.path().join(".config/zae-tunnel");
     let other = Lock::take(&folder.join("agent.lock")).unwrap();
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(run.succeeded, "{run:?}");
     assert!(
@@ -506,7 +506,7 @@ fn an_agent_in_the_foreground_is_told_of() {
         "{run:?}"
     );
     // One that the unit started is no other.
-    let again = person.service("install");
+    let again = person.agent("install");
     assert!(again.stdout.starts_with("The agent runs now,"), "{again:?}");
     drop(other);
 }
@@ -515,15 +515,15 @@ fn an_agent_in_the_foreground_is_told_of() {
 #[test]
 fn lingering_that_cannot_be_turned_off_is_said_and_not_forgotten() {
     let person = Person::new();
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
     person.refuse("disable-linger", "Access denied");
 
-    let run = person.service("uninstall");
+    let run = person.agent("uninstall");
     assert!(!run.succeeded, "{run:?}");
     assert_eq!(run.stderr, "loginctl: Access denied\n");
 
     fs::remove_file(person.tools().join("refuse-disable-linger")).unwrap();
-    let again = person.service("uninstall");
+    let again = person.agent("uninstall");
     assert!(again.succeeded, "{again:?}");
     assert!(!person.tools().join("linger").exists());
     assert!(!person.unit().exists());
@@ -536,7 +536,7 @@ fn a_unit_that_cannot_be_written_leaves_nothing_set() {
     fs::create_dir_all(person.unit().with_extension("service.new")).unwrap();
     person.refuse("disable", "Unit file zae-tunnel.service does not exist");
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(!run.succeeded, "{run:?}");
     assert!(run.stderr.contains("zae-tunnel.service: "), "{run:?}");
@@ -549,11 +549,11 @@ fn lingering_is_off_again_where_the_unit_of_a_second_install_cannot_be_written()
     let person = Person::new();
     let linger = person.tools().join("linger");
     fs::write(&linger, "").unwrap();
-    assert!(person.service("install").succeeded);
+    assert!(person.agent("install").succeeded);
     fs::remove_file(&linger).unwrap();
     fs::create_dir_all(person.unit().with_extension("service.new")).unwrap();
 
-    let run = person.service("install");
+    let run = person.agent("install");
 
     assert!(!run.succeeded, "{run:?}");
     assert!(!linger.exists());

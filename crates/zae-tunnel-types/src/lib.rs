@@ -3,23 +3,23 @@
 //! the core, the agent, the client and the broker can all hold it.
 
 mod code;
-mod mapping;
 mod name;
 mod record;
 mod report;
+mod service;
 mod session;
 mod tunnel;
 
 pub use code::{NotACode, RegistrationCode};
-pub use mapping::{
-    Host, LocalTarget, Mapping, MappingName, Mappings, MappingsError, NotAHost, NotAMappingName,
-    NotATarget,
-};
 pub use name::{NotAName, TunnelName};
 pub use record::{
     CountedCode, CountedSession, Kept, Key, Owner, SessionCounts, SessionRecord, TunnelRecord,
 };
 pub use report::{Reported, TunnelReport};
+pub use service::{
+    Host, LocalTarget, NotAHost, NotAServiceName, NotATarget, Service, ServiceName, Services,
+    ServicesError,
+};
 pub use session::{
     FurtherGrant, GrantRequest, KnownSession, ResumedSession, SessionId, SessionRequest,
     StartedSession, Target,

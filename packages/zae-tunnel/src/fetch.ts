@@ -1,4 +1,4 @@
-// The `fetch` stand-in: a request to the app that a mapping leads to, over a stream of
+// The `fetch` stand-in: a request to the app that a service leads to, over a stream of
 // its own, in plain HTTP/1.1 (crates/zae-tunnel-http).
 
 import { Carrier } from "./carry.js";
@@ -61,7 +61,7 @@ interface Hop {
  * Sends a request over a stream that `open` gives, and gives the response. A redirect
  * within the request's origin is followed as the Fetch standard's HTTP-redirect fetch
  * does, each hop over a stream of its own; one that leaves it fails as a network error
- * does, since the mapping leads to one app.
+ * does, since the service leads to one app.
  */
 export async function tunnelFetch(
   open: () => Promise<DriverStream>,

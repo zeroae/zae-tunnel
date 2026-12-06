@@ -13,13 +13,13 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::{Broker, WebSocket};
-use zae_tunnel_types::{Deregistration, Mappings, PublicKey, Reported, TunnelReport};
+use zae_tunnel_types::{Deregistration, PublicKey, Reported, Services, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, Event, NodeKey, NotAKey, Registration, Tunnels,
     clock::Moment,
     key::EncryptionKey,
-    service::{Call, Channel, Service},
+    remote::{Call, Channel, Remote},
     sign::Identity,
 };
 
@@ -30,7 +30,7 @@ use crate::{
 const NODE_UNKNOWN: &str = "AccessDeniedException";
 
 pub(crate) struct Node {
-    service: Service,
+    remote: Remote,
     registration: Registration,
     /// Where its registration is kept, with its keys.
     tunnels: Tunnels,
@@ -78,7 +78,7 @@ pub(crate) struct Credentials {
 impl Node {
     /// `Err` says what of the registration is none.
     pub(crate) fn new(
-        service: Service,
+        remote: Remote,
         registration: Registration,
         tunnels: Tunnels,
     ) -> Result<Node, String> {
@@ -91,7 +91,7 @@ impl Node {
             next: next.transpose().map_err(not_a_key)?,
         };
         Ok(Node {
-            service,
+            remote,
             tunnels,
             keys: Mutex::new(keys),
             new_key: AtomicBool::new(false),
@@ -152,7 +152,7 @@ impl Node {
         let credentials = self.credentials().await?;
         let region = &self.registration.region;
         let identity = credentials.identity();
-        let opened = self.service.open(region, &identity, channel).await;
+        let opened = self.remote.open(region, &identity, channel).await;
         self.checked(&credentials, opened).await
     }
 
@@ -161,7 +161,7 @@ impl Node {
         let credentials = self.credentials().await?;
         let region = &self.registration.region;
         let identity = credentials.identity();
-        let token = self.service.token(region, &identity, channel).await;
+        let token = self.remote.token(region, &identity, channel).await;
         self.checked(&credentials, token).await
     }
 
@@ -170,21 +170,19 @@ impl Node {
     pub(crate) async fn report(
         &self,
         credentials: &Credentials,
-        mappings: Mappings,
+        services: Services,
         sent: u64,
     ) -> Result<Reported, Error> {
         let report = TunnelReport {
             tunnel: self.registration.tunnel.clone(),
             public_key: self.public_key,
             protocols: PROTOCOLS.to_vec(),
-            mappings,
+            services,
             sent,
         };
         let region = &self.registration.region;
         let identity = credentials.identity();
-        let reported = self
-            .service
-            .report(&self.broker, region, &identity, &report);
+        let reported = self.remote.report(&self.broker, region, &identity, &report);
         reported.await
     }
 
@@ -197,7 +195,7 @@ impl Node {
         let region = &self.registration.region;
         let identity = credentials.identity();
         let removed = self
-            .service
+            .remote
             .deregister(&self.broker, region, &identity, &removal);
         removed.await
     }
@@ -215,11 +213,11 @@ impl Node {
             identity,
             body,
         };
-        self.service.call(call).await
+        self.remote.call(call).await
     }
 
     /// The role's credentials. Others are asked for at half of their time, so that
-    /// there is time for a service that does not answer. Whether AWS asks with them for
+    /// there is time for AWS when it does not answer. Whether AWS asks with them for
     /// another key of the node's is kept for [`change_key`](Node::change_key).
     pub(crate) async fn credentials(&self) -> Result<Credentials, Error> {
         let mut kept = self.credentials.lock().await;

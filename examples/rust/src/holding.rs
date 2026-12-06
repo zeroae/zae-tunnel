@@ -17,13 +17,13 @@ pub struct Held {
     pub count: Count,
 }
 
-/// Holds one stream to a mapping to an app that sends back what it gets, and has bytes
+/// Holds one stream to a service at an app that sends back what it gets, and has bytes
 /// echoed over it once a second.
 pub async fn hold<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     time: Duration,
 ) -> Result<Held, Error>
 where
@@ -32,7 +32,7 @@ where
 {
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
-    let mut stream = client.connect(tunnel, mapping).await?;
+    let mut stream = client.connect(tunnel, service).await?;
 
     let began = Instant::now();
     let mut seconds = interval(Duration::from_secs(1));

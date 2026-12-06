@@ -57,7 +57,7 @@ fn waiting(key: &Key) -> Arc<Waiting> {
 }
 
 impl Client {
-    /// The session that another client of the person's has to a mapping's tunnel, once the
+    /// The session that another client of the person's has to a service's tunnel, once the
     /// broker has given this one a grant for it, or else one that this client starts.
     pub(crate) async fn join(&self, target: &Target) -> Result<Arc<Session>, Error> {
         let goes_on = |session: &Weak<Session>| session.upgrade().is_some_and(|it| it.is_shared());
@@ -110,13 +110,13 @@ impl Client {
             if person_of(&token).as_ref() != Some(&key.person) {
                 continue;
             }
-            match session.ask(self, &token, target.mapping.clone()).await {
+            match session.ask(self, &token, target.service.clone()).await {
                 Ok(()) => return Ok(session),
                 // It ended meanwhile, or the broker does not know it as the person's, or
                 // it takes no more grants.
                 Err(Error::SessionLost(_)) => session.share_no_more(),
                 // It may be to the tunnel that had the name before.
-                Err(Error::NoSuchMapping(_)) => {
+                Err(Error::NoSuchService(_)) => {
                     self.check(target).await?;
                     session.share_no_more();
                 }

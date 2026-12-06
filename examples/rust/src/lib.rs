@@ -1,10 +1,10 @@
 //! What the example does: it connects to an app on a box that sends back what it gets,
 //! and shows what crossed the network meanwhile. Or it [listens](Listening) for several
-//! mappings, and shows what that has the broker do. Or it [holds](hold) one stream for
+//! services, and shows what that has the broker do. Or it [holds](hold) one stream for
 //! longer than a grant lives. Or it runs the [short subset](subset) that every merge to
 //! `main` runs against the test deployment, or one of the checks of the full list that
 //! proves the protocol's limits: [many streams](streams), a [quiet](quiet) one, a client
-//! [asleep](asleep), a session [lost](lost), a grant that [expired], a mapping
+//! [asleep](asleep), a session [lost](lost), a grant that [expired], a service
 //! [unknown] to the box, and a [stranger].
 //!
 //! So that it can, its client calls a [tap](Tap) on this machine, which calls the
@@ -59,12 +59,12 @@ pub struct Shown {
     pub payload_crossed: bool,
 }
 
-/// Connects to a mapping to an app that sends back what it gets.
+/// Connects to a service at an app that sends back what it gets.
 pub async fn show<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
 ) -> Result<Shown, Error>
 where
     F: Fn() -> T + Send + Sync + 'static,
@@ -74,7 +74,7 @@ where
     let client = Client::new(tap.url(), access_token)?;
     let before = tap.sessions();
 
-    let stream = client.connect(tunnel, mapping).await?;
+    let stream = client.connect(tunnel, service).await?;
 
     let lines = (0..LINES).map(|line| format!("line {line} of the known payload\n"));
     let payload: String = lines.collect();

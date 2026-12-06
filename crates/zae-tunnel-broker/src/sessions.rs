@@ -17,7 +17,7 @@ use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
 use zae_tunnel_grant::Grant;
 use zae_tunnel_types::{
-    CountedSession, Kept, MappingName, Owner, Protocol, ResumedSession, SessionCounts, SessionId,
+    CountedSession, Kept, Owner, Protocol, ResumedSession, ServiceName, SessionCounts, SessionId,
     SessionRecord, SessionRequest, StartedSession, TunnelId, TunnelRecord,
 };
 
@@ -88,7 +88,7 @@ impl Sessions {
         }
     }
 
-    /// Starts a session to the owner's tunnel, with a grant for one of its mappings.
+    /// Starts a session to the owner's tunnel, with a grant for one of its services.
     ///
     /// Its record is written and its grant signed before AWS is asked for it, since each
     /// session that starts is paid for. One that starts and is then given to nobody is
@@ -103,8 +103,8 @@ impl Sessions {
         let (Some(tunnel_key), Some(node)) = (tunnel.public_key, tunnel.node_id()) else {
             return Err(Refusal::TunnelOffline(tunnel.name, Offline::NeverReported));
         };
-        if !tunnel.has(&request.target.mapping) {
-            return Err(Refusal::NoSuchMapping);
+        if !tunnel.has(&request.target.service) {
+            return Err(Refusal::NoSuchService);
         }
         // The box says what is best.
         let mut spoken = tunnel.protocols.iter();
@@ -127,7 +127,7 @@ impl Sessions {
         };
         let grant = Grant {
             tunnel: tunnel.id.to_string(),
-            mapping: request.target.mapping.into(),
+            service: request.target.service.into(),
             owner: owner.to_string(),
             client_key: request.client_key,
             protocol: protocol.clone(),
@@ -198,18 +198,18 @@ impl Sessions {
         Ok(record.filter(|record| record.aws_id().is_some()))
     }
 
-    /// A grant for a mapping of a session's tunnel, for the client that has the session.
+    /// A grant for a service of a session's tunnel, for the client that has the session.
     pub(crate) async fn grant(
         &self,
         owner: &Owner,
         session: SessionRecord,
-        mapping: MappingName,
+        service: ServiceName,
         grant_keys: &GrantKeys,
     ) -> Result<String, Refusal> {
         let expires = aws::now(&self.clock) + self.settings.grant_life;
         let grant = Grant {
             tunnel: session.tunnel.to_string(),
-            mapping: mapping.into(),
+            service: service.into(),
             owner: owner.to_string(),
             client_key: session.client_key,
             protocol: session.protocol,

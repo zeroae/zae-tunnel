@@ -38,7 +38,7 @@ function options(stand, more) {
   return {
     broker: stand.url,
     tunnel: "home",
-    mapping: "http",
+    service: "http",
     bytes: 3_000_000,
     // Any free port: the stand-in takes any page.
     port: 0,
@@ -77,13 +77,13 @@ test("the page signs in, holds a WebSocket and moves bytes each way with matchin
   assert.deepEqual(stand.asked["/terminate"], [{ session: "session-1" }]);
 });
 
-test("the page says by its name that the box refuses a mapping it does not know", async (t) => {
+test("the page says by its name that the box refuses a service it does not know", async (t) => {
   const stand = await deployment(t);
 
-  const result = await runInBrowser(options(stand, { mapping: "ghost" }));
+  const result = await runInBrowser(options(stand, { service: "ghost" }));
 
   assert.equal(result.ok, false);
-  assert.deepEqual(result.lines, ["signed in", "refused: mapping unknown"]);
+  assert.deepEqual(result.lines, ["signed in", "refused: service unknown"]);
 });
 
 test("the page's address is where the test deployment sends the person back", () => {

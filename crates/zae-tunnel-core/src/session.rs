@@ -60,7 +60,7 @@
 //! that double from a second to a minute, until the other end is heard. It puts
 //! nothing out to send meanwhile.
 //!
-//! A session that the service pauses sends nothing. An agent that is
+//! A session that AWS pauses sends nothing. An agent that is
 //! not answered on two connections, one after the other, takes it that no client is
 //! attached and does the same. It keeps what it has until it hears from a client, or
 //! that the session ended.
@@ -183,8 +183,8 @@ pub enum Input<'a> {
     /// A WebSocket to the session's stream address is open.
     Connected { token: &'a str },
     /// The WebSocket closed, or the driver could not open one. It is the driver that
-    /// hears the service's side of a WebSocket, so a ping of the WebSocket's own that
-    /// the service does not answer is this too.
+    /// hears AWS's side of a WebSocket, so a ping of the WebSocket's own that
+    /// AWS does not answer is this too.
     Disconnected,
     /// The session is gone, as the broker says, or AWS's service outside the session.
     Lost,
@@ -374,7 +374,7 @@ impl<R: FnMut(&mut [u8])> Session<R> {
     }
 
     /// The id of this end, which the first frame of each connection carries. An
-    /// agent's driver asks the service for the channel with it.
+    /// agent's driver asks AWS for the channel with it.
     pub fn client_id(&self) -> String {
         self.client_id.to_string()
     }

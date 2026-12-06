@@ -2,7 +2,7 @@
 
 use std::{fmt, io};
 
-use crate::{Error, FindError, Registration, Service, Tunnels, node::Node};
+use crate::{Error, FindError, Registration, Remote, Tunnels, node::Node};
 
 /// How a tunnel went from its box.
 #[derive(Debug)]
@@ -44,10 +44,10 @@ pub enum UnregisterError {
 pub async fn unregister(
     called: &str,
     tunnels: &Tunnels,
-    service: &Service,
+    remote: &Remote,
 ) -> Result<Unregistered, UnregisterError> {
     let (id, registration) = tunnels.find(called).map_err(UnregisterError::Find)?;
-    let node = Node::new(service.clone(), registration.clone(), tunnels.clone());
+    let node = Node::new(remote.clone(), registration.clone(), tunnels.clone());
     let node = node.map_err(UnregisterError::Unusable)?;
     let unregistered = match node.deregister().await {
         Ok(()) => Unregistered::ThroughBroker(registration),

@@ -9,7 +9,7 @@ use zae_tunnel_types::{RegistrationCode, TunnelId};
 use crate::{
     Error, NodeKey, Registration, Tunnels,
     key::EncryptionKey,
-    service::{Call, Service},
+    remote::{Call, Remote},
 };
 
 /// Why a tunnel is not registered. It holds nothing of the code.
@@ -30,7 +30,7 @@ pub enum RegisterError {
     /// AWS registered the box, and what proves it cannot be written: the code is used,
     /// for nothing.
     Lost(io::Error),
-    Service(Error),
+    Remote(Error),
 }
 
 /// Registers a code's tunnel on this box, with the keys made for it, and keeps it among
@@ -38,7 +38,7 @@ pub enum RegisterError {
 pub async fn register(
     code: &RegistrationCode,
     tunnels: &Tunnels,
-    service: &Service,
+    remote: &Remote,
 ) -> Result<Registration, RegisterError> {
     // The one names a folder, and the other a host.
     if !is_label(code.tunnel.as_str()) || !is_label(&code.region) {
@@ -70,7 +70,7 @@ pub async fn register(
     let mut place = tunnels.place(&code.tunnel).map_err(RegisterError::Files)?;
     place.draft(&registration).map_err(RegisterError::Files)?;
 
-    let answer = service
+    let answer = remote
         .call(Call {
             region: &code.region,
             operation: "RegisterManagedInstance",
@@ -96,7 +96,7 @@ pub async fn register(
         _ => {
             place.abandon();
             let why = "the registration has no node's id".into();
-            return Err(RegisterError::Service(Error::Unexpected(why)));
+            return Err(RegisterError::Remote(Error::Unexpected(why)));
         }
     }
     place.keep(&registration).map_err(RegisterError::Lost)?;
@@ -105,14 +105,14 @@ pub async fn register(
 
 fn refused(error: Error) -> RegisterError {
     let Error::Refused { kind, .. } = &error else {
-        return RegisterError::Service(error);
+        return RegisterError::Remote(error);
     };
     // AWS's source has these with `Exception` after them.
     match kind.strip_suffix("Exception").unwrap_or(kind) {
         "RegistrationLimitExceeded" => RegisterError::Used,
         "ActivationExpired" => RegisterError::Expired,
         "InvalidActivation" => RegisterError::Unknown,
-        _ => RegisterError::Service(error),
+        _ => RegisterError::Remote(error),
     }
 }
 
@@ -144,7 +144,7 @@ impl fmt::Display for RegisterError {
                 f,
                 "the registration code is used, and the tunnel's keys could not be kept: {error}"
             ),
-            RegisterError::Service(error) => error.fmt(f),
+            RegisterError::Remote(error) => error.fmt(f),
         }
     }
 }

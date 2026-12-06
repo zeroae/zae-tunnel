@@ -78,12 +78,12 @@ export class Deployment {
   tunnels = [];
   /** How many seconds a grant holds. */
   grantHolds = 3600;
-  /** The mapping that its grants are for, if it is not the one that is asked for. */
+  /** The service that its grants are for, if it is not the one that is asked for. */
   grants = null;
   /** What crossed the client's socket, both ways: `[byClient, bytes]`. */
   crossed = [];
-  /** The box's mappings: where each leads. */
-  mappings = new Map();
+  /** The box's services: where each leads. */
+  services = new Map();
   /** The sessions an agent serves, and those that are over. */
   served = new Map();
   over = new Set();
@@ -145,12 +145,12 @@ export class Deployment {
     };
   }
 
-  /** A grant for a mapping, to whoever holds a key. */
-  grant(mapping, clientKey) {
+  /** A grant for a service, to whoever holds a key. */
+  grant(service, clientKey) {
     const header = { alg: "ES256", kid: "key-1" };
     const claims = {
       aud: "tunnel-1",
-      mapping: this.grants ?? mapping,
+      service: this.grants ?? service,
       sub: "owner-1",
       cnf: { jwk: clientKey },
       protocol: "Noise_IK_25519_ChaChaPoly_SHA256",
@@ -229,14 +229,14 @@ export class Deployment {
           session,
           stream_url: this.stream(session),
           token: `the-token-of-${session}`,
-          grant: this.grant(body.mapping, body.client_key),
+          grant: this.grant(body.service, body.client_key),
           tunnel_key: tunnelKey(),
         });
       }
       case "/grants": {
         if (!known()) return noSuchSession();
         const { key } = this.#clients.get(body.session);
-        return answer(201, { grant: this.grant(body.mapping, key) });
+        return answer(201, { grant: this.grant(body.service, key) });
       }
       case "/resume":
         if (!known() || this.over.has(body.session)) {
@@ -384,7 +384,7 @@ export class Deployment {
       tunnel: "tunnel-1",
       key: base64url(KEY),
       grant_keys: this.keys,
-      mappings: [...this.mappings.keys()],
+      services: [...this.services.keys()],
     });
     const waiting = [];
     let wanted = false;
@@ -405,7 +405,7 @@ export class Deployment {
     entry.driver = new Driver(core, (happened) => {
       switch (happened.type) {
         case "opened":
-          return this.#carry(happened.stream, happened.mapping);
+          return this.#carry(happened.stream, happened.service);
         case "event":
           if (happened.event.type === "grant_keys_needed") {
             core.grantKeys(this.keys);
@@ -428,10 +428,10 @@ export class Deployment {
     entry.driver.connect(ws, "the-agents-token");
   }
 
-  /** Connects a stream that a client opened to where its mapping leads. */
-  #carry(stream, mapping) {
+  /** Connects a stream that a client opened to where its service leads. */
+  #carry(stream, service) {
     const tunnelStream = new TunnelStream(stream);
-    const port = this.mappings.get(mapping);
+    const port = this.services.get(service);
     const socket = tcp({ host: "127.0.0.1", port, allowHalfOpen: true });
     socket.on("error", () => tunnelStream.destroy());
     tunnelStream.on("error", () => socket.resetAndDestroy());
@@ -459,7 +459,7 @@ export class Deployment {
     };
   }
 
-  /** Adds a mapping to the test app's echo, as a command at the box does. */
+  /** Adds a service at the test app's echo, as a command at the box does. */
   async mapsToEcho(name) {
     const app = createTcpServer({ allowHalfOpen: true }, (socket) => {
       socket.on("error", () => {});
@@ -467,12 +467,12 @@ export class Deployment {
     });
     await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
     this.#apps.push(app);
-    this.mappings.set(name, app.address().port);
+    this.services.set(name, app.address().port);
   }
 
-  /** Adds a mapping to a port of this machine, as a command at the box does. */
+  /** Adds a service to a port of this machine, as a command at the box does. */
   mapsTo(name, port) {
-    this.mappings.set(name, port);
+    this.services.set(name, port);
   }
 
   /** The connections of each session are lost, and it goes on. */

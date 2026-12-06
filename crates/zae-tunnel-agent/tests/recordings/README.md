@@ -4,13 +4,15 @@ What crosses between the agent and AWS's services, and between it and the broker
 
 These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04, and `key-changed.jsonl` and `key-not-taken.jsonl`, which are of a live run on 2026-12-05, US Eastern (00:06Z to 00:09Z on 2026-12-06; the last section). To replace them, run it again as below.
 
+`report.jsonl` was edited by hand on 2026-12-06, in #149: its request's `mappings` is `services`, as the agent now sends it, and nothing else of it changed.
+
 | File                  | What crossed                                                                                                                                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `register.jsonl`      | A registration                                                                                                                                                                                                                  |
 | `code-used.jsonl`     | A registration with a code that was used                                                                                                                                                                                        |
 | `online.jsonl`        | A run of the agent with one tunnel                                                                                                                                                                                              |
 | `session.jsonl`       | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
-| `report.jsonl`        | A report to the broker of a tunnel with one mapping                                                                                                                                                                             |
+| `report.jsonl`        | A report to the broker of a tunnel with one service                                                                                                                                                                             |
 | `deregister.jsonl`    | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
 | `key-changed.jsonl`   | AWS taking the public half of a node's new key, as the node asks with its old key                                                                                                                                               |
 | `key-not-taken.jsonl` | AWS refusing the credentials of a node asked for with the key it had before AWS took another                                                                                                                                    |
@@ -34,7 +36,7 @@ ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel r
 
 # The tunnel's name is the one its code was for. The port is in the recording, and in the
 # tests that read it.
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home web 8080
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service add home web 8080
 
 # Ctrl+C after it prints that the tunnel is online and `zae-tunnel tunnels` no longer
 # says that it is not registered yet.

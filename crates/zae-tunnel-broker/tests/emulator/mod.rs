@@ -330,7 +330,7 @@ impl Deployment {
         answer.body["code"].as_str().unwrap().parse().unwrap()
     }
 
-    /// The tunnels a person is listed, each as its name and its mappings.
+    /// The tunnels a person is listed, each as its name and its services.
     pub async fn list(&self, person: &str) -> Vec<Value> {
         let answer = self.call(person, "GET", "/tunnels", &Value::Null).await;
         assert_eq!(answer.status, 200, "{answer:?}");
@@ -435,12 +435,12 @@ impl Deployment {
         self.change(code, person, "protocols", all).await;
     }
 
-    /// Reports the mappings of a tunnel's box.
-    pub async fn report_mappings(&self, code: &RegistrationCode, person: &str, names: &[&str]) {
-        let mapping = |name: &&str| json!({"name": name, "host": "127.0.0.1", "port": 8080});
-        let mappings: Vec<_> = names.iter().map(mapping).collect();
-        let mappings = serde_dynamo::to_attribute_value(mappings).unwrap();
-        self.change(code, person, "mappings", mappings).await;
+    /// Reports the services of a tunnel's box.
+    pub async fn report_services(&self, code: &RegistrationCode, person: &str, names: &[&str]) {
+        let service = |name: &&str| json!({"name": name, "host": "127.0.0.1", "port": 8080});
+        let services: Vec<_> = names.iter().map(service).collect();
+        let services = serde_dynamo::to_attribute_value(services).unwrap();
+        self.change(code, person, "services", services).await;
     }
 
     /// Sets a member of a tunnel's record.
@@ -477,23 +477,23 @@ impl Deployment {
         self.register_as(code, person, "web").await;
     }
 
-    /// The same, with a name for its mapping.
-    pub async fn register_as(&self, code: &RegistrationCode, person: &str, mapping: &str) {
+    /// The same, with a name for its service.
+    pub async fn register_as(&self, code: &RegistrationCode, person: &str, service: &str) {
         let text = |text: String| AttributeValue::S(text);
         self.dynamodb
             .update_item()
             .table_name(&self.table)
             .key("pk", text(format!("owner#user:{person}")))
             .key("sk", text(format!("tunnel#{}", code.name)))
-            .update_expression("SET kept = :node, mappings = :mappings")
+            .update_expression("SET kept = :node, services = :services")
             .condition_expression("id = :id")
             .expression_attribute_values(":id", text(code.tunnel.to_string()))
             .expression_attribute_values(":node", text("mi-0123456789abcdef0".into()))
             .expression_attribute_values(
-                ":mappings",
+                ":services",
                 AttributeValue::L(vec![AttributeValue::M(
                     [
-                        ("name".into(), text(mapping.into())),
+                        ("name".into(), text(service.into())),
                         ("host".into(), text("127.0.0.1".into())),
                         ("port".into(), AttributeValue::N("8080".into())),
                     ]

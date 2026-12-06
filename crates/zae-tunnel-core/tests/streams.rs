@@ -1,4 +1,4 @@
-//! Streams to the mappings of a tunnel, between two cores joined in memory.
+//! Streams to the services of a tunnel, between two cores joined in memory.
 
 mod two_cores;
 
@@ -24,7 +24,7 @@ use zae_tunnel_core::{
 };
 
 #[test]
-fn a_stream_to_a_mapping_carries_bytes_both_ways_and_its_end() {
+fn a_stream_to_a_service_carries_bytes_both_ways_and_its_end() {
     let mut cores = TwoTunnels::open(Settings::default());
 
     let stream = cores.client.open(cores.now, "web").unwrap();
@@ -34,7 +34,7 @@ fn a_stream_to_a_mapping_carries_bytes_both_ways_and_its_end() {
 
     let opened = Event::Opened {
         stream,
-        mapping: "web".into(),
+        service: "web".into(),
     };
     assert_eq!(cores.agent.events, [opened]);
     assert_eq!(cores.agent.read[&stream], b"a request");
@@ -75,10 +75,10 @@ fn each_end_says_what_it_supports_when_the_channel_opens() {
 
 /// Opens a stream that the agent is to refuse.
 #[track_caller]
-fn assert_refused(cores: &mut TwoTunnels, mapping: &str, reason: Refusal) {
+fn assert_refused(cores: &mut TwoTunnels, service: &str, reason: Refusal) {
     cores.client.events.clear();
     cores.agent.events.clear();
-    let stream = cores.client.open(cores.now, mapping).unwrap();
+    let stream = cores.client.open(cores.now, service).unwrap();
     cores.write_to(End::Client, stream, b"too soon");
     cores.run();
 
@@ -92,49 +92,49 @@ fn assert_refused(cores: &mut TwoTunnels, mapping: &str, reason: Refusal) {
 
 /// Opens a stream that the agent takes.
 #[track_caller]
-fn assert_opened(cores: &mut TwoTunnels, mapping: &str) -> StreamId {
+fn assert_opened(cores: &mut TwoTunnels, service: &str) -> StreamId {
     cores.agent.events.clear();
-    let stream = cores.client.open(cores.now, mapping).unwrap();
+    let stream = cores.client.open(cores.now, service).unwrap();
     cores.run();
-    let mapping = mapping.into();
-    assert_eq!(cores.agent.events, [Event::Opened { stream, mapping }]);
+    let service = service.into();
+    assert_eq!(cores.agent.events, [Event::Opened { stream, service }]);
     stream
 }
 
 #[test]
-fn a_mapping_the_session_holds_no_grant_for_is_not_allowed_whether_or_not_the_box_has_it() {
+fn a_service_the_session_holds_no_grant_for_is_not_allowed_whether_or_not_the_box_has_it() {
     let mut cores = TwoTunnels::open(Settings::default());
-    for mapping in ["db", "nothing", ""] {
-        assert_refused(&mut cores, mapping, Refusal::MappingNotAllowed);
+    for service in ["db", "nothing", ""] {
+        assert_refused(&mut cores, service, Refusal::ServiceNotAllowed);
     }
     assert_opened(&mut cores, "web");
 }
 
 #[test]
-fn a_mapping_the_tunnel_does_not_have_is_unknown_to_a_session_that_holds_a_grant_for_it() {
+fn a_service_the_tunnel_does_not_have_is_unknown_to_a_session_that_holds_a_grant_for_it() {
     let mut cores = TwoTunnels::open(Settings::default());
-    cores.mappings(&["db"]);
-    assert_refused(&mut cores, "web", Refusal::MappingUnknown);
+    cores.services(&["db"]);
+    assert_refused(&mut cores, "web", Refusal::ServiceUnknown);
 
-    cores.mappings(&["db", "web"]);
+    cores.services(&["db", "web"]);
     let stream = assert_opened(&mut cores, "web");
 
-    // The mappings change while a stream is open, which goes on.
-    cores.mappings(&[]);
-    assert_refused(&mut cores, "web", Refusal::MappingUnknown);
+    // The services change while a stream is open, which goes on.
+    cores.services(&[]);
+    assert_refused(&mut cores, "web", Refusal::ServiceUnknown);
     cores.write_to(End::Client, stream, b"hello");
     cores.run();
     assert_eq!(cores.agent.read[&stream], b"hello");
 }
 
 #[test]
-fn an_agents_driver_refuses_a_stream_to_a_mapping_that_its_box_just_removed() {
+fn an_agents_driver_refuses_a_stream_to_a_service_that_its_box_just_removed() {
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = cores.client.open(cores.now, "web").unwrap();
     cores.run();
     cores.agent.events.clear();
 
-    let unknown = Refusal::MappingUnknown;
+    let unknown = Refusal::ServiceUnknown;
     let refused = cores.agent.tunnel.refuse(time(cores.now), stream, unknown);
     cores.agent.poll(cores.now);
     cores.run();
@@ -154,7 +154,7 @@ fn an_agents_driver_refuses_a_stream_to_a_mapping_that_its_box_just_removed() {
 fn only_an_agent_refuses_a_stream_and_only_one_that_it_has() {
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = cores.client.open(cores.now, "web").unwrap();
-    let (now, unknown) = (time(cores.now), Refusal::MappingUnknown);
+    let (now, unknown) = (time(cores.now), Refusal::ServiceUnknown);
 
     let by_the_client = cores.client.tunnel.refuse(now, stream, unknown);
     let before_it_is_there = cores.agent.tunnel.refuse(now, stream, unknown);
@@ -164,7 +164,7 @@ fn only_an_agent_refuses_a_stream_and_only_one_that_it_has() {
 }
 
 #[test]
-fn a_stream_to_a_mapping_whose_grant_ran_out_by_the_clock_is_refused() {
+fn a_stream_to_a_service_whose_grant_ran_out_by_the_clock_is_refused() {
     let mut cores = TwoTunnels::open(Settings::default());
     cores.now = EXPIRES * 1000 - 1;
     let stream = assert_opened(&mut cores, "web");
@@ -173,15 +173,15 @@ fn a_stream_to_a_mapping_whose_grant_ran_out_by_the_clock_is_refused() {
 
     cores.now += 1;
     assert_refused(&mut cores, "web", Refusal::GrantExpired);
-    // Whether the box has the mapping is not said.
-    cores.mappings(&[]);
+    // Whether the box has the service is not said.
+    cores.services(&[]);
     assert_refused(&mut cores, "web", Refusal::GrantExpired);
-    assert_refused(&mut cores, "db", Refusal::MappingNotAllowed);
+    assert_refused(&mut cores, "db", Refusal::ServiceNotAllowed);
 }
 
-/// What names a mapping at the beginning of a stream.
-fn name(mapping: &str) -> Vec<u8> {
-    [&[mapping.len() as u8], mapping.as_bytes()].concat()
+/// What names a service at the beginning of a stream.
+fn name(service: &str) -> Vec<u8> {
+    [&[service.len() as u8], service.as_bytes()].concat()
 }
 
 #[test]
@@ -192,15 +192,15 @@ fn a_refusal_is_a_message_on_the_reserved_stream() {
     raw.read(reserved);
 
     // The streams of ids 3 and 5.
-    for (mapping, reason) in [
-        ("db", "\"mapping_not_allowed\""),
-        ("web", "\"mapping_unknown\""),
+    for (service, reason) in [
+        ("db", "\"service_not_allowed\""),
+        ("web", "\"service_unknown\""),
     ] {
-        let none = Input::Mappings(BTreeSet::new());
+        let none = Input::Services(BTreeSet::new());
         raw.core.handle(raw.now, none);
         let stream = raw.mux.open().unwrap();
-        raw.write(stream, &name(mapping));
-        let id = if mapping == "db" { 3 } else { 5 };
+        raw.write(stream, &name(service));
+        let id = if service == "db" { 3 } else { 5 };
         let body = [&[0, 0, 0, id], reason.as_bytes()].concat();
         let message = [&[4, 0, body.len() as u8], &body[..]].concat();
         assert_eq!(raw.read(reserved), message);
@@ -208,16 +208,16 @@ fn a_refusal_is_a_message_on_the_reserved_stream() {
 }
 
 #[test]
-fn a_stream_to_a_second_mapping_opens_after_a_further_grant_and_shares_the_session() {
+fn a_stream_to_a_second_service_opens_after_a_further_grant_and_shares_the_session() {
     let mut cores = TwoTunnels::open(Settings::default());
     let web = assert_opened(&mut cores, "web");
-    assert_refused(&mut cores, "db", Refusal::MappingNotAllowed);
+    assert_refused(&mut cores, "db", Refusal::ServiceNotAllowed);
 
     let grant = broker().sign(&cores.grant_for("db"));
     assert_eq!(cores.further_grant(&grant), Ok(()));
     cores.run();
     let granted = Event::Granted {
-        mapping: "db".into(),
+        service: "db".into(),
     };
     assert_eq!(cores.client.events[1..], [granted]);
 
@@ -240,10 +240,10 @@ fn a_stream_to_a_second_mapping_opens_after_a_further_grant_and_shares_the_sessi
 }
 
 #[test]
-fn a_client_knows_which_mappings_its_agent_holds_a_grant_for_that_has_not_run_out() {
+fn a_client_knows_which_services_its_agent_holds_a_grant_for_that_has_not_run_out() {
     let mut cores = TwoTunnels::open(Settings::default());
-    let held = |cores: &mut TwoTunnels, mapping: &str| {
-        cores.client.tunnel.holds_grant(time(cores.now), mapping)
+    let held = |cores: &mut TwoTunnels, service: &str| {
+        cores.client.tunnel.holds_grant(time(cores.now), service)
     };
     assert!(held(&mut cores, "web"));
     assert!(!held(&mut cores, "db"));
@@ -298,12 +298,12 @@ fn a_further_grant_that_expired_is_refused_with_its_reason_and_the_session_stays
     further_grant(&mut cores, &broker().sign(&grant));
 
     let refused = Event::GrantRefused {
-        mapping: "db".into(),
+        service: "db".into(),
         reason: Refusal::GrantExpired,
     };
     assert_eq!(cores.client.events, [refused]);
     assert_eq!(cores.agent.events, []);
-    assert_refused(&mut cores, "db", Refusal::MappingNotAllowed);
+    assert_refused(&mut cores, "db", Refusal::ServiceNotAllowed);
     assert_opened(&mut cores, "web");
 }
 
@@ -321,10 +321,10 @@ fn a_further_grant_for_another_protocol_is_refused_with_its_reason_and_the_sessi
     raw.read(reserved);
 
     let protocol = Protocol::Unknown("TLS_1_3".into());
-    let mapping = "db".into();
+    let service = "db".into();
     let grant = Grant {
         protocol,
-        mapping,
+        service,
         ..raw_grant()
     };
     raw.write(reserved, &message(2, broker().sign(&grant).as_bytes()));
@@ -341,7 +341,7 @@ fn a_further_grant_for_another_protocol_is_refused_with_its_reason_and_the_sessi
     raw.write(stream, &name("db"));
     let opened = Event::Opened {
         stream,
-        mapping: "db".into(),
+        service: "db".into(),
     };
     assert_eq!(raw.core.events[1..], [opened]);
 }
@@ -433,11 +433,11 @@ fn the_agent_asks_for_fresh_keys_for_a_further_grant_and_its_streams_go_on_meanw
     let mut brokers = vec![broker(), Broker::new("key-2", 2)];
     cores.grant_keys(keys(&brokers));
     cores.run();
-    let granted = |mapping: &str| Event::Granted {
-        mapping: mapping.into(),
+    let granted = |service: &str| Event::Granted {
+        service: service.into(),
     };
     let refused = Event::GrantRefused {
-        mapping: "web".into(),
+        service: "web".into(),
         reason: Refusal::GrantExpired,
     };
     assert_eq!(cores.client.events, [granted("db"), refused]);
@@ -536,9 +536,9 @@ fn an_end_passes_over_a_message_of_a_type_it_does_not_know() {
     for kind in [0, 2, 5, 255] {
         let (mut raw, reserved) = raw_agent_open();
         let stream = raw.core.open(raw.now, "web").unwrap();
-        let refused = message(4, b"\x00\x00\x00\x03\"mapping_unknown\"");
+        let refused = message(4, b"\x00\x00\x00\x03\"service_unknown\"");
         raw.write(reserved, &[message(kind, b"abc"), refused].concat());
-        let reason = Refusal::MappingUnknown;
+        let reason = Refusal::ServiceUnknown;
         assert_eq!(raw.core.events, [Event::Refused { stream, reason }]);
     }
 }
@@ -547,12 +547,12 @@ fn an_end_passes_over_a_message_of_a_type_it_does_not_know() {
 fn a_message_that_comes_byte_by_byte_is_taken_when_it_is_whole() {
     let (mut raw, reserved) = raw_agent_open();
     let stream = raw.core.open(raw.now, "web").unwrap();
-    let refused = message(4, b"\x00\x00\x00\x03\"mapping_unknown\"");
+    let refused = message(4, b"\x00\x00\x00\x03\"service_unknown\"");
     for byte in &refused {
         assert_eq!(raw.core.events, []);
         raw.write(reserved, &[*byte]);
     }
-    let reason = Refusal::MappingUnknown;
+    let reason = Refusal::ServiceUnknown;
     assert_eq!(raw.core.events, [Event::Refused { stream, reason }]);
 }
 
@@ -563,7 +563,7 @@ fn a_refusal_of_a_stream_that_is_not_open_changes_nothing() {
     raw.core.reset(raw.now, over);
     let open = raw.core.open(raw.now, "web").unwrap();
     for id in [0, 1, 2, 3, 7] {
-        let body = [&[0, 0, 0, id], &b"\"mapping_unknown\""[..]].concat();
+        let body = [&[0, 0, 0, id], &b"\"service_unknown\""[..]].concat();
         raw.write(reserved, &message(4, &body));
     }
     assert_eq!(raw.core.events, []);
@@ -586,7 +586,7 @@ fn a_message_that_cannot_be_read_ends_the_channel() {
 
     let (mut raw, reserved) = raw_agent_open();
     let grant = Grant {
-        mapping: "db".into(),
+        service: "db".into(),
         ..grant(raw.core.tunnel.client_key().unwrap())
     };
     let sent = raw.core.further_grant(raw.now, &broker().sign(&grant));
@@ -759,7 +759,7 @@ fn nothing_that_a_stranger_opens_comes_out() {
 }
 
 #[test]
-fn a_stream_is_opened_when_its_mappings_name_is_whole() {
+fn a_stream_is_opened_when_its_services_name_is_whole() {
     let (mut raw, _) = raw_client_open();
     let stream = raw.mux.open().unwrap();
     for byte in name("web") {
@@ -772,7 +772,7 @@ fn a_stream_is_opened_when_its_mappings_name_is_whole() {
     }
     let opened = Event::Opened {
         stream,
-        mapping: "web".into(),
+        service: "web".into(),
     };
     assert_eq!(raw.core.events, [opened]);
     assert_eq!(raw.core.read.get(&stream), None);
@@ -784,7 +784,7 @@ fn a_stream_is_opened_when_its_mappings_name_is_whole() {
 }
 
 #[test]
-fn a_stream_that_ends_before_its_mappings_name_is_whole_is_reset() {
+fn a_stream_that_ends_before_its_services_name_is_whole_is_reset() {
     for sent in [&b""[..], b"\x03we"] {
         let (mut raw, _) = raw_client_open();
         let stream = raw.mux.open().unwrap();
@@ -804,11 +804,11 @@ fn a_stream_that_ends_before_its_mappings_name_is_whole_is_reset() {
 }
 
 #[test]
-fn a_name_that_is_not_utf_8_is_no_mappings() {
+fn a_name_that_is_not_utf_8_is_no_services() {
     let (mut raw, reserved) = raw_client_open();
     let stream = raw.mux.open().unwrap();
     raw.write(stream, b"\x03w\xffb");
-    let body = [&[0, 0, 0, 3], &b"\"mapping_not_allowed\""[..]].concat();
+    let body = [&[0, 0, 0, 3], &b"\"service_not_allowed\""[..]].concat();
     assert_eq!(raw.read(reserved), message(4, &body));
     assert_eq!(raw.core.events, []);
 }
@@ -834,7 +834,7 @@ fn a_call_that_cannot_be_made_changes_nothing() {
     let mut cores = TwoTunnels::open(Settings::default());
     let long = "m".repeat(256);
     let open = cores.client.open(cores.now, &long);
-    assert_eq!(open, Err(CallError::MappingName));
+    assert_eq!(open, Err(CallError::ServiceName));
     for grant in [
         "no grant at all".into(),
         broker().sign(&Grant {
@@ -852,10 +852,10 @@ fn a_call_that_cannot_be_made_changes_nothing() {
 }
 
 #[test]
-fn a_mappings_name_may_be_255_bytes_long() {
+fn a_services_name_may_be_255_bytes_long() {
     let mut cores = TwoTunnels::open(Settings::default());
     let long = "m".repeat(255);
-    cores.mappings(&[&long]);
+    cores.services(&[&long]);
     let grant = broker().sign(&cores.grant_for(&long));
     further_grant(&mut cores, &grant);
     assert_opened(&mut cores, &long);
@@ -1225,10 +1225,10 @@ fn a_stream_that_is_not_read_stalls_no_other_and_is_held_up_itself() {
     }
 }
 
-/// A grant of the raw client's for a mapping, as a message.
-fn grant_message(mapping: &str, expires: u64) -> Vec<u8> {
+/// A grant of the raw client's for a service, as a message.
+fn grant_message(service: &str, expires: u64) -> Vec<u8> {
     let grant = Grant {
-        mapping: mapping.into(),
+        service: service.into(),
         expires,
         ..raw_grant()
     };
@@ -1236,7 +1236,7 @@ fn grant_message(mapping: &str, expires: u64) -> Vec<u8> {
 }
 
 #[test]
-fn a_session_holds_grants_for_256_mappings_and_no_more() {
+fn a_session_holds_grants_for_256_services_and_no_more() {
     let (mut raw, reserved) = raw_client_open();
     for count in 1..256 {
         raw.write(reserved, &grant_message(&format!("m{count}"), EXPIRES));
@@ -1292,7 +1292,7 @@ fn no_more_than_256_further_grants_wait_for_an_answer() {
 
     raw.write(reserved, &message(3, b""));
     let granted = Event::Granted {
-        mapping: "web".into(),
+        service: "web".into(),
     };
     assert_eq!(raw.core.events, [granted]);
     assert_eq!(raw.core.further_grant(raw.now, &grant), Ok(()));
@@ -1360,7 +1360,7 @@ fn refusals_that_a_client_does_not_read_wait_and_come_when_it_does() {
     }
     assert!(read.len() > 300 * 1024, "{}", read.len());
     // Each of those that are open was refused, or had no place.
-    let reason = b"\"mapping_not_allowed\"";
+    let reason = b"\"service_not_allowed\"";
     for message in read.chunks(3 + 4 + reason.len()) {
         assert_eq!(message[..3], [4, 0, 25]);
         assert_eq!(&message[7..], reason);
@@ -1410,9 +1410,9 @@ fn a_client_that_reads_no_refusals_and_goes_away_is_not_pinged() {
 #[test]
 fn a_client_whose_further_grants_are_not_read_goes_on_with_its_streams() {
     let (mut raw, _) = raw_agent_open();
-    let mapping = "m".repeat(40_000);
+    let service = "m".repeat(40_000);
     let grant = Grant {
-        mapping,
+        service,
         ..grant(raw.core.tunnel.client_key().unwrap())
     };
     let grant = broker().sign(&grant);
@@ -1470,7 +1470,7 @@ fn a_hostile_peer_inside_the_channel_does_not_break_a_core() {
                     frame(0, 0, 1, &message(2, grant.as_bytes()))
                 }
                 10..20 => {
-                    let body = [&[0, 0, 0, stream as u8], &b"\"mapping_unknown\""[..]].concat();
+                    let body = [&[0, 0, 0, stream as u8], &b"\"service_unknown\""[..]].concat();
                     frame(0, 0, 1, &message(4 + below(2) as u8, &body))
                 }
                 // It cannot be read, or answers nothing.
@@ -1527,9 +1527,9 @@ fn a_hostile_peer_inside_the_channel_does_not_break_a_core() {
     assert!(refused > 10, "{refused} refused");
 }
 
-/// The agent would end the session, and the streams of all the other mappings.
+/// The agent would end the session, and the streams of all the other services.
 #[test]
-fn a_client_asks_for_no_more_mappings_than_a_session_holds_grants_for() {
+fn a_client_asks_for_no_more_services_than_a_session_holds_grants_for() {
     let mut cores = TwoTunnels::open(Settings::default());
     for count in 1..256 {
         let grant = broker().sign(&cores.grant_for(&format!("m{count}")));
@@ -1541,7 +1541,7 @@ fn a_client_asks_for_no_more_mappings_than_a_session_holds_grants_for() {
         cores.further_grant(&one_more),
         Err(CallError::TooManyGrants)
     );
-    // For a mapping that it has a grant for, it is not one more.
+    // For a service that it has a grant for, it is not one more.
     let again = broker().sign(&cores.grant_for("m1"));
     assert_eq!(cores.further_grant(&again), Ok(()));
     cores.run();
@@ -1564,18 +1564,18 @@ fn a_grant_that_was_refused_is_none_of_those_the_session_holds() {
     // The agent's clock is ahead of the client's.
     cores.agent.poll(START + 2000);
     for count in 1..256 {
-        let mapping = format!("m{count}");
+        let service = format!("m{count}");
         let grant = Grant {
             expires: START / 1000 + 1,
-            ..cores.grant_for(&mapping)
+            ..cores.grant_for(&service)
         };
         further_grant(&mut cores, &broker().sign(&grant));
         let reason = Refusal::GrantExpired;
-        let refused = Event::GrantRefused { mapping, reason };
+        let refused = Event::GrantRefused { service, reason };
         assert_eq!(cores.client.events, [refused]);
     }
     let grant = broker().sign(&cores.grant_for("m256"));
     further_grant(&mut cores, &grant);
-    let mapping = "m256".into();
-    assert_eq!(cores.client.events, [Event::Granted { mapping }]);
+    let service = "m256".into();
+    assert_eq!(cores.client.events, [Event::Granted { service }]);
 }

@@ -1,4 +1,4 @@
-//! The mappings of a tunnel, which its box decides.
+//! The services of a tunnel, which its box decides.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,15 +12,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
-use zae_tunnel_types::{Host, LocalTarget, MappingName, Mappings, MappingsError};
+use zae_tunnel_types::{Host, LocalTarget, ServiceName, Services, ServicesError};
 
 use crate::error::words;
 
-/// The file of a tunnel's mappings, in the tunnel's own folder.
-const MAPPINGS: &str = "mappings.json";
+/// The file of a tunnel's services, in the tunnel's own folder.
+const SERVICES: &str = "services.json";
 
 /// What whoever reads or writes that file holds meanwhile.
-const LOCK: &str = "mappings.lock";
+const LOCK: &str = "services.lock";
 
 /// What a session's document says a port is for, where a client has connections to carry
 /// to it.
@@ -32,7 +32,7 @@ const NO_PORT: &str = "1";
 /// The box itself, by the names that a target has for it.
 const THIS_BOX: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
-/// The box's own list of a tunnel's mappings: the one that the tunnel is served by,
+/// The box's own list of a tunnel's services: the one that the tunnel is served by,
 /// whatever the broker's copy says.
 ///
 /// It is a file that only its user can read, and that nothing but a command on the box
@@ -40,25 +40,25 @@ const THIS_BOX: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 ///
 /// # Plain access
 ///
-/// It also says to which mappings a plain session leads, as AWS's own client opens one.
+/// It also says to which services a plain session leads, as AWS's own client opens one.
 /// **Plain access skips the encryption and the grant**: AWS can read and alter what such
 /// a session carries, and whoever the AWS account lets start a session to the box reaches
-/// the mapping. It is off for a mapping until [`set_plain`](OwnList::set_plain) turns it
-/// on, and again after the mapping was removed. No list of [`Mappings`] holds it, so
+/// the service. It is off for a service until [`set_plain`](OwnList::set_plain) turns it
+/// on, and again after the service was removed. No list of [`Services`] holds it, so
 /// neither a report to the broker nor anything that the broker says or adds does.
 ///
-/// A plain session names its mapping with the properties that its document, of type
+/// A plain session names its service with the properties that its document, of type
 /// `Port`, has for the session. Their `type` has to be `LocalPortForwarding`.
 ///
 /// - A `portNumber` of `1` and no `host`, which is what a deployment's own session
-///   document says, name the one mapping of the tunnel that has plain access.
-/// - Any other `portNumber`, with the `host` if there is one, names the mapping with that
+///   document says, name the one service of the tunnel that has plain access.
+/// - Any other `portNumber`, with the `host` if there is one, names the service with that
 ///   target, as in AWS's own documents `AWS-StartPortForwardingSession` and
 ///   `AWS-StartPortForwardingSessionToRemoteHost`. With no host it is a port of the box,
 ///   whose names `127.0.0.1`, `localhost` and `::1` are one here.
 ///
-/// Only a mapping with plain access is named, and only where one alone is. Nothing that a
-/// session says is connected to: that is the mapping's own target.
+/// Only a service with plain access is named, and only where one alone is. Nothing that a
+/// session says is connected to: that is the service's own target.
 ///
 /// A plain session outlives a short drop of the box's network: the agent asks AWS for
 /// another channel, and the app's connections go on, as far as AWS's own client lets
@@ -78,27 +78,27 @@ pub struct OwnList {
 /// What the file holds.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Kept {
-    mappings: Mappings,
+    services: Services,
     /// Those with plain access.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    plain: BTreeSet<MappingName>,
+    plain: BTreeSet<ServiceName>,
 }
 
 impl Kept {
-    /// What says nothing of a mapping that is not there.
+    /// What says nothing of a service that is not there.
     fn tidy(&mut self) {
-        let Kept { mappings, plain } = self;
-        plain.retain(|name| mappings.target(name.as_str()).is_some());
+        let Kept { services, plain } = self;
+        plain.retain(|name| services.target(name.as_str()).is_some());
     }
 }
 
 /// Why a list is not read, or not changed.
 #[derive(Debug)]
 pub enum OwnListError {
-    /// What is there is no list of mappings, and why.
+    /// What is there is no list of services, and why.
     Unreadable(String),
     /// What is asked of it cannot be done.
-    Refused(MappingsError),
+    Refused(ServicesError),
     Files(io::Error),
 }
 
@@ -111,22 +111,22 @@ impl OwnList {
     }
 
     /// The list as it stands now. It is empty where none was made.
-    pub fn read(&self) -> Result<Mappings, OwnListError> {
+    pub fn read(&self) -> Result<Services, OwnListError> {
         let _lock = self.lock_shared();
-        Ok(self.read_locked()?.mappings)
+        Ok(self.read_locked()?.services)
     }
 
-    /// The mappings that have plain access, as the list stands now.
-    pub fn read_plain(&self) -> Result<BTreeSet<MappingName>, OwnListError> {
+    /// The services that have plain access, as the list stands now.
+    pub fn read_plain(&self) -> Result<BTreeSet<ServiceName>, OwnListError> {
         let _lock = self.lock_shared();
         Ok(self.read_locked()?.plain)
     }
 
-    /// Turns plain access to a mapping on or off, and returns the mapping's target.
-    pub fn set_plain(&self, name: &MappingName, on: bool) -> Result<LocalTarget, OwnListError> {
+    /// Turns plain access to a service on or off, and returns the service's target.
+    pub fn set_plain(&self, name: &ServiceName, on: bool) -> Result<LocalTarget, OwnListError> {
         self.change_kept(|kept| {
-            let target = kept.mappings.target(name.as_str()).cloned();
-            let target = target.ok_or_else(|| MappingsError::Missing(name.clone()))?;
+            let target = kept.services.target(name.as_str()).cloned();
+            let target = target.ok_or_else(|| ServicesError::Missing(name.clone()))?;
             match on {
                 true => kept.plain.insert(name.clone()),
                 false => kept.plain.remove(name),
@@ -139,14 +139,14 @@ impl OwnList {
     /// between what is read of it and what is written.
     pub fn change<T>(
         &self,
-        change: impl FnOnce(&mut Mappings) -> Result<T, MappingsError>,
+        change: impl FnOnce(&mut Services) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
-        self.change_kept(|kept| change(&mut kept.mappings))
+        self.change_kept(|kept| change(&mut kept.services))
     }
 
     fn change_kept<T>(
         &self,
-        change: impl FnOnce(&mut Kept) -> Result<T, MappingsError>,
+        change: impl FnOnce(&mut Kept) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
         // It makes no folder, which is the tunnel's registration's.
         let mut options = File::options();
@@ -166,7 +166,7 @@ impl OwnList {
 
     fn change_locked<T>(
         &self,
-        change: impl FnOnce(&mut Kept) -> Result<T, MappingsError>,
+        change: impl FnOnce(&mut Kept) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
         let mut kept = self.read_locked()?;
         let changed = change(&mut kept).map_err(OwnListError::Refused)?;
@@ -175,41 +175,41 @@ impl OwnList {
         Ok(changed)
     }
 
-    /// Where to connect for a mapping, by the list as it stands now. The name may be any
+    /// Where to connect for a service, by the list as it stands now. The name may be any
     /// text. This is what a driver asks for a stream that its core lets through.
     pub fn target(&self, name: &str) -> Option<LocalTarget> {
-        self.served().mappings.target(name).cloned()
+        self.served().services.target(name).cloned()
     }
 
-    /// The names of the mappings that there are now, which a core takes.
+    /// The names of the services that there are now, which a core takes.
     pub fn names(&self) -> BTreeSet<String> {
-        self.served().mappings.names()
+        self.served().services.names()
     }
 
-    /// The mapping that a plain session leads to whose document has these properties, if
+    /// The service that a plain session leads to whose document has these properties, if
     /// it leads to any: see [Plain access](OwnList#plain-access).
-    pub fn plain_mapping(&self, properties: &BTreeMap<String, String>) -> Option<MappingName> {
+    pub fn plain_service(&self, properties: &BTreeMap<String, String>) -> Option<ServiceName> {
         let named = Named::read(properties)?;
-        let Kept { mappings, plain } = self.served();
+        let Kept { services, plain } = self.served();
         let mut all = plain.into_iter().filter(|name| {
-            let target = mappings.target(name.as_str());
+            let target = services.target(name.as_str());
             target.is_some_and(|target| named.is(target))
         });
         let one = all.next()?;
         all.next().is_none().then_some(one)
     }
 
-    /// Where to connect for a plain session that led to a mapping, by the list as it
-    /// stands now. There is nowhere once the mapping has no plain access, or a target that
+    /// Where to connect for a plain session that led to a service, by the list as it
+    /// stands now. There is nowhere once the service has no plain access, or a target that
     /// is another than the session named.
     pub fn plain_target(
         &self,
-        name: &MappingName,
+        name: &ServiceName,
         properties: &BTreeMap<String, String>,
     ) -> Option<LocalTarget> {
         let named = Named::read(properties)?;
-        let Kept { mappings, plain } = self.served();
-        let target = mappings.target(name.as_str())?;
+        let Kept { services, plain } = self.served();
+        let target = services.target(name.as_str())?;
         let leads = plain.contains(name) && named.is(target);
         leads.then(|| target.clone())
     }
@@ -223,8 +223,8 @@ impl OwnList {
     }
 
     /// The list as it stands now, with no wait: `None` while it is being changed.
-    pub(crate) fn look(&self) -> Option<Result<Mappings, OwnListError>> {
-        Some(self.look_kept()?.map(|kept| kept.mappings))
+    pub(crate) fn look(&self) -> Option<Result<Services, OwnListError>> {
+        Some(self.look_kept()?.map(|kept| kept.services))
     }
 
     fn look_kept(&self) -> Option<Result<Kept, OwnListError>> {
@@ -263,13 +263,13 @@ impl OwnList {
     }
 
     fn read_file(&self) -> Result<Kept, OwnListError> {
-        let file = self.folder.join(MAPPINGS);
+        let file = self.folder.join(SERVICES);
         let unreadable =
             |why: String| OwnListError::Unreadable(format!("{}: {why}", file.display()));
         let mut kept = match fs::read(&file) {
             Ok(text) => serde_json::from_slice::<Kept>(&text).map_err(|error| {
                 let why = words(&error.to_string());
-                unreadable(format!("not a list of mappings of this release: {why}"))
+                unreadable(format!("not a list of services of this release: {why}"))
             })?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Kept::default(),
             Err(error) => return Err(unreadable(error.to_string())),
@@ -281,7 +281,7 @@ impl OwnList {
     fn write(&self, kept: &Kept) -> io::Result<()> {
         let mut draft = Draft::new(&self.folder)?;
         draft.write(&serde_json::to_vec(kept)?)?;
-        draft.keep(&self.folder.join(MAPPINGS))
+        draft.keep(&self.folder.join(SERVICES))
     }
 
     fn last(&self) -> MutexGuard<'_, Kept> {
@@ -291,7 +291,7 @@ impl OwnList {
 
 /// What a plain session's properties name.
 enum Named {
-    /// The one mapping that has plain access.
+    /// The one service that has plain access.
     Only,
     Target {
         /// The box itself where there is none.

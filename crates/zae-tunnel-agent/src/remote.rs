@@ -25,7 +25,7 @@ const KEYS: &str = "/.well-known/jwks.json";
 
 /// AWS's services and the brokers, or what stands in for them on this machine.
 #[derive(Clone)]
-pub struct Service {
+pub struct Remote {
     http: Http,
     /// In place of AWS's own addresses, and the brokers'.
     address: Option<String>,
@@ -56,10 +56,10 @@ pub(crate) enum Channel<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotThisMachine;
 
-impl Service {
+impl Remote {
     /// AWS's.
-    pub fn aws() -> Result<Service, Error> {
-        Ok(Service {
+    pub fn aws() -> Result<Remote, Error> {
+        Ok(Remote {
             http: Http::new(&user_agent())?,
             address: None,
             recorder: None,
@@ -69,12 +69,12 @@ impl Service {
     /// This one on a stand-in, in place of the brokers too, whose address is as
     /// `http://127.0.0.1:8080`. It is on this machine, since what goes to it is not
     /// encrypted.
-    pub fn at(self, address: &str) -> Result<Service, NotThisMachine> {
+    pub fn at(self, address: &str) -> Result<Remote, NotThisMachine> {
         let authority = address.strip_prefix("http://").ok_or(NotThisMachine)?;
         let authority: http::uri::Authority = authority.parse().map_err(|_| NotThisMachine)?;
         let host = authority.host().trim_matches(['[', ']']);
         match host.parse::<IpAddr>() {
-            Ok(host) if host.is_loopback() => Ok(Service {
+            Ok(host) if host.is_loopback() => Ok(Remote {
                 address: Some(format!("http://{authority}")),
                 ..self
             }),
@@ -83,8 +83,8 @@ impl Service {
     }
 
     /// This one, with what crosses it recorded.
-    pub fn recorded(self, recorder: Recorder) -> Service {
-        Service {
+    pub fn recorded(self, recorder: Recorder) -> Remote {
+        Remote {
             recorder: Some(recorder),
             ..self
         }

@@ -18,15 +18,15 @@ use zae_tunnel_native::{
     Incoming, WebSocket,
     driver::{now, random},
 };
-use zae_tunnel_types::{Mappings, TunnelName, TunnelReport};
+use zae_tunnel_types::{Services, TunnelName, TunnelReport};
 
 use crate::{
     AGENT_VERSION, Error, Event, Report, Settings,
     clock::{Backoff, Moment, wait},
     error::words,
     node::{Node, platform},
+    remote::Channel,
     server::{Server, Started},
-    service::Channel,
     version::needed,
 };
 
@@ -57,13 +57,13 @@ pub(crate) struct Tunnel {
     server: Server,
     settings: Settings,
     report: Report,
-    /// The mappings that it has now, once the box's list was looked at.
-    mappings: watch::Receiver<Option<Mappings>>,
+    /// The services that it has now, once the box's list was looked at.
+    services: watch::Receiver<Option<Services>>,
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
     beaten: watch::Sender<bool>,
-    /// The last report that its broker took in this run, by its mappings and its date.
-    taken: Mutex<Option<(Mappings, u64)>>,
+    /// The last report that its broker took in this run, by its services and its date.
+    taken: Mutex<Option<(Services, u64)>>,
     serving: Arc<Semaphore>,
     closing: Semaphore,
 }
@@ -83,7 +83,7 @@ impl Tunnel {
         server: Server,
         settings: Settings,
         report: Report,
-        mappings: watch::Receiver<Option<Mappings>>,
+        services: watch::Receiver<Option<Services>>,
     ) -> Tunnel {
         Tunnel {
             name,
@@ -91,7 +91,7 @@ impl Tunnel {
             server,
             settings,
             report,
-            mappings,
+            services,
             state: Mutex::default(),
             beaten: watch::channel(false).0,
             taken: Mutex::default(),
@@ -165,13 +165,13 @@ impl Tunnel {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let Some((mappings, sent)) = taken else {
+        let Some((services, sent)) = taken else {
             return false;
         };
         let Ok(credentials) = self.node.credentials_for_broker().await else {
             return false;
         };
-        let asked = self.node.report(&credentials, mappings, sent).await;
+        let asked = self.node.report(&credentials, services, sent).await;
         matches!(asked, Err(Error::Refused { kind, .. }) if kind == "not_your_tunnel")
     }
 
@@ -183,7 +183,7 @@ impl Tunnel {
         let mut beaten = self.beaten.subscribe();
         // Its other end is this tunnel's, and stays.
         let _ = beaten.wait_for(|beaten| *beaten).await;
-        let mut mappings = self.mappings.clone();
+        let mut services = self.services.clone();
         let mut backoff = Backoff::new(self.settings.retry);
         let mut failed = 0;
         let mut told = None;
@@ -191,7 +191,7 @@ impl Tunnel {
         let mut sent = None;
         loop {
             // Who says what they are is gone, and the tunnel is about to stop.
-            let current = mappings.wait_for(Option::is_some).await;
+            let current = services.wait_for(Option::is_some).await;
             let Ok(current) = current.map(|current| current.clone().unwrap_or_default()) else {
                 return std::future::pending().await;
             };
@@ -230,12 +230,12 @@ impl Tunnel {
                         lowest = Some(needed.clone());
                         self.say(Event::UpdateNeeded { lowest: needed });
                     }
-                    mappings.changed().await
+                    services.changed().await
                 }
                 Err(error) => tokio::select! {
                     () = wait(backoff.next(self.settings.longest(&error))) => Ok(()),
                     // It may be what the broker refused.
-                    changed = mappings.changed() => changed,
+                    changed = services.changed() => changed,
                 },
             };
             if changed.is_err() {
@@ -279,7 +279,7 @@ impl Tunnel {
     async fn open(&self) -> Result<WebSocket, Error> {
         let instance_id = self.node.instance_id();
         let channel = Channel::Control { instance_id };
-        // In this order: the service has nowhere to send a session's start before.
+        // In this order: AWS has nowhere to send a session's start before.
         let mut socket = self.node.open(&channel).await?;
         let token = self.node.token(&channel).await?;
         let open = control::open(&token, AGENT_VERSION, platform(), &mut random);
@@ -342,7 +342,7 @@ impl Tunnel {
         }
     }
 
-    /// Acts on what the service says, and gives what to answer.
+    /// Acts on what AWS says, and gives what to answer.
     fn handle(self: &Arc<Tunnel>, event: control::Event, sessions: &mut Sessions) -> Option<Frame> {
         match event {
             control::Event::Started {

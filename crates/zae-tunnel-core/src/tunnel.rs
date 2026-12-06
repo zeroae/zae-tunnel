@@ -18,7 +18,7 @@
 //! # let broker = |client_key| {
 //! #     let grant = Grant {
 //! #         tunnel: "tunnel-1".into(),
-//! #         mapping: "web".into(),
+//! #         service: "web".into(),
 //! #         owner: "owner-1".into(),
 //! #         client_key,
 //! #         protocol: Protocol::NoiseIk,
@@ -42,8 +42,8 @@
 //! the broker vouched for it. To anyone else it says nothing: the driver closes
 //! the session when it has [`Event::Ended`], and logs the reason on the box.
 //!
-//! An open channel carries streams, each to a mapping of the tunnel that the client
-//! names. The agent's core has the client's grants and the mappings the tunnel has
+//! An open channel carries streams, each to a service of the tunnel that the client
+//! names. The agent's core has the client's grants and the services the tunnel has
 //! now, and tells its driver of the streams it lets through:
 //!
 //! ```no_run
@@ -80,10 +80,10 @@
 //! ([`Tunnel::close`]). How soon a driver may start another session is
 //! for a [`Backoff`](crate::Backoff) to say.
 //!
-//! A stream to another mapping needs a further grant first
+//! A stream to another service needs a further grant first
 //! ([`Tunnel::further_grant`]). While one is open, the client's core asks for a fresh grant
 //! in time ([`Event::GrantNeeded`]). A grant ends, and by its own clock the agent's core
-//! then holds the streams that lead to its mapping: nothing of them moves, either way. A
+//! then holds the streams that lead to its service: nothing of them moves, either way. A
 //! fresh grant lets them go on, as a client that slept past its grant gives one as it
 //! wakes. With none, the agent's core closes them once the client has had
 //! [`Settings::grace`] from when it was heard after the grant ended.
@@ -147,8 +147,8 @@ pub enum Role {
         key: SecretKey,
         /// The keys the broker signs grants with, as far as they are known.
         grant_keys: Keys,
-        /// The mappings the tunnel has, by their names.
-        mappings: BTreeSet<String>,
+        /// The services the tunnel has, by their names.
+        services: BTreeSet<String>,
     },
 }
 
@@ -194,8 +194,8 @@ pub struct Settings {
     /// #105): AWS's client says nothing while it carries nothing, so the agent cannot tell
     /// one that is quiet from one that is gone.
     pub away: Duration,
-    /// How long the client has, from when it is heard after a mapping's grant ran out, to
-    /// give a fresh one before the agent closes the mapping's streams. They move nothing
+    /// How long the client has, from when it is heard after a service's grant ran out, to
+    /// give a fresh one before the agent closes the service's streams. They move nothing
     /// meanwhile, so a client that slept past its grant asks for one as it wakes, and its
     /// streams go on. It is time for the client's sign-in to be renewed and the broker to
     /// answer.
@@ -224,8 +224,8 @@ pub enum Input<'a> {
     /// A WebSocket to the session's stream address is open.
     Connected { token: &'a str },
     /// The WebSocket closed, or the driver could not open one. It is the driver that
-    /// hears the service's side of a WebSocket, so a ping of the WebSocket's own that
-    /// the service does not answer is this too.
+    /// hears AWS's side of a WebSocket, so a ping of the WebSocket's own that
+    /// AWS does not answer is this too.
     Disconnected,
     /// The session is gone, as the broker says, or AWS's service outside the session.
     Lost,
@@ -239,8 +239,8 @@ pub enum Input<'a> {
     },
     /// The broker's keys, as its key set has them now.
     GrantKeys(Keys),
-    /// The mappings the agent's tunnel has now. A stream that is open stays so.
-    Mappings(BTreeSet<String>),
+    /// The services the agent's tunnel has now. A stream that is open stays so.
+    Services(BTreeSet<String>),
     /// The [rate cap](session::Settings::rate_cap) from now on, for what all streams send
     /// together. The tunnel layer's own messages, its pings and what makes room for the
     /// other end to send are not under it.
@@ -268,16 +268,16 @@ pub enum Event {
     /// An agent's core needs the broker's key set as it is now: a client's grant
     /// names a key it does not know. It does not come again before the keys did.
     GrantKeysNeeded,
-    /// A client opened a stream to a mapping, for the agent's driver to connect.
-    Opened { stream: StreamId, mapping: String },
-    /// A client's core needs a fresh grant for a mapping, for [`Tunnel::further_grant`]: the
-    /// one that its agent holds runs out, and a stream to the mapping is open. It comes
+    /// A client opened a stream to a service, for the agent's driver to connect.
+    Opened { stream: StreamId, service: String },
+    /// A client's core needs a fresh grant for a service, for [`Tunnel::further_grant`]: the
+    /// one that its agent holds runs out, and a stream to the service is open. It comes
     /// again while there is none.
-    GrantNeeded { mapping: String },
-    /// The agent took a further grant, so a stream to its mapping can be opened.
-    Granted { mapping: String },
+    GrantNeeded { service: String },
+    /// The agent took a further grant, so a stream to its service can be opened.
+    Granted { service: String },
     /// The agent refused a further grant, which changes nothing else.
-    GrantRefused { mapping: String, reason: Refusal },
+    GrantRefused { service: String, reason: Refusal },
     /// More of a stream can be read, or its end. It comes again only when more
     /// came in, so a driver reads until [`Read::Waiting`] or [`Read::Ended`].
     Readable(StreamId),
@@ -286,7 +286,7 @@ pub enum Event {
     /// The other end reset a stream, which is over.
     Reset(StreamId),
     /// The agent refused a stream that this client opened, and that is over: at once, or
-    /// as its mapping's grant ran out and no fresh one came ([`Refusal::GrantExpired`]). An
+    /// as its service's grant ran out and no fresh one came ([`Refusal::GrantExpired`]). An
     /// agent's core says it too, and only of a stream it had let through whose grant then
     /// ran out.
     Refused { stream: StreamId, reason: Refusal },
@@ -320,9 +320,9 @@ pub struct Tunnel<R> {
     /// The further grant that waits for the key it names, in the agent's role, and
     /// since when by the time that has passed. The messages that follow it wait.
     checking: Option<(Vec<u8>, u64)>,
-    /// The mappings that the agent holds a grant for. The client's only, as the next is.
+    /// The services that the agent holds a grant for. The client's only, as the next is.
     grants: BTreeMap<String, Given>,
-    /// The mappings of the further grants that the agent has not answered, and when each
+    /// The services of the further grants that the agent has not answered, and when each
     /// grant runs out, in Unix seconds.
     asked: VecDeque<(String, u64)>,
     /// The version the other end said it has, once the session is open.
@@ -404,12 +404,12 @@ impl End {
                 tunnel,
                 key,
                 grant_keys,
-                mappings,
+                services,
                 ..
             } => End {
                 phase: Phase::Listening(Handshake::agent(&key, ephemeral)),
                 client_key: None,
-                agent: Some(Agent::new(tunnel, grant_keys, mappings)),
+                agent: Some(Agent::new(tunnel, grant_keys, services)),
             },
         }
     }
@@ -487,7 +487,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     }
 
     /// The id of this end, which the first frame of each connection carries. An agent's
-    /// driver asks the service for the channel with it.
+    /// driver asks AWS for the channel with it.
     pub fn client_id(&self) -> String {
         self.session.client_id()
     }
@@ -548,7 +548,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                         return self.end(Error::UnusableGrant);
                     };
                     let given = Given::new(read.expires, &self.clock);
-                    self.grants = BTreeMap::from([(read.mapping, given)]);
+                    self.grants = BTreeMap::from([(read.service, given)]);
                     *granted = Some((grant.into(), tunnel_key));
                     self.ask(now);
                 }
@@ -557,25 +557,25 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             Input::RateCap(cap) => {
                 self.session.handle(now, session::Input::RateCap(cap));
             }
-            Input::Mappings(mappings) => {
+            Input::Services(services) => {
                 if let Some(agent) = &mut self.agent {
-                    agent.mappings = mappings;
+                    agent.services = services;
                 }
             }
         }
     }
 
-    /// Whether the agent holds a grant for a mapping that has not run out, as far as this
+    /// Whether the agent holds a grant for a service that has not run out, as far as this
     /// client knows. A stream to any other needs [a further one](Tunnel::further_grant)
     /// first.
-    pub fn holds_grant(&mut self, now: UnixMillis, mapping: &str) -> bool {
+    pub fn holds_grant(&mut self, now: UnixMillis, service: &str) -> bool {
         self.pass(now);
-        let given = self.grants.get(mapping);
+        let given = self.grants.get(service);
         given.is_some_and(|given| !given.ran_out(&self.clock))
     }
 
     /// Sends the agent a further grant, which the broker gave the client for its key
-    /// and for another mapping, or a fresh one for a mapping, which keeps its streams open
+    /// and for another service, or a fresh one for a service, which keeps its streams open
     /// for longer. [`Event::Granted`] or [`Event::GrantRefused`] answers each, in their
     /// order.
     pub fn further_grant(&mut self, now: UnixMillis, grant: &str) -> Result<(), CallError> {
@@ -585,28 +585,28 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             return Err(CallError::UnusableGrant);
         };
         let (clock, streams) = (&self.clock, &self.streams);
-        self.grants.retain(|mapping, given| {
-            let used = |streams: &Streams| !streams.to(mapping).is_empty();
+        self.grants.retain(|service, given| {
+            let used = |streams: &Streams| !streams.to(service).is_empty();
             !given.ran_out(clock) || streams.as_ref().is_some_and(used)
         });
         // What the agent holds if it takes them all.
-        let unanswered = self.asked.iter().map(|(mapping, _)| mapping);
+        let unanswered = self.asked.iter().map(|(service, _)| service);
         let mut held: BTreeSet<_> = self.grants.keys().chain(unanswered).collect();
-        held.insert(&read.mapping);
+        held.insert(&read.service);
         if asked >= GRANTS || held.len() > GRANTS {
             return Err(CallError::TooManyGrants);
         }
         self.client_streams(now)?.further_grant(grant)?;
-        self.asked.push_back((read.mapping, read.expires));
+        self.asked.push_back((read.service, read.expires));
         Ok(())
     }
 
-    /// Opens a stream to a mapping, which can be written to at once. The agent may
+    /// Opens a stream to a service, which can be written to at once. The agent may
     /// refuse it, as [`Event::Refused`] then says, and does where it has not yet taken
-    /// the further grant for the mapping, as [`Event::Granted`] says that it did.
-    pub fn open(&mut self, now: UnixMillis, mapping: &str) -> Result<StreamId, CallError> {
-        let stream = self.client_streams(now)?.open(mapping)?;
-        if let Some(given) = self.grants.get_mut(mapping) {
+    /// the further grant for the service, as [`Event::Granted`] says that it did.
+    pub fn open(&mut self, now: UnixMillis, service: &str) -> Result<StreamId, CallError> {
+        let stream = self.client_streams(now)?.open(service)?;
+        if let Some(given) = self.grants.get_mut(service) {
             given.wake(&self.clock);
         }
         Ok(stream)
@@ -794,27 +794,27 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             (reserved::GRANT, Some(_)) => self.check_further(body, true)?,
             (reserved::GRANT_ANSWER, None) => {
                 let asked = self.asked.pop_front();
-                let (mapping, runs_out) = asked.ok_or(Error::Violation("an answer to no grant"))?;
+                let (service, runs_out) = asked.ok_or(Error::Violation("an answer to no grant"))?;
                 self.events.push_back(match body {
                     [] => {
-                        let known = self.grants.get(&mapping);
+                        let known = self.grants.get(&service);
                         if known.is_none_or(|known| known.expires() < runs_out) {
                             let given = Given::new(runs_out, &self.clock);
-                            self.grants.insert(mapping.clone(), given);
+                            self.grants.insert(service.clone(), given);
                         }
-                        Event::Granted { mapping }
+                        Event::Granted { service }
                     }
                     _ => {
                         let reason = reserved::read_reason(body)?;
-                        Event::GrantRefused { mapping, reason }
+                        Event::GrantRefused { service, reason }
                     }
                 });
             }
             (reserved::REFUSED, None) => {
-                if let Some((event, reason, mapping)) = streams.refused(body)? {
+                if let Some((event, reason, service)) = streams.refused(body)? {
                     // By the agent's clock, which is the one that counts.
                     if reason == Refusal::GrantExpired {
-                        self.grants.remove(&mapping);
+                        self.grants.remove(&service);
                     }
                     self.events.push_back(event);
                 }
@@ -843,7 +843,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         Ok(())
     }
 
-    /// Takes a stream of the client's to a mapping, or refuses it.
+    /// Takes a stream of the client's to a service, or refuses it.
     fn named(&mut self, stream: StreamId, name: &[u8]) {
         let (Some(streams), Some(agent)) = (&mut self.streams, &self.agent) else {
             return;
@@ -851,9 +851,9 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         match agent.refusal(name, &self.clock) {
             Some(reason) => streams.refuse(stream, reason),
             None => {
-                let mapping: String = String::from_utf8_lossy(name).into();
-                streams.leads(stream, &mapping);
-                self.events.push_back(Event::Opened { stream, mapping });
+                let service: String = String::from_utf8_lossy(name).into();
+                streams.leads(stream, &service);
+                self.events.push_back(Event::Opened { stream, service });
                 // The rest may have come in with the name.
                 self.events.push_back(Event::Readable(stream));
             }
@@ -933,23 +933,23 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         let (Phase::Open(_), Some(streams)) = (&self.phase, &self.streams) else {
             return;
         };
-        for (mapping, given) in &mut self.grants {
+        for (service, given) in &mut self.grants {
             if !given.is_due(&self.clock) {
                 continue;
             }
-            if streams.to(mapping).is_empty() {
+            if streams.to(service).is_empty() {
                 given.rest();
                 continue;
             }
             given.wait(&self.clock);
-            if !self.asked.iter().any(|(asked, _)| asked == mapping) {
-                let mapping = mapping.clone();
-                self.events.push_back(Event::GrantNeeded { mapping });
+            if !self.asked.iter().any(|(asked, _)| asked == service) {
+                let service = service.clone();
+                self.events.push_back(Event::GrantNeeded { service });
             }
         }
     }
 
-    /// Holds the streams of the mappings whose grants ran out, in the agent's role, lets
+    /// Holds the streams of the services whose grants ran out, in the agent's role, lets
     /// them go where a fresh grant came, and closes those that no fresh grant came for in
     /// the time the client had.
     fn close_run_out(&mut self) {
@@ -958,21 +958,21 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         else {
             return;
         };
-        let has_streams = |mapping: &str| !streams.to(mapping).is_empty();
-        for mapping in agent.run_out(&self.clock, has_streams) {
-            for stream in streams.to(&mapping) {
+        let has_streams = |service: &str| !streams.to(service).is_empty();
+        for service in agent.run_out(&self.clock, has_streams) {
+            for stream in streams.to(&service) {
                 streams.hold(stream);
             }
         }
-        for mapping in agent.renewed() {
-            for stream in streams.to(&mapping) {
+        for service in agent.renewed() {
+            for stream in streams.to(&service) {
                 streams.let_go(stream);
             }
         }
         let heard = self.clock.elapsed().saturating_sub(self.session.unheard());
         let reason = Refusal::GrantExpired;
-        for mapping in agent.overdue(&self.clock, heard, self.grace) {
-            for stream in streams.to(&mapping) {
+        for service in agent.overdue(&self.clock, heard, self.grace) {
+            for stream in streams.to(&service) {
                 streams.close(stream, reason);
                 self.closed.push_back(stream);
             }

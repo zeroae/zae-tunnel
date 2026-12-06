@@ -13,7 +13,7 @@ export const ERROR_NAMES = [
   "cap reached",
   "busy",
   "tunnel offline",
-  "no such mapping",
+  "no such service",
   "refused",
   "port unavailable",
   "too many streams",
@@ -25,8 +25,8 @@ export type ErrorName = (typeof ERROR_NAMES)[number];
 /** Why the agent refuses a client, or a stream of its. */
 export type Refusal =
   | "grant expired"
-  | "mapping unknown"
-  | "mapping not allowed"
+  | "service unknown"
+  | "service not allowed"
   | "protocol unsupported";
 
 /** A refusal, in the words a person reads. */

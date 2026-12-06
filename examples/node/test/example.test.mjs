@@ -86,7 +86,7 @@ async function deployment(t) {
   it.tunnels = [
     {
       name: "home",
-      mappings: [{ name: "echo", host: "127.0.0.1", port: 9000 }],
+      services: [{ name: "echo", host: "127.0.0.1", port: 9000 }],
     },
   ];
   return it;
@@ -144,7 +144,7 @@ test("the example says by its name that nobody is signed in", async (t) => {
   assert.deepEqual(stand.calls, []);
 });
 
-test("the example says by its name that the box refuses a mapping it does not know", async (t) => {
+test("the example says by its name that the box refuses a service it does not know", async (t) => {
   const stand = await deployment(t);
   const endpoint = await tokenEndpoint(t);
   const folder = signedIn(t, stand.url, endpoint.url);
@@ -157,7 +157,7 @@ test("the example says by its name that the box refuses a mapping it does not kn
   ]);
 
   assert.equal(code, 1);
-  assert.equal(stderr, "refused: mapping unknown\n");
+  assert.equal(stderr, "refused: service unknown\n");
 });
 
 test("the example bundled for the examples' run needs nothing beside it", async (t) => {

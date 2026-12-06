@@ -3,9 +3,9 @@
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use zae_tunnel_types::{
-    CountedCode, FurtherGrant, GrantRequest, Host, Kept, KnownSession, LocalTarget, Mapping,
-    MappingName, Mappings, MappingsError, NotACode, NotAHost, NotAMappingName, NotAName,
-    NotATarget, Owner, Protocol, PublicKey, RegistrationCode, Reported, ResumedSession, SessionId,
+    CountedCode, FurtherGrant, GrantRequest, Host, Kept, KnownSession, LocalTarget, NotACode,
+    NotAHost, NotAName, NotAServiceName, NotATarget, Owner, Protocol, PublicKey, RegistrationCode,
+    Reported, ResumedSession, Service, ServiceName, Services, ServicesError, SessionId,
     SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId, TunnelName,
     TunnelRecord, TunnelReport,
 };
@@ -98,7 +98,7 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
     let waiting: Tunnel = serde_json::from_value(json!({
         "name": "home",
         "code_expires_in": 540,
-        "mappings": [],
+        "services": [],
         "a_member_of_a_later_release": true,
     }))
     .unwrap();
@@ -108,13 +108,13 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
     let registered = Tunnel {
         name: "desk".parse().unwrap(),
         code_expires_in: None,
-        mappings: mappings(&[("web", "8080")]),
+        services: services(&[("web", "8080")]),
     };
     assert_eq!(
         serde_json::to_value(&registered).unwrap(),
         json!({
             "name": "desk",
-            "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+            "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );
 }
@@ -129,19 +129,19 @@ fn a_report_and_its_answer_are_json_that_grows() {
             "x": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08",
         },
         "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256", "of-a-later-release"],
-        "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+        "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         "sent": 1_796_273_671_000_u64,
     });
     let mut later = json.clone();
     later["a_member_of_a_later_release"] = json!(true);
     let report: TunnelReport = serde_json::from_value(later).unwrap();
     assert_eq!(report.protocols[0], Protocol::NoiseIk);
-    assert_eq!(report.mappings, mappings(&[("web", "8080")]));
+    assert_eq!(report.services, services(&[("web", "8080")]));
     assert_eq!(serde_json::to_value(&report).unwrap(), json);
     // What the broker takes is the whole list, and one that breaks a rule is none.
-    for wrong in wrong_mappings() {
+    for wrong in wrong_services() {
         let mut report = json.clone();
-        report["mappings"] = json!([wrong]);
+        report["services"] = json!([wrong]);
         assert!(serde_json::from_value::<TunnelReport>(report).is_err());
     }
 
@@ -162,7 +162,7 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         code_expires: 1_796_273_671,
         activation_id: None,
         kept: Kept::Until(1_796_360_071),
-        mappings: Mappings::default(),
+        services: Services::default(),
         public_key: None,
         reported: None,
         protocols: Vec::new(),
@@ -175,7 +175,7 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         "name": "home",
         "code_expires": 1_796_273_671,
         "kept": 1_796_360_071,
-        "mappings": [],
+        "services": [],
     });
     assert_eq!(serde_json::to_value(&record).unwrap(), item);
     assert_eq!(
@@ -195,7 +195,7 @@ fn a_tunnels_record_holds_a_time_to_go_or_the_node_that_keeps_it_and_never_both(
             "name": "home",
             "code_expires": 1_796_273_671,
             "kept": kept,
-            "mappings": [],
+            "services": [],
         }))
     };
     let waiting = item(json!(1_796_360_071)).unwrap();
@@ -252,7 +252,7 @@ fn a_tunnels_record_has_the_key_and_the_protocols_that_its_agent_reported() {
         "name": "home",
         "code_expires": 1_796_273_671,
         "kept": "mi-0123456789abcdef0",
-        "mappings": [],
+        "services": [],
     });
     let before: TunnelRecord = serde_json::from_value(item.clone()).unwrap();
     assert_eq!(before.public_key, None);
@@ -317,21 +317,21 @@ fn a_sessions_record_is_under_its_owner_and_is_not_a_tunnel() {
 fn a_session_is_asked_for_with_a_key_of_the_clients_and_what_it_speaks() {
     let request: SessionRequest = serde_json::from_value(json!({
         "tunnel": "home",
-        "mapping": "web",
+        "service": "web",
         "client_key": jwk(),
         "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
         "a_member_of_a_later_release": true,
     }))
     .unwrap();
     assert_eq!(request.target.tunnel.as_str(), "home");
-    assert_eq!(request.target.mapping.as_str(), "web");
+    assert_eq!(request.target.service.as_str(), "web");
     assert_eq!(request.client_key, key());
     assert_eq!(request.protocols, [Protocol::NoiseIk]);
 
     let target: Target =
-        serde_json::from_value(json!({"tunnel": "home", "mapping": "web"})).unwrap();
+        serde_json::from_value(json!({"tunnel": "home", "service": "web"})).unwrap();
     assert_eq!(request.target, target);
-    assert!(serde_json::from_value::<Target>(json!({"tunnel": "Home", "mapping": "web"})).is_err());
+    assert!(serde_json::from_value::<Target>(json!({"tunnel": "Home", "service": "web"})).is_err());
 }
 
 #[test]
@@ -355,12 +355,12 @@ fn a_started_session_is_json_whose_secrets_are_in_no_debug_print() {
 }
 
 #[test]
-fn a_further_grant_is_asked_for_by_session_and_mapping_and_is_in_no_debug_print() {
-    let json = json!({"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11", "mapping": "ssh"});
+fn a_further_grant_is_asked_for_by_session_and_service_and_is_in_no_debug_print() {
+    let json = json!({"session": "8a1c2d3e-4a55-4a7c-9a53-2c1f1f0b7d11", "service": "ssh"});
     let request: GrantRequest = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(request.mapping.as_str(), "ssh");
+    assert_eq!(request.service.as_str(), "ssh");
     assert_eq!(serde_json::to_value(&request).unwrap(), json);
-    let another = json!({"session": "8a1c2d3e", "mapping": "No Name"});
+    let another = json!({"session": "8a1c2d3e", "service": "No Name"});
     assert!(serde_json::from_value::<GrantRequest>(another).is_err());
 
     let json = json!({"grant": "a.signed.grant"});
@@ -384,23 +384,23 @@ fn what_opens_a_resumed_session_is_in_no_debug_print() {
     }
 }
 
-fn mapping(name: &str, target: &str) -> Mapping {
-    Mapping {
+fn service(name: &str, target: &str) -> Service {
+    Service {
         name: name.parse().unwrap(),
         target: target.parse().unwrap(),
     }
 }
 
-fn mappings(all: &[(&str, &str)]) -> Mappings {
-    let all: Vec<_> = all.iter().map(|(name, at)| mapping(name, at)).collect();
+fn services(all: &[(&str, &str)]) -> Services {
+    let all: Vec<_> = all.iter().map(|(name, at)| service(name, at)).collect();
     all.try_into().unwrap()
 }
 
 #[test]
-fn a_mappings_name_is_one_word_in_lower_case() {
+fn a_services_name_is_one_word_in_lower_case() {
     let longest = "a".repeat(63);
     for name in ["a", "7", "8080", "web", "my-app-2", &longest] {
-        assert_eq!(name.parse::<MappingName>().unwrap().as_str(), name);
+        assert_eq!(name.parse::<ServiceName>().unwrap().as_str(), name);
     }
 
     let too_long = "a".repeat(64);
@@ -420,11 +420,11 @@ fn a_mappings_name_is_one_word_in_lower_case() {
         &too_long,
     ] {
         assert_eq!(
-            name.parse::<MappingName>(),
-            Err(NotAMappingName),
+            name.parse::<ServiceName>(),
+            Err(NotAServiceName),
             "{name:?}"
         );
-        assert!(serde_json::from_value::<MappingName>(json!(name)).is_err());
+        assert!(serde_json::from_value::<ServiceName>(json!(name)).is_err());
     }
 }
 
@@ -532,23 +532,23 @@ fn a_target_is_a_port_or_a_host_and_a_port() {
 }
 
 #[test]
-fn mappings_are_added_changed_and_removed_by_name() {
-    let mut all = Mappings::default();
+fn services_are_added_changed_and_removed_by_name() {
+    let mut all = Services::default();
     assert!(all.is_empty());
 
-    all.add(mapping("web", "8080")).unwrap();
-    all.add(mapping("ssh", "22")).unwrap();
-    let taken = all.add(mapping("web", "9090"));
-    assert_eq!(taken, Err(MappingsError::Taken(mapping("web", "8080"))));
-    let before = all.change(mapping("web", "[::1]:9090")).unwrap();
+    all.add(service("web", "8080")).unwrap();
+    all.add(service("ssh", "22")).unwrap();
+    let taken = all.add(service("web", "9090"));
+    assert_eq!(taken, Err(ServicesError::Taken(service("web", "8080"))));
+    let before = all.change(service("web", "[::1]:9090")).unwrap();
     assert_eq!(before.to_string(), "127.0.0.1:8080");
-    let nobody: MappingName = "nobody".parse().unwrap();
-    let missing = Err(MappingsError::Missing(nobody.clone()));
-    assert_eq!(all.change(mapping("nobody", "1")), missing);
+    let nobody: ServiceName = "nobody".parse().unwrap();
+    let missing = Err(ServicesError::Missing(nobody.clone()));
+    assert_eq!(all.change(service("nobody", "1")), missing);
     assert_eq!(all.remove(&nobody), missing);
 
     // By name, however they came.
-    let all_of_it = mappings(&[("ssh", "22"), ("web", "[::1]:9090")]);
+    let all_of_it = services(&[("ssh", "22"), ("web", "[::1]:9090")]);
     assert_eq!(all, all_of_it);
     let listed: Vec<_> = all.iter().map(|it| it.to_string()).collect();
     assert_eq!(listed, ["ssh  127.0.0.1:22", "web  [::1]:9090"]);
@@ -560,54 +560,54 @@ fn mappings_are_added_changed_and_removed_by_name() {
 
     let removed = all.remove(&"web".parse().unwrap()).unwrap();
     assert_eq!(removed.to_string(), "[::1]:9090");
-    assert_eq!(all, mappings(&[("ssh", "22")]));
+    assert_eq!(all, services(&[("ssh", "22")]));
 }
 
 #[test]
-fn a_tunnel_has_a_mapping_of_a_name_once_and_at_most_so_many() {
+fn a_tunnel_has_a_service_of_a_name_once_and_at_most_so_many() {
     let many = |count: u16| {
-        let all = (1..=count).map(|it| mapping(&format!("m{it}"), &it.to_string()));
+        let all = (1..=count).map(|it| service(&format!("m{it}"), &it.to_string()));
         all.collect::<Vec<_>>()
     };
-    let mut most: Mappings = many(64).try_into().unwrap();
+    let mut most: Services = many(64).try_into().unwrap();
     assert_eq!(most.len(), 64);
-    assert_eq!(most.add(mapping("one-more", "1")), Err(MappingsError::Full));
-    assert_eq!(Mappings::try_from(many(65)), Err(MappingsError::Full));
+    assert_eq!(most.add(service("one-more", "1")), Err(ServicesError::Full));
+    assert_eq!(Services::try_from(many(65)), Err(ServicesError::Full));
     // One that is there can still be changed.
-    most.change(mapping("m1", "9999")).unwrap();
+    most.change(service("m1", "9999")).unwrap();
 
-    let twice = vec![mapping("web", "1"), mapping("web", "2")];
-    let taken = MappingsError::Taken(mapping("web", "1"));
-    assert_eq!(Mappings::try_from(twice), Err(taken));
+    let twice = vec![service("web", "1"), service("web", "2")];
+    let taken = ServicesError::Taken(service("web", "1"));
+    assert_eq!(Services::try_from(twice), Err(taken));
 }
 
 #[test]
-fn mappings_are_a_json_array_that_grows_and_what_breaks_a_rule_is_refused() {
+fn services_are_a_json_array_that_grows_and_what_breaks_a_rule_is_refused() {
     let json = json!([
         {"name": "ssh", "host": "nas", "port": 22},
         {"name": "web", "host": "::1", "port": 8080},
     ]);
-    let all = mappings(&[("web", "[::1]:8080"), ("ssh", "nas:22")]);
+    let all = services(&[("web", "[::1]:8080"), ("ssh", "nas:22")]);
     assert_eq!(serde_json::to_value(&all).unwrap(), json);
     let mut later = json.clone();
     later[0]["a_member_of_a_later_release"] = json!(true);
-    assert_eq!(serde_json::from_value::<Mappings>(later).unwrap(), all);
+    assert_eq!(serde_json::from_value::<Services>(later).unwrap(), all);
 
-    for wrong in wrong_mappings() {
+    for wrong in wrong_services() {
         let wrong = json!([{"name": "ssh", "host": "nas", "port": 22}, wrong]);
-        let read = serde_json::from_value::<Mappings>(wrong.clone());
+        let read = serde_json::from_value::<Services>(wrong.clone());
         assert!(read.is_err(), "{wrong}");
     }
     let twice = json!([json[0], json[0]]);
-    assert!(serde_json::from_value::<Mappings>(twice).is_err());
+    assert!(serde_json::from_value::<Services>(twice).is_err());
 }
 
-/// What is no mapping of this release.
-fn wrong_mappings() -> Vec<Value> {
+/// What is no service of this release.
+fn wrong_services() -> Vec<Value> {
     let with = |member: &str, value: Value| {
-        let mut mapping = json!({"name": "web", "host": "127.0.0.1", "port": 8080});
-        mapping[member] = value;
-        mapping
+        let mut service = json!({"name": "web", "host": "127.0.0.1", "port": 8080});
+        service[member] = value;
+        service
     };
     vec![
         with("name", json!("No Name")),
@@ -626,16 +626,16 @@ fn wrong_mappings() -> Vec<Value> {
 
 /// The copy is for display and lookup, and one that is odd hides nothing beside it.
 #[test]
-fn a_copy_of_a_tunnels_mappings_is_read_without_what_is_no_mapping() {
+fn a_copy_of_a_tunnels_services_is_read_without_what_is_no_service() {
     let mut copy = vec![json!({"name": "ssh", "host": "nas", "port": 22})];
-    copy.extend(wrong_mappings());
+    copy.extend(wrong_services());
     copy.push(json!({"name": "ssh", "host": "another", "port": 1}));
     copy.push(json!({"name": "web", "host": "::1", "port": 8080}));
-    let good = mappings(&[("ssh", "nas:22"), ("web", "[::1]:8080")]);
+    let good = services(&[("ssh", "nas:22"), ("web", "[::1]:8080")]);
 
-    let listed = json!({"name": "home", "mappings": copy});
+    let listed = json!({"name": "home", "services": copy});
     let tunnel: Tunnel = serde_json::from_value(listed).unwrap();
-    assert_eq!(tunnel.mappings, good);
+    assert_eq!(tunnel.services, good);
 
     let record: TunnelRecord = serde_json::from_value(json!({
         "pk": "owner#user:1",
@@ -644,10 +644,10 @@ fn a_copy_of_a_tunnels_mappings_is_read_without_what_is_no_mapping() {
         "name": "home",
         "code_expires": 1_796_273_671,
         "kept": "mi-0123456789abcdef0",
-        "mappings": copy,
+        "services": copy,
     }))
     .unwrap();
-    assert_eq!(record.mappings, good);
+    assert_eq!(record.services, good);
     assert!(record.has(&"web".parse().unwrap()));
     assert!(!record.has(&"nobody".parse().unwrap()));
 }

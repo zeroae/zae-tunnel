@@ -35,7 +35,7 @@ use systemd as system;
 
 /// What makes a file one of ours.
 #[cfg(unix)]
-const MADE: &str = "Made by `zae-tunnel service install`";
+const MADE: &str = "Made by `zae-tunnel agent install`";
 
 #[derive(Subcommand)]
 pub enum Commands {
@@ -124,7 +124,7 @@ fn install() -> Result<String, String> {
     };
     set.insert(0, format!("program: {}", shown(&agent.program)));
     let mut lines = said([first.into()], set);
-    lines.push("To undo this: zae-tunnel service uninstall".into());
+    lines.push("To undo this: zae-tunnel agent uninstall".into());
     Ok(lines.join("\n"))
 }
 
@@ -143,7 +143,7 @@ fn made(file: &Path) -> Result<Option<String>, String> {
     match String::from_utf8(text) {
         Ok(text) if text.contains(MADE) => Ok(Some(text)),
         _ => Err(format!(
-            "{}: `zae-tunnel service install` did not make this file, so it is left as it is",
+            "{}: `zae-tunnel agent install` did not make this file, so it is left as it is",
             shown(file),
         )),
     }

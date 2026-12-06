@@ -140,7 +140,7 @@ class Listen(Joined):
         error = await asyncio.wait_for(reported.get(), PATIENCE)
 
         self.assertIsInstance(error, zae_tunnel.Refused)
-        self.assertEqual(error.reason, "mapping unknown")
+        self.assertEqual(error.reason, "service unknown")
         writer.close()
         listener.close()
 
@@ -271,7 +271,7 @@ class Errors(Joined):
             "CapReached": "cap reached",
             "Busy": "busy",
             "TunnelOffline": "tunnel offline",
-            "NoSuchMapping": "no such mapping",
+            "NoSuchService": "no such service",
             "Refused": "refused",
             "PortUnavailable": "port unavailable",
             "TooManyStreams": "too many streams",
@@ -287,7 +287,7 @@ class Errors(Joined):
         cases = [
             (503, {"error": "tunnel_offline", "message": "the box is off"}, zae_tunnel.TunnelOffline),
             (503, {"error": "busy", "message": "AWS says no"}, zae_tunnel.Busy),
-            (404, {"error": "no_such_mapping", "message": "none"}, zae_tunnel.NoSuchMapping),
+            (404, {"error": "no_such_service", "message": "none"}, zae_tunnel.NoSuchService),
         ]
         for status, answer, error in cases:
             self.stand_in.refuse("/sessions", status, answer)
@@ -302,23 +302,23 @@ class Errors(Joined):
             await self.client.connect("home", "echo")
         self.assertEqual(raised.exception.retry_after, 7.0)
 
-        self.stand_in.refuse("/check", 404, {"error": "no_such_mapping", "message": "none"})
-        with self.assertRaises(zae_tunnel.NoSuchMapping):
+        self.stand_in.refuse("/check", 404, {"error": "no_such_service", "message": "none"})
+        with self.assertRaises(zae_tunnel.NoSuchService):
             await self.client.listen("home", "echo")
 
-    async def test_a_mapping_the_box_does_not_know_is_refused_on_the_stream(self) -> None:
+    async def test_a_service_the_box_does_not_know_is_refused_on_the_stream(self) -> None:
         reader, writer = await self.client.connect("home", "ghost")
 
         with self.assertRaises(zae_tunnel.Refused) as raised:
             await asyncio.wait_for(reader.read(), PATIENCE)
-        self.assertEqual(raised.exception.reason, "mapping unknown")
-        self.assertEqual(str(raised.exception), "refused: mapping unknown")
+        self.assertEqual(raised.exception.reason, "service unknown")
+        self.assertEqual(str(raised.exception), "refused: service unknown")
         writer.close()
 
     async def test_names_that_are_none_and_brokers_that_are_not_there(self) -> None:
-        for tunnel, mapping in [("", "echo"), ("My Home", "echo"), ("home", "a/b")]:
+        for tunnel, service in [("", "echo"), ("My Home", "echo"), ("home", "a/b")]:
             with self.assertRaises(zae_tunnel.InvalidName):
-                await self.client.connect(tunnel, mapping)
+                await self.client.connect(tunnel, service)
         self.assertEqual(self.stand_in.counts()["sessions"], 0)
 
         with self.assertRaises(zae_tunnel.BrokerUnreachable):
@@ -333,15 +333,15 @@ class Errors(Joined):
 
 
 class Management(Joined):
-    async def test_it_lists_the_tunnels_and_their_mappings(self) -> None:
+    async def test_it_lists_the_tunnels_and_their_services(self) -> None:
         tunnels = await self.client.tunnels()
 
         self.assertEqual([tunnel.name for tunnel in tunnels], ["home"])
         (home,) = tunnels
-        self.assertEqual([mapping.name for mapping in home.mappings], ["echo", "http"])
-        for mapping in home.mappings:
-            self.assertEqual(mapping.host, "127.0.0.1")
-            self.assertIsInstance(mapping.port, int)
+        self.assertEqual([service.name for service in home.services], ["echo", "http"])
+        for service in home.services:
+            self.assertEqual(service.host, "127.0.0.1")
+            self.assertIsInstance(service.port, int)
         self.assertIsNone(home.code_expires_in)
         self.assertEqual(self.stand_in.counts()["sessions"], 0)
 

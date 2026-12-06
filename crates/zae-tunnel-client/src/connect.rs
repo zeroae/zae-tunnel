@@ -1,4 +1,4 @@
-//! A stream to a mapping of a tunnel.
+//! A stream to a service of a tunnel.
 
 use std::{
     io,
@@ -30,7 +30,7 @@ use crate::{
 /// breaks it off. To be sure that the app has it, shut it down, and read to its end.
 ///
 /// Its errors are as those of a connection, and have an [`Error`] inside, if
-/// there is a name for what happened: `Refused` where the agent refuses the mapping, or
+/// there is a name for what happened: `Refused` where the agent refuses the service, or
 /// closes the stream as its grant ran out, and `SessionLost`. [`Error::of`] gives it.
 #[derive(Debug)]
 pub struct Stream {
@@ -41,22 +41,22 @@ pub struct Stream {
 }
 
 impl Client {
-    /// Opens a stream to a mapping of a tunnel, by their names, in the client's session
+    /// Opens a stream to a service of a tunnel, by their names, in the client's session
     /// to the tunnel. If there is none, one is started, and none before this is called.
     ///
     /// The stream is open once the agent has let the client in, and has the broker's
-    /// grant for the mapping. Whether the agent knows the mapping shows on the stream,
+    /// grant for the service. Whether the agent knows the service shows on the stream,
     /// which can be written to at once.
-    pub async fn connect(&self, tunnel: &str, mapping: &str) -> Result<Stream, Error> {
-        self.open(&target(tunnel, mapping)?).await
+    pub async fn connect(&self, tunnel: &str, service: &str) -> Result<Stream, Error> {
+        self.open(&target(tunnel, service)?).await
     }
 
-    /// Opens a stream to a mapping.
+    /// Opens a stream to a service.
     pub(crate) async fn open(&self, target: &Target) -> Result<Stream, Error> {
         let using = self.session(target).await?;
         self.0.rate_cap.applies_to(&using.session);
-        using.session.granted(self, &target.mapping).await?;
-        let (stream, its_use) = using.session.open(self, &target.mapping)?;
+        using.session.granted(self, &target.service).await?;
+        let (stream, its_use) = using.session.open(self, &target.service)?;
         Ok(Stream {
             stream,
             _using: using,

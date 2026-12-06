@@ -3,14 +3,14 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{MappingName, TunnelName};
+use crate::{ServiceName, TunnelName};
 
-/// A mapping of one of the caller's tunnels.
+/// A service of one of the caller's tunnels.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
     pub tunnel: TunnelName,
-    /// The mapping's name.
-    pub mapping: MappingName,
+    /// The service's name.
+    pub service: ServiceName,
 }
 
 /// What a client asks the broker for a session with.
@@ -52,8 +52,8 @@ impl fmt::Debug for StartedSession {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantRequest {
     pub session: SessionId,
-    /// The name of a mapping of the session's tunnel.
-    pub mapping: MappingName,
+    /// The name of a service of the session's tunnel.
+    pub service: ServiceName,
 }
 
 /// A further grant. It is in no `Debug` print, as that of a started session is not.

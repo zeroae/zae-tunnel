@@ -66,11 +66,11 @@ function echoes(socket, text) {
  * Runs the example and says what it found: whether all held, and the rates, in bytes a
  * second. A failure is printed by the name of its error.
  */
-async function run({ broker, tunnel, mapping, bytes }, signIn) {
+async function run({ broker, tunnel, service, bytes }, signIn) {
   const result = { ok: false };
   const client = new Client(broker, signIn.accessToken);
   try {
-    const { fetch, WebSocket } = client.mapping(tunnel, mapping);
+    const { fetch, WebSocket } = client.service(tunnel, service);
 
     // A WebSocket, held through what follows.
     const socket = new WebSocket("/websocket");
@@ -134,7 +134,7 @@ function settings() {
   return {
     broker: String(data.get("broker")),
     tunnel: String(data.get("tunnel")),
-    mapping: String(data.get("mapping")),
+    service: String(data.get("service")),
     bytes: Number(data.get("bytes")),
   };
 }
@@ -145,7 +145,7 @@ function settings() {
 // back here (OAuth's mix-up, RFC 9700, section 4.4).
 const here = new URL(location.href);
 const kept = JSON.parse(sessionStorage.getItem(SETTINGS) ?? "{}");
-for (const name of ["broker", "tunnel", "mapping", "bytes"]) {
+for (const name of ["broker", "tunnel", "service", "bytes"]) {
   const value =
     (name === "broker" ? null : here.searchParams.get(name)) ?? kept[name];
   if (value !== undefined && value !== null) form.elements[name].value = value;

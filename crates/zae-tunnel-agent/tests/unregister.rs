@@ -18,7 +18,7 @@ async fn a_tunnel_removed_at_its_box_is_removed_through_its_broker_and_its_files
     aws.until("both are online", |state| state.online.len() == 2)
         .await;
 
-    let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
+    let removed = unregister("home", &a_box.tunnels, &aws.remote()).await;
 
     let removed = removed.unwrap();
     assert!(
@@ -60,7 +60,7 @@ async fn a_tunnel_that_its_broker_did_not_remove_stays_and_one_it_removed_goes()
         json!({"error": "unavailable", "message": "no"}),
     );
 
-    let error = unregister("home", &a_box.tunnels, &aws.service()).await;
+    let error = unregister("home", &a_box.tunnels, &aws.remote()).await;
 
     let error = error.unwrap_err();
     assert!(
@@ -72,12 +72,12 @@ async fn a_tunnel_that_its_broker_did_not_remove_stays_and_one_it_removed_goes()
     // Removed through the broker already, by its owner.
     let gone = json!({"error": "not_your_tunnel", "message": "no such tunnel"});
     aws.refuse("POST deregister", 403, gone);
-    unregister("home", &a_box.tunnels, &aws.service())
+    unregister("home", &a_box.tunnels, &aws.remote())
         .await
         .unwrap();
     assert!(!registration.exists());
 
-    let error = unregister("home", &a_box.tunnels, &aws.service()).await;
+    let error = unregister("home", &a_box.tunnels, &aws.remote()).await;
     assert!(matches!(error, Err(UnregisterError::Find(_))), "{error:?}");
 }
 
@@ -89,7 +89,7 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_goes_from_its_box_without_its_b
     a_box.register(&aws, "home").await;
     let tunnel = a_box.home.path().join("tunnels/id-of-home");
 
-    let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
+    let removed = unregister("home", &a_box.tunnels, &aws.remote()).await;
 
     let removed = removed.unwrap();
     assert!(
@@ -120,7 +120,7 @@ async fn a_tunnel_is_kept_when_what_is_refused_is_not_its_nodes_own_key() {
             .join("tunnels/id-of-home/registration.json");
         aws.refuse(what, 400, refusal);
 
-        let error = unregister("home", &a_box.tunnels, &aws.service()).await;
+        let error = unregister("home", &a_box.tunnels, &aws.remote()).await;
 
         let error = error.unwrap_err();
         assert!(
@@ -138,7 +138,7 @@ async fn a_tunnel_removed_at_its_box_makes_no_new_key_whatever_aws_asks() {
     a_box.register(&aws, "home").await;
     aws.ask_for_another_key();
 
-    let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
+    let removed = unregister("home", &a_box.tunnels, &aws.remote()).await;
 
     assert!(
         matches!(removed, Ok(Unregistered::ThroughBroker(_))),

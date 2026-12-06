@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// `node main.mjs <BROKER> <TUNNEL> <MAPPING> <BYTES>`, where the mapping is to an app
+// `node main.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES>`, where the service is an app
 // that sends back what it gets, as the test app's `echo` does.
 //
-// It lists the tunnel's mappings, opens a port of this machine to the mapping with
+// It lists the tunnel's services, opens a port of this machine to the service with
 // `Client.listen` and sends so many bytes of the test app's content through a
-// connection to it, then opens a stream to the mapping with `Client.connect` and sends
+// connection to it, then opens a stream to the service with `Client.connect` and sends
 // as many through that. Both are in one session to the tunnel. It prints what came back,
 // and exits with 1 when that is not what it sent.
 //
@@ -15,7 +15,7 @@ import { connect as tcp } from "node:net";
 import { Client } from "@zeroae/zae-tunnel";
 import { keptSignIn } from "./sign-in.mjs";
 
-const USAGE = "usage: node main.mjs <BROKER> <TUNNEL> <MAPPING> <BYTES>";
+const USAGE = "usage: node main.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES>";
 
 /** The test app's content: the numbers 0, 1, 2 and on, each as eight bytes. */
 function content(count) {
@@ -47,11 +47,11 @@ function shown(how, sent, back) {
   return same;
 }
 
-async function main([broker, tunnel, mapping, count, ...rest]) {
+async function main([broker, tunnel, service, count, ...rest]) {
   const bytes = Number(count);
   if (
     rest.length > 0 ||
-    !mapping ||
+    !service ||
     !Number.isSafeInteger(bytes) ||
     bytes < 0
   ) {
@@ -62,11 +62,11 @@ async function main([broker, tunnel, mapping, count, ...rest]) {
   const client = new Client(broker, keptSignIn(broker));
   try {
     const listed = (await client.tunnels()).find(({ name }) => name === tunnel);
-    const mappings = listed?.mappings.map(({ name }) => name) ?? [];
-    console.log(`${tunnel}: ${mappings.join(", ")}`);
+    const services = listed?.services.map(({ name }) => name) ?? [];
+    console.log(`${tunnel}: ${services.join(", ")}`);
 
     // A port of this machine, for software that cannot open a stream itself.
-    const listener = await client.listen(tunnel, mapping, {
+    const listener = await client.listen(tunnel, service, {
       onError: (error) => connection.destroy(error),
     });
     console.log(`listening at ${listener.host}:${listener.port}`);
@@ -83,7 +83,7 @@ async function main([broker, tunnel, mapping, count, ...rest]) {
     await listener.close();
 
     // A stream, in the same session.
-    const stream = await client.connect(tunnel, mapping);
+    const stream = await client.connect(tunnel, service);
     same =
       shown("through a stream", payload, await echo(stream, payload)) && same;
     return same ? 0 : 1;

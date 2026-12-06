@@ -139,18 +139,18 @@ function failed(wasm: Exports): never {
 /** Why an agent refuses a client, by the names a grant's JSON has. */
 export type RefusalName =
   | "grant_expired"
-  | "mapping_unknown"
-  | "mapping_not_allowed"
+  | "service_unknown"
+  | "service_not_allowed"
   | "protocol_unsupported";
 
 /** What became of the channel and of its streams. */
 export type CoreEvent =
   | { type: "open"; peer_version: string }
   | { type: "grant_keys_needed" }
-  | { type: "opened"; stream: number; mapping: string }
-  | { type: "grant_needed"; mapping: string }
-  | { type: "granted"; mapping: string }
-  | { type: "grant_refused"; mapping: string; reason: RefusalName }
+  | { type: "opened"; stream: number; service: string }
+  | { type: "grant_needed"; service: string }
+  | { type: "granted"; service: string }
+  | { type: "grant_refused"; service: string; reason: RefusalName }
   | { type: "readable"; stream: number }
   | { type: "writable"; stream: number }
   | { type: "reset"; stream: number }
@@ -181,7 +181,7 @@ export interface AgentRole {
   key: string;
   /** The broker's keys: a JWK set. */
   grant_keys: unknown;
-  mappings: string[];
+  services: string[];
   properties?: Record<string, string>;
 }
 
@@ -254,7 +254,7 @@ export class Core {
     this.#handle(5, JSON.stringify(keys));
   }
 
-  mappings(names: string[]): void {
+  services(names: string[]): void {
     this.#handle(6, JSON.stringify(names));
   }
 
@@ -296,8 +296,8 @@ export class Core {
     return this.#wasm.zt_is_delivered(this.#live()) === 1;
   }
 
-  holdsGrant(mapping: string): boolean {
-    const length = give(this.#wasm, mapping);
+  holdsGrant(service: string): boolean {
+    const length = give(this.#wasm, service);
     return this.#wasm.zt_holds_grant(this.#live(), now(), length) === 1;
   }
 
@@ -308,8 +308,8 @@ export class Core {
     }
   }
 
-  open(mapping: string): number {
-    const length = give(this.#wasm, mapping);
+  open(service: string): number {
+    const length = give(this.#wasm, service);
     const stream = this.#wasm.zt_open(this.#live(), now(), length);
     if (stream < 0) failed(this.#wasm);
     return stream;
@@ -358,13 +358,13 @@ export async function protocols(): Promise<string[]> {
   return takenJson(wasm) as string[];
 }
 
-/** Why a tunnel's name, or a mapping's, is none, or nothing where both are names. */
+/** Why a tunnel's name, or a service's, is none, or nothing where both are names. */
 export async function badName(
   tunnel: string,
-  mapping: string,
+  service: string,
 ): Promise<string | undefined> {
   const wasm = await module();
-  const length = give(wasm, JSON.stringify([tunnel, mapping]));
+  const length = give(wasm, JSON.stringify([tunnel, service]));
   return wasm.zt_target(length) === 0 ? undefined : takenText(wasm);
 }
 
@@ -372,7 +372,7 @@ export async function badName(
 export interface ListedTunnel {
   name: string;
   code_expires_in?: number;
-  mappings: { name: string; host: string; port: number }[];
+  services: { name: string; host: string; port: number }[];
 }
 
 /** The broker's list of tunnels, or why it is none. */

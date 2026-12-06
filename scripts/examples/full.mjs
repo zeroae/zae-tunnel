@@ -24,7 +24,7 @@ const RATE_BYTES = 1_000_000_000;
 /** How many live sessions an owner may have, as the test deployment has it. */
 const CAP = 10;
 
-/** How many streams are open at once, to two mappings. */
+/** How many streams are open at once, to two services. */
 const STREAMS = 100;
 
 /** How long a stream is quiet, a client asleep, the network cut and a stream held. */
@@ -34,8 +34,8 @@ const CUT_SECONDS = 60;
 // The test deployment's grant lives two minutes: one is renewed at least once.
 const HELD_SECONDS = 180;
 
-/** The mappings the full list needs beyond the short subset's, each to the test app's echo. */
-export const MORE_MAPPINGS = ["echo-2", "gone"];
+/** The services the full list needs beyond the short subset's, each to the test app's echo. */
+export const MORE_SERVICES = ["echo-2", "gone"];
 
 const minutes = (count) => count * 60_000;
 
@@ -94,7 +94,7 @@ export const FULL_LIST = [
   {
     name: "streams",
     minutes: 5,
-    title: `many streams: ${STREAMS} at once to two mappings, over one session`,
+    title: `many streams: ${STREAMS} at once to two services, over one session`,
     sessions: 1,
     run: (it, limit) =>
       it.rust(
@@ -148,7 +148,7 @@ export const FULL_LIST = [
     name: "unknown",
     minutes: 7,
     title:
-      'an unknown mapping: a stream to one the box removed gets "mapping unknown"',
+      'an unknown service: a stream to one the box removed gets "service unknown"',
     sessions: 1,
     run: unknown,
   },
@@ -407,7 +407,7 @@ async function stranger(it) {
   if (!refused) throw new Error("the box did not say that it let nobody in");
 }
 
-/** A stream to a mapping that the box removed while the session held its grant. */
+/** A stream to a service that the box removed while the session held its grant. */
 async function unknown(it) {
   const program = it.startRust("unknown", [
     "unknown",
@@ -417,7 +417,7 @@ async function unknown(it) {
   ]);
   try {
     await program.line(/^ready$/, minutes(2));
-    await it.onBox("mapping", "remove", it.tunnel, "gone");
+    await it.onBox("service", "remove", it.tunnel, "gone");
     await exitedWell(program, minutes(10), "unknown");
   } finally {
     await program.stop();

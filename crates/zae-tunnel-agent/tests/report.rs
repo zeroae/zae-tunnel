@@ -65,7 +65,7 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
             "tunnel": "id-of-home",
             "public_key": {"kty": "OKP", "crv": "X25519", "x": PUBLIC},
             "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
-            "mappings": [],
+            "services": [],
             "sent": null,
         })
     );
@@ -262,7 +262,7 @@ async fn a_broker_that_does_not_know_the_node_yet_is_told_of_only_if_that_lasts(
         unreachable: Duration::from_millis(500),
         ..settings()
     };
-    a_box.start_on(aws.service(), patient);
+    a_box.start_on(aws.remote(), patient);
 
     aws.until("two reports", |state| state.asked("POST report").len() == 2)
         .await;

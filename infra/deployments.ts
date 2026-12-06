@@ -303,7 +303,7 @@ function pairings(stack: Stack, broker: Broker, deployment: string) {
           conditions: tagged,
         }),
         // Sessions to that node and to the test deployment's own, with AWS's document
-        // for a port alone. Our agent serves only a mapping with plain access.
+        // for a port alone. Our agent serves only a service with plain access.
         new PolicyStatement({
           actions: ["ssm:StartSession"],
           resources: [ssm("managed-instance/*")],

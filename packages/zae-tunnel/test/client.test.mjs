@@ -17,16 +17,16 @@ async function withClient(t, token = () => TOKEN) {
   return { deployment, client };
 }
 
-test("an owner's tunnels are listed with their mappings", async (t) => {
+test("an owner's tunnels are listed with their services", async (t) => {
   const { deployment, client } = await withClient(t);
   assert.deepEqual(await client.tunnels(), []);
   deployment.tunnels = [
-    { name: "home", code_expires_in: 600, mappings: [] },
+    { name: "home", code_expires_in: 600, services: [] },
     {
       name: "desk",
-      mappings: [
+      services: [
         { name: "web", host: "127.0.0.1", port: 8080, more: 1 },
-        // No mapping of this release, which hides nothing beside it.
+        // No service of this release, which hides nothing beside it.
         { name: "No Name", host: "127.0.0.1", port: 8080 },
       ],
       more: 1,
@@ -34,10 +34,10 @@ test("an owner's tunnels are listed with their mappings", async (t) => {
   ];
 
   assert.deepEqual(await client.tunnels(), [
-    { name: "home", codeExpiresIn: 600, mappings: [] },
+    { name: "home", codeExpiresIn: 600, services: [] },
     {
       name: "desk",
-      mappings: [{ name: "web", host: "127.0.0.1", port: 8080 }],
+      services: [{ name: "web", host: "127.0.0.1", port: 8080 }],
     },
   ]);
 });
@@ -51,9 +51,9 @@ test("the client lists, listens, connects and stands in for fetch and WebSocket,
     "close",
     "connect",
     "listen",
-    "mapping",
     // Its rate cap, which is an option of the library and asks nothing of the broker.
     "rateCap",
+    "service",
     "setRateCap",
     "tunnels",
   ]);

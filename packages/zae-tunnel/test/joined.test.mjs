@@ -79,12 +79,12 @@ test("a program reaches an app on a box", async (t) => {
 
 test("no session is started before a program connects", async (t) => {
   const { deployment, client } = await ends(t);
-  for (const [tunnel, mapping] of [
+  for (const [tunnel, service] of [
     ["", "echo"],
     ["a home", "echo"],
     ["home", "No Name"],
   ]) {
-    await assert.rejects(client.connect(tunnel, mapping), {
+    await assert.rejects(client.connect(tunnel, service), {
       name: "invalid name",
     });
   }
@@ -96,7 +96,7 @@ test("no session is started before a program connects", async (t) => {
   assert.deepEqual(asked, [
     {
       tunnel: "home",
-      mapping: "echo",
+      service: "echo",
       client_key: asked[0].client_key,
       protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
     },
@@ -108,7 +108,7 @@ test("no session is started before a program connects", async (t) => {
   ]);
 });
 
-test("streams to two mappings of a tunnel share one session", async (t) => {
+test("streams to two services of a tunnel share one session", async (t) => {
   const { deployment, client } = await ends(t);
   await deployment.mapsToEcho("another");
 
@@ -124,7 +124,7 @@ test("streams to two mappings of a tunnel share one session", async (t) => {
   // One was started, and one further grant was issued in it.
   assert.equal(deployment.asked["/sessions"].length, 1);
   assert.deepEqual(deployment.asked["/grants"], [
-    { session: "session-1", mapping: "another" },
+    { session: "session-1", service: "another" },
   ]);
 });
 
@@ -249,12 +249,12 @@ test("a stream whose session is gone ends with session lost, and the next connec
 test("the agent's refusals and the broker's errors reach the caller by their names", async (t) => {
   const { deployment, client } = await ends(t);
 
-  // The grant is the broker's, for a mapping that the broker's copy has.
+  // The grant is the broker's, for a service that the broker's copy has.
   const stream = await client.connect("home", "ghost");
   const refused = await rest(stream).catch((error) => error);
   assert.equal(refused.name, "refused");
-  assert.equal(refused.refusal, "mapping unknown");
-  assert.equal(String(refused), "refused: mapping unknown");
+  assert.equal(refused.refusal, "service unknown");
+  assert.equal(String(refused), "refused: service unknown");
   await client.close();
 
   const another = new Client(deployment.url, () => TOKEN);
@@ -288,14 +288,14 @@ test("the agent's refusals and the broker's errors reach the caller by their nam
   }
 });
 
-// Two callers start one session together, the first for a mapping that the agent refuses.
-// The agent refuses a mapping by its stream, once the session is open, so the other caller
-// reaches its own mapping through that session, and only the first is refused, by its name.
-// In the second, the start's grant is for the other caller's mapping, which asks for none;
-// the refused caller asks for one again, and is given another that is not for its mapping.
+// Two callers start one session together, the first for a service that the agent refuses.
+// The agent refuses a service by its stream, once the session is open, so the other caller
+// reaches its own service through that session, and only the first is refused, by its name.
+// In the second, the start's grant is for the other caller's service, which asks for none;
+// the refused caller asks for one again, and is given another that is not for its service.
 for (const [refusal, refused, grants, granted] of [
-  ["mapping unknown", "ghost", null, ["echo"]],
-  ["mapping not allowed", "http", "echo", ["http"]],
+  ["service unknown", "ghost", null, ["echo"]],
+  ["service not allowed", "http", "echo", ["http"]],
 ]) {
   test(`a ${refusal} at a shared start reaches only its caller`, async (t) => {
     const { deployment, client } = await ends(t);
@@ -309,13 +309,13 @@ for (const [refusal, refused, grants, granted] of [
 
     assert.deepEqual(await echo(b, Buffer.from("hello")), Buffer.from("hello"));
     await assert.rejects(rest(a), { name: "refused", refusal });
-    // The start was the refused mapping's, and the only one.
+    // The start was the refused service's, and the only one.
     assert.deepEqual(
-      deployment.asked["/sessions"].map(({ mapping }) => mapping),
+      deployment.asked["/sessions"].map(({ service }) => service),
       [refused],
     );
     assert.deepEqual(
-      deployment.asked["/grants"].map(({ mapping }) => mapping),
+      deployment.asked["/grants"].map(({ service }) => service),
       granted,
     );
   });
@@ -389,7 +389,7 @@ test("a stream outlasts its grant while the broker gives fresh ones", async (t) 
   assert.equal(deployment.asked["/sessions"].length, 1);
   const further = deployment.asked["/grants"];
   for (const asked of further) {
-    assert.deepEqual(asked, { session: "session-1", mapping: "echo" });
+    assert.deepEqual(asked, { session: "session-1", service: "echo" });
   }
   assert.ok(further.length >= 3 && further.length <= 6, `${further.length}`);
 });
@@ -517,7 +517,7 @@ test("clients that one person has in a process share a session", async (t) => {
   assert.equal(deployment.asked["/sessions"].length, 1);
   // The broker gave it to each, and to each once.
   await second.connect("home", "echo");
-  const further = (mapping) => ({ session: "session-1", mapping });
+  const further = (service) => ({ session: "session-1", service });
   assert.deepEqual(deployment.asked["/grants"], [further("echo")]);
   await second.connect("home", "sink");
   await first.connect("home", "sink");
@@ -773,7 +773,7 @@ test("a client uses no session that the broker does not give it", async (t) => {
   const eve = clientWith(token("ann", "eve"));
   const stream = await eve.connect("home", "echo");
   assert.equal(deployment.asked["/sessions"].length, 10);
-  const further = { session: "session-1", mapping: "echo" };
+  const further = { session: "session-1", service: "echo" };
   const nobody = clientWith(token("ann", "nobody"));
   await assert.rejects(nobody.connect("home", "echo"), {
     name: "sign-in needed",
@@ -802,7 +802,7 @@ test("a session that the broker does not give makes room for one that is shared"
   await Promise.all([a.connect("home", "echo"), b.connect("home", "echo")]);
 
   assert.equal(deployment.asked["/sessions"].length, 2);
-  const further = (session) => ({ session, mapping: "echo" });
+  const further = (session) => ({ session, service: "echo" });
   assert.deepEqual(
     deployment.asked["/grants"],
     ["session-1", "session-2", "session-2"].map(further),
@@ -853,10 +853,10 @@ test("what stops one client's start is not told to another, which has no part in
   assert.equal(b.status, "fulfilled");
   assert.equal(deployment.asked["/sessions"].length, 2);
   for (const path of ["/grants", "/check"]) {
-    deployment.refuse(path, 404, { error: "no_such_mapping", message: "why" });
+    deployment.refuse(path, 404, { error: "no_such_service", message: "why" });
   }
   await assert.rejects(first.connect("home", "echo"), {
-    name: "no such mapping",
+    name: "no such service",
     message: "why",
   });
   await first.connect("home", "echo");
@@ -867,15 +867,15 @@ test("a session to a tunnel that had the name before is not joined", async (t) =
   const { deployment, clientOf } = await ends(t);
   const [first, second] = [clientOf("ann"), clientOf("ann")];
   await first.connect("home", "echo");
-  const refusal = { error: "no_such_mapping", message: "why" };
+  const refusal = { error: "no_such_service", message: "why" };
 
-  // The broker has the mapping, and not for the session's tunnel.
+  // The broker has the service, and not for the session's tunnel.
   deployment.refuse("/grants", 404, refusal);
   await second.connect("home", "echo");
 
   assert.equal(deployment.asked["/sessions"].length, 2);
   assert.deepEqual(deployment.asked["/check"], [
-    { tunnel: "home", mapping: "echo" },
+    { tunnel: "home", service: "echo" },
   ]);
   // It has it for neither.
   const third = clientOf("ann");
@@ -883,7 +883,7 @@ test("a session to a tunnel that had the name before is not joined", async (t) =
     deployment.refuse(path, 404, refusal);
   }
   await assert.rejects(third.connect("home", "another"), {
-    name: "no such mapping",
+    name: "no such service",
     message: "why",
   });
   await third.connect("home", "echo");

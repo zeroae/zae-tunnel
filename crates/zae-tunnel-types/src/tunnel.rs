@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Mappings, TunnelName, mapping::copy};
+use crate::{Services, TunnelName, service::copy};
 
 /// What an owner asks the broker to remove a tunnel with, by its name, and what the
 /// broker answers once it is gone.
@@ -25,9 +25,9 @@ pub struct Tunnel {
     /// a box has registered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_expires_in: Option<u64>,
-    /// Its mappings, as the box last reported them.
+    /// Its services, as the box last reported them.
     #[serde(deserialize_with = "copy")]
-    pub mappings: Mappings,
+    pub services: Services,
 }
 
 /// Which registration a tunnel is. Another registration under the same name is

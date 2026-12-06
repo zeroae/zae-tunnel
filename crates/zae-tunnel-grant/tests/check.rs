@@ -9,19 +9,19 @@ use zae_tunnel_grant::{Fault, Grant, GrantKey, Keys, Protocol, PublicKey};
 /// to 32. KMS gives either form of a signature, and these are one of each.
 const LOW: &str = concat!(
     "eyJhbGciOiJFUzI1NiIsImtpZCI6ImtleS0xIiwidHlwIjoiSldUIn0",
-    ".eyJhdWQiOiJ0dW5uZWwtMSIsIm1hcHBpbmciOiJ3ZWIiLCJzdWIiOiJvd25lci0xIiwiY25mIjp7Imp3ayI6",
-    "eyJrdHkiOiJPS1AiLCJjcnYiOiJYMjU1MTkiLCJ4IjoiM3A3YmZYdDl3YlRUVzJIQzdPUTFOei1EUThoYmVHZE5y",
-    "ZngtRkctSUswOCJ9fSwicHJvdG9jb2wiOiJOb2lzZV9JS18yNTUxOV9DaGFDaGFQb2x5X1NIQTI1NiIsImV4cCI6",
-    "MTc2NDYzNzIwMH0",
-    ".nAodLcfn-5AKgpswy6bRHjvhoUszETy7M3w7M6KCFUp-SN4LWvknfgiwqv7Ir2RwJiborAC-B4Bc8KdNoR3AHw",
+    ".eyJhdWQiOiJ0dW5uZWwtMSIsInNlcnZpY2UiOiJ3ZWIiLCJzdWIiOiJvd25lci0xIiwiY25mIjp7Imp3",
+    "ayI6eyJrdHkiOiJPS1AiLCJjcnYiOiJYMjU1MTkiLCJ4IjoiM3A3YmZYdDl3YlRUVzJIQzdPUTFOei1EUThoYmVH",
+    "ZE5yZngtRkctSUswOCJ9fSwicHJvdG9jb2wiOiJOb2lzZV9JS18yNTUxOV9DaGFDaGFQb2x5X1NIQTI1NiIsImV4",
+    "cCI6MTc2NDYzNzIwMH0",
+    ".hLoqhJjJoXgD6Fo80-ywOQXrCODiMF3SYZpCRbq6J2dP_JurtTBZ_tdOxOG4ZiW6ZXIU6caSXpKMzzpLJ5UF7Q",
 );
 const HIGH: &str = concat!(
     "eyJhbGciOiJFUzI1NiIsImtpZCI6ImtleS0xIiwidHlwIjoiSldUIn0",
-    ".eyJhdWQiOiJ0dW5uZWwtMSIsIm1hcHBpbmciOiJ3ZWIiLCJzdWIiOiJvd25lci0xIiwiY25mIjp7Imp3ayI6",
-    "eyJrdHkiOiJPS1AiLCJjcnYiOiJYMjU1MTkiLCJ4IjoiM3A3YmZYdDl3YlRUVzJIQzdPUTFOei1EUThoYmVHZE5y",
-    "ZngtRkctSUswOCJ9fSwicHJvdG9jb2wiOiJOb2lzZV9JS18yNTUxOV9DaGFDaGFQb2x5X1NIQTI1NiIsImV4cCI6",
-    "MTc2NDYzNzIwMH0",
-    ".RyihIQW50TbQuE3aDfB_O2juYs1L4LRcMtsOBUvIy4_4ZdkPSATpVj1L6dPPAwZ2KiiT5II7M0YoBVOIq8TYCQ",
+    ".eyJhdWQiOiJ0dW5uZWwtMSIsInNlcnZpY2UiOiJ3ZWIiLCJzdWIiOiJvd25lci0xIiwiY25mIjp7Imp3",
+    "ayI6eyJrdHkiOiJPS1AiLCJjcnYiOiJYMjU1MTkiLCJ4IjoiM3A3YmZYdDl3YlRUVzJIQzdPUTFOei1EUThoYmVH",
+    "ZE5yZngtRkctSUswOCJ9fSwicHJvdG9jb2wiOiJOb2lzZV9JS18yNTUxOV9DaGFDaGFQb2x5X1NIQTI1NiIsImV4",
+    "cCI6MTc2NDYzNzIwMH0",
+    ".-Y1pekp6wS0q86bI9QRxZHWrKjv2YBSkQ22CGGJ1DzCkZJiYCTRwWo6tnkTypuVjy8esprNhoKFlwnm3YVmX6g",
 );
 
 /// The public half of that key, as the broker serves it.
@@ -47,7 +47,7 @@ fn grant() -> Grant {
     let key = HEXLOWER.decode(key.as_bytes()).unwrap();
     Grant {
         tunnel: "tunnel-1".into(),
-        mapping: "web".into(),
+        service: "web".into(),
         owner: "owner-1".into(),
         client_key: PublicKey(key.try_into().unwrap()),
         protocol: Protocol::NoiseIk,
@@ -250,7 +250,7 @@ fn a_grant_with_no_key_id_is_malformed() {
 
 #[test]
 fn a_signed_grant_that_leaves_something_out_is_malformed() {
-    for claim in ["aud", "mapping", "sub", "cnf", "protocol", "exp"] {
+    for claim in ["aud", "service", "sub", "cnf", "protocol", "exp"] {
         let claims = with(claims(), claim, Value::Null);
         assert_fault(&sign(&broker(), &header(), &claims), Fault::Malformed);
     }

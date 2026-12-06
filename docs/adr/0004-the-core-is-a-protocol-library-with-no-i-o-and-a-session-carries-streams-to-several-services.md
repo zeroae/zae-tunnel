@@ -5,7 +5,7 @@ date: 2026-12-02
 supersedes: none
 ---
 
-# The core is a protocol library with no I/O, and a session carries streams to several mappings
+# The core is a protocol library with no I/O, and a session carries streams to several services
 
 Every client of zae-tunnel (a page in a browser, a native program, the npm and Python packages) and the agent speak the same two layers: the **session layer**, which is AWS's protocol, and the **tunnel layer**, which is ours (ADR 0001). We write both once, in a Rust library called the **core**, and every client and the agent are built on it. The program around a core is its **driver**. The owner decided the core's shape on 2026-12-02, after the prototypes below.
 
@@ -24,15 +24,15 @@ What the prototypes showed:
 3. **A random source, given once.** The driver gives the core a source of randomness when it creates it, not a seed with each call. Our bindings connect it to the operating system or to the browser's `crypto.getRandomValues`; an app's author never supplies it.
 4. **Two stacked state machines, both roles.** The session layer is usable without the tunnel layer. The core holds the client's role and the agent's role. smux version 1, which AWS's client and agent use, stays in the session layer and serves only plain sessions.
 5. **The tunnel layer multiplexes inside the encrypted channel, in yamux's published format.** A **stream** is one app connection. Each stream has its own flow-control window, so a large transfer does not stall the others.
-6. **A session carries streams to several mappings of its tunnel.** Each stream names its mapping. Each mapping needs its own grant, bound to the session's client key: the first goes in the handshake, and further ones are sent inside the encrypted channel.
+6. **A session carries streams to several services of its tunnel.** Each stream names its service. Each service needs its own grant, bound to the session's client key: the first goes in the handshake, and further ones are sent inside the encrypted channel.
 7. **The tunnel layer's own messages travel on a reserved first stream.** Each carries a type and a length. An end ignores a type it does not know, and each end says what it supports when the channel opens. A further grant and a refusal are such messages today.
-8. **A refusal carries a reason only to a client the broker vouched for.** The reasons are a fixed list: grant expired, mapping unknown, mapping not allowed, protocol unsupported. The agent gives one only when the grant carries the broker's valid signature and matches the client's key. Anyone else gets a silent close.
+8. **A refusal carries a reason only to a client the broker vouched for.** The reasons are a fixed list: grant expired, service unknown, service not allowed, protocol unsupported. The agent gives one only when the grant carries the broker's valid signature and matches the client's key. Anyone else gets a silent close.
 9. **The core owns everything that is protocol; the driver owns everything that touches the outside.**
    - Core: AWS's framing, acknowledgements and resends; AWS's handshake; the encrypted channel; checking a grant, in the agent's role; multiplexing; keep-alive and noticing a dead connection; the rate cap; the state that survives a reconnect.
    - Driver: sockets and TLS; calls to the broker and sign-in; AWS API calls and their signing, for the agent; key files; local listeners and connections to the app.
 10. **The core decides when to reconnect, and the driver does it.** The core declares a connection dead, asks the driver for a new stream address and token, and sets the schedule of retries. The driver calls the broker and opens the socket. The encrypted channel and its streams continue across a resume. If the session itself is lost, every stream ends with an error event.
 11. **Buffers are bounded.** The core never drops data and never grows without limit. A write accepts what fits and reports how much, and an event says when a stream can take more. The driver stops reading from the app while a stream is full.
-12. **The core's top surface is streams.** Open a stream to a mapping, read, write, close. The core knows nothing of HTTP. A local listener, a `fetch` or a `WebSocket` stand-in is built above it, in each binding.
+12. **The core's top surface is streams.** Open a stream to a service, read, write, close. The core knows nothing of HTTP. A local listener, a `fetch` or a `WebSocket` stand-in is built above it, in each binding.
 13. **Three settings.**
     - Message size: 16 KiB by default in a session with the tunnel layer, and 1,024 bytes in a plain session, as AWS's code sends.
     - Keep-alive: the core pings when a session is quiet and declares it dead when no answer comes in time. The intervals are settings.
@@ -48,9 +48,9 @@ What the prototypes showed:
 - **Multiplexing outside the encrypted channel.** Rejected: AWS's service would then see how many connections a session carries and when each opens.
 - **A multiplexing format of our own.** Rejected: a published one does the job.
 - **An existing yamux crate.** Rejected on 2026-12-02: none of the established ones works without doing its own I/O, and the one that does is too young to sit inside the encrypted channel.
-- **One session for each mapping.** Rejected: each session to a box is billed, so a client using three mappings would pay three times. cloudflared also serves all of a tunnel's rules over one connection.
+- **One session for each service.** Rejected: each session to a box is billed, so a client using three services would pay three times. cloudflared also serves all of a tunnel's rules over one connection.
 - **The policy for reconnecting in each driver.** Rejected: it is the part AWS's client gets wrong, so it lives once, in the core.
-- **Messages at the service's limit of 65,000 bytes.** Not the default: we do not sit at the limit of a service we do not want to push.
+- **Messages at AWS's limit of 65,000 bytes.** Not the default: we do not sit at the limit of AWS's service, which we do not want to push.
 
 ## Consequences
 

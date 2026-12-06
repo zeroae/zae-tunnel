@@ -19,26 +19,26 @@ async function withClient(t) {
 test("a name that is not the caller's fails at once and starts no session", async (t) => {
   const { deployment, client } = await withClient(t);
   deployment.refuse("/check", 404, {
-    error: "no_such_mapping",
+    error: "no_such_service",
     message: "you have none",
   });
 
   await assert.rejects(client.listen("hoem", "web"), {
-    name: "no such mapping",
+    name: "no such service",
     message: "you have none",
   });
   assert.deepEqual(deployment.calls, ["/check"]);
   assert.deepEqual(deployment.asked["/check"], [
-    { tunnel: "hoem", mapping: "web" },
+    { tunnel: "hoem", service: "web" },
   ]);
 
   // What no name can be is sent to nobody.
-  for (const [tunnel, mapping] of [
+  for (const [tunnel, service] of [
     ["", "web"],
     ["My Home", "web"],
     ["home", "a/b"],
   ]) {
-    await assert.rejects(client.listen(tunnel, mapping), {
+    await assert.rejects(client.listen(tunnel, service), {
       name: "invalid name",
     });
   }

@@ -86,7 +86,7 @@ pub fn broker() -> Broker {
 pub fn grant(client_key: PublicKey) -> Grant {
     Grant {
         tunnel: TUNNEL.into(),
-        mapping: "web".into(),
+        service: "web".into(),
         owner: "owner-1".into(),
         client_key,
         protocol: Protocol::NoiseIk,
@@ -122,11 +122,11 @@ pub fn agent_role() -> Role {
         tunnel: TUNNEL.into(),
         key: tunnel_key(),
         grant_keys: broker().keys(),
-        mappings: mappings(&["web", "db"]),
+        services: services(&["web", "db"]),
     }
 }
 
-pub fn mappings(names: &[&str]) -> BTreeSet<String> {
+pub fn services(names: &[&str]) -> BTreeSet<String> {
     names.iter().copied().map(String::from).collect()
 }
 
@@ -175,8 +175,8 @@ impl Core {
         self.poll(now);
     }
 
-    pub fn open(&mut self, now: u64, mapping: &str) -> Result<StreamId, CallError> {
-        let stream = self.tunnel.open(time(now), mapping);
+    pub fn open(&mut self, now: u64, service: &str) -> Result<StreamId, CallError> {
+        let stream = self.tunnel.open(time(now), service);
         self.poll(now);
         stream
     }
@@ -327,18 +327,18 @@ impl TwoTunnels {
         self.client.further_grant(self.now, grant)
     }
 
-    /// What a grant for a mapping says that the broker gives this client.
-    pub fn grant_for(&self, mapping: &str) -> Grant {
-        let mapping = mapping.into();
+    /// What a grant for a service says that the broker gives this client.
+    pub fn grant_for(&self, service: &str) -> Grant {
+        let service = service.into();
         Grant {
-            mapping,
+            service,
             ..grant(self.client.tunnel.client_key().unwrap())
         }
     }
 
-    /// The mappings the agent's tunnel has now.
-    pub fn mappings(&mut self, names: &[&str]) {
-        let input = Input::Mappings(mappings(names));
+    /// The services the agent's tunnel has now.
+    pub fn services(&mut self, names: &[&str]) {
+        let input = Input::Services(services(names));
         self.agent.handle(self.now, input);
     }
 

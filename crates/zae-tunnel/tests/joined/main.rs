@@ -33,7 +33,7 @@ use zae_tunnel_rust_example::{Cut, Listening, Shown, Transferred, cut, hold, sho
 #[tokio::test]
 async fn a_program_reaches_an_app_on_a_box() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
 
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     stream.write_all(b"hello").await.unwrap();
@@ -51,7 +51,7 @@ async fn a_program_reaches_an_app_on_a_box() {
 #[tokio::test]
 async fn what_crosses_the_clients_socket_is_encrypted() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let sent = payload(100_000);
 
     let stream = ends.client.connect("home", "echo").await.unwrap();
@@ -74,7 +74,7 @@ async fn what_crosses_the_clients_socket_is_encrypted() {
 #[tokio::test]
 async fn the_example_shows_what_crossed() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let token = || async { Ok(AccessToken::new("the-access-token")) };
 
     let shown = show(ends.client.broker(), token, "home", "echo").await;
@@ -97,7 +97,7 @@ async fn the_example_shows_what_crossed() {
     );
 
     let error = show(ends.client.broker(), token, "home", "another").await;
-    assert_eq!(error, Err(Error::Refused(Refusal::MappingUnknown)));
+    assert_eq!(error, Err(Error::Refused(Refusal::ServiceUnknown)));
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
     ends.state().refusals.insert("/sessions", (409, refusal));
     let error = show(ends.client.broker(), token, "home", "echo").await;
@@ -108,7 +108,7 @@ async fn the_example_shows_what_crossed() {
 async fn the_example_ends_its_session_when_the_app_sends_back_something_else() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    ends.maps("upper", &app.local_addr().unwrap().to_string());
+    ends.add_service("upper", &app.local_addr().unwrap().to_string());
     tokio::spawn(async move {
         let (mut connection, _) = app.accept().await.unwrap();
         let mut buffer = [0; 16 * 1024];
@@ -135,7 +135,7 @@ async fn the_example_ends_its_session_when_the_app_sends_back_something_else() {
 #[tokio::test]
 async fn the_example_shows_a_transfer_that_a_cut_leaves_intact() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let token = || async { Ok(AccessToken::new("the-access-token")) };
     let seconds = Duration::from_secs(3);
 
@@ -175,12 +175,12 @@ async fn the_example_shows_a_transfer_that_a_cut_leaves_intact() {
 #[tokio::test]
 async fn the_example_shows_what_listening_starts() {
     let ends = Ends::start().await;
-    ends.maps_to_app("http").await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("http").await;
+    ends.add_app_service("echo").await;
     let token = || async { Ok(AccessToken::new("the-access-token")) };
-    let mappings = ["http".to_owned(), "echo".to_owned()];
+    let services = ["http".to_owned(), "echo".to_owned()];
 
-    let listening = Listening::start(ends.client.broker(), token, "home", &mappings, |_| {});
+    let listening = Listening::start(ends.client.broker(), token, "home", &services, |_| {});
     let listening = listening.await.unwrap();
 
     let listeners = listening.listeners();
@@ -200,18 +200,18 @@ async fn the_example_shows_what_listening_starts() {
     assert_eq!(ends.state().asked.len(), 1);
     assert_eq!(ends.state().further.len(), 1);
 
-    let misspelt = json!({"error": "no_such_mapping", "message": "why"});
+    let misspelt = json!({"error": "no_such_service", "message": "why"});
     ends.state().refusals.insert("/check", (404, misspelt));
     let token = || async { Ok(AccessToken::new("the-access-token")) };
-    let listening = Listening::start(ends.client.broker(), token, "hoem", &mappings, |_| {});
+    let listening = Listening::start(ends.client.broker(), token, "hoem", &services, |_| {});
     let error = listening.await.err();
-    assert_eq!(error, Some(Error::NoSuchMapping("why".into())));
+    assert_eq!(error, Some(Error::NoSuchService("why".into())));
 }
 
 #[tokio::test]
 async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().grant_holds = 4;
     let token = || async { Ok(AccessToken::new("the-access-token")) };
     let time = Duration::from_secs(8);
@@ -233,9 +233,9 @@ async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
 #[tokio::test]
 async fn no_session_is_started_before_a_program_connects() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    for (tunnel, mapping) in [("", "echo"), ("a home", "echo"), ("home", "No Name")] {
-        let error = ends.client.connect(tunnel, mapping).await.unwrap_err();
+    ends.add_app_service("echo").await;
+    for (tunnel, service) in [("", "echo"), ("a home", "echo"), ("home", "No Name")] {
+        let error = ends.client.connect(tunnel, service).await.unwrap_err();
         assert!(matches!(error, Error::InvalidName(_)), "{error}");
     }
     assert_eq!(ends.state().asked, [] as [Value; 0]);
@@ -246,7 +246,7 @@ async fn no_session_is_started_before_a_program_connects() {
     let keys: HashSet<_> = asked.iter().map(|it| it["client_key"].clone()).collect();
     let expected = json!({
         "tunnel": "home",
-        "mapping": "echo",
+        "service": "echo",
         "client_key": keys.iter().next(),
         "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
     });
@@ -254,10 +254,10 @@ async fn no_session_is_started_before_a_program_connects() {
 }
 
 #[tokio::test]
-async fn streams_to_two_mappings_of_a_tunnel_share_one_session() {
+async fn streams_to_two_services_of_a_tunnel_share_one_session() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
 
     let mut echo = ends.client.connect("home", "echo").await.unwrap();
     let mut sink = ends.client.connect("home", "sink").await.unwrap();
@@ -274,14 +274,14 @@ async fn streams_to_two_mappings_of_a_tunnel_share_one_session() {
     assert!(report.starts_with(b"3 ba7816bf"), "{report:?}");
     // One was started, and one further grant was issued in it.
     assert_eq!(ends.state().asked.len(), 1);
-    let further = json!({"session": "session-1", "mapping": "sink"});
+    let further = json!({"session": "session-1", "service": "sink"});
     assert_eq!(ends.state().further, [further]);
 }
 
 #[tokio::test]
 async fn a_session_is_kept_until_its_client_is_gone_and_shared_by_its_clones() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let client = ends.another_client();
     let clone = client.clone();
     let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
@@ -300,8 +300,8 @@ async fn a_session_is_kept_until_its_client_is_gone_and_shared_by_its_clones() {
 #[tokio::test]
 async fn clients_that_one_person_has_in_a_process_share_a_session() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
     let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
     let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
 
@@ -315,7 +315,7 @@ async fn clients_that_one_person_has_in_a_process_share_a_session() {
     assert_eq!(ends.state().asked.len(), 1);
     // The broker gave it to each, and to each once.
     second.connect("home", "echo").await.unwrap();
-    let further = |mapping: &str| json!({"session": "session-1", "mapping": mapping});
+    let further = |service: &str| json!({"session": "session-1", "service": service});
     assert_eq!(ends.state().further, [further("echo")]);
     second.connect("home", "sink").await.unwrap();
     first.connect("home", "sink").await.unwrap();
@@ -343,8 +343,8 @@ async fn clients_that_one_person_has_in_a_process_share_a_session() {
 #[tokio::test]
 async fn clients_that_connect_at_the_same_time_share_a_session_and_the_next_after_it() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
     let [a, b, c] = ["ann"; 3].map(|person| ends.client_of(person));
     let connect = async || {
         let streams = tokio::join!(
@@ -367,7 +367,7 @@ async fn clients_that_connect_at_the_same_time_share_a_session_and_the_next_afte
 #[tokio::test]
 async fn a_client_uses_no_session_that_the_broker_does_not_give_it() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let ann = ends.client_of("ann");
     ann.connect("home", "echo").await.unwrap();
 
@@ -393,7 +393,7 @@ async fn a_client_uses_no_session_that_the_broker_does_not_give_it() {
     let eve = ends.client_with(token("ann", "eve"));
     eve.connect("home", "echo").await.unwrap();
     assert_eq!(ends.state().asked.len(), 10);
-    let further = json!({"session": "session-1", "mapping": "echo"});
+    let further = json!({"session": "session-1", "service": "echo"});
     let nobody = ends.client_with(token("ann", "nobody"));
     let error = nobody.connect("home", "echo").await.unwrap_err();
     assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
@@ -407,7 +407,7 @@ async fn a_client_uses_no_session_that_the_broker_does_not_give_it() {
 #[tokio::test]
 async fn a_session_that_the_broker_does_not_give_makes_room_for_one_that_is_shared() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let eve = ends.client_with(token("ann", "eve"));
     let mut stream = eve.connect("home", "echo").await.unwrap();
 
@@ -420,7 +420,7 @@ async fn a_session_that_the_broker_does_not_give_makes_room_for_one_that_is_shar
     both.0.unwrap();
     both.1.unwrap();
     assert_eq!(ends.state().asked.len(), 2);
-    let further = |session: &str| json!({"session": session, "mapping": "echo"});
+    let further = |session: &str| json!({"session": session, "service": "echo"});
     let expected = ["session-1", "session-2", "session-2"].map(further);
     assert_eq!(ends.state().further, expected);
     // Whoever has the other goes on with it.
@@ -433,17 +433,17 @@ async fn a_session_that_the_broker_does_not_give_makes_room_for_one_that_is_shar
 #[tokio::test]
 async fn a_session_to_a_tunnel_that_had_the_name_before_is_not_joined() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
     first.connect("home", "echo").await.unwrap();
-    let refusal = || (404, json!({"error": "no_such_mapping", "message": "why"}));
+    let refusal = || (404, json!({"error": "no_such_service", "message": "why"}));
 
-    // The broker has the mapping, and not for the session's tunnel.
+    // The broker has the service, and not for the session's tunnel.
     ends.state().refusals.insert("/grants", refusal());
     second.connect("home", "echo").await.unwrap();
 
     assert_eq!(ends.state().asked.len(), 2);
-    let checked = json!({"tunnel": "home", "mapping": "echo"});
+    let checked = json!({"tunnel": "home", "service": "echo"});
     assert_eq!(ends.state().checked, [checked]);
 
     // It has it for neither.
@@ -452,7 +452,7 @@ async fn a_session_to_a_tunnel_that_had_the_name_before_is_not_joined() {
         ends.state().refusals.insert(path, refusal());
     }
     let error = third.connect("home", "another").await.unwrap_err();
-    assert_eq!(error, Error::NoSuchMapping("why".into()));
+    assert_eq!(error, Error::NoSuchService("why".into()));
     third.connect("home", "echo").await.unwrap();
     assert_eq!(ends.state().asked.len(), 2);
 }
@@ -460,8 +460,8 @@ async fn a_session_to_a_tunnel_that_had_the_name_before_is_not_joined() {
 #[tokio::test]
 async fn a_client_that_waits_for_a_session_is_not_stopped_by_what_stops_another() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
     let signed_out = Arc::new(AtomicBool::new(false));
     let out = signed_out.clone();
     let first = Client::new(ends.client.broker(), move || {
@@ -514,7 +514,7 @@ async fn a_client_that_waits_for_a_session_is_not_stopped_by_what_stops_another(
 #[tokio::test]
 async fn a_session_is_there_for_whoever_waited_for_it_though_its_starter_is_gone() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     // Which of the two is told first is a matter of chance.
     for round in 1..=20 {
         let person = format!("ann-{round}");
@@ -537,7 +537,7 @@ async fn a_session_is_there_for_whoever_waited_for_it_though_its_starter_is_gone
 async fn clients_of_two_brokers_share_no_session() {
     let (one, other) = (Ends::start().await, Ends::start().await);
     for ends in [&one, &other] {
-        ends.maps_to_app("echo").await;
+        ends.add_app_service("echo").await;
     }
     let clients = [one.client_of("ann"), other.client_of("ann")];
 
@@ -554,7 +554,7 @@ async fn clients_of_two_brokers_share_no_session() {
 #[tokio::test]
 async fn what_stops_one_clients_start_is_not_told_to_another() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
     ends.state().refusals.insert("/sessions", (409, refusal));
@@ -568,11 +568,11 @@ async fn what_stops_one_clients_start_is_not_told_to_another() {
 
     // It has no part in the session until the broker says so.
     for path in ["/grants", "/check"] {
-        let refusal = json!({"error": "no_such_mapping", "message": "why"});
+        let refusal = json!({"error": "no_such_service", "message": "why"});
         ends.state().refusals.insert(path, (404, refusal));
     }
     let error = first.connect("home", "echo").await.unwrap_err();
-    assert_eq!(error, Error::NoSuchMapping("why".into()));
+    assert_eq!(error, Error::NoSuchService("why".into()));
     first.connect("home", "echo").await.unwrap();
     assert_eq!(ends.state().asked.len(), 2);
 }
@@ -580,7 +580,7 @@ async fn what_stops_one_clients_start_is_not_told_to_another() {
 #[tokio::test]
 async fn a_client_waits_for_no_session_that_another_runtime_carries() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let runtime = || {
         let mut runtime = tokio::runtime::Builder::new_current_thread();
         runtime.enable_all().build().unwrap()
@@ -605,7 +605,7 @@ async fn a_client_waits_for_no_session_that_another_runtime_carries() {
 #[tokio::test]
 async fn a_session_that_is_over_is_not_used_again() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let stream = ends.client.connect("home", "echo").await.unwrap();
     ends.end_sessions();
     read_to_end(stream).await.unwrap_err();
@@ -621,11 +621,11 @@ async fn a_session_that_is_over_is_not_used_again() {
 #[tokio::test]
 async fn who_connects_at_the_same_time_shares_one_start_and_one_further_grant() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
 
     let connects = ["echo", "sink", "echo", "sink", "sink"]
-        .map(|mapping| ends.client.connect("home", mapping));
+        .map(|service| ends.client.connect("home", service));
     let [a, b, c, d, e] = connects;
     let (a, b, c, d, e) = tokio::join!(a, b, c, d, e);
 
@@ -633,14 +633,14 @@ async fn who_connects_at_the_same_time_shares_one_start_and_one_further_grant() 
         stream.unwrap().write_all(b"3\nabc").await.unwrap();
     }
     assert_eq!(ends.state().asked.len(), 1);
-    let further = json!({"session": "session-1", "mapping": "sink"});
+    let further = json!({"session": "session-1", "service": "sink"});
     assert_eq!(ends.state().further, [further]);
 
     // So is what comes of it, and only theirs: the next asks again.
     let client = ends.another_client();
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
     ends.state().refusals.insert("/sessions", (409, refusal));
-    let [a, b] = ["echo", "sink"].map(|mapping| client.connect("home", mapping));
+    let [a, b] = ["echo", "sink"].map(|service| client.connect("home", service));
     let (a, b) = tokio::join!(a, b);
     let offline = Error::TunnelOffline("why".into());
     assert_eq!(a.unwrap_err(), offline);
@@ -650,11 +650,11 @@ async fn who_connects_at_the_same_time_shares_one_start_and_one_further_grant() 
     assert_eq!(ends.state().asked.len(), 3);
 
     // A further grant's is no matter of the session's.
-    let refusal = json!({"error": "no_such_mapping", "message": "why"});
+    let refusal = json!({"error": "no_such_service", "message": "why"});
     ends.state().refusals.insert("/grants", (404, refusal));
-    let [a, b] = ["sink", "sink"].map(|mapping| client.connect("home", mapping));
+    let [a, b] = ["sink", "sink"].map(|service| client.connect("home", service));
     let (a, b) = tokio::join!(a, b);
-    let none = Error::NoSuchMapping("why".into());
+    let none = Error::NoSuchService("why".into());
     assert_eq!(a.unwrap_err(), none);
     assert_eq!(b.unwrap_err(), none);
     client.connect("home", "sink").await.unwrap();
@@ -664,20 +664,20 @@ async fn who_connects_at_the_same_time_shares_one_start_and_one_further_grant() 
 
 #[tokio::test]
 async fn why_a_start_failed_is_told_to_those_it_is_true_for() {
-    // What the broker says once, and whether it says it of the tunnel or of a mapping.
+    // What the broker says once, and whether it says it of the tunnel or of a service.
     for (status, error, of_the_tunnel) in [
         (409, "tunnel_offline", true),
         (409, "protocol_unsupported", true),
         (503, "unavailable", true),
-        (404, "no_such_mapping", false),
+        (404, "no_such_service", false),
     ] {
         let ends = Ends::start().await;
-        ends.maps_to_app("echo").await;
-        ends.maps_to_app("sink").await;
+        ends.add_app_service("echo").await;
+        ends.add_app_service("sink").await;
         let refusal = json!({"error": error, "message": "why"});
         ends.state().refusals.insert("/sessions", (status, refusal));
 
-        let connects = ["echo", "sink", "echo"].map(|mapping| ends.client.connect("home", mapping));
+        let connects = ["echo", "sink", "echo"].map(|service| ends.client.connect("home", service));
         let [a, b, c] = connects;
         let (a, b, c) = tokio::join!(a, b, c);
 
@@ -707,7 +707,7 @@ async fn a_cap_and_aws_s_limit_on_starts_reach_the_caller_each_by_its_name() {
         (503, busy, Error::Busy("why".into()), "busy"),
     ] {
         let ends = Ends::start().await;
-        ends.maps_to_app("echo").await;
+        ends.add_app_service("echo").await;
         ends.state().refusals.insert("/sessions", (status, refusal));
 
         let error = ends.client.connect("home", "echo").await.unwrap_err();
@@ -720,7 +720,7 @@ async fn a_cap_and_aws_s_limit_on_starts_reach_the_caller_each_by_its_name() {
 #[tokio::test]
 async fn a_start_goes_on_for_the_next_when_who_wanted_it_does_not_wait() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let under_way = async {
         while ends.state().asked.is_empty() {
             sleep(Duration::from_millis(1)).await;
@@ -739,11 +739,11 @@ async fn a_start_goes_on_for_the_next_when_who_wanted_it_does_not_wait() {
 #[tokio::test]
 async fn why_there_is_no_further_grant_reaches_the_caller_by_its_name() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
     let mut echo = ends.client.connect("home", "echo").await.unwrap();
     for (status, code, expected) in [
-        (404, "no_such_mapping", Error::NoSuchMapping("why".into())),
+        (404, "no_such_service", Error::NoSuchService("why".into())),
         (404, "no_such_session", Error::SessionLost("why".into())),
     ] {
         let refusal = json!({"error": code, "message": "why"});
@@ -765,7 +765,7 @@ async fn why_there_is_no_further_grant_reaches_the_caller_by_its_name() {
 
     // Unless its agent ends it, which it does for a grant that is not the broker's.
     ends.state().signs_with = 2;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("http").await;
     let error = ends.client.connect("home", "http").await.unwrap_err();
     assert!(matches!(error, Error::SessionLost(_)), "{error}");
 }
@@ -773,7 +773,7 @@ async fn why_there_is_no_further_grant_reaches_the_caller_by_its_name() {
 #[tokio::test]
 async fn more_streams_than_a_session_has_is_its_own_error_and_the_session_goes_on() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let mut streams = Vec::new();
     let error = loop {
         match ends.client.connect("home", "echo").await {
@@ -796,7 +796,7 @@ async fn more_streams_than_a_session_has_is_its_own_error_and_the_session_goes_o
 #[tokio::test]
 async fn a_grant_that_ran_out_is_not_used_again() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().grant_holds = 2;
     ends.client.connect("home", "echo").await.unwrap();
     sleep(Duration::from_secs(3)).await;
@@ -823,8 +823,8 @@ async fn echoes_for(stream: &mut zae_tunnel_client::Stream, seconds: u64) {
 #[tokio::test]
 async fn a_stream_outlasts_its_grant_while_the_broker_gives_fresh_ones() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
     ends.state().grant_holds = 4;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     // Nothing is renewed for one that is over.
@@ -837,8 +837,8 @@ async fn a_stream_outlasts_its_grant_while_the_broker_gives_fresh_ones() {
     assert_eq!(ends.state().asked.len(), 1);
     let further = ends.state().further.clone();
     let (sink, echo) = further.split_first().unwrap();
-    assert_eq!(*sink, json!({"session": "session-1", "mapping": "sink"}));
-    let fresh = json!({"session": "session-1", "mapping": "echo"});
+    assert_eq!(*sink, json!({"session": "session-1", "service": "sink"}));
+    let fresh = json!({"session": "session-1", "service": "echo"});
     assert!(echo.iter().all(|it| *it == fresh), "{further:?}");
     assert!((3..=6).contains(&echo.len()), "{further:?}");
 }
@@ -846,7 +846,7 @@ async fn a_stream_outlasts_its_grant_while_the_broker_gives_fresh_ones() {
 #[tokio::test]
 async fn an_idle_client_makes_no_calls_and_has_a_fresh_grant_for_its_next_stream() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().grant_holds = 4;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     stream.shutdown().await.unwrap();
@@ -886,7 +886,7 @@ async fn a_stream_whose_grant_runs_out_is_closed_at_both_ends_and_the_reason_is_
     // The date of a grant is in whole seconds.
     let lasted = began.elapsed().as_secs_f32();
     assert!((2.5..6.0).contains(&lasted), "{lasted}");
-    let fresh = json!({"session": "session-1", "mapping": "own"});
+    let fresh = json!({"session": "session-1", "service": "own"});
     let further = ends.state().further.clone();
     assert!((1..=4).contains(&further.len()), "{further:?}");
     assert!(further.iter().all(|it| *it == fresh));
@@ -900,7 +900,7 @@ async fn a_stream_whose_grant_runs_out_is_closed_at_both_ends_and_the_reason_is_
 #[tokio::test]
 async fn a_streams_fresh_grants_are_asked_for_with_the_token_of_whoever_opened_it() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().grant_holds = 4;
     // The one who starts the session has a token, and then none.
     let given = Arc::new(AtomicUsize::new(0));
@@ -942,7 +942,7 @@ async fn a_streams_fresh_grants_are_asked_for_with_the_token_of_whoever_opened_i
 #[tokio::test]
 async fn the_agent_asks_for_the_brokers_keys_when_a_grant_names_one_it_does_not_know() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let keys_asked = async || {
         let client = ends.another_client();
         client.connect("home", "echo").await.unwrap();
@@ -962,8 +962,8 @@ async fn the_agent_asks_for_the_brokers_keys_when_a_grant_names_one_it_does_not_
 #[tokio::test]
 async fn the_agent_asks_again_for_a_further_grant_whatever_was_asked_for_before() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("sink").await;
     ends.client.connect("home", "echo").await.unwrap();
 
     // Another session has the keys asked for, and then there is one more.
@@ -982,7 +982,7 @@ async fn the_agent_asks_again_for_a_further_grant_whatever_was_asked_for_before(
 #[tokio::test]
 async fn a_grant_waits_while_the_broker_does_not_give_its_keys() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().keys_fail = 2;
 
     ends.client.connect("home", "echo").await.unwrap();
@@ -997,7 +997,7 @@ async fn a_grant_waits_while_the_broker_does_not_give_its_keys() {
 #[tokio::test]
 async fn a_refusal_reaches_the_caller_with_the_agents_reason() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().grant_holds = -3600;
 
     let error = ends.client.connect("home", "echo").await.unwrap_err();
@@ -1010,52 +1010,52 @@ async fn a_refusal_reaches_the_caller_with_the_agents_reason() {
 }
 
 #[tokio::test]
-async fn a_mapping_that_the_box_does_not_have_is_refused_whatever_the_broker_says() {
+async fn a_service_that_the_box_does_not_have_is_refused_whatever_the_broker_says() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
 
-    // The grant is the broker's, for a mapping that the broker's copy has.
+    // The grant is the broker's, for a service that the broker's copy has.
     let stream = ends.client.connect("home", "another").await.unwrap();
 
     let error = read_to_end(stream).await.unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
     let named = Error::of(&error).unwrap();
-    assert_eq!(named, &Error::Refused(Refusal::MappingUnknown));
-    assert_eq!(error.to_string(), "refused: mapping unknown");
+    assert_eq!(named, &Error::Refused(Refusal::ServiceUnknown));
+    assert_eq!(error.to_string(), "refused: service unknown");
 }
 
 #[tokio::test]
-async fn a_mapping_that_the_grant_is_not_for_is_refused() {
+async fn a_service_that_the_grant_is_not_for_is_refused() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("http").await;
     ends.state().grants = Some("http".into());
 
     let stream = ends.client.connect("home", "echo").await.unwrap();
 
     let error = read_to_end(stream).await.unwrap_err();
     let named = Error::of(&error).unwrap();
-    assert_eq!(named, &Error::Refused(Refusal::MappingNotAllowed));
+    assert_eq!(named, &Error::Refused(Refusal::ServiceNotAllowed));
 }
 
 #[tokio::test]
-async fn a_mapping_unknown_at_a_shared_start_reaches_only_its_caller() {
+async fn a_service_unknown_at_a_shared_start_reaches_only_its_caller() {
     // The other caller asks for a grant of its own.
-    refused_at_a_shared_start("another", None, Refusal::MappingUnknown, &["echo"]).await;
+    refused_at_a_shared_start("another", None, Refusal::ServiceUnknown, &["echo"]).await;
 }
 
 #[tokio::test]
-async fn a_mapping_not_allowed_at_a_shared_start_reaches_only_its_caller() {
-    // The start's grant is for the other caller's mapping, which asks for none; the
-    // refused caller asks for one again, and is given another that is not for its mapping.
+async fn a_service_not_allowed_at_a_shared_start_reaches_only_its_caller() {
+    // The start's grant is for the other caller's service, which asks for none; the
+    // refused caller asks for one again, and is given another that is not for its service.
     let granted = ["http"];
-    refused_at_a_shared_start("http", Some("echo"), Refusal::MappingNotAllowed, &granted).await;
+    refused_at_a_shared_start("http", Some("echo"), Refusal::ServiceNotAllowed, &granted).await;
 }
 
-/// Two callers start one session together, the first for a mapping that the agent
-/// refuses. The agent refuses a mapping by its stream, once the session is open, so the
-/// other caller reaches its own mapping through that session, and only the first is
-/// refused, by its name. `granted` are the mappings of the further grants asked for.
+/// Two callers start one session together, the first for a service that the agent
+/// refuses. The agent refuses a service by its stream, once the session is open, so the
+/// other caller reaches its own service through that session, and only the first is
+/// refused, by its name. `granted` are the services of the further grants asked for.
 async fn refused_at_a_shared_start(
     refused: &str,
     grants: Option<&str>,
@@ -1063,11 +1063,11 @@ async fn refused_at_a_shared_start(
     granted: &[&str],
 ) {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("http").await;
     ends.state().grants = grants.map(Into::into);
 
-    let [a, b] = [refused, "echo"].map(|mapping| ends.client.connect("home", mapping));
+    let [a, b] = [refused, "echo"].map(|service| ends.client.connect("home", service));
     let (a, b) = tokio::join!(a, b);
 
     let mut b = b.unwrap();
@@ -1079,12 +1079,12 @@ async fn refused_at_a_shared_start(
     let named = Error::of(&error).unwrap();
     assert_eq!(named, &Error::Refused(reason));
     assert_eq!(named.name(), "refused");
-    // The start was the refused mapping's, and the only one.
+    // The start was the refused service's, and the only one.
     let asked = ends.state().asked.clone();
-    let mappings: Vec<_> = asked.iter().map(|it| &it["mapping"]).collect();
-    assert_eq!(mappings, [refused]);
+    let services: Vec<_> = asked.iter().map(|it| &it["service"]).collect();
+    assert_eq!(services, [refused]);
     let further = ends.state().further.clone();
-    let further: Vec<_> = further.iter().map(|it| &it["mapping"]).collect();
+    let further: Vec<_> = further.iter().map(|it| &it["service"]).collect();
     assert_eq!(further, granted);
 }
 
@@ -1100,9 +1100,9 @@ async fn what_the_broker_says_of_a_tunnel_reaches_the_caller_by_its_name() {
         ),
         (
             404,
-            "no_such_mapping",
-            Error::NoSuchMapping("why".into()),
-            "no such mapping",
+            "no_such_service",
+            Error::NoSuchService("why".into()),
+            "no such service",
         ),
         (
             409,
@@ -1134,7 +1134,7 @@ async fn a_tunnel_whose_agent_does_not_answer_is_offline() {
 #[tokio::test]
 async fn whoever_has_no_grant_is_closed_without_a_reason_and_the_box_knows_why() {
     let ends = Ends::with(impatient()).await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
 
     let (_link, mut driver, mut socket) = ends.bypassing(None).await;
     let mut asked = false;
@@ -1157,7 +1157,7 @@ async fn whoever_has_no_grant_is_closed_without_a_reason_and_the_box_knows_why()
 #[tokio::test]
 async fn whoever_has_a_grant_that_is_not_the_brokers_is_closed_likewise() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().signs_with = 2;
 
     let error = ends.client.connect("home", "echo").await.unwrap_err();
@@ -1192,7 +1192,7 @@ fn assert_closed_without_a_reason(ends: &Ends) {
 }
 
 #[tokio::test]
-async fn a_session_has_the_mappings_that_the_box_decides_meanwhile() {
+async fn a_session_has_the_services_that_the_box_decides_meanwhile() {
     let ends = Ends::start().await;
     let (link, mut driver, mut socket) = ends.bypassing(Some("echo")).await;
     let happened = driver.next(Some(&mut socket)).await;
@@ -1204,7 +1204,7 @@ async fn a_session_has_the_mappings_that_the_box_decides_meanwhile() {
         }
     });
 
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let mut answer = [0; 5];
     let answered = async {
         // Until the agent's core is told.
@@ -1217,7 +1217,7 @@ async fn a_session_has_the_mappings_that_the_box_decides_meanwhile() {
         }
     };
     let answered = timeout(Duration::from_secs(10), answered).await;
-    answered.expect("the session has the mappings that it had");
+    answered.expect("the session has the services that it had");
     assert_eq!(&answer, b"hello");
 
     // The core is not told yet, and the box's list is what counts.
@@ -1225,14 +1225,14 @@ async fn a_session_has_the_mappings_that_the_box_decides_meanwhile() {
     let mut stream = link.open("echo").unwrap();
     let error = stream.read(&mut answer).await.unwrap_err();
     let error = error.get_ref().unwrap().downcast_ref::<StreamError>();
-    assert_eq!(error, Some(&StreamError::Refused(Refusal::MappingUnknown)));
+    assert_eq!(error, Some(&StreamError::Refused(Refusal::ServiceUnknown)));
     driven.abort();
 }
 
 #[tokio::test]
 async fn each_end_gives_its_core_the_systems_randomness_and_the_real_time() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let millis = || {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         u64::try_from(since.as_millis()).unwrap()
@@ -1266,7 +1266,7 @@ async fn each_end_gives_its_core_the_systems_randomness_and_the_real_time() {
 async fn a_stream_whose_session_is_gone_says_so_at_both_ends() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    ends.maps("app", &app.local_addr().unwrap().to_string());
+    ends.add_service("app", &app.local_addr().unwrap().to_string());
     let mut stream = ends.client.connect("home", "app").await.unwrap();
     stream.write_all(b"hello").await.unwrap();
     let (mut connection, _) = app.accept().await.unwrap();
@@ -1288,7 +1288,7 @@ async fn a_stream_whose_session_is_gone_says_so_at_both_ends() {
 async fn the_end_of_an_app_is_the_end_of_its_stream() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    ends.maps("app", &app.local_addr().unwrap().to_string());
+    ends.add_service("app", &app.local_addr().unwrap().to_string());
 
     let mut stream = ends.client.connect("home", "app").await.unwrap();
     stream.write_all(b"hello").await.unwrap();
@@ -1325,7 +1325,7 @@ async fn the_end_of_an_app_is_the_end_of_its_stream() {
 async fn what_a_program_wrote_arrives_after_it_let_go_of_the_stream() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    ends.maps("app", &app.local_addr().unwrap().to_string());
+    ends.add_service("app", &app.local_addr().unwrap().to_string());
     let client = ends.another_client();
     let mut stream = client.connect("home", "app").await.unwrap();
     stream.write_all(b"first").await.unwrap();
@@ -1347,7 +1347,7 @@ async fn what_a_program_wrote_arrives_after_it_let_go_of_the_stream() {
 async fn an_app_that_does_not_read_holds_back_whoever_writes() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    ends.maps("app", &app.local_addr().unwrap().to_string());
+    ends.add_service("app", &app.local_addr().unwrap().to_string());
     let mut stream = ends.client.connect("home", "app").await.unwrap();
     stream.write_all(b"first").await.unwrap();
     let (mut connection, _) = app.accept().await.unwrap();
@@ -1391,10 +1391,10 @@ async fn read_to_end(mut stream: zae_tunnel_client::Stream) -> io::Result<Vec<u8
     Ok(had)
 }
 
-/// A listener that leads to a mapping of the tunnel.
-async fn listen(client: &Client, mapping: &str) -> Listener {
+/// A listener that leads to a service of the tunnel.
+async fn listen(client: &Client, service: &str) -> Listener {
     let options = ListenOptions::default();
-    client.listen("home", mapping, options).await.unwrap()
+    client.listen("home", service, options).await.unwrap()
 }
 
 /// What an HTTP client that knows nothing of any tunnel gets at a listener.
@@ -1411,7 +1411,7 @@ async fn fetch(listener: &Listener, path: &str) -> String {
 #[tokio::test]
 async fn software_that_cannot_be_changed_reaches_an_app_on_a_box_through_a_listener() {
     let ends = Ends::start().await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("http").await;
 
     let listener = listen(&ends.client, "http").await;
     // Whatever has the port to itself before anything is connected to it.
@@ -1461,7 +1461,7 @@ async fn end_of(connection: &mut TcpStream) -> io::ErrorKind {
 #[tokio::test]
 async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let reported = Reported::default();
     let options = reported.options();
     let listener = ends.client.listen("home", "echo", options).await.unwrap();
@@ -1479,11 +1479,11 @@ async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
     ends.unmaps("echo");
     let refused = end_of(&mut connect().await).await;
     assert_eq!(refused, io::ErrorKind::ConnectionReset);
-    expected.push(Error::Refused(Refusal::MappingUnknown));
+    expected.push(Error::Refused(Refusal::ServiceUnknown));
     assert_eq!(reported.all(2).await, expected);
 
     // The session is lost under a connection.
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let mut connection = connect().await;
     connection.write_all(b"hello").await.unwrap();
     let mut answer = [0; 5];
@@ -1507,7 +1507,7 @@ async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
 /// An app on the box, for a test to act as.
 async fn app_of_ones_own(ends: &Ends) -> TcpListener {
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    ends.maps("own", &app.local_addr().unwrap().to_string());
+    ends.add_service("own", &app.local_addr().unwrap().to_string());
     app
 }
 
@@ -1578,10 +1578,10 @@ async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
 }
 
 #[tokio::test]
-async fn listeners_and_streams_to_two_mappings_of_a_tunnel_share_one_session() {
+async fn listeners_and_streams_to_two_services_of_a_tunnel_share_one_session() {
     let ends = Ends::start().await;
-    ends.maps_to_app("http").await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("http").await;
+    ends.add_app_service("echo").await;
     let http = listen(&ends.client, "http").await;
     let echo = listen(&ends.client, "echo").await;
     let another = listen(&ends.client, "echo").await;
@@ -1593,8 +1593,8 @@ async fn listeners_and_streams_to_two_mappings_of_a_tunnel_share_one_session() {
             let mut connection = TcpStream::connect(listener.local_addr()).await.unwrap();
             echoes(&mut connection).await;
         }
-        for mapping in ["echo", "http"] {
-            let mut stream = ends.client.connect("home", mapping).await.unwrap();
+        for service in ["echo", "http"] {
+            let mut stream = ends.client.connect("home", service).await.unwrap();
             stream.write_all(b"GET / HTTP/1.0\r\n\r\n").await.unwrap();
             let mut piece = [0; 4];
             stream.read_exact(&mut piece).await.unwrap();
@@ -1603,8 +1603,8 @@ async fn listeners_and_streams_to_two_mappings_of_a_tunnel_share_one_session() {
 
     let state = ends.state();
     assert_eq!(state.asked.len(), 1);
-    assert_eq!(state.asked[0]["mapping"], "http");
-    let further = json!({"session": "session-1", "mapping": "echo"});
+    assert_eq!(state.asked[0]["service"], "http");
+    let further = json!({"session": "session-1", "service": "echo"});
     assert_eq!(state.further, [further]);
 }
 
@@ -1620,7 +1620,7 @@ async fn echoes(connection: &mut TcpStream) {
 #[tokio::test]
 async fn a_port_is_gone_with_its_listener_and_what_was_connected_goes_on() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let listener = listen(&ends.client, "echo").await;
     let address = listener.local_addr();
     let mut connection = TcpStream::connect(address).await.unwrap();
@@ -1668,7 +1668,7 @@ fn is_at(cap: u64, bytes: usize, took: Duration) {
 #[tokio::test]
 async fn a_client_sends_at_its_cap_which_it_changes_while_its_session_runs() {
     let ends = Ends::start().await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("sink").await;
     let client = ends.another_client();
     let uncapped = sends(&client, 600_000).await;
 
@@ -1693,7 +1693,7 @@ async fn a_client_sends_at_its_cap_which_it_changes_while_its_session_runs() {
 #[tokio::test]
 async fn a_session_that_clients_share_has_the_lowest_of_their_caps() {
     let ends = Ends::start().await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("sink").await;
     let (first, second) = (ends.client_of("person-1"), ends.client_of("person-1"));
     let uncapped = || async {
         let took = sends(&first, 300_000).await;
@@ -1736,8 +1736,8 @@ async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_sessi
         ..settings()
     })
     .await;
-    ends.maps_to_app("source").await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("source").await;
+    ends.add_app_service("sink").await;
     let uncapped = receives(&ends.client, 600_000).await;
 
     std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
@@ -1773,8 +1773,8 @@ async fn the_example_times_a_transfer_each_way_under_the_caps_of_both_ends() {
         ..settings()
     })
     .await;
-    ends.maps_to_app("sink").await;
-    ends.maps_to_app("source").await;
+    ends.add_app_service("sink").await;
+    ends.add_app_service("source").await;
     let token = || async { Ok(AccessToken::new("the-access-token")) };
     let broker = ends.client.broker();
 

@@ -1,28 +1,28 @@
-//! `zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>`, where the mapping is to an app
+//! `zae-tunnel-rust-example <BROKER> <TUNNEL> <SERVICE>`, where the service is an app
 //! that sends back what it gets, as the test app's `echo` does. It prints what it saw.
 //!
-//! `zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...` prints where it listens
-//! for each mapping, and how many sessions and further grants it had the broker asked for.
+//! `zae-tunnel-rust-example listen <BROKER> <TUNNEL> <SERVICE>...` prints where it listens
+//! for each service, and how many sessions and further grants it had the broker asked for.
 //! It prints how many again at each line of its standard input. Once that ends, it opens a
-//! stream to each mapping, and prints how many at last.
+//! stream to each service, and prints how many at last.
 //!
-//! `zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>` holds one stream to
+//! `zae-tunnel-rust-example hold <BROKER> <TUNNEL> <SERVICE> <SECONDS>` holds one stream to
 //! such an app for so long, and prints how many sessions and further grants that took.
 //!
 //! `zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]`
-//! sends so many bytes to a mapping to the test app's `sink`, then has as many sent from one
+//! sends so many bytes to a service at the test app's `sink`, then has as many sent from one
 //! to its `source`, and prints how long each way took. `RATE_CAP` is the most bytes a second
 //! that it sends. What the box sends is under the cap of the box's configuration.
 //!
-//! `zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]` sends 64 MiB
-//! through a listener for a mapping to an app that sends back what it gets, and has its
+//! `zae-tunnel-rust-example cut <BROKER> <TUNNEL> <SERVICE> [SECONDS]` sends 64 MiB
+//! through a listener for a service at an app that sends back what it gets, and has its
 //! own network carry nothing for so many seconds, 60 by default, once a quarter is back.
 //! It prints how many sessions were started and resumed, and whether all came back over a
 //! connection that stayed open.
 //!
 //! `zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>` is the
 //! short subset that every merge to `main` runs: over one session, it echoes a payload
-//! through a mapping to the test app's `echo`, then sends so many bytes to one to its
+//! through a service at the test app's `echo`, then sends so many bytes to one to its
 //! `sink` while as many come from one to its `source`, and times small echoes meanwhile.
 //! It prints what it saw, and exits with 1 when a checksum does not match or when it
 //! started other than one session. The rate and the echo's delay are recorded only.
@@ -31,18 +31,18 @@
 //! what it checks did not hold:
 //!
 //! - `streams <BROKER> <TUNNEL> <FIRST> <SECOND> <COUNT>` opens so many streams at once,
-//!   to two mappings to apps that send back what they get, over one session.
-//! - `quiet <BROKER> <TUNNEL> <MAPPING> <SECONDS>` has a stream say nothing for so long,
+//!   to two services to apps that send back what they get, over one session.
+//! - `quiet <BROKER> <TUNNEL> <SERVICE> <SECONDS>` has a stream say nothing for so long,
 //!   and then echo.
-//! - `asleep <BROKER> <TUNNEL> <MAPPING> <SECONDS>` starts this program as a client that
+//! - `asleep <BROKER> <TUNNEL> <SERVICE> <SECONDS>` starts this program as a client that
 //!   holds a stream (`held`), stops that process for so long, and lets it go on.
-//! - `held <BROKER> <TUNNEL> <MAPPING>` holds a stream, prints `ready`, and has it echo
+//! - `held <BROKER> <TUNNEL> <SERVICE>` holds a stream, prints `ready`, and has it echo
 //!   once more after a line of its standard input, or its end.
-//! - `lost <BROKER> <TUNNEL> <MAPPING>` holds a stream, prints `ready`, and waits for
+//! - `lost <BROKER> <TUNNEL> <SERVICE>` holds a stream, prints `ready`, and waits for
 //!   its session to be ended from outside; then it connects again.
-//! - `expired <BROKER> <TUNNEL> <MAPPING>` holds a stream, and withholds every further
+//! - `expired <BROKER> <TUNNEL> <SERVICE>` holds a stream, and withholds every further
 //!   grant, until the stream ends.
-//! - `unknown <BROKER> <TUNNEL> <MAPPING>` holds a stream, prints `ready`, and opens
+//! - `unknown <BROKER> <TUNNEL> <SERVICE>` holds a stream, prints `ready`, and opens
 //!   another each second, in the same session, until the box refuses one.
 //! - `stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>` speaks to the box over a session that
 //!   AWS started outside the broker. `ANSWER` is a file with AWS's answer to
@@ -60,19 +60,19 @@ use zae_tunnel_rust_example::{
 };
 
 const USAGE: &str = "\
-usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <MAPPING>
-       zae-tunnel-rust-example listen <BROKER> <TUNNEL> <MAPPING>...
-       zae-tunnel-rust-example hold <BROKER> <TUNNEL> <MAPPING> <SECONDS>
+usage: zae-tunnel-rust-example <BROKER> <TUNNEL> <SERVICE>
+       zae-tunnel-rust-example listen <BROKER> <TUNNEL> <SERVICE>...
+       zae-tunnel-rust-example hold <BROKER> <TUNNEL> <SERVICE> <SECONDS>
        zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]
-       zae-tunnel-rust-example cut <BROKER> <TUNNEL> <MAPPING> [SECONDS]
+       zae-tunnel-rust-example cut <BROKER> <TUNNEL> <SERVICE> [SECONDS]
        zae-tunnel-rust-example subset <BROKER> <TUNNEL> <ECHO> <SINK> <SOURCE> <BYTES>
        zae-tunnel-rust-example streams <BROKER> <TUNNEL> <FIRST> <SECOND> <COUNT>
-       zae-tunnel-rust-example quiet <BROKER> <TUNNEL> <MAPPING> <SECONDS>
-       zae-tunnel-rust-example asleep <BROKER> <TUNNEL> <MAPPING> <SECONDS>
-       zae-tunnel-rust-example held <BROKER> <TUNNEL> <MAPPING>
-       zae-tunnel-rust-example lost <BROKER> <TUNNEL> <MAPPING>
-       zae-tunnel-rust-example expired <BROKER> <TUNNEL> <MAPPING>
-       zae-tunnel-rust-example unknown <BROKER> <TUNNEL> <MAPPING>
+       zae-tunnel-rust-example quiet <BROKER> <TUNNEL> <SERVICE> <SECONDS>
+       zae-tunnel-rust-example asleep <BROKER> <TUNNEL> <SERVICE> <SECONDS>
+       zae-tunnel-rust-example held <BROKER> <TUNNEL> <SERVICE>
+       zae-tunnel-rust-example lost <BROKER> <TUNNEL> <SERVICE>
+       zae-tunnel-rust-example expired <BROKER> <TUNNEL> <SERVICE>
+       zae-tunnel-rust-example unknown <BROKER> <TUNNEL> <SERVICE>
        zae-tunnel-rust-example stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>";
 
 /// The commands, none of which is a broker's URL.
@@ -88,8 +88,8 @@ const STREAM_BYTES: usize = 64 * 1024;
 async fn main() -> ExitCode {
     let arguments: Vec<_> = env::args().skip(1).collect();
     let done = match &arguments[..] {
-        [listens, broker, tunnel, mappings @ ..] if listens == "listen" && !mappings.is_empty() => {
-            listen(broker, tunnel, mappings).await
+        [listens, broker, tunnel, services @ ..] if listens == "listen" && !services.is_empty() => {
+            listen(broker, tunnel, services).await
         }
         [subsets, broker, tunnel, echo, sink, source, bytes] if subsets == "subset" => {
             let Ok(bytes) = bytes.parse() else {
@@ -97,8 +97,8 @@ async fn main() -> ExitCode {
             };
             run_subset(broker, tunnel, [echo, sink, source], bytes).await
         }
-        [broker, tunnel, mapping] if !COMMANDS.contains(&broker.as_str()) => {
-            connect(broker, tunnel, mapping).await
+        [broker, tunnel, service] if !COMMANDS.contains(&broker.as_str()) => {
+            connect(broker, tunnel, service).await
         }
         [command, broker, tunnel, first, second, count] if command == "streams" => {
             let Ok(count) = count.parse() else {
@@ -106,7 +106,7 @@ async fn main() -> ExitCode {
             };
             many_streams(broker, tunnel, [first, second], count).await
         }
-        [command, broker, tunnel, mapping, seconds]
+        [command, broker, tunnel, service, seconds]
             if command == "quiet" || command == "asleep" =>
         {
             let Ok(seconds) = seconds.parse() else {
@@ -114,30 +114,30 @@ async fn main() -> ExitCode {
             };
             let time = Duration::from_secs(seconds);
             match command.as_str() {
-                "quiet" => quiet(broker, tunnel, mapping, time).await,
-                _ => asleep(broker, tunnel, mapping, time).await,
+                "quiet" => quiet(broker, tunnel, service, time).await,
+                _ => asleep(broker, tunnel, service, time).await,
             }
         }
-        [command, broker, tunnel, mapping]
+        [command, broker, tunnel, service]
             if ["held", "lost", "expired", "unknown"].contains(&command.as_str()) =>
         {
-            held_until_ended(command, broker, tunnel, mapping).await
+            held_until_ended(command, broker, tunnel, service).await
         }
         [command, answer, tunnel, key] if command == "stranger" => {
             stranger(answer, tunnel, key).await
         }
-        [cuts, broker, tunnel, mapping, seconds @ ..] if cuts == "cut" && seconds.len() <= 1 => {
+        [cuts, broker, tunnel, service, seconds @ ..] if cuts == "cut" && seconds.len() <= 1 => {
             let seconds = seconds.first().map_or(Ok(60), |seconds| seconds.parse());
             let Ok(seconds) = seconds else {
                 return usage();
             };
-            cut(broker, tunnel, mapping, Duration::from_secs(seconds)).await
+            cut(broker, tunnel, service, Duration::from_secs(seconds)).await
         }
-        [holds, broker, tunnel, mapping, seconds] if holds == "hold" => {
+        [holds, broker, tunnel, service, seconds] if holds == "hold" => {
             let Ok(seconds) = seconds.parse() else {
                 return usage();
             };
-            hold_for(broker, tunnel, mapping, Duration::from_secs(seconds)).await
+            hold_for(broker, tunnel, service, Duration::from_secs(seconds)).await
         }
         [
             transfers,
@@ -183,25 +183,25 @@ fn ready() {
 async fn many_streams(
     broker: &str,
     tunnel: &str,
-    mappings: [&str; 2],
+    services: [&str; 2],
     count: usize,
 ) -> Result<(), Error> {
     let token = token(broker)?;
-    let found = streams(broker, token, tunnel, mappings, count, STREAM_BYTES).await?;
+    let found = streams(broker, token, tunnel, services, count, STREAM_BYTES).await?;
     let passed = found.passed();
     checked(found, passed, "the many streams")
 }
 
-async fn quiet(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+async fn quiet(broker: &str, tunnel: &str, service: &str, time: Duration) -> Result<(), Error> {
     let token = token(broker)?;
-    let found = zae_tunnel_rust_example::quiet(broker, token, tunnel, mapping, time).await?;
+    let found = zae_tunnel_rust_example::quiet(broker, token, tunnel, service, time).await?;
     let passed = found.passed();
     checked(found, passed, "the quiet stream")
 }
 
-async fn asleep(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+async fn asleep(broker: &str, tunnel: &str, service: &str, time: Duration) -> Result<(), Error> {
     let program = env::current_exe().map_err(|error| Error::SessionLost(error.to_string()))?;
-    let arguments = ["held", broker, tunnel, mapping];
+    let arguments = ["held", broker, tunnel, service];
     let found = zae_tunnel_rust_example::asleep(&program, &arguments, time).await?;
     let passed = found.passed;
     checked(found, passed, "the sleeping client")
@@ -212,7 +212,7 @@ async fn held_until_ended(
     command: &str,
     broker: &str,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
 ) -> Result<(), Error> {
     let token = token(broker)?;
     match command {
@@ -221,24 +221,24 @@ async fn held_until_ended(
             let wake = async {
                 let _ = BufReader::new(stdin()).lines().next_line().await;
             };
-            let found = held(broker, token, tunnel, mapping, ready, wake).await?;
+            let found = held(broker, token, tunnel, service, ready, wake).await?;
             let passed = found.passed();
             checked(found, passed, "the held stream")
         }
         "lost" => {
-            let found = lost(broker, token, tunnel, mapping, ready).await?;
+            let found = lost(broker, token, tunnel, service, ready).await?;
             let passed = found.lost();
             checked(found, passed, "the lost session")
         }
         "expired" => {
-            let found = expired(broker, token, tunnel, mapping).await?;
+            let found = expired(broker, token, tunnel, service).await?;
             let passed = found.expired();
             checked(found, passed, "the expired grant")
         }
         _ => {
-            let found = unknown(broker, token, tunnel, mapping, ready).await?;
+            let found = unknown(broker, token, tunnel, service, ready).await?;
             let passed = found.passed();
-            checked(found, passed, "the unknown mapping")
+            checked(found, passed, "the unknown service")
         }
     }
 }
@@ -270,24 +270,24 @@ fn usage() -> ExitCode {
     ExitCode::FAILURE
 }
 
-async fn connect(broker: &str, tunnel: &str, mapping: &str) -> Result<(), Error> {
+async fn connect(broker: &str, tunnel: &str, service: &str) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
     let token = move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
     };
-    let shown = show(broker, token, tunnel, mapping).await?;
+    let shown = show(broker, token, tunnel, service).await?;
     println!("{shown}");
     Ok(())
 }
 
-async fn cut(broker: &str, tunnel: &str, mapping: &str, seconds: Duration) -> Result<(), Error> {
+async fn cut(broker: &str, tunnel: &str, service: &str, seconds: Duration) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
     let token = move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
     };
-    let cut = zae_tunnel_rust_example::cut(broker, token, tunnel, mapping, seconds, 64 << 20);
+    let cut = zae_tunnel_rust_example::cut(broker, token, tunnel, service, seconds, 64 << 20);
     let cut = cut.await?;
     println!("{cut}");
     match cut.sessions == 1 && cut.intact && cut.stayed_open {
@@ -296,13 +296,13 @@ async fn cut(broker: &str, tunnel: &str, mapping: &str, seconds: Duration) -> Re
     }
 }
 
-async fn hold_for(broker: &str, tunnel: &str, mapping: &str, time: Duration) -> Result<(), Error> {
+async fn hold_for(broker: &str, tunnel: &str, service: &str, time: Duration) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
     let token = move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
     };
-    println!("{}", hold(broker, token, tunnel, mapping, time).await?);
+    println!("{}", hold(broker, token, tunnel, service, time).await?);
     Ok(())
 }
 
@@ -326,7 +326,7 @@ async fn transfer_to(
 async fn run_subset(
     broker: &str,
     tunnel: &str,
-    mappings: [&str; 3],
+    services: [&str; 3],
     bytes: u64,
 ) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
@@ -334,7 +334,7 @@ async fn run_subset(
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
     };
-    let subset = zae_tunnel_rust_example::subset(broker, token, tunnel, mappings, bytes).await?;
+    let subset = zae_tunnel_rust_example::subset(broker, token, tunnel, services, bytes).await?;
     println!("{subset}");
     match subset.passed() {
         true => Ok(()),
@@ -342,16 +342,16 @@ async fn run_subset(
     }
 }
 
-async fn listen(broker: &str, tunnel: &str, mappings: &[String]) -> Result<(), Error> {
+async fn listen(broker: &str, tunnel: &str, services: &[String]) -> Result<(), Error> {
     let sign_in = sign_in(broker)?;
     let token = move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
     };
     let report = |error| eprintln!("{error}");
-    let listening = Listening::start(broker, token, tunnel, mappings, report).await?;
-    for (mapping, listener) in listening.listeners() {
-        println!("{mapping} {}", listener.local_addr());
+    let listening = Listening::start(broker, token, tunnel, services, report).await?;
+    for (service, listener) in listening.listeners() {
+        println!("{service} {}", listener.local_addr());
     }
     println!("{}", listening.count());
     let mut lines = BufReader::new(stdin()).lines();

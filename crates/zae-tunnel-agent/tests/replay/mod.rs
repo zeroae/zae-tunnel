@@ -36,7 +36,7 @@ use rsa::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::broadcast, time::sleep};
-use zae_tunnel_agent::{Service, recording};
+use zae_tunnel_agent::{Remote, recording};
 use zae_tunnel_core::session::Frame;
 use zae_tunnel_types::RegistrationCode;
 
@@ -157,8 +157,8 @@ impl Aws {
         Aws { url, shared }
     }
 
-    pub fn service(&self) -> Service {
-        Service::aws().unwrap().at(&self.url).unwrap()
+    pub fn remote(&self) -> Remote {
+        Remote::aws().unwrap().at(&self.url).unwrap()
     }
 
     pub fn state(&self) -> MutexGuard<'_, Inner> {
@@ -525,25 +525,25 @@ impl Shared {
     }
 }
 
-/// Whether a request is one that was recorded. A report has the mappings of the box it is
+/// Whether a request is one that was recorded. A report has the services of the box it is
 /// of, however many, and each is as one that was recorded, to whichever port.
 fn same(recorded: &Value, request: &Value) -> bool {
-    let without_mappings = |request: &Value| {
+    let without_services = |request: &Value| {
         let mut request = request.clone();
-        let mut mappings = match request.pointer_mut("/body/mappings") {
-            Some(Value::Array(mappings)) => mem::take(mappings),
+        let mut services = match request.pointer_mut("/body/services") {
+            Some(Value::Array(services)) => mem::take(services),
             _ => Vec::new(),
         };
-        for mapping in &mut mappings {
-            if mapping["port"].is_u64() {
-                mapping["port"] = json!("<port>");
+        for service in &mut services {
+            if service["port"].is_u64() {
+                service["port"] = json!("<port>");
             }
         }
-        (request, mappings)
+        (request, services)
     };
-    let (recorded, recorded_mappings) = without_mappings(recorded);
-    let (request, mappings) = without_mappings(request);
-    recorded == request && mappings.iter().all(|it| recorded_mappings.contains(it))
+    let (recorded, recorded_services) = without_services(recorded);
+    let (request, services) = without_services(request);
+    recorded == request && services.iter().all(|it| recorded_services.contains(it))
 }
 
 impl Inner {

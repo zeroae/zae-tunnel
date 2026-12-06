@@ -1,4 +1,4 @@
-//! A port of this machine that leads to a mapping.
+//! A port of this machine that leads to a service.
 
 use std::{
     fmt,
@@ -73,7 +73,7 @@ impl fmt::Debug for ListenOptions {
     }
 }
 
-/// A port of this machine that leads to a mapping, until it is dropped. What was
+/// A port of this machine that leads to a service, until it is dropped. What was
 /// connected before goes on.
 ///
 /// Any program on the machine can use the port: see [`Client::listen`].
@@ -97,7 +97,7 @@ impl Drop for Listener {
 }
 
 impl Client {
-    /// Opens a port of this machine that leads to a mapping of a tunnel, by their names,
+    /// Opens a port of this machine that leads to a service of a tunnel, by their names,
     /// for software that cannot open a stream itself. Each connection to the port gets a
     /// stream of its own, in the client's session to the tunnel.
     ///
@@ -106,17 +106,17 @@ impl Client {
     /// is not for everybody on the machine, the app has to ask. A program that can open
     /// a stream itself has no need of a port, with [`Client::connect`].
     ///
-    /// The broker is asked whether the person has the mapping, and what they do not have
+    /// The broker is asked whether the person has the service, and what they do not have
     /// fails at once. That starts no session, which the first connection does if there is
     /// none. On an error the connection is reset, and the error is reported to
     /// [`ListenOptions::on_error`]. The listener goes on.
     pub async fn listen(
         &self,
         tunnel: &str,
-        mapping: &str,
+        service: &str,
         options: ListenOptions,
     ) -> Result<Listener, Error> {
-        let target = target(tunnel, mapping)?;
+        let target = target(tunnel, service)?;
         self.check(&target).await?;
         let address = SocketAddr::new(options.address, options.port);
         let unavailable = |error| Error::PortUnavailable(format!("{address}: {error}"));

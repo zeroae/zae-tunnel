@@ -23,10 +23,10 @@ use zae_tunnel_native::{
     Broker, Connection, LastChannel, NotReopened, Reopened, WebSocket,
     driver::{self, Driver, Happened, Link, Stream},
 };
-use zae_tunnel_types::{LocalTarget, Mappings};
+use zae_tunnel_types::{LocalTarget, Services};
 
 use crate::{
-    AGENT_VERSION, Error, Event, NotAKey, OwnList, Registration, Report, Service, Settings,
+    AGENT_VERSION, Error, Event, NotAKey, OwnList, Registration, Remote, Report, Settings,
     clock::{Backoff, Moment, wait},
     error::words,
     key::EncryptionKey,
@@ -35,7 +35,7 @@ use crate::{
 /// Why the agent ends a session whose client it has not heard from for too long.
 pub(crate) const UNHEARD: &str = "its client was not heard from for too long";
 
-/// How long a connection to a mapping's target may take.
+/// How long a connection to a service's target may take.
 const CONNECTING: Duration = Duration::from_secs(10);
 
 /// How often a session's first channel is tried.
@@ -61,12 +61,12 @@ pub struct Server {
     tunnel: String,
     key: EncryptionKey,
     broker: Broker,
-    service: Service,
+    remote: Remote,
     pub(crate) settings: Settings,
     report: Report,
     pub(crate) list: Arc<OwnList>,
-    /// The mappings that the tunnel has now, as it was told of them.
-    mappings: watch::Receiver<Option<Mappings>>,
+    /// The services that the tunnel has now, as it was told of them.
+    services: watch::Receiver<Option<Services>>,
     keys: Mutex<Known>,
     /// Held while the keys are asked for, which is done once for all who wait for them.
     asking: AsyncMutex<()>,
@@ -90,15 +90,15 @@ pub struct Started {
 type Asking<'a> = Pin<Box<dyn Future<Output = Keys> + Send + 'a>>;
 
 impl Server {
-    /// `mappings` says what changed in the list. `Err` says what of the registration is
+    /// `services` says what changed in the list. `Err` says what of the registration is
     /// none.
     pub fn new(
         registration: &Registration,
-        service: Service,
+        remote: Remote,
         settings: Settings,
         report: Report,
         list: Arc<OwnList>,
-        mappings: watch::Receiver<Option<Mappings>>,
+        services: watch::Receiver<Option<Services>>,
     ) -> Result<Server, String> {
         let key = EncryptionKey::parse(&registration.encryption_key);
         let broker = Broker::parse(&registration.broker).map_err(|error| error.to_string())?;
@@ -108,11 +108,11 @@ impl Server {
             tunnel: registration.tunnel.as_str().to_owned(),
             key: key.map_err(|error: NotAKey| error.to_string())?,
             broker,
-            service,
+            remote,
             settings,
             report,
             list,
-            mappings,
+            services,
             keys: Mutex::default(),
             asking: AsyncMutex::default(),
         })
@@ -132,7 +132,7 @@ impl Server {
         O: Fn(String) -> F + Send + Sync,
         F: Future<Output = Result<(WebSocket, String), Error>> + Send,
     {
-        if self.list.plain_mapping(&started.properties).is_some() {
+        if self.list.plain_service(&started.properties).is_some() {
             return self.serve_either(started, open, over).await;
         }
         let role = self.role(&started);
@@ -211,7 +211,7 @@ impl Server {
             tunnel: self.tunnel.clone(),
             key: self.key.secret(),
             grant_keys: self.known().keys.clone(),
-            mappings: self.list.names(),
+            services: self.list.names(),
         }
     }
 
@@ -230,7 +230,7 @@ impl Server {
         let mut over = pin!(over);
         let mut told = false;
 
-        let mut mappings = self.mappings.clone();
+        let mut services = self.services.clone();
         let mut listed = true;
         let mut asking: Option<Asking<'_>> = None;
         let mut streams = JoinSet::new();
@@ -253,9 +253,9 @@ impl Server {
                         asking = Some(Box::pin(self.ask_for_keys(asked)));
                     }
                     Happened::Event(_) | Happened::Unused | Happened::Reconnect => {}
-                    Happened::Opened { stream, mapping } => {
+                    Happened::Opened { stream, service } => {
                         let list = self.list.clone();
-                        streams.spawn(async move { carry(stream, &list, &mapping).await });
+                        streams.spawn(async move { carry(stream, &list, &service).await });
                     }
                     Happened::Ended(error) => break Some(error),
                 },
@@ -267,10 +267,10 @@ impl Server {
                     told = true;
                     driver.handle(Input::Lost);
                 }
-                changed = mappings.changed(), if listed => {
+                changed = services.changed(), if listed => {
                     // Who says what they are is gone, and the tunnel is about to stop.
                     listed = changed.is_ok();
-                    self.list_anew(&driver, &mut mappings);
+                    self.list_anew(&driver, &mut services);
                 }
                 Ok(()) = rate_cap.changed() => {
                     driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
@@ -381,11 +381,11 @@ impl Server {
         })
     }
 
-    /// Gives a session's core the mappings that there are now.
-    fn list_anew(&self, driver: &Driver, mappings: &mut watch::Receiver<Option<Mappings>>) {
-        let names = mappings.borrow_and_update().as_ref().map(Mappings::names);
+    /// Gives a session's core the services that there are now.
+    fn list_anew(&self, driver: &Driver, services: &mut watch::Receiver<Option<Services>>) {
+        let names = services.borrow_and_update().as_ref().map(Services::names);
         if let Some(names) = names {
-            driver.handle(Input::Mappings(names));
+            driver.handle(Input::Services(names));
         }
     }
 
@@ -402,7 +402,7 @@ impl Server {
                 if known.asked > asked {
                     return known.keys;
                 }
-                match self.service.grant_keys(&self.broker).await {
+                match self.remote.grant_keys(&self.broker).await {
                     Ok(keys) => {
                         let mut known = self.known();
                         known.keys = keys.clone();
@@ -429,11 +429,11 @@ impl Server {
     }
 }
 
-/// Connects a stream to its mapping's target, and carries it until both ways are done.
-async fn carry(stream: Stream, list: &OwnList, mapping: &str) {
+/// Connects a stream to its service's target, and carries it until both ways are done.
+async fn carry(stream: Stream, list: &OwnList, service: &str) {
     // What the box decided since the core was told of it.
-    let Some(target) = list.target(mapping) else {
-        return stream.refuse(Refusal::MappingUnknown);
+    let Some(target) = list.target(service) else {
+        return stream.refuse(Refusal::ServiceUnknown);
     };
     let Some(connection) = connect(&target).await else {
         return stream.reset();

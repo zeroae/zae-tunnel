@@ -10,6 +10,9 @@
 //!   an end sent over the WebSocket that an exchange opened
 //! - `{"exchange":2,"closed":"service"}`: the end that closed it
 //!
+//! The end named `service` is AWS's service, the other end of the agent's WebSocket, and
+//! not a service of a tunnel: every recording of a live run names it so.
+//!
 //! What is kept is what is known not to be a secret: the names of headers and of
 //! fields, numbers that are too short to be an account or a time, and the values of the
 //! few fields listed here, which are the protocol's own words. In place of any other
@@ -67,6 +70,7 @@ const HEADERS: [&str; 5] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum End {
     Agent,
+    /// AWS's service.
     Service,
 }
 

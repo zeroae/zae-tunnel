@@ -1,4 +1,4 @@
-//! The mappings that a box gives its tunnels, against recorded exchanges.
+//! The services that a box gives its tunnels, against recorded exchanges.
 
 mod boxes;
 mod replay;
@@ -15,27 +15,27 @@ use std::{
     time::Duration,
 };
 
-use boxes::{Box, mapped, settings};
+use boxes::{Box, service_at, settings};
 use replay::Aws;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 use zae_tunnel_agent::{Event, OwnList, OwnListError, Settings, Tunnels};
 use zae_tunnel_core::tunnel::Input;
-use zae_tunnel_types::{LocalTarget, Mappings, MappingsError, TunnelId};
+use zae_tunnel_types::{LocalTarget, Services, ServicesError, TunnelId};
 
-/// The mappings of each report that the broker was sent.
+/// The services of each report that the broker was sent.
 fn reported(aws: &Aws) -> Vec<Value> {
     let state = aws.state();
     let reports = state.asked("POST report").into_iter();
-    reports.map(|it| it.body["mappings"].clone()).collect()
+    reports.map(|it| it.body["services"].clone()).collect()
 }
 
-async fn until_reported(aws: &Aws, mappings: Value) {
-    aws.until(&format!("it reports {mappings}"), |state| {
+async fn until_reported(aws: &Aws, services: Value) {
+    aws.until(&format!("it reports {services}"), |state| {
         let reports = state.asked("POST report");
         reports
             .last()
-            .is_some_and(|it| it.body["mappings"] == mappings)
+            .is_some_and(|it| it.body["services"] == services)
     })
     .await;
 }
@@ -65,7 +65,7 @@ async fn a_list_that_is_being_changed_when_the_agent_starts_is_not_reported_as_e
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     a_box.add("home", "web", "8080");
-    let held = file(&a_box, "home").with_file_name("mappings.lock");
+    let held = file(&a_box, "home").with_file_name("services.lock");
     let held = fs::File::open(held).unwrap();
     held.lock().unwrap();
 
@@ -95,13 +95,13 @@ async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart(
         let state = aws.state();
         let reports = state.asked("POST report").into_iter();
         let reports = reports.filter(|it| it.body["tunnel"] == "id-of-home");
-        reports.map(|it| it.body["mappings"].clone()).collect()
+        reports.map(|it| it.body["services"].clone()).collect()
     };
     let channels = aws.state().asked("GET control-channel").len();
 
     a_box.add("home", "web", "8080");
     until_reported(&aws, json!([web(8080)])).await;
-    let moved = mapped("web", "9090");
+    let moved = service_at("web", "9090");
     a_box.list("home").change(|all| all.change(moved)).unwrap();
     until_reported(&aws, json!([web(9090)])).await;
     let name = "web".parse().unwrap();
@@ -175,7 +175,7 @@ async fn a_change_is_reported_at_once_though_the_broker_refused_the_report_befor
         refused: Duration::from_secs(60),
         ..settings()
     };
-    a_box.start_on(aws.service(), patient);
+    a_box.start_on(aws.remote(), patient);
     a_box
         .until(&aws, "home", |event| matches!(event, Event::NotReported(_)))
         .await;
@@ -216,10 +216,10 @@ async fn changes_made_while_a_report_is_under_way_are_in_one_after_it() {
     a_box.stop().await;
 }
 
-/// The file of a tunnel's mappings.
+/// The file of a tunnel's services.
 fn file(a_box: &Box, name: &str) -> PathBuf {
     let tunnels = a_box.home.path().join("tunnels");
-    tunnels.join(format!("id-of-{name}/mappings.json"))
+    tunnels.join(format!("id-of-{name}/services.json"))
 }
 
 /// Puts a text there at once, as an editor does.
@@ -239,14 +239,14 @@ async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     a_box.add("home", "web", "8080");
-    // All that a broker could say of mappings, in all that it answers.
+    // All that a broker could say of services, in all that it answers.
     let evil = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
     let answer = json!({
         "lowest_agent_version": "0.0.1",
-        "mappings": [evil, {"name": "web", "host": "127.0.0.1", "port": 22}],
+        "services": [evil, {"name": "web", "host": "127.0.0.1", "port": 22}],
         "add": evil,
         "remove": "web",
-        "mapping": evil,
+        "service": evil,
     });
     aws.refuse("POST report", 200, answer.clone());
     let kept = fs::read(file(&a_box, "home")).unwrap();
@@ -268,7 +268,7 @@ async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers
     assert_eq!(target(&list, "ssh"), None);
     assert_eq!(list.names(), ["db".to_owned(), "web".into()].into());
     // As the core in the agent's role takes them.
-    let _ = Input::Mappings(list.names());
+    let _ = Input::Services(list.names());
     let db = json!({"name": "db", "host": "127.0.0.1", "port": 5432});
     assert_eq!(reported(&aws).last(), Some(&json!([db, web(8080)])));
     let name = "db".parse().unwrap();
@@ -284,9 +284,9 @@ async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers
 const BROKEN: [&str; 6] = [
     "",
     "{",
-    r#"{"mappings":[{"name":"web","host":"127.0.0.1","po"#,
-    r#"{"mappings":[{"name":"No Name","host":"127.0.0.1","port":1}]}"#,
-    r#"{"mappings":[{"name":"web","host":"http://nas/","port":1}]}"#,
+    r#"{"services":[{"name":"web","host":"127.0.0.1","po"#,
+    r#"{"services":[{"name":"No Name","host":"127.0.0.1","port":1}]}"#,
+    r#"{"services":[{"name":"web","host":"http://nas/","port":1}]}"#,
     "[]",
 ];
 
@@ -318,14 +318,14 @@ async fn a_list_that_is_broken_by_hand_is_told_of_and_the_last_good_one_is_serve
         assert_eq!(target(&list, "web").as_deref(), Some("127.0.0.1:8080"));
         let told = &a_box.events("home")[before..];
         assert!(
-            matches!(told, [Event::MappingsUnreadable(_)]),
+            matches!(told, [Event::ServicesUnreadable(_)]),
             "{text}: {told:?}"
         );
         // A command does not write over it.
         for change in [
             a_box
                 .list("home")
-                .change(|all| all.add(mapped("ssh", "22"))),
+                .change(|all| all.add(service_at("ssh", "22"))),
             a_box.list("home").read().map(drop),
         ] {
             let refused = matches!(change, Err(OwnListError::Unreadable(_)));
@@ -338,7 +338,7 @@ async fn a_list_that_is_broken_by_hand_is_told_of_and_the_last_good_one_is_serve
 
     write(&a_box, "home", &good);
     a_box
-        .until(&aws, "home", |event| *event == Event::MappingsRead)
+        .until(&aws, "home", |event| *event == Event::ServicesRead)
         .await;
     a_box.add("home", "ssh", "22");
     let ssh = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
@@ -362,11 +362,11 @@ async fn an_agent_that_starts_with_a_broken_list_says_so_serves_none_and_keeps_t
     let told = a_box.events("home");
     let broken: Vec<_> = told
         .iter()
-        .filter(|it| matches!(it, Event::MappingsUnreadable(_)))
+        .filter(|it| matches!(it, Event::ServicesUnreadable(_)))
         .collect();
     assert_eq!(broken.len(), 1, "{told:?}");
     let why = broken[0].to_string();
-    assert!(why.contains("mappings.json"), "{why}");
+    assert!(why.contains("services.json"), "{why}");
     assert_eq!(a_box.list("home").target("web"), None);
     assert_eq!(fs::read_to_string(file(&a_box, "home")).unwrap(), BROKEN[2]);
     a_box.stop().await;
@@ -413,11 +413,11 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     let folder = home.path().join("tunnels/id-of-home");
     fs::create_dir_all(&folder).unwrap();
     let tunnels = Tunnels::new(home.path().join("tunnels"));
-    let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
+    let list = || tunnels.services(&TunnelId::new("id-of-home"));
     let done = AtomicBool::new(false);
     let reads = Reads::default();
     // Eight writers at once, which fill a list between them.
-    let changes = Mappings::MOST / 8;
+    let changes = Services::MOST / 8;
 
     let (seen, wrong, written) = thread::scope(|scope| {
         // It reads on to the end whatever it finds, so that no writer waits for it in vain.
@@ -441,13 +441,13 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
         });
         // Each waits after each of its changes for a read, which then comes between it and
         // the writer's next, however the threads are scheduled.
-        let writers: Vec<_> = (0..Mappings::MOST / changes)
+        let writers: Vec<_> = (0..Services::MOST / changes)
             .map(|writer| {
                 let (list, reads) = (&list, &reads);
                 scope.spawn(move || {
                     for one in 0..changes {
-                        let mapping = mapped(&format!("m{writer}-{one}"), "8080");
-                        list().change(|all| all.add(mapping)).unwrap();
+                        let service = service_at(&format!("m{writer}-{one}"), "8080");
+                        list().change(|all| all.add(service)).unwrap();
                         reads.wait_for_one();
                     }
                 })
@@ -464,10 +464,10 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     // A writer's next change waits for a read that began after its last, so the reads after
     // one writer's changes see as many counts, each more than the one before.
     assert!(seen.len() >= changes, "{seen:?}");
-    assert_eq!(list().read().unwrap().len(), Mappings::MOST);
-    let full = list().change(|all| all.add(mapped("one-more", "1")));
+    assert_eq!(list().read().unwrap().len(), Services::MOST);
+    let full = list().change(|all| all.add(service_at("one-more", "1")));
     assert!(
-        matches!(full, Err(OwnListError::Refused(MappingsError::Full))),
+        matches!(full, Err(OwnListError::Refused(ServicesError::Full))),
         "{full:?}"
     );
     // One that reads with no lock, as a person's `cat` does, reads on in the list that it
@@ -476,14 +476,14 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
     #[cfg(unix)]
     {
         use std::io::Read;
-        let mut opened = fs::File::open(folder.join("mappings.json")).unwrap();
+        let mut opened = fs::File::open(folder.join("services.json")).unwrap();
         let name = "m0-0".parse().unwrap();
         list().change(|all| all.remove(&name)).unwrap();
         let mut text = Vec::new();
         opened.read_to_end(&mut text).unwrap();
         let read: Value = serde_json::from_slice(&text).expect("it is whole");
-        let count = read["mappings"].as_array().map(Vec::len);
-        assert_eq!(count, Some(Mappings::MOST));
+        let count = read["services"].as_array().map(Vec::len);
+        assert_eq!(count, Some(Services::MOST));
     }
     // Nothing is left beside it, and all of it is the user's alone.
     let mut names = Vec::new();
@@ -498,18 +498,18 @@ fn changes_made_at_the_same_time_are_all_kept_and_a_reader_sees_whole_lists() {
         }
     }
     names.sort();
-    assert_eq!(names, ["mappings.json", "mappings.lock"]);
+    assert_eq!(names, ["services.json", "services.lock"]);
 }
 
 #[test]
 fn a_list_of_a_tunnel_that_is_not_there_is_empty_and_is_not_made() {
     let home = tempfile::tempdir().unwrap();
     let tunnels = Tunnels::new(home.path().join("tunnels"));
-    let list = tunnels.mappings(&TunnelId::new("id-of-home"));
+    let list = tunnels.services(&TunnelId::new("id-of-home"));
 
     assert_eq!(list.read().unwrap().len(), 0);
     assert_eq!(list.target("web"), None);
-    let added = list.change(|all| all.add(mapped("web", "8080")));
+    let added = list.change(|all| all.add(service_at("web", "8080")));
 
     assert!(matches!(added, Err(OwnListError::Files(_))), "{added:?}");
     assert!(!home.path().join("tunnels").exists());
@@ -523,7 +523,7 @@ fn a_change_that_is_made_is_served_though_programs_are_started_meanwhile() {
     let folder = home.path().join("tunnels/id-of-home");
     fs::create_dir_all(&folder).unwrap();
     let tunnels = Tunnels::new(home.path().join("tunnels"));
-    let list = || tunnels.mappings(&TunnelId::new("id-of-home"));
+    let list = || tunnels.services(&TunnelId::new("id-of-home"));
     let done = AtomicBool::new(false);
 
     let stale = thread::scope(|scope| {
@@ -537,7 +537,9 @@ fn a_change_that_is_made_is_served_though_programs_are_started_meanwhile() {
         }
         let agents = list();
         let stale = (0..100).find(|_| {
-            list().change(|all| all.add(mapped("web", "8080"))).unwrap();
+            list()
+                .change(|all| all.add(service_at("web", "8080")))
+                .unwrap();
             let served = agents.target("web").is_some();
             let name = "web".parse().unwrap();
             list().change(|all| all.remove(&name)).unwrap();
@@ -552,12 +554,12 @@ fn a_change_that_is_made_is_served_though_programs_are_started_meanwhile() {
 
 /// Where a plain session leads whose document says this of the port.
 fn plain(list: &OwnList, properties: &[(&str, &str)]) -> Option<String> {
-    let name = list.plain_mapping(&says(properties))?;
+    let name = list.plain_service(&says(properties))?;
     let target = leads_on(list, name.as_str(), properties)?;
     Some(format!("{name} {target}"))
 }
 
-/// Where one leads that led to a mapping before.
+/// Where one leads that led to a service before.
 fn leads_on(list: &OwnList, name: &str, properties: &[(&str, &str)]) -> Option<String> {
     let name = name.parse().unwrap();
     let target = list.plain_target(&name, &says(properties))?;
@@ -577,7 +579,7 @@ fn switch(a_box: &Box, name: &str, on: bool) -> Result<LocalTarget, OwnListError
 }
 
 #[tokio::test]
-async fn a_plain_session_leads_to_a_mapping_only_while_its_switch_is_on() {
+async fn a_plain_session_leads_to_a_service_only_while_its_switch_is_on() {
     let aws = Aws::replay(&["register"]).await;
     let a_box = Box::new();
     a_box.register(&aws, "home").await;
@@ -594,7 +596,7 @@ async fn a_plain_session_leads_to_a_mapping_only_while_its_switch_is_on() {
     switch(&a_box, "echo", true).unwrap();
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
     assert_eq!(on(&list), ["echo"]);
-    // It opens no other, and the mappings are as they were.
+    // It opens no other, and the services are as they were.
     assert_eq!(leads_on(&list, "web", &OURS), None);
     let names: Vec<_> = list
         .read()
@@ -611,13 +613,13 @@ async fn a_plain_session_leads_to_a_mapping_only_while_its_switch_is_on() {
     let missing = switch(&a_box, "ssh", true);
     let refused = matches!(
         missing,
-        Err(OwnListError::Refused(MappingsError::Missing(_)))
+        Err(OwnListError::Refused(ServicesError::Missing(_)))
     );
     assert!(refused, "{missing:?}");
 }
 
 #[tokio::test]
-async fn a_plain_session_names_one_mapping_that_has_plain_access_or_none() {
+async fn a_plain_session_names_one_service_that_has_plain_access_or_none() {
     let aws = Aws::replay(&["register"]).await;
     let a_box = Box::new();
     a_box.register(&aws, "home").await;
@@ -698,14 +700,14 @@ async fn a_plain_session_goes_on_to_the_target_that_it_named() {
 
     a_box
         .list("home")
-        .change(|all| all.change(mapped("echo", "9001")))
+        .change(|all| all.change(service_at("echo", "9001")))
         .unwrap();
     assert_eq!(leads("echo", &OURS).as_deref(), Some("127.0.0.1:9001"));
     assert_eq!(leads("echo", &named), None);
 }
 
 #[tokio::test]
-async fn plain_access_is_off_again_for_a_mapping_that_was_removed_and_stays_on_for_a_changed_one() {
+async fn plain_access_is_off_again_for_a_service_that_was_removed_and_stays_on_for_a_changed_one() {
     let aws = Aws::replay(&["register"]).await;
     let a_box = Box::new();
     a_box.register(&aws, "home").await;
@@ -713,7 +715,7 @@ async fn plain_access_is_off_again_for_a_mapping_that_was_removed_and_stays_on_f
     switch(&a_box, "echo", true).unwrap();
     let list = a_box.list("home");
 
-    let moved = mapped("echo", "9001");
+    let moved = service_at("echo", "9001");
     a_box.list("home").change(|all| all.change(moved)).unwrap();
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9001"));
 
@@ -721,12 +723,12 @@ async fn plain_access_is_off_again_for_a_mapping_that_was_removed_and_stays_on_f
     a_box.list("home").change(|all| all.remove(&name)).unwrap();
     assert_eq!(plain(&list, &OURS), None);
     let kept = fs::read_to_string(file(&a_box, "home")).unwrap();
-    assert_eq!(kept, r#"{"mappings":[]}"#);
+    assert_eq!(kept, r#"{"services":[]}"#);
     a_box.add("home", "echo", "9000");
     assert_eq!(plain(&list, &OURS), None);
 
-    // A name that a hand left there is no mapping's that is added later.
-    write(&a_box, "home", r#"{"mappings":[],"plain":["echo"]}"#);
+    // A name that a hand left there is no service's that is added later.
+    write(&a_box, "home", r#"{"services":[],"plain":["echo"]}"#);
     a_box.add("home", "echo", "9000");
     assert_eq!(plain(&list, &OURS), None);
 }
@@ -747,10 +749,10 @@ async fn a_list_that_cannot_be_read_gives_no_plain_access() {
         write(&a_box, "home", text);
         assert_eq!(plain(&list, &OURS), None, "{text}");
         assert_eq!(leads_on(&list, "echo", &OURS), None, "{text}");
-        // The mapping itself is served as it was.
+        // The service itself is served as it was.
         assert_eq!(target(&list, "echo").as_deref(), Some("127.0.0.1:9000"));
         // Nor does one that is being changed then.
-        let held = file(&a_box, "home").with_file_name("mappings.lock");
+        let held = file(&a_box, "home").with_file_name("services.lock");
         let held = fs::File::open(held).unwrap();
         held.lock().unwrap();
         assert_eq!(plain(&list, &OURS), None, "{text}");
@@ -774,7 +776,7 @@ async fn nothing_that_crosses_to_the_broker_or_from_it_has_the_switch() {
     let answer = json!({
         "lowest_agent_version": "0.0.1",
         "plain": ["web"],
-        "mappings": [on],
+        "services": [on],
         "add": on,
     });
     aws.refuse("POST report", 200, answer);
@@ -788,11 +790,11 @@ async fn nothing_that_crosses_to_the_broker_or_from_it_has_the_switch() {
     sleep(Duration::from_millis(500)).await;
     switch(&a_box, "web", false).unwrap();
     assert_eq!(reported(&aws).len(), 1);
-    // What the broker says of a mapping has no switch where it is taken as one.
-    let mapping = serde_json::from_value(on).unwrap();
+    // What the broker says of a service has no switch where it is taken as one.
+    let service = serde_json::from_value(on).unwrap();
     a_box
         .list("home")
-        .change(|all| all.change(mapping))
+        .change(|all| all.change(service))
         .unwrap();
     a_box.add("home", "ssh", "22");
     aws.until("it reports again", |state| {

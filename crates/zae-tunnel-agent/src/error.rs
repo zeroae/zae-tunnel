@@ -8,18 +8,18 @@ use zae_tunnel_native::Unreachable;
 pub enum Error {
     /// There is no answer, or one that says to come back.
     Unreachable(String),
-    /// The service refuses the call.
+    /// AWS or the broker refuses the call.
     Refused {
-        /// The service's name for the reason, where it gave one.
+        /// Its name for the reason, where it gave one.
         kind: String,
         message: String,
     },
-    /// The service answers something else than it should.
+    /// AWS or the broker answers something else than it should.
     Unexpected(String),
 }
 
 impl Error {
-    /// Whether it is the service's refusal of this kind.
+    /// Whether it is a refusal of this kind.
     pub(crate) fn is(&self, refused: &str) -> bool {
         matches!(self, Error::Refused { kind, .. } if kind == refused)
     }

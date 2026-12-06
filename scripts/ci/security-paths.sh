@@ -39,9 +39,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 
 # Access decisions: who may register, start, resume, end or remove, and whose a tunnel is.
 # Grants: the broker mints them (sessions.rs) with keys in KMS. The agent's core checks
-# each grant, checks that the client holds the grant's key, and checks the mapping each
+# each grant, checks that the client holds the grant's key, and checks the service each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
-# broker (service.rs). The manifests choose the signatures' and the encryption's suites.
+# broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience.
 # Plain access: what a person at the box turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
@@ -67,7 +67,7 @@ grants            crates/zae-tunnel-core/src/tunnel/noise.rs
 grants            crates/zae-tunnel-core/src/tunnel/reserved.rs
 grants            crates/zae-tunnel-core/src/tunnel/streams.rs
 grants            crates/zae-tunnel-core/Cargo.toml
-grants            crates/zae-tunnel-agent/src/service.rs
+grants            crates/zae-tunnel-agent/src/remote.rs
 
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
@@ -75,10 +75,10 @@ sign-in           crates/zae-tunnel-broker/src/lib.rs
 sign-in           crates/zae-tunnel-broker/src/caller.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts
 
-plain-access      crates/zae-tunnel-agent/src/mappings.rs
+plain-access      crates/zae-tunnel-agent/src/services.rs
 plain-access      crates/zae-tunnel-agent/src/plain.rs
 plain-access      crates/zae-tunnel-agent/src/server.rs
-plain-access      crates/zae-tunnel/src/mapping.rs
+plain-access      crates/zae-tunnel/src/service.rs
 plain-access      crates/zae-tunnel-core/src/arrival.rs
 plain-access      crates/zae-tunnel-native/src/plain.rs
 
@@ -88,7 +88,7 @@ node-credentials  crates/zae-tunnel-agent/src/node.rs
 node-credentials  crates/zae-tunnel-agent/src/register.rs
 node-credentials  crates/zae-tunnel-agent/src/unregister.rs
 node-credentials  crates/zae-tunnel-agent/src/tunnels.rs
-node-credentials  crates/zae-tunnel-agent/src/service.rs
+node-credentials  crates/zae-tunnel-agent/src/remote.rs
 node-credentials  crates/zae-tunnel-agent/src/recording.rs
 node-credentials  crates/zae-tunnel-agent/Cargo.toml
 

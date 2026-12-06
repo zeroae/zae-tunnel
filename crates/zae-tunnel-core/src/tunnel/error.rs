@@ -97,15 +97,15 @@ pub enum CallError {
     NotTheClient,
     /// Only the agent's core does this.
     NotTheAgent,
-    /// A mapping's name is 255 bytes at most.
-    MappingName,
+    /// A service's name is 255 bytes at most.
+    ServiceName,
     /// The grant cannot be read or sent, or is for a protocol that the client does
     /// not support.
     UnusableGrant,
     /// The agent said that it takes no further grants.
     Unsupported,
     /// Too many further grants wait to go out, or to be answered, or the session
-    /// holds grants for as many mappings as it may.
+    /// holds grants for as many services as it may.
     TooManyGrants,
 }
 
@@ -131,7 +131,7 @@ impl fmt::Display for CallError {
             CallError::TooManyStreams => "too many streams are open",
             CallError::NotTheClient => "only a client does this",
             CallError::NotTheAgent => "only an agent does this",
-            CallError::MappingName => "the name of a mapping is too long",
+            CallError::ServiceName => "the name of a service is too long",
             CallError::UnusableGrant => "a grant that cannot be used",
             CallError::Unsupported => "the agent takes no further grants",
             CallError::TooManyGrants => "too many further grants",

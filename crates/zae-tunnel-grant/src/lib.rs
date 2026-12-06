@@ -1,4 +1,4 @@
-//! A grant: the broker's signed permission for one client to reach one mapping of
+//! A grant: the broker's signed permission for one client to reach one service of
 //! a tunnel, within one session (ADR 0002).
 //!
 //! It is a JWT (RFC 7519) that the broker signs with ES256, the algorithm of its
@@ -21,8 +21,8 @@ pub struct Grant {
     /// The tunnel it is for.
     #[serde(rename = "aud")]
     pub tunnel: String,
-    /// The one mapping it is for.
-    pub mapping: String,
+    /// The one service it is for.
+    pub service: String,
     /// The owner of the tunnel.
     #[serde(rename = "sub")]
     pub owner: String,
@@ -51,8 +51,8 @@ pub enum Protocol {
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     GrantExpired,
-    MappingUnknown,
-    MappingNotAllowed,
+    ServiceUnknown,
+    ServiceNotAllowed,
     ProtocolUnsupported,
 }
 
@@ -60,8 +60,8 @@ impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let reason = match self {
             Refusal::GrantExpired => "grant expired",
-            Refusal::MappingUnknown => "mapping unknown",
-            Refusal::MappingNotAllowed => "mapping not allowed",
+            Refusal::ServiceUnknown => "service unknown",
+            Refusal::ServiceNotAllowed => "service not allowed",
             Refusal::ProtocolUnsupported => "protocol unsupported",
         };
         formatter.write_str(reason)

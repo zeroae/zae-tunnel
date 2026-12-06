@@ -4,7 +4,7 @@ use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener};
 
 use crate::tap::Tap;
 
-/// Listeners that lead to mappings of one tunnel, and what they had the broker do.
+/// Listeners that lead to services of one tunnel, and what they had the broker do.
 pub struct Listening {
     tap: Tap,
     client: Client,
@@ -20,12 +20,12 @@ pub struct Count {
 }
 
 impl Listening {
-    /// Listens for each mapping. What ends a connection is told to `report`.
+    /// Listens for each service. What ends a connection is told to `report`.
     pub async fn start<F, T>(
         broker: &str,
         access_token: F,
         tunnel: &str,
-        mappings: &[String],
+        services: &[String],
         report: fn(Error),
     ) -> Result<Listening, Error>
     where
@@ -35,10 +35,10 @@ impl Listening {
         let tap = Tap::start(broker).await?;
         let client = Client::new(tap.url(), access_token)?;
         let mut listeners = Vec::new();
-        for mapping in mappings {
+        for service in services {
             let options = ListenOptions::default().on_error(report);
-            let listener = client.listen(tunnel, mapping, options).await?;
-            listeners.push((mapping.clone(), listener));
+            let listener = client.listen(tunnel, service, options).await?;
+            listeners.push((service.clone(), listener));
         }
         Ok(Listening {
             tap,
@@ -48,16 +48,16 @@ impl Listening {
         })
     }
 
-    /// Each mapping's listener.
+    /// Each service's listener.
     pub fn listeners(&self) -> &[(String, Listener)] {
         &self.listeners
     }
 
-    /// Opens a stream to each of the mappings, as a program does that needs no port.
+    /// Opens a stream to each of the services, as a program does that needs no port.
     pub async fn connect(&self) -> Result<(), Error> {
         let mut streams = Vec::new();
-        for (mapping, _) in &self.listeners {
-            streams.push(self.client.connect(&self.tunnel, mapping).await?);
+        for (service, _) in &self.listeners {
+            streams.push(self.client.connect(&self.tunnel, service).await?);
         }
         Ok(())
     }

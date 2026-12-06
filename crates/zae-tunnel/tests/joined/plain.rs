@@ -193,9 +193,9 @@ impl Plain {
 }
 
 #[tokio::test]
-async fn a_plain_session_reaches_the_mapping_that_the_box_turned_plain_access_on_for() {
+async fn a_plain_session_reaches_the_service_that_the_box_turned_plain_access_on_for() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.plain_access("echo", true);
 
     let mut plain = Plain::start(&ends, &OURS).await;
@@ -218,11 +218,11 @@ fn port(port: &str) -> [(&str, &str); 2] {
     [("type", "LocalPortForwarding"), ("portNumber", port)]
 }
 
-/// A mapping to an app of the test's own.
-async fn mapped_app(ends: &Ends, name: &str) -> (TcpListener, String) {
+/// A service to an app of the test's own.
+async fn app_service(ends: &Ends, name: &str) -> (TcpListener, String) {
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = app.local_addr().unwrap();
-    ends.maps(name, &address.to_string());
+    ends.add_service(name, &address.to_string());
     (app, address.port().to_string())
 }
 
@@ -243,7 +243,7 @@ async fn assert_unreached(app: &TcpListener) {
 #[tokio::test]
 async fn a_plain_session_is_closed_without_a_reason_while_plain_access_is_off() {
     let ends = Ends::with(impatient()).await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
 
     for properties in [OURS, port(&its_port)] {
         ends.state().events.clear();
@@ -266,15 +266,15 @@ async fn a_plain_session_is_closed_without_a_reason_while_plain_access_is_off() 
 }
 
 #[tokio::test]
-async fn plain_access_for_one_mapping_opens_no_other() {
+async fn plain_access_for_one_service_opens_no_other() {
     let ends = Ends::with(impatient()).await;
-    ends.maps_to_app("echo").await;
-    let (other, others_port) = mapped_app(&ends, "other").await;
+    ends.add_app_service("echo").await;
+    let (other, others_port) = app_service(&ends, "other").await;
     let unlisted = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let no_mappings_port = unlisted.local_addr().unwrap().port().to_string();
+    let no_services_port = unlisted.local_addr().unwrap().port().to_string();
     ends.plain_access("echo", true);
 
-    for its_port in [others_port, no_mappings_port] {
+    for its_port in [others_port, no_services_port] {
         let there = ("host", "127.0.0.1");
         let [kind, number] = port(&its_port);
         for properties in [vec![kind, number], vec![kind, number, there]] {
@@ -295,10 +295,10 @@ async fn plain_access_for_one_mapping_opens_no_other() {
 }
 
 #[tokio::test]
-async fn a_session_that_names_none_of_several_mappings_leads_to_none() {
+async fn a_session_that_names_none_of_several_services_leads_to_none() {
     let ends = Ends::with(impatient()).await;
-    ends.maps_to_app("echo").await;
-    let (other, _) = mapped_app(&ends, "other").await;
+    ends.add_app_service("echo").await;
+    let (other, _) = app_service(&ends, "other").await;
     ends.plain_access("echo", true);
     ends.plain_access("other", true);
 
@@ -314,8 +314,8 @@ async fn a_session_that_names_none_of_several_mappings_leads_to_none() {
 #[tokio::test]
 async fn a_client_of_the_owners_goes_on_as_before_where_plain_access_is_on() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("http").await;
     ends.plain_access("echo", true);
     ends.documents_say(&OURS);
     let sent = payload(100_000);
@@ -333,14 +333,14 @@ async fn a_client_of_the_owners_goes_on_as_before_where_plain_access_is_on() {
     for part in sent.chunks(16).step_by(100) {
         assert!(!crossed.has(part));
     }
-    // It has mappings that have no plain access, and those that its grants are for alone.
+    // It has services that have no plain access, and those that its grants are for alone.
     ends.client.connect("home", "http").await.unwrap();
     ends.state().grants = Some("http".into());
     let client = ends.another_client();
     let stream = client.connect("home", "echo").await.unwrap();
     let error = read_to_end(stream).await.unwrap_err();
     let named = Error::of(&error).unwrap();
-    assert_eq!(named, &Error::Refused(Refusal::MappingNotAllowed));
+    assert_eq!(named, &Error::Refused(Refusal::ServiceNotAllowed));
     // Nor is one let in with a grant that is none.
     ends.state().grants = None;
     ends.state().signs_with = 2;
@@ -353,7 +353,7 @@ async fn a_client_of_the_owners_goes_on_as_before_where_plain_access_is_on() {
 #[tokio::test]
 async fn to_turn_plain_access_off_ends_what_it_let_in() {
     let ends = Ends::with(attentive()).await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -370,7 +370,7 @@ async fn to_turn_plain_access_off_ends_what_it_let_in() {
     plain.gone().await;
     let end = connection.read(&mut had).await.unwrap_err();
     assert_eq!(end.kind(), std::io::ErrorKind::ConnectionReset);
-    let why = "its mapping has no plain access any more";
+    let why = "its service has no plain access any more";
     let ended = Event::SessionEnded(why.into());
     ends.event("end", |event| *event == ended).await;
     silent.gone().await;
@@ -379,14 +379,14 @@ async fn to_turn_plain_access_off_ends_what_it_let_in() {
 }
 
 #[tokio::test]
-async fn a_stream_of_a_session_whose_mapping_lost_plain_access_leads_nowhere() {
+async fn a_stream_of_a_session_whose_service_lost_plain_access_leads_nowhere() {
     // It looks too late.
     let ends = Ends::with(Settings {
         look: Duration::from_secs(3600),
         ..impatient()
     })
     .await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -394,7 +394,7 @@ async fn a_stream_of_a_session_whose_mapping_lost_plain_access_leads_nowhere() {
     plain.during(app.accept()).await.unwrap();
 
     ends.unmaps("echo");
-    let (other, _) = mapped_app(&ends, "echo").await;
+    let (other, _) = app_service(&ends, "echo").await;
     let stream = plain.connect().await;
     plain.write(stream, b"hello");
 
@@ -406,7 +406,7 @@ async fn a_stream_of_a_session_whose_mapping_lost_plain_access_leads_nowhere() {
 #[tokio::test]
 async fn a_client_that_is_silent_for_long_is_let_in_once_it_speaks() {
     let ends = Ends::with(impatient()).await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &OURS).await;
 
@@ -419,7 +419,7 @@ async fn a_client_that_is_silent_for_long_is_let_in_once_it_speaks() {
 #[tokio::test]
 async fn each_connection_of_a_plain_session_is_its_own() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &OURS).await;
     let sent = payload(60_000);
@@ -442,7 +442,7 @@ async fn each_connection_of_a_plain_session_is_its_own() {
 #[tokio::test]
 async fn an_app_has_what_the_client_sent_before_it_closed_its_connection() {
     let ends = Ends::start().await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let sent = payload(60_000);
@@ -470,7 +470,7 @@ async fn an_app_has_what_the_client_sent_before_it_closed_its_connection() {
 #[tokio::test]
 async fn a_client_has_what_the_app_sent_before_it_closed_its_connection() {
     let ends = Ends::start().await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let sent = payload(300_000);
@@ -491,7 +491,7 @@ async fn a_client_has_what_the_app_sent_before_it_closed_its_connection() {
 #[tokio::test]
 async fn an_app_that_is_not_there_closes_its_connection_and_not_the_session() {
     let ends = Ends::start().await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     drop(app);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
@@ -508,7 +508,7 @@ async fn an_app_that_is_not_there_closes_its_connection_and_not_the_session() {
 #[tokio::test]
 async fn an_app_whose_plain_session_is_gone_does_not_take_what_it_has_for_all() {
     let ends = Ends::start().await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -529,7 +529,7 @@ async fn an_app_whose_plain_session_is_gone_does_not_take_what_it_has_for_all() 
 #[tokio::test]
 async fn an_app_that_does_not_read_holds_back_the_client_of_a_plain_session() {
     let ends = Ends::start().await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -574,7 +574,7 @@ async fn a_box_sends_a_plain_session_at_the_cap_of_its_configuration() {
         ..settings()
     })
     .await;
-    ends.maps_to_app("source").await;
+    ends.add_app_service("source").await;
     ends.plain_access("source", true);
     let mut plain = Plain::start(&ends, &OURS).await;
 
@@ -599,7 +599,7 @@ async fn a_box_sends_a_plain_session_at_the_cap_of_its_configuration() {
 #[tokio::test]
 async fn our_client_carries_connections_in_a_plain_session_with_the_native_driver() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.plain_access("echo", true);
     let mut socket = ends.session_with(&OURS).await;
     let mut driver = plain::Driver::client(CLIENT.into(), Default::default());
@@ -641,7 +641,7 @@ async fn our_client_carries_connections_in_a_plain_session_with_the_native_drive
 #[tokio::test]
 async fn a_plain_session_goes_on_over_another_channel_when_its_channel_is_lost() {
     let ends = Ends::start().await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -688,7 +688,7 @@ const UNHEARD: &str = "its client was not heard from for too long";
 async fn an_agent_ends_a_plain_session_whose_client_it_has_not_heard_from_for_long_enough() {
     let unheard = Duration::from_secs(1);
     let ends = Ends::with(unheard_for(unheard)).await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let (app, its_port) = app_service(&ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -719,7 +719,8 @@ async fn an_agent_ends_a_plain_session_whose_client_it_has_not_heard_from_for_lo
         unreachable!();
     };
     assert_eq!(why, UNHEARD);
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
     assert_aws_told(&ends);
     drop(plain);
 }
@@ -759,7 +760,7 @@ async fn an_agent_that_ends_a_plain_session_asks_again_where_the_channel_it_open
 /// A plain session whose box's network drops, and stays down for longer than its client
 /// may be away, so that the agent ends it while it has no channel for it.
 async fn ended_while_its_channel_is_lost(ends: &Ends) -> Plain {
-    let (app, its_port) = mapped_app(ends, "echo").await;
+    let (app, its_port) = app_service(ends, "echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(ends, &port(&its_port)).await;
     let stream = plain.connect().await;
@@ -781,7 +782,8 @@ async fn ended_while_its_channel_is_lost(ends: &Ends) -> Plain {
 /// The agent opened another channel as it opens any further one, with the client id that
 /// it has had all along, and said there that the session ended.
 async fn assert_aws_told_on_another(ends: &Ends) {
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
     let opens = opens_sent(ends);
     let (first, last) = (&opens[0], &opens[opens.len() - 1]);
     assert!(opens.len() >= 2, "{opens:?}");
@@ -806,15 +808,16 @@ fn opens_sent(ends: &Ends) -> Vec<serde_json::Value> {
 }
 
 #[tokio::test]
-async fn an_agent_ends_a_session_to_a_mapping_with_plain_access_whose_client_never_spoke() {
+async fn an_agent_ends_a_session_to_a_service_with_plain_access_whose_client_never_spoke() {
     let unheard = Duration::from_secs(1);
     let ends = Ends::with(unheard_for(unheard)).await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.plain_access("echo", true);
     let mut plain = Plain::start(&ends, &OURS).await;
     plain.until("it is open", |it| it.open.then_some(())).await;
 
     assert_eq!(refusal(&ends).await, UNHEARD);
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
     assert_aws_told(&ends);
 }

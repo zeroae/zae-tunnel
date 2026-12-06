@@ -32,7 +32,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 use tokio_tungstenite::tungstenite::handshake::server;
-use zae_tunnel_agent::{Event, OwnList, Registration, Server, Service, Settings, Started, Tunnels};
+use zae_tunnel_agent::{Event, OwnList, Registration, Remote, Server, Settings, Started, Tunnels};
 use zae_tunnel_client::{AccessToken, Client};
 use zae_tunnel_core::{
     grant::{Grant, GrantKey, Protocol, PublicKey, signed},
@@ -44,7 +44,7 @@ use zae_tunnel_native::{
     driver::{self, Driver, Link},
 };
 use zae_tunnel_test_app::{Ports, TestApp};
-use zae_tunnel_types::{Mapping, Mappings, TunnelId};
+use zae_tunnel_types::{Service, Services, TunnelId};
 
 /// The tunnel's encryption key.
 const KEY: [u8; 32] = [9; 32];
@@ -55,9 +55,9 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub struct Ends {
     pub client: Client,
     pub app: TestApp,
-    /// The box's list of mappings.
+    /// The box's list of services.
     list: Arc<OwnList>,
-    mappings: watch::Sender<Option<Mappings>>,
+    services: watch::Sender<Option<Services>>,
     broker: Broker,
     _home: TempDir,
 }
@@ -94,15 +94,15 @@ pub struct Inner {
     pub ended: Vec<String>,
     /// What it answers the next call of a path, in place of what it should.
     pub refusals: HashMap<&'static str, (u16, Value)>,
-    /// It gives no further grant, as it does where the mapping is gone.
+    /// It gives no further grant, as it does where the service is gone.
     pub gives_no_more: bool,
-    /// The mappings of the tunnel, as the box last told them, which it lists.
+    /// The services of the tunnel, as the box last told them, which it lists.
     listed: Value,
     /// Whose each session is, and the key of its client.
     clients: HashMap<String, (String, PublicKey)>,
     /// How long a grant holds, from now.
     pub grant_holds: i64,
-    /// The mapping that its grants are for, if it is not the one that is asked for.
+    /// The service that its grants are for, if it is not the one that is asked for.
     pub grants: Option<String>,
     /// Where its sessions' streams are.
     streams: Option<SocketAddr>,
@@ -222,7 +222,7 @@ impl Ends {
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("tunnels");
         std::fs::create_dir_all(folder.join("tunnel-1")).unwrap();
-        let list = Arc::new(Tunnels::new(folder).mappings(&TunnelId::new("tunnel-1")));
+        let list = Arc::new(Tunnels::new(folder).services(&TunnelId::new("tunnel-1")));
         let registration = Registration {
             tunnel: TunnelId::new("tunnel-1"),
             name: "home".parse().unwrap(),
@@ -234,15 +234,15 @@ impl Ends {
             next_private_key: None,
             encryption_key: BASE64_STANDARD.encode(KEY),
         };
-        let (mappings, changes) = watch::channel(None);
+        let (services, changes) = watch::channel(None);
         let told = broker.clone();
         let report = Arc::new(move |_: &str, event: &Event| {
             told.state().events.push(event.clone());
         });
-        let service = Service::aws().unwrap();
+        let remote = Remote::aws().unwrap();
         let server = Server::new(
             &registration,
-            service,
+            remote,
             settings,
             report,
             list.clone(),
@@ -255,7 +255,7 @@ impl Ends {
             client: client(&url),
             app: TestApp::start(Ports::default()).await.unwrap(),
             list,
-            mappings,
+            services,
             broker,
             _home: home,
         }
@@ -280,43 +280,43 @@ impl Ends {
         Client::new(self.client.broker(), token).unwrap()
     }
 
-    /// Adds a mapping of this name to the test app's service of the same name.
-    pub async fn maps_to_app(&self, name: &str) {
+    /// Adds a service of this name at the test app's part of the same name.
+    pub async fn add_app_service(&self, name: &str) {
         let address = match name {
             "echo" => self.app.echo,
             "source" => self.app.source,
             "sink" => self.app.sink,
             _ => self.app.http,
         };
-        self.maps(name, &address.to_string());
+        self.add_service(name, &address.to_string());
     }
 
-    /// Adds a mapping, as a command at the box does.
-    pub fn maps(&self, name: &str, target: &str) {
-        let mapping = Mapping {
+    /// Adds a service, as a command at the box does.
+    pub fn add_service(&self, name: &str, target: &str) {
+        let service = Service {
             name: name.parse().unwrap(),
             target: target.parse().unwrap(),
         };
-        self.list.change(|all| all.add(mapping)).unwrap();
+        self.list.change(|all| all.add(service)).unwrap();
         self.tell();
     }
 
-    /// Removes a mapping, and tells nobody.
+    /// Removes a service, and tells nobody.
     pub fn unmaps(&self, name: &str) {
         let name = name.parse().unwrap();
         self.list.change(|all| all.remove(&name)).unwrap();
     }
 
-    /// Turns plain access to a mapping on or off, as a command at the box does.
+    /// Turns plain access to a service on or off, as a command at the box does.
     pub fn plain_access(&self, name: &str, on: bool) {
         self.list.set_plain(&name.parse().unwrap(), on).unwrap();
     }
 
     /// What the agent's look at the list tells.
     pub fn tell(&self) {
-        let mappings = self.list.read().unwrap();
-        self.state().listed = json!(mappings);
-        self.mappings.send_replace(Some(mappings));
+        let services = self.list.read().unwrap();
+        self.state().listed = json!(services);
+        self.services.send_replace(Some(services));
     }
 
     /// What crossed so far.
@@ -345,8 +345,8 @@ impl Ends {
         let version = "1.2.896.0".into();
         let role = Role::Client { version };
         let (link, driver) = driver::session(role, Default::default());
-        if let Some(mapping) = grant {
-            let grant = &self.state().grant(mapping, link.client_key().unwrap());
+        if let Some(service) = grant {
+            let grant = &self.state().grant(service, link.client_key().unwrap());
             let tunnel_key = SecretKey::new(KEY).public();
             driver.handle(Input::Grant { grant, tunnel_key });
         }
@@ -448,12 +448,12 @@ fn client(url: &str) -> Client {
 }
 
 impl Inner {
-    /// A grant for a mapping, to whoever holds a key.
-    pub fn grant(&self, mapping: &str, client_key: PublicKey) -> String {
+    /// A grant for a service, to whoever holds a key.
+    pub fn grant(&self, service: &str, client_key: PublicKey) -> String {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let grant = Grant {
             tunnel: "tunnel-1".into(),
-            mapping: self.grants.as_deref().unwrap_or(mapping).into(),
+            service: self.grants.as_deref().unwrap_or(service).into(),
             owner: "owner-1".into(),
             client_key,
             protocol: Protocol::NoiseIk,
@@ -470,7 +470,7 @@ impl Inner {
     }
 
     /// The sessions that an agent serves.
-    pub fn served(&self) -> Vec<&String> {
+    pub fn service_at(&self) -> Vec<&String> {
         self.served.keys().collect()
     }
 
@@ -665,8 +665,8 @@ async fn tunnels(State(broker): State<Broker>, headers: HeaderMap) -> Response {
     if person(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let mappings = broker.state().listed.clone();
-    json!({"tunnels": [{"name": "home", "mappings": mappings}]})
+    let services = broker.state().listed.clone();
+    json!({"tunnels": [{"name": "home", "services": services}]})
         .to_string()
         .into_response()
 }
@@ -719,10 +719,10 @@ async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
     }
     let client_key = *client_key;
     if state.gives_no_more {
-        let refusal = json!({"error": "no_such_mapping", "message": "why"});
+        let refusal = json!({"error": "no_such_service", "message": "why"});
         return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
     }
-    let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
+    let grant = state.grant(asked["service"].as_str().unwrap(), client_key);
     (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
 }
 
@@ -791,7 +791,7 @@ async fn session(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
         Err(refusal) => return refusal,
     };
     let client_key = serde_json::from_value(asked["client_key"].clone()).unwrap();
-    let grant = state.grant(asked["mapping"].as_str().unwrap(), client_key);
+    let grant = state.grant(asked["service"].as_str().unwrap(), client_key);
     let session = format!("session-{}", state.asked.len());
     let client = (person, client_key);
     state.clients.insert(session.clone(), client);
@@ -843,7 +843,7 @@ async fn a_session_that_is_over_is_ended_once_at_its_clients_next_call() {
     };
     let key = SecretKey::new(KEY).public();
     for _ in 0..2 {
-        let asked = json!({"mapping": "echo", "client_key": key});
+        let asked = json!({"service": "echo", "client_key": key});
         assert_eq!(call("/sessions", asked).await, 201);
     }
     let (one, two) = (

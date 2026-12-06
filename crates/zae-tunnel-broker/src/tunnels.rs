@@ -26,7 +26,7 @@ use serde::Serialize;
 use tokio::{task::JoinSet, time::timeout};
 use uuid::Uuid;
 use zae_tunnel_types::{
-    CountedCode, Kept, Key, Mappings, Owner, RegistrationCode, Tunnel, TunnelId, TunnelName,
+    CountedCode, Kept, Key, Owner, RegistrationCode, Services, Tunnel, TunnelId, TunnelName,
     TunnelRecord,
 };
 
@@ -118,7 +118,7 @@ impl Tunnels {
                     None => Some(record.code_expires - now),
                 },
                 name: record.name,
-                mappings: record.mappings,
+                services: record.services,
             })
         });
         Ok(tunnels.collect())
@@ -307,7 +307,7 @@ impl Tunnels {
             code_expires: expires.as_secs(),
             activation_id: None,
             kept: Tunnels::kept(expires),
-            mappings: Mappings::default(),
+            services: Services::default(),
             public_key: None,
             protocols: Vec::new(),
             reported: None,

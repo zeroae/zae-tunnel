@@ -35,7 +35,7 @@ use tokio::time::Instant;
 async fn a_call_that_aws_does_not_answer_is_answered_before_the_lambda_stops() {
     let alone = || alone::broker(gateway::sign_in());
     let pages = alone::broker_with(gateway::sign_in(), EndlessPages::default());
-    let target = r#"{"tunnel":"home","mapping":"web"}"#;
+    let target = r#"{"tunnel":"home","service":"web"}"#;
     for (broker, method, path, body) in [
         (alone(), "GET", "/tunnels", ""),
         (alone(), "POST", "/tunnels", r#"{"name":"home"}"#),
@@ -46,7 +46,7 @@ async fn a_call_that_aws_does_not_answer_is_answered_before_the_lambda_stops() {
             alone(),
             "POST",
             "/grants",
-            r#"{"session":"one","mapping":"web"}"#,
+            r#"{"session":"one","service":"web"}"#,
         ),
         (alone(), "POST", "/resume", r#"{"session":"one"}"#),
         (alone(), "POST", "/terminate", r#"{"session":"one"}"#),
@@ -95,7 +95,7 @@ async fn a_name_that_comes_to_nothing_is_freed_before_the_call_is_stopped() {
 fn session_request() -> Value {
     json!({
         "tunnel": "home",
-        "mapping": "web",
+        "service": "web",
         "client_key": {
             "kty": "OKP",
             "crv": "X25519",
@@ -412,7 +412,7 @@ fn tunnel_item() -> Value {
         "crv": {"S": "X25519"},
         "x": {"S": "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"},
     }});
-    let mapping = json!({"M": {
+    let service = json!({"M": {
         "name": {"S": "web"},
         "host": {"S": "127.0.0.1"},
         "port": {"N": "8080"},
@@ -424,7 +424,7 @@ fn tunnel_item() -> Value {
         "name": {"S": "home"},
         "code_expires": {"N": "1796273671"},
         "kept": {"S": "mi-0123456789abcdef0"},
-        "mappings": {"L": [mapping]},
+        "services": {"L": [service]},
         "public_key": key,
         "protocols": {"L": [{"S": "Noise_IK_25519_ChaChaPoly_SHA256"}]},
     })

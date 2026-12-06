@@ -1,5 +1,5 @@
-//! Windows: the person's own Run key. Its command is `zae-tunnel service start`, whose
-//! console window is there for a moment: it starts `zae-tunnel service agent` without
+//! Windows: the person's own Run key. Its command is `zae-tunnel agent start`, whose
+//! console window is there for a moment: it starts `zae-tunnel agent agent` without
 //! one, with a log, and ends.
 
 use std::{
@@ -141,7 +141,7 @@ fn start_at(program: &Path, kept: &Kept) -> Result<(), String> {
     keep_to_itself();
     let mut command = Command::new(program);
     command
-        .args(["service", "agent"])
+        .args(["agent", "agent"])
         .env(CONFIG_DIR, folder)
         .stdin(Stdio::null())
         .stdout(log)
@@ -199,7 +199,7 @@ fn entry() -> Result<Option<String>, String> {
     };
     match found(key.get_string(NAME))? {
         Some(command) if !command.ends_with(START) => Err(format!(
-            r"HKEY_CURRENT_USER\{RUN}, value {NAME}: `zae-tunnel service install` did not make this value, so it is left as it is"
+            r"HKEY_CURRENT_USER\{RUN}, value {NAME}: `zae-tunnel agent install` did not make this value, so it is left as it is"
         )),
         command => Ok(command),
     }
@@ -244,12 +244,12 @@ fn retry<T, E>(
 }
 
 fn not_installed() -> String {
-    "the agent is not installed: to do so, zae-tunnel service install".into()
+    "the agent is not installed: to do so, zae-tunnel agent install".into()
 }
 
 /// In the local profile folder, whatever folder the tunnels are in: a person has one
 /// Run key.
 fn kept() -> Result<Kept, String> {
     let folder = dirs::data_local_dir().ok_or("no local profile folder is known")?;
-    Ok(Kept::new(folder.join("zae-tunnel").join("service")))
+    Ok(Kept::new(folder.join("zae-tunnel").join("agent")))
 }

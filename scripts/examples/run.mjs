@@ -18,8 +18,8 @@
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
 //    waits for another run that goes on: runs share the test user (`makeRoom`);
-// 3. registers a fresh tunnel, with the agent as an ordinary process here, and maps
-//    the test app's services;
+// 3. registers a fresh tunnel, with the agent as an ordinary process here, and adds
+//    services at the test app's parts;
 // 4. runs the Rust example's short subset; the Python example (examples/python), which
 //    listens and connects under asyncio; the command line's example: `zae-tunnel
 //    connect` and an unmodified `curl` through its port; the Node example, which
@@ -57,7 +57,7 @@ import {
 import {
   checksOf,
   LONGEST_RUN,
-  MORE_MAPPINGS,
+  MORE_SERVICES,
   options,
   runFull,
 } from "./full.mjs";
@@ -235,10 +235,10 @@ async function main(argv) {
     const since = new Date(Date.now() - 60_000);
     log(`registered ${name} as node ${node}`);
     for (const service of ["echo", "sink", "source", "http"]) {
-      await zae(box, "mapping", "add", name, service, String(ports[service]));
+      await zae(box, "service", "add", name, service, String(ports[service]));
     }
-    for (const mapping of full ? MORE_MAPPINGS : []) {
-      await zae(box, "mapping", "add", name, mapping, String(ports.echo));
+    for (const service of full ? MORE_SERVICES : []) {
+      await zae(box, "service", "add", name, service, String(ports.echo));
     }
     const agent = start("agent", program("zae-tunnel"), ["run"], {
       env: env(box),
@@ -414,7 +414,7 @@ async function main(argv) {
           const result = await runInBrowser({
             broker,
             tunnel: name,
-            mapping: "http",
+            service: "http",
             bytes: BROWSER_BYTES,
             // The page's sign-in, as a person on the hosted page does.
             signIn: (address) =>

@@ -270,14 +270,14 @@ async fn an_owner_is_listed_their_own_tunnels_and_nobody_elses() {
     let alices = deployment.list(ALICE).await;
     assert_eq!(alices.len(), 2, "{alices:?}");
     assert_eq!(alices[0]["name"], "desk");
-    assert_eq!(alices[0]["mappings"], json!([]));
+    assert_eq!(alices[0]["services"], json!([]));
     let left = alices[0]["code_expires_in"].as_u64().unwrap();
     assert!((1..=LIFE.as_secs()).contains(&left), "{left}");
     assert_eq!(
         alices[1],
         json!({
             "name": "home",
-            "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+            "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );
     assert_eq!(deployment.list(BOB).await[0]["name"], "bobs");
@@ -620,10 +620,10 @@ async fn a_record_that_ran_out_and_is_still_there_holds_nothing() {
 #[tokio::test]
 async fn every_tunnel_is_listed_when_they_do_not_fit_in_one_page() {
     let deployment = Deployment::new().await;
-    let mappings = "a".repeat(300_000);
+    let services = "a".repeat(300_000);
     for count in 0..8 {
         let code = deployment.code(ALICE, &format!("home-{count}")).await;
-        deployment.register_as(&code, ALICE, &mappings).await;
+        deployment.register_as(&code, ALICE, &services).await;
     }
     let pages = deployment.query(ALICE).await;
     assert!(pages.last_evaluated_key.is_some(), "all fit in one page");
