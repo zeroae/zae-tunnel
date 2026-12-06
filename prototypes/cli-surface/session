@@ -44,40 +44,40 @@ b)
   z box service install ;;
 d)
   z login tunnel.example.org
-  z login abc123.execute-api.us-east-1.amazonaws.com --name lab
   z whoami
   z list
-  z list home
+  z show desk
+  z show laptop
   z create garage
   z create home/garage
   z create garage --here
   z connect desk
   z connect home/nas web files:4450
-  z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web
-  z connect desk db:5432 --keep
-  z connect desk web --keep
+  z connect desk db:5432 --save
+  z connect desk web --save
   z disconnect desk db
-  z install
-  z run
   z map laptop api localhost:8080
   z unmap laptop api
   z map laptop api --plain-access on
+  z map desk api 8080
+  z map nas photos 8081
+  z map home/nas photos 8081
   z delete laptop
+  z delete desk
   z switch home
-  echo; echo "# on the box"
-  echo; echo "# (a box nobody signed in on: the stub is told so with FAKE_SIGNED_OUT=1)"
-  FAKE_SIGNED_OUT=1 z create
-  z create --code
+  z install
+  z run
+  echo; echo "# on a box that nobody signed in on (the stub is told so with FAKE_SIGNED_OUT=1)"
+  export FAKE_SIGNED_OUT=1
+  z create garage
+  z create
   z map nas photos 8081
   z map nas photos --plain-access on
   z unmap nas photos
   z map desk api 8080
   z allow nas localhost:8081
-  z allow laptop localhost:8081
-  z delete nas
-  z delete desk
-  z delete tunnel.dev.zeroae.com/desk
-  z list ;;
+  z disallow nas localhost:8081
+  z delete nas ;;
 c)
   z login https://tunnel.example.org --name lab
   z whoami

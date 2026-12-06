@@ -6,7 +6,8 @@ use clap::{Parser, Subcommand};
 use cli_surface_prototype::*;
 
 const AFTER: &str = "A tunnel is named [BROKER/]TUNNEL, as in desk, home/desk or tunnel.dev.zeroae.com/desk.
-With no broker it is the default broker's, which `switch` chooses.
+With no broker it is the default broker's, which `switch` chooses. On a machine that nobody
+is signed in on, it is the one tunnel of that name registered there.
 
 Environment:
   ZAE_TUNNEL_BROKER      The broker of a tunnel named with none, in place of the default
@@ -18,16 +19,18 @@ const HELP: &str = "{about}
 {usage-heading} {usage}
 
 \x1b[1;4mTunnels:\x1b[0m
-  \x1b[1mlist\x1b[0m        List your tunnels at every broker, and what this machine has: its tunnels and kept connections
+  \x1b[1mlist\x1b[0m        List your tunnels at every broker, and those registered on this machine
+  \x1b[1mshow\x1b[0m        Show one tunnel in full: its mappings, their targets and what listens here
   \x1b[1mcreate\x1b[0m      Make a tunnel, and register it on a box with a one-use code
   \x1b[1mdelete\x1b[0m      Remove a tunnel
 
 \x1b[1;4mMappings:\x1b[0m
   \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's mappings
-  \x1b[1mdisconnect\x1b[0m  Keep a mapping connected no more
+  \x1b[1mdisconnect\x1b[0m  Forget a saved listener, and close its port
   \x1b[1mmap\x1b[0m         Add a mapping to a tunnel, or change one
   \x1b[1munmap\x1b[0m       Remove a mapping
   \x1b[1mallow\x1b[0m       On a tunnel's box: let its owner map a target from elsewhere
+  \x1b[1mdisallow\x1b[0m    On a tunnel's box: let its owner map that target no more
 
 \x1b[1;4mSign-in:\x1b[0m
   \x1b[1mlogin\x1b[0m       Sign in to a broker through your browser
@@ -36,7 +39,7 @@ const HELP: &str = "{about}
   \x1b[1mswitch\x1b[0m      Make a broker the default
 
 \x1b[1;4mThe agent of this machine:\x1b[0m
-  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and the tunnels registered on it
+  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its saved listeners and the tunnels registered on it
   \x1b[1minstall\x1b[0m     Start the agent now, and whenever this machine starts your user session
   \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
 
@@ -80,29 +83,31 @@ enum C {
     Whoami,
     /// Make a broker the default: a tunnel named with no broker is one of its
     Switch { broker: String },
-    /// List your tunnels at every broker, and what this machine has: its tunnels and kept connections
+    /// List your tunnels at every broker, and those registered on this machine
     List {
         /// Of this broker alone
         broker: Option<String>,
     },
+    /// Show one tunnel in full: its mappings, their targets and what listens here
+    Show {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+    },
     /// Make a tunnel, and register it on a box with a one-use code
     #[command(long_about = "Make a tunnel, and register it on a box with a one-use code
 
-Signed in, `create NAME` makes the tunnel and prints the code that registers it on a box, and
-`create NAME --here` registers it on this machine at once, with no code to carry.
-Not signed in, or with --code, it asks for such a code and registers its tunnel on this machine:
-the code says which tunnel and which broker. The code is not shown as it is pasted, and where
-the standard input is no terminal its first line is the code.")]
+With a name, it makes the tunnel, as you: `create NAME` prints the code that registers it on a
+box, and `create NAME --here` registers it on this machine at once, with no code to carry.
+With no name, it asks for such a code and registers its tunnel on this machine, with no
+sign-in: the code says which tunnel and which broker. The code is not shown as it is pasted,
+and where the standard input is no terminal its first line is the code.")]
     Create {
-        /// Needed when signed in. A code already names its tunnel
+        /// The tunnel to make. Without it: ask for a code, which names its tunnel
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: Option<String>,
         /// Register it on this machine at once, in place of printing a code for another
-        #[arg(long, conflicts_with = "code")]
+        #[arg(long, requires = "tunnel")]
         here: bool,
-        /// Ask for a code and register its tunnel on this machine, though signed in
-        #[arg(long)]
-        code: bool,
     },
     /// Remove a tunnel: its sessions end, its box serves it no more, and its name is free
     #[command(long_about = "Remove a tunnel: its sessions end, its box serves it no more, and its name is free
@@ -126,18 +131,18 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
         /// The most bytes a second to send to the box, over all connections together
         #[arg(long, value_name = "BYTES")]
         rate_cap: Option<u64>,
-        /// Keep them connected from now on: the agent opens them whenever it runs. Each needs a port
+        /// Save them as listeners that the agent of this machine opens whenever it runs, and return. Each needs a port
         #[arg(long)]
-        keep: bool,
+        save: bool,
     },
-    /// Keep a mapping connected no more
+    /// Forget a saved listener, and close its port
     Disconnect {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
-        /// None: every kept mapping of the tunnel
+        /// None: every saved listener of the tunnel
         mappings: Vec<String>,
     },
-    /// Run what this machine has, until stopped: its kept connections and the tunnels registered on it
+    /// Run what this machine has, until stopped: its saved listeners and the tunnels registered on it
     Run,
     /// Start the agent now, and whenever this machine starts your user session
     Install,
@@ -171,9 +176,12 @@ there allowed with `allow`. Plain access can be changed on the box alone.")]
         tunnel: String,
         /// As in 8080 or 192.168.1.10:22
         target: String,
-        /// Take the target off the list instead
-        #[arg(long)]
-        remove: bool,
+    },
+    /// On a tunnel's box: let its owner map that target from elsewhere no more
+    Disallow {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        target: String,
     },
 }
 
@@ -194,26 +202,20 @@ fn main() {
         C::Logout { broker, all } => logout(&at(broker), all),
         C::Whoami => status_fq(),
         C::Switch { broker } => use_broker(&broker),
-        C::List { broker } => {
-            tunnels_fq(broker.as_deref());
-            println!("\nRegistered on this machine:");
-            box_list_fq()
-        }
-        C::Create { tunnel, here, code } => {
-            let signed_out = std::env::var("FAKE_SIGNED_OUT").is_ok();
-            if code || signed_out {
-                if signed_out {
-                    println!("[not signed in to any broker on this machine: asking for a registration code]");
-                }
+        C::List { broker } => list_short(broker.as_deref()),
+        C::Show { tunnel } => show(&tunnel),
+        C::Create { tunnel, here } => {
+            let Some(tunnel) = tunnel else {
                 println!("Registration code: (not shown as pasted)");
                 println!("would: register the tunnel that the code names on this machine, at the broker that the code names");
                 println!("       no sign-in is needed. Next: `zae-tunnel map TUNNEL web 8080`, then `zae-tunnel run`");
                 return;
-            }
-            let Some(tunnel) = tunnel else {
-                eprintln!("error: say what to call the tunnel, as in `create desk`, or `create --code` to register one from its code");
-                std::process::exit(2)
             };
+            if signed_out() {
+                eprintln!("error: sign-in needed: making a tunnel takes a sign-in. `zae-tunnel login BROKER` first,");
+                eprintln!("       or, with a code that someone made for this machine, `zae-tunnel create` alone");
+                std::process::exit(1);
+            }
             let (b, t) = qualified(&tunnel);
             let g = at(b);
             if here {
@@ -224,7 +226,7 @@ fn main() {
                 new_tunnel(&g, &t)
             }
         }
-        C::Delete { tunnel } => match cli_surface_prototype::here(&tunnel) {
+        C::Delete { tunnel } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
             Ok(Some(full)) => {
                 println!("[{full} is registered on this machine: removing it from here, with no sign-in]");
@@ -237,7 +239,7 @@ fn main() {
                 delete_tunnel(&at(b), &t)
             }
         },
-        C::Connect { tunnel, mappings, address, keep, rate_cap: _ } => {
+        C::Connect { tunnel, mappings, address, save, rate_cap: _ } => {
             let (b, tunnel) = qualified(&tunnel);
             let parsed: Vec<_> = if mappings.is_empty() {
                 vec![(tunnel.clone(), None, None)]
@@ -250,24 +252,19 @@ fn main() {
                     })
                     .collect()
             };
-            if keep && parsed.iter().any(|p| p.2.is_none()) {
-                eprintln!("error: a kept connection needs a port of its own, as in `connect {tunnel} db:5432 --keep`");
+            if save && parsed.iter().any(|p| p.2.is_none()) {
+                eprintln!("error: a saved listener needs a port of its own, as in `connect {tunnel} db:5432 --save`");
                 std::process::exit(2);
             }
-            connect(&at(b), &address, &parsed);
-            if keep {
-                println!("would: save those, so that the agent of this machine opens them whenever it runs,");
-                println!("       and end a session that carried nothing for a while");
-                println!("       (is the agent installed? `zae-tunnel install`)");
-            }
+            connect(&at(b), &address, &parsed, save);
         }
         C::Disconnect { tunnel, mappings } => {
-            let which = if mappings.is_empty() { "every kept mapping".to_string() } else { mappings.join(", ") };
-            println!("would: keep {which} of `{tunnel}` connected no more, and close its port");
+            let which = if mappings.is_empty() { "every mapping".to_string() } else { mappings.join(", ") };
+            println!("would: forget the saved listener of {which} of `{tunnel}`, and close its port");
         }
         C::Run => {
             println!("would: run until stopped, as the agent of this machine:\n");
-            println!("Kept connections:");
+            println!("Saved listeners:");
             kept();
             println!("\nTunnels registered on this machine:");
             box_list_fq()
@@ -309,14 +306,15 @@ fn main() {
                 remove_mapping_remote(&at(b), &t, &name)
             }
         },
-        C::Allow { tunnel, target, remove } => match here(&tunnel) {
+        C::Allow { tunnel, target } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
-            Ok(Some(full)) if remove => println!("would: no longer let the owner of `{full}` map {target} from elsewhere"),
             Ok(Some(full)) => println!("would: let the owner of `{full}` map {target} from elsewhere"),
-            Ok(None) => {
-                eprintln!("error: `{tunnel}` is not registered on this machine. Only someone at a tunnel's box says what may be mapped from elsewhere");
-                std::process::exit(1)
-            }
+            Ok(None) => not_here(&tunnel),
+        },
+        C::Disallow { tunnel, target } => match here(&tunnel) {
+            Err(()) => std::process::exit(1),
+            Ok(Some(full)) => println!("would: let the owner of `{full}` map {target} from elsewhere no more"),
+            Ok(None) => not_here(&tunnel),
         },
     }
 }
@@ -327,4 +325,9 @@ fn plain(s: Option<Switch>) -> &'static str {
         Some(false) => ", with plain access off,",
         None => "",
     }
+}
+
+fn not_here(tunnel: &str) {
+    eprintln!("error: `{tunnel}` is not registered on this machine. Only someone at a tunnel's box says what may be mapped from elsewhere");
+    std::process::exit(1)
 }

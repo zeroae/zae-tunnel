@@ -144,7 +144,7 @@ fn main() {
                     (t.to_string(), Some(mp.to_string()), local)
                 })
                 .collect();
-            connect(&g, "127.0.0.1", &parsed)
+            connect(&g, "127.0.0.1", &parsed, false)
         }
         C::Broker(BrokerC::Use { broker }) => use_broker(&broker),
         C::Broker(BrokerC::Rename { old, new }) => rename_broker(&old, &new),

@@ -149,7 +149,7 @@ fn main() {
                     (t.to_string(), Some(mp.to_string()), local)
                 })
                 .collect();
-            connect(&g, "127.0.0.1", &parsed)
+            connect(&g, "127.0.0.1", &parsed, false)
         }
         C::Register => register(),
         C::Run => run(),

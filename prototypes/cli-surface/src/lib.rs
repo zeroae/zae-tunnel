@@ -169,7 +169,7 @@ pub fn delete_tunnel(g: &Globals, name: &str) {
 }
 
 /// Each: (tunnel, mapping, local port or address:port).
-pub fn connect(g: &Globals, address: &str, mappings: &[(String, Option<String>, Option<String>)]) {
+pub fn connect(g: &Globals, address: &str, mappings: &[(String, Option<String>, Option<String>)], save: bool) {
     let b = resolve(g);
     let mut tunnels: Vec<&str> = Vec::new();
     for (tunnel, mapping, local) in mappings {
@@ -192,6 +192,12 @@ pub fn connect(g: &Globals, address: &str, mappings: &[(String, Option<String>, 
             };
             println!("{at}  ->  {m} of {tunnel}");
         }
+    }
+    if save {
+        would("save those as listeners, and return. The agent of this machine opens them whenever it runs,");
+        println!("       opens a session at a listener's first connection, and ends one that carried nothing for a while");
+        println!("warning: no agent is running on this machine. `zae-tunnel install`, or `zae-tunnel run`");
+        return;
     }
     would(&format!(
         "listen on those until stopped, with {} session(s): one for each of {}",
@@ -415,26 +421,107 @@ pub fn remove_mapping_remote(g: &Globals, tunnel: &str, name: &str) {
 }
 
 pub fn kept() {
-    println!("  127.0.0.1:5432  ->  db of tunnel.dev.zeroae.com/desk     listening, no session");
-    println!("  127.0.0.1:4450  ->  files of home/nas                    sign-in needed: `zae-tunnel login home`");
+    println!("  127.0.0.1:5432  ->  db of tunnel.dev.zeroae.com/desk                               listening, no session");
+    println!("  127.0.0.1:4450  ->  files of k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas    sign-in needed: `zae-tunnel login`");
 }
 
-/// The tunnel of that name registered on this machine, by its full name, if there is one.
-/// An error where several here have the name.
+pub fn signed_out() -> bool {
+    std::env::var("FAKE_SIGNED_OUT").is_ok()
+}
+
+/// The one rule for a name. With a broker, it is that broker's. Bare, it is the default
+/// broker's, or, where nobody is signed in, the one of that name registered here.
+/// `Ok(Some(full name))` where that tunnel is registered on this machine.
 pub fn here(given: &str) -> Result<Option<String>, ()> {
     let (broker, name) = qualified(given);
-    let broker = broker.map(|b| find(&b));
-    let found: Vec<String> = ON_BOX
-        .iter()
-        .filter(|(t, b)| *t == name && broker.is_none_or(|x| x.name == *b))
-        .map(|(t, b)| format!("{}/{t}", host(find(b))))
-        .collect();
-    match found.as_slice() {
-        [] => Ok(None),
-        [one] => Ok(Some(one.clone())),
-        many => {
-            eprintln!("error: this machine has {} tunnels named `{name}`. Say which: {}", many.len(), many.join(" or "));
+    let local = |b: &Broker| ON_BOX.iter().any(|(t, x)| *t == name && *x == b.name);
+    match broker {
+        Some(b) => {
+            let b = find(&b);
+            Ok(local(b).then(|| format!("{}/{name}", host(b))))
+        }
+        None if signed_out() => {
+            let found: Vec<String> =
+                ON_BOX.iter().filter(|(t, _)| *t == name).map(|(t, b)| format!("{}/{t}", host(find(b)))).collect();
+            match found.as_slice() {
+                [one] => Ok(Some(one.clone())),
+                [] => {
+                    eprintln!("error: no tunnel `{name}` is registered on this machine, and nobody is signed in");
+                    Err(())
+                }
+                many => {
+                    eprintln!("error: this machine has {} tunnels named `{name}`. Say which: {}", many.len(), many.join(" or "));
+                    Err(())
+                }
+            }
+        }
+        None => {
+            let b = find(std::env::var("ZAE_TUNNEL_BROKER").ok().as_deref().unwrap_or(DEFAULT));
+            if local(b) {
+                return Ok(Some(format!("{}/{name}", host(b))));
+            }
+            if b.tunnels.iter().any(|t| t.0 == name) {
+                return Ok(None);
+            }
+            eprintln!("error: no such tunnel `{name}` at the default broker, {}", host(b));
+            for (t, x) in ON_BOX.iter().filter(|(t, _)| *t == name) {
+                eprintln!("       this machine has {}/{t}: name it in full", host(find(x)));
+            }
             Err(())
         }
     }
 }
+
+pub fn list_short(only: Option<&str>) {
+    let only = only.map(find);
+    println!("  {:<52} {:<8} {:<5} MAPPINGS", "TUNNEL", "STATE", "HERE");
+    for b in BROKERS {
+        if only.is_some_and(|o| o.name != b.name) {
+            continue;
+        }
+        for (tunnel, online, mappings) in b.tunnels {
+            let mark = if b.name == DEFAULT { "*" } else { " " };
+            let state = if *online { "online" } else { "offline" };
+            let here = if ON_BOX.iter().any(|(t, x)| t == tunnel && *x == b.name) { "yes" } else { "-" };
+            let names: Vec<String> = mappings
+                .iter()
+                .map(|m| match (b.name, *tunnel, m.0) {
+                    ("work", "desk", "db") => "db (:5432)".to_string(),
+                    ("home", "nas", "files") => "files (:4450)".to_string(),
+                    _ => m.0.to_string(),
+                })
+                .collect();
+            println!("{mark} {:<52} {:<8} {:<5} {}", format!("{}/{tunnel}", host(b)), state, here, names.join(", "));
+        }
+    }
+    println!("\n* of the default broker: named without it, as in `desk`     (:PORT) a saved listener of this machine");
+    println!("`zae-tunnel show TUNNEL` says more of one.");
+}
+
+pub fn show(given: &str) {
+    let (broker, name) = qualified(given);
+    let b = find(broker.as_deref().unwrap_or(DEFAULT));
+    let Some((_, online, mappings)) = b.tunnels.iter().find(|t| t.0 == name) else {
+        eprintln!("error: no such tunnel `{name}` at {}", host(b));
+        std::process::exit(1)
+    };
+    let here = ON_BOX.iter().any(|(t, x)| *t == name && *x == b.name);
+    println!("{}/{name}", host(b));
+    println!("  {}, {}", if *online { "online" } else { "offline" }, if here { "registered on this machine" } else { "registered on another machine" });
+    println!("  owner: {}\n", b.person);
+    println!("  {:<8} {:<20} {:<13} LISTENS HERE AT", "MAPPING", "TARGET", "PLAIN ACCESS");
+    for (m, target) in *mappings {
+        let listens = match (b.name, name.as_str(), *m) {
+            ("work", "desk", "db") => "127.0.0.1:5432, saved: listening, no session",
+            ("home", "nas", "files") => "127.0.0.1:4450, saved: sign-in needed (`zae-tunnel login`)",
+            _ => "-",
+        };
+        println!("  {:<8} {:<20} {:<13} {}", m, target, if here { "off" } else { "?" }, listens);
+    }
+    if here {
+        println!("\n  Its owner may map from elsewhere: localhost:8080, localhost:9000   (`allow`, `disallow`)");
+    } else {
+        println!("\n  (plain access, and what may be mapped from elsewhere, are known at its box alone)");
+    }
+}
+

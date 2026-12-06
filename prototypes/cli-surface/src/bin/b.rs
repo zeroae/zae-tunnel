@@ -157,7 +157,7 @@ fn main() {
                     })
                     .collect()
             };
-            connect(&g, &address, &parsed)
+            connect(&g, &address, &parsed, false)
         }
         C::Box_(BoxC::Register) => register(),
         C::Box_(BoxC::Run) => run(),

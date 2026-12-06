@@ -52,3 +52,9 @@ mappings, and `allow` is beside `map`. Only `auth` is a group.
 
 And `auth` is gone too: `login`, `logout`, `whoami` and `switch` are at the top. D is flat,
 with four groups in its help.
+
+After a pass over all of D (2026-12-05): a bare name follows one rule (the default broker's,
+or, with nobody signed in, the one of that name registered here); `create` decides by its
+arguments (a name makes a tunnel, no name asks for a code); `list` is one short table and
+`show TUNNEL` says the rest; `connect --save` saves listeners and returns; `disallow` undoes
+`allow`.
