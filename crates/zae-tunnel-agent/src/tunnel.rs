@@ -129,9 +129,6 @@ impl Tunnel {
             let beat = self.node.heartbeat().await;
             let was_unknown = unknown;
             unknown = beat.is_err() && self.node.unknown();
-            for change in self.node.changes() {
-                self.say(change);
-            }
             let time = match &beat {
                 Ok(()) => {
                     backoff.reset();
@@ -144,6 +141,10 @@ impl Tunnel {
             self.know(|state| state.heartbeat = Some(beat));
             if unknown && !was_unknown {
                 self.say(Event::NodeUnknown(self.name.to_string()));
+            }
+            // After the heartbeat, which it does not hold up.
+            if let Some(change) = self.node.change_key().await {
+                self.say(change);
             }
             wait(time).await;
         }

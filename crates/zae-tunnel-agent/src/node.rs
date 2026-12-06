@@ -1,11 +1,7 @@
 //! A managed node, as AWS's service knows this box for one tunnel.
 
 use std::{
-    mem,
-    sync::{
-        Mutex as Plain, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -29,12 +25,6 @@ use crate::{
 /// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
 const NODE_UNKNOWN: &str = "AccessDeniedException";
 
-/// What AWS calls its refusal of a key that is not the one it has for the node, as the
-/// key the node had before AWS took another. Measured on 2026-12-05, in
-/// `tests/recordings/key-not-taken.jsonl`, and written down in
-/// `docs/research/2026-12-04-aws-session-behaviour.md`.
-const KEY_NOT_TAKEN: &str = "InvalidSignatureException";
-
 pub(crate) struct Node {
     service: Service,
     registration: Registration,
@@ -42,11 +32,10 @@ pub(crate) struct Node {
     tunnels: Tunnels,
     /// They are taken only by who holds `credentials`.
     keys: Mutex<Keys>,
-    /// Whether it makes itself a new key once, when it first has credentials, as when
-    /// AWS asks for one.
+    /// Whether it makes itself a new key once, as when AWS asks for one.
     new_key: AtomicBool,
-    /// What became of its keys, which its tunnel tells.
-    changes: Plain<Vec<Event>>,
+    /// Whether AWS asked for a new key of it, with the credentials it gave last.
+    asked: AtomicBool,
     broker: Broker,
     /// The public half of the tunnel's encryption key.
     public_key: PublicKey,
@@ -96,7 +85,7 @@ impl Node {
             tunnels,
             keys: Mutex::new(keys),
             new_key: AtomicBool::new(false),
-            changes: Plain::default(),
+            asked: AtomicBool::new(false),
             broker,
             public_key: encryption_key.map_err(not_a_key)?.public(),
             registration,
@@ -106,16 +95,10 @@ impl Node {
         })
     }
 
-    /// Makes it a new key once, when it first has credentials, as when AWS asks for one.
+    /// Makes it a new key once, as when AWS asks for one.
     pub(crate) fn with_new_key(self) -> Node {
         self.new_key.store(true, Ordering::Relaxed);
         self
-    }
-
-    /// What became of its keys since this was last asked.
-    pub(crate) fn changes(&self) -> Vec<Event> {
-        let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
-        mem::take(&mut *changes)
     }
 
     /// Whether AWS no longer knows the node, as it said the last time it was asked for
@@ -218,8 +201,8 @@ impl Node {
     }
 
     /// The role's credentials. Others are asked for at half of their time, so that
-    /// there is time for a service that does not answer. When AWS asks with them for
-    /// another key of the node's, the node makes one first.
+    /// there is time for a service that does not answer. Whether AWS asks with them for
+    /// another key of the node's is kept for [`change_key`](Node::change_key).
     pub(crate) async fn credentials(&self) -> Result<Credentials, Error> {
         let mut kept = self.credentials.lock().await;
         if let Some(credentials) = &*kept
@@ -227,22 +210,11 @@ impl Node {
         {
             return Ok(credentials.clone());
         }
-        let mut keys = self.keys.lock().await;
-        let role = self.role(&mut keys).await;
-        if let Ok(credentials) = &role
-            && (credentials.rotate || self.new_key.swap(false, Ordering::Relaxed))
-            && keys.next.is_none()
-        {
-            let change = match self.change_key(&mut keys).await {
-                Ok(()) => Event::KeyChanged,
-                Err(error) => Event::KeyNotChanged(error),
-            };
-            self.changes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(change);
+        let role = self.role(&mut *self.keys.lock().await).await;
+        // Until a key is made, whatever AWS answers meanwhile.
+        if let Ok(Credentials { rotate: true, .. }) = &role {
+            self.asked.store(true, Ordering::Relaxed);
         }
-        drop(keys);
         match (role, &*kept) {
             (Ok(credentials), _) => Ok(kept.insert(credentials).clone()),
             (Err(_), Some(old)) if old.given.elapsed() < old.lifetime => Ok(old.clone()),
@@ -267,27 +239,22 @@ impl Node {
     /// that AWS may have taken in place of it, it asks with that one first, and keeps the
     /// one that AWS takes.
     async fn role(&self, keys: &mut Keys) -> Result<Credentials, Error> {
-        let mut next_refused = false;
-        if let Some(next) = &keys.next {
-            match self.role_with(next).await {
-                Ok(credentials) => {
-                    keys.current = keys.next.take().expect("it is there");
-                    // Where this is not kept, the next run asks with both again.
-                    let _ = self.keep(keys);
-                    self.unknown.store(false, Ordering::Relaxed);
-                    return Ok(credentials);
-                }
-                Err(Error::Refused { kind, .. }) => next_refused = kind == KEY_NOT_TAKEN,
-                Err(_) => {}
-            }
+        if let Some(next) = &keys.next
+            && let Ok(credentials) = self.role_with(next).await
+        {
+            keys.current = keys.next.take().expect("it is there");
+            self.keep_or_settle_later(keys);
+            self.unknown.store(false, Ordering::Relaxed);
+            return Ok(credentials);
         }
         let answer = self.role_with(&keys.current).await;
         let unknown = matches!(&answer, Err(Error::Refused { kind, .. }) if kind == NODE_UNKNOWN);
         self.unknown.store(unknown, Ordering::Relaxed);
-        // AWS refuses the one and takes the other, so it never took the one.
-        if answer.is_ok() && next_refused {
-            keys.next = None;
-            let _ = self.keep(keys);
+        // AWS refuses a key at once when it took another in its place
+        // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 6), so a node whose
+        // key AWS takes never had the other one taken.
+        if answer.is_ok() && keys.next.take().is_some() {
+            self.keep_or_settle_later(keys);
         }
         answer
     }
@@ -314,22 +281,40 @@ impl Node {
         })
     }
 
-    /// Makes the node a new key, and has AWS take its public half, as AWS's agent does:
-    /// the call is signed with the key that AWS has. The new key is kept before AWS is
-    /// told of it, and the old one until AWS has taken the new one, so that a process
-    /// that stops at any point leaves a key that AWS takes (`Registration`'s
-    /// `next_private_key`). Where it is not known whether AWS took it, both are kept,
-    /// and asking for credentials settles which.
-    async fn change_key(&self, keys: &mut Keys) -> Result<(), Error> {
+    /// Makes the node a new key when AWS asked for one with the credentials it gave
+    /// last, or once where it is to make one anyway, and has AWS take its public half, as
+    /// AWS's agent does: the call is signed with the key that AWS has. What became of the
+    /// key is told, and nothing is when no new key was asked for.
+    ///
+    /// The new key is kept before AWS is told of it, and the old one until AWS has taken
+    /// the new one, so that a process that stops at any point leaves a key that AWS takes
+    /// (`Registration`'s `next_private_key`). Where it is not known whether AWS took it,
+    /// both are kept, and the next credentials settle which. Nothing waits for it but
+    /// credentials that are due.
+    pub(crate) async fn change_key(&self) -> Option<Event> {
+        let forced = self.new_key.swap(false, Ordering::Relaxed);
+        if !self.asked.swap(false, Ordering::Relaxed) && !forced {
+            return None;
+        }
+        let mut keys = self.keys.lock().await;
+        // AWS may have taken the one it has already: the next credentials settle that
+        // first.
+        if keys.next.is_some() {
+            self.new_key.fetch_or(forced, Ordering::Relaxed);
+            self.asked.store(true, Ordering::Relaxed);
+            return None;
+        }
         let made = tokio::task::spawn_blocking(NodeKey::generate).await;
-        let made = made.map_err(|error| Error::Unexpected(error.to_string()))?;
+        let made = match made {
+            Ok(made) => made,
+            Err(error) => return Some(Event::KeyNotChanged(Error::Unexpected(error.to_string()))),
+        };
         let public = made.public();
         keys.next = Some(made);
-        if let Err(error) = self.keep(keys) {
+        if let Err(error) = self.keep(&keys) {
             keys.next = None;
-            return Err(Error::Unexpected(format!(
-                "the new key could not be kept: {error}"
-            )));
+            let why = format!("the new key could not be kept: {error}");
+            return Some(Event::KeyNotChanged(Error::Unexpected(why)));
         }
         let identity = Identity::Node {
             instance_id: self.instance_id(),
@@ -339,22 +324,27 @@ impl Node {
         let answer = self
             .call("UpdateManagedInstancePublicKey", Some(identity), body)
             .await;
-        match answer {
+        Some(match answer {
             Ok(_) => {
                 keys.current = keys.next.take().expect("it is there");
-                // Where this is not kept, the next run asks with both keys, and AWS takes
-                // the new one.
-                let _ = self.keep(keys);
-                Ok(())
+                self.keep_or_settle_later(&keys);
+                Event::KeyChanged
             }
             // AWS did not take it.
             Err(error @ Error::Refused { .. }) => {
                 keys.next = None;
-                let _ = self.keep(keys);
-                Err(error)
+                self.keep_or_settle_later(&keys);
+                Event::KeyNotChanged(error)
             }
-            Err(error) => Err(error),
-        }
+            Err(error) => Event::KeyUnsettled(error),
+        })
+    }
+
+    /// Writes the node's keys into its registration where it can. Where it cannot, the
+    /// registration holds both keys or the one AWS has, and the next run asks with both
+    /// and keeps the one AWS takes.
+    fn keep_or_settle_later(&self, keys: &Keys) {
+        let _ = self.keep(keys);
     }
 
     /// Writes the node's keys into its registration.

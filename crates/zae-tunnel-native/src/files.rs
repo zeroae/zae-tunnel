@@ -19,6 +19,16 @@ impl Draft {
         Ok(Draft(NamedTempFile::new_in(folder)?))
     }
 
+    /// Makes one beside a file that is there, to take its place, in a folder that is
+    /// not made again when it is gone, as after it was removed.
+    pub fn beside(file: &Path) -> io::Result<Draft> {
+        let folder = file.parent().unwrap_or(Path::new("."));
+        if !file.try_exists()? {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "the file is gone"));
+        }
+        Ok(Draft(NamedTempFile::new_in(folder)?))
+    }
+
     /// Makes this all that is in it, and waits until the disk has it.
     pub fn write(&mut self, contents: &[u8]) -> io::Result<()> {
         let file = self.0.as_file_mut();
@@ -54,4 +64,28 @@ pub fn private_folder(folder: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     builder.create(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::Draft;
+
+    #[test]
+    fn a_draft_beside_a_file_whose_folder_is_gone_makes_no_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("tunnel");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("registration.json");
+        fs::write(&file, "old").unwrap();
+        let mut draft = Draft::beside(&file).unwrap();
+        draft.write(b"new").unwrap();
+        draft.keep(&file).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(Draft::beside(&file).is_err());
+        assert!(!folder.exists());
+    }
 }

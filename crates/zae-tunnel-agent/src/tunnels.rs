@@ -174,18 +174,15 @@ impl Tunnels {
     }
 
     /// Writes a tunnel's registration again, in place of the one that is there, as when
-    /// its node's keys change. A tunnel whose registration is gone, as after it was
-    /// removed, is not written again.
+    /// its node's keys change. A tunnel whose registration or folder is gone, as after it
+    /// was removed, is not written again: its folder is not made again, so a removal
+    /// that runs meanwhile leaves nothing of it, or fails to remove the draft and says so.
     pub(crate) fn rewrite(&self, registration: &Registration) -> io::Result<()> {
-        let folder = self.folder.join(registration.tunnel.as_str());
-        let file = folder.join(REGISTRATION);
-        if !file.try_exists()? {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "the tunnel's registration is gone",
-            ));
-        }
-        let mut draft = Draft::new(&folder)?;
+        let file = self
+            .folder
+            .join(registration.tunnel.as_str())
+            .join(REGISTRATION);
+        let mut draft = Draft::beside(&file)?;
         draft.write(&serde_json::to_vec(registration)?)?;
         draft.keep(&file)
     }

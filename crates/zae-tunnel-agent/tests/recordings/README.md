@@ -2,7 +2,7 @@
 
 What crosses between the agent and AWS's services, and between it and the broker, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
 
-These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04, and `key-changed.jsonl` and `key-not-taken.jsonl`, which are of a live run on 2026-12-05 (the last section). To replace them, run it again as below.
+These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04, and `key-changed.jsonl` and `key-not-taken.jsonl`, which are of a live run on 2026-12-05, US Eastern (00:06Z to 00:09Z on 2026-12-06; the last section). To replace them, run it again as below.
 
 | File                  | What crossed                                                                                                                                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,6 +90,24 @@ change=$(jq -s 'map(select(.request.headers["x-amz-target"] ==
   "AmazonSSM.UpdateManagedInstancePublicKey"))[0].exchange' $out/changed.jsonl)
 jq -c "select(.exchange == $change)" $out/changed.jsonl > $out/key-changed.jsonl
 jq -c 'select(.exchange == 1)' $out/old-key.jsonl > $out/key-not-taken.jsonl
+```
+
+The two runs that are not kept as recordings, each of which is to print that it is online:
+
+```bash
+# The box with its new key, started again.
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run
+
+# A box as a run that stopped after AWS took the new key, and before it kept it, leaves it:
+# the old key, and the new one pending. It comes online with the new one, and keeps it.
+stopped=$(mktemp -d)
+cp -a "$old"/. "$stopped"
+file=$(ls "$stopped"/tunnels/*/registration.json)
+jq --arg next "$(jq -r .private_key "$box"/tunnels/*/registration.json)" \
+  '. + {next_private_key: $next}' "$file" > "$file.new" && mv "$file.new" "$file"
+chmod 600 "$file"
+ZAE_TUNNEL_CONFIG_DIR=$stopped zae-tunnel run
+jq 'has("next_private_key")' "$file"   # false
 ```
 
 `key-changed.jsonl` is the exchange of `UpdateManagedInstancePublicKey` alone, and `key-not-taken.jsonl` the first exchange of the run with the old key.

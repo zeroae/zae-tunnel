@@ -130,3 +130,25 @@ async fn a_tunnel_is_kept_when_what_is_refused_is_not_its_nodes_own_key() {
         assert!(registration.exists(), "{what}");
     }
 }
+
+#[tokio::test]
+async fn a_tunnel_removed_at_its_box_makes_no_new_key_whatever_aws_asks() {
+    let aws = Aws::replay(&["register", "online", "report", "deregister", "key-changed"]).await;
+    let a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    aws.ask_for_another_key();
+
+    let removed = unregister("home", &a_box.tunnels, &aws.service()).await;
+
+    assert!(
+        matches!(removed, Ok(Unregistered::ThroughBroker(_))),
+        "{removed:?}"
+    );
+    // Its node's key is changed by the agent that runs it alone.
+    assert!(
+        aws.state()
+            .asked("UpdateManagedInstancePublicKey")
+            .is_empty()
+    );
+    aws.assert_as_recorded();
+}

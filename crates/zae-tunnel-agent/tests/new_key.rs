@@ -6,10 +6,10 @@ mod replay;
 
 use std::{fs, path::PathBuf};
 
-use boxes::Box;
+use boxes::{Box, settings};
 use replay::{Aws, Inner};
 use serde_json::json;
-use zae_tunnel_agent::{Event, NodeKey, Registration};
+use zae_tunnel_agent::{Error, Event, NodeKey, Registration, Settings};
 
 const RECORDINGS: [&str; 4] = ["register", "online", "report", "key-changed"];
 
@@ -108,6 +108,12 @@ async fn a_stop_after_aws_took_the_new_key_and_before_the_agent_heard_leaves_it(
         !state.asked("UpdateManagedInstancePublicKey").is_empty()
     })
     .await;
+    // The change that waits holds nothing else up.
+    a_box
+        .until(&aws, "home", |event| *event == Event::Online)
+        .await;
+    aws.until("the node is online", |state| state.online.contains(&node))
+        .await;
     a_box.stop().await;
     let stopped = kept(&a_box);
     assert_eq!(stopped.private_key, before.private_key);
@@ -117,12 +123,17 @@ async fn a_stop_after_aws_took_the_new_key_and_before_the_agent_heard_leaves_it(
         .expect("the new key is kept");
 
     aws.recover();
+    let given = aws.state().asked("RequestManagedInstanceRoleToken").len();
     a_box.start(&aws);
-    a_box
-        .until(&aws, "home", |event| *event == Event::Online)
-        .await;
-    aws.until("the node is online", |state| state.online.contains(&node))
-        .await;
+    aws.until("credentials for the second run", |state| {
+        state.asked("RequestManagedInstanceRoleToken").len() > given
+    })
+    .await;
+    let online = |events: Vec<Event>| events.iter().filter(|it| **it == Event::Online).count();
+    aws.until("the second run is online", |_| {
+        online(a_box.events("home")) == 2
+    })
+    .await;
     a_box.stop().await;
 
     aws.assert_as_recorded();
@@ -179,7 +190,7 @@ async fn a_new_key_that_aws_refuses_is_told_of_and_the_node_keeps_its_own() {
     a_box.start(&aws);
     a_box
         .until(&aws, "home", |event| {
-            matches!(event, Event::KeyNotChanged(zae_tunnel_agent::Error::Refused { kind, .. }) if kind == "ValidationException")
+            matches!(event, Event::KeyNotChanged(Error::Refused { kind, .. }) if kind == "ValidationException")
         })
         .await;
     let since = given_since("UpdateManagedInstancePublicKey");
@@ -192,4 +203,53 @@ async fn a_new_key_that_aws_refuses_is_told_of_and_the_node_keeps_its_own() {
 
     aws.assert_as_recorded();
     assert_eq!(kept(&a_box), before);
+}
+
+#[tokio::test]
+async fn a_key_made_for_a_check_while_aws_asks_for_one_is_one_key() {
+    let aws = Aws::replay(&RECORDINGS).await;
+    let mut a_box = Box::new();
+    a_box.register(&aws, "home").await;
+    aws.credentials_hold(2);
+    aws.ask_for_another_key();
+
+    let forced = Settings {
+        new_key: true,
+        ..settings()
+    };
+    a_box.start_on(aws.service(), forced);
+    a_box
+        .until(&aws, "home", |event| *event == Event::KeyChanged)
+        .await;
+    let since = given_since("UpdateManagedInstancePublicKey");
+    aws.until("credentials twice since", |state| since(state) >= 2)
+        .await;
+    a_box.stop().await;
+
+    aws.assert_as_recorded();
+    let changes = aws.state().asked("UpdateManagedInstancePublicKey").len();
+    assert_eq!(changes, 1);
+}
+
+#[test]
+fn what_is_told_of_a_key_says_whether_aws_has_the_old_one() {
+    let refused = Error::Refused {
+        kind: "ValidationException".into(),
+        message: "no".into(),
+    };
+    let lost = Error::Unreachable("timed out".into());
+    let told = [
+        Event::KeyChanged.to_string(),
+        Event::KeyNotChanged(refused).to_string(),
+        Event::KeyUnsettled(lost).to_string(),
+    ];
+    assert_eq!(
+        told,
+        [
+            "its node has a new key, which AWS took",
+            "its node keeps its key, as AWS took no new one: AWS refuses: ValidationException: no",
+            "it is not known whether AWS took a new key of its node, which keeps both until AWS \
+             takes one: AWS cannot be reached: timed out",
+        ]
+    );
 }

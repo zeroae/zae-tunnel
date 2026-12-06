@@ -143,9 +143,12 @@ pub enum Event {
     Ignored(String),
     /// Its node has a new key, which AWS took in place of the one it had, as AWS asked.
     KeyChanged,
-    /// AWS asked for a new key of its node, and did not take one, and why. The node keeps
-    /// the key it has, which AWS takes, and makes another when AWS asks again.
+    /// Its node keeps the key it has, since AWS did not take a new one, and why. It makes
+    /// another when AWS asks again.
     KeyNotChanged(Error),
+    /// AWS did not say whether it took a new key of its node, and why. The node keeps
+    /// both, and the credentials it asks for next settle which one AWS has.
+    KeyUnsettled(Error),
     /// Its broker does not have what the tunnel reports, and why. The agent keeps
     /// trying, and the tunnel is online or not as before.
     NotReported(Error),
@@ -364,9 +367,10 @@ impl Agent<'_> {
             registration.clone(),
             self.tunnels.clone(),
         )?;
-        let node = match self.settings.new_key {
-            true => node.with_new_key(),
-            false => node,
+        let node = if self.settings.new_key {
+            node.with_new_key()
+        } else {
+            node
         };
         // Of one before it, what it had.
         let before = self.running.remove(id);
@@ -470,10 +474,13 @@ impl fmt::Display for Event {
             Event::ConfigurationRead => f.write_str("its configuration can be read again"),
             Event::Ignored(kind) => write!(f, "ignored: {kind}"),
             Event::KeyChanged => f.write_str("its node has a new key, which AWS took"),
-            Event::KeyNotChanged(error) => write!(
+            Event::KeyNotChanged(error) => {
+                write!(f, "its node keeps its key, as AWS took no new one: {error}")
+            }
+            Event::KeyUnsettled(error) => write!(
                 f,
-                "AWS asked for a new key of its node, and has none yet; it keeps the one it \
-                 has: {error}"
+                "it is not known whether AWS took a new key of its node, which keeps both \
+                 until AWS takes one: {error}"
             ),
             Event::NotReported(error) => {
                 write!(f, "not reported to its broker: {}", error.by("the broker"))
