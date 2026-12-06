@@ -881,6 +881,32 @@ async fn an_address_is_kept_only_where_its_own_document_lists_the_broker_back() 
 }
 
 #[tokio::test]
+async fn an_address_that_never_answers_holds_a_sign_in_up_only_briefly() {
+    let deployment = Deployment::start().await;
+    // A retired address that still takes a connection, and never answers.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let silent_url = format!("http://{}", silent.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = silent.accept().await {
+            held.push(socket);
+        }
+    });
+    deployment.state().addresses.push(silent_url);
+    let machine = Machine::new(&deployment);
+    let started = std::time::Instant::now();
+
+    machine.sign_in().await.unwrap();
+    let later = machine.another_run(&deployment);
+    later.access_token().await.unwrap();
+
+    // Well short of the 30 seconds that any other request may wait, for each of the two.
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(12), "{took:?}");
+    assert_eq!(later.addresses().unwrap(), [&*deployment.url]);
+}
+
+#[tokio::test]
 async fn only_the_refresh_token_is_kept() {
     let (deployment, machine) = signed_in().await;
 

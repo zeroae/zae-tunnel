@@ -1,6 +1,9 @@
 //! The authorization server, as the broker's metadata document describes it.
 
-use std::{net::Ipv4Addr, time::SystemTime};
+use std::{
+    net::Ipv4Addr,
+    time::{Duration, SystemTime},
+};
 
 use futures_util::future::join_all;
 use http::{Request, StatusCode, header};
@@ -480,8 +483,15 @@ impl Server {
     }
 }
 
+/// How long a sign-in waits for the document of each address its broker names. Each is
+/// read at every renewal, which a command makes before it asks the broker anything, so an
+/// address that takes a connection and never answers holds up every command by this much,
+/// and not by the time any other request may take.
+const CONFIRMING: Duration = Duration::from_secs(3);
+
 /// Whether the metadata document served at `address` lists `broker` among its own
-/// addresses. A redirect is not followed, so the document is the address's own.
+/// addresses. A redirect is not followed, so the document is the address's own. One that
+/// does not answer within [`CONFIRMING`] does not list it.
 async fn lists(http: &Http, address: &str, broker: &str) -> bool {
     #[derive(Deserialize)]
     struct Listed {
@@ -490,7 +500,10 @@ async fn lists(http: &Http, address: &str, broker: &str) -> bool {
     let Ok(address) = Broker::parse(address) else {
         return false;
     };
-    let document = http.get(&address.join("/.well-known/zae-tunnel")).await;
+    let document = address.join("/.well-known/zae-tunnel");
+    let Ok(document) = tokio::time::timeout(CONFIRMING, http.get(&document)).await else {
+        return false;
+    };
     let listed = document.map(|it| serde_json::from_slice::<Listed>(&it));
     let Ok(Ok(Listed { addresses })) = listed else {
         return false;
