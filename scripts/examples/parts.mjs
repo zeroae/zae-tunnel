@@ -110,6 +110,102 @@ export function publicKeyOf(privateKey) {
   return createPublicKey(key).export({ format: "jwk" }).x;
 }
 
+/**
+ * How far ahead of this machine's clock another machine's may be, as one run reads the
+ * time in another's name.
+ */
+export const CLOCK_SKEW = 5 * 60_000;
+
+/**
+ * How long a run waits for another run's tunnel to go before it gives up. It is within
+ * the run's job's time: the full list's is held to it in scripts/repository.test.mjs.
+ */
+export const GIVE_WAY = 10 * 60_000;
+
+/**
+ * Removes the tunnels that earlier runs left under the run's user, and waits until no
+ * other run's tunnel is there. Runs share the user: each merge to `main` starts one on CI,
+ * and a person starts others from a machine. A run that removed every tunnel it found
+ * ended a live run's sessions (#118). A tunnel's name says when its run started (`run-`
+ * and the time in base 36, as `runName` gives it): one that started longer ago than
+ * `longestRun`, the longest a run takes, was left by a run that stopped mid-way. The run
+ * gives up once it has waited `giveUpAfter`, within its job's time, and is named once it
+ * has room, which `makeRoom` gives back: `<kind>-<now>`.
+ */
+export async function makeRoom({
+  kind,
+  tunnels,
+  remove,
+  longestRun,
+  giveUpAfter,
+  log,
+  listEvery = 30_000,
+  now = Date.now,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  const since = now();
+  const told = new Set();
+  let failed = new Set();
+  for (;;) {
+    const live = [];
+    const failing = new Set();
+    for (const name of await tunnels()) {
+      const age = now() - startedAt(name);
+      // A name that says no time, or one far to come, is somebody else's, as before.
+      if (age >= -CLOCK_SKEW && age <= longestRun) {
+        live.push({ name, age });
+        continue;
+      }
+      log(`removing ${name}, which an earlier run left`);
+      try {
+        await remove(name);
+      } catch (error) {
+        // Another run may have removed it first: the list says, once more.
+        if (failed.has(name)) throw error;
+        failing.add(name);
+      }
+    }
+    if (failing.size > 0) {
+      failed = failing;
+      continue;
+    }
+    if (live.length === 0) return runName(kind, now());
+    for (const { name, age } of live.filter(({ name }) => !told.has(name))) {
+      told.add(name);
+      const minutes = Math.max(0, Math.round(age / 60_000));
+      log(
+        `waiting for ${name}, another run's, which started ${minutes} minutes ago`,
+      );
+    }
+    if (now() - since >= giveUpAfter)
+      throw new Error(heldBy(live, giveUpAfter));
+    await wait(listEvery);
+  }
+}
+
+/** Why a run gave up, having waited `waited` for the runs of the tunnels `live`. */
+function heldBy(live, waited) {
+  const names = live.map(({ name }) => name);
+  const remove =
+    names.length === 1
+      ? `\`zae-tunnel remove ${names[0]}\` frees the user`
+      : "`zae-tunnel remove` with each name frees the user";
+  const verb = names.length === 1 ? "is" : "are";
+  const minutes = Math.round(waited / 60_000);
+  return `${names.join(", ")}, another run's, ${verb} still there after ${minutes} minutes: once that run is over, or if none is, ${remove}`;
+}
+
+/** The name of a run's tunnel: what the run is, and when it started. */
+export function runName(kind, started = Date.now()) {
+  return `${kind}-${started.toString(36)}`;
+}
+
+/** When the run of a tunnel that `runName` named started, in Unix milliseconds. */
+function startedAt(name) {
+  const time = /^[a-z]+-([0-9a-z]+)$/.exec(name)?.[1];
+  return time === undefined ? NaN : parseInt(time, 36);
+}
+
 /** The tunnels that `zae-tunnel tunnels` lists: each name is at the start of a line. */
 export function tunnelNames(output) {
   if (output.trim() === "You have no tunnels.") return [];

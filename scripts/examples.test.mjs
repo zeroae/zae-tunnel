@@ -9,12 +9,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { checksOf, FULL_LIST, options, runFull } from "./examples/full.mjs";
 import {
+  CLOCK_SKEW,
   content,
   holdRecord,
+  makeRoom,
   publicKeyOf,
   refuseNew,
   report,
   run,
+  runName,
   sessionsProblem,
   speedProblems,
   start,
@@ -163,6 +166,125 @@ test("the run reads the test app's ports and the tunnels that are listed", () =>
     ),
     ["home", "run-abc"],
   );
+});
+
+/**
+ * A user's tunnels as `makeRoom` sees them, on a clock that only waiting moves. A tunnel
+ * in `goes` goes once the run has waited so long; one in `taken` is removed by another
+ * run first, so that removing it fails.
+ */
+function tunnelsOf(names, { goes = {}, taken = [] } = {}) {
+  const seen = { removed: [], waited: 0, said: [] };
+  let now = Date.parse("2026-12-05T12:00:00Z");
+  const listed = new Set(names);
+  return {
+    seen,
+    room: {
+      kind: "run",
+      tunnels: async () => [...listed],
+      remove: async (name) => {
+        listed.delete(name);
+        if (taken.includes(name)) throw new Error(`${name} is not there`);
+        seen.removed.push(name);
+      },
+      longestRun: 2 * 60 * 60_000,
+      giveUpAfter: 15 * 60_000,
+      listEvery: 30_000,
+      log: (line) => seen.said.push(line),
+      now: () => now,
+      wait: async (ms) => {
+        seen.waited += ms;
+        // A run that waits for nothing to change fails, and does not hang the test.
+        if (seen.waited > 24 * 60 * 60_000) throw new Error("waited a day");
+        now += ms;
+        for (const [name, after] of Object.entries(goes)) {
+          if (seen.waited >= after) listed.delete(name);
+        }
+      },
+    },
+  };
+}
+
+const named = (iso) => `run-${Date.parse(iso).toString(36)}`;
+
+test("a run removes the tunnel that an earlier run left, and waits for another run's that goes on", async () => {
+  const left = named("2026-12-05T09:00:00Z");
+  const live = named("2026-12-05T11:50:00Z");
+  const { seen, room } = tunnelsOf([left, live], {
+    goes: { [live]: 5 * 60_000 },
+  });
+
+  await makeRoom(room);
+
+  assert.deepEqual(seen.removed, [left]);
+  assert.equal(seen.waited, 5 * 60_000);
+  assert.deepEqual(seen.said, [
+    `removing ${left}, which an earlier run left`,
+    `waiting for ${live}, another run's, which started 10 minutes ago`,
+  ]);
+});
+
+test("a run is named once it has waited, so that its name says when its tunnel came", async () => {
+  const live = named("2026-12-05T11:50:00Z");
+  const { room } = tunnelsOf([live], { goes: { [live]: 5 * 60_000 } });
+
+  assert.equal(await makeRoom(room), named("2026-12-05T12:05:00Z"));
+});
+
+test("a tunnel whose name says no time past is one that an earlier run left", async () => {
+  // A name of somebody's own, one whose base 36 reads as a time far to come, and one
+  // that reads as no time at all.
+  const names = ["home", "home-zzzzzzzzzz", "run-", "run-zzzzzzzzzzzzzzzzzzzz"];
+  const { seen, room } = tunnelsOf(names);
+
+  await makeRoom(room);
+
+  assert.deepEqual(seen.removed, names);
+  assert.equal(seen.waited, 0);
+});
+
+test("a tunnel named on a machine whose clock is ahead, by up to the skew allowed, is another run's", async () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const ahead = runName("run", now + CLOCK_SKEW);
+  const beyond = runName("run", now + CLOCK_SKEW + 60_000);
+  const { seen, room } = tunnelsOf([ahead, beyond], {
+    goes: { [ahead]: 60_000 },
+  });
+
+  await makeRoom(room);
+
+  assert.deepEqual(seen.removed, [beyond]);
+  assert.equal(seen.waited, 60_000);
+});
+
+test("a run that has waited as long as it may gives up, and names the tunnel that held it", async () => {
+  const live = named("2026-12-05T11:50:00Z");
+  const { seen, room } = tunnelsOf([live]);
+
+  await assert.rejects(
+    makeRoom(room),
+    new RegExp(
+      `^Error: ${live}, another run's, is still there after 15 minutes: ` +
+        `once that run is over, or if none is, \\\`zae-tunnel remove ${live}\\\` frees the user$`,
+    ),
+  );
+  assert.equal(seen.waited, 15 * 60_000);
+});
+
+test("a tunnel that another run removed first is gone all the same", async () => {
+  const left = named("2026-12-05T09:00:00Z");
+  const { seen, room } = tunnelsOf([left], { taken: [left] });
+
+  await makeRoom(room);
+
+  assert.deepEqual(seen.removed, []);
+  assert.equal(seen.waited, 0);
+});
+
+test("a run's tunnel is named for the time it started", () => {
+  const started = Date.parse("2026-12-05T12:00:00Z");
+  assert.equal(runName("run", started), named("2026-12-05T12:00:00Z"));
+  assert.equal(runName("pairing", started), "pairing-mxad1mo0");
 });
 
 test("the record has what the Rust example's short subset printed", () => {

@@ -16,7 +16,8 @@
 // account by hand. The run:
 //
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
-// 2. removes any tunnel that an earlier run left, as one that was stopped mid-way;
+// 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
+//    waits for another run that goes on: runs share the test user (`makeRoom`);
 // 3. registers a fresh tunnel, with the agent as an ordinary process here, and maps
 //    the test app's services;
 // 4. runs the Rust example's short subset; the Python example (examples/python), which
@@ -53,10 +54,18 @@ import {
   startSessionOutside,
   terminateSession,
 } from "./aws.mjs";
-import { checksOf, MORE_MAPPINGS, options, runFull } from "./full.mjs";
+import {
+  checksOf,
+  LONGEST_RUN,
+  MORE_MAPPINGS,
+  options,
+  runFull,
+} from "./full.mjs";
 import {
   answersEcho,
   content,
+  GIVE_WAY,
+  makeRoom,
   refuseNew,
   report,
   run,
@@ -185,13 +194,18 @@ async function main(argv) {
       signOut(program("zae-tunnel"), broker, { env: env(me), log }),
     );
 
-    // 2. What an earlier run left: the test user is the run's alone.
+    // 2. What an earlier run left, and another run that goes on. The run is named once
+    // it has room.
     const tunnels = async () =>
       tunnelNames((await undo(me, "tunnels", broker)).stdout);
-    for (const left of await tunnels()) {
-      log(`removing ${left}, which an earlier run left`);
-      await zae(me, "remove", broker, left);
-    }
+    const name = await makeRoom({
+      kind: "run",
+      tunnels,
+      remove: (left) => zae(me, "remove", broker, left),
+      longestRun: LONGEST_RUN,
+      giveUpAfter: GIVE_WAY,
+      log,
+    });
 
     // 3. A fresh tunnel, and the test app behind it.
     const app = start("test-app", program("zae-tunnel-test-app"), [], { log });
@@ -199,7 +213,6 @@ async function main(argv) {
     await app.line(/^http /, 30_000);
     const ports = testAppPorts(app.lines);
 
-    const name = `run-${Date.now().toString(36)}`;
     const code = (
       await zae(me, "registration-code", broker, name)
     ).stdout.trim();
