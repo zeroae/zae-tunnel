@@ -8,7 +8,7 @@ use std::{
 
 use zae_tunnel_agent::{Error as NodeError, Lock, RegisterError, Tunnels, Unregistered};
 use zae_tunnel_client::Error;
-use zae_tunnel_types::RegistrationCode;
+use zae_tunnel_types::{NotAName, RegistrationCode, TunnelName};
 
 use crate::{
     advice, auth, client, folder, lock, minutes,
@@ -80,6 +80,16 @@ async fn made(
              To register its tunnel, run zae-tunnel create alone and paste the code"
                 .into(),
         );
+    }
+    // A part of one is no name, and is refused here, before any broker is asked, and not
+    // repeated: the client library's refusal of a name repeats it
+    // (`crates/zae-tunnel-client/src/tunnels.rs`).
+    let named = name::split(given).ok();
+    if !named.is_some_and(|(_, name)| name.parse::<TunnelName>().is_ok()) {
+        return Err(format!(
+            "invalid name: a tunnel is named TUNNEL or BROKER/TUNNEL, and {NotAName}\n\
+             {REGISTER}"
+        ));
     }
     let machine = Machine::read(folder, tunnels)?;
     // With nobody signed in, a bare name is a tunnel registered here, which is not the
