@@ -1,13 +1,13 @@
 # zae-tunnel
 
-A tunnel that runs in your own AWS account: a client reaches a tunnel to a local port on a box behind NAT, carried over AWS Systems Manager sessions. These are the words the project uses for its own parts.
+A tunnel that runs in your own AWS account: a client reaches a tunnel to a local port on a device behind NAT, carried over AWS Systems Manager sessions. These are the words the project uses for its own parts.
 
 ## Language
 
 ### Tunnels and access
 
 **Tunnel**:
-A named route to a box, carrying one or more services, registered by its owner.
+A named route to a device, carrying one or more services, registered by its owner.
 _Avoid_: connection, endpoint
 
 **Full name**:
@@ -15,7 +15,7 @@ A tunnel's name with a host of its broker before it, as in `tunnel.example.com/d
 _Avoid_: qualified name, path, URL
 
 **Service**:
-One named target on a box that a tunnel leads to.
+One named target on a device that a tunnel leads to.
 _Avoid_: mapping, forward, port forward, ingress rule, route
 
 **Owner**:
@@ -35,12 +35,12 @@ One broker with everything it runs on, in one AWS account and region, under an i
 _Avoid_: stack, installation, environment, instance
 
 **Sign-in**:
-A person proving to a broker who they are, and what their device keeps of it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them.
+A person proving to a broker who they are, and what their machine keeps of it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them.
 _Avoid_: login (but in those commands), authentication, session
 
 **Registration code**:
-The one-use code the broker issues for registering one tunnel.
-_Avoid_: token, activation, authtoken
+The one-use code the broker issues for registering one tunnel. It registers a tunnel on a device and signs nobody in.
+_Avoid_: token, activation, authtoken, device code
 
 **Grant**:
 The broker's signed permission for one client to reach one service of a tunnel, within one session.
@@ -48,9 +48,13 @@ _Avoid_: token, ticket, lease
 
 ### On a machine
 
-**Box**:
-A machine that tunnels are registered on.
-_Avoid_: host, node, server
+**Machine**:
+A computer that runs zae-tunnel's program, at either end.
+_Avoid_: computer, host, device (for a machine in general)
+
+**Device**:
+A machine, as the place a tunnel is registered on: the tunnel's device. One machine may be the device of several tunnels and a client of others. A device needs no sign-in.
+_Avoid_: box, host, node, server
 
 **Agent**:
 zae-tunnel's own program on a machine, which runs the tunnels registered there and the machine's saved listeners.
@@ -83,7 +87,7 @@ A session that carries an app's bytes with no tunnel layer, as AWS's own client 
 _Avoid_: raw session, compatible mode
 
 **Plain access**:
-What a person at the box turns on for one service, so that a plain session reaches it with no encryption and no grant. A plain session that names port 1 and no host, as the deployment's own session document does, reaches a service only if that service is the only one with plain access. A plain session that names any other port, as AWS's own documents let it, reaches the service with that target, if that service has plain access.
+What a person at the tunnel's device turns on for one service, so that a plain session reaches it with no encryption and no grant. A plain session that names port 1 and no host, as the deployment's own session document does, reaches a service only if that service is the only one with plain access. A plain session that names any other port, as AWS's own documents let it, reaches the service with that target, if that service has plain access.
 _Avoid_: compatibility switch, insecure mode, raw access
 
 ### The library
