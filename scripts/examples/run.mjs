@@ -197,7 +197,7 @@ async function main(argv) {
     // 2. What an earlier run left, and another run that goes on. The run is named once
     // it has room.
     const tunnels = async () =>
-      tunnelNames((await undo(me, "tunnels", broker)).stdout);
+      tunnelNames((await undo(me, "list", broker, "--json")).stdout);
     const name = await makeRoom({
       kind: "run",
       tunnels,

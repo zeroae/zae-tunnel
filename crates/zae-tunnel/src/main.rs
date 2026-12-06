@@ -90,7 +90,9 @@
 //! These are for signing in to brokers and for an owner's tunnels. A broker is named by
 //! its host, as in `tunnel.example.com`, which is the URL `https://tunnel.example.com`, or
 //! by its URL: the two name the same broker. Everything else of a deployment is read from
-//! its broker.
+//! its broker. A tunnel is named `[BROKER/]TUNNEL`, as in `tunnel.example.com/desk`, its
+//! full name. A bare name is the default broker's, or, on a machine that nobody is signed
+//! in on, the one tunnel of that name registered there; the module `name` holds the rule.
 //!
 //! - `zae-tunnel auth login [BROKER]` signs a person in through their browser. It prints
 //!   the address it opens, so a browser that does not open can be given it by hand. The
@@ -116,8 +118,18 @@
 //! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
 //!   a tunnel of that name on a device. It prints the code alone on its standard output,
 //!   and how long it holds on its standard error. The code is a secret while it holds.
-//! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its services.
-//!   One that no device has registered yet is listed while its code holds.
+//! - `zae-tunnel list [BROKER]` lists the person's tunnels at every broker they are
+//!   signed in to, or at the one named, and the tunnels registered on this machine, each
+//!   by its full name with its services. It marks the default broker's, and says whether
+//!   each is registered on this machine. One that no device has registered yet is listed
+//!   while its code holds. One registered here whose broker nobody is signed in to, or did
+//!   not answer, is listed from this machine's record, with its state unknown; a broker
+//!   that did not answer fails the command, after the rest is listed.
+//! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: each service and its
+//!   target. On the tunnel's device it gives the device's own list, with each service's
+//!   plain access; elsewhere it says that plain access is known at the device alone.
+//! - `--json` makes `list`, `show` and `auth whoami` print one JSON document on their
+//!   standard output, and nothing else there. No other command takes it.
 //! - `zae-tunnel remove <BROKER> <TUNNEL>` removes a tunnel of the person's. Its sessions
 //!   end at once, its device can serve it no more and stops, and its name is free. A tunnel
 //!   whose code no device has used is removed with its code.
@@ -170,6 +182,8 @@
 
 mod agent;
 mod auth;
+mod list;
+mod name;
 mod service;
 
 use std::{
@@ -190,7 +204,7 @@ use zae_tunnel_agent::{
     Configuration, Error as NodeError, Event, Lock, RegisterError, Remote, Settings, Tunnels,
     UnregisterError, Unregistered, recording::Recorder,
 };
-use zae_tunnel_client::{CONFIG_DIR, Client, Error, ListenOptions, Tunnel, configuration_folder};
+use zae_tunnel_client::{CONFIG_DIR, Client, Error, ListenOptions, configuration_folder};
 use zae_tunnel_types::RegistrationCode;
 
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
@@ -217,7 +231,8 @@ const HELP: &str = "\
 {usage-heading} {usage}
 
 \x1b[1;4mTunnels:\x1b[0m
-  \x1b[1mtunnels\x1b[0m            List your tunnels and their services
+  \x1b[1mlist\x1b[0m               List your tunnels at every broker, and those registered on this machine
+  \x1b[1mshow\x1b[0m               Show one tunnel in full: its services and their targets
   \x1b[1mregistration-code\x1b[0m  Get a one-use code that registers a tunnel on a device
   \x1b[1mregister\x1b[0m           Register a tunnel on this machine with a one-use code, which it asks for
   \x1b[1mconnect\x1b[0m            Open a port of this machine that leads to a service, until stopped
@@ -233,11 +248,17 @@ const HELP: &str = "\
 \x1b[1;4mOptions:\x1b[0m
 {options}{after-help}";
 
-/// What the top help says after the options: how a broker is named, and the environment.
+/// What the top help says after the options: how a tunnel and a broker are named, and the
+/// environment.
 const AFTER: &str = "\
-A broker is named by its host, as in tunnel.example.com, or by its URL. The first broker
-you sign in to on a machine is the default broker, until `auth switch` chooses another,
-and `auth login` and `auth logout` with no broker named are for it.
+A tunnel is named [BROKER/]TUNNEL, as in tunnel.example.com/desk. A broker is named by its
+host, as in tunnel.example.com, or by its URL. The first broker you sign in to on a machine
+is the default broker, until `auth switch` chooses another, and `auth login` and
+`auth logout` with no broker named are for it.
+
+A bare name, as desk, is the default broker's. On a machine that nobody is signed in on, it
+is the one tunnel of that name registered there. Where that is not one tunnel, the error
+gives the full names to choose from.
 
 Environment:
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in, in place of
@@ -292,8 +313,22 @@ enum Commands {
         /// hyphens between them
         name: String,
     },
-    /// List your tunnels and their services
-    Tunnels(Deployment),
+    /// Show one tunnel in full: its services and their targets
+    Show {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
+        /// Print it as one JSON document
+        #[arg(long)]
+        json: bool,
+    },
+    /// List your tunnels at every broker, and those registered on this machine
+    List {
+        /// The broker's host or URL, for its tunnels alone
+        broker: Option<String>,
+        /// Print them as one JSON document
+        #[arg(long)]
+        json: bool,
+    },
     /// Remove a tunnel of yours: its sessions end, and its device serves it no more
     Remove {
         #[command(flatten)]
@@ -387,14 +422,13 @@ async fn run(command: Commands) -> Result<String, String> {
             );
             Ok(code.secret().to_owned())
         }
-        Commands::Tunnels(Deployment { broker }) => {
-            let tunnels = client(&broker)?.tunnels().await;
-            let tunnels = tunnels.map_err(|error| advice(&error, &broker))?;
-            if tunnels.is_empty() {
-                return Ok("You have no tunnels.".into());
-            }
-            let lines = tunnels.iter().flat_map(lines);
-            Ok(lines.collect::<Vec<_>>().join("\n"))
+        Commands::Show { tunnel, json } => {
+            let folder = folder()?;
+            list::show(&tunnel, json, &folder, &tunnels(&folder)).await
+        }
+        Commands::List { broker, json } => {
+            let folder = folder()?;
+            list::list(broker, json, &folder, &tunnels(&folder)).await
         }
         Commands::Remove { deployment, tunnel } => {
             let broker = deployment.broker;
@@ -644,17 +678,10 @@ fn lock(folder: &Path) -> PathBuf {
     folder.join("agent.lock")
 }
 
-/// What is said of a tunnel.
-fn lines(tunnel: &Tunnel) -> Vec<String> {
-    let mut lines = vec![tunnel.name.to_string()];
-    if let Some(seconds) = tunnel.code_expires_in {
-        let left = minutes(seconds);
-        lines.push(format!(
-            "  not registered yet: its code holds for {left} more"
-        ));
-    }
-    lines.extend(service::lines(&tunnel.services));
-    lines
+/// Prints on the standard output, for a command that also fails.
+fn print(said: &str) -> Result<(), String> {
+    let written = writeln!(io::stdout(), "{said}");
+    written.map_err(|error| format!("the output cannot be written: {error}"))
 }
 
 /// What another program said, with nothing in it that controls the terminal or begins
