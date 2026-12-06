@@ -85,16 +85,17 @@ async fn made(
     // repeated: the client library's refusal of a name repeats it
     // (`crates/zae-tunnel-client/src/tunnels.rs`).
     let named = name::split(given).ok();
-    if !named.is_some_and(|(_, name)| name.parse::<TunnelName>().is_ok()) {
+    if !(named.as_ref()).is_some_and(|(_, name)| name.parse::<TunnelName>().is_ok()) {
         return Err(format!(
             "invalid name: a tunnel is named TUNNEL or BROKER/TUNNEL, and {NotAName}\n\
              {REGISTER}"
         ));
     }
-    let machine = Machine::read(folder, tunnels)?;
+    let broker = named.and_then(|(broker, _)| broker);
+    let machine = Machine::read(broker.as_deref(), folder, tunnels).await?;
     // With nobody signed in, a bare name is a tunnel registered here, which is not the
     // broker's to make.
-    if name::split(given)?.0.is_none() && machine.brokers.signed_in.is_empty() {
+    if broker.is_none() && machine.brokers.signed_in.is_empty() {
         return Err(format!(
             "a tunnel is created where you are signed in, and you are signed in to no \
              broker\nTo sign in: zae-tunnel auth login BROKER\n{REGISTER}"
@@ -166,7 +167,7 @@ fn read_code() -> io::Result<String> {
 /// Removes a tunnel: on this machine, with the device's own key and no sign-in, where it is
 /// registered here, and through its broker, as the person signed in, anywhere else.
 pub async fn delete(given: &str, folder: &Path, tunnels: &Tunnels) -> Result<String, String> {
-    let machine = Machine::read(folder, tunnels)?;
+    let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
     let full = name::full(&named.broker, &named.name);
     if let Some(here) = &named.here {

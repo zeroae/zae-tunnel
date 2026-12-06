@@ -3,10 +3,11 @@
 //! tunnel asks this module, and no other place knows the rule.
 //!
 //! A broker may have several addresses, as a custom domain and AWS's own (spec #151,
-//! decision 11). Any address of a broker is that broker: the addresses that a sign-in
-//! keeps, and those that a tunnel registered here keeps, say which are one. A broker is
-//! then named by the host the person signed in through, or else the one the device
-//! registered through.
+//! decision 11). Any address of a broker that lists the broker back is that broker: the
+//! addresses that a sign-in keeps, each one whose own metadata document lists the
+//! address the person signed in through (#160), and those that a tunnel registered here
+//! keeps, say which are one. A broker is then named by the host the person signed in
+//! through, or else the one the device registered through.
 
 use std::path::Path;
 
@@ -36,7 +37,8 @@ pub struct Here {
 }
 
 impl Machine {
-    pub fn read(folder: &Path, tunnels: &Tunnels) -> Result<Machine, String> {
+    /// The machine as its files say it now.
+    fn kept(folder: &Path, tunnels: &Tunnels) -> Result<Machine, String> {
         let brokers = Brokers::read(folder)?;
         let kept = tunnels.list().map_err(|error| error.to_string())?;
         // One whose record cannot be read is no tunnel that a name can be.
@@ -60,6 +62,38 @@ impl Machine {
             brokers,
             here: here.collect(),
         })
+    }
+
+    /// The machine. Where `broker`, the URL a person gave for one, is an address that no
+    /// broker known here has, it is read again once each sign-in has read its broker's
+    /// metadata document anew: an address that a broker added since the sign-in is then
+    /// known, where its own document lists the broker back (#160). A name under an
+    /// address that stays unknown fails as it did.
+    pub async fn read(
+        broker: Option<&str>,
+        folder: &Path,
+        tunnels: &Tunnels,
+    ) -> Result<Machine, String> {
+        let machine = Machine::kept(folder, tunnels)?;
+        let unknown = broker.is_some_and(|it| !machine.knows(it));
+        if !unknown || machine.brokers.signed_in.is_empty() {
+            return Ok(machine);
+        }
+        for url in &machine.brokers.signed_in {
+            // A renewal reads the document and keeps the addresses as a sign-in does. One
+            // that fails leaves what is kept, and the command says why where it asks.
+            if let Ok(sign_in) = auth::sign_in(url, folder) {
+                let _ = sign_in.access_token().await;
+            }
+        }
+        Machine::kept(folder, tunnels)
+    }
+
+    /// Whether a broker known here is known by this URL, or names it as one of its own.
+    fn knows(&self, url: &str) -> bool {
+        let signed_in = self.signed_in.iter().map(|(url, _)| url);
+        let mut known = signed_in.chain(self.here.iter().map(|it| &it.broker));
+        known.any(|it| self.same(it, url))
     }
 
     /// Whether two URLs are of one broker: the same, or both addresses of a broker that

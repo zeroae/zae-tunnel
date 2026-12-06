@@ -812,7 +812,12 @@ async fn a_later_run_renews_the_access_token_without_asking() {
 async fn the_brokers_addresses_are_kept_with_the_sign_in_and_renewed_with_its_document() {
     let deployment = Deployment::start().await;
     let url = &*deployment.url;
-    let custom = "https://tunnel.example";
+    // Other addresses of the broker, each serving a document that lists it back.
+    let (custom, added) = (Deployment::start().await, Deployment::start().await);
+    for it in [&custom, &added] {
+        it.state().addresses.push(url.into());
+    }
+    let (custom, added) = (&*custom.url, &*added.url);
     deployment.state().addresses.push(custom.into());
     let machine = Machine::new(&deployment);
     assert!(machine.sign_in.addresses().unwrap().is_empty());
@@ -823,7 +828,6 @@ async fn the_brokers_addresses_are_kept_with_the_sign_in_and_renewed_with_its_do
     assert_eq!(later.addresses().unwrap(), [url, custom]);
     // One added since is known once the document is read again, as a renewal does, and
     // the sign-in is the same.
-    let added = "https://tunnel.example.org";
     deployment.state().addresses.push(added.into());
     later.access_token().await.unwrap();
     assert_eq!(later.addresses().unwrap(), [url, custom, added]);
@@ -839,6 +843,41 @@ async fn the_brokers_addresses_are_kept_with_the_sign_in_and_renewed_with_its_do
     // Gone with the sign-in.
     later.sign_out_in_browser().await.unwrap();
     assert!(later.addresses().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_address_is_kept_only_where_its_own_document_lists_the_broker_back() {
+    let deployment = Deployment::start().await;
+    let url = &*deployment.url;
+    // Another address of the broker: its document lists the one signed in through.
+    let custom = Deployment::start().await;
+    custom.state().addresses.push(url.into());
+    // Another broker's, which lists only its own.
+    let another = Deployment::start().await;
+    // One whose document cannot be read, one whose document is no JSON, and one that
+    // sends the request back to the broker's own document.
+    let gone = Deployment::start().await;
+    gone.stop();
+    let garbled = Deployment::start().await;
+    let no_json = (200, "application/json", "{\"addresses\": [".to_owned());
+    garbled.state().answers.insert(DOCUMENT, no_json);
+    let sent_back = Deployment::start().await;
+    let back = (302, "", format!("{url}{DOCUMENT}"));
+    sent_back.state().answers.insert(DOCUMENT, back);
+    for it in [&custom, &another, &gone, &garbled, &sent_back] {
+        deployment.state().addresses.push(it.url.clone());
+    }
+    let machine = Machine::new(&deployment);
+
+    machine.sign_in().await.unwrap();
+
+    let later = machine.another_run(&deployment);
+    assert_eq!(later.addresses().unwrap(), [url, &*custom.url]);
+    // Checked again whenever the document is read: one that no longer lists the broker
+    // back is no longer kept, and the sign-in holds.
+    custom.state().addresses = vec![custom.url.clone()];
+    later.access_token().await.unwrap();
+    assert_eq!(later.addresses().unwrap(), [url]);
 }
 
 #[tokio::test]

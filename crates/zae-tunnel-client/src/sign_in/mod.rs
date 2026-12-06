@@ -151,14 +151,17 @@ impl SignIn {
     /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let server = Server::read(&inner.http, &inner.broker).await?;
+        let mut server = Server::read(&inner.http, &inner.broker).await?;
         let callback = Callback::listen()
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;
         let redirect = callback.redirect().clone();
         let (address, state, verifier) = server.authorize(&redirect);
         open(address.as_str());
-        let code = callback.answer(state.secret()).await?;
+        // While the person signs in.
+        let confirmed = server.confirm(&inner.http);
+        let (code, ()) = tokio::join!(callback.answer(state.secret()), confirmed);
+        let code = code?;
         let tokens = server
             .exchange(&inner.http, code, &redirect, verifier)
             .await?;
@@ -191,8 +194,10 @@ impl SignIn {
 
     /// Every address of the broker, as its metadata document said them when the sign-in
     /// last read it, the one it was made through among them: the broker is the same one
-    /// under each (ADR 0006, decision 2). None while nobody is signed in, and none where
-    /// the broker named none.
+    /// under each (ADR 0006, decision 2). Only an address whose own metadata document
+    /// lists the one the sign-in was made through is kept: any broker can say that any
+    /// address is its own. None while nobody is signed in, and none where the broker
+    /// named none.
     pub fn addresses(&self) -> Result<Vec<String>, Error> {
         let kept = self.0.store.read()?;
         Ok(kept.map(|kept| kept.addresses).unwrap_or_default())
@@ -400,7 +405,8 @@ impl Inner {
                 self.clear().await;
                 return Err(Error::SignInNeeded(format!("not signed in to {broker}")));
             };
-            let server = self.server(&kept).await?;
+            let mut server = self.server(&kept).await?;
+            server.confirm(&self.http).await;
             let mut renewing = self.renewing.lock().await;
             if self.store.read()?.as_ref() != Some(&kept) {
                 continue;
