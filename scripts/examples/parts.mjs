@@ -188,8 +188,8 @@ function heldBy(live, waited) {
   const names = live.map(({ name }) => name);
   const remove =
     names.length === 1
-      ? `\`zae-tunnel remove ${names[0]}\` frees the user`
-      : "`zae-tunnel remove` with each name frees the user";
+      ? `\`zae-tunnel delete ${names[0]}\` frees the user`
+      : "`zae-tunnel delete` with each name frees the user";
   const verb = names.length === 1 ? "is" : "are";
   const minutes = Math.round(waited / 60_000);
   return `${names.join(", ")}, another run's, ${verb} still there after ${minutes} minutes: once that run is over, or if none is, ${remove}`;

@@ -6,17 +6,17 @@ These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for
 
 `report.jsonl` was edited by hand on 2026-12-06, in #149: its request's `mappings` is `services`, as the agent now sends it, and nothing else of it changed.
 
-| File                  | What crossed                                                                                                                                                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register.jsonl`      | A registration                                                                                                                                                                                                                  |
-| `code-used.jsonl`     | A registration with a code that was used                                                                                                                                                                                        |
-| `online.jsonl`        | A run of the agent with one tunnel                                                                                                                                                                                              |
-| `session.jsonl`       | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
-| `report.jsonl`        | A report to the broker of a tunnel with one service                                                                                                                                                                             |
-| `deregister.jsonl`    | The device's request to the broker to remove its tunnel                                                                                                                                                                         |
-| `key-changed.jsonl`   | AWS taking the public half of a node's new key, as the node asks with its old key                                                                                                                                               |
-| `key-not-taken.jsonl` | AWS refusing the credentials of a node asked for with the key it had before AWS took another                                                                                                                                    |
-| `node-removed.jsonl`  | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
+| File                  | What crossed                                                                                                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register.jsonl`      | A registration                                                                                                                                                                                                                                                                              |
+| `code-used.jsonl`     | A registration with a code that was used                                                                                                                                                                                                                                                    |
+| `online.jsonl`        | A run of the agent with one tunnel                                                                                                                                                                                                                                                          |
+| `session.jsonl`       | Such a run, in which somebody starts a shell session                                                                                                                                                                                                                                        |
+| `report.jsonl`        | A report to the broker of a tunnel with one service                                                                                                                                                                                                                                         |
+| `deregister.jsonl`    | The device's request to the broker to remove its tunnel                                                                                                                                                                                                                                     |
+| `key-changed.jsonl`   | AWS taking the public half of a node's new key, as the node asks with its old key                                                                                                                                                                                                           |
+| `key-not-taken.jsonl` | AWS refusing the credentials of a node asked for with the key it had before AWS took another                                                                                                                                                                                                |
+| `node-removed.jsonl`  | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel delete` on the device after `zae-tunnel delete` elsewhere, then spelled `unregister` and `remove`) |
 
 ## A live run
 
@@ -31,8 +31,8 @@ other=$(mktemp -d)
 
 # Each asks for the code. The second goes to AWS, because the tunnel is not registered
 # in its folder, and it is to fail.
-ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/register.jsonl zae-tunnel register
-ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel register
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/register.jsonl zae-tunnel create
+ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel create
 
 # The tunnel's name is the one its code was for. The port is in the recording, and in the
 # tests that read it.
@@ -54,9 +54,9 @@ for run in online session; do
   mv $out/part $out/$run.jsonl
 done
 
-# Last, as it removes the tunnel. Its credentials are asked for as in `online.jsonl`, so
+# Last, as it deletes the tunnel. Its credentials are asked for as in `online.jsonl`, so
 # only the call to the broker is kept.
-ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/all.jsonl zae-tunnel unregister home
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/all.jsonl zae-tunnel delete home
 removal='map(select(.request.path == "/deregister").exchange) as $removal | .[]'
 jq -sc "$removal | select(.exchange | IN(\$removal[]))" $out/all.jsonl > $out/deregister.jsonl
 ```

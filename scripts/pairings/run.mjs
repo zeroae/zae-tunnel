@@ -245,21 +245,19 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     const name = await makeRoom({
       kind: "pairing",
       tunnels,
-      remove: (left) => zae(me, "remove", broker, left),
+      remove: (left) => zae(me, "delete", `${broker}/${left}`),
       longestRun: LONGEST_RUN,
       giveUpAfter: GIVE_WAY,
       log,
     });
-    const code = (
-      await zae(me, "registration-code", broker, name)
-    ).stdout.trim();
+    const code = (await zae(me, "create", `${broker}/${name}`)).stdout.trim();
     teardown.add(`removing ${name}`, async () => {
       if ((await tunnels()).includes(name))
-        await undo(me, "remove", broker, name);
+        await undo(me, "delete", `${broker}/${name}`);
       if ((await tunnels()).includes(name))
         throw new Error(`${name} is still listed`);
     });
-    await run(program("zae-tunnel"), ["register"], {
+    await run(program("zae-tunnel"), ["create"], {
       env: env(device),
       input: `${code}\n`,
     });

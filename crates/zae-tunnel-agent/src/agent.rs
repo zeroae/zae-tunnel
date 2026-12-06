@@ -104,8 +104,8 @@ pub enum Event {
     Removed,
     /// AWS no longer knows its node, as after its owner removed it through its broker
     /// while the agent was stopped, and so its broker cannot be asked. The agent keeps
-    /// trying. It holds what the tunnel is called, for `zae-tunnel unregister`, which
-    /// removes it from the device.
+    /// trying. It holds the tunnel's full name, for `zae-tunnel delete`, which removes it
+    /// from the device: a bare name may be another broker's tunnel.
     NodeUnknown(String),
     /// Its owner removed it through its broker, as the broker says once AWS refuses its
     /// node. The agent runs it no more, and removes its registration from this machine.
@@ -430,6 +430,7 @@ impl Agent<'_> {
         )?;
         let tunnel = Arc::new(Tunnel::new(
             registration.name.clone(),
+            full_name(&registration),
             node,
             server,
             self.settings.clone(),
@@ -466,6 +467,14 @@ impl Agent<'_> {
     }
 }
 
+/// A tunnel's full name, `BROKER/TUNNEL`, as the command line takes it and names it: its
+/// broker's host, or its URL where that is not `https://` (ADR 0006, decision 2).
+fn full_name(registration: &Registration) -> String {
+    let broker = registration.broker.trim_end_matches('/');
+    let broker = broker.strip_prefix("https://").unwrap_or(broker);
+    format!("{broker}/{}", registration.name)
+}
+
 impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -475,7 +484,7 @@ impl fmt::Display for Event {
             Event::NodeUnknown(called) => write!(
                 f,
                 "AWS no longer knows its node, as after its owner removed it through its \
-                 broker. To remove it from this machine: zae-tunnel unregister {called}"
+                 broker. To remove it from this machine: zae-tunnel delete {called}"
             ),
             Event::RemovedThroughBroker => {
                 f.write_str("removed through its broker, and served no more")

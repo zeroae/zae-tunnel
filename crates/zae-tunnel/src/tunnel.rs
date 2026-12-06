@@ -1,0 +1,152 @@
+//! `create` and `delete`: a tunnel made and registered, and removed, at either end (ADR
+//! 0006, decisions 4 and 5; spec #151, decisions 5, 16 and 17).
+
+use std::{
+    io::{self, BufRead, IsTerminal, Read},
+    path::Path,
+};
+
+use zae_tunnel_agent::{Error as NodeError, Lock, RegisterError, Tunnels, Unregistered};
+use zae_tunnel_client::Error;
+use zae_tunnel_types::RegistrationCode;
+
+use crate::{
+    advice, auth, client, folder, lock, minutes,
+    name::{self, Machine},
+    remote, tunnels,
+};
+
+/// More than any registration code.
+const LONGEST_CODE: u64 = 64 * 1024;
+
+/// What registers a tunnel with no sign-in.
+const REGISTER: &str =
+    "To register a tunnel on this machine with a registration code: zae-tunnel create";
+
+/// Makes a tunnel at its broker, as the person signed in, and returns its registration
+/// code, which the device's `create` takes.
+pub async fn create_at_broker(
+    given: &str,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<String, String> {
+    // A process's arguments are shown to every other user of this machine.
+    if given.parse::<RegistrationCode>().is_ok() {
+        return Err(
+            "a registration code is no argument: other users of this machine could see it\n\
+             To register its tunnel, run zae-tunnel create alone and paste the code"
+                .into(),
+        );
+    }
+    let machine = Machine::read(folder, tunnels)?;
+    // With nobody signed in, a bare name is a tunnel registered here, which is not the
+    // broker's to make.
+    if name::split(given)?.0.is_none() && machine.brokers.signed_in.is_empty() {
+        return Err(format!(
+            "a tunnel is created where you are signed in, and you are signed in to no \
+             broker\nTo sign in: zae-tunnel auth login BROKER\n{REGISTER}"
+        ));
+    }
+    let named = name::resolve(given, &machine)?;
+    let code = client(&named.broker)?.registration_code(&named.name).await;
+    let code = code.map_err(|error| match error {
+        Error::SignInNeeded(_) => format!("{}\n{REGISTER}", advice(&error, &named.broker)),
+        _ => advice(&error, &named.broker),
+    })?;
+    eprintln!(
+        "Created {} through its broker. On its device, run zae-tunnel create and paste this \
+         code within {}. It works once:",
+        name::full(&named.broker, &named.name),
+        minutes(code.expires_in().as_secs()),
+    );
+    Ok(code.secret().to_owned())
+}
+
+/// Registers on this machine the tunnel of a registration code, which it reads, with no
+/// sign-in: the code names the tunnel and its broker.
+pub async fn create_here() -> Result<String, String> {
+    let folder = folder()?;
+    let remote = remote()?;
+    let code = read_code().map_err(|error| format!("no code can be read: {error}"))?;
+    let code: RegistrationCode = code.parse().map_err(|error| format!("{error}"))?;
+    let tunnels = tunnels(&folder);
+    let registered = zae_tunnel_agent::register(&code, &tunnels, &remote).await;
+    let registration = registered.map_err(|error| {
+        let another = format!(
+            "where you are signed in: zae-tunnel create {}",
+            name::full(&auth::url(&code.broker), code.name.as_str())
+        );
+        match error {
+            RegisterError::Used | RegisterError::Expired | RegisterError::Unknown => {
+                format!("{error}\nTo get another, {another}")
+            }
+            // AWS may have registered the device all the same.
+            RegisterError::Remote(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
+                format!(
+                    "{error}\nThe registration code may be used now. If it is, get \
+                     another, {another}"
+                )
+            }
+            _ => error.to_string(),
+        }
+    })?;
+    let next = match Lock::take(&lock(&folder)) {
+        Ok(None) => "The agent that runs on this machine brings it online.",
+        _ => "To bring it online: zae-tunnel agent run",
+    };
+    Ok(format!(
+        "Registered {} on this machine.\n{next}",
+        name::full(&auth::url(&registration.broker), registration.name.as_str())
+    ))
+}
+
+/// The registration code that a person pastes, or another program writes.
+fn read_code() -> io::Result<String> {
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return rpassword::prompt_password("Paste the registration code (it is not shown): ");
+    }
+    let mut code = String::new();
+    stdin.lock().take(LONGEST_CODE).read_line(&mut code)?;
+    Ok(code)
+}
+
+/// Removes a tunnel: on this machine, with the device's own key and no sign-in, where it is
+/// registered here, and through its broker, as the person signed in, anywhere else.
+pub async fn delete(given: &str, folder: &Path, tunnels: &Tunnels) -> Result<String, String> {
+    let machine = Machine::read(folder, tunnels)?;
+    let named = name::resolve(given, &machine)?;
+    let full = name::full(&named.broker, &named.name);
+    if let Some(here) = &named.here {
+        // By its id, since another broker's tunnel here may have its name.
+        let removed = zae_tunnel_agent::unregister(&here.id.to_string(), tunnels, &remote()?).await;
+        let removed = removed.map_err(|error| match &error {
+            zae_tunnel_agent::UnregisterError::Broker(_) => format!(
+                "{error}\nTry again, or delete it from another machine where you are signed \
+                 in: zae-tunnel delete {full}"
+            ),
+            _ => error.to_string(),
+        })?;
+        return Ok(match removed {
+            Unregistered::ThroughBroker(_) => format!(
+                "Deleted {full} on this machine. With this machine's key, its broker was told, \
+                 which ended its sessions and freed its name, and its keys are gone from this \
+                 machine."
+            ),
+            Unregistered::NodeUnknown(_) => format!(
+                "Deleted {full} on this machine. AWS no longer knows its node, as after its \
+                 owner deleted it through its broker, so its broker could not be told, and its \
+                 keys are gone from this machine.\nIf it is still listed, its owner deletes it \
+                 where they are signed in: zae-tunnel delete {full}"
+            ),
+        });
+    }
+    let removed = client(&named.broker)?.remove(&named.name).await;
+    removed.map_err(|error| match error {
+        Error::NoSuchService(_) => named.missing(&machine),
+        _ => advice(&error, &named.broker),
+    })?;
+    Ok(format!(
+        "Deleted {full} through its broker, which ended its sessions and freed its name."
+    ))
+}

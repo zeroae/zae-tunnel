@@ -71,13 +71,13 @@ async fn with_input(mut program: Command, input: &str) -> Run {
 
 async fn register(aws: &Aws, home: &Path, tunnel: &str, name: &str) -> Run {
     let input = format!("{}\n", code(tunnel, name).secret());
-    with_input(program(aws, home, &["register"]), &input).await
+    with_input(program(aws, home, &["create"]), &input).await
 }
 
 /// Registers a tunnel of another broker.
 async fn register_at(aws: &Aws, home: &Path, broker: &str, tunnel: &str, name: &str) -> Run {
     let input = format!("{}\n", code_at(broker, tunnel, name).secret());
-    with_input(program(aws, home, &["register"]), &input).await
+    with_input(program(aws, home, &["create"]), &input).await
 }
 
 /// An agent that runs.
@@ -148,7 +148,7 @@ async fn a_pasted_code_registers_a_tunnel_with_no_sign_in() {
     assert!(run.succeeded, "{run:?}");
     assert_eq!(
         run.stdout,
-        "Registered home.\nTo bring it online: zae-tunnel agent run\n"
+        "Registered broker.example/home on this machine.\nTo bring it online: zae-tunnel agent run\n"
     );
     assert_eq!(run.stderr, "");
     aws.assert_as_recorded();
@@ -176,7 +176,7 @@ async fn a_code_that_was_used_says_so_and_what_to_do() {
         again.stderr,
         "the registration code is used: it registers one tunnel, once\n\
          To get another, where you are signed in: \
-         zae-tunnel registration-code https://broker.example home\n"
+         zae-tunnel create broker.example/home\n"
     );
     // And on this one, where nothing is asked.
     let asked = aws.state().asked.len();
@@ -216,7 +216,7 @@ async fn where_no_answer_says_whether_a_code_is_used_that_is_said_and_what_to_do
             format!(
                 "{why}\n\
                  The registration code may be used now. If it is, get another, where you \
-                 are signed in: zae-tunnel registration-code https://broker.example home\n"
+                 are signed in: zae-tunnel create broker.example/home\n"
             )
         );
     }
@@ -228,13 +228,16 @@ async fn a_code_is_no_argument_and_a_text_that_is_no_code_is_not_repeated() {
     let home = tempfile::tempdir().unwrap();
     let code = code(TUNNEL, "home").secret();
 
-    let run = with_input(program(&aws, home.path(), &["register", &code]), "").await;
+    let run = with_input(program(&aws, home.path(), &["create", &code]), "").await;
     assert!(!run.succeeded);
-    assert!(run.stderr.contains("is no argument"), "{run:?}");
-    assert!(!run.stderr.contains(&code), "{run:?}");
+    assert_eq!(
+        run.stderr,
+        "a registration code is no argument: other users of this machine could see it\n\
+         To register its tunnel, run zae-tunnel create alone and paste the code\n"
+    );
 
     for wrong in ["", "\n", &code[..code.len() - 9]] {
-        let run = with_input(program(&aws, home.path(), &["register"]), wrong).await;
+        let run = with_input(program(&aws, home.path(), &["create"]), wrong).await;
         assert!(!run.succeeded);
         assert_eq!(
             run.stderr,
@@ -255,7 +258,7 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
     let second = register(&aws, home.path(), "id-of-second", "second").await;
     assert_eq!(
         second.stdout,
-        "Registered second.\nThe agent that runs on this machine brings it online.\n"
+        "Registered broker.example/second on this machine.\nThe agent that runs on this machine brings it online.\n"
     );
     agent.until("second: online").await;
     aws.until("both are online", |state| state.online.len() == 2)
@@ -304,7 +307,7 @@ async fn the_agent_runs_and_waits_on_a_machine_with_nothing_to_serve() {
     let registered = register(&aws, home.path(), "id-of-desk", "desk").await;
     assert_eq!(
         registered.stdout,
-        "Registered desk.\nThe agent that runs on this machine brings it online.\n"
+        "Registered broker.example/desk on this machine.\nThe agent that runs on this machine brings it online.\n"
     );
     agent.until("desk: online").await;
 }
@@ -327,20 +330,24 @@ async fn the_agents_old_commands_are_gone_with_no_alias() {
 }
 
 #[tokio::test]
-async fn a_person_at_the_device_removes_a_tunnel_through_its_broker_and_the_agent_stops_it() {
+async fn a_person_at_the_device_deletes_a_tunnel_through_its_broker_and_the_agent_stops_it() {
     let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), "id-of-home", "home").await;
     let mut agent = Agent::start(&aws, home.path());
     agent.until("home: online").await;
 
-    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+    // With no sign-in: the device's own key tells the broker.
+    let run = with_input(program(&aws, home.path(), &["delete", "home"]), "").await;
 
     assert!(run.succeeded, "{run:?}");
     assert_eq!(
         run.stdout,
-        "Removed home. Its broker ended its sessions, and its keys are gone from this machine.\n"
+        "Deleted broker.example/home on this machine. With this machine's key, its broker was \
+         told, which ended its sessions and freed its name, and its keys are gone from this \
+         machine.\n"
     );
+    assert_eq!(run.stderr, "");
     assert_eq!(aws.state().asked("POST deregister").len(), 1);
     assert!(!home.path().join("tunnels/id-of-home").exists());
     agent
@@ -349,11 +356,12 @@ async fn a_person_at_the_device_removes_a_tunnel_through_its_broker_and_the_agen
     aws.until("it is offline", |state| state.online.is_empty())
         .await;
 
-    let again = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+    let again = with_input(program(&aws, home.path(), &["delete", "home"]), "").await;
     assert!(!again.succeeded);
     assert_eq!(
         again.stderr,
-        "no tunnel named home is registered on this machine\n"
+        "no tunnel named home is registered on this machine, and you are signed in to no \
+         broker\nTo sign in: zae-tunnel auth login BROKER\n"
     );
     agent.program.kill().await.unwrap();
     aws.assert_as_recorded();
@@ -369,20 +377,22 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_de
     agent
         .until(
             "home: AWS no longer knows its node, as after its owner removed it through its \
-             broker. To remove it from this machine: zae-tunnel unregister home",
+             broker. To remove it from this machine: zae-tunnel delete broker.example/home",
         )
         .await;
     agent.program.kill().await.unwrap();
 
-    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+    // By its full name, as well.
+    let deleted = program(&aws, home.path(), &["delete", "broker.example/home"]);
+    let run = with_input(deleted, "").await;
 
     assert!(run.succeeded, "{run:?}");
     assert_eq!(
         run.stdout,
-        "Removed home from this machine. AWS no longer knows its node, as after its owner \
-         removed it through its broker, so its broker could not be told, and its keys are \
-         gone from this machine.\nIf it is still listed, its owner removes it where they are \
-         signed in: zae-tunnel remove https://broker.example home\n"
+        "Deleted broker.example/home on this machine. AWS no longer knows its node, as after \
+         its owner deleted it through its broker, so its broker could not be told, and its \
+         keys are gone from this machine.\nIf it is still listed, its owner deletes it where \
+         they are signed in: zae-tunnel delete broker.example/home\n"
     );
     assert_eq!(run.stderr, "");
     assert!(aws.state().asked("POST deregister").is_empty());
@@ -398,15 +408,15 @@ async fn a_tunnel_whose_broker_does_not_remove_it_is_kept_and_what_to_do_is_said
     let busy = json!({"error": "unavailable", "message": "try again"});
     aws.refuse("POST deregister", 503, busy);
 
-    let run = with_input(program(&aws, home.path(), &["unregister", "home"]), "").await;
+    let run = with_input(program(&aws, home.path(), &["delete", "home"]), "").await;
 
     assert!(!run.succeeded);
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
         "the tunnel is kept, since its broker did not remove it: the broker cannot be \
-         reached: answered 503 unavailable\nTry again, or remove it where you are signed \
-         in: zae-tunnel remove https://broker.example home\n"
+         reached: answered 503 unavailable\nTry again, or delete it from another machine \
+         where you are signed in: zae-tunnel delete broker.example/home\n"
     );
     let kept = home.path().join("tunnels/id-of-home/registration.json");
     assert!(kept.exists());
@@ -607,7 +617,7 @@ async fn what_proves_the_device_is_in_the_users_own_configuration_folder_and_the
 
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
-    let mut program = program(&aws, home.path(), &["register"]);
+    let mut program = program(&aws, home.path(), &["create"]);
     program
         .env_remove("ZAE_TUNNEL_CONFIG_DIR")
         .env("HOME", home.path());
@@ -640,7 +650,7 @@ async fn what_proves_the_device_is_in_the_local_profile_folder_and_its_users_alo
     let home = tempfile::tempdir().unwrap();
     // A tunnel of its own, whatever else is registered here.
     let tunnel = format!("test-{}", std::process::id());
-    let mut program = program(&aws, home.path(), &["register"]);
+    let mut program = program(&aws, home.path(), &["create"]);
     program.env_remove("ZAE_TUNNEL_CONFIG_DIR");
     let run = with_input(program, &code(&tunnel, "home").secret()).await;
     let local = std::env::var_os("LOCALAPPDATA").expect("there is a local profile folder");
@@ -730,7 +740,7 @@ async fn a_code_is_not_shown_at_a_terminal() {
         .write(true)
         .open(OsStr::from_bytes(name.as_bytes()))
         .unwrap();
-    let mut program = program(&aws, home.path(), &["register"]);
+    let mut program = program(&aws, home.path(), &["create"]);
     program
         .stdin(other_end.try_clone().unwrap())
         .stdout(other_end.try_clone().unwrap())
@@ -782,7 +792,10 @@ async fn a_code_is_not_shown_at_a_terminal() {
         assert!(next(&mut screen), "{screen:?}");
     }
 
-    assert!(screen.contains("Registered home."), "{screen:?}");
+    assert!(
+        screen.contains("Registered broker.example/home on this machine."),
+        "{screen:?}"
+    );
     // Not a piece of it.
     assert!(!screen.contains(&code[..8]), "{screen:?}");
 }

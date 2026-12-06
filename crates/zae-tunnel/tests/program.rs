@@ -343,6 +343,28 @@ async fn the_old_sign_in_commands_are_gone_and_no_variable_chooses_a_broker() {
 }
 
 #[tokio::test]
+async fn the_old_tunnel_commands_are_gone_with_no_alias() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+    said(home.path(), &["create", "home"]).await;
+    let asked = deployment.state().asked.len();
+
+    for old in [
+        &["registration-code", url, "desk"][..],
+        &["register"],
+        &["remove", url, "home"],
+        &["unregister", "home"],
+    ] {
+        let run = run(home.path(), old).await;
+        assert!(!run.succeeded, "{run:?}");
+        let said = format!("error: unrecognized subcommand '{}'\n", old[0]);
+        assert!(run.stderr.starts_with(&said), "{old:?}: {run:?}");
+    }
+    assert_eq!(deployment.state().asked.len(), asked);
+    assert!(said(home.path(), &["list"]).await.contains("/home"));
+}
+
+#[tokio::test]
 async fn no_token_and_no_code_is_printed() {
     let deployment = Deployment::start().await;
     let home = tempfile::tempdir().unwrap();
@@ -553,16 +575,19 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert!(none.succeeded, "{none:?}");
     assert_eq!(none.stdout, "You have no tunnels.\n");
 
-    let code = run(home.path(), &["registration-code", url, "home"]).await;
+    // A bare name is the default broker's.
+    let code = run(home.path(), &["create", "home"]).await;
     assert!(code.succeeded, "{code:?}");
     // Alone, so that it can be copied or piped whole.
     let given = deployment.state().registration_codes[0].clone();
     assert_eq!(code.stdout, format!("{given}\n"));
-    assert!(!code.stderr.contains(&given), "{code:?}");
-    assert!(code.stderr.contains("home"), "{code:?}");
-    assert!(code.stderr.contains("10 minutes"), "{code:?}");
-    let says = "Paste this code on home's device within 10 minutes to register it.";
-    assert!(code.stderr.contains(says), "{code:?}");
+    assert_eq!(
+        code.stderr,
+        format!(
+            "Created {url}/home through its broker. On its device, run zae-tunnel create and \
+             paste this code within 10 minutes. It works once:\n"
+        ),
+    );
 
     let service = |name: &str, port| json!({"name": name, "host": "127.0.0.1", "port": port});
     deployment.state().tunnels.push(json!({
@@ -592,6 +617,57 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     // One broker's alone, by its host or its URL.
     let one = run(home.path(), &["list", url]).await;
     assert_eq!(one.stdout, listed.stdout);
+}
+
+#[tokio::test]
+async fn create_with_a_name_and_nobody_signed_in_says_how_to_sign_in_or_to_register() {
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+    // A tunnel of that name registered here is no reason to make one anywhere.
+    registered_here(home.path(), "id-of-home", "home", &deployment.url);
+    let url = &*deployment.url;
+    let register = "To register a tunnel on this machine with a registration code: \
+                    zae-tunnel create\n";
+
+    assert_eq!(
+        refused(home.path(), &["create", "home"]).await,
+        format!(
+            "a tunnel is created where you are signed in, and you are signed in to no \
+             broker\nTo sign in: zae-tunnel auth login BROKER\n{register}"
+        ),
+    );
+    let full = refused(home.path(), &["create", &format!("{url}/barn")]).await;
+    assert!(full.starts_with("sign-in needed: "), "{full}");
+    assert!(
+        full.ends_with(&format!(
+            "\nTo sign in: zae-tunnel auth login {url}\n{register}"
+        )),
+        "{full}"
+    );
+    assert_eq!(deployment.state().asked, Vec::<String>::new());
+    assert!(deployment.state().registration_codes.is_empty());
+}
+
+#[tokio::test]
+async fn create_makes_a_tunnel_at_the_broker_of_its_full_name() {
+    let (work, home) = signed_in().await;
+    let own = Deployment::start().await;
+    assert!(sign_in(home.path(), &own.url).await.succeeded);
+    let own_url = &*own.url;
+
+    let code = run(home.path(), &["create", &format!("{own_url}/barn")]).await;
+
+    assert!(code.succeeded, "{code:?}");
+    let given = own.state().registration_codes[0].clone();
+    assert_eq!(code.stdout, format!("{given}\n"));
+    let says = format!("Created {own_url}/barn through its broker.");
+    assert!(code.stderr.starts_with(&says), "{code:?}");
+    assert!(work.state().registration_codes.is_empty());
+    let listed = said(home.path(), &["list", own_url]).await;
+    assert!(
+        listed.starts_with(&format!("  {own_url}/barn  not registered yet")),
+        "{listed}"
+    );
 }
 
 /// A tunnel that a broker lists, with one service.
@@ -816,7 +892,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     let (work, home) = signed_in().await;
     let url = &*work.url;
     work.state().tunnels.push(listed("desk", "web", 8080));
-    said(home.path(), &["registration-code", url, "home"]).await;
+    said(home.path(), &["create", "home"]).await;
     registered_here(home.path(), "id-of-desk", "desk", url);
     registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
     for arguments in [
@@ -894,9 +970,9 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     );
 
     for arguments in [
-        &["registration-code", url, "barn", "--json"][..],
+        &["create", "barn", "--json"][..],
         &["connect", url, "desk", "web", "--json"],
-        &["remove", url, "desk", "--json"],
+        &["delete", "desk", "--json"],
         &["auth", "switch", url, "--json"],
         &["service", "list", "--json"],
     ] {
@@ -995,28 +1071,59 @@ async fn a_tunnel_registered_here_that_its_broker_does_not_list_is_shown_from_th
 }
 
 #[tokio::test]
-async fn an_owner_removes_a_tunnel_through_the_broker_from_any_machine() {
+async fn an_owner_deletes_a_tunnel_through_its_broker_from_any_machine() {
     let (deployment, home) = signed_in().await;
     let url = &*deployment.url;
     for name in ["home", "desk"] {
-        let code = run(home.path(), &["registration-code", url, name]).await;
-        assert!(code.succeeded, "{code:?}");
+        said(home.path(), &["create", name]).await;
     }
+    // Another broker's, of the same name, registered here.
+    registered_here(home.path(), "id-of-home", "home", "https://broker.example");
 
-    let removed = run(home.path(), &["remove", url, "home"]).await;
+    let removed = run(home.path(), &["delete", "home"]).await;
 
     assert!(removed.succeeded, "{removed:?}");
-    assert_eq!(removed.stdout, "Removed home. Its sessions have ended.\n");
-    let listed = run(home.path(), &["list", url]).await;
-    let desk = format!("* {url}/desk  ");
-    assert!(listed.stdout.starts_with(&desk), "{listed:?}");
-    let again = run(home.path(), &["remove", url, "home"]).await;
-    assert!(!again.succeeded);
-    assert_eq!(again.stdout, "");
     assert_eq!(
-        again.stderr,
-        "no such service: you have no tunnel named home\n"
+        removed.stdout,
+        format!(
+            "Deleted {url}/home through its broker, which ended its sessions and freed its \
+             name.\n"
+        ),
     );
+    assert_eq!(removed.stderr, "");
+    let listed = said(home.path(), &["list", url]).await;
+    assert!(listed.starts_with(&format!("* {url}/desk  ")), "{listed}");
+    assert!(!listed.contains("/home"), "{listed}");
+    // Nothing of this machine's is touched.
+    assert!(home.path().join("tunnels/id-of-home").exists());
+    assert_eq!(
+        refused(home.path(), &["delete", "home"]).await,
+        format!(
+            "the default broker, {url}, has no tunnel of yours named home\n\
+             Registered on this machine, by its full name:\n  broker.example/home\n"
+        ),
+    );
+    assert!(
+        said(home.path(), &["delete", &format!("{url}/desk")])
+            .await
+            .starts_with(&format!("Deleted {url}/desk through its broker"))
+    );
+}
+
+#[tokio::test]
+async fn delete_of_a_broker_nobody_is_signed_in_to_says_how_to_sign_in() {
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+    let url = &*deployment.url;
+
+    let refused = refused(home.path(), &["delete", &format!("{url}/home")]).await;
+
+    assert!(refused.starts_with("sign-in needed: "), "{refused}");
+    assert!(
+        refused.ends_with(&format!("\nTo sign in: zae-tunnel auth login {url}\n")),
+        "{refused}"
+    );
+    assert_eq!(deployment.state().asked, Vec::<String>::new());
 }
 
 #[cfg(target_os = "linux")]
@@ -1043,7 +1150,7 @@ async fn an_output_that_cannot_be_written_is_a_failure_and_no_panic() {
 async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
     let (deployment, home) = signed_in().await;
     let url = &*deployment.url;
-    let ask = async |name| run(home.path(), &["registration-code", url, name]).await;
+    let ask = async |name| run(home.path(), &["create", name]).await;
     assert!(ask("home").await.succeeded);
 
     let taken = ask("home").await;
@@ -1074,8 +1181,12 @@ async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
     // The token the sign-in gives is one the broker takes no more.
     let refused = r#"{"message":"Unauthorized"}"#.to_owned();
     let refused = (401, "application/json", refused);
-    deployment.state().answers.insert("/tunnels", refused);
-    for arguments in [&["list", url][..], &["registration-code", url, "desk"]] {
+    deployment
+        .state()
+        .answers
+        .insert("/tunnels", refused.clone());
+    deployment.state().answers.insert("/remove", refused);
+    for arguments in [&["list", url][..], &["create", "desk"], &["delete", "desk"]] {
         let run = run(home.path(), arguments).await;
         assert!(!run.succeeded);
         assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
@@ -1344,13 +1455,11 @@ async fn the_help_says_what_the_commands_do() {
         .expect("then the environment");
     assert!(tunnels < groups && groups < options && options < names && names < environment);
     for said in [
-        "  register ",
-        "  registration-code ",
+        "  create ",
+        "  delete ",
         "  list ",
         "  show ",
         "  connect ",
-        "  remove ",
-        "  unregister ",
         "  service ",
         "  agent ",
         "  auth ",
@@ -1362,6 +1471,10 @@ async fn the_help_says_what_the_commands_do() {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
     for gone in [
+        "  register ",
+        "  registration-code ",
+        "  remove ",
+        "  unregister ",
         "  run ",
         "  sign-in",
         "  sign-out",
@@ -1376,10 +1489,12 @@ async fn the_help_says_what_the_commands_do() {
     assert!(help.stdout.contains("host"), "{help:?}");
     let help = run(home.path(), &["auth", "logout", "--help"]).await;
     assert!(help.stdout.contains("--all"), "{help:?}");
-    for command in ["registration-code", "remove"] {
-        let help = run(home.path(), &[command, "--help"]).await;
-        assert!(help.stdout.contains("<BROKER>"), "{help:?}");
-    }
+    let help = run(home.path(), &["create", "--help"]).await;
+    assert!(help.stdout.contains("[TUNNEL]"), "{help:?}");
+    assert!(help.stdout.contains("[BROKER/]TUNNEL"), "{help:?}");
+    let help = run(home.path(), &["delete", "--help"]).await;
+    assert!(help.stdout.contains("<TUNNEL>"), "{help:?}");
+    assert!(help.stdout.contains("[BROKER/]TUNNEL"), "{help:?}");
     let help = run(home.path(), &["list", "--help"]).await;
     assert!(help.stdout.contains("[BROKER]"), "{help:?}");
     assert!(help.stdout.contains("--json"), "{help:?}");

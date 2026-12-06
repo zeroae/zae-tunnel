@@ -53,6 +53,8 @@ const NOT_SERVED: &str = "This tunnel does not take this session.";
 /// What runs a tunnel.
 pub(crate) struct Tunnel {
     name: TunnelName,
+    /// Its full name, as the command line takes it.
+    called: String,
     node: Node,
     server: Server,
     settings: Settings,
@@ -79,6 +81,7 @@ struct State {
 impl Tunnel {
     pub(crate) fn new(
         name: TunnelName,
+        called: String,
         node: Node,
         server: Server,
         settings: Settings,
@@ -87,6 +90,7 @@ impl Tunnel {
     ) -> Tunnel {
         Tunnel {
             name,
+            called,
             node,
             server,
             settings,
@@ -140,7 +144,7 @@ impl Tunnel {
             };
             self.know(|state| state.heartbeat = Some(beat));
             if unknown && !was_unknown {
-                self.say(Event::NodeUnknown(self.name.to_string()));
+                self.say(Event::NodeUnknown(self.called.clone()));
             }
             for settled in self.node.settled() {
                 self.say(settled);
