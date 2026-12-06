@@ -49,7 +49,8 @@ impl Reports {
         }
         let ahead = Duration::from_millis(report.sent).saturating_sub(aws::now(&self.clock));
         if ahead > TunnelReport::AHEAD {
-            let why = "`sent` is ahead of the broker's clock: set its device's".into();
+            let why = "`sent` is ahead of the broker's clock: set the clock of the tunnel's device"
+                .into();
             return Err(Refusal::InvalidRequest(why));
         }
         let id = record.id;

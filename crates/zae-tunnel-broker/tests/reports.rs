@@ -581,6 +581,13 @@ async fn a_report_from_a_time_to_come_is_refused() {
             .await;
 
         assert_eq!(answer.status, status, "{sent} {answer:?}");
+        if status == 400 {
+            let message = answer.body["message"].as_str().unwrap_or_default();
+            assert!(
+                message.contains("set the clock of the tunnel's device"),
+                "{answer:?}"
+            );
+        }
     }
 }
 

@@ -347,6 +347,8 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert!(!code.stderr.contains(&given), "{code:?}");
     assert!(code.stderr.contains("home"), "{code:?}");
     assert!(code.stderr.contains("10 minutes"), "{code:?}");
+    let says = "Paste this code on home's device within 10 minutes to register it.";
+    assert!(code.stderr.contains(says), "{code:?}");
 
     let service = |name: &str, port| json!({"name": name, "host": "127.0.0.1", "port": port});
     deployment.state().tunnels.push(json!({

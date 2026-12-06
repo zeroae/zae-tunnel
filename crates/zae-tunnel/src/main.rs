@@ -5,7 +5,7 @@
 //! - `zae-tunnel register` registers a tunnel on this machine. It asks for a registration
 //!   code and does not show it, or reads it as a line of its standard input where that
 //!   is no terminal. It takes the code as no argument, since a process's arguments are
-//!   shown to every other user of the device.
+//!   shown to every other user of this machine.
 //! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
 //!   device, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
@@ -360,7 +360,7 @@ async fn run(command: Commands) -> Result<String, String> {
             let code = client(&broker)?.registration_code(&name).await;
             let code = code.map_err(|error| advice(&error, &broker))?;
             eprintln!(
-                "Paste this code within {} on the device to register {name} on. It works once:",
+                "Paste this code on {name}'s device within {} to register it. It works once:",
                 minutes(code.expires_in().as_secs()),
             );
             Ok(code.secret().to_owned())
