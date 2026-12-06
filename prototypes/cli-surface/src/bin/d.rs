@@ -13,8 +13,27 @@ Environment:
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in
   ZAE_TUNNEL_BROWSER     The program run with the address to open";
 
+const HELP: &str = "{about}
+
+Usage: {usage}
+
+Tunnels:
+  list     List your tunnels at every broker, by their full names
+  create   Make a tunnel, and print the code that registers it on a box
+  delete   Remove a tunnel of yours
+  connect  Open ports of this machine that lead to a tunnel's mappings
+
+Command groups:
+  auth     Sign in to brokers and out of them, and choose the default
+  box      This box: the tunnels registered on it, their mappings and its agent
+
+Options:
+{options}
+
+{after-help}";
+
 #[derive(Parser)]
-#[command(name = "zae-tunnel", bin_name = "zae-tunnel", about = "Reaches a local port on a box through a tunnel in your own AWS account", after_help = AFTER)]
+#[command(name = "zae-tunnel", bin_name = "zae-tunnel", about = "Reaches a local port on a box through a tunnel in your own AWS account", help_template = HELP, after_help = AFTER)]
 struct Cli {
     /// Print what a command finds as JSON
     #[arg(long, global = true)]
