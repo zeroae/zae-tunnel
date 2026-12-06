@@ -7,6 +7,8 @@
 // `cognitoAsfData` with the cookies of the first answer, and the post's answer is a
 // 302 to the client's loopback address with the code.
 
+import { start } from "./parts.mjs";
+
 /** How long any one request may take. */
 const PATIENCE = 30_000;
 
@@ -92,6 +94,50 @@ export async function codeOnPage(address, username, password) {
     throw new Error(`the sign-in gave no code: ${error}`);
   }
   return back.href;
+}
+
+/**
+ * Goes to `address`, the sign-out page that `zae-tunnel sign-out` printed, as a browser
+ * does, and to the command line's loopback address it sends the run back to.
+ *
+ * `/logout` answers a 302 to `logout_uri` when it is one of the app client's sign-out
+ * URLs, as it is registered, and otherwise to `/login`, which answers 400
+ * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+ * test deployment").
+ */
+export async function signOutOnPage(address) {
+  const signal = () => AbortSignal.timeout(PATIENCE);
+  const url = new URL(address);
+  const answer = await fetch(url, { redirect: "manual", signal: signal() });
+  await answer.arrayBuffer();
+  const back =
+    isRedirect(answer) && new URL(answer.headers.get("location"), url);
+  if (!back || back.origin === url.origin || back.hostname !== "127.0.0.1") {
+    throw new Error(
+      `the sign-out page answered ${answer.status}, not a redirect to this machine`,
+    );
+  }
+  const handed = await fetch(back, { signal: signal() });
+  await handed.arrayBuffer();
+}
+
+/**
+ * Signs out with `zae-tunnel sign-out` (`program`), as the teardown does, on the
+ * sign-out page it prints, as a person in a browser does.
+ */
+export async function signOut(program, broker, { env, log }) {
+  const signingOut = start("sign-out", program, ["sign-out", broker], {
+    env,
+    log,
+    undoing: true,
+  });
+  try {
+    const address = await signingOut.line(/^https:\/\//, 30_000);
+    await signOutOnPage(address);
+    await signingOut.line(/^Signed out of /, 30_000);
+  } finally {
+    await signingOut.stop();
+  }
 }
 
 const isRedirect = (answer) => answer.status >= 300 && answer.status < 400;

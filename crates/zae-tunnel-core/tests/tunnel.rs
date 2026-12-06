@@ -789,6 +789,7 @@ fn no_setting_sends_bytes_unencrypted() {
         ping_in_use: _,
         ping_idle: _,
         away: _,
+        grace: _,
     } = Settings::default();
 
     let mut cores = TwoTunnels::new(Settings::default());

@@ -22,6 +22,7 @@ interface Server {
   authorization: URL;
   token: URL;
   revocation: URL | undefined;
+  logout: URL | undefined;
 }
 
 /** What a tab keeps of its sign-in, across the redirect and a reload. */
@@ -35,6 +36,11 @@ interface Kept {
     revocationEndpoint?: string;
     clientId: string;
   };
+  /**
+   * What a sign-out could not do before it sent the page to the user pool's sign-out
+   * page, said when the page comes back.
+   */
+  incomplete?: string;
 }
 
 /** How a page signs in. */
@@ -61,6 +67,8 @@ export interface PageSignInOptions {
  *
  * ```js
  * const signIn = new PageSignIn(broker);
+ * // On the page a sign-out came back to, this throws `sign-out incomplete` once when
+ * // the sign-out could not do all it should.
  * if (!(await signIn.complete())) await signIn.signIn(); // the page goes away
  * const client = new Client(broker, signIn.accessToken);
  * ```
@@ -116,8 +124,9 @@ export class PageSignIn {
         ),
       ),
     );
+    const { incomplete: _, ...kept } = this.#kept();
     this.#keep({
-      ...this.#kept(),
+      ...kept,
       pending: { state, verifier, redirect: this.redirect },
     });
     const address = new URL(server.authorization);
@@ -140,12 +149,20 @@ export class PageSignIn {
    * carries no answer, whether it did already.
    *
    * An answer that this tab's own sign-in did not ask for is refused, as is a refusal
-   * of the sign-in, with `sign-in needed`.
+   * of the sign-in, with `sign-in needed`. On the page that a sign-out came back to,
+   * what it could not do fails once with `sign-out incomplete`.
    */
   async complete(): Promise<boolean> {
     const here = new URL(location.href);
     const answer = here.searchParams;
-    if (!answer.has("code") && !answer.has("error")) return this.signedIn;
+    if (!answer.has("code") && !answer.has("error")) {
+      const { incomplete, ...kept } = this.#kept();
+      if (incomplete !== undefined) {
+        this.#keep(kept);
+        throw new TunnelError("sign-out incomplete", incomplete);
+      }
+      return this.signedIn;
+    }
     const code = answer.get("code");
     const state = answer.get("state");
     const error = answer.get("error");
@@ -237,9 +254,17 @@ export class PageSignIn {
   }
 
   /**
-   * Signs out on this tab: forgets the tokens, and revokes the refresh token where it
-   * came from (RFC 7009). One that could not be revoked fails with `sign-out
-   * incomplete`; it is forgotten all the same.
+   * Signs out on this tab: forgets the tokens, revokes the refresh token where it came
+   * from (RFC 7009), and then ends the user pool's own session in the browser, so that
+   * the next sign-in there asks the person again: the page goes to the user pool's
+   * sign-out page, which sends it back to {@link PageSignIn.redirect}. The deployment
+   * lists that address among its `pageRedirects`. The person's sign-ins in other
+   * browsers hold.
+   *
+   * The tokens are forgotten first, whatever becomes of the rest. A sign-out that
+   * cannot send the page to the sign-out page fails with `sign-out incomplete`, and
+   * one whose refresh token could not be revoked says so with `sign-out incomplete`
+   * when the page comes back, from {@link PageSignIn.complete}.
    */
   async signOut(): Promise<void> {
     const signedIn = this.#kept().signedIn;
@@ -247,30 +272,49 @@ export class PageSignIn {
     this.#renewing = undefined;
     this.#held = undefined;
     this.#keep({});
-    if (signedIn?.revocationEndpoint === undefined) return;
-    let answer: Response;
+    const reasons: string[] = [];
+    if (signedIn !== undefined) {
+      const failed =
+        signedIn.revocationEndpoint === undefined
+          ? `${this.broker} names no revocation_endpoint`
+          : await revoke(
+              signedIn.revocationEndpoint,
+              signedIn.refreshToken,
+              signedIn.clientId,
+            );
+      if (failed !== undefined) reasons.push(failed);
+    }
+    let page: URL;
     try {
-      answer = await fetch(signedIn.revocationEndpoint, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          token: signedIn.refreshToken,
-          client_id: signedIn.clientId,
-        }),
-        signal: AbortSignal.timeout(PATIENCE),
-      });
+      page = await this.#signOutPage(signedIn?.tokenEndpoint);
     } catch (error) {
-      throw new TunnelError(
-        "sign-out incomplete",
-        `${signedIn.revocationEndpoint}: ${words((error as Error).message)}`,
+      reasons.push(
+        `the browser's sign-in may still hold: ${(error as Error).message}`,
       );
+      throw new TunnelError("sign-out incomplete", reasons.join("; "));
     }
-    if (!answer.ok) {
-      throw new TunnelError(
-        "sign-out incomplete",
-        `${signedIn.revocationEndpoint} answered ${answer.status}`,
-      );
+    if (reasons.length > 0) this.#keep({ incomplete: reasons.join("; ") });
+    location.assign(page.href);
+  }
+
+  /**
+   * The user pool's sign-out page, which sends the browser back to the page: that of
+   * the user pool the tab signed in at, when it signed in at one.
+   */
+  async #signOutPage(signedInAt: string | undefined): Promise<URL> {
+    const server = await this.#serverOf();
+    if (signedInAt !== undefined && signedInAt !== server.token.href) {
+      throw new Error("the broker's sign-in is another one now");
     }
+    if (server.logout === undefined) {
+      throw new Error(`${this.broker} names no logout_endpoint`);
+    }
+    const page = new URL(server.logout);
+    page.search = new URLSearchParams({
+      client_id: server.clientId,
+      logout_uri: this.redirect,
+    }).toString();
+    return page;
   }
 
   /**
@@ -351,7 +395,11 @@ export class PageSignIn {
   }
 
   #keep(kept: Kept): void {
-    if (kept.pending === undefined && kept.signedIn === undefined) {
+    if (
+      kept.pending === undefined &&
+      kept.signedIn === undefined &&
+      kept.incomplete === undefined
+    ) {
       this.#storage.removeItem(this.#key);
     } else {
       this.#storage.setItem(this.#key, JSON.stringify(kept));
@@ -415,12 +463,22 @@ async function readServer(broker: URL): Promise<Server> {
       "authorization_endpoint and token_endpoint are not of one server",
     );
   }
+  // A member that is null names nothing, as serde reads it for the Rust client
+  // (crates/zae-tunnel-client/src/sign_in/server.rs).
   const revocation =
-    metadata.revocation_endpoint === undefined
+    metadata.revocation_endpoint == null
       ? undefined
       : address("revocation_endpoint");
   if (revocation !== undefined && revocation.origin !== token.origin) {
     throw wrong("revocation_endpoint and token_endpoint are not of one server");
+  }
+  const logout =
+    metadata.logout_endpoint == null ? undefined : address("logout_endpoint");
+  if (logout !== undefined && logout.origin !== token.origin) {
+    throw wrong("logout_endpoint and token_endpoint are not of one server");
+  }
+  if (logout !== undefined && (logout.search !== "" || logout.hash !== "")) {
+    throw wrong("logout_endpoint has more than a path");
   }
   for (const [name, needed] of [
     ["response_types_supported", "code"],
@@ -438,7 +496,31 @@ async function readServer(broker: URL): Promise<Server> {
     authorization,
     token,
     revocation,
+    logout,
   };
+}
+
+/**
+ * Revokes a refresh token where it came from (RFC 7009): why that failed, or nothing
+ * when it did not.
+ */
+async function revoke(
+  endpoint: string,
+  token: string,
+  clientId: string,
+): Promise<string | undefined> {
+  let answer: Response;
+  try {
+    answer = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token, client_id: clientId }),
+      signal: AbortSignal.timeout(PATIENCE),
+    });
+  } catch (error) {
+    return `${endpoint}: ${words((error as Error).message)}`;
+  }
+  return answer.ok ? undefined : `${endpoint} answered ${answer.status}`;
 }
 
 function random(length: number): Uint8Array {

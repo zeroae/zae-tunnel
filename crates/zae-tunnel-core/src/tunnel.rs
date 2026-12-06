@@ -81,9 +81,12 @@
 //! for a [`Backoff`](crate::Backoff) to say.
 //!
 //! A stream to another mapping needs a further grant first
-//! ([`Tunnel::further_grant`]). A grant ends, and by its own clock the agent's core then
-//! closes the streams that lead to its mapping. While one is open, the client's core asks
-//! for a fresh grant in time ([`Event::GrantNeeded`]).
+//! ([`Tunnel::further_grant`]). While one is open, the client's core asks for a fresh grant
+//! in time ([`Event::GrantNeeded`]). A grant ends, and by its own clock the agent's core
+//! then holds the streams that lead to its mapping: nothing of them moves, either way. A
+//! fresh grant lets them go on, as a client that slept past its grant gives one as it
+//! wakes. With none, the agent's core closes them once the client has had
+//! [`Settings::grace`] from when it was heard after the grant ended.
 //!
 //! Every buffer is bounded, and a stream that is not read holds up no other.
 
@@ -188,6 +191,12 @@ pub struct Settings {
     /// another session on its next connection. AWS does not end a session whose client is
     /// gone while the agent holds its channel: `docs/research/2026-12-04-aws-session-behaviour.md`.
     pub away: Duration,
+    /// How long the client has, from when it is heard after a mapping's grant ran out, to
+    /// give a fresh one before the agent closes the mapping's streams. They move nothing
+    /// meanwhile, so a client that slept past its grant asks for one as it wakes, and its
+    /// streams go on. It is time for the client's sign-in to be renewed and the broker to
+    /// answer.
+    pub grace: Duration,
 }
 
 impl Default for Settings {
@@ -202,6 +211,7 @@ impl Default for Settings {
             ping_in_use: Duration::from_secs(15),
             ping_idle: Duration::from_secs(60),
             away: Duration::from_secs(22 * 60),
+            grace: Duration::from_secs(60),
         }
     }
 }
@@ -273,8 +283,9 @@ pub enum Event {
     /// The other end reset a stream, which is over.
     Reset(StreamId),
     /// The agent refused a stream that this client opened, and that is over: at once, or
-    /// as its mapping's grant ran out ([`Refusal::GrantExpired`]). An agent's core says it
-    /// too, and only of a stream it had let through whose grant then ran out.
+    /// as its mapping's grant ran out and no fresh one came ([`Refusal::GrantExpired`]). An
+    /// agent's core says it too, and only of a stream it had let through whose grant then
+    /// ran out.
     Refused { stream: StreamId, reason: Refusal },
     /// The session is gone or was ended, and the stream with it. What came in can still
     /// be read.
@@ -295,6 +306,8 @@ pub struct Tunnel<R> {
     ping_in_use: Duration,
     ping_idle: Duration,
     away: Duration,
+    /// The setting's, in milliseconds.
+    grace: u64,
     clock: Clock,
     phase: Phase,
     /// The client's only.
@@ -442,6 +455,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             ping_in_use: settings.ping_in_use,
             ping_idle: settings.ping_idle,
             away: settings.away,
+            grace: u64::try_from(settings.grace.as_millis()).unwrap_or(u64::MAX),
             clock: Clock::default(),
             phase,
             client_key,
@@ -809,6 +823,8 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
 
     /// Answers a further grant, or asks for the key that it names.
     fn check_further(&mut self, grant: &[u8], ask: bool) -> Result<(), Error> {
+        // A grant whose held streams ended since leaves its place first.
+        self.close_run_out();
         let (Some(streams), Some(agent)) = (&mut self.streams, &mut self.agent) else {
             return Ok(());
         };
@@ -819,6 +835,8 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             }
             admitted => streams.answer_grant(admitted?),
         }
+        // Streams that a fresh grant lets go move at once.
+        self.close_run_out();
         Ok(())
     }
 
@@ -869,7 +887,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     /// When there is something to do about a grant, by the time that has passed.
     fn grants_due(&self) -> Option<u64> {
         match (&self.phase, &self.agent) {
-            (Phase::Open(_), Some(agent)) => agent.next_run_out(),
+            (Phase::Open(_), Some(agent)) => agent.next_run_out(self.grace),
             (Phase::Open(_), None) => self.grants.values().filter_map(Given::due).min(),
             _ => None,
         }
@@ -899,6 +917,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 _ => self.end(Error::TimedOut),
             }
         }
+        if self.agent.is_some() {
+            // So that it knows when the client was last heard.
+            self.session.pass(now);
+        }
         self.close_run_out();
         self.renew();
     }
@@ -924,15 +946,29 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         }
     }
 
-    /// Closes the streams of the mappings whose grants ran out, in the agent's role.
+    /// Holds the streams of the mappings whose grants ran out, in the agent's role, lets
+    /// them go where a fresh grant came, and closes those that no fresh grant came for in
+    /// the time the client had.
     fn close_run_out(&mut self) {
         let (Phase::Open(_), Some(streams), Some(agent)) =
             (&self.phase, &mut self.streams, &mut self.agent)
         else {
             return;
         };
+        let has_streams = |mapping: &str| !streams.to(mapping).is_empty();
+        for mapping in agent.run_out(&self.clock, has_streams) {
+            for stream in streams.to(&mapping) {
+                streams.hold(stream);
+            }
+        }
+        for mapping in agent.renewed() {
+            for stream in streams.to(&mapping) {
+                streams.let_go(stream);
+            }
+        }
+        let heard = self.clock.elapsed().saturating_sub(self.session.unheard());
         let reason = Refusal::GrantExpired;
-        for mapping in agent.run_out(&self.clock) {
+        for mapping in agent.overdue(&self.clock, heard, self.grace) {
             for stream in streams.to(&mapping) {
                 streams.close(stream, reason);
                 self.closed.push_back(stream);

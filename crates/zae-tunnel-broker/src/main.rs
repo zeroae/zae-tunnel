@@ -22,6 +22,7 @@ async fn main() -> Result<(), Error> {
         client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
         addresses: words(&setting("ZAE_TUNNEL_ADDRESSES")?),
         scope: setting("ZAE_TUNNEL_SCOPE")?,
+        signed_out: words(&setting("ZAE_TUNNEL_SIGNED_OUT")?),
     };
     let build = setting("ZAE_TUNNEL_BUILD")?;
     let mut grant_keys = words(&setting("ZAE_TUNNEL_GRANT_KEYS")?).into_iter();

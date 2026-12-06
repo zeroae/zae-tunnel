@@ -291,8 +291,8 @@ export class Session {
 
   /**
    * Gives the agent a fresh grant for a mapping that a stream is open to. Where the
-   * broker gives none, the core asks again, and the box closes the stream once the
-   * grant ran out.
+   * broker gives none, the core asks again. The stream moves nothing once the grant
+   * ran out, and the box closes it a minute after it hears the client.
    */
   async #renew(mapping: string): Promise<void> {
     if (this.#renewing.has(mapping)) return;

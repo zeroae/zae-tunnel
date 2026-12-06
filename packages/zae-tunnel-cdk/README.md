@@ -19,7 +19,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 ## What it creates
 
-- A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
+- A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of `pageRedirects` is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda behind it with its log group. Logs are kept for a month.
 - A DynamoDB table, and the KMS key that signs grants (about $1 a month, the only fixed cost).
 - The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may end only the sessions it started itself, deregister only this deployment's nodes, and sign with the one key. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations or nodes when it lists them or deletes the former, so it may list and delete any of the region's activations and list its managed nodes; the broker deletes only activations with its deployment's tag.
@@ -37,7 +37,7 @@ The table's index `ids` has the key of every tunnel and session by its id, and n
 
 An owner gets at most `registrationCodeLimit` codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A box keeps its managed node when its activation goes.
 
-For each session the broker starts, it records in the table, beside its owner's tunnels: which tunnel and node it is to, the client's public key, when it was asked for, and AWS's id for it. It holds no token. A start whose outcome AWS never told leaves a record for a day. The grant that goes with a session lives for `grantLife`. A further one, for the same mapping before that one runs out or for another mapping of the tunnel within the session, is given to whom the record names alone, and starts nothing. A client that has a stream open gets one in time, and the box closes the streams of a mapping whose grant ran out. To whom the record names alone, too, the broker resumes the session, which gives a new stream address and token and starts nothing, or ends it and removes the record.
+For each session the broker starts, it records in the table, beside its owner's tunnels: which tunnel and node it is to, the client's public key, when it was asked for, and AWS's id for it. It holds no token. A start whose outcome AWS never told leaves a record for a day. The grant that goes with a session lives for `grantLife`. A further one, for the same mapping before that one runs out or for another mapping of the tunnel within the session, is given to whom the record names alone, and starts nothing. A client that has a stream open gets one in time. The streams of a mapping whose grant ran out move nothing until a fresh one comes, as it does when a client that slept past it wakes, and the box closes them a minute after it hears the client without one. To whom the record names alone, too, the broker resumes the session, which gives a new stream address and token and starts nothing, or ends it and removes the record.
 
 Each session that starts is paid for, so the broker caps them: an owner has at most `liveSessionLimit` live sessions and starts at most `sessionStartLimit` in a day, and the deployment starts at most `deploymentSessionStartLimit` in a day, of all its owners. Past a cap it refuses with `cap_reached` before AWS is asked, and says when to ask again. It counts them in the table, in an item of each owner's and one of the deployment's, which stay; a start counts for a day. A session holds its place until the broker learns that it ended: when its owner ends it, or when the broker finds the places all taken and asks Systems Manager which of the owner's sessions ended (`DescribeSessions`), since Systems Manager tells nobody when it ends an idle one. When Systems Manager answers that it starts no more sessions for now, the broker asks again within a second, and then answers `busy`.
 
@@ -47,22 +47,22 @@ A tunnel is removed by its owner, or by its box. The broker marks its record fir
 
 All are optional.
 
-| Setting                       | What it is                                                                        |
-| ----------------------------- | --------------------------------------------------------------------------------- |
-| `domains`                     | Domain names for the broker, each with its certificate                            |
-| `pageRedirects`               | The addresses a browser client's page may be sent back to after sign-in           |
-| `pageOrigins`                 | The origins whose pages may call the broker                                       |
-| `registrationCodeLife`        | How long a registration code can be used: 10 minutes, or up to an hour            |
-| `registrationCodeLimit`       | How many codes an owner gets within one code's life: 10, or up to 1000            |
-| `liveSessionLimit`            | How many live sessions an owner has: 10, or up to 100                             |
-| `sessionStartLimit`           | How many sessions an owner starts in a day: 200, or up to 5000                    |
-| `deploymentSessionStartLimit` | How many sessions the deployment starts in a day: 1000, or up to 5000             |
-| `grantLife`                   | How long a grant lives: an hour, or less in whole minutes                         |
-| `lowestAgentVersion`          | The lowest version of the agent it accepts, as `0.1.0`: what this release needs   |
-| `disposable`                  | `true` for a deployment meant to be thrown away                                   |
-| `roleNameFormat`              | The format of role names, such as `PowerUserPB-{name}`                            |
-| `policyNameFormat`            | The format of policy names. Every policy is a managed policy; no role has another |
-| `permissionsBoundary`         | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too |
+| Setting                       | What it is                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `domains`                     | Domain names for the broker, each with its certificate                              |
+| `pageRedirects`               | The addresses a browser client's page may be sent back to after sign-in or sign-out |
+| `pageOrigins`                 | The origins whose pages may call the broker                                         |
+| `registrationCodeLife`        | How long a registration code can be used: 10 minutes, or up to an hour              |
+| `registrationCodeLimit`       | How many codes an owner gets within one code's life: 10, or up to 1000              |
+| `liveSessionLimit`            | How many live sessions an owner has: 10, or up to 100                               |
+| `sessionStartLimit`           | How many sessions an owner starts in a day: 200, or up to 5000                      |
+| `deploymentSessionStartLimit` | How many sessions the deployment starts in a day: 1000, or up to 5000               |
+| `grantLife`                   | How long a grant lives: an hour, or less in whole minutes                           |
+| `lowestAgentVersion`          | The lowest version of the agent it accepts, as `0.1.0`: what this release needs     |
+| `disposable`                  | `true` for a deployment meant to be thrown away                                     |
+| `roleNameFormat`              | The format of role names, such as `PowerUserPB-{name}`                              |
+| `policyNameFormat`            | The format of policy names. Every policy is a managed policy; no role has another   |
+| `permissionsBoundary`         | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too   |
 
 In a format, `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
 
@@ -91,9 +91,9 @@ AWS's own address for the broker stays open too, so a domain added later strands
 
 ### Pages
 
-A page signs in with one of the `pageRedirects` and calls the broker from one of the `pageOrigins`, with the headers `authorization` and `content-type`. Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`. Neither takes a wildcard. An origin is written as a browser sends it, with no path and no slash at the end. At a loopback address Cognito accepts any port; an origin names its port.
+A page signs in with one of the `pageRedirects` and calls the broker from one of the `pageOrigins`, with the headers `authorization` and `content-type`. Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`. Neither takes a wildcard. An origin is written as a browser sends it, with no path and no slash at the end. At a loopback address Cognito accepts a sign-in at any port, but a sign-out only at the port a redirect names; an origin names its port.
 
-A page asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL, and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience. To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`.
+A page asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL, and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience. To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`, and then sends the browser to the `logout_endpoint` with `client_id` and, as `logout_uri`, one of its `pageRedirects`, exactly as it is listed (`PageSignIn` sends its own `redirect`): that ends the user pool's own sign-in in the browser, so the next sign-in there asks the person again, and the user pool sends the browser back to that address.
 
 ### Deleting a deployment
 

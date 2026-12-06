@@ -385,3 +385,105 @@ test("a page takes no code that its own sign-in did not ask for", async (t) => {
   assert.equal(refused.signedIn, false);
   assert.deepEqual(deployment.tokenRequests, []);
 });
+
+/** Signs the page's person in, as a page does, with the stand-in's sign-in. */
+async function signedIn(page, deployment) {
+  await Promise.all([
+    page.waitForURL((url) => url.searchParams.has("code")),
+    page
+      .evaluate(async (broker) => {
+        const { PageSignIn } = await import("@zeroae/zae-tunnel");
+        await new PageSignIn(broker).signIn();
+      }, deployment.url)
+      // The page goes away meanwhile.
+      .catch(() => {}),
+  ]);
+  const completed = await page.evaluate(async (broker) => {
+    const { PageSignIn } = await import("@zeroae/zae-tunnel");
+    return new PageSignIn(broker).complete();
+  }, deployment.url);
+  assert.equal(completed, true);
+}
+
+/** Signs the page's person out; the page goes to the sign-out page and comes back. */
+async function signOut(page, deployment) {
+  const back = page.waitForURL(
+    (url) => deployment.logouts.length > 0 && url.origin !== deployment.url,
+  );
+  await page
+    .evaluate(async (broker) => {
+      const { PageSignIn } = await import("@zeroae/zae-tunnel");
+      await new PageSignIn(broker).signOut();
+    }, deployment.url)
+    // The page goes away meanwhile.
+    .catch(() => {});
+  await back;
+}
+
+/** What the page that came back finds of its sign-in. */
+function cameBack(page, deployment) {
+  return page.evaluate(async (broker) => {
+    const { PageSignIn } = await import("@zeroae/zae-tunnel");
+    const signIn = new PageSignIn(broker);
+    const error = await signIn.complete().then(
+      () => undefined,
+      (error) => error,
+    );
+    return {
+      error: error && [error.name, error.message],
+      again: await signIn.complete(),
+      signedIn: signIn.signedIn,
+      kept: sessionStorage.length,
+      address: location.href,
+    };
+  }, deployment.url);
+}
+
+test("a page that signs out ends the sign-in at the user pool's sign-out page, and comes back to its own address", async (t) => {
+  const { deployment, origin, page } = await ends(t);
+  await signedIn(page, deployment);
+
+  await signOut(page, deployment);
+
+  assert.deepEqual(deployment.logouts, [
+    { client_id: deployment.clientId, logout_uri: `${origin}/` },
+  ]);
+  const revoked = deployment.tokenRequests.at(-1);
+  assert.deepEqual(revoked, {
+    token: "the-refresh-token",
+    client_id: deployment.clientId,
+  });
+  assert.deepEqual(await cameBack(page, deployment), {
+    error: undefined,
+    again: false,
+    signedIn: false,
+    kept: 0,
+    address: `${origin}/`,
+  });
+});
+
+test("a page whose refresh token could not be revoked still ends the sign-in in the browser, and says so when it comes back", async (t) => {
+  const { deployment, origin, page } = await ends(t);
+  await signedIn(page, deployment);
+  deployment.refuse("/oauth2/revoke", 503, {});
+
+  await signOut(page, deployment);
+
+  assert.equal(deployment.logouts.length, 1);
+  const seen = await cameBack(page, deployment);
+  assert.deepEqual(seen.error, [
+    "sign-out incomplete",
+    `${deployment.url}/oauth2/revoke answered 503`,
+  ]);
+  // Said once, and nothing is kept.
+  assert.deepEqual(
+    { ...seen, error: undefined },
+    {
+      error: undefined,
+      again: false,
+      signedIn: false,
+      kept: 0,
+      address: `${origin}/`,
+    },
+  );
+});

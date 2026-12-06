@@ -11,9 +11,7 @@ use two_cores::{
     tunnel::{Core, START, STREAM_WINDOW, TwoTunnels},
 };
 use zae_tunnel_core::{
-    Backoff,
-    grant::Refusal,
-    session,
+    Backoff, session,
     tunnel::{CallError, Error, Event, Input, Settings, StreamId},
 };
 
@@ -406,9 +404,10 @@ fn an_agent_that_is_not_answered_on_two_connections_sends_nothing_and_keeps_its_
     client_comes_back(&mut cores, stream);
 }
 
-/// Its grant runs out meanwhile, and that the streams are closed waits for the client.
+/// Its grant runs out meanwhile, and its streams wait for the client to give a fresh one:
+/// they are closed only once it is heard again (`tests/grants.rs`).
 #[test]
-fn an_agent_without_a_client_closes_the_streams_of_a_grant_that_runs_out_and_sends_nothing() {
+fn an_agent_without_a_client_holds_the_streams_of_a_grant_that_runs_out_and_sends_nothing() {
     for paused in [false, true] {
         let (mut cores, stream) = with_stream_until(START / 1000 + 600, Settings::default());
         let now = cores.now;
@@ -424,8 +423,7 @@ fn an_agent_without_a_client_closes_the_streams_of_a_grant_that_runs_out_and_sen
 
         assert_eq!(alone(&mut cores, 60 * MINUTE), (0, 0));
 
-        let reason = Refusal::GrantExpired;
-        assert_eq!(cores.agent.events, [Event::Refused { stream, reason }]);
+        assert_eq!(cores.agent.events, []);
         assert_eq!(cores.agent.next_call, None);
     }
 }

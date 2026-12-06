@@ -205,6 +205,13 @@ test("only people the owner adds can sign in, with PKCE and a loopback redirect"
   }
 });
 
+/** Where the browser comes back to once a sign-out has ended its sign-in. */
+const SIGNED_OUT = [
+  "http://127.0.0.1:21894/signed-out",
+  "http://127.0.0.1:26631/signed-out",
+  "http://127.0.0.1:30413/signed-out",
+];
+
 /** The resource servers, with the scope of each. */
 const resourceServers = (resources) =>
   all(resources, "AWS::Cognito::UserPoolResourceServer").map(
@@ -312,6 +319,15 @@ test("a person who signs out can revoke their refresh token", () => {
   assert.equal(client.EnableTokenRevocation, true);
 });
 
+test("a person who signs out ends the browser's sign-in, which comes back to the command line", () => {
+  const client = only(deployment().resources, "AWS::Cognito::UserPoolClient");
+
+  // Cognito takes a sign-out URL only as it is registered, port and all, so the command
+  // line has a few ports to choose from (docs/research/2026-12-05-ending-a-cognito-
+  // browser-session.md, "Measured on the test deployment").
+  assert.deepEqual(client.LogoutURLs, SIGNED_OUT);
+});
+
 test("the sign-in address is unique to the stack and does not show the account", () => {
   const { resources } = deployment({ env: { account: "111122223333" } });
   const { Domain } = only(resources, "AWS::Cognito::UserPoolDomain");
@@ -357,6 +373,17 @@ test("a page signs in with a listed redirect, beside the command line's", () => 
 
   assert.deepEqual(client.CallbackURLs, [
     "http://127.0.0.1/callback",
+    "https://app.example.com/signed-in",
+    "http://localhost:8080/",
+  ]);
+});
+
+test("a page that signs out comes back to its listed redirect, beside the command line's ports", () => {
+  const { resources } = deployment({ props: pages });
+  const client = only(resources, "AWS::Cognito::UserPoolClient");
+
+  assert.deepEqual(client.LogoutURLs, [
+    ...SIGNED_OUT,
     "https://app.example.com/signed-in",
     "http://localhost:8080/",
   ]);
@@ -724,6 +751,7 @@ test("the Lambda is told how to sign in and what the deployment is", () => {
     ZAE_TUNNEL_CLIENT_ID: "{UserPoolClient}",
     ZAE_TUNNEL_ADDRESSES: "{Api.ApiEndpoint}",
     ZAE_TUNNEL_SCOPE: "broker",
+    ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
     ZAE_TUNNEL_DEPLOYMENT: "test",
     ZAE_TUNNEL_TABLE: "{Table}",
     ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",

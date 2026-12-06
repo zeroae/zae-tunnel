@@ -9,7 +9,10 @@ use std::{
     collections::HashMap,
     net::SocketAddr,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU16, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -87,6 +90,8 @@ pub struct State {
     pub token_requests: Vec<HashMap<String, String>>,
     /// Every request to the revocation endpoint, in order.
     pub revocations: Vec<HashMap<String, String>>,
+    /// Every request for the sign-out page, in order.
+    pub logouts: Vec<HashMap<String, String>>,
     /// Every access token given.
     pub access_tokens: Vec<String>,
     /// Every access token a call brought, in order.
@@ -113,15 +118,20 @@ impl Deployment {
     pub async fn start() -> Deployment {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        let signed_out: Vec<_> = (signed_out_ports().iter())
+            .map(|port| format!("http://127.0.0.1:{port}/signed-out"))
+            .collect();
         let state = Arc::new(Mutex::new(State {
             document: json!({
                 "client_id": CLIENT_ID,
                 "scope": format!("{url}/broker"),
+                "post_logout_redirect_uris": signed_out,
                 "authorization_server": {
                     "issuer": format!("{url}/us-east-1_Pool"),
                     "authorization_endpoint": format!("{url}/oauth2/authorize"),
                     "token_endpoint": format!("{url}/oauth2/token"),
                     "revocation_endpoint": format!("{url}/oauth2/revoke"),
+                    "logout_endpoint": format!("{url}/logout"),
                     "jwks_uri": format!("{url}/us-east-1_Pool/.well-known/jwks.json"),
                     "scopes_supported": [format!("{url}/broker")],
                     "response_types_supported": ["code"],
@@ -150,6 +160,7 @@ impl Deployment {
             asked: Vec::new(),
             token_requests: Vec::new(),
             revocations: Vec::new(),
+            logouts: Vec::new(),
             access_tokens: Vec::new(),
             brought: Vec::new(),
             refresh_tokens: Vec::new(),
@@ -203,6 +214,31 @@ impl Deployment {
         let waited = timeout(Duration::from_secs(20), waited).await;
         waited.unwrap_or_else(|_| panic!("{path} was not asked for {times} times"));
     }
+}
+
+/// Three ports for a deployment's sign-out to come back to, as a deployment's are fixed:
+/// free a moment ago, given to no other deployment of this process, and below the
+/// ports a system picks for a connection (from 32768 on Linux, from 49152 on Windows
+/// and macOS), so that no other test's connection comes to hold one.
+fn signed_out_ports() -> Vec<u16> {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = || {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        20_000 + ((std::process::id() ^ nanos) % 10_000) as u16
+    };
+    let _ = NEXT.compare_exchange(0, start(), Ordering::SeqCst, Ordering::SeqCst);
+    let mut ports = Vec::new();
+    while ports.len() < 3 {
+        let port = NEXT.fetch_add(1, Ordering::SeqCst);
+        assert!(port < 32_768, "no ports are left for sign-outs");
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            ports.push(port);
+        }
+    }
+    ports
 }
 
 /// The network in front of the deployment.
@@ -288,6 +324,7 @@ fn done(
         (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
         (Method::POST, "/oauth2/token") => state.token(body),
         (Method::POST, "/oauth2/revoke") => state.revoke(body),
+        (Method::GET, "/logout") => state.logout(uri.query().unwrap_or_default()),
         (method, "/tunnels") => state.call(&method, headers, body),
         (Method::POST, "/remove") => state.remove(headers, body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
@@ -438,6 +475,28 @@ impl State {
         };
         self.refresh_tokens.retain(|held| held != token);
         ().into_response()
+    }
+
+    /// The sign-out page, which sends the browser back only to a sign-out URL as it is
+    /// registered, port and all, with nothing added, and otherwise to a page that says
+    /// "Invalid request", as Cognito does
+    /// (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+    /// test deployment").
+    fn logout(&mut self, query: &str) -> Response {
+        let asked = parameters(query);
+        self.logouts.push(asked.clone());
+        let registered = self.document["post_logout_redirect_uris"].as_array();
+        let back = asked.get("logout_uri").filter(|back| {
+            registered.is_some_and(|registered| registered.iter().any(|it| it == *back))
+        });
+        match back {
+            Some(back) if asked.get("client_id").map(String::as_str) == Some(CLIENT_ID) => (
+                axum::http::StatusCode::FOUND,
+                [(header::LOCATION, back.clone())],
+            )
+                .into_response(),
+            _ => (axum::http::StatusCode::BAD_REQUEST, "Invalid request").into_response(),
+        }
     }
 
     /// Who answers a call that is about sessions, once API Gateway took its token.
@@ -614,12 +673,24 @@ pub async fn get(url: &str) -> Page {
 }
 
 pub async fn try_get(url: &str) -> std::io::Result<Page> {
+    try_get_with(url, &[]).await
+}
+
+/// Asks for a page with these headers too, as a browser sends them for what it loads.
+pub async fn get_with(url: &str, headers: &[(&str, &str)]) -> Page {
+    try_get_with(url, headers).await.unwrap()
+}
+
+async fn try_get_with(url: &str, headers: &[(&str, &str)]) -> std::io::Result<Page> {
     let url = Url::parse(url).unwrap();
     let (host, port) = (url.host_str().unwrap(), url.port().unwrap());
     let mut stream = TcpStream::connect((host, port)).await?;
     let path = &url[url::Position::BeforePath..];
+    let headers: String = (headers.iter())
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
     let request =
-        format!("GET {path} HTTP/1.1\r\nhost: {host}:{port}\r\nconnection: close\r\n\r\n");
+        format!("GET {path} HTTP/1.1\r\nhost: {host}:{port}\r\n{headers}connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await?;
@@ -642,6 +713,14 @@ pub async fn try_get(url: &str) -> std::io::Result<Page> {
 pub async fn sign_in_at(address: &str) -> String {
     let page = get(address).await;
     page.location.clone().unwrap_or_else(|| panic!("{page:?}"))
+}
+
+/// Goes to the sign-out page as a browser does, and to where it is sent back, and
+/// returns the page there.
+pub async fn sign_out_at(address: &str) -> Page {
+    let page = get(address).await;
+    let back = page.location.clone().unwrap_or_else(|| panic!("{page:?}"));
+    get(&back).await
 }
 
 /// Every file under the folder, with what it holds.
