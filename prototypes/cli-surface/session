@@ -42,9 +42,7 @@ b)
 d)
   z auth login tunnel.example.org
   z auth login abc123.execute-api.us-east-1.amazonaws.com --name lab
-  z auth list
   z auth whoami
-  z auth whoami home
   z list
   z list home
   z create garage
@@ -59,7 +57,7 @@ d)
   z box list
   z box mapping add nas photos 8081 --plain-access on
   z box unregister desk
-  z box unregister home/desk
+  z box unregister k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/desk
   z box service install ;;
 c)
   z login https://tunnel.example.org --name lab

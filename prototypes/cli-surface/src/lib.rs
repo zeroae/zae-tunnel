@@ -368,7 +368,7 @@ fn box_find_fq(given: &str) -> Option<(&'static str, &'static Broker)> {
             None
         }
         many => {
-            let names: Vec<String> = many.iter().map(|(t, b)| format!("{}/{t}", shown(b))).collect();
+            let names: Vec<String> = many.iter().map(|(t, b)| format!("{}/{t}", host(b))).collect();
             eprintln!("error: this box has {} tunnels named `{name}`. Say which: {}", many.len(), names.join(" or "));
             None
         }
@@ -376,24 +376,24 @@ fn box_find_fq(given: &str) -> Option<(&'static str, &'static Broker)> {
 }
 
 pub fn box_list_fq() {
-    println!("{:<30} {:<8} {:<20} PLAIN ACCESS", "TUNNEL", "MAPPING", "TARGET");
+    println!("{:<52} {:<8} {:<20} PLAIN ACCESS", "TUNNEL", "MAPPING", "TARGET");
     for (t, b) in ON_BOX {
         let broker = find(b);
         for (m, target) in broker.tunnels.iter().find(|x| x.0 == *t).unwrap().2 {
-            println!("{:<30} {:<8} {:<20} off", format!("{}/{t}", shown(broker)), m, target);
+            println!("{:<52} {:<8} {:<20} off", format!("{}/{t}", host(broker)), m, target);
         }
     }
-    println!("\n(a box has no default broker: a bare name works where only one tunnel here has it)");
+    println!("\n(a box knows a broker by its host alone, and has no default: a bare name works where only one tunnel here has it)");
 }
 
 pub fn box_act(tunnel: &str, what: &str) {
     if let Some((t, b)) = box_find_fq(tunnel) {
-        would(&format!("{what} `{}/{t}` on this box", shown(b)));
+        would(&format!("{what} `{}/{t}` on this box", host(b)));
     }
 }
 
 pub fn box_unregister_fq(tunnel: &str) {
     if let Some((t, b)) = box_find_fq(tunnel) {
-        would(&format!("remove `{}/{t}` through its broker, then its keys from this box", shown(b)));
+        would(&format!("remove `{}/{t}` through its broker, then its keys from this box", host(b)));
     }
 }

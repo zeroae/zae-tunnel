@@ -79,13 +79,8 @@ enum Auth {
         #[arg(long)]
         all: bool,
     },
-    /// Say who is signed in to a broker
-    Whoami {
-        /// [default: the default broker]
-        broker: Option<String>,
-    },
     /// List the brokers of this machine, and who is signed in to each
-    List,
+    Whoami,
     /// Make a broker the default
     Switch { broker: String },
 }
@@ -160,8 +155,7 @@ fn main() {
         }
         C::Auth(Auth::Login { broker: None, name }) => login(&at(None), None, name.as_deref(), false),
         C::Auth(Auth::Logout { broker, all }) => logout(&at(broker), all),
-        C::Auth(Auth::Whoami { broker }) => whoami_fq(&at(broker)),
-        C::Auth(Auth::List) => status_fq(),
+        C::Auth(Auth::Whoami) => status_fq(),
         C::Auth(Auth::Switch { broker }) => use_broker(&broker),
         C::List { broker } => tunnels_fq(broker.as_deref()),
         C::Create { tunnel } => {
