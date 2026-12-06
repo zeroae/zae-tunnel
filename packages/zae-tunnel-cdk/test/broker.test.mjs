@@ -319,6 +319,39 @@ test("a person who signs out can revoke their refresh token", () => {
   assert.equal(client.EnableTokenRevocation, true);
 });
 
+test("a sign-in lasts as long as the user pool's client gives it, unless the construct is given how long", () => {
+  const client = (signInLife) =>
+    only(
+      deployment({ props: { signInLife } }).resources,
+      "AWS::Cognito::UserPoolClient",
+    );
+  const lasts = (signInLife) => {
+    const { RefreshTokenValidity, TokenValidityUnits } = client(signInLife);
+    assert.deepEqual(TokenValidityUnits, { RefreshToken: "minutes" });
+    return RefreshTokenValidity;
+  };
+
+  // Left out, the client takes Cognito's default, as it did before the setting.
+  const unset = client(undefined);
+  assert.equal(unset.RefreshTokenValidity, undefined);
+  assert.equal(unset.TokenValidityUnits, undefined);
+  assert.equal(unset.AccessTokenValidity, undefined);
+  assert.equal(unset.IdTokenValidity, undefined);
+
+  assert.equal(lasts(Duration.hours(1)), 60);
+  assert.equal(lasts(Duration.days(7)), 7 * 24 * 60);
+  assert.equal(lasts(Duration.seconds(5400)), 90);
+  assert.equal(lasts(Duration.days(3650)), 3650 * 24 * 60);
+  for (const refused of [
+    Duration.seconds(0),
+    Duration.minutes(59),
+    Duration.seconds(3630),
+    Duration.days(3651),
+  ]) {
+    assert.throws(() => client(refused), /^Error: signInLife /);
+  }
+});
+
 test("a person who signs out ends the browser's sign-in, which comes back to the command line", () => {
   const client = only(deployment().resources, "AWS::Cognito::UserPoolClient");
 

@@ -141,6 +141,17 @@ export interface BrokerProps {
   readonly grantLife?: Duration;
 
   /**
+   * How long a person's sign-in lasts, in whole minutes: from an hour to 3650 days. It
+   * runs from when they sign in, and renewing a token does not lengthen it, so a person
+   * signs in again this long after they last did, used or not. It is also how long a
+   * listener that they saved on a machine keeps working with nobody there: after it, the
+   * machine's agent waits for them to sign in again.
+   *
+   * @default - the user pool's client's own: 30 days
+   */
+  readonly signInLife?: Duration;
+
+  /**
    * The lowest version of the agent that the deployment accepts, as `0.1.0`: a version
    * of zae-tunnel. An older agent says that a newer one is needed, and runs on.
    *
@@ -625,6 +636,8 @@ export class Broker extends Construct {
           ...(props.pageRedirects ?? []).map(redirect),
         ],
       },
+      // The refresh token's, which the client renews its token with.
+      refreshTokenValidity: signInLife(props.signInLife),
     });
     // Left out, Cognito also lets a client send a person's password.
     const cfnClient = client.node.defaultChild as cognito.CfnUserPoolClient;
@@ -710,6 +723,23 @@ function minutes(setting: string, life: Duration): string {
     );
   }
   return String(seconds / 60);
+}
+
+function signInLife(life: Duration | undefined): Duration | undefined {
+  if (life === undefined) return undefined;
+  // What Cognito takes for a refresh token, "any value between 60 minutes and 10
+  // years", given to the client in minutes. It "expires 30 days after your application
+  // user signs into your user pool" by default, and a refresh with no rotation returns
+  // new access and ID tokens only (the refresh token page of Cognito's guide, read
+  // 2026-12-06: docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-
+  // pools-using-the-refresh-token.html).
+  const seconds = life.toSeconds();
+  if (seconds < 3600 || seconds > 3650 * 86400 || seconds % 60 !== 0) {
+    throw new Error(
+      `signInLife takes whole minutes, from an hour to 3650 days, not ${life.toHumanString()}`,
+    );
+  }
+  return life;
 }
 
 function codeLimit(limit = 10): string {
