@@ -18,18 +18,24 @@ const HELP: &str = "{about}
 {usage-heading} {usage}
 
 \x1b[1;4mTunnels:\x1b[0m
-  \x1b[1mlist\x1b[0m     List your tunnels at every broker, by their full names
-  \x1b[1mcreate\x1b[0m   Make a tunnel, and print the code that registers it on a box
-  \x1b[1mdelete\x1b[0m   Remove a tunnel of yours
+  \x1b[1mlist\x1b[0m        List your tunnels at every broker, by their full names, and what is kept connected
+  \x1b[1mcreate\x1b[0m      Make a tunnel, and print the code that registers it on a box
+  \x1b[1mdelete\x1b[0m      Remove a tunnel of yours
 
 \x1b[1;4mMappings:\x1b[0m
-  \x1b[1mconnect\x1b[0m  Open ports of this machine that lead to a tunnel's mappings
-  \x1b[1mmap\x1b[0m      Add a mapping from here, where the tunnel's box allows its target
-  \x1b[1munmap\x1b[0m    Remove a mapping from here
+  \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's mappings
+  \x1b[1mdisconnect\x1b[0m  Keep a mapping connected no more
+  \x1b[1mmap\x1b[0m         Add a mapping from here, where the tunnel's box allows its target
+  \x1b[1munmap\x1b[0m       Remove a mapping from here
+
+\x1b[1;4mThe agent of this machine:\x1b[0m
+  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and its box's tunnels
+  \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
+  \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
 
 \x1b[1;4mCommand groups:\x1b[0m
-  \x1b[1mauth\x1b[0m     Sign in to brokers and out of them, and choose the default
-  \x1b[1mbox\x1b[0m      This box: the tunnels registered on it, their mappings and its agent
+  \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, and choose the default
+  \x1b[1mbox\x1b[0m         This machine as a box: the tunnels registered on it and their mappings
 
 \x1b[1;4mOptions:\x1b[0m
 {options}
@@ -50,10 +56,7 @@ const BOX_HELP: &str = "{about}
   \x1b[1munmap\x1b[0m       Remove a mapping
   \x1b[1mallow\x1b[0m       Let a tunnel's owner map a target of this box from elsewhere, or no longer
 
-\x1b[1;4mThe agent:\x1b[0m
-  \x1b[1mrun\x1b[0m         Run the tunnels registered on this box, until stopped
-  \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
-  \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
+The agent runs these tunnels: see `zae-tunnel run` and `zae-tunnel install`.
 
 \x1b[1;4mOptions:\x1b[0m
 {options}";
@@ -101,7 +104,23 @@ enum C {
         /// The address to listen at
         #[arg(long, default_value = "127.0.0.1")]
         address: String,
+        /// Keep them connected from now on: the agent opens them whenever it runs. Each needs a port
+        #[arg(long)]
+        keep: bool,
     },
+    /// Keep a mapping connected no more
+    Disconnect {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        /// None: every kept mapping of the tunnel
+        mappings: Vec<String>,
+    },
+    /// Run what this machine has, until stopped: its kept connections and its box's tunnels
+    Run,
+    /// Start the agent now, and whenever you log in
+    Install,
+    /// Stop the agent that `install` started, and remove all that it set
+    Uninstall,
     /// Add a mapping to a tunnel from here, through its broker, where its box allows the target
     Map {
         #[arg(value_name = "[BROKER/]TUNNEL")]
@@ -115,7 +134,7 @@ enum C {
         tunnel: String,
         name: String,
     },
-    /// This box: the tunnels registered on it, their mappings and its agent
+    /// This machine as a box: the tunnels registered on it and their mappings
     #[command(subcommand, name = "box", help_template = BOX_HELP)]
     Box_(BoxC),
 }
@@ -180,12 +199,6 @@ enum BoxC {
         #[arg(long)]
         remove: bool,
     },
-    /// Run the tunnels registered on this box, until stopped
-    Run,
-    /// Start the agent now, and whenever you log in
-    Install,
-    /// Stop the agent that `install` started, and remove all that it set
-    Uninstall,
 }
 
 fn main() {
@@ -214,7 +227,7 @@ fn main() {
             let (b, t) = qualified(&tunnel);
             delete_tunnel(&at(b), &t)
         }
-        C::Connect { tunnel, mappings, address } => {
+        C::Connect { tunnel, mappings, address, keep } => {
             let (b, tunnel) = qualified(&tunnel);
             let parsed: Vec<_> = if mappings.is_empty() {
                 vec![(tunnel.clone(), None, None)]
@@ -227,8 +240,30 @@ fn main() {
                     })
                     .collect()
             };
-            connect(&at(b), &address, &parsed)
+            if keep && parsed.iter().any(|p| p.2.is_none()) {
+                eprintln!("error: a kept connection needs a port of its own, as in `connect {tunnel} db:5432 --keep`");
+                std::process::exit(2);
+            }
+            connect(&at(b), &address, &parsed);
+            if keep {
+                println!("would: save those, so that the agent of this machine opens them whenever it runs,");
+                println!("       and end a session that carried nothing for a while");
+                println!("       (is the agent installed? `zae-tunnel install`)");
+            }
         }
+        C::Disconnect { tunnel, mappings } => {
+            let which = if mappings.is_empty() { "every kept mapping".to_string() } else { mappings.join(", ") };
+            println!("would: keep {which} of `{tunnel}` connected no more, and close its port");
+        }
+        C::Run => {
+            println!("would: run until stopped, as the agent of this machine:\n");
+            println!("Kept connections:");
+            kept();
+            println!("\nTunnels of this box:");
+            box_list_fq()
+        }
+        C::Install => service(true),
+        C::Uninstall => service(false),
         C::Map { tunnel, name, target } => {
             let (b, t) = qualified(&tunnel);
             let g = at(b);
@@ -240,10 +275,6 @@ fn main() {
             remove_mapping_remote(&g, &t, &name)
         }
         C::Box_(BoxC::Register) => register(),
-        C::Box_(BoxC::Run) => {
-            println!("would: run every tunnel registered on this box, of every broker, until stopped:");
-            box_list_fq()
-        }
         C::Box_(BoxC::List) => box_list_fq(),
         C::Box_(BoxC::Unregister { tunnel }) => box_unregister_fq(&tunnel),
         C::Box_(BoxC::Map { tunnel, name, target, plain_access }) => box_act(
@@ -258,8 +289,6 @@ fn main() {
             &tunnel,
             &if remove { format!("no longer let the owner map {target} from elsewhere, for") } else { format!("let the owner map {target} from elsewhere, for") },
         ),
-        C::Box_(BoxC::Install) => service(true),
-        C::Box_(BoxC::Uninstall) => service(false),
     }
 }
 

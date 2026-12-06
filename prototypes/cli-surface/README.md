@@ -32,3 +32,7 @@ broker's. On a box, which has no default, a bare name works where it is the only
 `box` is one level in D: `box register|unregister|list|run`, `box map|unmap|allow`,
 `box install|uninstall`. `map` at the top adds a mapping from elsewhere, through the broker
 (ADR 0002, decision 10), and `box allow` keeps the list of targets that may be so mapped.
+
+D also keeps connections: `connect desk db:5432 --keep` saves one, `disconnect` forgets it,
+and `run`, `install` and `uninstall` are at the top, for one agent of the machine that runs
+both its kept connections and its box's tunnels.

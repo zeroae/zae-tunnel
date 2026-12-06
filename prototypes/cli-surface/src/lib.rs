@@ -351,6 +351,8 @@ pub fn tunnels_fq(only: Option<&str>) {
         }
     }
     println!("\n* of the default broker: its tunnels can be named without it, as in `desk`");
+    println!("\nKept connected by the agent of this machine:");
+    kept();
 }
 
 fn box_find_fq(given: &str) -> Option<(&'static str, &'static Broker)> {
@@ -409,4 +411,9 @@ pub fn new_mapping_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
 pub fn remove_mapping_remote(g: &Globals, tunnel: &str, name: &str) {
     let b = resolve(g);
     would(&format!("ask the broker to remove mapping `{name}` from `{}/{tunnel}`", shown(b)));
+}
+
+pub fn kept() {
+    println!("  127.0.0.1:5432  ->  db of tunnel.dev.zeroae.com/desk     listening, no session");
+    println!("  127.0.0.1:4450  ->  files of home/nas                    sign-in needed: `zae-tunnel auth login home`");
 }

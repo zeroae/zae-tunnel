@@ -53,6 +53,11 @@ d)
   z connect desk
   z connect home/nas web files:4450
   z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web
+  z connect desk db:5432 --keep
+  z connect desk web --keep
+  z disconnect desk db
+  z install
+  z run
   z map desk api localhost:8080
   z unmap desk api
   z delete home/desk
@@ -66,7 +71,7 @@ d)
   z box allow nas localhost:8081
   z box unregister desk
   z box unregister k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/desk
-  z box install ;;
+  z box list ;;
 c)
   z login https://tunnel.example.org --name lab
   z whoami
