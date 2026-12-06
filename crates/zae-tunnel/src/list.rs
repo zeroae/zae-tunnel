@@ -160,7 +160,6 @@ pub async fn show(
     let machine = Machine::read(folder, tunnels)?;
     let named = name::resolve(given, &machine)?;
     let url = &named.broker;
-    // Why the broker could not say it, where it was asked and failed.
     let mut failed = None;
     // A broker that nobody is signed in to is not asked of a tunnel registered here.
     let (state, listed) = match &named.here {

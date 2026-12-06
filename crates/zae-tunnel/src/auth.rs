@@ -216,7 +216,6 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
         true => format!("{} (default)", shown(url)),
         false => shown(url).to_owned(),
     };
-    // What each broker says, and whether its sign-in works.
     let said: Vec<_> = checked
         .iter()
         .map(|(url, person)| match person {
@@ -264,7 +263,6 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
             "There is no default broker.\nTo choose one: zae-tunnel auth switch BROKER".into(),
         );
     }
-    // Where any sign-in fails, the whole list goes to the standard error.
     match failed {
         true => Err(lines.join("\n")),
         false => Ok(lines.join("\n")),

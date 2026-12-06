@@ -397,7 +397,6 @@ async fn a_renewal_that_fails_is_printed_by_its_name() {
     assert!(!run.succeeded);
     let said = format!("{url} (default): sign-in needed: ");
     assert!(run.stderr.starts_with(&said), "{run:?}");
-    // The advice names the broker whose sign-in ran out.
     let advice = format!("\nTo sign in: zae-tunnel auth login {url}\n");
     assert!(run.stderr.ends_with(&advice), "{run:?}");
 
@@ -960,7 +959,6 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
     let error = document["brokers"][0]["error"].as_str().unwrap();
     assert!(error.starts_with("broker unreachable: "), "{error}");
     assert_eq!(document["brokers"][1]["person"], "a-person");
-    // The standard error says it as the text does.
     let said = format!("{work_url} (default): broker unreachable: ");
     assert!(whoami.stderr.starts_with(&said), "{whoami:?}");
 }
