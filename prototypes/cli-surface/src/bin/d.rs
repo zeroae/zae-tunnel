@@ -29,16 +29,16 @@ const HELP: &str = "{about}
   \x1b[1munmap\x1b[0m       Remove a mapping
   \x1b[1mallow\x1b[0m       On a tunnel's box: let its owner map a target from elsewhere
 
-\x1b[1;4mThe agent of this machine:\x1b[0m
-  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and the tunnels registered on it
-  \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
-  \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
-
 \x1b[1;4mSign-in:\x1b[0m
   \x1b[1mlogin\x1b[0m       Sign in to a broker through your browser
   \x1b[1mlogout\x1b[0m      Sign out of a broker
   \x1b[1mwhoami\x1b[0m      List the brokers of this machine, and who is signed in to each
   \x1b[1mswitch\x1b[0m      Make a broker the default
+
+\x1b[1;4mThe agent of this machine:\x1b[0m
+  \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and the tunnels registered on it
+  \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
+  \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
 
 \x1b[1;4mOptions:\x1b[0m
 {options}
