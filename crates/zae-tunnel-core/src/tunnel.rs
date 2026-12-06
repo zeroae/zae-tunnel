@@ -290,9 +290,9 @@ pub enum Event {
     /// agent's core says it too, and only of a stream it had let through whose grant then
     /// ran out.
     Refused { stream: StreamId, reason: Refusal },
-    /// The session is gone or was ended, and the stream with it. What came in can still
-    /// be read.
-    SessionLost(StreamId),
+    /// The session is gone or was ended, and the stream with it, for the reason that the
+    /// [`Event::Ended`] after it gives too. What came in can still be read.
+    SessionLost { stream: StreamId, error: Error },
     /// The connection closed or is dead, and another is wanted now, as
     /// [`session::Event::Reconnect`] says.
     Reconnect,
@@ -760,7 +760,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                     let error = self.ended.take()?;
                     if let Some(streams) = &mut self.streams {
                         if let Error::Session(_) | Error::Closed = error {
-                            let lost = streams.all().map(Event::SessionLost);
+                            let lost = streams.all().map(|stream| Event::SessionLost {
+                                stream,
+                                error: error.clone(),
+                            });
                             self.events.extend(lost);
                         }
                         streams.abandon();

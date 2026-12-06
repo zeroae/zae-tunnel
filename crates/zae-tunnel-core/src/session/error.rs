@@ -16,7 +16,16 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::ChannelClosed(output) => write!(formatter, "the channel was closed: {output}"),
+            // AWS closes the channel of a session that ended in AWS: one that somebody
+            // terminated, as the broker does each of a tunnel it removes, with no words
+            // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 10), or whose
+            // agent ended it (fact 9).
+            Error::ChannelClosed(output) if output.is_empty() => {
+                write!(formatter, "the session was terminated in AWS")
+            }
+            Error::ChannelClosed(output) => {
+                write!(formatter, "the session was terminated in AWS: {output}")
+            }
             Error::HandshakeFailed(reason) => write!(formatter, "the handshake failed: {reason}"),
             Error::HandshakeTimedOut => write!(formatter, "the handshake took too long"),
             Error::Lost => write!(formatter, "the session is gone"),

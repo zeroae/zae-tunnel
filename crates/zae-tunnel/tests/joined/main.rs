@@ -1285,6 +1285,112 @@ async fn a_stream_whose_session_is_gone_says_so_at_both_ends() {
 }
 
 #[tokio::test]
+async fn a_stream_whose_tunnel_is_removed_says_that_its_session_was_terminated() {
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+    let (link, mut driver, mut socket) = ends.bypassing(Some("echo")).await;
+    let happened = driver.next(Some(&mut socket)).await;
+    let opened = matches!(happened, Happened::Event(tunnel::Event::Open { .. }));
+    assert!(opened, "{happened:?}");
+    let mut stream = link.open("echo").unwrap();
+    let mut answer = [0; 5];
+    let echoed = async {
+        stream.write_all(b"hello").await.unwrap();
+        stream.read_exact(&mut answer).await.unwrap();
+    };
+    driving(&mut driver, &mut socket, echoed).await;
+    assert_eq!(&answer, b"hello");
+
+    driver.handle(tunnel::Input::Message(terminated().into()));
+
+    let ended = ended(&mut driver, &mut socket).await;
+    let said = "the session was terminated in AWS";
+    assert_eq!(ended.to_string(), said);
+    let error = stream.read(&mut answer).await.unwrap_err();
+    assert_eq!(
+        StreamError::of(&error),
+        Some(&StreamError::Lost(said.into()))
+    );
+}
+
+#[tokio::test]
+async fn a_stream_of_a_session_that_its_client_closed_says_so() {
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+    let (link, mut driver, mut socket) = ends.bypassing(Some("echo")).await;
+    let happened = driver.next(Some(&mut socket)).await;
+    let opened = matches!(happened, Happened::Event(tunnel::Event::Open { .. }));
+    assert!(opened, "{happened:?}");
+    let mut stream = link.open("echo").unwrap();
+    let mut answer = [0; 5];
+    let echoed = async {
+        stream.write_all(b"hello").await.unwrap();
+        stream.read_exact(&mut answer).await.unwrap();
+    };
+    driving(&mut driver, &mut socket, echoed).await;
+
+    link.close();
+
+    ended(&mut driver, &mut socket).await;
+    let error = stream.read(&mut answer).await.unwrap_err();
+    let said = StreamError::Lost("this end closed it".into());
+    assert_eq!(StreamError::of(&error), Some(&said));
+}
+
+/// Carries a session until it ends, and says why.
+async fn ended(
+    driver: &mut zae_tunnel_native::driver::Driver,
+    socket: &mut zae_tunnel_native::WebSocket,
+) -> tunnel::Error {
+    let ended = async {
+        loop {
+            if let Happened::Ended(error) = driver.next(Some(&mut *socket)).await {
+                return error;
+            }
+        }
+    };
+    let ended = timeout(Duration::from_secs(20), ended).await;
+    ended.expect("the session does not end")
+}
+
+/// Carries a session until something is done. A driver's turn may be dropped.
+async fn driving<T>(
+    driver: &mut zae_tunnel_native::driver::Driver,
+    socket: &mut zae_tunnel_native::WebSocket,
+    done: impl Future<Output = T>,
+) -> T {
+    let done = timeout(Duration::from_secs(20), done);
+    tokio::pin!(done);
+    loop {
+        tokio::select! {
+            done = &mut done => return done.expect("it is not done"),
+            _ = driver.next(Some(socket)) => {}
+        }
+    }
+}
+
+/// What AWS's service sends a session's client as the session is terminated, as the broker
+/// terminates each session of a tunnel that it removes (`removal` in
+/// `crates/zae-tunnel-broker/src/lib.rs`): a `channel_closed` with no words
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 10). The rest of the payload
+/// is as AWS sent one to an agent of ours (`CLOSED` in
+/// `crates/zae-tunnel-core/tests/control.rs`); nobody checks the digest.
+fn terminated() -> Vec<u8> {
+    let payload = br#"{"MessageType":"channel_closed","SchemaVersion":1,"SessionId":"session-1","Output":""}"#;
+    let mut message = 116u32.to_be_bytes().to_vec();
+    message.extend(format!("{:<32}", "channel_closed").bytes());
+    message.extend(1u32.to_be_bytes());
+    message.extend(zae_tunnel_native::driver::now().get().to_be_bytes());
+    // Its sequence number and its flags, its id, its digest and the type of its payload.
+    message.extend([0; 16]);
+    message.extend([7; 16]);
+    message.extend([0; 36]);
+    message.extend(u32::try_from(payload.len()).unwrap().to_be_bytes());
+    message.extend(payload);
+    message
+}
+
+#[tokio::test]
 async fn the_end_of_an_app_is_the_end_of_its_stream() {
     let ends = Ends::start().await;
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();

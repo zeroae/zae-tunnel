@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, and fact 9 from 09:13Z to 09:15Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
 
 ## 1. AWS keeps a session live while the agent holds its data channel
 
@@ -117,6 +117,16 @@ AWS ends the session within tens of milliseconds of the agent's `Terminating`: i
 **Beyond AWS's documentation.** No AWS page describes what the agent and the service send each other on a data channel: `agent_session_state` is known from AWS's agent and from measuring, as the agent's own calls are (fact 5).
 
 **Relied on by** `Server::end` in `crates/zae-tunnel-agent/src/server.rs`, which takes a send of `Terminating` that went through as AWS told, since nothing else can say so, and says that such a send may still have been lost.
+
+## 10. TerminateSession tells the session's client with a `channel_closed` that has no words
+
+A client of ours whose session somebody terminates, as the broker does each of a tunnel that it removes, is told on its own channel, at once: AWS sends it `channel_closed` with an empty `Output`, and the client does not resume. The agent's side of the same session ends as one that is gone.
+
+**Measured.** On 2026-12-06 at 10:07Z, against the test deployment, with the full list's `lost` check (`node scripts/examples/run.mjs --full --only lost`, `scripts/examples/full.mjs`) built from commit 499b1ae of #145. The Rust example held a stream to the echo of a fresh tunnel, and `aws ssm terminate-session` ended its session from outside (`zae-tunnel-test-broker-lese2eqzyapnj2szy9zayg5uuu`). The stream ended 2 seconds later with `session lost: the session was terminated in AWS`, the words that build gives only a `channel_closed` whose `Output` is empty; a resume that the broker refused would have said `the session is gone`. The agent logged `a session ended: the session is gone`. The next connection started a fresh session and worked. Two sessions were started in all, and the run left no tunnel, managed node or live session. The same two quiet sessions of #118, whose tunnel another run removed, ended with no resume too (https://github.com/zeroae/zae-tunnel/issues/118#issuecomment-7448490102).
+
+**Beyond AWS's documentation.** [TerminateSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_TerminateSession.html) says it "permanently ends a session and closes the data connection between the Session Manager client and SSM Agent", and nothing of what the client is sent. No AWS page describes `channel_closed`.
+
+**Relied on by** the words of `session::Error::ChannelClosed` in `crates/zae-tunnel-core/src/session/error.rs`, and by the message with which the joined tests end a session as a removal does: `terminated` in `crates/zae-tunnel/tests/joined/main.rs` and in `packages/zae-tunnel/test/stand-in.mjs`.
 
 ## Not measured
 

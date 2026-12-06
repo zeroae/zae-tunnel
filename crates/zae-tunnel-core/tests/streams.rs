@@ -666,7 +666,11 @@ fn a_client_that_ends_the_session_tells_the_agent_and_both_lose_their_streams() 
 
     for end in [End::Client, End::Agent] {
         let core = cores.core(end);
-        let ended = [Event::SessionLost(stream), Event::Ended(Error::Closed)];
+        let lost = Event::SessionLost {
+            stream,
+            error: Error::Closed,
+        };
+        let ended = [lost, Event::Ended(Error::Closed)];
         assert_eq!(core.events, ended, "{end:?}");
         assert_eq!((core.outgoing.len(), core.next_call), (0, None));
         assert_eq!(core.write(now, stream, b"."), Err(CallError::NoChannel));
@@ -932,7 +936,18 @@ fn what_came_in_is_put_out_and_can_be_read_though_the_session_ended() {
     cores.agent.events.clear();
     cores.agent.handle(cores.now, Input::Message(closed));
     let events = &cores.agent.events[..];
-    assert!(matches!(events, [Event::SessionLost(lost), Event::Ended(_)] if *lost == stream));
+    // The stream says why, in the words of the end.
+    let [
+        Event::SessionLost {
+            stream: lost,
+            error,
+        },
+        Event::Ended(ended),
+    ] = events
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!((*lost, error), (stream, ended));
 
     cores.agent.read(cores.now, stream);
     assert_eq!(cores.agent.read[&stream], b"the last words");

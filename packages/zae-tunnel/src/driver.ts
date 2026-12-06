@@ -212,7 +212,7 @@ export class Driver {
       case "session_lost":
         this.#streams
           .get(event.stream)
-          ?.over(new TunnelError("session lost", "the session is gone"));
+          ?.over(new TunnelError("session lost", words(event.why)));
         return;
     }
   }

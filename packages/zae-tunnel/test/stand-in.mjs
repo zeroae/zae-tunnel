@@ -485,6 +485,16 @@ export class Deployment {
     for (const session of [...this.served.keys()]) this.#end(session);
   }
 
+  /**
+   * Each session is terminated, as the broker terminates each of a tunnel that it removes,
+   * and AWS tells its client so.
+   */
+  terminateSessions() {
+    for (const [session, served] of [...this.served]) {
+      served.ws.send(terminated(session), () => this.#end(session));
+    }
+  }
+
   async stop() {
     this.endSessions();
     for (const ws of this.#sockets.clients) ws.terminate();
@@ -492,4 +502,31 @@ export class Deployment {
     this.#server.closeAllConnections();
     await new Promise((resolve) => this.#server.close(resolve));
   }
+}
+
+/**
+ * What AWS's service sends a session's client as the session is terminated: a
+ * `channel_closed` with no words (`docs/research/2026-12-04-aws-session-behaviour.md`,
+ * fact 10), shaped as `terminated` in `crates/zae-tunnel/tests/joined/main.rs` is. Nobody
+ * checks the digest.
+ */
+function terminated(session) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      MessageType: "channel_closed",
+      SchemaVersion: 1,
+      SessionId: session,
+      Output: "",
+    }),
+  );
+  const header = Buffer.alloc(120);
+  header.writeUInt32BE(116, 0);
+  header.write("channel_closed".padEnd(32), 4, "ascii");
+  header.writeUInt32BE(1, 36);
+  header.writeBigUInt64BE(BigInt(Date.now()), 40);
+  // Its sequence number and its flags are 0, its id is 7s, and its digest and the type
+  // of its payload are 0.
+  header.fill(7, 64, 80);
+  header.writeUInt32BE(payload.length, 116);
+  return Buffer.concat([header, payload]);
 }
