@@ -1,62 +1,26 @@
 #!/bin/sh
 # PROTOTYPE. Usage: ./session <a|b|c|d>. Runs a short sample session of one shape.
 here=$(cd "$(dirname "$0")" && pwd)
-z() { printf '\n$ zae-tunnel %s\n' "$*"; "$here/try" "$shape" "$@" 2>&1; }
-shape=$1
-case $shape in
-a)
-  z login https://tunnel.example.org --name lab
-  z status
-  z list
-  z list --broker home
-  z new garage --broker home
-  z connect desk/web 5432:desk/db
-  z use home
-  z delete desk --broker home
-  echo; echo "# on the box"
-  z register
-  z map list
-  z map add nas photos 8081 --plain-access on
-  z unregister desk
-  z unregister desk@home
-  z service install ;;
-b)
-  z auth login https://tunnel.example.org --name lab
-  z auth whoami
-  z auth whoami --broker home
+  z auth login tunnel.example.org
+  z auth login abc123.execute-api.us-east-1.amazonaws.com --name lab
   z auth list
-  z tunnel list
-  z tunnel list --broker home
-  z tunnel create garage --broker home
-  z tunnel connect desk
-  z tunnel connect desk web db:5432
-  z auth switch home
-  z tunnel delete desk --broker home
-  echo; echo "# on the box"
-  z box register
-  z box list
-  z box mapping add nas photos 8081 --plain-access on
-  z box unregister desk
-  z box unregister desk@home
-  z box service install ;;
-d)
-  z auth login https://tunnel.example.org --name lab
   z auth whoami
-  z auth whoami --broker home
-  z auth list
+  z auth whoami home
   z list
-  z list --broker home
-  z create garage --broker home
+  z list home
+  z create garage
+  z create home/garage
   z connect desk
-  z connect desk web db:5432
+  z connect home/nas web files:4450
+  z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web
+  z delete home/desk
   z auth switch home
-  z delete desk --broker home
   echo; echo "# on the box"
   z box register
   z box list
   z box mapping add nas photos 8081 --plain-access on
   z box unregister desk
-  z box unregister desk@home
+  z box unregister home/desk
   z box service install ;;
 c)
   z login https://tunnel.example.org --name lab

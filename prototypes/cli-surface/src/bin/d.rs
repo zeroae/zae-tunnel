@@ -1,15 +1,27 @@
-//! PROTOTYPE. Shape D: shape B with the tunnel's commands a layer higher, since the
-//! program is already named for the tunnel. `auth` and `box` stay nouns, and `auth` holds what `broker` did.
-//! `connect` is `connect TUNNEL [MAPPING[:PORT]]...`: one tunnel a process, and every
-//! mapping of it where none is named.
+//! PROTOTYPE. Shape D: the tunnel's commands at the top, `auth` and `box` as nouns, and a
+//! tunnel named [BROKER/]TUNNEL everywhere, as gh names a repository [HOST/]OWNER/REPO.
+//! A broker is its host (`tunnel.dev.zeroae.com`) or the name given at login (`home`).
+//! There is no --broker: the name carries it, and a bare name is the default broker's.
 use clap::{Parser, Subcommand};
 use cli_surface_prototype::*;
 
+const AFTER: &str = "A tunnel is named [BROKER/]TUNNEL, as in desk, home/desk or tunnel.dev.zeroae.com/desk.
+With no broker it is the default broker's, which `auth switch` chooses.
+
+Environment:
+  ZAE_TUNNEL_BROKER      The broker of a tunnel named with none, in place of the default
+  ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in
+  ZAE_TUNNEL_BROWSER     The program run with the address to open";
+
 #[derive(Parser)]
-#[command(name = "zae-tunnel", bin_name = "zae-tunnel", about = "Reaches a local port on a box through a tunnel in your own AWS account", after_help = ENVIRONMENT)]
+#[command(name = "zae-tunnel", bin_name = "zae-tunnel", about = "Reaches a local port on a box through a tunnel in your own AWS account", after_help = AFTER)]
 struct Cli {
-    #[command(flatten)]
-    g: Globals,
+    /// Print what a command finds as JSON
+    #[arg(long, global = true)]
+    json: bool,
+    /// Say more of what is done
+    #[arg(short, long, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     c: C,
 }
@@ -19,18 +31,24 @@ enum C {
     /// Sign in to brokers and out of them, and choose the default
     #[command(subcommand)]
     Auth(Auth),
-    /// List your tunnels and their mappings
+    /// List your tunnels at every broker, by their full names
     List {
-        /// Of every broker
-        #[arg(long)]
-        all: bool,
+        /// Of this broker alone
+        broker: Option<String>,
     },
     /// Make a tunnel, and print the code that registers it on a box
-    Create { tunnel: String },
+    Create {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+    },
     /// Remove a tunnel of yours: its sessions end, and its box serves it no more
-    Delete { tunnel: String },
+    Delete {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+    },
     /// Open ports of this machine that lead to a tunnel's mappings, until stopped
     Connect {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         /// MAPPING, or MAPPING:PORT for a port of your choice. None: every mapping
         #[arg(value_name = "MAPPING[:PORT]")]
@@ -48,19 +66,24 @@ enum C {
 enum Auth {
     /// Sign in to a broker through your browser
     Login {
-        /// The broker's URL. Without it: sign in again to the chosen broker
-        url: Option<String>,
-        /// What to call the broker on this machine [default: the first label of its host]
+        /// The broker's host or URL, as in tunnel.example.com. Without it: the default broker, again
+        broker: Option<String>,
+        /// A shorter name for the broker on this machine, to use in place of its host
         #[arg(long)]
         name: Option<String>,
     },
     /// Sign out of a broker
     Logout {
+        /// [default: the default broker]
+        broker: Option<String>,
         #[arg(long)]
         all: bool,
     },
-    /// Say who is signed in to the broker in use
-    Whoami,
+    /// Say who is signed in to a broker
+    Whoami {
+        /// [default: the default broker]
+        broker: Option<String>,
+    },
     /// List the brokers of this machine, and who is signed in to each
     List,
     /// Make a broker the default
@@ -74,10 +97,10 @@ enum BoxC {
     /// Run the tunnels registered on this box, until stopped
     Run,
     /// List the tunnels of this box and their mappings
-    List { tunnel: Option<String> },
+    List,
     /// Remove a tunnel from this box, through its broker
     Unregister {
-        /// TUNNEL, or TUNNEL@BROKER where two share a name
+        #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
     },
     /// Decide what the tunnels of this box lead to
@@ -92,6 +115,7 @@ enum BoxC {
 enum Mapping {
     /// Add a mapping to a tunnel of this box
     Add {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
         target: String,
@@ -100,6 +124,7 @@ enum Mapping {
     },
     /// Change a mapping's target, or its plain access
     Set {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
         target: Option<String>,
@@ -107,7 +132,11 @@ enum Mapping {
         plain_access: Option<Switch>,
     },
     /// Remove a mapping
-    Remove { tunnel: String, name: String },
+    Remove {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -117,17 +146,34 @@ enum Service {
 }
 
 fn main() {
-    let Cli { g, c } = Cli::parse();
+    let Cli { json, verbose, c } = Cli::parse();
+    let at = |broker: Option<String>| Globals { broker, json, verbose };
     match c {
-        C::Auth(Auth::Login { url, name }) => login(&g, url.as_deref(), name.as_deref(), false),
-        C::Auth(Auth::Logout { all }) => logout(&g, all),
-        C::Auth(Auth::Whoami) => whoami(&g),
-        C::Auth(Auth::List) => status(&g),
+        C::Auth(Auth::Login { broker: Some(b), name }) => {
+            let url = if b.starts_with("https://") { b } else { format!("https://{b}") };
+            println!("would: open the browser to sign in to {url}");
+            match name {
+                Some(n) => println!("would: keep the sign-in. Its tunnels are {n}/TUNNEL, or {}/TUNNEL", url.trim_start_matches("https://")),
+                None => println!("would: keep the sign-in. Its tunnels are {}/TUNNEL", url.trim_start_matches("https://")),
+            }
+            println!("       (the default broker stays as it is; a first broker would become the default)");
+        }
+        C::Auth(Auth::Login { broker: None, name }) => login(&at(None), None, name.as_deref(), false),
+        C::Auth(Auth::Logout { broker, all }) => logout(&at(broker), all),
+        C::Auth(Auth::Whoami { broker }) => whoami_fq(&at(broker)),
+        C::Auth(Auth::List) => status_fq(),
         C::Auth(Auth::Switch { broker }) => use_broker(&broker),
-        C::List { all } => tunnels(&g, all),
-        C::Create { tunnel } => new_tunnel(&g, &tunnel),
-        C::Delete { tunnel } => delete_tunnel(&g, &tunnel),
+        C::List { broker } => tunnels_fq(broker.as_deref()),
+        C::Create { tunnel } => {
+            let (b, t) = qualified(&tunnel);
+            new_tunnel(&at(b), &t)
+        }
+        C::Delete { tunnel } => {
+            let (b, t) = qualified(&tunnel);
+            delete_tunnel(&at(b), &t)
+        }
         C::Connect { tunnel, mappings, address } => {
+            let (b, tunnel) = qualified(&tunnel);
             let parsed: Vec<_> = if mappings.is_empty() {
                 vec![(tunnel.clone(), None, None)]
             } else {
@@ -139,16 +185,32 @@ fn main() {
                     })
                     .collect()
             };
-            connect(&g, &address, &parsed)
+            connect(&at(b), &address, &parsed)
         }
         C::Box_(BoxC::Register) => register(),
-        C::Box_(BoxC::Run) => run(),
-        C::Box_(BoxC::List { tunnel }) => box_list(tunnel.as_deref()),
-        C::Box_(BoxC::Unregister { tunnel }) => unregister(&tunnel),
-        C::Box_(BoxC::Mapping(Mapping::Add { tunnel, name, target, plain_access })) => mapping_add(&tunnel, &name, &target, on(plain_access)),
-        C::Box_(BoxC::Mapping(Mapping::Set { tunnel, name, target, plain_access })) => mapping_set(&tunnel, &name, target.as_deref(), on(plain_access)),
-        C::Box_(BoxC::Mapping(Mapping::Remove { tunnel, name })) => mapping_remove(&tunnel, &name),
+        C::Box_(BoxC::Run) => {
+            println!("would: run every tunnel registered on this box, of every broker, until stopped:");
+            box_list_fq()
+        }
+        C::Box_(BoxC::List) => box_list_fq(),
+        C::Box_(BoxC::Unregister { tunnel }) => box_unregister_fq(&tunnel),
+        C::Box_(BoxC::Mapping(Mapping::Add { tunnel, name, target, plain_access })) => {
+            box_act(&tunnel, &format!("add mapping `{name}` -> {target}{} to", plain(plain_access)))
+        }
+        C::Box_(BoxC::Mapping(Mapping::Set { tunnel, name, target, plain_access })) => box_act(
+            &tunnel,
+            &format!("change mapping `{name}`{}{} of", target.map(|t| format!(" to lead to {t}")).unwrap_or_default(), plain(plain_access)),
+        ),
+        C::Box_(BoxC::Mapping(Mapping::Remove { tunnel, name })) => box_act(&tunnel, &format!("remove mapping `{name}` from")),
         C::Box_(BoxC::Service(Service::Install)) => service(true),
         C::Box_(BoxC::Service(Service::Uninstall)) => service(false),
+    }
+}
+
+fn plain(s: Option<Switch>) -> &'static str {
+    match on(s) {
+        Some(true) => ", with plain access ON,",
+        Some(false) => ", with plain access off,",
+        None => "",
     }
 }

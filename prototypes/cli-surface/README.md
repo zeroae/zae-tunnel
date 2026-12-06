@@ -23,5 +23,8 @@ The same in all three: `--broker <name|URL>`, `ZAE_TUNNEL_BROKER`, a stored defa
 share a name.
 
 Shape D (after the owner tried the three, 2026-12-05) is B with the tunnel's commands a
-layer higher: `list`, `create`, `delete`, `connect desk web db:5432`, beside `auth login|logout|whoami|list|switch` (which
-holds what `broker` did) and `box …`.
+layer higher (`list`, `create`, `delete`, `connect`), `broker` folded into `auth`
+(`login|logout|whoami|list|switch`), and a tunnel named `[BROKER/]TUNNEL` everywhere, as
+`gh` names a repository `[HOST/]OWNER/REPO`. A broker is its host, or the name given at
+login. It has no `--broker`: the name carries the broker, and a bare name is the default
+broker's. On a box, which has no default, a bare name works where it is the only one.

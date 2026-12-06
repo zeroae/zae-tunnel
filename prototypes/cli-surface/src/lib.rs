@@ -52,7 +52,7 @@ pub const ENVIRONMENT: &str = "Environment:
   ZAE_TUNNEL_BROWSER     The program run with the address to open";
 
 fn find(given: &str) -> &'static Broker {
-    BROKERS.iter().find(|b| b.name == given || b.url == given).unwrap_or_else(|| {
+    BROKERS.iter().find(|b| b.name == given || b.url == given || host(b) == given).unwrap_or_else(|| {
         eprintln!("error: no broker `{given}` on this machine. Known: work, home. Sign in to another with its URL.");
         std::process::exit(1)
     })
@@ -61,7 +61,7 @@ fn find(given: &str) -> &'static Broker {
 /// Flag, then environment, then the stored default.
 fn resolve(g: &Globals) -> &'static Broker {
     let (broker, why) = match (&g.broker, std::env::var("ZAE_TUNNEL_BROKER").ok()) {
-        (Some(flag), _) => (find(flag), "from --broker"),
+        (Some(flag), _) => (find(flag), "named on the command"),
         (None, Some(env)) if !env.is_empty() => (find(&env), "from ZAE_TUNNEL_BROKER"),
         _ => (find(DEFAULT), "the stored default"),
     };
@@ -299,4 +299,101 @@ pub enum Switch {
 }
 pub fn on(s: Option<Switch>) -> Option<bool> {
     s.map(|s| matches!(s, Switch::On))
+}
+
+// ---- Shape D's fully qualified names: [BROKER/]TUNNEL. A broker is its host, or the
+// ---- name it was given at login.
+
+pub fn host(b: &Broker) -> &'static str {
+    b.url.trim_start_matches("https://")
+}
+
+/// How shape D shows a broker: the name given at login, where one was, or else its host.
+pub fn shown(b: &Broker) -> &'static str {
+    if b.name == "home" { "home" } else { host(b) }
+}
+
+/// Splits [BROKER/]TUNNEL.
+pub fn qualified(given: &str) -> (Option<String>, String) {
+    match given.rsplit_once('/') {
+        Some((b, t)) => (Some(b.to_string()), t.to_string()),
+        None => (None, given.to_string()),
+    }
+}
+
+pub fn whoami_fq(g: &Globals) {
+    let b = resolve(g);
+    println!("{} at {}", b.person, shown(b));
+}
+
+pub fn status_fq() {
+    println!("  BROKER                                              NAME  SIGNED IN AS");
+    for b in BROKERS {
+        let mark = if b.name == DEFAULT { "*" } else { " " };
+        let name = if shown(b) == host(b) { "-" } else { b.name };
+        println!("{mark} {:<51} {:<5} {}", host(b), name, b.person);
+    }
+    println!("\n* the default: a tunnel named with no broker is one of this broker's");
+}
+
+pub fn tunnels_fq(only: Option<&str>) {
+    let only = only.map(find);
+    println!("  {:<30} {:<8} MAPPINGS", "TUNNEL", "STATE");
+    for b in BROKERS {
+        if only.is_some_and(|o| o.name != b.name) {
+            continue;
+        }
+        for (tunnel, online, mappings) in b.tunnels {
+            let mark = if b.name == DEFAULT { "*" } else { " " };
+            let state = if *online { "online" } else { "offline" };
+            let names: Vec<&str> = mappings.iter().map(|m| m.0).collect();
+            println!("{mark} {:<30} {:<8} {}", format!("{}/{tunnel}", shown(b)), state, names.join(", "));
+        }
+    }
+    println!("\n* of the default broker: its tunnels can be named without it, as in `desk`");
+}
+
+fn box_find_fq(given: &str) -> Option<(&'static str, &'static Broker)> {
+    let (broker, name) = qualified(given);
+    let broker = broker.map(|b| find(&b));
+    let found: Vec<_> = ON_BOX
+        .iter()
+        .filter(|(t, b)| *t == name && broker.is_none_or(|x| x.name == *b))
+        .map(|(t, b)| (*t, find(b)))
+        .collect();
+    match found.as_slice() {
+        [one] => Some(*one),
+        [] => {
+            eprintln!("error: no tunnel `{given}` is registered on this box");
+            None
+        }
+        many => {
+            let names: Vec<String> = many.iter().map(|(t, b)| format!("{}/{t}", shown(b))).collect();
+            eprintln!("error: this box has {} tunnels named `{name}`. Say which: {}", many.len(), names.join(" or "));
+            None
+        }
+    }
+}
+
+pub fn box_list_fq() {
+    println!("{:<30} {:<8} {:<20} PLAIN ACCESS", "TUNNEL", "MAPPING", "TARGET");
+    for (t, b) in ON_BOX {
+        let broker = find(b);
+        for (m, target) in broker.tunnels.iter().find(|x| x.0 == *t).unwrap().2 {
+            println!("{:<30} {:<8} {:<20} off", format!("{}/{t}", shown(broker)), m, target);
+        }
+    }
+    println!("\n(a box has no default broker: a bare name works where only one tunnel here has it)");
+}
+
+pub fn box_act(tunnel: &str, what: &str) {
+    if let Some((t, b)) = box_find_fq(tunnel) {
+        would(&format!("{what} `{}/{t}` on this box", shown(b)));
+    }
+}
+
+pub fn box_unregister_fq(tunnel: &str) {
+    if let Some((t, b)) = box_find_fq(tunnel) {
+        would(&format!("remove `{}/{t}` through its broker, then its keys from this box", shown(b)));
+    }
 }
