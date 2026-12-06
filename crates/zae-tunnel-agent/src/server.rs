@@ -296,9 +296,9 @@ impl Server {
 
     /// Ends a session, whose streams have what came in, and whose client id is the one its
     /// channels were asked for with. Unless it is over, AWS is told of it over its channel,
-    /// or over another where it has none or that one fails: nobody else tells AWS, which
-    /// keeps it live meanwhile (`docs/research/2026-12-04-aws-session-behaviour.md`, fact
-    /// 1).
+    /// or over another where it has none or that one fails, asked for as often as a
+    /// session's first channel is: nobody else tells AWS, which keeps it live meanwhile
+    /// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1).
     pub(crate) async fn end(
         &self,
         (session_id, client_id): (&str, &str),
@@ -311,53 +311,48 @@ impl Server {
             if over {
                 return;
             }
-            while let Some(channel) = self.last_channel(&mut connection).await {
-                let (mut socket, carried) = match channel {
-                    LastChannel::Carried(socket) => (socket, true),
-                    LastChannel::Opened { mut socket, token } => {
-                        let open = session::reopening(
-                            &self.instance_id,
-                            client_id,
-                            &token,
-                            &mut driver::random,
-                        );
-                        if socket.send(open).await.is_err() {
-                            socket.close().await;
+            let mut backoff = Backoff::new(self.settings.retry);
+            for attempt in 1..=ATTEMPTS {
+                match connection.last_channel().await {
+                    Ok(channel) => {
+                        if self.say_ended(channel, (session_id, client_id)).await {
                             return;
                         }
-                        sleep(self.settings.settle).await;
-                        (socket, false)
                     }
-                };
-                let frame = session::terminating(driver::now(), session_id, &mut driver::random);
-                let told = socket.send(frame).await.is_ok();
-                if told {
-                    sleep(self.settings.settle).await;
+                    Err(NotReopened::Gone) => return,
+                    Err(NotReopened::NotNow) => {}
                 }
-                socket.close().await;
-                // The channel that it was carried over may be what failed.
-                if told || !carried {
-                    return;
+                if attempt < ATTEMPTS {
+                    wait(backoff.next(self.settings.unreachable)).await;
                 }
             }
         };
         tokio::join!(timeout(DRAINING, drained), ended).0.ok();
     }
 
-    /// A channel to end a session on, asked for as often as its first channel is.
-    async fn last_channel(&self, connection: &mut Connection<'_>) -> Option<LastChannel> {
-        let mut backoff = Backoff::new(self.settings.retry);
-        let mut attempt = 1;
-        loop {
-            match connection.last_channel().await {
-                Ok(channel) => return Some(channel),
-                Err(NotReopened::NotNow) if attempt < ATTEMPTS => {
-                    attempt += 1;
-                    wait(backoff.next(self.settings.unreachable)).await;
+    /// Tells AWS over a channel that a session ended, and whether it could. A channel
+    /// opened only for that is opened as any further one is first.
+    async fn say_ended(&self, channel: LastChannel, (session_id, client_id): (&str, &str)) -> bool {
+        let mut socket = match channel {
+            LastChannel::Carried(socket) => socket,
+            LastChannel::Opened { mut socket, token } => {
+                let open =
+                    session::reopening(&self.instance_id, client_id, &token, &mut driver::random);
+                if socket.send(open).await.is_err() {
+                    socket.close().await;
+                    return false;
                 }
-                Err(_) => return None,
+                sleep(self.settings.settle).await;
+                socket
             }
+        };
+        let frame = session::terminating(driver::now(), session_id, &mut driver::random);
+        let told = socket.send(frame).await.is_ok();
+        if told {
+            sleep(self.settings.settle).await;
         }
+        socket.close().await;
+        told
     }
 
     /// What came of asking for another channel, where `refused` says since when AWS has

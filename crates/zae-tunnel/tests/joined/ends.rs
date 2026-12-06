@@ -75,6 +75,8 @@ pub struct Inner {
     pub keys_fail: usize,
     /// How many of the agent's further channels it fails, from now, once they connect.
     pub channels_fail: usize,
+    /// How many of them it gives the agent, from now, and then loses at once.
+    pub channels_lost: usize,
     /// Nobody is at the other end of a session.
     pub unserved: bool,
     /// The number of the key that it signs with, and of those that it shows.
@@ -191,6 +193,7 @@ impl Ends {
             keys_asked: 0,
             keys_fail: 0,
             channels_fail: 0,
+            channels_lost: 0,
             unserved: false,
             signs_with: 1,
             shows: vec![1],
@@ -589,11 +592,23 @@ impl Broker {
                 let socket = next.lock().await.recv().await;
                 let gone = zae_tunnel_agent::Error::Unreachable("it is over".into());
                 let socket = socket.ok_or(gone)?;
-                let mut state = broker.state();
-                if state.channels_fail > 0 {
-                    state.channels_fail -= 1;
-                    let failed = zae_tunnel_agent::Error::Unreachable("it failed".into());
-                    return Err(failed);
+                let lost = {
+                    let mut state = broker.state();
+                    if state.channels_fail > 0 {
+                        state.channels_fail -= 1;
+                        let failed = zae_tunnel_agent::Error::Unreachable("it failed".into());
+                        return Err(failed);
+                    }
+                    let lost = state.channels_lost > 0;
+                    if lost {
+                        state.channels_lost -= 1;
+                        state.drops.send_modify(|drops| *drops += 1);
+                    }
+                    lost
+                };
+                if lost {
+                    // Its connection is gone before the agent sends anything on it.
+                    sleep(Duration::from_millis(50)).await;
                 }
                 Ok((socket, "the-agents-token".to_owned()))
             }

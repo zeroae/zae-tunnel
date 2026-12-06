@@ -745,6 +745,17 @@ async fn an_agent_that_ends_a_plain_session_asks_again_where_the_channel_it_was_
     assert_aws_told_on_another(&ends).await;
 }
 
+#[tokio::test]
+async fn an_agent_that_ends_a_plain_session_asks_again_where_the_channel_it_opened_is_lost() {
+    let ends = Ends::with(unheard_for(Duration::from_secs(1))).await;
+    let plain = ended_while_its_channel_is_lost(&ends).await;
+
+    ends.state().channels_lost = 1;
+    let _lost = ends.connect_to(&plain.id).await;
+    let _aws = ends.connect_to(&plain.id).await;
+    assert_aws_told_on_another(&ends).await;
+}
+
 /// A plain session whose box's network drops, and stays down for longer than its client
 /// may be away, so that the agent ends it while it has no channel for it.
 async fn ended_while_its_channel_is_lost(ends: &Ends) -> Plain {
@@ -772,9 +783,10 @@ async fn ended_while_its_channel_is_lost(ends: &Ends) -> Plain {
 async fn assert_aws_told_on_another(ends: &Ends) {
     ends.until("free", |state| state.served().is_empty()).await;
     let opens = opens_sent(ends);
-    assert_eq!(opens.len(), 2, "{opens:?}");
-    assert_eq!(opens[1]["TokenValue"], "the-agents-token");
-    assert_eq!(opens[1]["ClientId"], opens[0]["ClientId"]);
+    let (first, last) = (&opens[0], &opens[opens.len() - 1]);
+    assert!(opens.len() >= 2, "{opens:?}");
+    assert_eq!(last["TokenValue"], "the-agents-token");
+    assert_eq!(last["ClientId"], first["ClientId"]);
     assert_aws_told(ends);
 }
 
