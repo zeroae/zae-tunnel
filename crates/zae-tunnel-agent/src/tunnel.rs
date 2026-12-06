@@ -193,6 +193,8 @@ impl Tunnel {
         let mut told = None;
         let mut lowest = None;
         let mut sent = None;
+        // The broker's addresses as they were last kept.
+        let mut addresses = None;
         loop {
             // Who says what they are is gone, and the tunnel is about to stop.
             let current = services.wait_for(Option::is_some).await;
@@ -233,6 +235,13 @@ impl Tunnel {
                     {
                         lowest = Some(needed.clone());
                         self.say(Event::UpdateNeeded { lowest: needed });
+                    }
+                    // A broker of an earlier release names none.
+                    if !answer.addresses.is_empty()
+                        && addresses.as_ref() != Some(&answer.addresses)
+                        && self.node.keep_addresses(&answer.addresses).is_ok()
+                    {
+                        addresses = Some(answer.addresses);
                     }
                     services.changed().await
                 }

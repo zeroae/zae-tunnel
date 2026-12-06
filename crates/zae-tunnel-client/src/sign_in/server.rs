@@ -36,6 +36,9 @@ struct Document {
     /// session in it. A broker's first releases named none.
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
+    /// Every URL of the broker. A broker's first releases named none.
+    #[serde(default)]
+    addresses: Vec<String>,
     authorization_server: Metadata,
 }
 
@@ -76,6 +79,8 @@ pub(super) struct Server {
     /// Where the browser may come back to from there, each on `127.0.0.1`.
     signed_out: Vec<Url>,
     jwks_uri: Url,
+    /// Every URL of the broker, each an origin as a client writes it.
+    addresses: Vec<String>,
 }
 
 /// What the token endpoint gives.
@@ -102,6 +107,7 @@ impl Server {
     /// - Where the browser comes back to from a sign-out is on `127.0.0.1`, which is
     ///   where the program listens.
     /// - It takes the code grant of a public client with the S256 challenge.
+    /// - Each address of the broker is an origin and nothing else, `https` as above.
     pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
         let url = broker.join("/.well-known/zae-tunnel");
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
@@ -110,6 +116,7 @@ impl Server {
             client_id,
             scope,
             post_logout_redirect_uris,
+            addresses,
             authorization_server: metadata,
         } = serde_json::from_slice(&document)
             .map_err(|error| wrong(words(&error.to_string(), None)))?;
@@ -191,6 +198,19 @@ impl Server {
                 )),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let addresses = addresses
+            .iter()
+            .map(|text| {
+                let url = address("addresses", text)?;
+                let origin = url.origin().ascii_serialization();
+                match format!("{origin}/") == url.as_str() {
+                    true => Ok(origin),
+                    false => Err(wrong(
+                        "addresses has one that is more than an origin".into(),
+                    )),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
         // Below the issuer's own path: at Cognito every pool has the same origin.
         let pool = format!("{}/", issuer.path().trim_end_matches('/'));
@@ -228,6 +248,7 @@ impl Server {
             logout_endpoint,
             signed_out,
             jwks_uri,
+            addresses,
             issuer: metadata.issuer,
         })
     }
@@ -333,13 +354,27 @@ impl Server {
         Ok(address)
     }
 
-    /// A refresh token of this server's as it is kept.
+    /// A refresh token of this server's as it is kept, with the broker's addresses as
+    /// this server's document says them.
     pub(super) fn kept(&self, refresh_token: String) -> Kept {
         Kept {
             issuer: self.issuer.clone(),
             token_endpoint: self.token_endpoint.to_string(),
             client_id: self.client_id.clone(),
             refresh_token,
+            addresses: self.addresses.clone(),
+        }
+    }
+
+    /// Whether what is kept came from this server, whatever the broker's addresses were
+    /// then.
+    pub(super) fn gave(&self, kept: &Kept) -> bool {
+        Kept {
+            addresses: Vec::new(),
+            ..self.kept(kept.refresh_token.clone())
+        } == Kept {
+            addresses: Vec::new(),
+            ..kept.clone()
         }
     }
 

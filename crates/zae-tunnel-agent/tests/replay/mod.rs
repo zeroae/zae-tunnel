@@ -124,6 +124,9 @@ pub struct Inner {
     unheld: Option<(u16, Value)>,
     /// The lowest version of the agent, if not its own.
     lowest: Option<String>,
+    /// The broker's addresses, which a broker of this release answers a report with, and
+    /// the recordings are from before.
+    addresses: Option<Vec<String>>,
     replayed: HashSet<usize>,
     /// The public key and the fingerprint of each node.
     nodes: HashMap<String, (String, String)>,
@@ -222,6 +225,11 @@ impl Aws {
     /// Accepts no agent of a lower version.
     pub fn accept_from(&self, version: &str) {
         self.state().lowest = Some(version.to_owned());
+    }
+
+    /// Answers a report with these addresses of the broker.
+    pub fn broker_addresses(&self, addresses: &[&str]) {
+        self.state().addresses = Some(addresses.iter().map(|it| it.to_string()).collect());
     }
 
     /// Breaks every WebSocket.
@@ -403,6 +411,9 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
             // Whether or not AWS said so when it was recorded.
             if let Some(rotate) = names.get("UpdateKeyPair") {
                 body["UpdateKeyPair"] = rotate.clone();
+            }
+            if let Some(addresses) = names.get("addresses") {
+                body["addresses"] = addresses.clone();
             }
             body.to_string()
         }
@@ -703,6 +714,9 @@ impl Inner {
                 let lowest = self.lowest.as_deref();
                 let lowest = lowest.unwrap_or(env!("CARGO_PKG_VERSION"));
                 names.insert("lowest_agent_version", json!(lowest));
+                if let Some(addresses) = &self.addresses {
+                    names.insert("addresses", json!(addresses));
+                }
             }
             "POST control-channel" | "POST data-channel" => {
                 let token = self.make("token");

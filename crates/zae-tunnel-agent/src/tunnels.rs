@@ -14,6 +14,10 @@ use crate::{OwnList, error::words};
 /// The file of a tunnel's registration, in the tunnel's own folder.
 const REGISTRATION: &str = "registration.json";
 
+/// The file of the addresses of a tunnel's broker, in the tunnel's own folder. It is
+/// apart from the registration, which the node writes as it changes its keys.
+const ADDRESSES: &str = "addresses.json";
+
 /// A tunnel as it is kept: what its code said of it, and what proves to AWS that this
 /// device is its node. It is a secret, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +170,25 @@ impl Tunnels {
             Err(error) if error.kind() == io::ErrorKind::NotADirectory => Ok(None),
             Err(error) => Err(format!("{}: {error}", file.display())),
         }
+    }
+
+    /// Every address of a tunnel's broker, as its registration code gave them or its broker
+    /// answered the last report with: the broker is the same one under each (ADR 0006,
+    /// decision 2). None where they cannot be read, as of a broker that named none.
+    pub fn addresses(&self, id: &TunnelId) -> Vec<String> {
+        let file = self.folder.join(id.as_str()).join(ADDRESSES);
+        let text = fs::read(file).unwrap_or_default();
+        serde_json::from_slice(&text).unwrap_or_default()
+    }
+
+    /// Keeps the addresses of a tunnel's broker in place of those before. A tunnel whose
+    /// registration is gone, as after it was removed, is not written again.
+    pub(crate) fn keep_addresses(&self, id: &TunnelId, addresses: &[String]) -> io::Result<()> {
+        let folder = self.folder.join(id.as_str());
+        let file = folder.join(ADDRESSES);
+        let mut draft = Draft::beside(&folder.join(REGISTRATION))?;
+        draft.write(&serde_json::to_vec(addresses)?)?;
+        draft.keep(&file)
     }
 
     /// The device's list of a tunnel's services.
