@@ -65,7 +65,7 @@ fn resolve(g: &Globals) -> &'static Broker {
         (None, Some(env)) if !env.is_empty() => (find(&env), "from ZAE_TUNNEL_BROKER"),
         _ => (find(DEFAULT), "the stored default"),
     };
-    eprintln!("[broker: {} = {}, {why}]", broker.name, broker.url);
+    eprintln!("[broker: {}, {why}]", host(broker));
     broker
 }
 
@@ -126,7 +126,7 @@ pub fn whoami(g: &Globals) {
 
 pub fn use_broker(name: &str) {
     let b = find(name);
-    would(&format!("make `{}` ({}) the default broker, in place of `{DEFAULT}`", b.name, b.url));
+    would(&format!("make {} the default broker, in place of {}", host(b), host(find(DEFAULT))));
 }
 
 pub fn rename_broker(old: &str, new: &str) {
@@ -158,13 +158,13 @@ pub fn tunnels(g: &Globals, all: bool) {
 
 pub fn new_tunnel(g: &Globals, name: &str) {
     let b = resolve(g);
-    would(&format!("ask `{}` for a tunnel named `{name}` and print its one-use registration code", b.name));
+    would(&format!("ask {} for a tunnel named `{name}` and print its one-use registration code", host(b)));
     println!("       then, on the box:  zae-tunnel create   (and paste the code)");
 }
 
 pub fn delete_tunnel(g: &Globals, name: &str) {
     let b = resolve(g);
-    println!("Removing tunnel `{name}` of broker `{}` ({}).", b.name, b.url);
+    println!("Removing tunnel `{}/{name}`.", host(b));
     would("end its sessions, tell its box to serve it no more, and free its name");
 }
 
@@ -316,7 +316,7 @@ pub fn host(b: &Broker) -> &'static str {
 
 /// How shape D shows a broker: the name given at login, where one was, or else its host.
 pub fn shown(b: &Broker) -> &'static str {
-    if b.name == "home" { "home" } else { host(b) }
+    host(b)
 }
 
 /// Splits [BROKER/]TUNNEL.
@@ -333,11 +333,10 @@ pub fn whoami_fq(g: &Globals) {
 }
 
 pub fn status_fq() {
-    println!("  BROKER                                              NAME  SIGNED IN AS");
+    println!("  {:<51} SIGNED IN AS", "BROKER");
     for b in BROKERS {
         let mark = if b.name == DEFAULT { "*" } else { " " };
-        let name = if shown(b) == host(b) { "-" } else { b.name };
-        println!("{mark} {:<51} {:<5} {}", host(b), name, b.person);
+        println!("{mark} {:<51} {}", host(b), b.person);
     }
     println!("\n* the default: a tunnel named with no broker is one of this broker's");
 }

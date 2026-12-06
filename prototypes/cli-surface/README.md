@@ -58,3 +58,6 @@ or, with nobody signed in, the one of that name registered here); `create` decid
 arguments (a name makes a tunnel, no name asks for a code); `list` is one short table and
 `show TUNNEL` says the rest; `connect --save` saves listeners and returns; `disallow` undoes
 `allow`.
+
+The owner said yes to all of it on 2026-12-05, and to a broker having no name but its host:
+D as it stands is what was decided.

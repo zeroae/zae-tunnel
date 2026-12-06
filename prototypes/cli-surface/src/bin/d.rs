@@ -1,11 +1,11 @@
 //! PROTOTYPE. Shape D: every command at the top, in groups in the help, and a
 //! tunnel named [BROKER/]TUNNEL everywhere, as gh names a repository [HOST/]OWNER/REPO.
-//! A broker is its host (`tunnel.dev.zeroae.com`) or the name given at login (`home`).
+//! A broker is its host (`tunnel.dev.zeroae.com`), and has no other name.
 //! There is no --broker: the name carries it, and a bare name is the default broker's.
 use clap::{Parser, Subcommand};
 use cli_surface_prototype::*;
 
-const AFTER: &str = "A tunnel is named [BROKER/]TUNNEL, as in desk, home/desk or tunnel.dev.zeroae.com/desk.
+const AFTER: &str = "A tunnel is named [BROKER/]TUNNEL, as in desk or tunnel.dev.zeroae.com/desk.
 With no broker it is the default broker's, which `switch` chooses. On a machine that nobody
 is signed in on, it is the one tunnel of that name registered there.
 
@@ -67,9 +67,6 @@ enum C {
     Login {
         /// The broker's host or URL, as in tunnel.example.com. Without it: the default broker, again
         broker: Option<String>,
-        /// A shorter name for the broker on this machine, to use in place of its host
-        #[arg(long)]
-        name: Option<String>,
     },
     /// Sign out of a broker
     Logout {
@@ -189,16 +186,13 @@ fn main() {
     let Cli { json, verbose, c } = Cli::parse();
     let at = |broker: Option<String>| Globals { broker, json, verbose };
     match c {
-        C::Login { broker: Some(b), name } => {
+        C::Login { broker: Some(b) } => {
             let url = if b.starts_with("https://") { b } else { format!("https://{b}") };
             println!("would: open the browser to sign in to {url}");
-            match name {
-                Some(n) => println!("would: keep the sign-in. Its tunnels are {n}/TUNNEL, or {}/TUNNEL", url.trim_start_matches("https://")),
-                None => println!("would: keep the sign-in. Its tunnels are {}/TUNNEL", url.trim_start_matches("https://")),
-            }
+            println!("would: keep the sign-in. Its tunnels are {}/TUNNEL", url.trim_start_matches("https://"));
             println!("       (the default broker stays as it is; a first broker would become the default)");
         }
-        C::Login { broker: None, name } => login(&at(None), None, name.as_deref(), false),
+        C::Login { broker: None } => login(&at(None), None, None, false),
         C::Logout { broker, all } => logout(&at(broker), all),
         C::Whoami => status_fq(),
         C::Switch { broker } => use_broker(&broker),
