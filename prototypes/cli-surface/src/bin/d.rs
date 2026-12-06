@@ -25,8 +25,8 @@ const HELP: &str = "{about}
 \x1b[1;4mMappings:\x1b[0m
   \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's mappings
   \x1b[1mdisconnect\x1b[0m  Keep a mapping connected no more
-  \x1b[1mmap\x1b[0m         Add a mapping from here, where the tunnel's box allows its target
-  \x1b[1munmap\x1b[0m       Remove a mapping from here
+  \x1b[1mmap\x1b[0m         Add a mapping to a tunnel, or change one
+  \x1b[1munmap\x1b[0m       Remove a mapping
 
 \x1b[1;4mThe agent of this machine:\x1b[0m
   \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and its box's tunnels
@@ -52,8 +52,6 @@ const BOX_HELP: &str = "{about}
   \x1b[1mlist\x1b[0m        List the tunnels of this box, their mappings and what may be mapped from elsewhere
 
 \x1b[1;4mMappings:\x1b[0m
-  \x1b[1mmap\x1b[0m         Add a mapping to a tunnel of this box, or change one
-  \x1b[1munmap\x1b[0m       Remove a mapping
   \x1b[1mallow\x1b[0m       Let a tunnel's owner map a target of this box from elsewhere, or no longer
 
 The agent runs these tunnels: see `zae-tunnel run` and `zae-tunnel install`.
@@ -121,14 +119,23 @@ enum C {
     Install,
     /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
-    /// Add a mapping to a tunnel from here, through its broker, where its box allows the target
+    /// Add a mapping to a tunnel, or change one: at once on the tunnel's box, through the broker from elsewhere
+    #[command(long_about = "Add a mapping to a tunnel, or change one
+
+On the box that the tunnel is registered on, this changes the box at once, and needs no sign-in.
+Anywhere else it asks the tunnel's broker, as you, and the box takes only a target that someone
+there allowed with `box allow`. Plain access can be changed on the box alone.")]
     Map {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
-        target: String,
+        /// Where it leads on the box, as in 8080 or 192.168.1.10:22. Needed for a new mapping
+        target: Option<String>,
+        /// Let a plain session reach it, with no encryption and no grant. On the box alone
+        #[arg(long, value_name = "on|off")]
+        plain_access: Option<Switch>,
     },
-    /// Remove a mapping of a tunnel from here, through its broker
+    /// Remove a mapping: at once on the tunnel's box, through the broker from elsewhere
     Unmap {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
@@ -173,23 +180,6 @@ enum BoxC {
     },
     /// List the tunnels of this box, their mappings and what may be mapped from elsewhere
     List,
-    /// Add a mapping to a tunnel of this box, or change one
-    Map {
-        #[arg(value_name = "[BROKER/]TUNNEL")]
-        tunnel: String,
-        name: String,
-        /// Where it leads, as in 8080 or 192.168.1.10:22. Needed for a new mapping
-        target: Option<String>,
-        /// Let a plain session reach it, with no encryption and no grant
-        #[arg(long, value_name = "on|off")]
-        plain_access: Option<Switch>,
-    },
-    /// Remove a mapping
-    Unmap {
-        #[arg(value_name = "[BROKER/]TUNNEL")]
-        tunnel: String,
-        name: String,
-    },
     /// Let a tunnel's owner map a target of this box from elsewhere, or no longer
     Allow {
         #[arg(value_name = "[BROKER/]TUNNEL")]
@@ -264,27 +254,44 @@ fn main() {
         }
         C::Install => service(true),
         C::Uninstall => service(false),
-        C::Map { tunnel, name, target } => {
-            let (b, t) = qualified(&tunnel);
-            let g = at(b);
-            new_mapping_remote(&g, &t, &name, &target)
-        }
-        C::Unmap { tunnel, name } => {
-            let (b, t) = qualified(&tunnel);
-            let g = at(b);
-            remove_mapping_remote(&g, &t, &name)
-        }
+        C::Map { tunnel, name, target, plain_access } => match here(&tunnel) {
+            Err(()) => std::process::exit(1),
+            Ok(Some(full)) => {
+                println!("[{full} is registered on this machine: changing it here, with no broker]");
+                match target {
+                    Some(t) => println!("would: lead mapping `{name}` of `{full}` to {t}{} adding it if new", plain(plain_access)),
+                    None => println!("would: change mapping `{name}` of `{full}`{}", plain(plain_access).trim_end_matches(',')),
+                }
+            }
+            Ok(None) => {
+                if plain_access.is_some() {
+                    eprintln!("error: plain access is changed on the tunnel's box alone, and `{tunnel}` is not registered on this machine");
+                    std::process::exit(1);
+                }
+                let Some(target) = target else {
+                    eprintln!("error: say where the mapping leads, as in `map {tunnel} {name} 8080`");
+                    std::process::exit(2)
+                };
+                let (b, t) = qualified(&tunnel);
+                println!("[{tunnel} is not registered on this machine: asking its broker]");
+                new_mapping_remote(&at(b), &t, &name, &target)
+            }
+        },
+        C::Unmap { tunnel, name } => match here(&tunnel) {
+            Err(()) => std::process::exit(1),
+            Ok(Some(full)) => {
+                println!("[{full} is registered on this machine: changing it here, with no broker]");
+                println!("would: remove mapping `{name}` from `{full}`");
+            }
+            Ok(None) => {
+                let (b, t) = qualified(&tunnel);
+                println!("[{tunnel} is not registered on this machine: asking its broker]");
+                remove_mapping_remote(&at(b), &t, &name)
+            }
+        },
         C::Box_(BoxC::Register) => register(),
         C::Box_(BoxC::List) => box_list_fq(),
         C::Box_(BoxC::Unregister { tunnel }) => box_unregister_fq(&tunnel),
-        C::Box_(BoxC::Map { tunnel, name, target, plain_access }) => box_act(
-            &tunnel,
-            &match target {
-                Some(t) => format!("lead mapping `{name}` to {t}{} (adding it if new), in", plain(plain_access)),
-                None => format!("change mapping `{name}`{} of", plain(plain_access)),
-            },
-        ),
-        C::Box_(BoxC::Unmap { tunnel, name }) => box_act(&tunnel, &format!("remove mapping `{name}` from")),
         C::Box_(BoxC::Allow { tunnel, target, remove }) => box_act(
             &tunnel,
             &if remove { format!("no longer let the owner map {target} from elsewhere, for") } else { format!("let the owner map {target} from elsewhere, for") },

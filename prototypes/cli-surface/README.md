@@ -36,3 +36,7 @@ broker's. On a box, which has no default, a bare name works where it is the only
 D also keeps connections: `connect desk db:5432 --keep` saves one, `disconnect` forgets it,
 and `run`, `install` and `uninstall` are at the top, for one agent of the machine that runs
 both its kept connections and its box's tunnels.
+
+Later still, D has one `map` and one `unmap`, at the top: at once on the box the tunnel is
+registered on, through the broker from anywhere else. `box` keeps `register`, `unregister`,
+`list` and `allow`.

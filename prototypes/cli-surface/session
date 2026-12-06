@@ -58,16 +58,18 @@ d)
   z disconnect desk db
   z install
   z run
-  z map desk api localhost:8080
-  z unmap desk api
+  z map laptop api localhost:8080
+  z unmap laptop api
+  z map laptop api --plain-access on
   z delete home/desk
   z auth switch home
   echo; echo "# on the box"
   z box register
   z box list
-  z box map nas photos 8081
-  z box map nas photos --plain-access on
-  z box unmap nas photos
+  z map nas photos 8081
+  z map nas photos --plain-access on
+  z unmap nas photos
+  z map desk api 8080
   z box allow nas localhost:8081
   z box unregister desk
   z box unregister k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/desk

@@ -417,3 +417,23 @@ pub fn kept() {
     println!("  127.0.0.1:5432  ->  db of tunnel.dev.zeroae.com/desk     listening, no session");
     println!("  127.0.0.1:4450  ->  files of home/nas                    sign-in needed: `zae-tunnel auth login home`");
 }
+
+/// The tunnel of that name registered on this machine, by its full name, if there is one.
+/// An error where several here have the name.
+pub fn here(given: &str) -> Result<Option<String>, ()> {
+    let (broker, name) = qualified(given);
+    let broker = broker.map(|b| find(&b));
+    let found: Vec<String> = ON_BOX
+        .iter()
+        .filter(|(t, b)| *t == name && broker.is_none_or(|x| x.name == *b))
+        .map(|(t, b)| format!("{}/{t}", host(find(b))))
+        .collect();
+    match found.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(one.clone())),
+        many => {
+            eprintln!("error: this machine has {} tunnels named `{name}`. Say which: {}", many.len(), many.join(" or "));
+            Err(())
+        }
+    }
+}
