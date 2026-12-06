@@ -292,12 +292,14 @@ impl Tunnels {
         record.transpose().map_err(failed("a record"))
     }
 
-    /// Issues a registration code for the owner's tunnel of this name.
+    /// Issues a registration code for the owner's tunnel of this name. `broker` is the
+    /// address it was asked at, and `addresses` are all of the broker's.
     pub(crate) async fn register(
         &self,
         owner: &Owner,
         name: TunnelName,
         broker: String,
+        addresses: Vec<String>,
     ) -> Result<Issued, Refusal> {
         let expires = self.now() + self.settings.code_life;
         let record = TunnelRecord {
@@ -332,7 +334,10 @@ impl Tunnels {
             }
         };
         // The sweep takes its time while the rest does, and a little more at most.
-        let (issued, ()) = tokio::join!(self.issue(owner, record, replaced, broker), self.sweep());
+        let (issued, ()) = tokio::join!(
+            self.issue(owner, record, replaced, broker, addresses),
+            self.sweep()
+        );
         issued
     }
 
@@ -343,6 +348,7 @@ impl Tunnels {
         record: TunnelRecord,
         replaced: Option<TunnelRecord>,
         broker: String,
+        addresses: Vec<String>,
     ) -> Result<Issued, Refusal> {
         let replaced = replaced.and_then(|replaced| replaced.activation_id);
         let (activation, ()) = tokio::join!(self.activate(owner, &record), async {
@@ -368,6 +374,7 @@ impl Tunnels {
             name: record.name.clone(),
             activation_id,
             activation_code,
+            addresses,
         };
         Ok(Issued {
             name: record.name,

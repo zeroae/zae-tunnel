@@ -72,7 +72,8 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is kept
 ///
-/// Only the refresh token is, with where it came from, in one file for each broker.
+/// Only the refresh token is, with where it came from and the broker's
+/// [addresses](SignIn::addresses), in one file for each broker.
 /// On Unix the file and its folder are their user's alone from their creation; on
 /// Windows they have the permissions of the folder they are in, so give one in the
 /// local profile folder. A renewal and a sign-out send the refresh token only where
@@ -179,13 +180,22 @@ impl SignIn {
             }
         };
         if let Some(old) = old
-            && old != kept
-            && server.kept(old.refresh_token.clone()) == old
+            && old.refresh_token != kept.refresh_token
+            && server.gave(&old)
         {
             let _ = server.revoke(&inner.http, &old.refresh_token).await;
         }
         inner.clear().await;
         Ok(())
+    }
+
+    /// Every address of the broker, as its metadata document said them when the sign-in
+    /// last read it, the one it was made through among them: the broker is the same one
+    /// under each (ADR 0006, decision 2). None while nobody is signed in, and none where
+    /// the broker named none.
+    pub fn addresses(&self) -> Result<Vec<String>, Error> {
+        let kept = self.0.store.read()?;
+        Ok(kept.map(|kept| kept.addresses).unwrap_or_default())
     }
 
     /// A current access token: the one held, or a renewed one when that is about to
@@ -453,7 +463,7 @@ impl Inner {
 /// The authorization server that was read, when it is the one the sign-in came from.
 fn came_from<'a>(server: &'a Result<Server, Error>, kept: &Kept) -> Result<&'a Server, Error> {
     let server = server.as_ref().map_err(Clone::clone)?;
-    if server.kept(kept.refresh_token.clone()) != *kept {
+    if !server.gave(kept) {
         return Err(Error::SignInNeeded(
             "the broker's sign-in is another one now".into(),
         ));

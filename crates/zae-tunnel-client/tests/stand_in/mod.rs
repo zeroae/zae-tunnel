@@ -313,7 +313,14 @@ fn done(
 ) -> Response {
     let mut state = state.lock().unwrap();
     match (method, uri.path()) {
-        (Method::GET, "/.well-known/zae-tunnel") => json_answer(200, &state.document),
+        (Method::GET, "/.well-known/zae-tunnel") => {
+            // The broker's addresses, as it has them now, unless the test says otherwise.
+            let mut document = state.document.clone();
+            if document.get("addresses").is_none() {
+                document["addresses"] = json!(state.addresses);
+            }
+            json_answer(200, &document)
+        }
         (Method::GET, "/us-east-1_Pool/.well-known/jwks.json") => json_answer(
             200,
             &json!({"keys": [

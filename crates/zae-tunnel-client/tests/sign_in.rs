@@ -400,6 +400,13 @@ async fn a_document_that_does_not_say_how_to_sign_in_is_a_broker_unreachable() {
             json!({"post_logout_redirect_uris": ["http://127.0.0.1:21894/signed-out?a=query"]}),
             "post_logout_redirect_uris",
         ),
+        // An address of the broker is a URL that a client writes as it, with TLS.
+        (json!({"addresses": ["http://broker.example"]}), "addresses"),
+        (
+            json!({"addresses": ["https://broker.example/a-path"]}),
+            "addresses",
+        ),
+        (json!({"addresses": ["not a URL"]}), "addresses"),
     ] {
         let deployment = Deployment::start().await;
         let machine = Machine::new(&deployment);
@@ -799,6 +806,39 @@ async fn a_later_run_renews_the_access_token_without_asking() {
     let request = deployment.state().token_requests[1].clone();
     assert_eq!(request["grant_type"], "refresh_token");
     assert_eq!(machine.kept().matches(&request["refresh_token"]).count(), 1);
+}
+
+#[tokio::test]
+async fn the_brokers_addresses_are_kept_with_the_sign_in_and_renewed_with_its_document() {
+    let deployment = Deployment::start().await;
+    let url = &*deployment.url;
+    let custom = "https://tunnel.example";
+    deployment.state().addresses.push(custom.into());
+    let machine = Machine::new(&deployment);
+    assert!(machine.sign_in.addresses().unwrap().is_empty());
+
+    machine.sign_in().await.unwrap();
+
+    let later = machine.another_run(&deployment);
+    assert_eq!(later.addresses().unwrap(), [url, custom]);
+    // One added since is known once the document is read again, as a renewal does, and
+    // the sign-in is the same.
+    let added = "https://tunnel.example.org";
+    deployment.state().addresses.push(added.into());
+    later.access_token().await.unwrap();
+    assert_eq!(later.addresses().unwrap(), [url, custom, added]);
+    assert_eq!(
+        machine.another_run(&deployment).addresses().unwrap(),
+        [url, custom, added]
+    );
+    machine
+        .another_run(&deployment)
+        .access_token()
+        .await
+        .unwrap();
+    // Gone with the sign-in.
+    later.sign_out_in_browser().await.unwrap();
+    assert!(later.addresses().unwrap().is_empty());
 }
 
 #[tokio::test]

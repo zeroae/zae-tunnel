@@ -850,6 +850,94 @@ async fn a_name_that_no_broker_has_fails_with_the_full_names_registered_here() {
 }
 
 #[tokio::test]
+async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
+    let work = Deployment::start().await;
+    let url = &*work.url;
+    // A custom domain, beside the address that the person signs in through.
+    let custom = "https://tunnel.example";
+    work.state().addresses.push(custom.into());
+    let home = tempfile::tempdir().unwrap();
+    assert!(sign_in(home.path(), url).await.succeeded);
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    work.state().tunnels.push(listed("home", "web", 80));
+    // Registered on this machine through the custom domain, as the device keeps it.
+    registered_here(home.path(), "id-of-desk", "desk", custom);
+    let addresses = json!([custom, url]).to_string();
+    let folder = home.path().join("tunnels").join("id-of-desk");
+    std::fs::write(folder.join("addresses.json"), addresses).unwrap();
+
+    // Under the host the person signed in through, whichever it is named by.
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert_eq!(
+        shown,
+        format!("{url}/desk  registered on this machine\n  no services\n"),
+    );
+    for name in [
+        &format!("{url}/desk"),
+        "tunnel.example/desk",
+        &format!("{custom}/desk"),
+    ] {
+        assert_eq!(said(home.path(), &["show", name]).await, shown, "{name}");
+    }
+    let home_shown = said(home.path(), &["show", "tunnel.example/home"]).await;
+    assert!(home_shown.starts_with(&format!("{url}/home  registered on another machine\n")));
+    // Listed once, with its services as its broker lists them.
+    let all = format!(
+        "* {url}/desk  registered on this machine\n    web  127.0.0.1:8080\n\
+         * {url}/home  registered on another machine\n    web  127.0.0.1:80\n\
+         \n* the default broker's: named without it, as in desk\n"
+    );
+    assert_eq!(said(home.path(), &["list"]).await, all);
+    assert_eq!(
+        said(home.path(), &["list", "tunnel.example"]).await,
+        said(home.path(), &["list", url]).await,
+    );
+
+    // An address the broker names since is known once the sign-in reads its document
+    // again, as any call to the broker does.
+    let added = "tunnel.example.org/desk";
+    assert!(!run(home.path(), &["show", added]).await.succeeded);
+    work.state()
+        .addresses
+        .push("https://tunnel.example.org".into());
+    said(home.path(), &["auth", "whoami"]).await;
+    assert_eq!(said(home.path(), &["show", added]).await, shown);
+}
+
+#[tokio::test]
+async fn a_broker_that_names_another_brokers_address_is_not_that_broker() {
+    let (work, home) = signed_in().await;
+    let hostile = Deployment::start().await;
+    let (work_url, hostile_url) = (&*work.url, &*hostile.url);
+    // It says that the work broker's address is its own, and the work broker does not.
+    hostile.state().addresses.push(work_url.into());
+    assert!(sign_in(home.path(), hostile_url).await.succeeded);
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    hostile.state().tunnels.push(listed("desk", "web", 9090));
+    registered_here(home.path(), "id-of-desk", "desk", work_url);
+    let folder = home.path().join("tunnels").join("id-of-desk");
+    std::fs::write(folder.join("addresses.json"), json!([work_url]).to_string()).unwrap();
+
+    // Its tunnel is not the one registered here, so delete would ask it and remove
+    // nothing here, and it is not the default broker's.
+    let shown = said(home.path(), &["show", &format!("{hostile_url}/desk")]).await;
+    assert!(
+        shown.starts_with(&format!(
+            "{hostile_url}/desk  registered on another machine\n"
+        )),
+        "{shown}"
+    );
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "* {work_url}/desk  registered on this machine\n    web  127.0.0.1:8080\n\
+             \x20 {hostile_url}/desk  registered on another machine\n    web  127.0.0.1:9090\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+}
+
+#[tokio::test]
 async fn show_on_the_tunnel_s_device_adds_each_service_s_plain_access() {
     let (work, home) = signed_in().await;
     let url = &*work.url;

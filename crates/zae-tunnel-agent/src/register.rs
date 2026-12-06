@@ -100,6 +100,10 @@ pub async fn register(
         }
     }
     place.keep(&registration).map_err(RegisterError::Lost)?;
+    // Those that cannot be kept come with the agent's first report.
+    if !code.addresses.is_empty() {
+        let _ = tunnels.keep_addresses(&registration.tunnel, &code.addresses);
+    }
     Ok(registration)
 }
 

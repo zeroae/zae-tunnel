@@ -49,6 +49,7 @@ fn code() -> RegistrationCode {
         name: "home".parse().unwrap(),
         activation_id: "9bb6b5c9-afcd-4bad-8683-51f7e536cc72".into(),
         activation_code: "ljR+Nz1ZCeVwE3EAU2Gn".into(),
+        addresses: Vec::new(),
     }
 }
 
@@ -145,10 +146,18 @@ fn a_report_and_its_answer_are_json_that_grows() {
         assert!(serde_json::from_value::<TunnelReport>(report).is_err());
     }
 
-    let json = json!({"lowest_agent_version": "0.1.0"});
-    let answer = json!({"lowest_agent_version": "0.1.0", "more": 1});
+    let json = json!({
+        "lowest_agent_version": "0.1.0",
+        "addresses": ["https://broker.example", "https://abcde12345.execute-api.us-east-1.amazonaws.com"],
+    });
+    let mut answer = json.clone();
+    answer["more"] = json!(1);
     let answer: Reported = serde_json::from_value(answer).unwrap();
     assert_eq!(serde_json::to_value(&answer).unwrap(), json);
+    // A broker's first releases named no addresses.
+    let earlier = json!({"lowest_agent_version": "0.1.0"});
+    let earlier: Reported = serde_json::from_value(earlier).unwrap();
+    assert!(earlier.addresses.is_empty());
 }
 
 /// A change here strands what a table holds.

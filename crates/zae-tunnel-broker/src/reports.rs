@@ -89,6 +89,8 @@ impl Reports {
             Ok(_) => {
                 return Ok(Reported {
                     lowest_agent_version: self.settings.lowest_agent_version.clone(),
+                    // The broker's own, which the handler knows.
+                    addresses: Vec::new(),
                 });
             }
             Err(error) => error,

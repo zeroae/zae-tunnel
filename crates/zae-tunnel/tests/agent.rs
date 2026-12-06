@@ -1441,3 +1441,62 @@ async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_regist
     // A device asks nobody for any of it.
     assert_eq!(aws.state().asked.len(), asked);
 }
+
+#[tokio::test]
+async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign_in() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let aws_own = "https://abcde12345.execute-api.us-east-1.amazonaws.com";
+    let mut code = code(TUNNEL, "desk");
+    code.addresses = vec!["https://broker.example".into(), aws_own.into()];
+    let input = format!("{}\n", code.secret());
+    let run = with_input(program(&aws, home, &["create"]), &input).await;
+    assert!(run.succeeded, "{run:?}");
+
+    // Under the host it was registered through, whatever it is named by.
+    let shown = "broker.example/desk  registered on this machine, its state unknown\n  \
+                 no services\n";
+    for name in [
+        "desk",
+        "broker.example/desk",
+        "abcde12345.execute-api.us-east-1.amazonaws.com/desk",
+        &format!("{aws_own}/desk"),
+    ] {
+        let run = command(&aws, home, &["show", name]).await;
+        assert!(run.succeeded, "{name}: {run:?}");
+        assert_eq!(run.stdout, shown, "{name}");
+    }
+    // An address that the broker did not name is another broker's.
+    let custom = "tunnel.example/desk";
+    let unknown = command(&aws, home, &["show", custom]).await;
+    assert!(!unknown.succeeded, "{unknown:?}");
+
+    // One that the broker names since is known once the agent reports to it.
+    aws.broker_addresses(&["https://broker.example", aws_own, "https://tunnel.example"]);
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+    aws.until("it is reported", |state| {
+        !state.asked("POST report").is_empty()
+    })
+    .await;
+    let known = timeout(Duration::from_secs(20), async {
+        loop {
+            let run = command(&aws, home, &["show", custom]).await;
+            if run.succeeded {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    let known = known.await.expect("the address is never known");
+    assert_eq!(known.stdout, shown);
+    // And listed once, under the host it was registered through.
+    let listed = command(&aws, home, &["list"]).await;
+    assert_eq!(
+        listed.stdout,
+        "  broker.example/desk  registered on this machine, its state unknown\n    no services\n"
+    );
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}

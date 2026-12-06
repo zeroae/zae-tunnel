@@ -14,6 +14,10 @@
 //!   "build": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 //!   "client_id": "1example23456789",
 //!   "scope": "https://tunnel.example.com/broker",
+//!   "addresses": [
+//!     "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+//!     "https://tunnel.example.com"
+//!   ],
 //!   "post_logout_redirect_uris": [
 //!     "http://127.0.0.1:21894/signed-out",
 //!     "http://127.0.0.1:26631/signed-out",
@@ -43,6 +47,10 @@
 //! - `scope` is the scope to ask for: the one of the address the document was asked
 //!   for at. The broker takes only an access token that carries the scope of one of
 //!   its own addresses.
+//! - `addresses` are all of the broker's own URLs, each as a client writes it, whichever
+//!   the document was asked at: a deployment with a custom domain has AWS's own address
+//!   too, and it is one broker. A client keeps them with its sign-in, so that a tunnel is
+//!   the same one under any of them (ADR 0006, decision 2).
 //! - `authorization_server` is RFC 8414 metadata for the user pool. At its
 //!   `revocation_endpoint` a client that signs out revokes its refresh token
 //!   (RFC 7009). `logout_endpoint` is a member of ours: the pool's sign-out page,
@@ -372,11 +380,17 @@
 //! tunnel registered. It is answered with status 200:
 //!
 //! ```json
-//! {"lowest_agent_version": "0.1.0"}
+//! {
+//!   "lowest_agent_version": "0.1.0",
+//!   "addresses": ["https://abcde12345.execute-api.us-east-1.amazonaws.com", "https://tunnel.example.com"]
+//! }
 //! ```
 //!
 //! `lowest_agent_version` is the lowest version of zae-tunnel whose agent the deployment
 //! accepts, a setting. An older agent says so to the person at the device, and runs on.
+//! `addresses` are the broker's own, as the metadata document has them: the device keeps
+//! them in place of those its registration code gave, so that it knows the tunnel under
+//! an address added since.
 //!
 //! Whoever may sign any call of the AWS account can sign this one, so the broker looks
 //! at who did. `not_a_node` is anybody else than this deployment's node role in the
@@ -598,7 +612,10 @@ impl Broker {
         let caller = Caller::of(request, &self.sign_in.client_id)?;
         let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
-        let issued = self.tunnels.register(&caller.owner, name, asked).await?;
+        let addresses = self.sign_in.addresses.clone();
+        let issued = (self.tunnels)
+            .register(&caller.owner, name, asked, addresses)
+            .await?;
         Ok(json(StatusCode::CREATED, &issued))
     }
 
@@ -739,7 +756,8 @@ impl Broker {
         sessions::offered(&report.protocols)?;
         let record = self.tunnels.by_id(&report.tunnel).await?;
         let record = record.ok_or(Refusal::NotYourTunnel)?;
-        let reported = self.reports.take(&node, record, report).await?;
+        let mut reported = self.reports.take(&node, record, report).await?;
+        reported.addresses = self.sign_in.addresses.clone();
         Ok(json(StatusCode::OK, &reported))
     }
 
@@ -776,15 +794,16 @@ impl Broker {
             issuer,
             address,
             client_id,
+            addresses,
             scope,
             signed_out,
-            ..
         } = &self.sign_in;
         let scope = format!("{asked}/{scope}");
         let document = json!({
             "build": self.build,
             "client_id": client_id,
             "scope": scope,
+            "addresses": addresses,
             "post_logout_redirect_uris": signed_out,
             "authorization_server": {
                 "issuer": issuer,
