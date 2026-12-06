@@ -47,7 +47,9 @@ pub async fn list(
 ) -> Result<String, String> {
     let machine = Machine::read(folder, tunnels)?;
     // By any address of the broker, as it is known here.
-    let only = only.map(|broker| machine.broker(&auth::url(&broker)));
+    let only = only
+        .map(|broker| machine.broker(&auth::url(&broker)))
+        .transpose()?;
     // Only where every tunnel is listed is it said that none is named without its broker.
     let no_default = only.is_none()
         && machine.brokers.default.is_none()
@@ -58,7 +60,19 @@ pub async fn list(
         // none of its tunnels, so that the person is told to sign in.
         Some(url) if machine.is_signed_in(url) || !holds(url) => vec![url.clone()],
         Some(_) => Vec::new(),
-        None => machine.brokers.signed_in.clone(),
+        // A broker signed in to through several of its addresses is asked once, through the
+        // default one where it is the default.
+        None => {
+            let mut signed_in: Vec<&String> = machine.brokers.signed_in.iter().collect();
+            signed_in.sort_by_key(|url| Some(*url) != machine.brokers.default.as_ref());
+            let mut asked: Vec<String> = Vec::new();
+            for url in signed_in {
+                if !asked.iter().any(|it| machine.same(it, url)) {
+                    asked.push(url.clone());
+                }
+            }
+            asked
+        }
     };
     let mut entries = Vec::new();
     let mut failures = Vec::new();

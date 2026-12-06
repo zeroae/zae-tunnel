@@ -74,11 +74,14 @@ impl Machine {
         let signed_in = self.signed_in.iter().map(|(url, all)| (url, all));
         let here = self.here.iter().map(|it| (&it.broker, &it.addresses));
         let known: Vec<_> = signed_in.chain(here).collect();
+        // One known here that lists no addresses, as of a broker's first releases, is its
+        // own URL alone, and no other broker takes that.
         let denied = |url: &String, it: &str| {
-            let mut by = known
-                .iter()
-                .filter(|(by, all)| *by == it && !all.is_empty());
-            by.any(|(_, all)| !all.contains(url))
+            let mut by = known.iter().filter(|(by, _)| *by == it);
+            by.any(|(by, all)| match all.is_empty() {
+                true => *by != url,
+                false => !all.contains(url),
+            })
         };
         let is_of = |(url, all): (&String, &Vec<String>), it: &str| {
             url == it || (all.iter().any(|address| address == it) && !denied(url, it))
@@ -88,24 +91,39 @@ impl Machine {
 
     /// The URL that a broker named by any of its addresses is known by here: the one that
     /// the person signed in through, or else the one that a tunnel registered here was
-    /// registered through. An address is so only where one broker alone names it.
-    pub fn broker(&self, given: &str) -> String {
+    /// registered through. An address that more than one broker names is none of theirs,
+    /// and fails with the URL each is known by.
+    pub fn broker(&self, given: &str) -> Result<String, String> {
         let signed_in = self.signed_in.iter().map(|(url, _)| url);
         let here = self.here.iter().map(|it| &it.broker);
+        let mut each: Vec<&String> = Vec::new();
         for known in [signed_in.collect::<Vec<_>>(), here.collect()] {
             if known.iter().any(|url| *url == given) {
-                return given.to_owned();
+                return Ok(given.to_owned());
             }
-            let mut of = known.into_iter().filter(|url| self.same(url, given));
-            if let Some(url) = of.next() {
-                // Another that names it too is another broker's, so neither is taken.
-                return match of.all(|other| self.same(other, url)) {
-                    true => url.clone(),
-                    false => given.to_owned(),
-                };
+            for url in known.into_iter().filter(|url| self.same(url, given)) {
+                if !each.iter().any(|it| self.same(it, url)) {
+                    each.push(url);
+                }
+            }
+            // The person signed in through it, whatever a tunnel registered here says.
+            if each.len() == 1 {
+                return Ok(each[0].clone());
             }
         }
-        given.to_owned()
+        each.sort();
+        match &each[..] {
+            [] => Ok(given.to_owned()),
+            [one] => Ok((*one).clone()),
+            several => Err(format!(
+                "{} is an address of more than one broker: name the tunnel by one of theirs{}",
+                crate::plain(auth::shown(given)),
+                several
+                    .iter()
+                    .map(|url| format!("\n  {}", crate::plain(auth::shown(url))))
+                    .collect::<String>()
+            )),
+        }
     }
 
     /// The tunnel of this name and broker registered here, if there is one.
@@ -184,7 +202,7 @@ pub fn resolve(given: &str, machine: &Machine) -> Result<Named, String> {
         bare,
     };
     match (broker, &machine.brokers.default) {
-        (Some(broker), _) => Ok(named(machine.broker(&broker), false)),
+        (Some(broker), _) => Ok(named(machine.broker(&broker)?, false)),
         (None, Some(default)) => Ok(named(default.clone(), true)),
         // With nobody signed in, the next row.
         (None, None) if !machine.brokers.signed_in.is_empty() => Err(format!(
