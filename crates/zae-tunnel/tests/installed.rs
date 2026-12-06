@@ -104,7 +104,7 @@ fn the_system_starts_the_agent_and_removes_it() {
     let first = until("the system starts the agent", system::agent);
     system::assert_runs(first, &person.program);
     until("the agent has its lock", || person.locked().then_some(()));
-    let other = person.run(&["run"]);
+    let other = person.run(&["agent", "run"]);
     let refused = String::from_utf8(other.stderr).unwrap();
     assert!(refused.starts_with("an agent runs already"), "{refused}");
     system::assert_installed(before, &said);
@@ -157,7 +157,7 @@ fn the_system_starts_the_agent_and_removes_it() {
 mod system {
     use super::*;
 
-    const UNIT: &str = "zae-tunnel.service";
+    const UNIT: &str = "zae-tunnel-agent.service";
 
     fn unit() -> PathBuf {
         let folder = dirs::config_dir().unwrap().join("systemd/user");
@@ -264,7 +264,7 @@ mod system {
 
     use super::*;
 
-    const LABEL: &str = "com.zeroae.zae-tunnel";
+    const LABEL: &str = "com.zeroae.zae-tunnel-agent";
 
     fn library() -> PathBuf {
         dirs::home_dir().unwrap().join("Library")
@@ -309,7 +309,7 @@ mod system {
         assert!(program.exists());
         until("the agent is the program", || {
             let runs = printed("ps", &["-ww", "-o", "command=", "-p", &agent.to_string()])?;
-            runs.trim_end().ends_with("/zae-tunnel run").then_some(())
+            runs.trim_end().ends_with("/zae-tunnel agent run").then_some(())
         });
     }
 

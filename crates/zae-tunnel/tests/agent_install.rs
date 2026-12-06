@@ -13,24 +13,28 @@ use tempfile::TempDir;
 use zae_tunnel_agent::Lock;
 
 /// What each of systemd's tools does here: it writes down what it is asked, and keeps
-/// what it would keep in files beside it. A file `refuse-<verb>` makes it refuse.
+/// what it would keep in files beside it, `active` for the agent's unit and `old-active`
+/// for the unit of its old name. A file `refuse-<verb>` makes it refuse.
 const TOOL: &str = r#"#!/bin/sh
 cd "${0%/*}" || exit 9
 echo "${0##*/} $*" >> calls
 for word in "$@"; do
   if [ -e "refuse-$word" ]; then read -r reason < "refuse-$word"; echo "$reason" >&2; exit 1; fi
+  last=$word
 done
 if [ -e gone ] && [ "$1" = --user ]; then echo "Failed to connect to bus" >&2; exit 1; fi
+active=active
+if [ "$last" = zae-tunnel.service ]; then active=old-active; fi
 case "$*" in
-  "--user is-active "*) [ -e active ] ;;
-  "--user show zae-tunnel.service "*)
+  "--user is-active "*) [ -e $active ] ;;
+  "--user show zae-tunnel-agent.service "*)
     if [ -e active ]; then echo ActiveState=active; else echo ActiveState=inactive; fi
     if [ -e fragment ]; then read -r path < fragment; echo "FragmentPath=$path"; fi ;;
-  "--user start "*|"--user restart "*) : > active ;;
+  "--user start "*|"--user restart "*) : > $active ;;
   "--user stop "*)
-    if [ ! -e active ]; then echo "Unit zae-tunnel.service not loaded." >&2; exit 5; fi
-    /bin/rm -f active ;;
-  "--user disable --quiet --now "*) /bin/rm -f active ;;
+    if [ ! -e $active ]; then echo "Unit $last not loaded." >&2; exit 5; fi
+    /bin/rm -f $active ;;
+  "--user disable --quiet --now "*) /bin/rm -f $active ;;
   "show-user "*) if [ -e linger ]; then echo yes; else echo no; fi ;;
   "enable-linger "*) : > linger ;;
   "disable-linger "*)
@@ -101,7 +105,7 @@ impl Person {
 
     fn unit(&self) -> PathBuf {
         let units = self.home.path().join(".config/systemd/user");
-        units.join("zae-tunnel.service")
+        units.join("zae-tunnel-agent.service")
     }
 
     /// Has a tool refuse what it is asked with this word.
@@ -146,8 +150,8 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
         format!(
             "The agent runs now, and starts when you log in.\n\
              \x20 program: {program}\n\
-             \x20 unit: {home}/.config/systemd/user/zae-tunnel.service\n\
-             \x20 logs: journalctl --user --unit zae-tunnel.service\n\
+             \x20 unit: {home}/.config/systemd/user/zae-tunnel-agent.service\n\
+             \x20 logs: journalctl --user --unit zae-tunnel-agent.service\n\
              \x20 lingering: turned on, so the agent starts when this machine does, and runs on \
              when you log out\n\
              To undo this: zae-tunnel agent uninstall\n",
@@ -159,11 +163,11 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
         format!(
             "# Made by `zae-tunnel agent install`. To undo it: zae-tunnel agent uninstall\n\
              [Unit]\n\
-             Description=zae-tunnel: the tunnels of this machine\n\
+             Description=zae-tunnel: the agent of this machine\n\
              \n\
              [Service]\n\
              Type=exec\n\
-             ExecStart=\"{program}\" run\n\
+             ExecStart=\"{program}\" agent run\n\
              Environment=\"ZAE_TUNNEL_CONFIG_DIR={home}/.config/zae-tunnel\"\n\
              Restart=on-failure\n\
              RestartSec=10\n\
@@ -180,12 +184,12 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
         person.calls(),
         [
             "systemctl --user show-environment".to_owned(),
-            "systemctl --user is-active --quiet zae-tunnel.service".to_owned(),
+            "systemctl --user is-active --quiet zae-tunnel-agent.service".to_owned(),
             format!("loginctl show-user {uid} --property=Linger --value"),
             format!("loginctl enable-linger --no-ask-password {uid}"),
             "systemctl --user daemon-reload".to_owned(),
-            "systemctl --user enable --quiet zae-tunnel.service".to_owned(),
-            "systemctl --user start zae-tunnel.service".to_owned(),
+            "systemctl --user enable --quiet zae-tunnel-agent.service".to_owned(),
+            "systemctl --user start zae-tunnel-agent.service".to_owned(),
         ]
     );
 }
@@ -196,13 +200,13 @@ fn a_path_of_any_letters_is_the_same_path_to_systemd() {
     for (name, program, folder) in [
         (
             "a b%n&é$x=1",
-            "\"{home}/a b%%n&é$x=1/zae-tunnel\" run",
+            "\"{home}/a b%%n&é$x=1/zae-tunnel\" agent run",
             "{home}/a b%%n&é$x=1",
         ),
         // systemd refuses a program with one of these, so a shell becomes the program.
         (
             "'q' \"$x\" %n \\n",
-            r#"/bin/sh -c "exec \"$$0\" run" "{home}/'q' \"$$x\" %%n \\n/zae-tunnel""#,
+            r#"/bin/sh -c "exec \"$$0\" agent run" "{home}/'q' \"$$x\" %%n \\n/zae-tunnel""#,
             r#"{home}/'q' \"$x\" %%n \\n"#,
         ),
     ] {
@@ -320,10 +324,10 @@ fn a_second_command_removes_all_that_the_first_installed() {
         person.calls(),
         [
             "systemctl --user show-environment".to_owned(),
-            "systemctl --user disable --quiet --now zae-tunnel.service".to_owned(),
+            "systemctl --user disable --quiet --now zae-tunnel-agent.service".to_owned(),
             format!("loginctl disable-linger --no-ask-password {uid}"),
             "systemctl --user daemon-reload".to_owned(),
-            "systemctl --user reset-failed --quiet zae-tunnel.service".to_owned(),
+            "systemctl --user reset-failed --quiet zae-tunnel-agent.service".to_owned(),
         ]
     );
 
@@ -363,7 +367,7 @@ fn an_agent_without_its_file_is_removed_whole() {
     let wanted = |person: &Person| {
         let wanted = person.unit().with_file_name("default.target.wants");
         fs::create_dir_all(&wanted).unwrap();
-        wanted.join("zae-tunnel.service")
+        wanted.join("zae-tunnel-agent.service")
     };
     for (runs, starts) in [(true, true), (true, false), (false, true)] {
         let person = Person::new();
@@ -392,7 +396,7 @@ fn an_agent_without_its_file_is_removed_whole() {
 
     // One that systemd has from elsewhere is none of ours, nor is a link to it.
     let person = Person::new();
-    let theirs = "/usr/lib/systemd/user/zae-tunnel.service";
+    let theirs = "/usr/lib/systemd/user/zae-tunnel-agent.service";
     fs::write(person.tools().join("active"), "").unwrap();
     fs::write(person.tools().join("fragment"), format!("{theirs}\n")).unwrap();
     let link = wanted(&person);
@@ -401,6 +405,100 @@ fn an_agent_without_its_file_is_removed_whole() {
     assert!(run.stdout.starts_with("Nothing is installed"), "{run:?}");
     assert!(person.tools().join("active").exists());
     assert!(link.is_symlink());
+}
+
+/// The unit as releases before `agent run` made it, under the name it had then.
+fn old_unit(person: &Person, made_by: &str) -> PathBuf {
+    let old = person.unit().with_file_name("zae-tunnel.service");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    let text = format!(
+        "# Made by `zae-tunnel {made_by}`. To undo it: zae-tunnel {made_by}\n\
+         [Service]\n\
+         ExecStart=\"{}\" run\n\
+         \n\
+         [X-zae-tunnel]\n\
+         Lingering=turned on\n",
+        person.program.display(),
+    );
+    fs::write(&old, text).unwrap();
+    // It runs, with the lingering that it turned on.
+    fs::write(person.tools().join("old-active"), "").unwrap();
+    fs::write(person.tools().join("linger"), "").unwrap();
+    old
+}
+
+#[test]
+fn an_install_replaces_the_agent_installed_under_its_old_name_and_leaves_one() {
+    for made_by in ["agent install", "service install"] {
+        let person = Person::new();
+        let old = old_unit(&person, made_by);
+
+        let run = person.agent("install");
+
+        assert!(run.succeeded, "{run:?}");
+        assert_eq!(run.stderr, "");
+        let replaced = format!(
+            "\n  replaced: {}, the agent's unit before it was renamed\n",
+            old.display()
+        );
+        assert!(run.stdout.contains(&replaced), "{made_by}: {run:?}");
+        assert!(!old.exists(), "{made_by}");
+        assert!(!person.tools().join("old-active").exists(), "{made_by}");
+        assert!(person.tools().join("active").exists(), "{made_by}");
+        let asked = person.calls().join("\n");
+        assert!(
+            asked.contains("systemctl --user disable --quiet --now zae-tunnel.service\n"),
+            "{asked}"
+        );
+        let units = fs::read_dir(old.parent().unwrap()).unwrap();
+        let units: Vec<_> = units.map(|it| it.unwrap().file_name()).collect();
+        assert_eq!(units, ["zae-tunnel-agent.service"], "{made_by}");
+
+        // The lingering that the old one turned on is the new one's to turn off.
+        let removed = person.agent("uninstall");
+        assert!(removed.succeeded, "{removed:?}");
+        let said = "  lingering: turned off, as it was before\n";
+        assert!(removed.stdout.contains(said), "{removed:?}");
+        assert!(!person.tools().join("linger").exists());
+    }
+}
+
+#[test]
+fn a_unit_of_the_old_name_that_is_somebody_elses_is_left_alone() {
+    let person = Person::new();
+    let old = person.unit().with_file_name("zae-tunnel.service");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    let theirs = "[Service]\nExecStart=/bin/true\n";
+    fs::write(&old, theirs).unwrap();
+
+    let run = person.agent("install");
+
+    assert!(run.succeeded, "{run:?}");
+    assert!(!run.stdout.contains("replaced"), "{run:?}");
+    assert_eq!(fs::read_to_string(&old).unwrap(), theirs);
+    assert!(!person.calls().join("\n").contains("zae-tunnel.service"));
+}
+
+#[test]
+fn an_uninstall_removes_the_agent_installed_under_its_old_name_too() {
+    let person = Person::new();
+    let old = old_unit(&person, "agent install");
+
+    let run = person.agent("uninstall");
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        format!(
+            "The agent is stopped, and no longer starts when you log in.\n\
+             \x20 removed: {}\n\
+             \x20 lingering: turned off, as it was before\n",
+            old.display()
+        )
+    );
+    assert!(!old.exists());
+    assert!(!person.tools().join("old-active").exists());
+    assert!(!person.tools().join("linger").exists());
 }
 
 #[test]
@@ -441,7 +539,7 @@ fn a_second_install_interrupts_nothing_and_still_knows_that_lingering_was_off() 
     assert!(person.agent("install").succeeded);
     let asked = person.calls().join("\n");
     assert!(
-        asked.contains("--user restart zae-tunnel.service"),
+        asked.contains("--user restart zae-tunnel-agent.service"),
         "{asked}"
     );
 
@@ -452,14 +550,14 @@ fn a_second_install_interrupts_nothing_and_still_knows_that_lingering_was_off() 
 #[test]
 fn an_agent_that_cannot_start_leaves_nothing_installed() {
     let person = Person::new();
-    person.refuse("start", "Unit zae-tunnel.service failed to load");
+    person.refuse("start", "Unit zae-tunnel-agent.service failed to load");
 
     let run = person.agent("install");
 
     assert!(!run.succeeded, "{run:?}");
     assert_eq!(
         run.stderr,
-        "systemctl: Unit zae-tunnel.service failed to load\n"
+        "systemctl: Unit zae-tunnel-agent.service failed to load\n"
     );
     assert!(!person.unit().exists());
     assert!(!person.tools().join("linger").exists());
@@ -534,12 +632,12 @@ fn a_unit_that_cannot_be_written_leaves_nothing_set() {
     let person = Person::new();
     // A folder is where the unit is written first.
     fs::create_dir_all(person.unit().with_extension("service.new")).unwrap();
-    person.refuse("disable", "Unit file zae-tunnel.service does not exist");
+    person.refuse("disable", "Unit file zae-tunnel-agent.service does not exist");
 
     let run = person.agent("install");
 
     assert!(!run.succeeded, "{run:?}");
-    assert!(run.stderr.contains("zae-tunnel.service: "), "{run:?}");
+    assert!(run.stderr.contains("zae-tunnel-agent.service: "), "{run:?}");
     assert!(!person.tools().join("linger").exists());
     assert!(!person.unit().exists());
 }

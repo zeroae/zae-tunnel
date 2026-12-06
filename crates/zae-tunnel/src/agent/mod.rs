@@ -113,9 +113,11 @@ fn install() -> Result<String, String> {
         program: env::current_exe().map_err(unknown)?,
         folder: absolute.map_err(failed(&folder))?,
     };
+    // Before the lock is looked at, which an agent of the old name holds.
+    let earlier = system::replace()?;
     let lock = crate::lock(&agent.folder);
     let locked = lock.exists() && matches!(Lock::take(&lock), Ok(None));
-    let Installed { state, mut set } = system::install(&agent)?;
+    let Installed { state, mut set } = system::install(&agent, earlier.as_ref())?;
     let first = match state {
         State::Started if locked => {
             "The agent starts when you log in.\n\

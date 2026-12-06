@@ -38,7 +38,15 @@ const NOT_FOUND: i32 = 0x8007_0002_u32.cast_signed();
 const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(100);
 
-pub fn install(agent: &Agent) -> Result<Installed, String> {
+/// None: the Run key's value keeps its name, and `install` writes over the value of an
+/// earlier release.
+pub enum Earlier {}
+
+pub fn replace() -> Result<Option<Earlier>, String> {
+    Ok(None)
+}
+
+pub fn install(agent: &Agent, _: Option<&Earlier>) -> Result<Installed, String> {
     let program = text(&agent.program)?;
     let command = command(program, |name| env::var_os(name).is_some())?;
     let folder = text(&agent.folder)?;

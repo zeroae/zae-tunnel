@@ -69,14 +69,15 @@
 //! `agent install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
 //!
-//! - On Linux, a unit of the person's systemd manager, which starts the agent again
-//!   after a failure. `install` turns lingering on for the person, so that the agent
+//! - On Linux, a unit of the person's systemd manager, `zae-tunnel-agent.service`, which
+//!   starts the agent again after a failure. `install` turns lingering on for the person, so that the agent
 //!   runs while they are logged out. Where the system does not allow that, it says that
 //!   the agent stops at logout. `uninstall` turns lingering off only where `install`
 //!   turned it on. Without a systemd manager there is nothing to install.
-//! - On macOS, a LaunchAgent, which likewise starts the agent again. It runs while its
+//! - On macOS, a LaunchAgent, `com.zeroae.zae-tunnel-agent`, which likewise starts the
+//!   agent again. It runs while its
 //!   person is logged in at the screen.
-//! - On Windows, a value in the person's Run key. It runs while its person is logged
+//! - On Windows, a value in the person's Run key, `zae-tunnel`. It runs while its person is logged
 //!   in, and a console window shows for a moment as it starts. Nothing starts it again
 //!   after a failure until the next login.
 //!
@@ -86,6 +87,11 @@
 //! the new place. One that is replaced in its place runs on as it was until it is
 //! started again: run `agent uninstall` before it is replaced, which Windows needs,
 //! and `agent install` after.
+//!
+//! Releases before `agent run` installed the agent as `zae-tunnel.service` on Linux and
+//! `com.zeroae.zae-tunnel` on macOS. `agent install` stops and removes such an agent and
+//! installs the one in its place, keeping the lingering that it turned on, and
+//! `agent uninstall` removes it as it does the other.
 //!
 //! These are for signing in to brokers and for an owner's tunnels. A broker is named by
 //! its host, as in `tunnel.example.com`, which is the URL `https://tunnel.example.com`, or
