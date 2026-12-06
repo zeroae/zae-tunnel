@@ -670,7 +670,6 @@ async fn create_makes_a_tunnel_at_the_broker_of_its_full_name() {
     );
 }
 
-/// A tunnel that a broker lists, with one service.
 #[tokio::test]
 async fn create_given_part_of_a_registration_code_refuses_it_unasked_and_does_not_repeat_it() {
     let (deployment, home) = signed_in().await;
@@ -701,6 +700,7 @@ async fn create_given_part_of_a_registration_code_refuses_it_unasked_and_does_no
     assert!(deployment.state().registration_codes.is_empty());
 }
 
+/// A tunnel that a broker lists, with one service.
 fn listed(name: &str, service: &str, port: u16) -> serde_json::Value {
     let service = json!({"name": service, "host": "127.0.0.1", "port": port});
     json!({"name": name, "services": [service]})
