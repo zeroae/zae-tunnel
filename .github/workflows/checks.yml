@@ -14,18 +14,19 @@ concurrency:
 permissions:
   contents: read
 
-# Each Linux job runs on zeroae/ci-runner's Fargate Spot runners while the repository
-# variable ZAE_CI_RUNNER is set, and on GitHub-hosted runners while it is unset.
-# Fargate has no Docker daemon; these jobs need none. The last label pins the
-# runner to its one job, and names the job by hand because `github.job` is empty
-# inside `runs-on`.
+# Each job runs on zeroae/ci-runner's runners while the repository variable
+# ZAE_CI_RUNNER is set, and on GitHub-hosted runners while it is unset: on Fargate
+# Spot, which has no Docker daemon, unless it says otherwise. The last label pins
+# the runner to its one job, and names the job by hand because `github.job` is
+# empty inside `runs-on`.
 jobs:
-  # Windows and macOS run on GitHub-hosted runners.
+  # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180):
+  # put them back in `os` to run them.
   rust:
     strategy:
       fail-fast: false
       matrix:
-        os: [linux, windows, macos]
+        os: [linux]
     defaults:
       run:
         shell: bash
@@ -60,32 +61,24 @@ jobs:
         env:
           ZAE_TUNNEL_TEST_INSTALL: 1
 
-  # Fargate has no systemd, so this one is always GitHub-hosted.
+  # The test needs a systemd user manager, which no runner's own container has: it runs
+  # in one whose first process is systemd, on the host's Docker, so on EC2 and not on
+  # Fargate.
   agent-install-on-linux:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-agent-install-on-linux-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
-    env:
-      ZAE_TUNNEL_TEST_INSTALL: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: scripts/check-toolset.sh git curl cc tar docker jq
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test -p zae-tunnel --test installed --locked --no-run
-      # Nobody is logged in here, so nothing else starts the user's systemd manager.
-      # First with lingering off, and then with it on, which it leaves on.
-      - run: |
-          export XDG_RUNTIME_DIR="/run/user/$UID"
-          for verb in disable-linger enable-linger; do
-            sudo loginctl "$verb" "$USER"
-            sudo systemctl start "user@$UID.service"
-            cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
-          done
+      - run: scripts/test-agent-install.sh
 
   # The Python package's tests, against the stand-in for a deployment and a device.
   python:
