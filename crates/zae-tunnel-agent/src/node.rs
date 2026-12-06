@@ -29,6 +29,12 @@ use crate::{
 /// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
 const NODE_UNKNOWN: &str = "AccessDeniedException";
 
+/// What AWS calls its refusal of a key that is not the one it has for the node, as the
+/// key the node had before AWS took another. Measured on 2026-12-05, in
+/// `tests/recordings/key-not-taken.jsonl`, and written down in
+/// `docs/research/2026-12-04-aws-session-behaviour.md`.
+const KEY_NOT_TAKEN: &str = "InvalidSignatureException";
+
 pub(crate) struct Node {
     service: Service,
     registration: Registration,
@@ -271,7 +277,7 @@ impl Node {
                     self.unknown.store(false, Ordering::Relaxed);
                     return Ok(credentials);
                 }
-                Err(Error::Refused { kind, .. }) => next_refused = kind == NODE_UNKNOWN,
+                Err(Error::Refused { kind, .. }) => next_refused = kind == KEY_NOT_TAKEN,
                 Err(_) => {}
             }
         }

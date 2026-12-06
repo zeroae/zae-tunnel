@@ -338,11 +338,9 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
         }
         if matches!(&signature, Err(why) if why == RETIRED) {
             // What AWS answers to a key that it does not take.
-            return (
-                StatusCode::BAD_REQUEST,
-                r#"{"__type":"AccessDeniedException","Message":"Authentication failed"}"#,
-            )
-                .into_response();
+            let answer = &read("key-not-taken")[0].answer;
+            let status = StatusCode::from_u16(answer["status"].as_u64().unwrap() as u16);
+            return (status.unwrap(), answer["body"].to_string()).into_response();
         }
         if let Err(why) = signature {
             state.problems.push(format!("{what}: {why}"));
