@@ -61,9 +61,9 @@ async fn run(home: &Path, arguments: &[&str]) -> Run {
     }
 }
 
-/// Runs `sign-in`, and signs in at the address it prints.
+/// Runs `auth login`, and signs in at the address it prints.
 async fn sign_in(home: &Path, broker: &str) -> Run {
-    sign_in_with(program(home, &["sign-in", broker])).await
+    sign_in_with(program(home, &["auth", "login", broker])).await
 }
 
 async fn sign_in_with(program: Command) -> Run {
@@ -73,9 +73,9 @@ async fn sign_in_with(program: Command) -> Run {
     .await
 }
 
-/// Runs `sign-out`, and goes to the sign-out page it prints.
+/// Runs `auth logout`, and goes to the sign-out page it prints.
 async fn sign_out(home: &Path, broker: &str) -> Run {
-    sign_out_with(program(home, &["sign-out", broker])).await
+    sign_out_with(program(home, &["auth", "logout", broker])).await
 }
 
 async fn sign_out_with(program: Command) -> Run {
@@ -128,16 +128,22 @@ async fn a_person_signs_in_and_a_later_run_asks_nothing() {
     let deployment = Deployment::start().await;
     let home = tempfile::tempdir().unwrap();
 
-    let run = sign_in(home.path(), &deployment.url).await;
+    let url = &*deployment.url;
+
+    let run = sign_in(home.path(), url).await;
 
     assert!(run.succeeded, "{run:?}");
-    assert_eq!(run.stdout, format!("Signed in to {}.\n", deployment.url));
+    let first = format!("Signed in to {url}. It is the default broker.\n");
+    assert_eq!(run.stdout, first);
     // The browser did not open, and the address was enough.
     assert!(run.stderr.contains("could not be opened"), "{run:?}");
 
-    let later = self::run(home.path(), &["status", &deployment.url]).await;
+    let later = self::run(home.path(), &["auth", "whoami"]).await;
     assert!(later.succeeded, "{later:?}");
-    assert_eq!(later.stdout, format!("Signed in to {}.\n", deployment.url));
+    assert_eq!(
+        later.stdout,
+        format!("{url} (default): signed in as a-person\n")
+    );
     assert_eq!(later.stderr, "");
     assert_eq!(
         deployment.state().token_requests[1]["grant_type"],
@@ -146,12 +152,181 @@ async fn a_person_signs_in_and_a_later_run_asks_nothing() {
 }
 
 #[tokio::test]
+async fn a_person_signs_in_to_several_brokers_and_switches_the_default() {
+    let (work, home) = signed_in().await;
+    let own = Deployment::start().await;
+    let (work, own) = (&*work.url, &*own.url);
+    let whoami = async || run(home.path(), &["auth", "whoami"]).await;
+
+    let second = sign_in(home.path(), own).await;
+
+    assert!(second.succeeded, "{second:?}");
+    assert_eq!(second.stdout, format!("Signed in to {own}.\n"));
+    let listed = whoami().await;
+    assert!(listed.succeeded, "{listed:?}");
+    assert_eq!(
+        listed.stdout,
+        format!("{work} (default): signed in as a-person\n{own}: signed in as a-person\n"),
+    );
+
+    // As a person may paste it.
+    let pasted = format!("{}/", own.to_uppercase());
+    let switched = run(home.path(), &["auth", "switch", &pasted]).await;
+    assert!(switched.succeeded, "{switched:?}");
+    assert_eq!(
+        switched.stdout,
+        format!("{own} is the default broker now.\n")
+    );
+    assert_eq!(
+        whoami().await.stdout,
+        format!("{work}: signed in as a-person\n{own} (default): signed in as a-person\n"),
+    );
+
+    let host = run(home.path(), &["auth", "switch", "tunnel.example.com"]).await;
+    assert!(!host.succeeded, "{host:?}");
+    assert_eq!(
+        host.stderr,
+        "nobody is signed in to tunnel.example.com on this machine\nTo sign in: zae-tunnel auth \
+         login tunnel.example.com\n",
+    );
+    // Its URL is the same broker.
+    let url = run(
+        home.path(),
+        &["auth", "switch", "https://Tunnel.Example.com:443/"],
+    )
+    .await;
+    assert_eq!(url.stderr, host.stderr);
+    assert!(whoami().await.stdout.contains(&format!("{own} (default)")));
+}
+
+#[tokio::test]
+async fn signing_out_of_the_default_broker_leaves_none_until_the_next_sign_in() {
+    let (work, home) = signed_in().await;
+    let own = Deployment::start().await;
+    let (work_url, own_url) = (&*work.url, &*own.url);
+    assert!(sign_in(home.path(), own_url).await.succeeded);
+
+    // With no broker named, the default.
+    let out = sign_out_with(program(home.path(), &["auth", "logout"])).await;
+
+    assert!(out.succeeded, "{out:?}");
+    assert_eq!(
+        out.stdout,
+        format!(
+            "Signed out of {work_url}. It was the default broker, and there is none now.\nTo \
+             choose one: zae-tunnel auth switch BROKER\n"
+        ),
+    );
+    assert_eq!(work.state().revocations.len(), 1);
+    assert_eq!(own.state().revocations.len(), 0);
+    let left = format!(
+        "there is no default broker, since you signed out of it: name a broker, or make one \
+         the default with zae-tunnel auth switch BROKER\nYou are signed in to:\n  {own_url}\n"
+    );
+    for command in ["login", "logout"] {
+        let run = run(home.path(), &["auth", command]).await;
+        assert!(!run.succeeded, "{run:?}");
+        assert_eq!(run.stdout, "");
+        assert_eq!(run.stderr, left);
+    }
+    let whoami = run(home.path(), &["auth", "whoami"]).await;
+    assert_eq!(
+        whoami.stdout,
+        format!(
+            "{own_url}: signed in as a-person\nThere is no default broker.\nTo choose one: \
+             zae-tunnel auth switch BROKER\n"
+        ),
+    );
+
+    let again = sign_in(home.path(), work_url).await;
+    assert_eq!(
+        again.stdout,
+        format!("Signed in to {work_url}. It is the default broker.\n")
+    );
+    // With no broker named, the default again.
+    let renewed = sign_in_with(program(home.path(), &["auth", "login"])).await;
+    assert!(renewed.succeeded, "{renewed:?}");
+    assert_eq!(renewed.stdout, format!("Signed in to {work_url}.\n"));
+    let signed_in = |deployment: &Deployment| {
+        let state = deployment.state();
+        let requests = state.token_requests.iter();
+        requests
+            .filter(|it| it["grant_type"] == "authorization_code")
+            .count()
+    };
+    assert_eq!((signed_in(&work), signed_in(&own)), (3, 1));
+}
+
+#[tokio::test]
+async fn signing_out_of_every_broker_leaves_nothing_on_the_machine() {
+    let (work, home) = signed_in().await;
+    let own = Deployment::start().await;
+    assert!(sign_in(home.path(), &own.url).await.succeeded);
+    let both = ["auth", "logout", &work.url, "--all"];
+    let refused = run(home.path(), &both).await;
+    assert!(!refused.succeeded, "{refused:?}");
+
+    let mut program = program(home.path(), &["auth", "logout", "--all"])
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(program.stderr.take().unwrap()).lines();
+    let browser = async {
+        // Each sign-out page, as a browser goes to it.
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line.starts_with("http") {
+                assert_eq!(sign_out_at(&line).await.status, 200);
+            }
+        }
+        program.wait_with_output().await.unwrap()
+    };
+    let output = timeout(Duration::from_secs(20), browser).await.unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("Signed out of {}.\nSigned out of {}.\n", work.url, own.url),
+    );
+    assert_eq!(files(home.path()), []);
+    for deployment in [&work, &own] {
+        assert_eq!(deployment.state().revocations.len(), 1);
+        assert_eq!(deployment.state().logouts.len(), 1);
+    }
+    let again = run(home.path(), &["auth", "logout", "--all"]).await;
+    assert!(again.succeeded, "{again:?}");
+    assert_eq!(again.stdout, "You are signed in to no broker.\n");
+}
+
+#[tokio::test]
+async fn the_old_sign_in_commands_are_gone_and_no_variable_chooses_a_broker() {
+    let deployment = Deployment::start().await;
+    let home = tempfile::tempdir().unwrap();
+
+    for command in ["sign-in", "status", "sign-out"] {
+        let run = run(home.path(), &[command, &deployment.url]).await;
+        assert!(!run.succeeded, "{run:?}");
+        let said = format!("error: unrecognized subcommand '{command}'\n");
+        assert!(run.stderr.starts_with(&said), "{run:?}");
+    }
+    let mut program = program(home.path(), &["auth", "login"]);
+    program.env("ZAE_TUNNEL_BROKER", &deployment.url);
+    let output = timeout(Duration::from_secs(20), program.output()).await;
+    let output = output.unwrap().unwrap();
+
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "name the broker to sign in to, by its host or URL: zae-tunnel auth login BROKER\n",
+    );
+    assert_eq!(deployment.state().asked, Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn no_token_and_no_code_is_printed() {
     let deployment = Deployment::start().await;
     let home = tempfile::tempdir().unwrap();
 
     let first = sign_in(home.path(), &deployment.url).await;
-    let second = run(home.path(), &["status", &deployment.url]).await;
+    let second = run(home.path(), &["auth", "whoami"]).await;
 
     let printed = [first.stdout, first.stderr, second.stdout, second.stderr].concat();
     let state = deployment.state();
@@ -173,19 +348,19 @@ async fn an_error_is_printed_by_its_name() {
     let deployment = Deployment::start().await;
     let url = deployment.url.clone();
 
-    let run = run(home.path(), &["status", &url]).await;
+    let run = run(home.path(), &["tunnels", &url]).await;
     assert!(!run.succeeded);
     assert_eq!(run.stdout, "");
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
-    let next = format!("zae-tunnel sign-in {url}");
+    let next = format!("zae-tunnel auth login {url}");
     assert!(run.stderr.contains(&next), "{run:?}");
 
     deployment.stop();
-    let run = self::run(home.path(), &["sign-in", &url]).await;
+    let run = self::run(home.path(), &["auth", "login", &url]).await;
     assert!(!run.succeeded);
     assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
 
-    let run = self::run(home.path(), &["sign-in", "not-a-url"]).await;
+    let run = self::run(home.path(), &["auth", "login", "not a host"]).await;
     assert!(!run.succeeded);
     assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
 }
@@ -196,20 +371,22 @@ async fn a_renewal_that_fails_is_printed_by_its_name() {
     let url = deployment.url.clone();
     deployment.state().refresh_tokens.clear();
 
-    let run = run(home.path(), &["status", &url]).await;
+    let run = run(home.path(), &["auth", "whoami"]).await;
     assert!(!run.succeeded);
-    assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+    let said = format!("{url} (default): sign-in needed: ");
+    assert!(run.stderr.starts_with(&said), "{run:?}");
 
     deployment.stop();
-    let run = self::run(home.path(), &["status", &url]).await;
+    let run = self::run(home.path(), &["auth", "whoami"]).await;
     assert!(!run.succeeded);
-    assert!(run.stderr.starts_with("broker unreachable: "), "{run:?}");
+    let said = format!("{url} (default): broker unreachable: ");
+    assert!(run.stderr.starts_with(&said), "{run:?}");
 }
 
 #[tokio::test]
 async fn signing_out_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
-    assert_eq!(files(home.path()).len(), 1);
+    assert_eq!(files(&home.path().join("sign-in")).len(), 1);
 
     for _ in 0..2 {
         let run = sign_out(home.path(), &deployment.url).await;
@@ -217,8 +394,10 @@ async fn signing_out_removes_what_is_kept() {
         assert_eq!(run.stdout, format!("Signed out of {}.\n", deployment.url));
         assert_eq!(files(home.path()), []);
     }
-    let run = run(home.path(), &["status", &deployment.url]).await;
-    assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
+    let run = run(home.path(), &["auth", "whoami"]).await;
+    assert!(!run.succeeded, "{run:?}");
+    let said = "You are signed in to no broker.\nTo sign in: zae-tunnel auth login BROKER\n";
+    assert_eq!(run.stderr, said);
     assert_eq!(deployment.state().revocations.len(), 1);
     assert_eq!(deployment.state().logouts.len(), 2);
 }
@@ -247,7 +426,7 @@ async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_
         &json!({"logout_endpoint": null}),
     );
 
-    let run = run(home.path(), &["sign-out", &deployment.url]).await;
+    let run = run(home.path(), &["auth", "logout", &deployment.url]).await;
 
     assert!(!run.succeeded, "{run:?}");
     assert_eq!(run.stdout, "");
@@ -263,7 +442,7 @@ async fn a_sign_out_that_could_not_revoke_says_so_and_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
     deployment.stop();
 
-    let run = run(home.path(), &["sign-out", &deployment.url]).await;
+    let run = run(home.path(), &["auth", "logout", &deployment.url]).await;
 
     assert!(!run.succeeded, "{run:?}");
     assert_eq!(run.stdout, "");
@@ -280,14 +459,16 @@ async fn a_sign_in_is_kept_in_the_users_own_configuration_folder() {
 
     let deployment = Deployment::start().await;
     let home = tempfile::tempdir().unwrap();
-    let mut program = program(home.path(), &["sign-in", &deployment.url]);
+    let mut program = program(home.path(), &["auth", "login", &deployment.url]);
     program
         .env_remove("ZAE_TUNNEL_CONFIG_DIR")
         .env("HOME", home.path());
     let run = sign_in_with(program).await;
     assert!(run.succeeded, "{run:?}");
 
-    let (file, _) = files(home.path()).pop().unwrap();
+    let files = files(home.path()).into_iter().map(|(file, _)| file);
+    let file = files.filter(|file| file.parent().unwrap().ends_with("sign-in"));
+    let [file] = file.collect::<Vec<_>>().try_into().unwrap();
     let folder = if cfg!(target_os = "macos") {
         "Library/Application Support/zae-tunnel/sign-in"
     } else {
@@ -315,14 +496,14 @@ async fn a_sign_in_is_kept_in_the_local_profile_folder() {
     };
     let home = tempfile::tempdir().unwrap();
     let local = |command| {
-        let mut program = program(home.path(), &[command, &deployment.url]);
+        let mut program = program(home.path(), &["auth", command, &deployment.url]);
         program.env_remove("ZAE_TUNNEL_CONFIG_DIR");
         program
     };
 
-    let run = sign_in_with(local("sign-in")).await;
+    let run = sign_in_with(local("login")).await;
     let after_sign_in = kept();
-    let signed_out = sign_out_with(local("sign-out")).await;
+    let signed_out = sign_out_with(local("logout")).await;
 
     assert!(run.succeeded, "{run:?}");
     assert_eq!(after_sign_in, 1);
@@ -401,8 +582,8 @@ async fn an_owner_removes_a_tunnel_through_the_broker_from_any_machine() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn an_output_that_cannot_be_written_is_a_failure_and_no_panic() {
-    let (deployment, home) = signed_in().await;
-    let mut program = program(home.path(), &["status", &deployment.url]);
+    let (_deployment, home) = signed_in().await;
+    let mut program = program(home.path(), &["auth", "whoami"]);
     let full = std::fs::File::options().write(true).open("/dev/full");
     program.stdout(full.unwrap());
 
@@ -458,7 +639,7 @@ async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
         let run = run(home.path(), arguments).await;
         assert!(!run.succeeded);
         assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
-        let next = format!("zae-tunnel sign-in {url}");
+        let next = format!("zae-tunnel auth login {url}");
         assert!(run.stderr.contains(&next), "{run:?}");
     }
 }
@@ -613,7 +794,7 @@ async fn connect_fails_at_once_for_a_service_that_is_not_the_callers() {
     let run = run(home.path(), &connect).await;
     assert!(!run.succeeded, "{run:?}");
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
-    let next = format!("zae-tunnel sign-in {}", deployment.url);
+    let next = format!("zae-tunnel auth login {}", deployment.url);
     assert!(run.stderr.contains(&next), "{run:?}");
 }
 
@@ -703,30 +884,53 @@ async fn the_help_says_what_the_commands_do() {
 
     let help = run(home.path(), &["--help"]).await;
     assert!(help.succeeded);
+    let tunnels = help.stdout.find("\nTunnels:\n").expect("tunnels first");
+    let groups = help
+        .stdout
+        .find("\nCommand groups:\n")
+        .expect("then groups");
+    let options = help.stdout.find("\nOptions:\n").expect("then options");
+    let names = help
+        .stdout
+        .find("\nA broker is named by its host")
+        .expect("then names");
+    let environment = help
+        .stdout
+        .find("\nEnvironment:\n")
+        .expect("then the environment");
+    assert!(tunnels < groups && groups < options && options < names && names < environment);
     for said in [
-        "register",
-        "run",
-        "sign-in",
-        "sign-out",
-        "status",
-        "registration-code",
-        "tunnels",
-        "connect",
-        "remove",
-        "unregister",
+        "  register ",
+        "  run ",
+        "  registration-code ",
+        "  tunnels ",
+        "  connect ",
+        "  remove ",
+        "  unregister ",
+        "  service ",
+        "  agent ",
+        "  auth ",
+        "login, logout, whoami, switch",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
     ] {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
-    for command in [
-        "sign-in",
-        "sign-out",
-        "status",
-        "registration-code",
-        "tunnels",
-        "remove",
+    for gone in [
+        "  sign-in",
+        "  sign-out",
+        "  status",
+        "ZAE_TUNNEL_BROKER",
+        "--broker",
     ] {
+        assert!(!help.stdout.contains(gone), "{gone} in {help:?}");
+    }
+    let help = run(home.path(), &["auth", "login", "--help"]).await;
+    assert!(help.stdout.contains("[BROKER]"), "{help:?}");
+    assert!(help.stdout.contains("host"), "{help:?}");
+    let help = run(home.path(), &["auth", "logout", "--help"]).await;
+    assert!(help.stdout.contains("--all"), "{help:?}");
+    for command in ["registration-code", "tunnels", "remove"] {
         let help = run(home.path(), &[command, "--help"]).await;
         assert!(help.stdout.contains("<BROKER>"), "{help:?}");
     }

@@ -1,5 +1,5 @@
 // The example as a program, against the package's stand-in for a deployment, with a
-// sign-in kept as `zae-tunnel sign-in` keeps one.
+// sign-in kept as `zae-tunnel auth login` keeps one.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

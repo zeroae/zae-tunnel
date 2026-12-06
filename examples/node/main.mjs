@@ -8,7 +8,7 @@
 // as many through that. Both are in one session to the tunnel. It prints what came back,
 // and exits with 1 when that is not what it sent.
 //
-// It uses the sign-in that `zae-tunnel sign-in <BROKER>` keeps (sign-in.mjs). What fails
+// It uses the sign-in that `zae-tunnel auth login <BROKER>` keeps (sign-in.mjs). What fails
 // is printed by the name of its error, and the program exits with 1.
 import { createHash } from "node:crypto";
 import { connect as tcp } from "node:net";
