@@ -368,7 +368,8 @@ impl Node {
                 Event::KeyChanged
             }
             // AWS did not take it. One told again may be one it took before, whatever
-            // it says now, so that one is kept.
+            // it says now, so that one is kept: how soon AWS uses a key it took is not
+            // measured (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 6).
             Err(error @ Error::Refused { .. }) if !again => {
                 keys.next = None;
                 self.keep_or_settle_later(&keys);

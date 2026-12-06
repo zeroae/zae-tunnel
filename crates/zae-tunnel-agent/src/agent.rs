@@ -146,8 +146,10 @@ pub enum Event {
     /// Its node keeps the key it has, since AWS did not take a new one, and why. It makes
     /// another when AWS asks again.
     KeyNotChanged(Error),
-    /// AWS did not say whether it took a new key of its node, and why. The node keeps
-    /// both, and the credentials it asks for next settle which one AWS has.
+    /// It is not known whether AWS took a new key of its node, and why: AWS did not
+    /// answer, or refused that key when it was sent again, having perhaps taken it the
+    /// first time. The node keeps both, asks for credentials with both, and sends the new
+    /// one again while AWS takes only the old one.
     KeyUnsettled(Error),
     /// Its broker does not have what the tunnel reports, and why. The agent keeps
     /// trying, and the tunnel is online or not as before.

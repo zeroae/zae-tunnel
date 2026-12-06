@@ -205,7 +205,8 @@ async fn a_kept_key_whose_second_sending_aws_refuses_is_kept_still() {
     let mut a_box = Box::new();
     a_box.register(&aws, "home").await;
     let before = kept(&a_box);
-    // AWS may hold it all the same, as when it took it and does not use it yet.
+    // AWS may hold it all the same, as when it took it and does not use it yet
+    // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 6).
     let made = NodeKey::generate();
     aws.never_took(&made.public());
     let refusal = json!({"__type": "InvalidSignatureException", "message": "no"});
