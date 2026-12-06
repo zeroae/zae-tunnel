@@ -1303,11 +1303,7 @@ async fn a_stream_whose_tunnel_is_removed_says_that_its_session_was_terminated()
 
     driver.handle(tunnel::Input::Message(terminated().into()));
 
-    let ended = loop {
-        if let Happened::Ended(error) = driver.next(Some(&mut socket)).await {
-            break error;
-        }
-    };
+    let ended = ended(&mut driver, &mut socket).await;
     let said = "the session was terminated in AWS";
     assert_eq!(ended.to_string(), said);
     let error = stream.read(&mut answer).await.unwrap_err();
@@ -1315,6 +1311,46 @@ async fn a_stream_whose_tunnel_is_removed_says_that_its_session_was_terminated()
         StreamError::of(&error),
         Some(&StreamError::Lost(said.into()))
     );
+}
+
+#[tokio::test]
+async fn a_stream_of_a_session_that_its_client_closed_says_so() {
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+    let (link, mut driver, mut socket) = ends.bypassing(Some("echo")).await;
+    let happened = driver.next(Some(&mut socket)).await;
+    let opened = matches!(happened, Happened::Event(tunnel::Event::Open { .. }));
+    assert!(opened, "{happened:?}");
+    let mut stream = link.open("echo").unwrap();
+    let mut answer = [0; 5];
+    let echoed = async {
+        stream.write_all(b"hello").await.unwrap();
+        stream.read_exact(&mut answer).await.unwrap();
+    };
+    driving(&mut driver, &mut socket, echoed).await;
+
+    link.close();
+
+    ended(&mut driver, &mut socket).await;
+    let error = stream.read(&mut answer).await.unwrap_err();
+    let said = StreamError::Lost("this end closed it".into());
+    assert_eq!(StreamError::of(&error), Some(&said));
+}
+
+/// Carries a session until it ends, and says why.
+async fn ended(
+    driver: &mut zae_tunnel_native::driver::Driver,
+    socket: &mut zae_tunnel_native::WebSocket,
+) -> tunnel::Error {
+    let ended = async {
+        loop {
+            if let Happened::Ended(error) = driver.next(Some(&mut *socket)).await {
+                return error;
+            }
+        }
+    };
+    let ended = timeout(Duration::from_secs(20), ended).await;
+    ended.expect("the session does not end")
 }
 
 /// Carries a session until something is done. A driver's turn may be dropped.

@@ -648,7 +648,8 @@ impl State {
             }
         };
         if let Some(slot) = self.streams.get_mut(&stream) {
-            if over.is_some() {
+            // What it was over for first is why, as the end that closed the session says.
+            if slot.over.is_none() {
                 slot.over = over;
             }
             slot.wake();
