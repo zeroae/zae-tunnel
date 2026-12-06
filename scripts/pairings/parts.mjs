@@ -1,7 +1,7 @@
 // The parts of the pairings' run that need no AWS: where AWS's agent and client are
 // published, the checks through a local port, and how the results are put in words.
 import { Socket } from "node:net";
-import { content, report, sha256 } from "../examples/parts.mjs";
+import { CLOCK_SKEW, content, report, sha256 } from "../examples/parts.mjs";
 
 /** The three pairings, in the order they run. */
 export const PAIRINGS = [
@@ -34,6 +34,64 @@ export function fromDrift(pull) {
     );
   }
   return pull;
+}
+
+/** The longest a run takes: its job in pairings.yml, giving way included, may take 30 minutes. */
+export const LONGEST_RUN = 30 * 60_000;
+
+/**
+ * Of the nodes and activations of the pairings that AWS lists (`leftovers` in aws.mjs),
+ * those that runs which are over left, and the rest. Runs go on side by side, and one
+ * that removed every node and activation it found ended another run's. A run makes its
+ * activation and node after it starts, so one made longer ago than `LONGEST_RUN`, give
+ * or take a clock that runs ahead of AWS's, is not a run's that is still going. One made
+ * since, or with a date AWS did not give, is left: a later run removes it.
+ */
+export function earlierRuns({ nodes, activations }, now) {
+  const isOver = (made) => now - made > LONGEST_RUN + CLOCK_SKEW;
+  const nodesOver = nodes.filter((it) => isOver(it.registered));
+  const activationsOver = activations.filter((it) => isOver(it.created));
+  return {
+    nodes: nodesOver.map((it) => it.id),
+    activations: activationsOver.map((it) => it.id),
+    others: [
+      ...nodes.filter((it) => !nodesOver.includes(it)),
+      ...activations.filter((it) => !activationsOver.includes(it)),
+    ].map((it) => it.id),
+  };
+}
+
+/**
+ * Deregisters the nodes and deletes the activations that `earlierRuns` found. A run that
+ * started beside this one may have removed one first: a refusal fails the run only for
+ * what AWS still lists (`listed`) once all were tried.
+ */
+export async function removeEarlierRuns(
+  { nodes, activations },
+  { deregister, deleteActivation, listed, log },
+) {
+  const refused = new Map();
+  const remove = async (id, what, call) => {
+    log(`removing ${what} ${id}, which an earlier run left`);
+    await call(id).catch((error) => refused.set(id, error));
+  };
+  for (const id of nodes) await remove(id, "the node", deregister);
+  for (const id of activations)
+    await remove(id, "the activation", deleteActivation);
+  if (refused.size === 0) return;
+  const still = await listed();
+  for (const [id, error] of refused) if (still.includes(id)) throw error;
+}
+
+/**
+ * Of what `leftovers` lists, what is the run's own: the activation `activation`, and the
+ * node that registered with it. Another run's, still going, is no failure of this one.
+ */
+export function ownLeft({ nodes, activations }, activation) {
+  return [
+    ...nodes.filter((it) => it.activation === activation),
+    ...activations.filter((it) => it.id === activation),
+  ].map((it) => it.id);
 }
 
 /** A version in AWS's numbering, and nothing else, as it goes into an address. */

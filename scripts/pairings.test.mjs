@@ -18,16 +18,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { content, report } from "./examples/parts.mjs";
+import { CLOCK_SKEW, content, report } from "./examples/parts.mjs";
 import {
   answersHttpThrough,
   BEGIN,
   END,
   EXPECTED_SESSIONS,
+  earlierRuns,
   echoesThrough,
   inWords,
+  LONGEST_RUN,
+  ownLeft,
   PAIRINGS,
   packages,
+  removeEarlierRuns,
   standIn,
   version,
   withResults,
@@ -155,6 +159,82 @@ const results = (changes = {}) => ({
   sessions: EXPECTED_SESSIONS,
   failures: [],
   ...changes,
+});
+
+// What AWS lists of the pairings' nodes and activations, at 12:40, while another run
+// goes on. A run makes its activation and node after it starts, so one made longer ago
+// than the longest run, give or take a clock that runs ahead, is a run's that is over.
+const now = Date.parse("2026-12-05T12:40:00Z");
+const minute = 60_000;
+const over = now - LONGEST_RUN - CLOCK_SKEW - minute;
+const going = now - LONGEST_RUN - CLOCK_SKEW + minute;
+const twoRuns = {
+  nodes: [
+    { id: "mi-over", activation: "act-over", registered: over },
+    { id: "mi-going", activation: "act-going", registered: going },
+    { id: "mi-ours", activation: "act-ours", registered: now - minute },
+    { id: "mi-undated", activation: "act-gone", registered: NaN },
+  ],
+  activations: [
+    { id: "act-over", created: over },
+    { id: "act-going", created: going },
+    { id: "act-ours", created: now - 2 * minute },
+    { id: "act-undated", created: NaN },
+  ],
+};
+
+test("a run removes the nodes and activations of runs that are over, and leaves another run's that is still going", () => {
+  const left = earlierRuns(twoRuns, now);
+
+  assert.deepEqual(left.nodes, ["mi-over"]);
+  assert.deepEqual(left.activations, ["act-over"]);
+  // Made within the longest run, give or take the clock: a run still going may have
+  // made it. A date AWS did not give says nothing, and nothing is removed for it.
+  assert.deepEqual(left.others, [
+    "mi-going",
+    "mi-ours",
+    "mi-undated",
+    "act-going",
+    "act-ours",
+    "act-undated",
+  ]);
+});
+
+test("removing what earlier runs left lets pass what another run removed first, and fails on what AWS still lists", async () => {
+  const removing = (listed) => {
+    const asked = [];
+    const gone = (id) => {
+      asked.push(id);
+      return Promise.reject(new Error(`AWS refused ${id}`));
+    };
+    return {
+      asked,
+      remove: (left) =>
+        removeEarlierRuns(left, {
+          deregister: gone,
+          deleteActivation: gone,
+          listed: async () => listed,
+          log: () => {},
+        }),
+    };
+  };
+  const left = { nodes: ["mi-a", "mi-b"], activations: ["act-a"], others: [] };
+
+  const raced = removing(["mi-going"]);
+  await raced.remove(left);
+  assert.deepEqual(raced.asked, ["mi-a", "mi-b", "act-a"]);
+
+  for (const still of ["mi-b", "act-a"]) {
+    await assert.rejects(removing([still]).remove(left), {
+      message: `AWS refused ${still}`,
+    });
+  }
+});
+
+test("a run's nothing-left check counts its own activation and the node that registered with it, and no other run's", () => {
+  assert.deepEqual(ownLeft(twoRuns, "act-ours"), ["mi-ours", "act-ours"]);
+  assert.deepEqual(ownLeft(twoRuns, "act-gone"), ["mi-undated"]);
+  assert.deepEqual(ownLeft(twoRuns, "act-none"), []);
 });
 
 test("what a run found is put in words: each pairing, the versions, the sessions, and what failed", () => {
@@ -480,6 +560,8 @@ test("the pairings run every week, or by hand, one run at a time, and never on a
     "cancel-in-progress": false,
   });
   assert.deepEqual(Object.keys(jobs), ["pins", "build", "run", "report"]);
+  // What a run takes at most, by which another run tells what is left from what is in use.
+  assert.equal(LONGEST_RUN, jobs.run["timeout-minutes"] * 60_000);
 });
 
 test("the pairings build with no token, and hold AWS's credentials only for what was built, on a runner of GitHub's", () => {
