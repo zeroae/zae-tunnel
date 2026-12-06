@@ -13,12 +13,14 @@
 // 2. registers a fresh tunnel for our agent, as the examples do, with plain access on
 //    for the test app's echo and HTTP services;
 // 3. runs AWS's agent in a container on this machine, registered with an activation of
-//    its own, as a managed node of the test deployment's account;
+//    its own, as a managed node of the test deployment's account, once it has removed
+//    the nodes and activations that runs which are over left;
 // 4. reaches the echo and the HTTP service, one session each, in each pairing: our
 //    client with AWS's agent, in a plain session that this role starts; AWS's client
 //    with our agent, likewise; and our client with our agent, through the broker;
 // 5. removes the tunnel, the node, the activation and the container, also when a check
-//    failed, and checks that nothing is left: no tunnel, no node and no live session;
+//    failed, and checks that nothing of its own is left: no tunnel, no node, no
+//    activation and no live session;
 // 6. counts the sessions it started from what AWS lists: six.
 //
 // A failed check or step makes it exit with 1.
@@ -67,7 +69,9 @@ import {
 import {
   CHECKS,
   EXPECTED_SESSIONS,
+  earlierRuns,
   inWords,
+  ownLeft,
   PAIRINGS,
   packages,
   SERVICES,
@@ -289,18 +293,30 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     await agent.line(new RegExp(`^${name}: online$`), 120_000);
 
     // 3. AWS's agent, in a container that shares this machine's network.
-    const left = await leftovers();
+    // Only what runs that are over left: another run may be going on beside this one.
+    const left = earlierRuns(await leftovers(), {
+      longestRun: LONGEST_RUN,
+      now: Date.now(),
+    });
     for (const node of left.nodes) {
       log(`deregistering ${node}, which an earlier run left`);
-      await deregister(node);
+      // Another run that started with this one may have deregistered it first.
+      await deregister(node).catch(async (error) => {
+        if (await nodeKnown(node)) throw error;
+      });
     }
-    for (const id of left.activations) await deleteActivation(id);
+    for (const id of left.activations) {
+      log(`deleting the activation ${id}, which an earlier run left`);
+      await deleteActivation(id).catch(gone);
+    }
+    if (left.others.length > 0)
+      log(
+        `leaving ${left.others.join(", ")}: another run may still be using it`,
+      );
     const registration = await activation(outputs.PairingsNodeRole, name);
     teardown.add("deleting the activation", () =>
-      deleteActivation(registration.id, { undoing: true }).catch((error) => {
-        // A used one may be gone already.
-        if (!/DoesNotExist|InvalidActivation/.test(error.message)) throw error;
-      }),
+      // A used one may be gone already.
+      deleteActivation(registration.id, { undoing: true }).catch(gone),
     );
     const container = `zae-tunnel-pairing-${name}`;
     await run("docker", [
@@ -465,11 +481,10 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
             if (live.length > 0)
               problems.push(`sessions are live: ${live.join(", ")}`);
           }
-          const { nodes, activations } = await leftovers();
-          if (nodes.length + activations.length > 0)
-            problems.push(
-              `AWS still knows ${[...nodes, ...activations].join(", ")}`,
-            );
+          // Its own only: another run's, still going, is no failure of this one.
+          const mine = ownLeft(await leftovers(), registration.id);
+          if (mine.length > 0)
+            problems.push(`AWS still knows ${mine.join(", ")}`);
           return problems;
         });
         if (left.length > 0) throw new Error(left.join("; "));
@@ -542,6 +557,11 @@ function startWithInput(work, name, program, input, environment) {
     rmSync(file, { force: true });
   };
   return started;
+}
+
+/** Lets pass the error of deleting an activation that is gone already. */
+function gone(error) {
+  if (!/DoesNotExist|InvalidActivation/.test(error.message)) throw error;
 }
 
 /** Asks again until `problems` finds none, or AWS has had time to settle. */

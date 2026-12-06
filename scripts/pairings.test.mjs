@@ -24,8 +24,10 @@ import {
   BEGIN,
   END,
   EXPECTED_SESSIONS,
+  earlierRuns,
   echoesThrough,
   inWords,
+  ownLeft,
   PAIRINGS,
   packages,
   standIn,
@@ -155,6 +157,52 @@ const results = (changes = {}) => ({
   sessions: EXPECTED_SESSIONS,
   failures: [],
   ...changes,
+});
+
+// What AWS lists of the pairings' nodes and activations while two runs go on: one that
+// started at 12:00 and is still going, and the run that asks at 12:40. A run takes at
+// most 30 minutes.
+const minute = 60_000;
+const at = (time) => Date.parse(`2026-12-05T${time}:00Z`);
+const twoRuns = {
+  nodes: [
+    { id: "mi-over", activation: "act-over", registered: at("11:02") },
+    { id: "mi-going", activation: "act-going", registered: at("12:20") },
+    { id: "mi-ours", activation: "act-ours", registered: at("12:39") },
+    { id: "mi-undated", activation: "act-gone", registered: NaN },
+  ],
+  activations: [
+    { id: "act-over", created: at("11:01") },
+    { id: "act-going", created: at("12:19") },
+    { id: "act-ours", created: at("12:38") },
+    { id: "act-undated", created: NaN },
+  ],
+};
+
+test("a run removes the nodes and activations of runs that are over, and leaves another run's that is still going", () => {
+  const left = earlierRuns(twoRuns, {
+    longestRun: 30 * minute,
+    now: at("12:40"),
+  });
+
+  assert.deepEqual(left.nodes, ["mi-over"]);
+  assert.deepEqual(left.activations, ["act-over"]);
+  // Made 30 minutes ago or less: a run still going may have made it. A date AWS did not
+  // give says nothing, and nothing is removed for it.
+  assert.deepEqual(left.others, [
+    "mi-going",
+    "mi-ours",
+    "mi-undated",
+    "act-going",
+    "act-ours",
+    "act-undated",
+  ]);
+});
+
+test("a run's nothing-left check counts its own activation and the node that registered with it, and no other run's", () => {
+  assert.deepEqual(ownLeft(twoRuns, "act-ours"), ["mi-ours", "act-ours"]);
+  assert.deepEqual(ownLeft(twoRuns, "act-gone"), ["mi-undated"]);
+  assert.deepEqual(ownLeft(twoRuns, "act-none"), []);
 });
 
 test("what a run found is put in words: each pairing, the versions, the sessions, and what failed", () => {

@@ -36,6 +36,42 @@ export function fromDrift(pull) {
   return pull;
 }
 
+/**
+ * Of the nodes and activations of the pairings that AWS lists (`leftovers` in aws.mjs),
+ * those that runs which are over left, and the rest. Runs go on side by side: each
+ * starts by removing what earlier runs left, and one that removed every node and
+ * activation it found ended another run's (#146). A run makes its activation and node
+ * after it starts, so one made longer ago than `longestRun`, the longest a run takes,
+ * is not a run's that is still going. One made since, or with a date AWS did not give,
+ * is left: a later run removes it.
+ */
+export function earlierRuns({ nodes, activations }, { longestRun, now }) {
+  const over = (made) => now - made > longestRun;
+  const others = [];
+  const sort = (list, made) =>
+    list.flatMap((it) => {
+      if (over(it[made])) return [it.id];
+      others.push(it.id);
+      return [];
+    });
+  return {
+    nodes: sort(nodes, "registered"),
+    activations: sort(activations, "created"),
+    others,
+  };
+}
+
+/**
+ * Of what `leftovers` lists, what is the run's own: the activation `activation`, and the
+ * node that registered with it. Another run's, still going, is no failure of this one.
+ */
+export function ownLeft({ nodes, activations }, activation) {
+  return [
+    ...nodes.filter((it) => it.activation === activation),
+    ...activations.filter((it) => it.id === activation),
+  ].map((it) => it.id);
+}
+
 /** A version in AWS's numbering, and nothing else, as it goes into an address. */
 export function version(text, of) {
   if (!/^\d+(\.\d+){3}$/.test(text ?? "")) {

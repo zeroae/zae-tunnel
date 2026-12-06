@@ -58,7 +58,14 @@ export async function activated(activationId) {
   return node && { id: node.InstanceId, online: node.PingStatus === "Online" };
 }
 
-/** Every node and activation of the run's that AWS knows: what earlier runs left too. */
+/**
+ * Every node and activation of the pairings that AWS knows, whichever run made them: each
+ * node with the activation it registered with and when, each activation with when it was
+ * made, in Unix milliseconds (`earlierRuns` in parts.mjs sorts them). AWS's command line
+ * gives a date in its own words, with the machine's offset and six digits of a second
+ * ("2026-12-06T01:43:29.610000-05:00", aws-cli 2.41.0, describe-activations, 2026-12-06),
+ * which `Date.parse` reads.
+ */
 export async function leftovers() {
   const nodes = await aws([
     "ssm",
@@ -73,8 +80,15 @@ export async function leftovers() {
     `FilterKey=DefaultInstanceName,FilterValues=${NODE_NAME}`,
   ]);
   return {
-    nodes: nodes.InstanceInformationList.map((it) => it.InstanceId),
-    activations: activations.ActivationList.map((it) => it.ActivationId),
+    nodes: nodes.InstanceInformationList.map((it) => ({
+      id: it.InstanceId,
+      activation: it.ActivationId,
+      registered: Date.parse(it.RegistrationDate),
+    })),
+    activations: activations.ActivationList.map((it) => ({
+      id: it.ActivationId,
+      created: Date.parse(it.CreatedDate),
+    })),
   };
 }
 
