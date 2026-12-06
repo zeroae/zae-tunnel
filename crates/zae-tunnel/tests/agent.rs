@@ -343,6 +343,25 @@ async fn create_here_that_cannot_register_says_so_and_how_to_remove_the_tunnel()
 }
 
 #[tokio::test]
+async fn create_here_that_cannot_reach_aws_from_here_makes_no_tunnel() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let (broker, _) = signed_in_with_a_code(&aws, home.path(), "home").await;
+    let mut program = program(&aws, home.path(), &["create", "home", "--here"]);
+    program.env("ZAE_TUNNEL_ENDPOINT", "http://203.0.113.7");
+
+    let run = with_input(program, "").await;
+
+    assert!(!run.succeeded);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        "ZAE_TUNNEL_ENDPOINT is no address of this machine\n"
+    );
+    assert!(broker.state().registration_codes.is_empty());
+}
+
+#[tokio::test]
 async fn create_here_needs_a_sign_in_and_a_name() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();

@@ -46,6 +46,8 @@ pub async fn create_and_register(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
+    // What this machine alone decides fails before the broker makes anything.
+    let remote = remote()?;
     let (full, code) = made(given, folder, tunnels).await?;
     // The tunnel is made, and nobody holds its code: what fails from here leaves it to be
     // removed.
@@ -56,7 +58,6 @@ pub async fn create_and_register(
         )
     };
     let code: RegistrationCode = code.secret().parse().map_err(|error| failed(&error))?;
-    let remote = remote().map_err(|error| failed(&error))?;
     let registered = zae_tunnel_agent::register(&code, tunnels, &remote).await;
     registered.map_err(|error| failed(&error))?;
     Ok(format!(
