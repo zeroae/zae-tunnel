@@ -634,7 +634,7 @@ async fn run_tunnels(
     tokio::select! {
         biased;
         () = run => {}
-        () = agent::status::tell(folder, serving, told) => {}
+        () = agent::status::tell(folder, serving, settings.look, told) => {}
     }
     Ok("Stopped.".into())
 }

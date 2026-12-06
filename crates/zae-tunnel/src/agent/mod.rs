@@ -13,8 +13,7 @@ use std::{
 };
 
 use clap::Subcommand;
-use serde_json::{Map, Value};
-use zae_tunnel_agent::Lock;
+use zae_tunnel_agent::{Configuration, Lock};
 use zae_tunnel_native::files::Draft;
 
 use crate::plain;
@@ -169,28 +168,15 @@ fn install() -> Result<String, String> {
 fn set(RateCap(cap): RateCap) -> Result<String, String> {
     let folder = crate::folder()?;
     let file = folder.join(crate::CONFIGURATION);
-    let broken = |why: String| {
-        format!(
-            "{}: {why}\nIt is left as it is: mend it, or remove it, and set the rate cap again.",
-            shown(&file)
-        )
-    };
-    let mut kept = match configuration(&file) {
-        Ok(kept) => kept,
-        Err(Unread::Files(error)) => return Err(error),
-        Err(Unread::Broken(why)) => return Err(broken(why)),
-    };
+    // What the agent would refuse is no file to write over: it holds what somebody meant.
+    Configuration::read_rate_cap(&file).map_err(|why| {
+        format!("{why}\nIt is left as it is: mend it, or remove it, and set the rate cap again.")
+    })?;
     let said = match cap {
-        Some(cap) => {
-            kept.insert("rate_cap".into(), cap.get().into());
-            format!("sends at most {cap} bytes a second in each session")
-        }
-        None => {
-            kept.remove("rate_cap");
-            "sends with no rate cap".into()
-        }
+        Some(cap) => format!("sends at most {cap} bytes a second in each session"),
+        None => "sends with no rate cap".into(),
     };
-    let text = serde_json::to_string_pretty(&kept).map_err(|error| error.to_string())? + "\n";
+    let text = Configuration::text(cap);
     let written = Draft::new(&folder).and_then(|mut draft| {
         draft.write(text.as_bytes())?;
         draft.keep(&file)
@@ -201,27 +187,6 @@ fn set(RateCap(cap): RateCap) -> Result<String, String> {
         false => "It takes this up when it runs: zae-tunnel agent run",
     };
     Ok(format!("The agent of this machine {said}.\n{then}"))
-}
-
-/// Why the machine's configuration was not read.
-enum Unread {
-    /// It cannot be, and this is said of its file.
-    Files(String),
-    /// It is no configuration, and why.
-    Broken(String),
-}
-
-/// What the machine's configuration holds, which is nothing where there is none.
-fn configuration(file: &Path) -> Result<Map<String, Value>, Unread> {
-    match fs::read(file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
-        Err(error) => Err(Unread::Files(failed(file)(error))),
-        Ok(text) => match serde_json::from_slice(&text) {
-            Ok(Value::Object(kept)) => Ok(kept),
-            Ok(_) => Err(Unread::Broken("this is no JSON object".into())),
-            Err(error) => Err(Unread::Broken(plain(&error.to_string()))),
-        },
-    }
 }
 
 /// Whether an agent holds the lock of this folder now.

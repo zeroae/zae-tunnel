@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::{Event, error::words};
@@ -30,9 +30,10 @@ struct Shared {
 
 /// What the file holds. A name that is none of these is refused, since what was meant by
 /// it would not be done.
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Kept {
+    #[serde(skip_serializing_if = "Option::is_none")]
     rate_cap: Option<NonZeroU64>,
 }
 
@@ -72,6 +73,18 @@ impl Configuration {
             told.push(Event::RateCap(kept.rate_cap));
         }
         told
+    }
+
+    /// The rate cap that a file sets, read as [look](Configuration::look) reads it: a file
+    /// it refuses is refused here too, and where there is no file there is no cap.
+    pub fn read_rate_cap(file: &Path) -> Result<Option<NonZeroU64>, String> {
+        read(file).map(|kept| kept.rate_cap)
+    }
+
+    /// What a file holds that sets this rate cap, and nothing else.
+    pub fn text(rate_cap: Option<NonZeroU64>) -> String {
+        let text = serde_json::to_string_pretty(&Kept { rate_cap });
+        text.expect("a number is JSON") + "\n"
     }
 
     /// The cap that was taken up last.

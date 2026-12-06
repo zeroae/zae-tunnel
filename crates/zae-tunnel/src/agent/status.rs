@@ -7,16 +7,16 @@ use std::{
     fs, io,
     num::NonZeroU64,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use tokio::sync::watch;
-use zae_tunnel_agent::Serving;
+use zae_tunnel_agent::{Configuration, Serving};
 use zae_tunnel_native::files::Draft;
 use zae_tunnel_types::{Services, TunnelId};
 
-use super::{Unread, configuration, failed, runs, system};
+use super::{failed, runs, system};
 use crate::{auth, name, plain, service};
 
 /// The status file, in the configuration folder.
@@ -70,8 +70,8 @@ pub fn status() -> Result<String, String> {
                 let mut tunnels: Vec<_> = status.tunnels.into_iter().map(Tunnel::from).collect();
                 tunnels.sort_by(|a, b| a.full_name.cmp(&b.full_name));
                 match tunnels.is_empty() {
-                    true => lines
-                        .push("It serves no tunnel: none is registered on this machine.".into()),
+                    // A tunnel registered here may be one that it cannot run.
+                    true => lines.push("It serves no tunnel.".into()),
                     false => {
                         lines.push("It serves:".into());
                         lines.extend(tunnels.iter().flat_map(Tunnel::lines));
@@ -87,14 +87,9 @@ pub fn status() -> Result<String, String> {
         }
     }
     let file = folder.join(crate::CONFIGURATION);
-    lines.push(match configuration(&file) {
-        Ok(kept) => match kept.get("rate_cap") {
-            Some(Value::Number(cap)) => rate_cap(cap.as_u64().and_then(NonZeroU64::new)),
-            _ => rate_cap(None),
-        },
-        Err(Unread::Files(why) | Unread::Broken(why)) => {
-            format!("Its rate cap cannot be read: {why}")
-        }
+    lines.push(match Configuration::read_rate_cap(&file) {
+        Ok(cap) => rate_cap(cap),
+        Err(why) => format!("Its rate cap cannot be read: {why}"),
     });
     let tunnels = registered(&folder)?;
     if tunnels.is_empty() {
@@ -186,40 +181,67 @@ pub fn forget(folder: &Path) {
 }
 
 /// Writes what the agent serves at each look that finds it another, while it runs, and
-/// says what cannot be written.
+/// says what cannot be written. What could not be written is tried again at each look
+/// until it is, so that what `agent status` reads is never older than the last look.
 pub async fn tell(
     folder: &Path,
     mut serving: watch::Receiver<Option<Serving>>,
+    look: Duration,
     report: impl Fn(&str),
 ) {
     let file = status_file(folder);
-    while serving.changed().await.is_ok() {
-        let Some(now) = serving.borrow_and_update().clone() else {
+    let mut unwritten: Option<Vec<u8>> = None;
+    let mut said: Option<String> = None;
+    loop {
+        tokio::select! {
+            changed = serving.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                if let Some(now) = serving.borrow_and_update().clone() {
+                    unwritten = Some(text(now));
+                }
+            }
+            () = tokio::time::sleep(look), if unwritten.is_some() => {}
+        }
+        let Some(text) = &unwritten else {
             continue;
         };
-        let status = Status {
-            rate_cap: now.rate_cap,
-            tunnels: now
-                .tunnels
-                .into_iter()
-                .map(|served| Kept {
-                    id: served.tunnel,
-                    broker: served.broker,
-                    name: served.name.to_string(),
-                    services: served.services,
-                })
-                .collect(),
-        };
-        let text = serde_json::to_vec_pretty(&status).unwrap_or_default();
         let written = Draft::new(folder).and_then(|mut draft| {
-            draft.write(&text)?;
+            draft.write(text)?;
             draft.keep(&file)
         });
-        if let Err(error) = written {
-            report(&format!(
-                "what it serves cannot be written: {}",
-                failed(&file)(error)
-            ));
+        match written {
+            Ok(()) => {
+                unwritten = None;
+                said = None;
+            }
+            Err(error) => {
+                let why = failed(&file)(error);
+                // Once, and not at each look that tries again.
+                if said.as_ref() != Some(&why) {
+                    report(&format!("what it serves cannot be written: {why}"));
+                    said = Some(why);
+                }
+            }
         }
     }
+}
+
+/// What the status file holds for what the agent serves.
+fn text(now: Serving) -> Vec<u8> {
+    let status = Status {
+        rate_cap: now.rate_cap,
+        tunnels: now
+            .tunnels
+            .into_iter()
+            .map(|served| Kept {
+                id: served.tunnel,
+                broker: served.broker,
+                name: served.name.to_string(),
+                services: served.services,
+            })
+            .collect(),
+    };
+    serde_json::to_vec_pretty(&status).expect("its keys are text")
 }

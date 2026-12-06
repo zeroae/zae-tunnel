@@ -296,6 +296,9 @@ async fn the_agent_runs_and_waits_on_a_machine_with_nothing_to_serve() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     let ended = agent.program.try_wait().unwrap();
     assert!(ended.is_none(), "it ended: {ended:?}");
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    let nothing = format!("{runs}It sends with no rate cap.\nIt serves no tunnel.\n");
+    status_until(&aws, home.path(), &nothing).await;
 
     // What it waited for, it serves.
     let registered = register(&aws, home.path(), "id-of-desk", "desk").await;
@@ -1171,6 +1174,16 @@ async fn agent_set_sets_what_the_agent_sends_and_the_agent_that_runs_takes_it_up
         "{refused:?}"
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), "{\"rate_cap\": 1000");
+
+    // A name the agent does not know, it refuses, and with it the whole file.
+    fs::write(&file, "{\"ratecap\": 5}").unwrap();
+    let refused = command(&aws, home.path(), &["agent", "set", "--rate-cap", "5"]).await;
+    assert!(!refused.succeeded, "{refused:?}");
+    assert!(
+        refused.stderr.contains("unknown field `ratecap`"),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"ratecap\": 5}");
 }
 
 /// Runs the program, with nothing on its standard input.
@@ -1211,6 +1224,37 @@ async fn agent_status_with_no_agent_running_says_so_and_that_nothing_is_register
     // Whoever asks is no agent.
     assert!(!home.path().join("agent-status.json").exists());
     assert!(aws.state().asked.is_empty());
+
+    // What the agent would refuse is no cap it sends at.
+    let file = home.path().join("agent.json");
+    fs::write(&file, "{\"rate_cap\": 1000, \"x\": 1}").unwrap();
+    let said = status(&aws, home.path()).await;
+    let unread = format!(
+        "Its rate cap cannot be read: {}: unknown field `x`",
+        file.display()
+    );
+    assert!(said.contains(&unread), "{said}");
+}
+
+#[tokio::test]
+async fn agent_status_says_what_the_agent_serves_once_it_can_write_it() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    // Where the status file goes, something else is, so that the agent cannot write it.
+    let file = home.join("agent-status.json");
+    fs::create_dir(&file).unwrap();
+    let mut agent = Agent::start(&aws, home);
+    agent
+        .until_start("this machine: what it serves cannot be written: ")
+        .await;
+
+    fs::remove_dir(&file).unwrap();
+
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/home\n    no services\n";
+    status_until(&aws, home, &format!("{runs}{serves}")).await;
 }
 
 #[tokio::test]
