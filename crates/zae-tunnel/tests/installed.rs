@@ -108,6 +108,9 @@ fn the_system_starts_the_agent_and_removes_it() {
     let refused = String::from_utf8(other.stderr).unwrap();
     assert!(refused.starts_with("an agent runs already"), "{refused}");
     system::assert_installed(before, &said);
+    let status = person.agent("status");
+    let runs = "The agent of this machine runs.\nIt is installed, and starts when you log in.\n";
+    assert!(status.starts_with(runs), "{status}");
 
     system::turn_off();
     person.agent("install");
@@ -133,6 +136,10 @@ fn the_system_starts_the_agent_and_removes_it() {
     assert!(!person.locked());
     assert!(!system::installed());
     system::assert_as_before(before);
+    let status = person.agent("status");
+    let stopped = "The agent of this machine does not run. To run it: zae-tunnel agent run\n\
+                   It is not installed,";
+    assert!(status.starts_with(stopped), "{status}");
 
     let said = person.agent("uninstall");
     assert!(said.starts_with("Nothing is installed"), "{said}");
