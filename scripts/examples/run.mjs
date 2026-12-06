@@ -54,15 +54,21 @@ import {
   startSessionOutside,
   terminateSession,
 } from "./aws.mjs";
-import { checksOf, MORE_MAPPINGS, options, runFull } from "./full.mjs";
+import {
+  checksOf,
+  LONGEST_RUN,
+  MORE_MAPPINGS,
+  options,
+  runFull,
+} from "./full.mjs";
 import {
   answersEcho,
   content,
+  GIVE_WAY,
   makeRoom,
   refuseNew,
   report,
   run,
-  runName,
   sessionsProblem,
   sha256,
   start,
@@ -98,9 +104,6 @@ const PYTHON_EXAMPLE = fileURLToPath(
 
 /** How long AWS may take to list what the run did, or to forget a node. */
 const SETTLING = 120_000;
-
-/** The longest a run takes: the full list's job in examples.yml may take 120 minutes. */
-const LONGEST_RUN = 120 * 60_000;
 
 const log = (line) => console.error(line);
 const record = {};
@@ -191,13 +194,16 @@ async function main(argv) {
       signOut(program("zae-tunnel"), broker, { env: env(me), log }),
     );
 
-    // 2. What an earlier run left, and another run that goes on.
+    // 2. What an earlier run left, and another run that goes on. The run is named once
+    // it has room.
     const tunnels = async () =>
       tunnelNames((await undo(me, "tunnels", broker)).stdout);
-    await makeRoom({
+    const name = await makeRoom({
+      kind: "run",
       tunnels,
-      remove: (name) => zae(me, "remove", broker, name),
-      longest: LONGEST_RUN,
+      remove: (left) => zae(me, "remove", broker, left),
+      longestRun: LONGEST_RUN,
+      giveUpAfter: GIVE_WAY,
       log,
     });
 
@@ -207,7 +213,6 @@ async function main(argv) {
     await app.line(/^http /, 30_000);
     const ports = testAppPorts(app.lines);
 
-    const name = runName("run");
     const code = (
       await zae(me, "registration-code", broker, name)
     ).stdout.trim();

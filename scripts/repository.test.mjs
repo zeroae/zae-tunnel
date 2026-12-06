@@ -15,7 +15,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
-import { FULL_LIST } from "./examples/full.mjs";
+import { FULL_LIST, LONGEST_RUN } from "./examples/full.mjs";
+import { GIVE_WAY } from "./examples/parts.mjs";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
@@ -468,8 +469,9 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   );
   assert.match(linuxAlone.run, /exit 1/);
   // Long enough for every check of the full list, each within its own time, those in
-  // the background beside the rest, and 20 minutes to set up and tear down, so that a
-  // slow check fails before GitHub cuts off the teardown. The short subset has 30, for
+  // the background beside the rest, the time a run gives way to another run's tunnel,
+  // and 20 minutes to set up and tear down, so that a slow check fails before GitHub
+  // cuts off the teardown. A tunnel older than the job is one that a run left. The short subset has 30, for
   // the browser example's 100 MB each way and its Chromium.
   const [, full] = /&& (\d+) \|\| 30 \}\}$/.exec(jobs.run["timeout-minutes"]);
   assert.equal(
@@ -481,9 +483,17 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   const behind = FULL_LIST.filter((check) => check.background);
   const before = FULL_LIST.slice(0, FULL_LIST.indexOf(behind[0]));
   const foreground = FULL_LIST.filter((check) => !check.background);
-  assert.ok(sum(foreground) + 20 <= Number(full), `${sum(foreground)} minutes`);
+  const waited = GIVE_WAY / 60_000;
+  assert.ok(
+    sum(foreground) + waited + 20 <= Number(full),
+    `${sum(foreground)} minutes`,
+  );
   for (const check of behind)
-    assert.ok(sum(before) + check.minutes + 20 <= Number(full), check.name);
+    assert.ok(
+      sum(before) + check.minutes + waited + 20 <= Number(full),
+      check.name,
+    );
+  assert.equal(LONGEST_RUN, Number(full) * 60_000);
   assert.deepEqual(permissions, { contents: "read" });
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {

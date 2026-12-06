@@ -40,6 +40,13 @@ export const MORE_MAPPINGS = ["echo-2", "gone"];
 const minutes = (count) => count * 60_000;
 
 /**
+ * The longest a run of the examples takes: the full list's job in examples.yml, which
+ * scripts/repository.test.mjs holds to it. A tunnel of a run that started longer ago was
+ * left by one that stopped mid-way.
+ */
+export const LONGEST_RUN = minutes(130);
+
+/**
  * The full list, in the order it runs. `minutes` is how long a check may take: past it,
  * it fails, and the run goes on. Those in the background run beside the rest, so the
  * job's own time is what the others take one after another (scripts/repository.test.mjs).

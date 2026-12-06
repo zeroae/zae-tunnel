@@ -41,10 +41,10 @@ import {
   stackOutputs,
 } from "../examples/aws.mjs";
 import {
+  GIVE_WAY,
   makeRoom,
   refuseNew,
   run,
-  runName,
   sessionsProblem,
   start,
   stopAll,
@@ -84,7 +84,7 @@ const IMAGE =
 /** How long AWS may take to list what the run did, or to forget a node. */
 const SETTLING = 120_000;
 
-/** The longest a run takes: its job in pairings.yml may take 30 minutes. */
+/** The longest a run takes: its job in pairings.yml, giving way included, may take 30 minutes. */
 const LONGEST_RUN = 30 * 60_000;
 
 const log = (line) => console.error(line);
@@ -149,7 +149,6 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     const outputs = await stackOutputs(STACK);
     const broker = outputs.BrokerUrl;
     log(`the broker: ${broker}`);
-    const name = runName("pairing");
     const since = new Date(Date.now() - 60_000);
 
     // 1. AWS's agent and client, as published.
@@ -238,11 +237,14 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
 
     const tunnels = async () =>
       tunnelNames((await undo(me, "tunnels", broker)).stdout);
-    // What an earlier run left, and another run that goes on: runs share the user.
-    await makeRoom({
+    // What an earlier run left, and another run that goes on: runs share the user. The
+    // run is named once it has room.
+    const name = await makeRoom({
+      kind: "pairing",
       tunnels,
       remove: (left) => zae(me, "remove", broker, left),
-      longest: LONGEST_RUN,
+      longestRun: LONGEST_RUN,
+      giveUpAfter: GIVE_WAY,
       log,
     });
     const code = (
