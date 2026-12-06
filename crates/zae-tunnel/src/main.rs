@@ -139,6 +139,10 @@
 //!   its standard output, and on its standard error the tunnel's full name and how long the
 //!   code holds. The code is a secret while it holds. With nobody signed in, it says how to
 //!   sign in, or to run `create` alone with a code.
+//! - `zae-tunnel create [BROKER/]TUNNEL --here`, on the device, makes the tunnel at its
+//!   broker and registers it on this machine in the same run. Its code is never printed.
+//!   Where registering fails after the tunnel was made, it says so and gives the `delete`
+//!   that removes the tunnel. `--here` with no tunnel is refused.
 //! - `zae-tunnel list [BROKER]` lists the person's tunnels at every broker they are
 //!   signed in to, or at the one named, and the tunnels registered on this machine, each
 //!   by its full name with its services. It marks the default broker's, and says whether
@@ -254,7 +258,7 @@ const HELP: &str = "\
 \x1b[1;4mTunnels:\x1b[0m
   \x1b[1mlist\x1b[0m      List your tunnels at every broker, and those registered on this machine
   \x1b[1mshow\x1b[0m      Show one tunnel in full: its services and their targets
-  \x1b[1mcreate\x1b[0m    Make a tunnel, and register it on a device with a one-use code
+  \x1b[1mcreate\x1b[0m    Make a tunnel, and register it on a device with a one-use code, or here at once
   \x1b[1mdelete\x1b[0m    Remove a tunnel: on its device, or through its broker anywhere else
   \x1b[1mconnect\x1b[0m   Open a port of this machine that leads to a service, until stopped
 
@@ -303,16 +307,20 @@ enum Commands {
     /// Sign in to brokers and out of them, and choose the default
     #[command(subcommand)]
     Auth(auth::Commands),
-    /// Make a tunnel, and register it on a device with a one-use code
+    /// Make a tunnel, and register it on a device with a one-use code, or here at once
     ///
     /// With a name, it makes the tunnel at its broker, as you, and prints its code. With
-    /// none, it asks for a code and registers its tunnel on this machine, which needs no
-    /// sign-in. The code is not shown as it is pasted. Where the standard input is no
-    /// terminal, its first line is the code.
+    /// --here too, it registers the tunnel on this machine in the same run, and the code is
+    /// never shown. With no name, it asks for a code and registers its tunnel on this
+    /// machine, which needs no sign-in. The code is not shown as it is pasted. Where the
+    /// standard input is no terminal, its first line is the code.
     Create {
         /// The tunnel to make, as [BROKER/]TUNNEL: its name is up to 63 lower case letters
         /// and digits, with single hyphens between them. None registers one here
         tunnel: Option<String>,
+        /// Register it on this machine too, in the same run, with a code that nobody sees
+        #[arg(long, requires = "tunnel")]
+        here: bool,
     },
     /// Remove a tunnel: on its device, or through its broker anywhere else
     ///
@@ -404,12 +412,17 @@ async fn run(command: Commands) -> Result<String, String> {
         }
         Commands::Agent(command) => agent::run(&command).await,
         Commands::Auth(command) => auth::run(command, &folder()?).await,
-        Commands::Create { tunnel: None } => tunnel::create_here().await,
+        Commands::Create { tunnel: None, .. } => tunnel::create_here().await,
         Commands::Create {
             tunnel: Some(tunnel),
+            here,
         } => {
             let folder = folder()?;
-            tunnel::create_at_broker(&tunnel, &folder, &tunnels(&folder)).await
+            let tunnels = tunnels(&folder);
+            match here {
+                true => tunnel::create_and_register(&tunnel, &folder, &tunnels).await,
+                false => tunnel::create_at_broker(&tunnel, &folder, &tunnels).await,
+            }
         }
         Commands::Delete { tunnel } => {
             let folder = folder()?;

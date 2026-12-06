@@ -4,6 +4,10 @@
 #[path = "../../zae-tunnel-agent/tests/replay/mod.rs"]
 mod replay;
 
+// The broker that a person signs in to, where `create --here` asks for a code.
+#[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
+mod stand_in;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -13,6 +17,7 @@ use std::{
 
 use replay::{Aws, code, code_at};
 use serde_json::json;
+use stand_in::{Deployment, get, sign_in_at};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdout, Command},
@@ -245,6 +250,129 @@ async fn a_code_is_no_argument_and_a_text_that_is_no_code_is_not_repeated() {
         );
     }
     assert_eq!(aws.state().asked.len(), 0);
+}
+
+/// Signs a person in to a broker with `auth login`, at the address it prints.
+async fn sign_in(aws: &Aws, home: &Path, broker: &str) {
+    let mut program = program(aws, home, &["auth", "login", broker]);
+    program.env("ZAE_TUNNEL_BROWSER", home.join("no-such-browser"));
+    let signed_in = async {
+        let mut program = program.spawn().unwrap();
+        let mut lines = BufReader::new(program.stderr.take().unwrap()).lines();
+        let address = loop {
+            let line = lines.next_line().await.unwrap().expect("an address");
+            if line.starts_with("http") {
+                break line;
+            }
+        };
+        assert_eq!(get(&sign_in_at(&address).await).await.status, 200);
+        assert!(program.wait().await.unwrap().success());
+    };
+    timeout(Duration::from_secs(20), signed_in)
+        .await
+        .expect("the program does not end");
+}
+
+/// A broker that a person is signed in to, whose next code registers a tunnel.
+async fn signed_in_with_a_code(aws: &Aws, home: &Path, name: &str) -> (Deployment, String) {
+    let broker = Deployment::start().await;
+    sign_in(aws, home, &broker.url).await;
+    // A device registers with no broker at a loopback address, so the code names the one
+    // that the replayed AWS stands for, as a broker of two addresses would.
+    let code = code(TUNNEL, name).secret();
+    broker.state().next_codes.push(code.clone());
+    (broker, code)
+}
+
+#[tokio::test]
+async fn create_here_makes_a_tunnel_and_registers_it_on_this_machine_with_no_code_shown() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let (broker, code) = signed_in_with_a_code(&aws, home.path(), "home").await;
+    let url = &*broker.url;
+
+    let run = command(&aws, home.path(), &["create", "home", "--here"]).await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(
+        run.stdout,
+        format!(
+            "Created {url}/home through its broker, and registered it on this machine.\n\
+             To bring it online: zae-tunnel agent run\n"
+        )
+    );
+    assert_eq!(run.stderr, "");
+    assert_eq!(broker.state().registration_codes, [code.as_str()]);
+    aws.assert_as_recorded();
+    let printed = [run.stdout, run.stderr].concat();
+    let secrets = aws.state().secrets.clone();
+    for secret in secrets.iter().chain([&code]) {
+        assert!(!printed.contains(secret), "{secret} is in {printed}");
+    }
+    let registered = "which it serves when it runs:\n  broker.example/home\n    no services\n";
+    let said = status(&aws, home.path()).await;
+    assert!(said.ends_with(registered), "{said}");
+}
+
+#[tokio::test]
+async fn create_here_that_cannot_register_says_so_and_how_to_remove_the_tunnel() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let (broker, code) = signed_in_with_a_code(&aws, home.path(), "home").await;
+    let url = &*broker.url;
+    let internal = json!({"__type": "InternalServerError", "message": "no"});
+    aws.refuse("RegisterManagedInstance", 500, internal);
+
+    let run = command(&aws, home.path(), &["create", "home", "--here"]).await;
+
+    assert!(!run.succeeded);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        format!(
+            "AWS cannot be reached: answered 500 InternalServerError\n\
+             {url}/home was made at its broker, and is not registered on this machine.\n\
+             To remove it: zae-tunnel delete {url}/home\n"
+        )
+    );
+    assert!(!run.stderr.contains(&code));
+    // What it gives removes the tunnel.
+    let deleted = command(&aws, home.path(), &["delete", &format!("{url}/home")]).await;
+    assert!(deleted.succeeded, "{deleted:?}");
+    assert!(broker.state().tunnels.is_empty());
+}
+
+#[tokio::test]
+async fn create_here_needs_a_sign_in_and_a_name() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+
+    let unsigned = command(&aws, home.path(), &["create", "home", "--here"]).await;
+    let nameless = command(&aws, home.path(), &["create", "--here"]).await;
+
+    assert!(!unsigned.succeeded);
+    assert_eq!(unsigned.stdout, "");
+    assert_eq!(
+        unsigned.stderr,
+        "a tunnel is created where you are signed in, and you are signed in to no broker\n\
+         To sign in: zae-tunnel auth login BROKER\n\
+         To register a tunnel on this machine with a registration code: zae-tunnel create\n"
+    );
+    // Not taken as `create` with no name, which would wait for a code.
+    assert!(!nameless.succeeded);
+    assert_eq!(nameless.stdout, "");
+    assert!(
+        nameless.stderr.starts_with(
+            "error: the following required arguments were not provided:\n  <TUNNEL>\n"
+        ),
+        "{nameless:?}"
+    );
+    assert!(aws.state().asked.is_empty());
+    let said = status(&aws, home.path()).await;
+    assert!(
+        said.ends_with("No tunnel is registered on this machine.\n"),
+        "{said}"
+    );
 }
 
 #[tokio::test]
