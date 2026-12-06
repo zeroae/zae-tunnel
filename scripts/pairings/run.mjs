@@ -71,9 +71,11 @@ import {
   EXPECTED_SESSIONS,
   earlierRuns,
   inWords,
+  LONGEST_RUN,
   ownLeft,
   PAIRINGS,
   packages,
+  removeEarlierRuns,
   SERVICES,
   standIn,
   version,
@@ -87,9 +89,6 @@ const IMAGE =
 
 /** How long AWS may take to list what the run did, or to forget a node. */
 const SETTLING = 120_000;
-
-/** The longest a run takes: its job in pairings.yml, giving way included, may take 30 minutes. */
-const LONGEST_RUN = 30 * 60_000;
 
 const log = (line) => console.error(line);
 
@@ -294,29 +293,26 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
 
     // 3. AWS's agent, in a container that shares this machine's network.
     // Only what runs that are over left: another run may be going on beside this one.
-    const left = earlierRuns(await leftovers(), {
-      longestRun: LONGEST_RUN,
-      now: Date.now(),
+    const left = earlierRuns(await leftovers(), Date.now());
+    await removeEarlierRuns(left, {
+      deregister,
+      deleteActivation,
+      listed: async () => {
+        const { nodes, activations } = await leftovers();
+        return [...nodes, ...activations].map((it) => it.id);
+      },
+      log,
     });
-    for (const node of left.nodes) {
-      log(`deregistering ${node}, which an earlier run left`);
-      // Another run that started with this one may have deregistered it first.
-      await deregister(node).catch(async (error) => {
-        if (await nodeKnown(node)) throw error;
-      });
-    }
-    for (const id of left.activations) {
-      log(`deleting the activation ${id}, which an earlier run left`);
-      await deleteActivation(id).catch(gone);
-    }
     if (left.others.length > 0)
       log(
-        `leaving ${left.others.join(", ")}: another run may still be using it`,
+        `leaving ${left.others.join(", ")}: made too lately to be a finished run's, or with no date from AWS`,
       );
     const registration = await activation(outputs.PairingsNodeRole, name);
     teardown.add("deleting the activation", () =>
-      // A used one may be gone already.
-      deleteActivation(registration.id, { undoing: true }).catch(gone),
+      deleteActivation(registration.id, { undoing: true }).catch((error) => {
+        // A used one may be gone already.
+        if (!/DoesNotExist|InvalidActivation/.test(error.message)) throw error;
+      }),
     );
     const container = `zae-tunnel-pairing-${name}`;
     await run("docker", [
@@ -557,11 +553,6 @@ function startWithInput(work, name, program, input, environment) {
     rmSync(file, { force: true });
   };
   return started;
-}
-
-/** Lets pass the error of deleting an activation that is gone already. */
-function gone(error) {
-  if (!/DoesNotExist|InvalidActivation/.test(error.message)) throw error;
 }
 
 /** Asks again until `problems` finds none, or AWS has had time to settle. */
