@@ -416,7 +416,7 @@ pub fn remove_mapping_remote(g: &Globals, tunnel: &str, name: &str) {
 
 pub fn kept() {
     println!("  127.0.0.1:5432  ->  db of tunnel.dev.zeroae.com/desk     listening, no session");
-    println!("  127.0.0.1:4450  ->  files of home/nas                    sign-in needed: `zae-tunnel auth login home`");
+    println!("  127.0.0.1:4450  ->  files of home/nas                    sign-in needed: `zae-tunnel login home`");
 }
 
 /// The tunnel of that name registered on this machine, by its full name, if there is one.

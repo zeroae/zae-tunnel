@@ -43,9 +43,9 @@ b)
   z box unregister desk@home
   z box service install ;;
 d)
-  z auth login tunnel.example.org
-  z auth login abc123.execute-api.us-east-1.amazonaws.com --name lab
-  z auth whoami
+  z login tunnel.example.org
+  z login abc123.execute-api.us-east-1.amazonaws.com --name lab
+  z whoami
   z list
   z list home
   z create garage
@@ -63,7 +63,7 @@ d)
   z unmap laptop api
   z map laptop api --plain-access on
   z delete laptop
-  z auth switch home
+  z switch home
   echo; echo "# on the box"
   echo; echo "# (a box nobody signed in on: the stub is told so with FAKE_SIGNED_OUT=1)"
   FAKE_SIGNED_OUT=1 z create

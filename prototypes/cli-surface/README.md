@@ -49,3 +49,6 @@ or with `--code`, it asks for a registration code. `box` keeps `list` and `allow
 
 Last, `box` is gone from D: `list` marks the tunnels registered here and shows their
 mappings, and `allow` is beside `map`. Only `auth` is a group.
+
+And `auth` is gone too: `login`, `logout`, `whoami` and `switch` are at the top. D is flat,
+with four groups in its help.

@@ -1,4 +1,4 @@
-//! PROTOTYPE. Shape D: every command at the top but `auth`, in groups in the help, and a
+//! PROTOTYPE. Shape D: every command at the top, in groups in the help, and a
 //! tunnel named [BROKER/]TUNNEL everywhere, as gh names a repository [HOST/]OWNER/REPO.
 //! A broker is its host (`tunnel.dev.zeroae.com`) or the name given at login (`home`).
 //! There is no --broker: the name carries it, and a bare name is the default broker's.
@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 use cli_surface_prototype::*;
 
 const AFTER: &str = "A tunnel is named [BROKER/]TUNNEL, as in desk, home/desk or tunnel.dev.zeroae.com/desk.
-With no broker it is the default broker's, which `auth switch` chooses.
+With no broker it is the default broker's, which `switch` chooses.
 
 Environment:
   ZAE_TUNNEL_BROKER      The broker of a tunnel named with none, in place of the default
@@ -35,7 +35,10 @@ const HELP: &str = "{about}
   \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
 
 \x1b[1;4mSign-in:\x1b[0m
-  \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
+  \x1b[1mlogin\x1b[0m       Sign in to a broker through your browser
+  \x1b[1mlogout\x1b[0m      Sign out of a broker
+  \x1b[1mwhoami\x1b[0m      List the brokers of this machine, and who is signed in to each
+  \x1b[1mswitch\x1b[0m      Make a broker the default
 
 \x1b[1;4mOptions:\x1b[0m
 {options}
@@ -57,9 +60,25 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum C {
-    /// Sign in to brokers and out of them, and choose the default
-    #[command(subcommand)]
-    Auth(Auth),
+    /// Sign in to a broker through your browser
+    Login {
+        /// The broker's host or URL, as in tunnel.example.com. Without it: the default broker, again
+        broker: Option<String>,
+        /// A shorter name for the broker on this machine, to use in place of its host
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Sign out of a broker
+    Logout {
+        /// [default: the default broker]
+        broker: Option<String>,
+        #[arg(long)]
+        all: bool,
+    },
+    /// List the brokers of this machine, and who is signed in to each
+    Whoami,
+    /// Make a broker the default: a tunnel named with no broker is one of its
+    Switch { broker: String },
     /// List your tunnels at every broker, and what this machine has: its tunnels and kept connections
     List {
         /// Of this broker alone
@@ -154,34 +173,11 @@ there allowed with `box allow`. Plain access can be changed on the box alone.")]
     },
 }
 
-#[derive(Subcommand)]
-enum Auth {
-    /// Sign in to a broker through your browser
-    Login {
-        /// The broker's host or URL, as in tunnel.example.com. Without it: the default broker, again
-        broker: Option<String>,
-        /// A shorter name for the broker on this machine, to use in place of its host
-        #[arg(long)]
-        name: Option<String>,
-    },
-    /// Sign out of a broker
-    Logout {
-        /// [default: the default broker]
-        broker: Option<String>,
-        #[arg(long)]
-        all: bool,
-    },
-    /// List the brokers of this machine, and who is signed in to each
-    Whoami,
-    /// Make a broker the default
-    Switch { broker: String },
-}
-
 fn main() {
     let Cli { json, verbose, c } = Cli::parse();
     let at = |broker: Option<String>| Globals { broker, json, verbose };
     match c {
-        C::Auth(Auth::Login { broker: Some(b), name }) => {
+        C::Login { broker: Some(b), name } => {
             let url = if b.starts_with("https://") { b } else { format!("https://{b}") };
             println!("would: open the browser to sign in to {url}");
             match name {
@@ -190,10 +186,10 @@ fn main() {
             }
             println!("       (the default broker stays as it is; a first broker would become the default)");
         }
-        C::Auth(Auth::Login { broker: None, name }) => login(&at(None), None, name.as_deref(), false),
-        C::Auth(Auth::Logout { broker, all }) => logout(&at(broker), all),
-        C::Auth(Auth::Whoami) => status_fq(),
-        C::Auth(Auth::Switch { broker }) => use_broker(&broker),
+        C::Login { broker: None, name } => login(&at(None), None, name.as_deref(), false),
+        C::Logout { broker, all } => logout(&at(broker), all),
+        C::Whoami => status_fq(),
+        C::Switch { broker } => use_broker(&broker),
         C::List { broker } => {
             tunnels_fq(broker.as_deref());
             println!("\nRegistered on this machine:");
