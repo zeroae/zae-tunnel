@@ -11,7 +11,7 @@ A named route to a box, carrying one or more services, registered by its owner.
 _Avoid_: connection, endpoint
 
 **Full name**:
-A tunnel's name with its broker's host before it, as in `tunnel.example.com/desk`: the same on every machine.
+A tunnel's name with a host of its broker before it, as in `tunnel.example.com/desk`.
 _Avoid_: qualified name, path, URL
 
 **Service**:
@@ -23,7 +23,7 @@ The person who registered a tunnel.
 _Avoid_: user, account, principal
 
 **Broker**:
-The part of zae-tunnel that runs in an AWS account, registers tunnels and grants sessions. A person names a broker by its host.
+The part of zae-tunnel that runs in an AWS account, registers tunnels and grants sessions. A person names a broker by a host of its own.
 _Avoid_: relay, control plane, API
 
 **Default broker**:
@@ -57,7 +57,7 @@ zae-tunnel's own program on a machine, which runs the tunnels registered there a
 _Avoid_: daemon, connector, SSM agent
 
 **Listener**:
-A port that a client opens on its own machine, which leads to one service of a tunnel.
+A port on a machine that leads to one service of a tunnel. A client opens one for as long as it runs; the machine's agent opens a saved one.
 _Avoid_: forward, local port, connection
 
 **Saved listener**:
