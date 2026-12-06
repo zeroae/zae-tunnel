@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
 
 ## 1. AWS keeps a session live as long as the agent holds its data channel
 
@@ -72,7 +72,23 @@ And the session's client keeps working.
 
 **Relied on by** the agent's `change_key` and `role` (`crates/zae-tunnel-agent/src/node.rs`): it changes the key when AWS asks, as AWS's agent does, and runs on with the old key when the change fails. Unlike AWS's agent, it keeps the new key in the registration (`next_private_key`) before AWS is told, so a process that stops at any point leaves a key AWS takes. How soon AWS uses a key it took, and how soon it refuses the one before, is not measured: a minute after it took another, it refused the old key. So the agent never drops the pending key for an answer to it, whatever the answer. When AWS answers it with anything but credentials and takes the current key, the agent sends `UpdateManagedInstancePublicKey` again with the pending key, signed with the current one, and keeps the pending key once AWS takes it; a refusal of that second sending does not drop it either, since AWS may have taken it the first time. Nothing relies on what AWS answers to a key it does not have.
 
+## 7. When the agent's data channel drops, AWS closes its client's, and AWS's own client loses what it sends meanwhile
+
+AWS closes the client's data channel of the session with close code 1003, "Service temporarily unavailable". AWS's client calls ResumeSession and opens another, and the agent opens another with a fresh token; until both are back, AWS answers each message on the agent's new channel with `pause_publication`, and then sends `start_publication`. What the client's app writes while the client's channel is closed is lost: the client's send fails, it does not keep the message, and the session carries nothing more.
+
+**Measured.** The live check of #105, on 2026-12-06: our agent, built from that pull request, and the test app ran in a network namespace of their own, whose every TCP connection the machine reset both ways (an `iptables` rule `REJECT --reject-with tcp-reset` on its traffic) for 10 seconds, and once for 5; AWS's client was `aws ssm start-session` with the deployment's document and session-manager-plugin 1.2.779.0, its log at debug, to a mapping with plain access. The agent recorded what crossed (`ZAE_TUNNEL_RECORD`).
+
+- With the box sending, the client's channel closed with 1003 within a second of the cut. With an idle session, it closed when the client next sent.
+- With an SSO profile, the plugin's every ResumeSession failed, "Failed to get credential for sign", and the session carried nothing more: AWS answered each of the agent's resends on its new channel with `pause_publication`, 792 in 90 seconds. With the same credentials in the environment, the plugin resumed, four times during a 10-second cut.
+- With the client resuming: 512 MiB from the test app's source arrived intact and in order through a 10-second cut, in one session; an idle connection to echo answered 5 seconds after a 10-second cut.
+- With an app writing to echo through the client during a 10-second cut, the plugin logged "Unable to send stream data message: Connection is closed" seven times while it reconnected; the agent then had the client's messages up to sequence 2253 and no more, and the session carried nothing more. This is the wedge that #23 measured with AWS's own agent: a box frozen for 9 seconds or more wedged all 7 runs.
+
+**Beyond AWS's documentation.** [Session Manager's troubleshooting](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-troubleshooting.html) and [ResumeSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ResumeSession.html) say that a disconnected session can be resumed, and nothing of what the service does with the other end's channel, or of what AWS's client keeps while it resumes.
+
+**Relied on by** the agent's plain session (`serve_plain` in `crates/zae-tunnel-agent/src/plain.rs`): it asks for another channel for as long as the session lives, and keeps its sequence numbers and what it has not had acknowledged, as AWS's own agent does (`Reconnect` in `agent/session/datachannel/datachannel.go` of `aws/amazon-ssm-agent` 3.3.5828.0). A plain session outlives a short drop of the box's network only as far as AWS's client lets it: not where its app wrote while its channel was closed, nor where it cannot sign a ResumeSession.
+
 ## Not measured
 
 - Whether a resume resets AWS's idle timer (#47). The [idle timeout page](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) lists "Session reconnection (ResumeSession)" among the inputs that reset it, for a shell; nothing here depends on it.
+- What becomes of a session whose box's network drops what it carries, without resetting it, as a lost Wi-Fi does: whether the agent notices a channel that it has nothing to send on, and when AWS closes its client's (#105).
 - How long AWS keeps a session in its history. On 2026-12-04 the oldest it listed had started on 2026-12-02.
