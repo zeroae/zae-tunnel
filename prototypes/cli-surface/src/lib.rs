@@ -159,7 +159,7 @@ pub fn tunnels(g: &Globals, all: bool) {
 pub fn new_tunnel(g: &Globals, name: &str) {
     let b = resolve(g);
     would(&format!("ask `{}` for a tunnel named `{name}` and print its one-use registration code", b.name));
-    println!("       then, on the box:  zae-tunnel … register   (and paste the code)");
+    println!("       then, on the box:  zae-tunnel box register   (and paste the code)");
 }
 
 pub fn delete_tunnel(g: &Globals, name: &str) {

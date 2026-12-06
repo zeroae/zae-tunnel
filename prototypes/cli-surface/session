@@ -50,6 +50,7 @@ d)
   z list home
   z create garage
   z create home/garage
+  z create garage --here
   z connect desk
   z connect home/nas web files:4450
   z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web
@@ -61,7 +62,7 @@ d)
   z map laptop api localhost:8080
   z unmap laptop api
   z map laptop api --plain-access on
-  z delete home/desk
+  z delete laptop
   z auth switch home
   echo; echo "# on the box"
   z box register
@@ -71,8 +72,9 @@ d)
   z unmap nas photos
   z map desk api 8080
   z box allow nas localhost:8081
-  z box unregister desk
-  z box unregister k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/desk
+  z delete nas
+  z delete desk
+  z delete tunnel.dev.zeroae.com/desk
   z box list ;;
 c)
   z login https://tunnel.example.org --name lab

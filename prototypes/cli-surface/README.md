@@ -40,3 +40,6 @@ both its kept connections and its box's tunnels.
 Later still, D has one `map` and one `unmap`, at the top: at once on the box the tunnel is
 registered on, through the broker from anywhere else. `box` keeps `register`, `unregister`,
 `list` and `allow`.
+
+And `delete` took `box unregister` in, by the same rule as `map`; `create --here` makes a
+tunnel and registers it on this machine at once. `box` keeps `register`, `list` and `allow`.

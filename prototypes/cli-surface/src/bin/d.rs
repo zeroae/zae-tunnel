@@ -19,8 +19,8 @@ const HELP: &str = "{about}
 
 \x1b[1;4mTunnels:\x1b[0m
   \x1b[1mlist\x1b[0m        List your tunnels at every broker, by their full names, and what is kept connected
-  \x1b[1mcreate\x1b[0m      Make a tunnel, and print the code that registers it on a box
-  \x1b[1mdelete\x1b[0m      Remove a tunnel of yours
+  \x1b[1mcreate\x1b[0m      Make a tunnel: print the code that registers it on a box, or register it here
+  \x1b[1mdelete\x1b[0m      Remove a tunnel
 
 \x1b[1;4mMappings:\x1b[0m
   \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's mappings
@@ -48,7 +48,6 @@ const BOX_HELP: &str = "{about}
 
 \x1b[1;4mTunnels of this box:\x1b[0m
   \x1b[1mregister\x1b[0m    Register a tunnel on this box with a one-use code, which it asks for
-  \x1b[1munregister\x1b[0m  Remove a tunnel from this box, through its broker
   \x1b[1mlist\x1b[0m        List the tunnels of this box, their mappings and what may be mapped from elsewhere
 
 \x1b[1;4mMappings:\x1b[0m
@@ -82,12 +81,19 @@ enum C {
         /// Of this broker alone
         broker: Option<String>,
     },
-    /// Make a tunnel, and print the code that registers it on a box
+    /// Make a tunnel: print the code that registers it on a box, or register it on this machine
     Create {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
+        /// Register it on this machine at once, in place of printing a code for another
+        #[arg(long)]
+        here: bool,
     },
-    /// Remove a tunnel of yours: its sessions end, and its box serves it no more
+    /// Remove a tunnel: its sessions end, its box serves it no more, and its name is free
+    #[command(long_about = "Remove a tunnel: its sessions end, its box serves it no more, and its name is free
+
+On the box that the tunnel is registered on, this needs no sign-in: the box tells its broker
+and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the box stops.")]
     Delete {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
@@ -173,11 +179,6 @@ enum Auth {
 enum BoxC {
     /// Register a tunnel on this box with a one-use code, which it asks for
     Register,
-    /// Remove a tunnel from this box, through its broker
-    Unregister {
-        #[arg(value_name = "[BROKER/]TUNNEL")]
-        tunnel: String,
-    },
     /// List the tunnels of this box, their mappings and what may be mapped from elsewhere
     List,
     /// Let a tunnel's owner map a target of this box from elsewhere, or no longer
@@ -209,14 +210,30 @@ fn main() {
         C::Auth(Auth::Whoami) => status_fq(),
         C::Auth(Auth::Switch { broker }) => use_broker(&broker),
         C::List { broker } => tunnels_fq(broker.as_deref()),
-        C::Create { tunnel } => {
+        C::Create { tunnel, here } => {
             let (b, t) = qualified(&tunnel);
-            new_tunnel(&at(b), &t)
+            let g = at(b);
+            if here {
+                println!("would: ask the broker (as below) for a tunnel named `{t}`, and register it on this machine at once");
+                println!("       no code is shown. Next: `zae-tunnel map {t} web 8080`, then `zae-tunnel run`");
+                whoami_fq(&g);
+            } else {
+                new_tunnel(&g, &t)
+            }
         }
-        C::Delete { tunnel } => {
-            let (b, t) = qualified(&tunnel);
-            delete_tunnel(&at(b), &t)
-        }
+        C::Delete { tunnel } => match cli_surface_prototype::here(&tunnel) {
+            Err(()) => std::process::exit(1),
+            Ok(Some(full)) => {
+                println!("[{full} is registered on this machine: removing it from here, with no sign-in]");
+                println!("Removing tunnel `{full}`.");
+                println!("would: tell its broker, which ends its sessions and frees its name, then remove its keys from this machine");
+            }
+            Ok(None) => {
+                let (b, t) = qualified(&tunnel);
+                println!("[{tunnel} is not registered on this machine: asking its broker]");
+                delete_tunnel(&at(b), &t)
+            }
+        },
         C::Connect { tunnel, mappings, address, keep } => {
             let (b, tunnel) = qualified(&tunnel);
             let parsed: Vec<_> = if mappings.is_empty() {
@@ -291,7 +308,6 @@ fn main() {
         },
         C::Box_(BoxC::Register) => register(),
         C::Box_(BoxC::List) => box_list_fq(),
-        C::Box_(BoxC::Unregister { tunnel }) => box_unregister_fq(&tunnel),
         C::Box_(BoxC::Allow { tunnel, target, remove }) => box_act(
             &tunnel,
             &if remove { format!("no longer let the owner map {target} from elsewhere, for") } else { format!("let the owner map {target} from elsewhere, for") },
