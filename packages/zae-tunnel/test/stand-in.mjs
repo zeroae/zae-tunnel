@@ -505,8 +505,9 @@ export class Deployment {
 }
 
 /**
- * What AWS's service sends a session's client as the session is terminated, with no words:
- * `terminated` in `crates/zae-tunnel/tests/joined/main.rs` says what it rests on. Nobody
+ * What AWS's service sends a session's client as the session is terminated: a
+ * `channel_closed` with no words (`docs/research/2026-12-04-aws-session-behaviour.md`,
+ * fact 10), shaped as `terminated` in `crates/zae-tunnel/tests/joined/main.rs` is. Nobody
  * checks the digest.
  */
 function terminated(session) {

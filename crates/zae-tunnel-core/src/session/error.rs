@@ -17,8 +17,9 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             // AWS closes the channel of a session that ended in AWS: one that somebody
-            // terminated, as the broker does each of a tunnel it removes, or whose agent
-            // ended it. AWS has sent it with no words (`CLOSED` in `tests/control.rs`).
+            // terminated, as the broker does each of a tunnel it removes, with no words
+            // (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 10), or whose
+            // agent ended it (fact 9).
             Error::ChannelClosed(output) if output.is_empty() => {
                 write!(formatter, "the session was terminated in AWS")
             }

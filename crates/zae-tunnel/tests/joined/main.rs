@@ -1369,11 +1369,10 @@ async fn driving<T>(
     }
 }
 
-/// What AWS's service sends a session's client as the session is terminated. The broker
+/// What AWS's service sends a session's client as the session is terminated, as the broker
 /// terminates each session of a tunnel that it removes (`removal` in
-/// `crates/zae-tunnel-broker/src/lib.rs`), and the client is told with no resume: two
-/// sessions whose tunnel another run removed ended so, with no `/resume`
-/// (https://github.com/zeroae/zae-tunnel/issues/118#issuecomment-7448490102). The payload
+/// `crates/zae-tunnel-broker/src/lib.rs`): a `channel_closed` with no words
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 10). The rest of the payload
 /// is as AWS sent one to an agent of ours (`CLOSED` in
 /// `crates/zae-tunnel-core/tests/control.rs`); nobody checks the digest.
 fn terminated() -> Vec<u8> {
