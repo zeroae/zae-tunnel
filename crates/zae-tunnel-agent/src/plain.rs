@@ -57,7 +57,7 @@ impl Server {
         let mut away = pin!(away);
         let mut over = pin!(over);
         let mapping = loop {
-            let refused = tokio::select! {
+            let (why, ended_by_aws) = tokio::select! {
                 event = connection.next(&mut arriving) => match event {
                     arrival::Event::Speaks(Speaks::Plain) => break named(),
                     arrival::Event::Speaks(Speaks::Tunnel) => break None,
@@ -82,10 +82,9 @@ impl Server {
                     continue;
                 }
             };
-            let (why, over) = refused;
             self.say(Event::SessionRefused(why));
             let socket = connection.into_socket();
-            self.end(&started.session_id, socket, over, JoinSet::new())
+            self.end(&started.session_id, socket, ended_by_aws, JoinSet::new())
                 .await;
             return Ok(());
         };

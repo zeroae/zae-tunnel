@@ -47,7 +47,8 @@
 //! ```
 //!
 //! AWS's client opens its first stream when an app connects to it, so it may say nothing
-//! for long. No time is too long for that.
+//! for long. Nothing here ends a session for that: [`Arrival::unheard`] says how long it
+//! has been, and its driver decides when that is too long.
 
 use std::time::Duration;
 
