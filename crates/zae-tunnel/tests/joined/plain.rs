@@ -726,18 +726,37 @@ async fn an_agent_ends_a_plain_session_whose_client_it_has_not_heard_from_for_lo
 
 #[tokio::test]
 async fn an_agent_that_ends_a_plain_session_while_its_channel_is_lost_tells_aws_on_another() {
-    let unheard = Duration::from_secs(1);
-    let ends = Ends::with(unheard_for(unheard)).await;
-    let (app, its_port) = mapped_app(&ends, "echo").await;
+    let ends = Ends::with(unheard_for(Duration::from_secs(1))).await;
+    let plain = ended_while_its_channel_is_lost(&ends).await;
+
+    // It comes back while the agent still asks for another channel.
+    let _aws = ends.connect_to(&plain.id).await;
+    assert_aws_told_on_another(&ends).await;
+}
+
+#[tokio::test]
+async fn an_agent_that_ends_a_plain_session_asks_again_where_the_channel_it_was_opening_fails() {
+    let ends = Ends::with(unheard_for(Duration::from_secs(1))).await;
+    let plain = ended_while_its_channel_is_lost(&ends).await;
+
+    ends.state().channels_fail = 1;
+    let _failed = ends.connect_to(&plain.id).await;
+    let _aws = ends.connect_to(&plain.id).await;
+    assert_aws_told_on_another(&ends).await;
+}
+
+/// A plain session whose box's network drops, and stays down for longer than its client
+/// may be away, so that the agent ends it while it has no channel for it.
+async fn ended_while_its_channel_is_lost(ends: &Ends) -> Plain {
+    let (app, its_port) = mapped_app(ends, "echo").await;
     ends.plain_access("echo", true);
-    let mut plain = Plain::start(&ends, &port(&its_port)).await;
+    let mut plain = Plain::start(ends, &port(&its_port)).await;
     let stream = plain.connect().await;
     plain.write(stream, b"hello");
     let mut connection = plain.during(app.accept()).await.unwrap().0;
     let mut had = [0; 5];
     plain.during(connection.read_exact(&mut had)).await.unwrap();
 
-    // The box's network drops, and stays down for longer than the client may be away.
     ends.drop_connections();
     plain.gone().await;
     let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
@@ -745,15 +764,18 @@ async fn an_agent_that_ends_a_plain_session_while_its_channel_is_lost_tells_aws_
         unreachable!();
     };
     assert_eq!(why, UNHEARD);
+    plain
+}
 
-    // It comes back while the agent still asks for another channel.
-    let _aws = ends.connect_to(&plain.id).await;
+/// The agent opened another channel as it opens any further one, with the client id that
+/// it has had all along, and said there that the session ended.
+async fn assert_aws_told_on_another(ends: &Ends) {
     ends.until("free", |state| state.served().is_empty()).await;
-    let opens = opens_sent(&ends);
+    let opens = opens_sent(ends);
     assert_eq!(opens.len(), 2, "{opens:?}");
     assert_eq!(opens[1]["TokenValue"], "the-agents-token");
     assert_eq!(opens[1]["ClientId"], opens[0]["ClientId"]);
-    assert_aws_told(&ends);
+    assert_aws_told(ends);
 }
 
 /// The open messages that the agent sent, one for each channel, in order.

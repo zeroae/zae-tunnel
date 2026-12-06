@@ -73,6 +73,8 @@ pub struct Inner {
     pub keys_asked: usize,
     /// How many of those calls fail, from now.
     pub keys_fail: usize,
+    /// How many of the agent's further channels it fails, from now, once they connect.
+    pub channels_fail: usize,
     /// Nobody is at the other end of a session.
     pub unserved: bool,
     /// The number of the key that it signs with, and of those that it shows.
@@ -188,6 +190,7 @@ impl Ends {
             asked: Vec::new(),
             keys_asked: 0,
             keys_fail: 0,
+            channels_fail: 0,
             unserved: false,
             signs_with: 1,
             shows: vec![1],
@@ -579,12 +582,19 @@ impl Broker {
         let (connections, next) = mpsc::unbounded_channel();
         connections.send(socket).unwrap_or_else(|_| unreachable!());
         let next = Arc::new(AsyncMutex::new(next));
+        let broker = self.clone();
         let open = move |_| {
-            let next = next.clone();
+            let (next, broker) = (next.clone(), broker.clone());
             async move {
                 let socket = next.lock().await.recv().await;
                 let gone = zae_tunnel_agent::Error::Unreachable("it is over".into());
                 let socket = socket.ok_or(gone)?;
+                let mut state = broker.state();
+                if state.channels_fail > 0 {
+                    state.channels_fail -= 1;
+                    let failed = zae_tunnel_agent::Error::Unreachable("it failed".into());
+                    return Err(failed);
+                }
                 Ok((socket, "the-agents-token".to_owned()))
             }
         };

@@ -67,8 +67,8 @@ impl Refusal {
 
 /// What an agent sends first on another channel of a session that it serves, opened with
 /// `token` for the client id that it has had all along. It is all that comes first on
-/// such a channel, as AWS's agent sends on one (`Reconnect` in
-/// `agent/session/datachannel/datachannel.go` of `aws/amazon-ssm-agent` 3.3.5828.0).
+/// such a channel, as AWS's agent sends on one, and AWS takes it
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 7).
 pub fn reopening(
     instance_id: &str,
     client_id: &str,

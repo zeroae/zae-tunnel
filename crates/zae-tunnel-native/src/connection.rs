@@ -166,18 +166,20 @@ impl<'a> Connection<'a> {
         self.socket
     }
 
-    /// The channel to end the session on: the one there is, else the one being opened,
-    /// else one more, asked for now. `None` where none opens in time.
-    pub async fn into_last_channel(mut self) -> Option<LastChannel> {
+    /// A channel to end the session on, once it is carried no more: the one there is,
+    /// else the one being opened, else one more, asked for now. Each call after that asks
+    /// for another. It asks as for a session whose other end is not away, since nobody
+    /// waits on that end any more.
+    pub async fn last_channel(&mut self) -> Result<LastChannel, NotReopened> {
         if let Some(socket) = self.socket.take() {
-            return Some(LastChannel::Carried(socket));
+            return Ok(LastChannel::Carried(socket));
         }
         let opening = match self.opening.take() {
             Some(opening) => opening,
             None => (self.reopen)(false),
         };
-        let (socket, token) = opening.await.ok()?;
-        Some(LastChannel::Opened { socket, token })
+        let (socket, token) = opening.await?;
+        Ok(LastChannel::Opened { socket, token })
     }
 
     /// Nobody waits for the goodbye of one that may be dead.
