@@ -13,7 +13,7 @@ use tokio::{
     time::timeout,
 };
 use url::Url;
-use zae_tunnel_client::{AccessToken, BROWSER_PATIENCE, Client, Error, SignIn};
+use zae_tunnel_client::{AccessToken, BROWSER_PATIENCE, CONFIRMING, Client, Error, SignIn};
 
 /// A sign-out with a browser that does as it should at the sign-out page.
 trait SignsOutInBrowser {
@@ -900,9 +900,12 @@ async fn an_address_that_never_answers_holds_a_sign_in_up_only_briefly() {
     let later = machine.another_run(&deployment);
     later.access_token().await.unwrap();
 
-    // Well short of the 30 seconds that any other request may wait, for each of the two.
+    // The sign-in and the renewal each wait once for the silent address, at most
+    // CONFIRMING, since the addresses are read side by side; the rest, against the stand-in
+    // on loopback, about 0.1 s: the test ran in 6.1 s, twice. One CONFIRMING more is the
+    // margin.
     let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(12), "{took:?}");
+    assert!(took < 3 * CONFIRMING, "{took:?}");
     assert_eq!(later.addresses().unwrap(), [&*deployment.url]);
 }
 

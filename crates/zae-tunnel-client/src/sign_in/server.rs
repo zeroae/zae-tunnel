@@ -487,7 +487,7 @@ impl Server {
 /// read at every renewal, which a command makes before it asks the broker anything, so an
 /// address that takes a connection and never answers holds up every command by this much,
 /// and not by the time any other request may take.
-const CONFIRMING: Duration = Duration::from_secs(3);
+pub const CONFIRMING: Duration = Duration::from_secs(3);
 
 /// Whether the metadata document served at `address` lists `broker` among its own
 /// addresses. A redirect is not followed, so the document is the address's own. One that

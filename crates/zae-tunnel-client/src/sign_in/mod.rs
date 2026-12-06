@@ -23,6 +23,7 @@ use crate::{
 };
 use callback::{Callback, SignedOut};
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
+pub use server::CONFIRMING;
 use server::{Server, Tokens};
 use store::{Kept, Store, Taken, remove};
 
