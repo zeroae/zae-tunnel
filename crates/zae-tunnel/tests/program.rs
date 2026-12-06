@@ -671,6 +671,36 @@ async fn create_makes_a_tunnel_at_the_broker_of_its_full_name() {
 }
 
 /// A tunnel that a broker lists, with one service.
+#[tokio::test]
+async fn create_given_part_of_a_registration_code_refuses_it_unasked_and_does_not_repeat_it() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+    let asked = deployment.state().asked.len();
+    // A code's text, as a broker gives it: `zt1_` and a JSON object in base64url.
+    let code = "zt1_eyJicm9rZXIiOiJodHRwczovL2Jyb2tlci5leGFtcGxlIiwicmVnaW9uIjoidXMtZWFzdC0x\
+                IiwibmFtZSI6ImhvbWUifQ";
+
+    // What a person may paste of a code: its start, its end, or either after a broker.
+    let (start, end) = code.split_at(code.len() / 2);
+    for part in [
+        start,
+        end,
+        &format!("{url}/{start}"),
+        &format!("{url}/{end}"),
+    ] {
+        let refusal = refused(home.path(), &["create", part]).await;
+        assert_eq!(
+            refusal,
+            "invalid name: a tunnel is named TUNNEL or BROKER/TUNNEL, and a tunnel's name is \
+             up to 63 lower case letters and digits, with single hyphens between them\n\
+             To register a tunnel on this machine with a registration code: zae-tunnel create\n",
+            "{part}"
+        );
+    }
+    assert_eq!(deployment.state().asked.len(), asked);
+    assert!(deployment.state().registration_codes.is_empty());
+}
+
 fn listed(name: &str, service: &str, port: u16) -> serde_json::Value {
     let service = json!({"name": service, "host": "127.0.0.1", "port": port});
     json!({"name": name, "services": [service]})
