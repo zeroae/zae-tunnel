@@ -247,7 +247,7 @@ async function main(argv) {
     for (const service of full ? MORE_SERVICES : []) {
       await zae(device, "service", "add", name, service, String(ports.echo));
     }
-    const agent = start("agent", program("zae-tunnel"), ["run"], {
+    const agent = start("agent", program("zae-tunnel"), ["agent", "run"], {
       env: env(device),
       log,
     });

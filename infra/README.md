@@ -63,7 +63,7 @@ curl -s -w '\n%{http_code}\n' --aws-sigv4 aws:amz:us-east-1:execute-api \
   -X POST "$URL/report" -H 'content-type: application/json' -d "$body"
 ```
 
-The tunnel's record is as it was after these, and after `zae-tunnel run` it has the node, its key, its protocols and its services, and `zae-tunnel list "$URL"` no longer says that it is not registered yet:
+The tunnel's record is as it was after these, and after `zae-tunnel agent run` it has the node, its key, its protocols and its services, and `zae-tunnel list "$URL"` no longer says that it is not registered yet:
 
 ```bash
 key=$(aws dynamodb query --region us-east-1 --table-name zae-tunnel-test --index-name ids \
@@ -77,7 +77,7 @@ aws dynamodb get-item --region us-east-1 --table-name zae-tunnel-test --key "$ke
 A change on the device is listed from any machine, here from a folder `$me` that somebody signed in with. `home` is the tunnel's name on the device:
 
 ```bash
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run    # in another terminal, until it is online
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent run  # in another terminal, until it is online
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  127.0.0.1:8080
@@ -104,7 +104,7 @@ lowest() {
   aws lambda wait function-updated --region us-east-1 --function-name zae-tunnel-test-broker
 }
 lowest 99.0.0
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run   # a newer zae-tunnel is needed: ...
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent run  # a newer zae-tunnel is needed: ...
 lowest 0.1.0
 ```
 
@@ -163,7 +163,7 @@ kill -INT $connect; wait $connect                  # Stopped.
 sessions Active                                    # none
 ```
 
-On the device, `zae-tunnel run` has closed the connections to echo of each session that ended.
+On the device, `zae-tunnel agent run` has closed the connections to echo of each session that ended.
 
 ### Which sessions a broker may start
 

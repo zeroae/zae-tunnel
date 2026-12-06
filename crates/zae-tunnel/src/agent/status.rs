@@ -1,0 +1,247 @@
+//! `agent status`: whether the agent of this machine runs, whether it is installed, and
+//! what it serves (ADR 0006, decision 8; spec #151, decision 34). The agent that runs
+//! writes what it serves to the status file, which the command reads: there is no socket
+//! between the two, as there is none for anything else that the agent learns.
+
+use std::{
+    fs, io,
+    num::NonZeroU64,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use zae_tunnel_agent::{Configuration, Serving};
+use zae_tunnel_native::files::Draft;
+use zae_tunnel_types::{Services, TunnelId};
+
+use super::{failed, runs, system};
+use crate::{auth, name, plain, service};
+
+/// The status file, in the configuration folder.
+const STATUS: &str = "agent-status.json";
+
+/// What the status file holds: what the agent serves, as of its last look. A part that a
+/// later release adds, as the saved listeners, is a key of its own, which a release that
+/// does not know it passes over.
+#[derive(Serialize, Deserialize)]
+struct Status {
+    rate_cap: Option<NonZeroU64>,
+    tunnels: Vec<Kept>,
+}
+
+/// A tunnel that the agent runs, in the status file.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    id: TunnelId,
+    /// Its broker's URL.
+    broker: String,
+    name: String,
+    services: Services,
+}
+
+/// A tunnel as `agent status` says it.
+struct Tunnel {
+    full_name: String,
+    /// Its services, or why they cannot be read.
+    services: Result<Services, String>,
+}
+
+pub fn status() -> Result<String, String> {
+    let folder = crate::folder()?;
+    // It has the lock for a moment, which an agent that starts waits for.
+    let running = runs(&folder);
+    let mut lines = vec![match running {
+        true => "The agent of this machine runs.".to_owned(),
+        false => "The agent of this machine does not run. To run it: zae-tunnel agent run".into(),
+    }];
+    lines.push(match system::installed() {
+        Ok(Some(set)) => format!("It is installed, and starts when you log in.\n  {set}"),
+        Ok(None) => "It is not installed, so it does not start when you log in. To install it: \
+                     zae-tunnel agent install"
+            .into(),
+        Err(why) => format!("Whether it is installed is not known: {why}"),
+    });
+    if running {
+        match read(&status_file(&folder)) {
+            Ok(Some(status)) => {
+                lines.push(rate_cap(status.rate_cap));
+                let mut tunnels: Vec<_> = status.tunnels.into_iter().map(Tunnel::from).collect();
+                tunnels.sort_by(|a, b| a.full_name.cmp(&b.full_name));
+                match tunnels.is_empty() {
+                    // A tunnel registered here may be one that it cannot run.
+                    true => lines.push("It serves no tunnel.".into()),
+                    false => {
+                        lines.push("It serves:".into());
+                        lines.extend(tunnels.iter().flat_map(Tunnel::lines));
+                    }
+                }
+                return Ok(lines.join("\n"));
+            }
+            Ok(None) => lines.push(
+                "It has not said yet what it serves, which it does within seconds of its start."
+                    .into(),
+            ),
+            Err(why) => lines.push(format!("What it serves cannot be read: {why}")),
+        }
+    }
+    let file = folder.join(crate::CONFIGURATION);
+    lines.push(match Configuration::read_rate_cap(&file) {
+        Ok(cap) => rate_cap(cap),
+        Err(why) => format!("Its rate cap cannot be read: {why}"),
+    });
+    let tunnels = registered(&folder)?;
+    if tunnels.is_empty() {
+        lines.push("No tunnel is registered on this machine.".into());
+    } else {
+        lines.push(
+            match running {
+                true => "Registered on this machine:",
+                false => "Registered on this machine, which it serves when it runs:",
+            }
+            .into(),
+        );
+        lines.extend(tunnels.iter().flat_map(Tunnel::lines));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// The tunnels registered on this machine, as its files have them, by their full names.
+fn registered(folder: &Path) -> Result<Vec<Tunnel>, String> {
+    let tunnels = crate::tunnels(folder);
+    let kept = tunnels.list().map_err(|error| error.to_string())?;
+    // One whose record cannot be read is no tunnel that a name can be.
+    let mut registered: Vec<_> = kept
+        .into_iter()
+        .filter_map(|(id, registration)| {
+            let registration = registration.ok()?;
+            let services = tunnels.services(&id).read();
+            Some(Tunnel {
+                full_name: name::full(&auth::url(&registration.broker), registration.name.as_str()),
+                services: services.map_err(|error| error.to_string()),
+            })
+        })
+        .collect();
+    registered.sort_by(|a, b| a.full_name.cmp(&b.full_name));
+    Ok(registered)
+}
+
+impl Tunnel {
+    /// Its name, and its services under it.
+    fn lines(&self) -> Vec<String> {
+        let services = match &self.services {
+            Ok(services) => service::lines(services),
+            Err(why) => vec![format!("  not readable: {why}")],
+        };
+        let services = services.into_iter().map(|line| format!("  {line}"));
+        [format!("  {}", self.full_name)]
+            .into_iter()
+            .chain(services)
+            .collect()
+    }
+}
+
+fn rate_cap(cap: Option<NonZeroU64>) -> String {
+    match cap {
+        Some(cap) => format!("It sends at most {cap} bytes a second in each session."),
+        None => "It sends with no rate cap.".into(),
+    }
+}
+
+impl From<Kept> for Tunnel {
+    fn from(kept: Kept) -> Tunnel {
+        Tunnel {
+            full_name: name::full(&auth::url(&kept.broker), &kept.name),
+            services: Ok(kept.services),
+        }
+    }
+}
+
+fn status_file(folder: &Path) -> PathBuf {
+    folder.join(STATUS)
+}
+
+/// What the agent wrote, or nothing where it wrote nothing.
+fn read(file: &Path) -> Result<Option<Status>, String> {
+    let text = match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        text => text.map_err(failed(file))?,
+    };
+    let status = serde_json::from_slice(&text);
+    let why =
+        |error: serde_json::Error| format!("{}: {}", super::shown(file), plain(&error.to_string()));
+    status.map(Some).map_err(why)
+}
+
+/// Removes what an agent before this one wrote, which is not what this one serves. The
+/// one that runs holds the lock.
+pub fn forget(folder: &Path) {
+    let _ = fs::remove_file(status_file(folder));
+}
+
+/// Writes what the agent serves at each look that finds it another, while it runs, and
+/// says what cannot be written. What could not be written is tried again at each look
+/// until it is, so that what `agent status` reads is never older than the last look.
+pub async fn tell(
+    folder: &Path,
+    mut serving: watch::Receiver<Option<Serving>>,
+    look: Duration,
+    report: impl Fn(&str),
+) {
+    let file = status_file(folder);
+    let mut unwritten: Option<Vec<u8>> = None;
+    let mut said: Option<String> = None;
+    loop {
+        tokio::select! {
+            changed = serving.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                if let Some(now) = serving.borrow_and_update().clone() {
+                    unwritten = Some(text(now));
+                }
+            }
+            () = tokio::time::sleep(look), if unwritten.is_some() => {}
+        }
+        let Some(text) = &unwritten else {
+            continue;
+        };
+        let written = Draft::new(folder).and_then(|mut draft| {
+            draft.write(text)?;
+            draft.keep(&file)
+        });
+        match written {
+            Ok(()) => {
+                unwritten = None;
+                said = None;
+            }
+            Err(error) => {
+                let why = failed(&file)(error);
+                // Once, and not at each look that tries again.
+                if said.as_ref() != Some(&why) {
+                    report(&format!("what it serves cannot be written: {why}"));
+                    said = Some(why);
+                }
+            }
+        }
+    }
+}
+
+/// What the status file holds for what the agent serves.
+fn text(now: Serving) -> Vec<u8> {
+    let status = Status {
+        rate_cap: now.rate_cap,
+        tunnels: now
+            .tunnels
+            .into_iter()
+            .map(|served| Kept {
+                id: served.tunnel,
+                broker: served.broker,
+                name: served.name.to_string(),
+                services: served.services,
+            })
+            .collect(),
+    };
+    serde_json::to_vec_pretty(&status).expect("its keys are text")
+}

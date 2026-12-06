@@ -38,7 +38,15 @@ const NOT_FOUND: i32 = 0x8007_0002_u32.cast_signed();
 const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(100);
 
-pub fn install(agent: &Agent) -> Result<Installed, String> {
+/// None: the Run key's value keeps its name, and `install` writes over the value of an
+/// earlier release.
+pub enum Earlier {}
+
+pub fn replace() -> Result<Option<Earlier>, String> {
+    Ok(None)
+}
+
+pub fn install(agent: &Agent, _: Option<&Earlier>) -> Result<Installed, String> {
     let program = text(&agent.program)?;
     let command = command(program, |name| env::var_os(name).is_some())?;
     let folder = text(&agent.folder)?;
@@ -72,6 +80,12 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
             format!("logs: {}", shown(&kept.log())),
         ],
     })
+}
+
+/// The agent's value in the Run key, where `install` set it.
+pub fn installed() -> Result<Option<String>, String> {
+    let set = entry()?.is_some();
+    Ok(set.then(|| format!(r"registry: HKEY_CURRENT_USER\{RUN}, value {NAME}")))
 }
 
 pub fn uninstall() -> Result<Option<Vec<String>>, String> {

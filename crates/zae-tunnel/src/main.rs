@@ -6,9 +6,9 @@
 //!   code and does not show it, or reads it as a line of its standard input where that
 //!   is no terminal. It takes the code as no argument, since a process's arguments are
 //!   shown to every other user of this machine.
-//! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
+//! - `zae-tunnel agent run` is the agent. It runs every tunnel that is registered on this
 //!   device, and each that is registered meanwhile, in the foreground until it is
-//!   stopped. It reports each to its broker, and prints a line for what happens to
+//!   stopped. With none registered, it waits for one. It reports each to its broker, and prints a line for what happens to
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
 //!   closes any other that this machine turned no plain access on for. Why it did is in the
 //!   line that it prints, and not for the caller. Once AWS refuses a tunnel's node, it
@@ -31,6 +31,13 @@
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
+//! - `zae-tunnel agent status` says whether the agent runs, and whether it is installed,
+//!   the most it sends, and each tunnel registered here by its full name, with its
+//!   services. Of an agent that runs, these are what it serves, as it wrote them at its last
+//!   look: where a list cannot be read, it serves the last one that could. Of none, they are
+//!   what this machine's files say, which an agent serves when it runs. It asks the agent
+//!   nothing: there is no socket between the two.
+//! - `zae-tunnel agent set --rate-cap <BYTES|off>` sets what the agent sends, as below.
 //!
 //! A service's name is up to 63 lower case letters and digits, with single hyphens between
 //! them. Its target is a port of this machine, as in `8080`, or a host and a port, as in
@@ -59,24 +66,28 @@
 //!   `AWS-StartPortForwardingSessionToRemoteHost`. Without a `host` it is a port of this
 //!   device. One that names no service with plain access leads nowhere.
 //!
-//! The agent sends as fast as it can, unless a person at the device writes `agent.json` in
-//! the folder named below, as in `{"rate_cap": 1000000}`: the most bytes a second that it
-//! sends in each session, over all of the session's connections together. It takes up a
-//! change within seconds, in the sessions that are open too, and prints a line for it.
-//! While it cannot read the file it says so, and the last cap that it could read holds.
+//! The agent sends as fast as it can, unless a person at the device sets a rate cap with
+//! `agent set --rate-cap BYTES`: the most bytes a second that it sends in each session,
+//! over all of the session's connections together. `agent set --rate-cap off` takes the
+//! cap away. The command writes `agent.json` in the folder named below, as in
+//! `{"rate_cap": 1000000}`, and refuses to write over one that cannot be read. The agent
+//! takes up a change within seconds, in the sessions that are open too, and prints a line
+//! for it. While it cannot read the file it says so, and the last cap that it could read
+//! holds.
 //! What the other end sends is under that end's own cap, as `connect --rate-cap` sets it.
 //!
 //! `agent install` uses the system's own mechanism for one person, and says what it
 //! set and where the agent's log is:
 //!
-//! - On Linux, a unit of the person's systemd manager, which starts the agent again
-//!   after a failure. `install` turns lingering on for the person, so that the agent
+//! - On Linux, a unit of the person's systemd manager, `zae-tunnel-agent.service`, which
+//!   starts the agent again after a failure. `install` turns lingering on for the person, so that the agent
 //!   runs while they are logged out. Where the system does not allow that, it says that
 //!   the agent stops at logout. `uninstall` turns lingering off only where `install`
 //!   turned it on. Without a systemd manager there is nothing to install.
-//! - On macOS, a LaunchAgent, which likewise starts the agent again. It runs while its
+//! - On macOS, a LaunchAgent, `com.zeroae.zae-tunnel-agent`, which likewise starts the
+//!   agent again. It runs while its
 //!   person is logged in at the screen.
-//! - On Windows, a value in the person's Run key. It runs while its person is logged
+//! - On Windows, a value in the person's Run key, `zae-tunnel`. It runs while its person is logged
 //!   in, and a console window shows for a moment as it starts. Nothing starts it again
 //!   after a failure until the next login.
 //!
@@ -86,6 +97,11 @@
 //! the new place. One that is replaced in its place runs on as it was until it is
 //! started again: run `agent uninstall` before it is replaced, which Windows needs,
 //! and `agent install` after.
+//!
+//! Releases before `agent run` installed the agent as `zae-tunnel.service` on Linux and
+//! `com.zeroae.zae-tunnel` on macOS. `agent install` stops and removes such an agent and
+//! installs the one in its place, keeping the lingering that it turned on, and
+//! `agent uninstall` removes it as it does the other.
 //!
 //! These are for signing in to brokers and for an owner's tunnels. A broker is named by
 //! its host, as in `tunnel.example.com`, which is the URL `https://tunnel.example.com`, or
@@ -158,8 +174,10 @@
 //! the brokers signed in to and the default one. A tunnel that is registered on
 //! this machine is a file in a folder of its own in `tunnels`, with the key that proves to
 //! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services
-//! are `services.json` there, beside `services.lock`, which a command holds. Nothing here
-//! reads, asks for or stores the AWS credentials of a person.
+//! are `services.json` there, beside `services.lock`, which a command holds. The agent
+//! holds `agent.lock` while it runs, and writes what it serves to `agent-status.json`
+//! whenever a look finds that another. Nothing here reads, asks for or stores the AWS
+//! credentials of a person.
 //!
 //! Two environment variables change where things are:
 //!
@@ -168,7 +186,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Four more are for tests of the agent, with `register` and `run`:
+//! Four more are for tests of the agent, with `register` and `agent run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -238,12 +256,11 @@ const HELP: &str = "\
   \x1b[1mconnect\x1b[0m            Open a port of this machine that leads to a service, until stopped
   \x1b[1mremove\x1b[0m             Remove a tunnel of yours: its sessions end, and its device serves it no more
   \x1b[1munregister\x1b[0m         Remove a tunnel of this machine through its broker, and then its keys
-  \x1b[1mrun\x1b[0m                Run the tunnels that are registered on this machine, until stopped
 
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mservice\x1b[0m            What the tunnels of this machine lead to: add, change, remove, plain-access, list
   \x1b[1mauth\x1b[0m               Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
-  \x1b[1magent\x1b[0m              Start the agent when you log in, or undo that: install, uninstall
+  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall, status, set
 
 \x1b[1;4mOptions:\x1b[0m
 {options}{after-help}";
@@ -285,8 +302,6 @@ enum Commands {
         #[arg(hide = true)]
         not_the_code: Vec<OsString>,
     },
-    /// Run the tunnels that are registered on this machine, until stopped
-    Run,
     /// Remove a tunnel of this machine through its broker, which ends its sessions, and
     /// then its keys
     ///
@@ -299,7 +314,7 @@ enum Commands {
     /// Decide what the tunnels of this machine lead to
     #[command(subcommand)]
     Service(service::Commands),
-    /// Start the agent when you log in, or undo that
+    /// The agent of this machine, which runs its tunnels
     #[command(subcommand)]
     Agent(agent::Commands),
     /// Sign in to brokers and out of them, and choose the default
@@ -403,7 +418,6 @@ async fn run(command: Commands) -> Result<String, String> {
             }
             register().await
         }
-        Commands::Run => run_in_foreground().await,
         Commands::Unregister { tunnel } => unregister(&tunnel).await,
         Commands::Service(command) => {
             let folder = folder()?;
@@ -521,7 +535,7 @@ async fn register() -> Result<String, String> {
     })?;
     let next = match Lock::take(&lock(&folder)) {
         Ok(None) => "The agent that runs on this machine brings it online.",
-        _ => "To bring it online: zae-tunnel run",
+        _ => "To bring it online: zae-tunnel agent run",
     };
     Ok(format!("Registered {}.\n{next}", registration.name))
 }
@@ -571,7 +585,7 @@ fn read_code() -> io::Result<String> {
     Ok(code)
 }
 
-async fn run_in_foreground() -> Result<String, String> {
+pub(crate) async fn run_in_foreground() -> Result<String, String> {
     let folder = folder()?;
     let file = lock(&folder);
     let until = Instant::now() + PATIENCE;
@@ -609,8 +623,19 @@ async fn run_tunnels(
     };
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
     settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
+    agent::status::forget(folder);
+    let serving = settings.serving.subscribe();
+    let told = |why: &str| {
+        let _ = writeln!(io::stdout(), "this machine: {why}");
+    };
     eprintln!("Running the tunnels of this machine. To stop: Ctrl+C");
-    zae_tunnel_agent::run(&tunnels(folder), &remote, &settings, Arc::new(report), stop).await;
+    let tunnels = tunnels(folder);
+    let run = zae_tunnel_agent::run(&tunnels, &remote, &settings, Arc::new(report), stop);
+    tokio::select! {
+        biased;
+        () = run => {}
+        () = agent::status::tell(folder, serving, settings.look, told) => {}
+    }
     Ok("Stopped.".into())
 }
 

@@ -14,14 +14,33 @@ use rustix::process::getuid;
 use super::{Agent, Installed, MADE, State, ask, failed, made, make, remove, shown};
 use crate::plain;
 
-const LABEL: &str = "com.zeroae.zae-tunnel";
+const LABEL: &str = "com.zeroae.zae-tunnel-agent";
+/// The label in releases before the agent's command was `agent run`.
+const OLD: &str = "com.zeroae.zae-tunnel";
+/// What made a job of that label, before and after `service install` was `agent install`.
+const MADE_THEN: [&str; 2] = [MADE, "Made by `zae-tunnel service install`"];
 
-pub fn install(agent: &Agent) -> Result<Installed, String> {
-    Launchd::of_this_person()?.install(agent)
+/// An agent of the old label, which [`replace`] stopped and removed.
+pub struct Earlier {
+    plist: PathBuf,
+}
+
+/// Stops and removes the agent that an earlier release installed under the old label.
+pub fn replace() -> Result<Option<Earlier>, String> {
+    Launchd::of_this_person()?.replace()
+}
+
+pub fn install(agent: &Agent, earlier: Option<&Earlier>) -> Result<Installed, String> {
+    Launchd::of_this_person()?.install(agent, earlier)
 }
 
 pub fn uninstall() -> Result<Option<Vec<String>>, String> {
     Launchd::of_this_person()?.uninstall()
+}
+
+/// The agent's LaunchAgent, where `install` made it.
+pub fn installed() -> Result<Option<String>, String> {
+    Launchd::of_this_person()?.installed()
 }
 
 /// The system's launchd, and where the person's files are.
@@ -42,17 +61,31 @@ impl Launchd {
         })
     }
 
-    fn install(&self, agent: &Agent) -> Result<Installed, String> {
+    fn replace(&self) -> Result<Option<Earlier>, String> {
+        let plist = self.plist_of(OLD);
+        // One that cannot be read is nobody's that we know of.
+        let text = fs::read_to_string(&plist).unwrap_or_default();
+        if !MADE_THEN.iter().any(|made| text.contains(made)) {
+            return Ok(None);
+        }
+        if self.loaded(OLD).is_some() {
+            self.stop(OLD)?;
+        }
+        remove(&plist)?;
+        Ok(Some(Earlier { plist }))
+    }
+
+    fn install(&self, agent: &Agent, earlier: Option<&Earlier>) -> Result<Installed, String> {
         let (plist, log) = (self.plist(), self.log());
         let text = job(agent, &log)?;
         let before = made(&plist)?;
-        let loaded = self.loaded();
+        let loaded = self.loaded(LABEL);
         let runs = loaded == Some(Loaded::Running);
         self.enable()?;
         let started = if loaded.is_some() && before.as_ref() == Some(&text) {
             private(&log).map_err(failed(&log)).and_then(|()| {
                 if !runs {
-                    self.launchctl(&["kickstart", &target()])?;
+                    self.launchctl(&["kickstart", &target(LABEL)])?;
                 }
                 Ok(true)
             })
@@ -65,16 +98,21 @@ impl Launchd {
                 let _ = self.remove();
             }
         })?;
+        let replaced = earlier.map(|it| {
+            let plist = shown(&it.plist);
+            format!("replaced: {plist}, the agent's LaunchAgent before it was renamed")
+        });
+        let set = [
+            format!("LaunchAgent: {}", shown(&plist)),
+            format!("logs: {}", shown(&log)),
+        ];
         Ok(Installed {
             state: match (started, runs) {
                 (false, _) => State::AtLogin,
                 (true, false) => State::Started,
                 (true, true) => State::Running,
             },
-            set: vec![
-                format!("LaunchAgent: {}", shown(&plist)),
-                format!("logs: {}", shown(&log)),
-            ],
+            set: replaced.into_iter().chain(set).collect(),
         })
     }
 
@@ -93,7 +131,7 @@ impl Launchd {
             .lines()
             .any(|line| off.iter().any(|off| line.trim() == off))
         {
-            self.launchctl(&["enable", &target()])?;
+            self.launchctl(&["enable", &target(LABEL)])?;
         }
         Ok(())
     }
@@ -102,7 +140,7 @@ impl Launchd {
     /// to start only when the person logs in at the screen.
     fn load(&self, loaded: bool, plist: &Path, text: &str, log: &Path) -> Result<bool, String> {
         if loaded {
-            self.stop()?;
+            self.stop(LABEL)?;
         }
         make(plist, text)?;
         // launchd takes no file that others could write to.
@@ -120,20 +158,27 @@ impl Launchd {
         }
     }
 
+    fn installed(&self) -> Result<Option<String>, String> {
+        let plist = self.plist();
+        Ok(made(&plist)?.map(|_| format!("LaunchAgent: {}", shown(&plist))))
+    }
+
     fn uninstall(&self) -> Result<Option<Vec<String>>, String> {
         let file = made(&self.plist())?;
-        let loaded = self.loaded();
-        if file.is_none() && loaded.is_none() {
+        let earlier = self.replace()?;
+        let loaded = self.loaded(LABEL);
+        let ours = file.is_some() || loaded.is_some();
+        if !ours && earlier.is_none() {
             return Ok(None);
         }
         if loaded.is_some() {
-            self.stop()?;
+            self.stop(LABEL)?;
         }
         self.remove()?;
-        Ok(Some(vec![
-            format!("removed: {}", shown(&self.plist())),
-            format!("removed: {}", shown(&self.log())),
-        ]))
+        let old = earlier.map(|it| format!("removed: {}", shown(&it.plist)));
+        let plist = ours.then(|| format!("removed: {}", shown(&self.plist())));
+        let log = format!("removed: {}", shown(&self.log()));
+        Ok(Some(old.into_iter().chain(plist).chain([log]).collect()))
     }
 
     /// Removes the files.
@@ -148,18 +193,19 @@ impl Launchd {
         Ok(())
     }
 
-    /// Whether launchd has the agent.
-    fn loaded(&self) -> Option<Loaded> {
-        let said = self.launchctl(&["print", &target()]).ok()?;
+    /// Whether launchd has the agent of a label.
+    fn loaded(&self, label: &str) -> Option<Loaded> {
+        let said = self.launchctl(&["print", &target(label)]).ok()?;
         let runs = said.lines().any(|line| line.trim() == "state = running");
         Some(if runs { Loaded::Running } else { Loaded::Not })
     }
 
-    /// Has launchd stop the agent and forget it, which takes as long as the agent does.
-    fn stop(&self) -> Result<(), String> {
-        let asked = self.launchctl(&["bootout", &target()]);
+    /// Has launchd stop the agent of a label and forget it, which takes as long as the
+    /// agent does.
+    fn stop(&self, label: &str) -> Result<(), String> {
+        let asked = self.launchctl(&["bootout", &target(label)]);
         let until = Instant::now() + self.patience;
-        while self.loaded().is_some() {
+        while self.loaded(label).is_some() {
             if Instant::now() >= until {
                 asked?;
                 return Err("launchd does not stop the agent".into());
@@ -170,8 +216,12 @@ impl Launchd {
     }
 
     fn plist(&self) -> PathBuf {
+        self.plist_of(LABEL)
+    }
+
+    fn plist_of(&self, label: &str) -> PathBuf {
         let folder = self.home.join("Library/LaunchAgents");
-        folder.join(format!("{LABEL}.plist"))
+        folder.join(format!("{label}.plist"))
     }
 
     fn log(&self) -> PathBuf {
@@ -194,9 +244,9 @@ fn screen() -> String {
     format!("gui/{}", getuid().as_raw())
 }
 
-/// The agent in it.
-fn target() -> String {
-    format!("{}/{LABEL}", screen())
+/// The agent of a label in it.
+fn target(label: &str) -> String {
+    format!("{}/{label}", screen())
 }
 
 fn job(agent: &Agent, log: &Path) -> Result<String, String> {
@@ -214,6 +264,7 @@ fn job(agent: &Agent, log: &Path) -> Result<String, String> {
   <key>ProgramArguments</key>
   <array>
     <string>{program}</string>
+    <string>agent</string>
     <string>run</string>
   </array>
   <key>EnvironmentVariables</key>
@@ -274,21 +325,26 @@ mod tests {
     use super::{super::State, *};
 
     /// What stands in for `launchctl`. It writes down what it is asked, and keeps what
-    /// is loaded. A file `refuse-<verb>` makes it refuse.
+    /// is loaded: `loaded` for the agent, and `old-loaded` for the agent of its old
+    /// label. A file `refuse-<verb>` makes it refuse.
     const TOOL: &str = r#"#!/bin/sh
 cd "${0%/*}" || exit 9
 echo "$*" >> calls
 if [ -e "refuse-$1" ]; then read -r reason < "refuse-$1"; echo "$reason" >&2; exit 5; fi
+loaded=loaded
+for word in "$2" "$3"; do
+  case "$word" in */com.zeroae.zae-tunnel|*/com.zeroae.zae-tunnel.plist) loaded=old-loaded ;; esac
+done
 case "$1 $2" in
-  "print "*/com.zeroae.zae-tunnel)
-    [ -e loaded ] || exit 113
+  "print "*/com.zeroae.zae-tunnel-agent|"print "*/com.zeroae.zae-tunnel)
+    [ -e $loaded ] || exit 113
     if [ -e stopped ]; then echo "state = not running"; else echo "	state = running"; fi ;;
   "print "*) [ ! -e no-screen ] ;;
   "bootstrap "*)
     if [ -e no-screen ]; then echo "Bootstrap failed: 125" >&2; exit 125; fi
-    if [ -e loaded ]; then echo "Bootstrap failed: 5" >&2; exit 5; fi
-    : > loaded ;;
-  "bootout "*) /bin/rm -f loaded ;;
+    if [ -e $loaded ]; then echo "Bootstrap failed: 5" >&2; exit 5; fi
+    : > $loaded ;;
+  "bootout "*) /bin/rm -f $loaded ;;
   "kickstart "*) /bin/rm -f stopped ;;
   "print-disabled "*) if [ -e disabled ]; then read -r line < disabled; echo "$line"; fi ;;
   "enable "*) /bin/rm -f disabled ;;
@@ -319,16 +375,30 @@ esac
             Person { home, launchd }
         }
 
+        /// Installs as `agent install` does, in place of an agent of the old label.
         fn install(&self, program: &str) -> Result<Installed, String> {
-            self.launchd.install(&Agent {
+            let earlier = self.launchd.replace()?;
+            let agent = Agent {
                 program: program.into(),
                 folder: "/Users/me/Library/Application Support/zae-tunnel".into(),
-            })
+            };
+            self.launchd.install(&agent, earlier.as_ref())
+        }
+
+        /// The job as releases before `agent run` made it, under the label it had then,
+        /// loaded.
+        fn old(&self, made_by: &str) -> PathBuf {
+            let old = self.plist().with_file_name("com.zeroae.zae-tunnel.plist");
+            fs::create_dir_all(old.parent().unwrap()).unwrap();
+            let text = format!("<!-- Made by `zae-tunnel {made_by}`. -->\n<plist/>\n");
+            fs::write(&old, text).unwrap();
+            fs::write(self.file("old-loaded"), "").unwrap();
+            old
         }
 
         fn plist(&self) -> PathBuf {
             let folder = self.home.path().join("Library/LaunchAgents");
-            folder.join("com.zeroae.zae-tunnel.plist")
+            folder.join("com.zeroae.zae-tunnel-agent.plist")
         }
 
         fn log(&self) -> PathBuf {
@@ -373,7 +443,7 @@ esac
         assert_eq!(
             person.calls(),
             [
-                format!("print gui/{uid}/com.zeroae.zae-tunnel"),
+                format!("print gui/{uid}/com.zeroae.zae-tunnel-agent"),
                 format!("print-disabled gui/{uid}"),
                 format!("bootstrap gui/{uid} {}", plist.display()),
             ]
@@ -391,10 +461,11 @@ esac
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.zeroae.zae-tunnel</string>
+  <string>com.zeroae.zae-tunnel-agent</string>
   <key>ProgramArguments</key>
   <array>
     <string>/Users/me/a b/zae-tunnel</string>
+    <string>agent</string>
     <string>run</string>
   </array>
   <key>EnvironmentVariables</key>
@@ -445,7 +516,7 @@ esac
     fn a_second_install_interrupts_nothing_unless_it_is_of_another_program() {
         let person = Person::new();
         let uid = person.uid();
-        let print = format!("print gui/{uid}/com.zeroae.zae-tunnel");
+        let print = format!("print gui/{uid}/com.zeroae.zae-tunnel-agent");
         let disabled = format!("print-disabled gui/{uid}");
         person.install("/zae-tunnel").unwrap();
         person.calls();
@@ -463,7 +534,7 @@ esac
             [
                 print.clone(),
                 disabled.clone(),
-                format!("kickstart gui/{uid}/com.zeroae.zae-tunnel"),
+                format!("kickstart gui/{uid}/com.zeroae.zae-tunnel-agent"),
             ]
         );
 
@@ -474,7 +545,7 @@ esac
             [
                 print.clone(),
                 disabled,
-                format!("bootout gui/{uid}/com.zeroae.zae-tunnel"),
+                format!("bootout gui/{uid}/com.zeroae.zae-tunnel-agent"),
                 print,
                 format!("bootstrap gui/{uid} {}", person.plist().display()),
             ]
@@ -489,14 +560,14 @@ esac
     #[test]
     fn an_agent_that_was_turned_off_is_turned_on_by_each_install_and_no_other_is() {
         let uid = Person::new().uid();
-        let enable = format!("enable gui/{uid}/com.zeroae.zae-tunnel");
+        let enable = format!("enable gui/{uid}/com.zeroae.zae-tunnel-agent");
         for (line, off) in [
-            ("\"com.zeroae.zae-tunnel\" => disabled", true),
+            ("\"com.zeroae.zae-tunnel-agent\" => disabled", true),
             // As older releases say it.
-            ("\"com.zeroae.zae-tunnel\" => true", true),
-            ("\"com.zeroae.zae-tunnel\" => enabled", false),
-            ("\"com.zeroae.zae-tunnel\" => false", false),
-            ("\"com.zeroae.zae-tunnel.other\" => disabled", false),
+            ("\"com.zeroae.zae-tunnel-agent\" => true", true),
+            ("\"com.zeroae.zae-tunnel-agent\" => enabled", false),
+            ("\"com.zeroae.zae-tunnel-agent\" => false", false),
+            ("\"com.zeroae.zae-tunnel-agent.other\" => disabled", false),
         ] {
             let person = Person::new();
             fs::write(person.file("disabled"), format!("{line}\n")).unwrap();
@@ -541,6 +612,23 @@ esac
     }
 
     #[test]
+    fn the_agent_is_installed_while_its_launch_agent_is_there() {
+        let person = Person::new();
+        assert_eq!(person.launchd.installed(), Ok(None));
+        person.install("/zae-tunnel").unwrap();
+        person.calls();
+
+        let installed = person.launchd.installed();
+
+        let plist = person.plist().display().to_string();
+        assert_eq!(installed, Ok(Some(format!("LaunchAgent: {plist}"))));
+        // It changes nothing of launchd's.
+        assert_eq!(person.calls(), Vec::<String>::new());
+        person.launchd.uninstall().unwrap();
+        assert_eq!(person.launchd.installed(), Ok(None));
+    }
+
+    #[test]
     fn the_removal_stops_the_agent_and_leaves_no_file() {
         let person = Person::new();
         let uid = person.uid();
@@ -559,12 +647,12 @@ esac
         assert!(!person.plist().exists());
         assert!(!person.log().parent().unwrap().exists());
         assert!(!person.file("loaded").exists());
-        let print = format!("print gui/{uid}/com.zeroae.zae-tunnel");
+        let print = format!("print gui/{uid}/com.zeroae.zae-tunnel-agent");
         assert_eq!(
             person.calls(),
             [
                 print.clone(),
-                format!("bootout gui/{uid}/com.zeroae.zae-tunnel"),
+                format!("bootout gui/{uid}/com.zeroae.zae-tunnel-agent"),
                 print.clone(),
             ]
         );
@@ -591,6 +679,62 @@ esac
         let refused = person.launchd.uninstall().err();
         assert_eq!(refused.unwrap(), "launchctl: Boot-out failed: 150");
         assert!(person.plist().exists());
+    }
+
+    #[test]
+    fn an_install_replaces_the_agent_of_the_old_label_and_leaves_one() {
+        for made_by in ["agent install", "service install"] {
+            let person = Person::new();
+            let uid = person.uid();
+            let old = person.old(made_by);
+
+            let installed = person.install("/zae-tunnel").unwrap();
+
+            assert!(installed.state == State::Started);
+            assert_eq!(
+                installed.set[0],
+                format!(
+                    "replaced: {}, the agent's LaunchAgent before it was renamed",
+                    old.display()
+                )
+            );
+            assert!(!old.exists(), "{made_by}");
+            assert!(!person.file("old-loaded").exists(), "{made_by}");
+            assert!(person.file("loaded").exists(), "{made_by}");
+            let asked = person.calls();
+            let bootout = format!("bootout gui/{uid}/com.zeroae.zae-tunnel");
+            assert!(asked.contains(&bootout), "{asked:?}");
+            let jobs = fs::read_dir(old.parent().unwrap()).unwrap();
+            let jobs: Vec<_> = jobs.map(|it| it.unwrap().file_name()).collect();
+            assert_eq!(jobs, ["com.zeroae.zae-tunnel-agent.plist"], "{made_by}");
+        }
+
+        // Nor is one of somebody else's making touched.
+        let person = Person::new();
+        let theirs = person.plist().with_file_name("com.zeroae.zae-tunnel.plist");
+        fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        fs::write(&theirs, "theirs").unwrap();
+        let installed = person.install("/zae-tunnel").unwrap();
+        assert!(installed.set[0].starts_with("LaunchAgent: "));
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+    }
+
+    #[test]
+    fn the_removal_removes_the_agent_of_the_old_label_too() {
+        let person = Person::new();
+        let old = person.old("agent install");
+
+        let removed = person.launchd.uninstall().unwrap();
+
+        assert_eq!(
+            removed.unwrap(),
+            [
+                format!("removed: {}", old.display()),
+                format!("removed: {}", person.log().display()),
+            ]
+        );
+        assert!(!old.exists());
+        assert!(!person.file("old-loaded").exists());
     }
 
     #[test]

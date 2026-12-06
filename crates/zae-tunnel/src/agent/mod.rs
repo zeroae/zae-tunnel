@@ -3,6 +3,7 @@
 
 use std::{
     env, fs, io,
+    num::NonZeroU64,
     path::{Path, PathBuf},
 };
 #[cfg(unix)]
@@ -12,7 +13,8 @@ use std::{
 };
 
 use clap::Subcommand;
-use zae_tunnel_agent::Lock;
+use zae_tunnel_agent::{Configuration, Lock};
+use zae_tunnel_native::files::Draft;
 
 use crate::plain;
 
@@ -24,6 +26,7 @@ mod launchd;
 mod registry;
 #[cfg(any(windows, test))]
 mod run_key;
+pub mod status;
 #[cfg(target_os = "linux")]
 mod systemd;
 #[cfg(target_os = "macos")]
@@ -39,6 +42,10 @@ const MADE: &str = "Made by `zae-tunnel agent install`";
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Run the tunnels that are registered on this machine, until stopped
+    ///
+    /// With nothing to serve, it waits, and runs each tunnel that is registered meanwhile.
+    Run,
     /// Start the agent now, and whenever you log in
     ///
     /// It starts this program from where it is now. After you move it, or put another
@@ -46,6 +53,17 @@ pub enum Commands {
     Install,
     /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
+    /// Say whether the agent runs, whether it is installed, and what it serves
+    Status,
+    /// Set what the agent of this machine sends
+    ///
+    /// The agent that runs takes it up within seconds, in its open sessions too.
+    Set {
+        /// The most bytes a second that the agent sends in each session, over all of the
+        /// session's connections together, or off for no limit
+        #[arg(long, value_name = "BYTES|off", value_parser = rate_cap)]
+        rate_cap: RateCap,
+    },
     /// Start the agent that is installed, as Windows does at login
     #[cfg(windows)]
     #[command(hide = true)]
@@ -54,6 +72,20 @@ pub enum Commands {
     #[cfg(windows)]
     #[command(hide = true)]
     Agent,
+}
+
+/// The most bytes a second, or no limit.
+#[derive(Clone, Copy)]
+pub struct RateCap(Option<NonZeroU64>);
+
+fn rate_cap(said: &str) -> Result<RateCap, String> {
+    if said == "off" {
+        return Ok(RateCap(None));
+    }
+    let cap = said
+        .parse()
+        .map_err(|_| "a whole number of bytes above zero, or off")?;
+    Ok(RateCap(Some(cap)))
 }
 
 /// The agent as it is to start.
@@ -83,7 +115,10 @@ enum State {
 
 pub async fn run(command: &Commands) -> Result<String, String> {
     match command {
+        Commands::Run => crate::run_in_foreground().await,
         Commands::Install => install(),
+        Commands::Status => status::status(),
+        Commands::Set { rate_cap } => set(*rate_cap),
         Commands::Uninstall => {
             let Some(removed) = system::uninstall()? else {
                 return Ok(
@@ -108,9 +143,10 @@ fn install() -> Result<String, String> {
         program: env::current_exe().map_err(unknown)?,
         folder: absolute.map_err(failed(&folder))?,
     };
-    let lock = crate::lock(&agent.folder);
-    let locked = lock.exists() && matches!(Lock::take(&lock), Ok(None));
-    let Installed { state, mut set } = system::install(&agent)?;
+    // Before the lock is looked at, which an agent of the old name holds.
+    let earlier = system::replace()?;
+    let locked = runs(&agent.folder);
+    let Installed { state, mut set } = system::install(&agent, earlier.as_ref())?;
     let first = match state {
         State::Started if locked => {
             "The agent starts when you log in.\n\
@@ -126,6 +162,37 @@ fn install() -> Result<String, String> {
     let mut lines = said([first.into()], set);
     lines.push("To undo this: zae-tunnel agent uninstall".into());
     Ok(lines.join("\n"))
+}
+
+/// Writes the machine's configuration, which the agent reads at each look.
+fn set(RateCap(cap): RateCap) -> Result<String, String> {
+    let folder = crate::folder()?;
+    let file = folder.join(crate::CONFIGURATION);
+    // What the agent would refuse is no file to write over: it holds what somebody meant.
+    Configuration::read_rate_cap(&file).map_err(|why| {
+        format!("{why}\nIt is left as it is: mend it, or remove it, and set the rate cap again.")
+    })?;
+    let said = match cap {
+        Some(cap) => format!("sends at most {cap} bytes a second in each session"),
+        None => "sends with no rate cap".into(),
+    };
+    let text = Configuration::text(cap);
+    let written = Draft::new(&folder).and_then(|mut draft| {
+        draft.write(text.as_bytes())?;
+        draft.keep(&file)
+    });
+    written.map_err(failed(&file))?;
+    let then = match runs(&folder) {
+        true => "The agent that runs takes this up within seconds, in its open sessions too.",
+        false => "It takes this up when it runs: zae-tunnel agent run",
+    };
+    Ok(format!("The agent of this machine {said}.\n{then}"))
+}
+
+/// Whether an agent holds the lock of this folder now.
+fn runs(folder: &Path) -> bool {
+    let lock = crate::lock(folder);
+    lock.exists() && matches!(Lock::take(&lock), Ok(None))
 }
 
 fn said(first: [String; 1], details: Vec<String>) -> Vec<String> {
