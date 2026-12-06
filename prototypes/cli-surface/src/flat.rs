@@ -13,7 +13,7 @@ Environment:
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in
   ZAE_TUNNEL_BROWSER     The program run with the address to open";
 
-const HELP: &str = "{about}
+pub const HELP: &str = "{about}
 
 {usage-heading} {usage}
 

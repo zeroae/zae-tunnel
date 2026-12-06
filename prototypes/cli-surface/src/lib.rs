@@ -205,7 +205,7 @@ pub fn connect(g: &Globals, address: &str, mappings: &[(String, Option<String>, 
     if save {
         would("save those as listeners, and return. The agent of this machine opens them whenever it runs,");
         println!("       opens a session at a listener's first connection, and ends one that carried nothing for a while");
-        println!("warning: no agent is running on this machine. `zae-tunnel install`, or `zae-tunnel run`");
+        println!("warning: no agent is running on this machine. Install it, or run it");
         return;
     }
     would(&format!(

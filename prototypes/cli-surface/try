@@ -1,5 +1,5 @@
 #!/bin/sh
-# PROTOTYPE. Usage: ./try <a|b|c|d|e> [arguments of zae-tunnel...]
+# PROTOTYPE. Usage: ./try <a|b|c|d|e|f> [arguments of zae-tunnel...]
 here=$(cd "$(dirname "$0")" && pwd)
 shape=$1; shift
 exec cargo run --quiet --manifest-path "$here/Cargo.toml" --target-dir "$here/../../target/prototype" --bin "$shape" -- "$@"
