@@ -10,7 +10,6 @@ With no broker it is the default broker's, which `switch` chooses. On a machine 
 is signed in on, it is the one tunnel of that name registered there.
 
 Environment:
-  ZAE_TUNNEL_BROKER      The broker of a tunnel named with none, in place of the default
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in
   ZAE_TUNNEL_BROWSER     The program run with the address to open";
 
@@ -187,6 +186,7 @@ pub fn command() -> clap::Command {
 }
 
 pub fn run(args: Vec<String>) {
+    NO_BROKER_VARIABLE.store(true, std::sync::atomic::Ordering::Relaxed);
     let Cli { json, verbose, c } = Cli::parse_from(args);
     let at = |broker: Option<String>| Globals { broker, json, verbose };
     match c {

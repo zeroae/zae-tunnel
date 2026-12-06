@@ -64,3 +64,5 @@ D as it stands is what was decided.
 
 Shape E is D under four command groups, to compare: `tunnel`, `mapping`, `auth`, `agent`.
 Each command does what it does in D; `map` and `unmap` are `mapping add` and `mapping remove`.
+
+D and E have no `ZAE_TUNNEL_BROKER`: a full name says the broker, and `switch` the default.

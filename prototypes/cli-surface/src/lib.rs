@@ -3,6 +3,13 @@
 
 pub mod flat;
 
+/// Shapes D and E have no ZAE_TUNNEL_BROKER.
+pub static NO_BROKER_VARIABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn variable() -> Option<String> {
+    if NO_BROKER_VARIABLE.load(std::sync::atomic::Ordering::Relaxed) { None } else { std::env::var("ZAE_TUNNEL_BROKER").ok() }
+}
+
 pub struct Broker {
     pub name: &'static str,
     pub url: &'static str,
@@ -62,7 +69,7 @@ fn find(given: &str) -> &'static Broker {
 
 /// Flag, then environment, then the stored default.
 fn resolve(g: &Globals) -> &'static Broker {
-    let (broker, why) = match (&g.broker, std::env::var("ZAE_TUNNEL_BROKER").ok()) {
+    let (broker, why) = match (&g.broker, variable()) {
         (Some(flag), _) => (find(flag), "named on the command"),
         (None, Some(env)) if !env.is_empty() => (find(&env), "from ZAE_TUNNEL_BROKER"),
         _ => (find(DEFAULT), "the stored default"),
@@ -457,7 +464,7 @@ pub fn here(given: &str) -> Result<Option<String>, ()> {
             }
         }
         None => {
-            let b = find(std::env::var("ZAE_TUNNEL_BROKER").ok().as_deref().unwrap_or(DEFAULT));
+            let b = find(variable().as_deref().unwrap_or(DEFAULT));
             if local(b) {
                 return Ok(Some(format!("{}/{name}", host(b))));
             }
