@@ -37,7 +37,7 @@ const HELP: &str = "{about}
 
 \x1b[1;4mThe agent of this machine:\x1b[0m
   \x1b[1mrun\x1b[0m         Run what this machine has, until stopped: its kept connections and the tunnels registered on it
-  \x1b[1minstall\x1b[0m     Start the agent now, and whenever you log in
+  \x1b[1minstall\x1b[0m     Start the agent now, and whenever this machine starts your user session
   \x1b[1muninstall\x1b[0m   Stop the agent that `install` started, and remove all that it set
 
 \x1b[1;4mOptions:\x1b[0m
@@ -72,6 +72,7 @@ enum C {
     Logout {
         /// [default: the default broker]
         broker: Option<String>,
+        /// Sign out of every broker
         #[arg(long)]
         all: bool,
     },
@@ -122,6 +123,9 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
         /// The address to listen at
         #[arg(long, default_value = "127.0.0.1")]
         address: String,
+        /// The most bytes a second to send to the box, over all connections together
+        #[arg(long, value_name = "BYTES")]
+        rate_cap: Option<u64>,
         /// Keep them connected from now on: the agent opens them whenever it runs. Each needs a port
         #[arg(long)]
         keep: bool,
@@ -135,7 +139,7 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
     },
     /// Run what this machine has, until stopped: its kept connections and the tunnels registered on it
     Run,
-    /// Start the agent now, and whenever you log in
+    /// Start the agent now, and whenever this machine starts your user session
     Install,
     /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
@@ -144,7 +148,7 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
 
 On the box that the tunnel is registered on, this changes the box at once, and needs no sign-in.
 Anywhere else it asks the tunnel's broker, as you, and the box takes only a target that someone
-there allowed with `box allow`. Plain access can be changed on the box alone.")]
+there allowed with `allow`. Plain access can be changed on the box alone.")]
     Map {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
@@ -233,7 +237,7 @@ fn main() {
                 delete_tunnel(&at(b), &t)
             }
         },
-        C::Connect { tunnel, mappings, address, keep } => {
+        C::Connect { tunnel, mappings, address, keep, rate_cap: _ } => {
             let (b, tunnel) = qualified(&tunnel);
             let parsed: Vec<_> = if mappings.is_empty() {
                 vec![(tunnel.clone(), None, None)]
