@@ -41,8 +41,10 @@ import {
   stackOutputs,
 } from "../examples/aws.mjs";
 import {
+  makeRoom,
   refuseNew,
   run,
+  runName,
   sessionsProblem,
   start,
   stopAll,
@@ -81,6 +83,9 @@ const IMAGE =
 
 /** How long AWS may take to list what the run did, or to forget a node. */
 const SETTLING = 120_000;
+
+/** The longest a run takes: its job in pairings.yml may take 30 minutes. */
+const LONGEST_RUN = 30 * 60_000;
 
 const log = (line) => console.error(line);
 
@@ -144,7 +149,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     const outputs = await stackOutputs(STACK);
     const broker = outputs.BrokerUrl;
     log(`the broker: ${broker}`);
-    const name = `pairing-${Date.now().toString(36)}`;
+    const name = runName("pairing");
     const since = new Date(Date.now() - 60_000);
 
     // 1. AWS's agent and client, as published.
@@ -233,10 +238,13 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
 
     const tunnels = async () =>
       tunnelNames((await undo(me, "tunnels", broker)).stdout);
-    for (const left of await tunnels()) {
-      log(`removing ${left}, which an earlier run left`);
-      await zae(me, "remove", broker, left);
-    }
+    // What an earlier run left, and another run that goes on: runs share the user.
+    await makeRoom({
+      tunnels,
+      remove: (left) => zae(me, "remove", broker, left),
+      longest: LONGEST_RUN,
+      log,
+    });
     const code = (
       await zae(me, "registration-code", broker, name)
     ).stdout.trim();

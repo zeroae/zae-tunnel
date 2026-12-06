@@ -11,10 +11,12 @@ import { checksOf, FULL_LIST, options, runFull } from "./examples/full.mjs";
 import {
   content,
   holdRecord,
+  makeRoom,
   publicKeyOf,
   refuseNew,
   report,
   run,
+  runName,
   sessionsProblem,
   speedProblems,
   start,
@@ -163,6 +165,71 @@ test("the run reads the test app's ports and the tunnels that are listed", () =>
     ),
     ["home", "run-abc"],
   );
+});
+
+/** A user's tunnels as `makeRoom` sees them, on a clock that only waiting moves. */
+function tunnelsOf(names, { goes = {} } = {}) {
+  const seen = { removed: [], waited: 0, said: [] };
+  let now = Date.parse("2026-12-05T12:00:00Z");
+  const listed = new Set(names);
+  return {
+    seen,
+    room: {
+      tunnels: async () => [...listed],
+      remove: async (name) => {
+        seen.removed.push(name);
+        listed.delete(name);
+      },
+      log: (line) => seen.said.push(line),
+      now: () => now,
+      wait: async (ms) => {
+        seen.waited += ms;
+        // A run that waits for nothing to change fails, and does not hang the test.
+        if (seen.waited > 24 * 60 * 60_000) throw new Error("waited a day");
+        now += ms;
+        for (const [name, after] of Object.entries(goes)) {
+          if (seen.waited >= after) listed.delete(name);
+        }
+      },
+    },
+  };
+}
+
+const named = (iso) => `run-${Date.parse(iso).toString(36)}`;
+
+test("a run removes the tunnel that an earlier run left, and waits for another run's that goes on", async () => {
+  const left = named("2026-12-05T09:00:00Z");
+  const live = named("2026-12-05T11:50:00Z");
+  const { seen, room } = tunnelsOf([left, live], {
+    goes: { [live]: 5 * 60_000 },
+  });
+
+  await makeRoom({ ...room, longest: 2 * 60 * 60_000, every: 30_000 });
+
+  assert.deepEqual(seen.removed, [left]);
+  assert.equal(seen.waited, 5 * 60_000);
+  assert.deepEqual(seen.said, [
+    `removing ${left}, which an earlier run left`,
+    `waiting for ${live}, another run's, which started 10 minutes ago`,
+  ]);
+});
+
+test("a tunnel whose name says no time past is one that an earlier run left", async () => {
+  // A name of somebody's own, one whose base 36 reads as a time to come, and one that
+  // reads as no time at all.
+  const names = ["home", "home-zzzzzzzzzz", "run-", "run-zzzzzzzzzzzzzzzzzzzz"];
+  const { seen, room } = tunnelsOf(names);
+
+  await makeRoom({ ...room, longest: 2 * 60 * 60_000 });
+
+  assert.deepEqual(seen.removed, names);
+  assert.equal(seen.waited, 0);
+});
+
+test("a run's tunnel is named for the time it started", () => {
+  const started = Date.parse("2026-12-05T12:00:00Z");
+  assert.equal(runName("run", started), named("2026-12-05T12:00:00Z"));
+  assert.equal(runName("pairing", started), "pairing-mxad1mo0");
 });
 
 test("the record has what the Rust example's short subset printed", () => {

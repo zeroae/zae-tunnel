@@ -110,6 +110,59 @@ export function publicKeyOf(privateKey) {
   return createPublicKey(key).export({ format: "jwk" }).x;
 }
 
+/**
+ * Removes the tunnels that earlier runs left under the run's user, and waits until no
+ * other run's tunnel is there. Runs share the user: each merge to `main` starts one on CI,
+ * and a person starts others from a machine. A run that removed every tunnel it found
+ * ended a live run's sessions (#118). A tunnel's name says when its run started (`run-`
+ * and the time in base 36, as `runName` gives it): one that started longer ago than
+ * `longest`, the longest a run takes, was left by a run that stopped mid-way.
+ */
+export async function makeRoom({
+  tunnels,
+  remove,
+  longest,
+  log,
+  every = 30_000,
+  now = Date.now,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  const told = new Set();
+  for (;;) {
+    const live = [];
+    for (const name of await tunnels()) {
+      const age = now() - startedAt(name);
+      // A name that says no time, or one to come, is somebody else's, as before.
+      if (age >= 0 && age <= longest) {
+        live.push({ name, age });
+        continue;
+      }
+      log(`removing ${name}, which an earlier run left`);
+      await remove(name);
+    }
+    if (live.length === 0) return;
+    for (const { name, age } of live.filter(({ name }) => !told.has(name))) {
+      told.add(name);
+      const minutes = Math.round(age / 60_000);
+      log(
+        `waiting for ${name}, another run's, which started ${minutes} minutes ago`,
+      );
+    }
+    await wait(every);
+  }
+}
+
+/** The name of a run's tunnel: what the run is, and when it started. */
+export function runName(kind, started = Date.now()) {
+  return `${kind}-${started.toString(36)}`;
+}
+
+/** When the run of a tunnel that `runName` named started, in Unix milliseconds. */
+function startedAt(name) {
+  const time = /^[a-z]+-([0-9a-z]+)$/.exec(name)?.[1];
+  return time === undefined ? NaN : parseInt(time, 36);
+}
+
 /** The tunnels that `zae-tunnel tunnels` lists: each name is at the start of a line. */
 export function tunnelNames(output) {
   if (output.trim() === "You have no tunnels.") return [];
