@@ -79,8 +79,8 @@ impl RateCaps {
 
 impl Client {
     /// Sends no more than this many bytes a second in each of its sessions from now on, or
-    /// as much as it can: there is no cap by default. It is for what goes to the box. What
-    /// the box sends is under a cap of the box's own.
+    /// as much as it can: there is no cap by default. It is for what goes to the device. What
+    /// the device sends is under a cap of the device's own.
     ///
     /// Where several clients share a session, it has the lowest of their caps. A client's
     /// counts until the client is dropped, and its last stream.

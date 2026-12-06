@@ -1,4 +1,4 @@
-//! A stand-in for a deployment and a box, for the tests of a client in another language:
+//! A stand-in for a deployment and a device, for the tests of a client in another language:
 //! the broker that the joined tests call, the agent at the other end of each session, and
 //! the test app behind it. There is no AWS. Its tunnel is `home`, with the services
 //! `echo` and `http` to the test app's services of those names.

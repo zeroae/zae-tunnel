@@ -1,6 +1,6 @@
 [package]
 name = "zae-tunnel-agent"
-description = "The agent: what runs a box's tunnels"
+description = "The agent: what runs a device's tunnels"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

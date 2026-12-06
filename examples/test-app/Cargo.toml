@@ -1,6 +1,6 @@
 [package]
 name = "zae-tunnel-test-app"
-description = "Stands in for an app on a box, for the examples and the tests"
+description = "Stands in for an app on a device, for the examples and the tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

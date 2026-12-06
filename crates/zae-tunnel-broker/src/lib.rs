@@ -124,7 +124,7 @@
 //!
 //! What the code holds is said at [`RegistrationCode`]. It registers one machine,
 //! once. A name is unique among its owner's tunnels: while a code holds, or once a
-//! box has used it, another for the same name is refused. A code that ran out unused
+//! device has used it, another for the same name is refused. A code that ran out unused
 //! leaves its name free, and so does a call that failed, at the latest when the code
 //! would have run out.
 //!
@@ -149,7 +149,7 @@
 //!
 //! ## `GET /tunnels`
 //!
-//! Lists the caller's tunnels, by name, with each one's services as its box last
+//! Lists the caller's tunnels, by name, with each one's services as its device last
 //! reported them:
 //!
 //! ```json
@@ -165,12 +165,12 @@
 //! ```
 //!
 //! `code_expires_in` is the seconds left to use the tunnel's registration code, while
-//! no box has. A tunnel whose code ran out unused is not listed: no box has it, and
+//! no device has. A tunnel whose code ran out unused is not listed: no device has it, and
 //! its name is free.
 //!
 //! ## `POST /check`
 //!
-//! Says whether the caller has a service of a tunnel, as its box last reported, and
+//! Says whether the caller has a service of a tunnel, as its device last reported, and
 //! starts nothing:
 //!
 //! ```json
@@ -265,7 +265,7 @@
 //! ```
 //!
 //! - `session` is what the broker called the session as it started it.
-//! - `service` is one of the tunnel that the session is to, as its box last reported.
+//! - `service` is one of the tunnel that the session is to, as its device last reported.
 //!
 //! It is answered with status 201:
 //!
@@ -322,8 +322,8 @@
 //! ```
 //!
 //! From the first step on, nothing is started or granted for the tunnel, no session of it
-//! is resumed and its box reports nothing. Then the broker ends the tunnel's sessions, and
-//! deregisters its managed node. Where no box has reported, it deregisters the node that
+//! is resumed and its device reports nothing. Then the broker ends the tunnel's sessions, and
+//! deregisters its managed node. Where no device has reported, it deregisters the node that
 //! registered with the tunnel's registration code, if one did, and deletes the code's
 //! activation. Last it deletes the tunnel's record, and its name is free. What
 //! the caller does not have is `no_such_tunnel`, in one answer, whether it is not there or
@@ -357,15 +357,15 @@
 //! - `public_key` is the public half of the tunnel's encryption key, as a JWK.
 //! - `protocols` is what the agent can encrypt a session with, the best first, from 1 to
 //!   16 names.
-//! - `services` is all that the box has, at most 64, which take the place of those before.
+//! - `services` is all that the device has, at most 64, which take the place of those before.
 //!   A name is up to 63 lower case letters and digits, with single hyphens between them. A
 //!   host is the name of one or an address, with no brackets, and no URL.
-//! - `sent` is when it was sent, in milliseconds since 1970 by the box's clock. A report
+//! - `sent` is when it was sent, in milliseconds since 1970 by the device's clock. A report
 //!   that was sent before the one that is recorded is `report_outdated`, however late it
 //!   comes, and one that is more than 15 minutes ahead of the broker's clock is refused.
 //!
 //! This is the one call that changes a tunnel's services here, and what is here is a copy:
-//! the agent serves by the box's own list, and takes nothing of it from an answer.
+//! the agent serves by the device's own list, and takes nothing of it from an answer.
 //!
 //! The broker takes it only from the node that registered the tunnel, and marks the
 //! tunnel registered. It is answered with status 200:
@@ -375,7 +375,7 @@
 //! ```
 //!
 //! `lowest_agent_version` is the lowest version of zae-tunnel whose agent the deployment
-//! accepts, a setting. An older agent says so to the person at the box, and runs on.
+//! accepts, a setting. An older agent says so to the person at the device, and runs on.
 //!
 //! Whoever may sign any call of the AWS account can sign this one, so the broker looks
 //! at who did. `not_a_node` is anybody else than this deployment's node role in the

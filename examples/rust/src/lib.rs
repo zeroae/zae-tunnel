@@ -1,11 +1,11 @@
-//! What the example does: it connects to an app on a box that sends back what it gets,
+//! What the example does: it connects to an app on a device that sends back what it gets,
 //! and shows what crossed the network meanwhile. Or it [listens](Listening) for several
 //! services, and shows what that has the broker do. Or it [holds](hold) one stream for
 //! longer than a grant lives. Or it runs the [short subset](subset) that every merge to
 //! `main` runs against the test deployment, or one of the checks of the full list that
 //! proves the protocol's limits: [many streams](streams), a [quiet](quiet) one, a client
 //! [asleep](asleep), a session [lost](lost), a grant that [expired], a service
-//! [unknown] to the box, and a [stranger].
+//! [unknown] to the device, and a [stranger].
 //!
 //! So that it can, its client calls a [tap](Tap) on this machine, which calls the
 //! broker and opens the session's stream address in the client's place, and keeps a copy

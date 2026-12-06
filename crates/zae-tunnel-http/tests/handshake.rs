@@ -19,7 +19,7 @@ fn a_websocket_asks_for_an_upgrade_and_opens_on_the_answer_to_its_key() {
     let mut socket = WebSocket::new(&get, &["chat", "superchat"], sample).unwrap();
     assert_eq!(
         String::from_utf8(socket.to_send().to_vec()).unwrap(),
-        "GET /chat HTTP/1.1\r\nhost: box:8080\r\n\
+        "GET /chat HTTP/1.1\r\nhost: device:8080\r\n\
          connection: upgrade\r\nupgrade: websocket\r\n\
          sec-websocket-version: 13\r\n\
          sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\

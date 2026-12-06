@@ -53,7 +53,7 @@ fn code() -> RegistrationCode {
 }
 
 #[test]
-fn a_registration_code_is_one_word_that_the_box_reads_back() {
+fn a_registration_code_is_one_word_that_the_device_reads_back() {
     let written = code().secret();
 
     let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -63,7 +63,7 @@ fn a_registration_code_is_one_word_that_the_box_reads_back() {
     assert_eq!(format!(" {written}\n").parse(), Ok(code()));
 }
 
-/// The format is what a box of another release reads.
+/// The format is what a device of another release reads.
 #[test]
 fn a_registration_code_is_its_prefix_and_json_in_base64url() {
     let json = r#"{"broker":"https://broker.example","region":"us-east-1","tunnel":"5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11","name":"home","activation_id":"9bb6b5c9-afcd-4bad-8683-51f7e536cc72","activation_code":"ljR+Nz1ZCeVwE3EAU2Gn"}"#;

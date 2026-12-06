@@ -43,7 +43,7 @@ const DEPLOYMENT_TAG: &str = "zae-tunnel-deployment";
 const OWNER_TAG: &str = "zae-tunnel-owner";
 const TUNNEL_TAG: &str = "zae-tunnel-tunnel";
 
-/// How long the table keeps a record once its code ran out, for a box that used the
+/// How long the table keeps a record once its code ran out, for a device that used the
 /// code in time and whose report comes late.
 const KEPT_LONGER: Duration = Duration::from_hours(24);
 
@@ -90,7 +90,7 @@ impl Tunnels {
     }
 
     /// The owner's tunnels, by name. A name whose code ran out unused is not among
-    /// them: no box has it, and it is free.
+    /// them: no device has it, and it is free.
     pub(crate) async fn list(&self, owner: &Owner) -> Result<Vec<Tunnel>, Refusal> {
         let items: Result<Vec<_>, _> = self
             .dynamodb
@@ -124,7 +124,7 @@ impl Tunnels {
         Ok(tunnels.collect())
     }
 
-    /// The owner's tunnel of this name, if a box has registered it. Nothing but what is
+    /// The owner's tunnel of this name, if a device has registered it. Nothing but what is
     /// the owner's is read, so whatever another has changes nothing in an answer.
     pub(crate) async fn registered(
         &self,
@@ -135,7 +135,7 @@ impl Tunnels {
         Ok(record.filter(|record| record.node_id().is_some() && !record.removed))
     }
 
-    /// The owner's tunnel of this name, if it is listed or being removed: a box has
+    /// The owner's tunnel of this name, if it is listed or being removed: a device has
     /// registered it, or its registration code still holds.
     pub(crate) async fn owned(
         &self,
@@ -170,7 +170,7 @@ impl Tunnels {
         }
     }
 
-    /// Deregisters the managed node of a tunnel. A tunnel whose box has not reported may
+    /// Deregisters the managed node of a tunnel. A tunnel whose device has not reported may
     /// still have one, which registered with its code and whose agent never ran: that
     /// is deregistered, and then its activation is deleted, so that nothing registers
     /// with it. A removal that fails midway finds the node again when it is done again,
@@ -249,7 +249,7 @@ impl Tunnels {
         }
     }
 
-    /// The tunnel of this id, whoever's it is and whether or not a box has registered it.
+    /// The tunnel of this id, whoever's it is and whether or not a device has registered it.
     pub(crate) async fn by_id(&self, id: &TunnelId) -> Result<Option<TunnelRecord>, Refusal> {
         if !(1..=LONGEST_PARTITION).contains(&id.as_str().len()) {
             return Ok(None);
@@ -603,7 +603,7 @@ impl Tunnels {
     }
 
     /// Deletes activations of this deployment that ran out, also those that no record
-    /// names. A box that used one keeps its node. It ends soon, and what it does not
+    /// names. A device that used one keeps its node. It ends soon, and what it does not
     /// come to is the next registration's. Nothing that it fails at is the caller's.
     async fn sweep(&self) {
         if timeout(SWEEP, self.delete_expired()).await.is_err() {
@@ -672,7 +672,7 @@ impl Tunnels {
             && activation.tags().iter().any(tagged)
     }
 
-    /// What the items of a code are kept by, until a box keeps its tunnel.
+    /// What the items of a code are kept by, until a device keeps its tunnel.
     fn kept(code_expires: Duration) -> Kept {
         Kept::Until((code_expires + KEPT_LONGER).as_secs())
     }

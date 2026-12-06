@@ -102,7 +102,7 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
   const program = (name) => join(programs, name);
   const work = mkdtempSync(join(tmpdir(), "zae-tunnel-pairings-"));
   const me = join(work, "me");
-  const box = join(work, "box");
+  const device = join(work, "device");
   const browser = join(work, "no-browser");
   const env = (folder) =>
     withoutAws(process.env, {
@@ -257,22 +257,32 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
         throw new Error(`${name} is still listed`);
     });
     await run(program("zae-tunnel"), ["register"], {
-      env: env(box),
+      env: env(device),
       input: `${code}\n`,
     });
-    const [ours] = readdirSync(join(box, "tunnels")).map(
+    const [ours] = readdirSync(join(device, "tunnels")).map(
       (id) =>
         JSON.parse(
-          readFileSync(join(box, "tunnels", id, "registration.json"), "utf8"),
+          readFileSync(
+            join(device, "tunnels", id, "registration.json"),
+            "utf8",
+          ),
         ).instance_id,
     );
     log(`registered ${name} as node ${ours}`);
     for (const service of SERVICES) {
-      await zae(box, "service", "add", name, service, String(ports[service]));
-      await zae(box, "service", "plain-access", name, service, "on");
+      await zae(
+        device,
+        "service",
+        "add",
+        name,
+        service,
+        String(ports[service]),
+      );
+      await zae(device, "service", "plain-access", name, service, "on");
     }
     const agent = start("agent", program("zae-tunnel"), ["run"], {
-      env: env(box),
+      env: env(device),
       log,
     });
     teardown.add("stopping our agent", () => agent.stop());

@@ -1,5 +1,5 @@
 // The package in a page, in headless Chromium: the page is on an origin of its own and
-// calls a stand-in for a deployment, whose box has a service `http` at a stand-in for the test
+// calls a stand-in for a deployment, whose device has a service `http` at a stand-in for the test
 // app's HTTP service. There is no AWS.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

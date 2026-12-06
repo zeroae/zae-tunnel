@@ -16,7 +16,7 @@ pub fn request(method: &str, path: &str) -> Request<()> {
 pub fn builder(method: &str, path: &str) -> request::Builder {
     Request::builder()
         .method(method)
-        .uri(format!("http://box:8080{path}"))
+        .uri(format!("http://device:8080{path}"))
 }
 
 /// A whole response: what a `fetch` whose body was read to its end gives.

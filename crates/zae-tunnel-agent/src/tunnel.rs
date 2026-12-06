@@ -57,7 +57,7 @@ pub(crate) struct Tunnel {
     server: Server,
     settings: Settings,
     report: Report,
-    /// The services that it has now, once the box's list was looked at.
+    /// The services that it has now, once the device's list was looked at.
     services: watch::Receiver<Option<Services>>,
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
@@ -120,7 +120,7 @@ impl Tunnel {
         }
     }
 
-    /// Says from time to time that the box is there, until its broker says that the
+    /// Says from time to time that the device is there, until its broker says that the
     /// tunnel was removed.
     async fn beat(&self) {
         let mut backoff = Backoff::new(self.settings.retry);

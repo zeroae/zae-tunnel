@@ -1,4 +1,4 @@
-//! A small app that stands in for an app on a box. The examples and many tests
+//! A small app that stands in for an app on a device. The examples and many tests
 //! reach it through a service, and a Rust test can run it in its own process.
 
 use std::{

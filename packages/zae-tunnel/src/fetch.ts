@@ -6,7 +6,7 @@ import { Exchange, HttpError, type RequestHead } from "./core.js";
 import type { DriverStream } from "./driver.js";
 
 /**
- * What a URL that names no host is taken against: the app on the box, as a program
+ * What a URL that names no host is taken against: the app on the device, as a program
  * there reaches it.
  */
 export const BASE = "http://localhost/";

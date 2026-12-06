@@ -140,7 +140,7 @@ pub enum Role {
     Agent {
         /// The version it reports, in AWS's numbering.
         version: String,
-        /// The id AWS gave the box.
+        /// The id AWS gave the device.
         instance_id: String,
         session_id: String,
         /// What the session's document says of the port.

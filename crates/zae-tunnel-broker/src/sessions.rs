@@ -106,7 +106,7 @@ impl Sessions {
         if !tunnel.has(&request.target.service) {
             return Err(Refusal::NoSuchService);
         }
-        // The box says what is best.
+        // The device says what is best.
         let mut spoken = tunnel.protocols.iter();
         let protocol = spoken.find(|protocol| request.protocols.contains(protocol));
         let Some(protocol) = protocol else {

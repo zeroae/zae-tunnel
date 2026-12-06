@@ -144,7 +144,7 @@ test("the example says by its name that nobody is signed in", async (t) => {
   assert.deepEqual(stand.calls, []);
 });
 
-test("the example says by its name that the box refuses a service it does not know", async (t) => {
+test("the example says by its name that the device refuses a service it does not know", async (t) => {
   const stand = await deployment(t);
   const endpoint = await tokenEndpoint(t);
   const folder = signedIn(t, stand.url, endpoint.url);

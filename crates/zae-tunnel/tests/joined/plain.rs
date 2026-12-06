@@ -1,5 +1,5 @@
 //! Plain sessions: what becomes of one that a client with no tunnel layer opens, as AWS's
-//! own client does, by whether its box turned plain access on.
+//! own client does, by whether its device turned plain access on.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -127,7 +127,7 @@ impl Plain {
         }
     }
 
-    /// Its connection is lost, as one that AWS relays is where a box's network carries
+    /// Its connection is lost, as one that AWS relays is where a device's network carries
     /// nothing for a while, and it has another to the same session.
     async fn reconnect(&mut self, ends: &Ends) {
         ends.drop_connections();
@@ -178,7 +178,7 @@ impl Plain {
 
     /// Nothing that it says leads anywhere, and it is let go.
     async fn finds_it_closed(mut self) {
-        // The handshake is AWS's, which tells nobody of what the box lets in.
+        // The handshake is AWS's, which tells nobody of what the device lets in.
         let stream = self.connect().await;
         self.write(stream, b"hello");
         self.gone().await;
@@ -193,7 +193,7 @@ impl Plain {
 }
 
 #[tokio::test]
-async fn a_plain_session_reaches_the_service_that_the_box_turned_plain_access_on_for() {
+async fn a_plain_session_reaches_the_service_that_the_device_turned_plain_access_on_for() {
     let ends = Ends::start().await;
     ends.add_app_service("echo").await;
     ends.plain_access("echo", true);
@@ -205,7 +205,7 @@ async fn a_plain_session_reaches_the_service_that_the_box_turned_plain_access_on
     ends.event("open session", |event| *event == open).await;
 }
 
-/// What the box's agent does soon.
+/// What the device's agent does soon.
 fn attentive() -> Settings {
     Settings {
         look: Duration::from_millis(50),
@@ -213,7 +213,7 @@ fn attentive() -> Settings {
     }
 }
 
-/// The document's properties that name a port of the box, as AWS's own document has them.
+/// The document's properties that name a port of the device, as AWS's own document has them.
 fn port(port: &str) -> [(&str, &str); 2] {
     [("type", "LocalPortForwarding"), ("portNumber", port)]
 }
@@ -563,7 +563,7 @@ async fn an_app_that_does_not_read_holds_back_the_client_of_a_plain_session() {
 }
 
 #[tokio::test]
-async fn a_box_sends_a_plain_session_at_the_cap_of_its_configuration() {
+async fn a_device_sends_a_plain_session_at_the_cap_of_its_configuration() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("agent.json");
     std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
@@ -666,7 +666,7 @@ async fn a_plain_session_goes_on_over_another_channel_when_its_channel_is_lost()
     );
 }
 
-/// What the box's agent takes to be gone soon: a client not heard from for so long.
+/// What the device's agent takes to be gone soon: a client not heard from for so long.
 fn unheard_for(unheard: Duration) -> Settings {
     let mut settings = settings();
     settings.tunnel.away = unheard;
@@ -757,7 +757,7 @@ async fn an_agent_that_ends_a_plain_session_asks_again_where_the_channel_it_open
     assert_aws_told_on_another(&ends).await;
 }
 
-/// A plain session whose box's network drops, and stays down for longer than its client
+/// A plain session whose device's network drops, and stays down for longer than its client
 /// may be away, so that the agent ends it while it has no channel for it.
 async fn ended_while_its_channel_is_lost(ends: &Ends) -> Plain {
     let (app, its_port) = app_service(ends, "echo").await;

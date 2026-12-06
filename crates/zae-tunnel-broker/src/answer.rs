@@ -122,9 +122,9 @@ impl fmt::Display for Refusal {
             Refusal::NotYourTunnel => f.write_str(
                 "the broker has no such tunnel that this node registered: register it again",
             ),
-            Refusal::ReportOutdated => {
-                f.write_str("the broker has a newer report of this tunnel, by the box's own clock")
-            }
+            Refusal::ReportOutdated => f.write_str(
+                "the broker has a newer report of this tunnel, by its device's own clock",
+            ),
             Refusal::NodeUnknown => f.write_str("AWS does not list this node yet: try again"),
             Refusal::NotFound => f.write_str("the broker has no such call"),
             Refusal::NoSuchService => {

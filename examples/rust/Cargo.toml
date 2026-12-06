@@ -1,6 +1,6 @@
 [package]
 name = "zae-tunnel-rust-example"
-description = "A Rust program that connects to an app on a box, and what it shows of that"
+description = "A Rust program that connects to an app on a device, and what it shows of that"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

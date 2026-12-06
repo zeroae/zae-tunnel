@@ -1,4 +1,4 @@
-//! The services of a tunnel, which its box decides.
+//! The services of a tunnel, which its device decides.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,23 +26,23 @@ const LOCK: &str = "services.lock";
 /// to it.
 const FORWARDING: &str = "LocalPortForwarding";
 
-/// The port of a deployment's own session document, which is no port of a box.
+/// The port of a deployment's own session document, which is no port of a device.
 const NO_PORT: &str = "1";
 
-/// The box itself, by the names that a target has for it.
-const THIS_BOX: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
+/// This machine, by the names that a target has for it.
+const THIS_MACHINE: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
-/// The box's own list of a tunnel's services: the one that the tunnel is served by,
+/// The device's own list of a tunnel's services: the one that the tunnel is served by,
 /// whatever the broker's copy says.
 ///
-/// It is a file that only its user can read, and that nothing but a command on the box
+/// It is a file that only its user can read, and that nothing but a command on the device
 /// writes.
 ///
 /// # Plain access
 ///
 /// It also says to which services a plain session leads, as AWS's own client opens one.
 /// **Plain access skips the encryption and the grant**: AWS can read and alter what such
-/// a session carries, and whoever the AWS account lets start a session to the box reaches
+/// a session carries, and whoever the AWS account lets start a session to the device reaches
 /// the service. It is off for a service until [`set_plain`](OwnList::set_plain) turns it
 /// on, and again after the service was removed. No list of [`Services`] holds it, so
 /// neither a report to the broker nor anything that the broker says or adds does.
@@ -54,13 +54,13 @@ const THIS_BOX: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 ///   document says, name the one service of the tunnel that has plain access.
 /// - Any other `portNumber`, with the `host` if there is one, names the service with that
 ///   target, as in AWS's own documents `AWS-StartPortForwardingSession` and
-///   `AWS-StartPortForwardingSessionToRemoteHost`. With no host it is a port of the box,
+///   `AWS-StartPortForwardingSessionToRemoteHost`. With no host it is a port of the device,
 ///   whose names `127.0.0.1`, `localhost` and `::1` are one here.
 ///
 /// Only a service with plain access is named, and only where one alone is. Nothing that a
 /// session says is connected to: that is the service's own target.
 ///
-/// A plain session outlives a short drop of the box's network: the agent asks AWS for
+/// A plain session outlives a short drop of the device's network: the agent asks AWS for
 /// another channel, and the app's connections go on, as far as AWS's own client lets
 /// them. It loses what its app writes while its own channel is closed, and the session
 /// then carries nothing more (`docs/research/2026-12-04-aws-session-behaviour.md`, fact
@@ -294,7 +294,7 @@ enum Named {
     /// The one service that has plain access.
     Only,
     Target {
-        /// The box itself where there is none.
+        /// The device itself where there is none.
         host: Option<Host>,
         port: NonZeroU16,
     },
@@ -314,7 +314,7 @@ impl Named {
         let host: Option<Host> = host.map(str::parse).transpose().ok()?;
         let digits = port.bytes().all(|byte| byte.is_ascii_digit());
         Some(Named::Target {
-            host: host.filter(|host| !is_this_box(host)),
+            host: host.filter(|host| !is_this_machine(host)),
             port: digits.then(|| port.parse().ok())??,
         })
     }
@@ -325,7 +325,7 @@ impl Named {
             Named::Target { host, port } => {
                 let host = match host {
                     Some(host) => target.host == *host,
-                    None => is_this_box(&target.host),
+                    None => is_this_machine(&target.host),
                 };
                 host && target.port == *port
             }
@@ -333,8 +333,8 @@ impl Named {
     }
 }
 
-fn is_this_box(host: &Host) -> bool {
-    THIS_BOX.contains(&host.as_str())
+fn is_this_machine(host: &Host) -> bool {
+    THIS_MACHINE.contains(&host.as_str())
 }
 
 impl fmt::Display for OwnListError {

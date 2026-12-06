@@ -21,8 +21,8 @@ use crate::{
     Client, Error, error::words, kept::Using, rate::RateCap, session::Use, tunnels::target,
 };
 
-/// One stream of bytes to an app on a box, over which a program talks to it as over a
-/// connection of its own. What crosses the network is encrypted, and only the box can
+/// One stream of bytes to an app on a device, over which a program talks to it as over a
+/// connection of its own. What crosses the network is encrypted, and only the device can
 /// read it.
 ///
 /// What it was given to send still goes out once it is dropped, as far as the program

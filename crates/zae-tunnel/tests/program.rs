@@ -521,7 +521,7 @@ async fn signed_in_with_an_agent() -> (Deployment, TempDir, Ends) {
 }
 
 #[tokio::test]
-async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
+async fn connect_prints_a_port_that_leads_to_an_app_on_a_device() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
     ends.add_app_service("http").await;
     let arguments = ["connect", &deployment.url, "home", "http"];

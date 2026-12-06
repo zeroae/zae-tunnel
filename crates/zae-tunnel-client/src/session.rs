@@ -517,7 +517,7 @@ impl Carried {
 fn ended(error: tunnel::Error) -> Error {
     match error {
         tunnel::Error::Refused(reason) => Error::Refused(reason),
-        // AWS takes a session for a box that has just gone, and no agent is there.
+        // AWS takes a session for a device that has just gone, and no agent is there.
         tunnel::Error::Session(session::Error::HandshakeTimedOut) | tunnel::Error::TimedOut => {
             Error::TunnelOffline("its agent does not answer".into())
         }

@@ -48,7 +48,7 @@ What the prototypes showed:
 - **Multiplexing outside the encrypted channel.** Rejected: AWS's service would then see how many connections a session carries and when each opens.
 - **A multiplexing format of our own.** Rejected: a published one does the job.
 - **An existing yamux crate.** Rejected on 2026-12-02: none of the established ones works without doing its own I/O, and the one that does is too young to sit inside the encrypted channel.
-- **One session for each service.** Rejected: each session to a box is billed, so a client using three services would pay three times. cloudflared also serves all of a tunnel's rules over one connection.
+- **One session for each service.** Rejected: each session to a device is billed, so a client using three services would pay three times. cloudflared also serves all of a tunnel's rules over one connection.
 - **The policy for reconnecting in each driver.** Rejected: it is the part AWS's client gets wrong, so it lives once, in the core.
 - **Messages at AWS's limit of 65,000 bytes.** Not the default: we do not sit at the limit of AWS's service, which we do not want to push.
 

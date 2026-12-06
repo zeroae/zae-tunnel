@@ -12,7 +12,7 @@
 //! `zae-tunnel-rust-example transfer <BROKER> <TUNNEL> <SINK> <SOURCE> <BYTES> [<RATE_CAP>]`
 //! sends so many bytes to a service at the test app's `sink`, then has as many sent from one
 //! to its `source`, and prints how long each way took. `RATE_CAP` is the most bytes a second
-//! that it sends. What the box sends is under the cap of the box's configuration.
+//! that it sends. What the device sends is under the cap of its own configuration.
 //!
 //! `zae-tunnel-rust-example cut <BROKER> <TUNNEL> <SERVICE> [SECONDS]` sends 64 MiB
 //! through a listener for a service at an app that sends back what it gets, and has its
@@ -43,8 +43,8 @@
 //! - `expired <BROKER> <TUNNEL> <SERVICE>` holds a stream, and withholds every further
 //!   grant, until the stream ends.
 //! - `unknown <BROKER> <TUNNEL> <SERVICE>` holds a stream, prints `ready`, and opens
-//!   another each second, in the same session, until the box refuses one.
-//! - `stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>` speaks to the box over a session that
+//!   another each second, in the same session, until the device refuses one.
+//! - `stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>` speaks to the device over a session that
 //!   AWS started outside the broker. `ANSWER` is a file with AWS's answer to
 //!   `StartSession`, and `TUNNEL_KEY` the `x` of the tunnel's key as a JWK.
 //!

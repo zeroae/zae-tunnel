@@ -43,9 +43,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
 # broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience.
-# Plain access: what a person at the box turns on, what lets a plain session in, and
+# Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
-# Node credentials: the keys that prove to AWS that the box is a tunnel's node, how
+# Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
 # they sign, where they are kept and removed, and what a recording leaves out of them.
 # IAM: the construct's roles and policies, our account's (all of infra/), and every
 # workflow, since a workflow holds the token GitHub gives it and may assume a role.

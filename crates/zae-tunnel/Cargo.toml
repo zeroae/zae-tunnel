@@ -1,6 +1,6 @@
 [package]
 name = "zae-tunnel"
-description = "The one program of zae-tunnel: the agent on a box, and the command-line client"
+description = "The one program of zae-tunnel: the agent on a device, and the command-line client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

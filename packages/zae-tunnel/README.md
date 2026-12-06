@@ -1,6 +1,6 @@
 # @zeroae/zae-tunnel
 
-The zae-tunnel client for Node and the browser: it reaches a local port on a box through a tunnel in your own AWS account.
+The zae-tunnel client for Node and the browser: it reaches a local port on a device through a tunnel in your own AWS account.
 
 ```js
 import { Client } from "@zeroae/zae-tunnel";
@@ -10,7 +10,7 @@ const stream = await client.connect("home", "echo");
 stream.end("hello");
 ```
 
-A `Client` takes the broker's URL and a function that returns a current access token. In Node it **connects** a stream to a service of a tunnel, a duplex stream to the app on the box, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. In Node and in a page, it reaches a service through `fetch` and `WebSocket` stand-ins, and lists its person's tunnels and their services. A page has the package's browser build, which does all but listen and connect, and `PageSignIn`, which signs the page's person in. The TSDoc in the package's types says the rest.
+A `Client` takes the broker's URL and a function that returns a current access token. In Node it **connects** a stream to a service of a tunnel, a duplex stream to the app on the device, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. In Node and in a page, it reaches a service through `fetch` and `WebSocket` stand-ins, and lists its person's tunnels and their services. A page has the package's browser build, which does all but listen and connect, and `PageSignIn`, which signs the page's person in. The TSDoc in the package's types says the rest.
 
 `examples/node/` is a program that uses it, with the sign-in that `zae-tunnel sign-in` keeps, and `examples/browser/` a page.
 

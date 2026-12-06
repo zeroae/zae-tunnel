@@ -29,9 +29,9 @@ export interface Target {
 /** A tunnel of the person's, as the broker lists it. */
 export interface Tunnel {
   name: string;
-  /** The seconds left to use its registration code, while no box has. */
+  /** The seconds left to use its registration code, while no device has. */
   codeExpiresIn?: number;
-  /** Its services, as its box last reported them. */
+  /** Its services, as its device last reported them. */
   services: { name: string; host: string; port: number }[];
 }
 
@@ -44,7 +44,7 @@ export interface Service {
   readonly tunnel: string;
   readonly service: string;
   /**
-   * As the global `fetch`, to the app on the box. A URL that names no host is taken
+   * As the global `fetch`, to the app on the device. A URL that names no host is taken
    * against `http://localhost/`; one that does names the `host` that the app is sent.
    * Errors of the tunnel are {@link TunnelError}s, by their names.
    *
@@ -57,7 +57,7 @@ export interface Service {
    */
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   /**
-   * As the global `WebSocket`, to the app on the box. A URL that names no host is taken
+   * As the global `WebSocket`, to the app on the device. A URL that names no host is taken
    * against `ws://localhost/`. Where one fails, its `error` event's `error` says why.
    */
   readonly WebSocket: typeof TunnelWebSocket;
@@ -77,7 +77,7 @@ export interface ClientOptions {
   /**
    * The most bytes a second, a whole number, that the client sends in each of its
    * sessions, across all of a session's streams, or `null` for as many as it can. It is
-   * for what goes to the box; what the box sends is under a cap of the box's own.
+   * for what goes to the device; what the device sends is under a cap of the device's own.
    * {@link Client.setRateCap} changes it while the sessions run. A session that several
    * clients share has the lowest of their caps.
    *
@@ -189,7 +189,7 @@ export class Client {
   }
 
   /**
-   * The person's tunnels, by name, each with its services as its box last reported them.
+   * The person's tunnels, by name, each with its services as its device last reported them.
    * A service that this release cannot read is left out, and hides nothing beside it.
    */
   async tunnels(): Promise<Tunnel[]> {
@@ -218,7 +218,7 @@ export class Client {
    * a port that the system picks.
    *
    * **Any program on the machine can use the port**, whoever runs it, and reaches the
-   * app on the box as this client's person.
+   * app on the device as this client's person.
    *
    * The broker is asked whether the person has the service, and what they do not have
    * fails at once. That starts no session.

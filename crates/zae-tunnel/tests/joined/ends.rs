@@ -55,7 +55,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub struct Ends {
     pub client: Client,
     pub app: TestApp,
-    /// The box's list of services.
+    /// The device's list of services.
     list: Arc<OwnList>,
     services: watch::Sender<Option<Services>>,
     broker: Broker,
@@ -96,7 +96,7 @@ pub struct Inner {
     pub refusals: HashMap<&'static str, (u16, Value)>,
     /// It gives no further grant, as it does where the service is gone.
     pub gives_no_more: bool,
-    /// The services of the tunnel, as the box last told them, which it lists.
+    /// The services of the tunnel, as the device last told them, which it lists.
     listed: Value,
     /// Whose each session is, and the key of its client.
     clients: HashMap<String, (String, PublicKey)>,
@@ -291,7 +291,7 @@ impl Ends {
         self.add_service(name, &address.to_string());
     }
 
-    /// Adds a service, as a command at the box does.
+    /// Adds a service, as a command at the device does.
     pub fn add_service(&self, name: &str, target: &str) {
         let service = Service {
             name: name.parse().unwrap(),
@@ -307,7 +307,7 @@ impl Ends {
         self.list.change(|all| all.remove(&name)).unwrap();
     }
 
-    /// Turns plain access to a service on or off, as a command at the box does.
+    /// Turns plain access to a service on or off, as a command at the device does.
     pub fn plain_access(&self, name: &str, on: bool) {
         self.list.set_plain(&name.parse().unwrap(), on).unwrap();
     }

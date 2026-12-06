@@ -1,5 +1,5 @@
-//! The services of the tunnels that are registered on this box, which a person at the box
-//! decides.
+//! The services of the tunnels that are registered on this machine, which a person at this
+//! machine decides.
 
 use std::{collections::BTreeSet, fmt};
 
@@ -11,7 +11,7 @@ use crate::plain as printable;
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Add a service to a tunnel of this box
+    /// Add a service to a tunnel of this machine
     Add {
         #[command(flatten)]
         service: Named,
@@ -35,27 +35,27 @@ pub enum Commands {
     /// Plain access skips the encryption and the grant. A plain session is what AWS's own
     /// client opens, as with `aws ssm start-session`. While plain access to a service is
     /// on, AWS can read and alter what such a session carries to it, and whoever your AWS
-    /// account lets start a session to this box reaches its target. It is off until you
+    /// account lets start a session to this machine reaches its target. It is off until you
     /// turn it on here, and off again for a service that is removed. Nothing else turns it
     /// on.
     ///
     /// A session that the deployment's own session document starts leads to the one
     /// service with plain access. Where several have it, a session names one by its
-    /// target: `portNumber`, and `host` where that is not this box, as in AWS's documents
+    /// target: `portNumber`, and `host` where that is not this machine, as in AWS's documents
     /// AWS-StartPortForwardingSession and AWS-StartPortForwardingSessionToRemoteHost.
     PlainAccess {
         #[command(flatten)]
         service: Named,
         switch: Switch,
     },
-    /// List the tunnels of this box and their services
+    /// List the tunnels of this machine and their services
     List {
         /// The tunnel's name, for that one alone
         tunnel: Option<String>,
     },
 }
 
-const TARGET: &str = "Where it leads: a port of this box, or a host and a port, as in 8080, \
+const TARGET: &str = "Where it leads: a port of this machine, or a host and a port, as in 8080, \
                       localhost:3000, 192.168.1.10:22 or [::1]:8080";
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -81,7 +81,7 @@ pub fn run(
     runs: impl FnOnce() -> bool,
 ) -> Result<String, String> {
     let next = || match runs() {
-        true => "The agent that runs on this box takes it up within seconds.",
+        true => "The agent that runs on this machine takes it up within seconds.",
         false => "To serve it: zae-tunnel run",
     };
     match command {
@@ -142,7 +142,7 @@ pub fn run(
             Ok(format!(
                 "Plain access to {name} of {tunnel} is on. It skips the encryption and the \
                  grant: AWS can read and alter what a plain session carries, and whoever your \
-                 AWS account lets start a session to this box reaches {target}.\n{several}\
+                 AWS account lets start a session to this machine reaches {target}.\n{several}\
                  To turn it off: zae-tunnel service plain-access {tunnel} {name} off\n{next}"
             ))
         }
@@ -225,11 +225,11 @@ fn failed(tunnel: &str, error: OwnListError) -> Failed {
     }
 }
 
-/// Every tunnel of this box with its services, by name.
+/// Every tunnel of this machine with its services, by name.
 fn list(tunnels: &Tunnels) -> Result<String, String> {
     let kept = tunnels.list().map_err(|error| error.to_string())?;
     if kept.is_empty() {
-        return Ok("No tunnel is registered on this box.".into());
+        return Ok("No tunnel is registered on this machine.".into());
     }
     let name = |registration: &Result<Registration, String>| {
         let name = registration.as_ref().map(|it| it.name.to_string());

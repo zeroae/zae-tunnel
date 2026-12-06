@@ -674,7 +674,7 @@ test("the cap's check reports what failed first, and waits for every holder", as
   assert.ok(holders.every((holder) => holder.ended && holder.waited));
 });
 
-test("the stranger's check passes only when the box says it let nobody in", async () => {
+test("the stranger's check passes only when the device says it let nobody in", async () => {
   const work = mkdtempSync(join(tmpdir(), "zae-stranger-"));
   const agent = [];
   const it = {
@@ -687,18 +687,18 @@ test("the stranger's check passes only when the box says it let nobody in", asyn
     },
     agentLines: () => agent,
     startSessionOutside: async () => {},
-    rust: async () => "the box closed the session without a word",
+    rust: async () => "the device closed the session without a word",
   };
 
   await assert.rejects(
     check("stranger").run(it, 60_000),
-    /the box did not say that it let nobody in/,
+    /the device did not say that it let nobody in/,
   );
   it.rust = async () => {
     agent.push(
       "run-1: let nobody into a session: not a client the broker vouched for: a grant that is not the broker's",
     );
-    return "the box closed the session without a word";
+    return "the device closed the session without a word";
   };
   await check("stranger").run(it, 60_000);
 });

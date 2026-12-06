@@ -1,4 +1,4 @@
-//! What a tunnel leads to on its box.
+//! What a tunnel leads to on its device.
 
 use std::{
     borrow::Borrow,
@@ -80,7 +80,7 @@ impl fmt::Display for NotAServiceName {
     }
 }
 
-/// What a box connects to: the name of a host, or an address with no brackets. It is
+/// What a device connects to: the name of a host, or an address with no brackets. It is
 /// never a URL.
 ///
 /// A name is up to 253 letters, digits, hyphens and underscores, in labels of up to 63
@@ -142,7 +142,7 @@ impl fmt::Display for NotAHost {
     }
 }
 
-/// Where a box connects for a service. Its text is a host and a port, with the brackets
+/// Where a device connects for a service. Its text is a host and a port, with the brackets
 /// of an IPv6 address, as in `[::1]:8080`. Of a port alone the host is `127.0.0.1`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LocalTarget {

@@ -1,5 +1,5 @@
 // A stand-in for a deployment, on this machine: a broker that answers as a deployment's
-// does, and the box at the other end of each session it starts. The box is an agent's
+// does, and the device at the other end of each session it starts. The device is an agent's
 // core, driven by the package's own driver, joined directly to the client's WebSocket:
 // there is no AWS, and nothing that acts as its session service.
 import {
@@ -82,7 +82,7 @@ export class Deployment {
   grants = null;
   /** What crossed the client's socket, both ways: `[byClient, bytes]`. */
   crossed = [];
-  /** The box's services: where each leads. */
+  /** The device's services: where each leads. */
   services = new Map();
   /** The sessions an agent serves, and those that are over. */
   served = new Map();
@@ -459,7 +459,7 @@ export class Deployment {
     };
   }
 
-  /** Adds a service at the test app's echo, as a command at the box does. */
+  /** Adds a service at the test app's echo, as a command at the device does. */
   async mapsToEcho(name) {
     const app = createTcpServer({ allowHalfOpen: true }, (socket) => {
       socket.on("error", () => {});
@@ -470,7 +470,7 @@ export class Deployment {
     this.services.set(name, app.address().port);
   }
 
-  /** Adds a service to a port of this machine, as a command at the box does. */
+  /** Adds a service to a port of this machine, as a command at the device does. */
   mapsTo(name, port) {
     this.services.set(name, port);
   }

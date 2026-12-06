@@ -19,7 +19,7 @@ pub enum Error {
     UnusableGrant,
     /// The agent's core refused a client that the broker vouched for, and said why.
     Refused(Refusal),
-    /// The agent's core closed without a word. The reason is for the box's own log.
+    /// The agent's core closed without a word. The reason is for the device's own log.
     Stranger(Stranger),
     /// The other end sent what this channel cannot read.
     Unreadable,

@@ -1,9 +1,9 @@
-"""zae-tunnel's client for Python, under asyncio: it reaches a local port on a box
+"""zae-tunnel's client for Python, under asyncio: it reaches a local port on a device
 through a tunnel in your own AWS account.
 
 A :class:`Client` takes the broker's URL and a function that returns a current access
 token. It **connects** to a service of a tunnel, which gives asyncio's own
-``StreamReader`` and ``StreamWriter`` to the app on the box, and it **listens** on a port
+``StreamReader`` and ``StreamWriter`` to the app on the device, and it **listens** on a port
 of this machine that leads to a service, for software that knows nothing of any tunnel.
 It lists its person's tunnels and their services. It is the Rust client, and does what
 that does: one session for each tunnel, paid for once, kept through a network that
@@ -84,7 +84,7 @@ AccessTokenFunction = Callable[[], Union[str, Awaitable[str]]]
 
 @dataclass(frozen=True)
 class Service:
-    """One named local target that a tunnel leads to: a host and port on the box."""
+    """One named local target that a tunnel leads to: a host and port on the device."""
 
     name: str
     host: str
@@ -93,8 +93,8 @@ class Service:
 
 @dataclass(frozen=True)
 class Tunnel:
-    """A tunnel of the person's, with its services as its box last reported them.
-    ``code_expires_in`` is the seconds left to use its registration code while no box has
+    """A tunnel of the person's, with its services as its device last reported them.
+    ``code_expires_in`` is the seconds left to use its registration code while no device has
     registered it, and ``None`` once one has."""
 
     name: str
@@ -107,7 +107,7 @@ class Listener:
     program keeps no reference to it. What was connected before goes on.
 
     **Any program on the machine can use the port**, whoever runs it, and reaches the
-    app on the box as the client's person: see :meth:`Client.listen`.
+    app on the device as the client's person: see :meth:`Client.listen`.
     """
 
     def __init__(self, native: _native.Listener) -> None:
@@ -209,7 +209,7 @@ class Client:
         tunnel. The port is one that the system picks, unless ``port`` names one.
 
         **Any program on the machine can use the port**, whoever runs it, and reaches
-        the app on the box as this client's person. The port asks for no password: if
+        the app on the device as this client's person. The port asks for no password: if
         the app is not for everybody on the machine, the app has to ask.
 
         The broker is asked whether the person has the service, and what they do not
@@ -224,7 +224,7 @@ class Client:
         return Listener(native)
 
     async def tunnels(self) -> list[Tunnel]:
-        """The person's tunnels, each with its services as its box last reported them."""
+        """The person's tunnels, each with its services as its device last reported them."""
         listed = json.loads(await self._native.tunnels())
         return [
             Tunnel(

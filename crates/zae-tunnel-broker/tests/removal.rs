@@ -1,4 +1,4 @@
-//! Removing a tunnel, by its owner or by its box: the handler, with its AWS clients
+//! Removing a tunnel, by its owner or by its device: the handler, with its AWS clients
 //! pointed at AWS's emulator. The emulator lets nothing register with an activation, so
 //! the managed nodes that are deregistered are a stand-in's.
 #![cfg(target_os = "linux")]
@@ -234,9 +234,9 @@ async fn a_removal_that_fails_midway_lets_nothing_go_on_and_is_done_when_asked_a
 }
 
 #[tokio::test]
-async fn the_box_of_a_tunnel_that_is_being_removed_or_is_gone_reports_nothing() {
+async fn the_device_of_a_tunnel_that_is_being_removed_or_is_gone_reports_nothing() {
     let deployment = Deployment::new().await;
-    // A box that registered, which the emulator has none of.
+    // A device that registered, which the emulator has none of.
     let node = "mi-0123456789abcdef0";
     deployment.faults.list_node(node, None);
     deployment.reported(ALICE, "home", node).await;
@@ -288,7 +288,7 @@ async fn a_session_that_starts_while_its_tunnel_is_removed_ends_and_is_given_to_
     assert!(deployment.session_records(ALICE).await.is_empty());
 }
 
-/// What a box asks the broker with to remove its tunnel, as a node signs it.
+/// What a device asks the broker with to remove its tunnel, as a node signs it.
 async fn deregister(deployment: &Deployment, node: &str, tunnel: &str) -> Answer {
     let request = json!({"tunnel": tunnel});
     let user_arn = format!("{}{node}", node_identity(&deployment.node_role));
@@ -296,14 +296,14 @@ async fn deregister(deployment: &Deployment, node: &str, tunnel: &str) -> Answer
 }
 
 #[tokio::test]
-async fn a_box_removes_its_own_tunnel_and_no_other() {
+async fn a_device_removes_its_own_tunnel_and_no_other() {
     let deployment = Deployment::new().await;
     let instance = deployment.node().await;
     let code = deployment.reported(ALICE, "home", &instance).await;
     started(&deployment, ALICE, "home").await;
     online(&deployment, ALICE, "desk").await;
     let desk = deployment.tunnel_record(ALICE, "desk").await.id.to_string();
-    // The box that registered it, which the emulator has none of.
+    // The device that registered it, which the emulator has none of.
     let node = "mi-0123456789abcdef0";
     deployment.faults.list_node(node, None);
     deployment
@@ -338,14 +338,14 @@ async fn a_box_removes_its_own_tunnel_and_no_other() {
     assert!(deployment.active_sessions().await.is_empty());
     assert_eq!(names(&deployment, ALICE).await, ["desk"]);
     assert_eq!(deployment.faults.deregistered(), [node]);
-    // A box that asks again is told that it is done.
+    // A device that asks again is told that it is done.
     let again = deregister(&deployment, node, &tunnel).await;
     assert_eq!(again.status, 403, "{again:?}");
     assert_eq!(again.body["error"], "not_your_tunnel");
 }
 
 #[tokio::test]
-async fn a_tunnel_whose_code_no_box_has_used_is_removed_with_its_code() {
+async fn a_tunnel_whose_code_no_device_has_used_is_removed_with_its_code() {
     let deployment = Deployment::new().await;
     let code = deployment.code(ALICE, "home").await;
 
@@ -360,10 +360,10 @@ async fn a_tunnel_whose_code_no_box_has_used_is_removed_with_its_code() {
 }
 
 #[tokio::test]
-async fn a_tunnel_whose_box_registered_and_never_reported_is_removed_with_its_node() {
+async fn a_tunnel_whose_device_registered_and_never_reported_is_removed_with_its_node() {
     let deployment = Deployment::new().await;
     let code = deployment.code(ALICE, "home").await;
-    // The box ran the registration, and its agent has not reported. The emulator lets
+    // The device ran the registration, and its agent has not reported. The emulator lets
     // nothing register, so the node is the stand-in's.
     let node = "mi-0123456789abcdef0";
     deployment.faults.list_node(node, Some(&code.activation_id));
@@ -385,7 +385,7 @@ async fn a_tunnel_whose_box_registered_and_never_reported_is_removed_with_its_no
 }
 
 #[tokio::test]
-async fn the_removal_of_a_tunnel_whose_box_never_reported_that_fails_midway_is_done_when_asked_again()
+async fn the_removal_of_a_tunnel_whose_device_never_reported_that_fails_midway_is_done_when_asked_again()
  {
     for call in [
         "DescribeInstanceInformation",

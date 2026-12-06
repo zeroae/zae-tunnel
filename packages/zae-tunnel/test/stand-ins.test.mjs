@@ -1,5 +1,5 @@
 // The `fetch` and `WebSocket` stand-ins in Node, against a stand-in for a deployment
-// whose box has a service `http` at a stand-in for the test app's HTTP service. A page has the
+// whose device has a service `http` at a stand-in for the test app's HTTP service. A page has the
 // same, in headless Chromium (browser.test.mjs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -292,7 +292,7 @@ test("a WebSocket holds a live socket to the app", async (t) => {
 test("what fails reaches the app by its name, through either stand-in", async (t) => {
   const { client } = await ends(t);
 
-  // The box has no service of that name.
+  // The device has no service of that name.
   const ghost = client.service("home", "ghost");
   await assert.rejects(ghost.fetch("/"), {
     name: "refused",

@@ -11,7 +11,7 @@ pub struct Removal {
     pub tunnel: TunnelName,
 }
 
-/// What a tunnel's box asks the broker to remove it with, by its id, as a node knows it.
+/// What a tunnel's device asks the broker to remove it with, by its id, as a node knows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Deregistration {
     pub tunnel: TunnelId,
@@ -21,11 +21,11 @@ pub struct Deregistration {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tunnel {
     pub name: TunnelName,
-    /// The seconds left to use its registration code, while no box has. `None` once
-    /// a box has registered it.
+    /// The seconds left to use its registration code, while no device has. `None` once
+    /// a device has registered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_expires_in: Option<u64>,
-    /// Its services, as the box last reported them.
+    /// Its services, as the device last reported them.
     #[serde(deserialize_with = "copy")]
     pub services: Services,
 }

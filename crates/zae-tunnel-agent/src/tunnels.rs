@@ -1,4 +1,4 @@
-//! The tunnels that a person registered on this box, in files that only they can read.
+//! The tunnels that a person registered on this machine, in files that only they can read.
 
 use std::{
     fmt, fs, io,
@@ -15,7 +15,7 @@ use crate::{OwnList, error::words};
 const REGISTRATION: &str = "registration.json";
 
 /// A tunnel as it is kept: what its code said of it, and what proves to AWS that this
-/// box is its node. It is a secret, and is not in what `Debug` prints.
+/// device is its node. It is a secret, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registration {
     pub tunnel: TunnelId,
@@ -85,13 +85,13 @@ impl fmt::Display for FindError {
             FindError::None(called) => {
                 write!(
                     f,
-                    "no tunnel named {} is registered on this box",
+                    "no tunnel named {} is registered on this machine",
                     words(called)
                 )
             }
             FindError::Several(called, _) => write!(
                 f,
-                "more than one tunnel named {} is registered on this box",
+                "more than one tunnel named {} is registered on this machine",
                 words(called)
             ),
             FindError::Files(error) => error.fmt(f),
@@ -131,7 +131,7 @@ impl Tunnels {
     }
 
     /// The one tunnel that a person calls this: by its name, or by its id, since two
-    /// owners' tunnels on a box can share a name.
+    /// owners' tunnels on a device can share a name.
     pub fn find(&self, called: &str) -> Result<(TunnelId, Registration), FindError> {
         let kept = self.list().map_err(FindError::Files)?;
         let mut found: Vec<_> = kept
@@ -168,7 +168,7 @@ impl Tunnels {
         }
     }
 
-    /// The box's list of a tunnel's services.
+    /// The device's list of a tunnel's services.
     pub fn services(&self, id: &TunnelId) -> OwnList {
         OwnList::new(self.folder.join(id.as_str()))
     }

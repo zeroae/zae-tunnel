@@ -298,7 +298,7 @@ impl fmt::Display for Ended {
     }
 }
 
-/// What a stream to a service that the box removed came to.
+/// What a stream to a service that the device removed came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unknown {
     /// What the last stream that was tried ended with, if one did.
@@ -314,7 +314,7 @@ impl Unknown {
     }
 }
 
-/// Holds a stream to a service, and calls `ready`: the box is then to remove the service.
+/// Holds a stream to a service, and calls `ready`: the device is then to remove the service.
 /// It opens another stream to it each second, in the same session, whose grant for it the
 /// agent still holds, until one is refused.
 pub async fn unknown<F, T>(
@@ -359,8 +359,8 @@ where
 impl fmt::Display for Unknown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.refused {
-            Some(error) => writeln!(f, "a stream opened after the box removed it: {error}")?,
-            None => writeln!(f, "streams opened after the box removed it: all echoed")?,
+            Some(error) => writeln!(f, "a stream opened after the device removed it: {error}")?,
+            None => writeln!(f, "streams opened after the device removed it: all echoed")?,
         }
         let open = if self.first_still_echoes { "yes" } else { "no" };
         writeln!(f, "the stream that was open before still echoes: {open}")?;

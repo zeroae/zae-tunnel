@@ -194,7 +194,7 @@ impl Core {
 fn ended(error: &tunnel::Error) -> Value {
     let (name, refusal) = match error {
         tunnel::Error::Refused(reason) => ("refused", Some(*reason)),
-        // AWS takes a session for a box that has just gone, and no agent is there.
+        // AWS takes a session for a device that has just gone, and no agent is there.
         tunnel::Error::Session(session::Error::HandshakeTimedOut) | tunnel::Error::TimedOut => {
             ("tunnel offline", None)
         }

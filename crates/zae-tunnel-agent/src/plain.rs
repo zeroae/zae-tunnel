@@ -1,4 +1,4 @@
-//! What serves a session that the box lets in without the tunnel layer: see
+//! What serves a session that the device lets in without the tunnel layer: see
 //! [Plain access](crate::OwnList#plain-access).
 
 use std::{future::Future, pin::pin};
@@ -169,7 +169,7 @@ impl Server {
             .await;
     }
 
-    /// When to look again at what the box decides, from now.
+    /// When to look again at what the device decides, from now.
     fn looks(&self) -> Interval {
         let look = self.settings.look;
         let mut looks = interval_at(Instant::now() + look, look);

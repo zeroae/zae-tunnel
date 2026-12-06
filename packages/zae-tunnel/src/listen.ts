@@ -16,7 +16,7 @@ export interface ListenOptions {
   host?: string;
   /**
    * Called with the error that ends a connection, which is then reset. What an app on
-   * the box does to a connection of its own, such as break it off, is no error: it is
+   * the device does to a connection of its own, such as break it off, is no error: it is
    * done to the connection here too.
    */
   onError?: (error: TunnelError) => void;

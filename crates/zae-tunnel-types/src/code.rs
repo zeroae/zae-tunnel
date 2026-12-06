@@ -8,8 +8,8 @@ use crate::{TunnelId, TunnelName};
 /// Says what the text is, and in which format.
 const PREFIX: &str = "zt1_";
 
-/// A registration code: what a person pastes on a box to register one tunnel, and
-/// all that the box needs to do it. Its text is `zt1_` and then a JSON object in
+/// A registration code: what a person pastes on a device to register one tunnel, and
+/// all that the device needs to do it. Its text is `zt1_` and then a JSON object in
 /// base64url, with no padding:
 ///
 /// ```json
@@ -23,8 +23,8 @@ const PREFIX: &str = "zt1_";
 /// }
 /// ```
 ///
-/// The box registers with the activation, in its region. It then reports to the
-/// broker which tunnel it is, and calls it by its name to the person at the box. A
+/// The device registers with the activation, in its region. It then reports to the
+/// broker which tunnel it is, and calls it by its name to the person at the device. A
 /// reader ignores a member it does not know.
 ///
 /// It is a secret while it holds: whoever has it can register the tunnel. So it is

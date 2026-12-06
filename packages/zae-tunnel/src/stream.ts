@@ -5,8 +5,8 @@ import { Duplex } from "node:stream";
 import type { DriverStream } from "./driver.js";
 
 /**
- * One stream of bytes to an app on a box, which a program reads and writes as a
- * connection of its own. What crosses the network is encrypted, and only the box can
+ * One stream of bytes to an app on a device, which a program reads and writes as a
+ * connection of its own. What crosses the network is encrypted, and only the device can
  * read it.
  *
  * Its two ways end apart, as a socket's do with `allowHalfOpen`: `end()` says that this

@@ -1,10 +1,10 @@
-//! The removal of a tunnel at its box.
+//! The removal of a tunnel at its device.
 
 use std::{fmt, io};
 
 use crate::{Error, FindError, Registration, Remote, Tunnels, node::Node};
 
-/// How a tunnel went from its box.
+/// How a tunnel went from its device.
 #[derive(Debug)]
 pub enum Unregistered {
     /// Its broker removed it, or had already, and then its files went.
@@ -27,7 +27,7 @@ impl Unregistered {
 /// Why a tunnel is not removed.
 #[derive(Debug)]
 pub enum UnregisterError {
-    /// No one tunnel on this box is called so.
+    /// No one tunnel on this machine is called so.
     Find(FindError),
     /// Its registration is no use, and what of it is none.
     Unusable(String),

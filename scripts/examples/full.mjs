@@ -148,7 +148,7 @@ export const FULL_LIST = [
     name: "unknown",
     minutes: 7,
     title:
-      'an unknown service: a stream to one the box removed gets "service unknown"',
+      'an unknown service: a stream to one the device removed gets "service unknown"',
     sessions: 1,
     run: unknown,
   },
@@ -395,7 +395,7 @@ async function stranger(it) {
     it.registration.tunnel,
     publicKeyOf(it.registration.encryption_key),
   ]);
-  // The close is the box's, and not one for another reason, as a token AWS refused.
+  // The close is the device's, and not one for another reason, as a token AWS refused.
   const refused = it
     .agentLines()
     .slice(said)
@@ -404,10 +404,10 @@ async function stranger(it) {
         line,
       ),
     );
-  if (!refused) throw new Error("the box did not say that it let nobody in");
+  if (!refused) throw new Error("the device did not say that it let nobody in");
 }
 
-/** A stream to a service that the box removed while the session held its grant. */
+/** A stream to a service that the device removed while the session held its grant. */
 async function unknown(it) {
   const program = it.startRust("unknown", [
     "unknown",
@@ -417,7 +417,7 @@ async function unknown(it) {
   ]);
   try {
     await program.line(/^ready$/, minutes(2));
-    await it.onBox("service", "remove", it.tunnel, "gone");
+    await it.onDevice("service", "remove", it.tunnel, "gone");
     await exitedWell(program, minutes(10), "unknown");
   } finally {
     await program.stop();

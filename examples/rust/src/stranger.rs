@@ -1,7 +1,7 @@
 //! A stranger: a session that somebody started with the account's own credentials, as
 //! AWS's command line does, and not through the broker. The stranger knows the tunnel and
 //! its key, and speaks the tunnel layer, with a grant that the broker did not sign. The
-//! box is to close the session without a word.
+//! device is to close the session without a word.
 
 use std::{
     fmt,
@@ -20,7 +20,7 @@ use zae_tunnel_native::{
     driver::{self, Happened},
 };
 
-/// How long the box has to close the session.
+/// How long the device has to close the session.
 const WAITING: Duration = Duration::from_secs(60);
 
 /// What the stream of a session that AWS started is, as its answer to `StartSession`
@@ -42,7 +42,7 @@ impl Started {
     }
 }
 
-/// What the box did with the stranger.
+/// What the device did with the stranger.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Met {
     /// It closed the session, and said nothing: the connection closed, or the session
@@ -139,11 +139,11 @@ impl fmt::Display for Met {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Met::ClosedSilently(how) => {
-                write!(f, "the box closed the session without a word: {how}")
+                write!(f, "the device closed the session without a word: {how}")
             }
-            Met::LetIn => write!(f, "the box let the stranger in"),
-            Met::Told(reason) => write!(f, "the box told the stranger why not: {reason}"),
-            Met::Nothing => write!(f, "the box did nothing in {} s", WAITING.as_secs()),
+            Met::LetIn => write!(f, "the device let the stranger in"),
+            Met::Told(reason) => write!(f, "the device told the stranger why not: {reason}"),
+            Met::Nothing => write!(f, "the device did nothing in {} s", WAITING.as_secs()),
         }
     }
 }
