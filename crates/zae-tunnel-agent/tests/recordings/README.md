@@ -2,17 +2,19 @@
 
 What crosses between the agent and AWS's services, and between it and the broker, as `zae_tunnel_agent::recording` writes it: a line of JSON for each thing that crossed, with a placeholder such as `<InstanceId>` in place of each secret. `tests/replay` answers the agent's calls from these files, so a pull request's tests call no AWS.
 
-These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04. To replace them, run it again as below.
+These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04, and `key-changed.jsonl` and `key-not-taken.jsonl`, which are of a live run on 2026-12-05, US Eastern (00:06Z to 00:09Z on 2026-12-06; the last section). To replace them, run it again as below.
 
-| File                 | What crossed                                                                                                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register.jsonl`     | A registration                                                                                                                                                                                                                  |
-| `code-used.jsonl`    | A registration with a code that was used                                                                                                                                                                                        |
-| `online.jsonl`       | A run of the agent with one tunnel                                                                                                                                                                                              |
-| `session.jsonl`      | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
-| `report.jsonl`       | A report to the broker of a tunnel with one mapping                                                                                                                                                                             |
-| `deregister.jsonl`   | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
-| `node-removed.jsonl` | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
+| File                  | What crossed                                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register.jsonl`      | A registration                                                                                                                                                                                                                  |
+| `code-used.jsonl`     | A registration with a code that was used                                                                                                                                                                                        |
+| `online.jsonl`        | A run of the agent with one tunnel                                                                                                                                                                                              |
+| `session.jsonl`       | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
+| `report.jsonl`        | A report to the broker of a tunnel with one mapping                                                                                                                                                                             |
+| `deregister.jsonl`    | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
+| `key-changed.jsonl`   | AWS taking the public half of a node's new key, as the node asks with its old key                                                                                                                                               |
+| `key-not-taken.jsonl` | AWS refusing the credentials of a node asked for with the key it had before AWS took another                                                                                                                                    |
+| `node-removed.jsonl`  | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
 
 ## A live run
 
@@ -69,3 +71,43 @@ aws ssm start-session --region us-east-1 --target "$node"
 ```
 
 The node is `Online` while `zae-tunnel run` runs and `ConnectionLost` after it stops, and the session ends by itself. Read what was recorded before it is committed, and run `cargo test -p zae-tunnel-agent -p zae-tunnel` with it.
+
+## A changed key
+
+Nobody has seen AWS ask for another key, so `ZAE_TUNNEL_NEW_KEY=1` has the agent change its node's key as if AWS had. With a registered tunnel in `$box`, as above:
+
+```bash
+old=$(mktemp -d)
+cp -a "$box"/. "$old"   # the box with its old key
+
+# Ctrl+C after it prints that its node has a new key and that it is online.
+ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_NEW_KEY=1 ZAE_TUNNEL_RECORD=$out/changed.jsonl zae-tunnel run
+
+# Ctrl+C after it prints that it is offline.
+ZAE_TUNNEL_CONFIG_DIR=$old ZAE_TUNNEL_RECORD=$out/old-key.jsonl zae-tunnel run
+
+change=$(jq -s 'map(select(.request.headers["x-amz-target"] ==
+  "AmazonSSM.UpdateManagedInstancePublicKey"))[0].exchange' $out/changed.jsonl)
+jq -c "select(.exchange == $change)" $out/changed.jsonl > $out/key-changed.jsonl
+jq -c 'select(.exchange == 1)' $out/old-key.jsonl > $out/key-not-taken.jsonl
+```
+
+The two runs that are not kept as recordings, each of which is to print that it is online:
+
+```bash
+# The box with its new key, started again.
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run
+
+# A box as a run that stopped after AWS took the new key, and before it kept it, leaves it:
+# the old key, and the new one pending. It comes online with the new one, and keeps it.
+stopped=$(mktemp -d)
+cp -a "$old"/. "$stopped"
+file=$(ls "$stopped"/tunnels/*/registration.json)
+jq --arg next "$(jq -r .private_key "$box"/tunnels/*/registration.json)" \
+  '. + {next_private_key: $next}' "$file" > "$file.new" && mv "$file.new" "$file"
+chmod 600 "$file"
+ZAE_TUNNEL_CONFIG_DIR=$stopped zae-tunnel run
+jq 'has("next_private_key")' "$file"   # false
+```
+
+`key-changed.jsonl` is the exchange of `UpdateManagedInstancePublicKey` alone, and `key-not-taken.jsonl` the first exchange of the run with the old key.

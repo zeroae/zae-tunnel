@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 use zae_tunnel_core::session::{Frame, Received};
 
 /// The fields whose texts are the protocol's own words.
-const WORDS: [&str; 17] = [
+const WORDS: [&str; 18] = [
     "__type",
     "AgentName",
     "AgentStatus",
@@ -37,6 +37,7 @@ const WORDS: [&str; 17] = [
     "FinalTaskStatus",
     "MessageSchemaVersion",
     "MessageType",
+    "NewPublicKeyType",
     "PublicKeyType",
     "SSMConnectionChannel",
     "SessionState",

@@ -124,18 +124,13 @@ impl Tunnel {
     /// tunnel was removed.
     async fn beat(&self) {
         let mut backoff = Backoff::new(self.settings.retry);
-        let mut asked = false;
         let mut unknown = false;
         loop {
             let beat = self.node.heartbeat().await;
             let was_unknown = unknown;
             unknown = beat.is_err() && self.node.unknown();
             let time = match &beat {
-                Ok(rotate) => {
-                    if *rotate && !asked {
-                        self.say(Event::KeyRotationAsked);
-                    }
-                    asked = *rotate;
+                Ok(()) => {
                     backoff.reset();
                     self.beaten.send_replace(true);
                     self.settings.heartbeat
@@ -143,9 +138,16 @@ impl Tunnel {
                 Err(error) if self.removed(error).await => return,
                 Err(error) => backoff.next(self.settings.longest(error)),
             };
-            self.know(|state| state.heartbeat = Some(beat.map(drop)));
+            self.know(|state| state.heartbeat = Some(beat));
             if unknown && !was_unknown {
                 self.say(Event::NodeUnknown(self.name.to_string()));
+            }
+            for settled in self.node.settled() {
+                self.say(settled);
+            }
+            // After the heartbeat, which it does not hold up.
+            if let Some(change) = self.node.change_key().await {
+                self.say(change);
             }
             wait(time).await;
         }

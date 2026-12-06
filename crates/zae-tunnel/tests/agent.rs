@@ -448,6 +448,38 @@ async fn a_session_is_closed_and_a_recording_holds_no_secret() {
 }
 
 #[tokio::test]
+async fn a_node_changes_its_key_once_for_a_check_and_is_online_with_the_new_one() {
+    let aws = Aws::replay(&["register", "online", "report", "key-changed"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), TUNNEL, "home").await;
+    let file = home
+        .path()
+        .join("tunnels")
+        .join(TUNNEL)
+        .join("registration.json");
+    let before = fs::read_to_string(&file).unwrap();
+    let mut command = program(&aws, home.path(), &["run"]);
+    command.env("ZAE_TUNNEL_NEW_KEY", "1");
+    let mut agent = Agent::of(&mut command);
+
+    // In whichever order.
+    let changed = "home: its node has a new key, which AWS took";
+    if !agent
+        .until("home: online")
+        .await
+        .iter()
+        .any(|it| it == changed)
+    {
+        agent.until(changed).await;
+    }
+    agent.program.kill().await.unwrap();
+
+    aws.assert_as_recorded();
+    assert_eq!(aws.state().asked("UpdateManagedInstancePublicKey").len(), 1);
+    assert_ne!(fs::read_to_string(&file).unwrap(), before);
+}
+
+#[tokio::test]
 async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let home = tempfile::tempdir().unwrap();

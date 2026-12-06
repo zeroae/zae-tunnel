@@ -225,6 +225,7 @@ impl Ends {
             instance_id: "mi-0123456789abcdef0".into(),
             fingerprint: String::new(),
             private_key: String::new(),
+            next_private_key: None,
             encryption_key: BASE64_STANDARD.encode(KEY),
         };
         let (mappings, changes) = watch::channel(None);

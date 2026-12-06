@@ -142,7 +142,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Three more are for tests of the agent, with `register` and `run`:
+//! Four more are for tests of the agent, with `register` and `run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -150,6 +150,9 @@
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
 //! - `ZAE_TUNNEL_UNHEARD` is for how many seconds the client of a session may not be
 //!   heard before the agent ends the session, in place of 22 minutes.
+//! - `ZAE_TUNNEL_NEW_KEY`, set to `1`, makes each tunnel's node change its key once as
+//!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
+//!   has seen AWS do yet.
 
 mod mapping;
 mod service;
@@ -182,6 +185,7 @@ const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
 const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
+const NEW_KEY: &str = "ZAE_TUNNEL_NEW_KEY";
 
 /// The box's configuration, in the configuration folder.
 const CONFIGURATION: &str = "agent.json";
@@ -548,6 +552,7 @@ async fn run_tunnels(
         ..Settings::default()
     };
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
+    settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
     eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
     zae_tunnel_agent::run(
         &tunnels(folder),

@@ -19,6 +19,11 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether it is the service's refusal of this kind.
+    pub(crate) fn is(&self, refused: &str) -> bool {
+        matches!(self, Error::Refused { kind, .. } if kind == refused)
+    }
+
     /// It in words, where `who` is what was asked.
     pub(crate) fn by(&self, who: &str) -> String {
         match self {
