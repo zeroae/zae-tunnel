@@ -43,3 +43,6 @@ registered on, through the broker from anywhere else. `box` keeps `register`, `u
 
 And `delete` took `box unregister` in, by the same rule as `map`; `create --here` makes a
 tunnel and registers it on this machine at once. `box` keeps `register`, `list` and `allow`.
+
+And `create` took `box register` in: not signed in (try `FAKE_SIGNED_OUT=1 ./try d create`),
+or with `--code`, it asks for a registration code. `box` keeps `list` and `allow`.

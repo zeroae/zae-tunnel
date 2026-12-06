@@ -19,7 +19,7 @@ const HELP: &str = "{about}
 
 \x1b[1;4mTunnels:\x1b[0m
   \x1b[1mlist\x1b[0m        List your tunnels at every broker, by their full names, and what is kept connected
-  \x1b[1mcreate\x1b[0m      Make a tunnel: print the code that registers it on a box, or register it here
+  \x1b[1mcreate\x1b[0m      Make a tunnel, and register it on a box with a one-use code
   \x1b[1mdelete\x1b[0m      Remove a tunnel
 
 \x1b[1;4mMappings:\x1b[0m
@@ -47,7 +47,6 @@ const BOX_HELP: &str = "{about}
 {usage-heading} {usage}
 
 \x1b[1;4mTunnels of this box:\x1b[0m
-  \x1b[1mregister\x1b[0m    Register a tunnel on this box with a one-use code, which it asks for
   \x1b[1mlist\x1b[0m        List the tunnels of this box, their mappings and what may be mapped from elsewhere
 
 \x1b[1;4mMappings:\x1b[0m
@@ -81,13 +80,24 @@ enum C {
         /// Of this broker alone
         broker: Option<String>,
     },
-    /// Make a tunnel: print the code that registers it on a box, or register it on this machine
+    /// Make a tunnel, and register it on a box with a one-use code
+    #[command(long_about = "Make a tunnel, and register it on a box with a one-use code
+
+Signed in, `create NAME` makes the tunnel and prints the code that registers it on a box, and
+`create NAME --here` registers it on this machine at once, with no code to carry.
+Not signed in, or with --code, it asks for such a code and registers its tunnel on this machine:
+the code says which tunnel and which broker. The code is not shown as it is pasted, and where
+the standard input is no terminal its first line is the code.")]
     Create {
+        /// Needed when signed in. A code already names its tunnel
         #[arg(value_name = "[BROKER/]TUNNEL")]
-        tunnel: String,
+        tunnel: Option<String>,
         /// Register it on this machine at once, in place of printing a code for another
-        #[arg(long)]
+        #[arg(long, conflicts_with = "code")]
         here: bool,
+        /// Ask for a code and register its tunnel on this machine, though signed in
+        #[arg(long)]
+        code: bool,
     },
     /// Remove a tunnel: its sessions end, its box serves it no more, and its name is free
     #[command(long_about = "Remove a tunnel: its sessions end, its box serves it no more, and its name is free
@@ -177,8 +187,6 @@ enum Auth {
 
 #[derive(Subcommand)]
 enum BoxC {
-    /// Register a tunnel on this box with a one-use code, which it asks for
-    Register,
     /// List the tunnels of this box, their mappings and what may be mapped from elsewhere
     List,
     /// Let a tunnel's owner map a target of this box from elsewhere, or no longer
@@ -210,7 +218,21 @@ fn main() {
         C::Auth(Auth::Whoami) => status_fq(),
         C::Auth(Auth::Switch { broker }) => use_broker(&broker),
         C::List { broker } => tunnels_fq(broker.as_deref()),
-        C::Create { tunnel, here } => {
+        C::Create { tunnel, here, code } => {
+            let signed_out = std::env::var("FAKE_SIGNED_OUT").is_ok();
+            if code || signed_out {
+                if signed_out {
+                    println!("[not signed in to any broker on this machine: asking for a registration code]");
+                }
+                println!("Registration code: (not shown as pasted)");
+                println!("would: register the tunnel that the code names on this machine, at the broker that the code names");
+                println!("       no sign-in is needed. Next: `zae-tunnel map TUNNEL web 8080`, then `zae-tunnel run`");
+                return;
+            }
+            let Some(tunnel) = tunnel else {
+                eprintln!("error: say what to call the tunnel, as in `create desk`, or `create --code` to register one from its code");
+                std::process::exit(2)
+            };
             let (b, t) = qualified(&tunnel);
             let g = at(b);
             if here {
@@ -306,7 +328,6 @@ fn main() {
                 remove_mapping_remote(&at(b), &t, &name)
             }
         },
-        C::Box_(BoxC::Register) => register(),
         C::Box_(BoxC::List) => box_list_fq(),
         C::Box_(BoxC::Allow { tunnel, target, remove }) => box_act(
             &tunnel,
