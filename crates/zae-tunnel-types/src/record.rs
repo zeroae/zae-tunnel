@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{MappingName, Mappings, SessionId, TunnelId, TunnelName, mapping::copy};
+use crate::{ServiceName, Services, SessionId, TunnelId, TunnelName, service::copy};
 
 /// Who owns a tunnel. A person is the only kind so far, and its kind is in what is
 /// written of it, so another can come beside it.
@@ -75,7 +75,7 @@ pub struct TunnelRecord {
     pub kept: Kept,
     /// A copy: the box's own list is the one that counts.
     #[serde(deserialize_with = "copy")]
-    pub mappings: Mappings,
+    pub services: Services,
     /// The tunnel's public encryption key, once its agent has reported it. Until then
     /// no session to the tunnel starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,7 +84,7 @@ pub struct TunnelRecord {
     /// reported. Empty until then.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protocols: Vec<Protocol>,
-    /// When the agent sent the report that its mappings, its key and its protocols are of,
+    /// When the agent sent the report that its services, its key and its protocols are of,
     /// as [`TunnelReport`](crate::TunnelReport) has it. None is taken that it sent before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reported: Option<u64>,
@@ -123,9 +123,9 @@ impl TunnelRecord {
         }
     }
 
-    /// Whether its box reported a mapping of this name.
-    pub fn has(&self, mapping: &MappingName) -> bool {
-        self.mappings.target(mapping.as_str()).is_some()
+    /// Whether its box reported a service of this name.
+    pub fn has(&self, service: &ServiceName) -> bool {
+        self.services.target(service.as_str()).is_some()
     }
 }
 

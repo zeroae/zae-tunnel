@@ -158,7 +158,7 @@ impl TwoPlain {
         self.core(end).handle(now, input);
     }
 
-    /// The service closes the agent's channel.
+    /// AWS closes the agent's channel.
     pub fn close_channel(&mut self) {
         let payload = br#"{"Output":"over"}"#;
         let mut message = vec![0, 0, 0, 116];

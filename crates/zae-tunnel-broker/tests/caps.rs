@@ -20,11 +20,11 @@ const LIFE: Duration = Duration::from_secs(600);
 const ALICE: &str = "11111111-2222-3333-4444-555555555555";
 const BOB: &str = "66666666-7777-8888-9999-000000000000";
 
-/// What a client sends to start a session to a tunnel's mapping `web`.
+/// What a client sends to start a session to a tunnel's service `web`.
 fn request(tunnel: &str) -> Value {
     json!({
         "tunnel": tunnel,
-        "mapping": "web",
+        "service": "web",
         "client_key": jwk("hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"),
         "protocols": [NOISE],
     })
@@ -167,7 +167,7 @@ async fn end_outside(deployment: &Deployment, person: &str, session: &str) {
 }
 
 async fn further(deployment: &Deployment, person: &str, session: &str) -> Answer {
-    let request = json!({"session": session, "mapping": "web"});
+    let request = json!({"session": session, "service": "web"});
     deployment.call(person, "POST", "/grants", &request).await
 }
 

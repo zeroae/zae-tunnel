@@ -5,10 +5,10 @@
 //! the deployment's user pool. Otherwise it is `SignIn`'s, our own sign-in, which is
 //! an optional part: the feature `sign-in`, on by default.
 //!
-//! A client [connects](Client::connect) to a mapping of a tunnel, which gives one stream
+//! A client [connects](Client::connect) to a service of a tunnel, which gives one stream
 //! of bytes to the app on the box. It [listens](Client::listen) on a port of the machine
-//! that leads to a mapping, for software that knows nothing of any tunnel. It
-//! [lists](Client::tunnels) its person's tunnels with their mappings, gets a
+//! that leads to a service, for software that knows nothing of any tunnel. It
+//! [lists](Client::tunnels) its person's tunnels with their services, gets a
 //! [registration code](Client::registration_code) for a new one, and
 //! [removes](Client::remove) one. The calls are made
 //! within a Tokio runtime with its I/O and time enabled. Each of the broker's ends within
@@ -51,7 +51,7 @@ use tokio::sync::watch;
 pub use tunnels::RegistrationCode;
 pub use zae_tunnel_core::grant::Refusal;
 use zae_tunnel_types::SessionId;
-pub use zae_tunnel_types::{Host, LocalTarget, Mapping, MappingName, Mappings, Tunnel, TunnelName};
+pub use zae_tunnel_types::{Host, LocalTarget, Service, ServiceName, Services, Tunnel, TunnelName};
 
 /// An access token for the broker. It is a secret, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq)]
@@ -77,7 +77,7 @@ impl fmt::Debug for AccessToken {
 /// A person's client of one broker. It holds no AWS credentials.
 ///
 /// It uses one session for each tunnel, which is paid for once, however many streams to
-/// however many of the tunnel's mappings it has. It starts the session for the first of
+/// however many of the tunnel's services it has. It starts the session for the first of
 /// them, and keeps it through a network that drops for a while or a machine that sleeps,
 /// until it is dropped or [closed](Client::close), or for as long as an
 /// [idle limit](Client::idle_limit) says. A clone is the same client. After a session
@@ -103,10 +103,10 @@ pub struct Client(Arc<Inner>);
 struct Inner {
     caller: Arc<Caller>,
     /// The session to each tunnel.
-    /// Why there is none is told of the mapping it was wanted for.
-    sessions: Once<TunnelName, Arc<Kept>, (MappingName, Error)>,
+    /// Why there is none is told of the service it was wanted for.
+    sessions: Once<TunnelName, Arc<Kept>, (ServiceName, Error)>,
     /// The further grants that it asked for. Another client asks for its own.
-    grants: Once<(SessionId, MappingName), (), Error>,
+    grants: Once<(SessionId, ServiceName), (), Error>,
     /// Its turns where no token says whose they are.
     turns: Mutex<HashMap<TunnelName, Turn>>,
     idle_limit: Mutex<Option<Duration>>,

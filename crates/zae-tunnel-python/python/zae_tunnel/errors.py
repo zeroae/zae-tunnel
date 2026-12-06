@@ -24,7 +24,7 @@ __all__ = [
     "CapReached",
     "Busy",
     "TunnelOffline",
-    "NoSuchMapping",
+    "NoSuchService",
     "Refused",
     "PortUnavailable",
     "TooManyStreams",
@@ -71,7 +71,7 @@ class NameTaken(Error):
 
 
 class InvalidName(Error):
-    """The name is not one a tunnel, or a mapping, can have."""
+    """The name is not one a tunnel, or a service, can have."""
 
     name = "invalid name"
 
@@ -115,16 +115,16 @@ class TunnelOffline(Error):
     name = "tunnel offline"
 
 
-class NoSuchMapping(Error):
-    """The person has no such mapping of such a tunnel, or no such tunnel, as far as the
+class NoSuchService(Error):
+    """The person has no such service of such a tunnel, or no such tunnel, as far as the
     broker knows."""
 
-    name = "no such mapping"
+    name = "no such service"
 
 
 class Refused(Error):
     """The tunnel's agent refuses the client, or a stream of its. ``reason`` is one of
-    "grant expired", "mapping unknown", "mapping not allowed" and "protocol
+    "grant expired", "service unknown", "service not allowed" and "protocol
     unsupported"."""
 
     name = "refused"

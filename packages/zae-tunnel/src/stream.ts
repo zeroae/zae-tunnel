@@ -1,4 +1,4 @@
-// A stream to a mapping of a tunnel, as Node's duplex stream
+// A stream to a service of a tunnel, as Node's duplex stream
 // (crates/zae-tunnel-client/src/connect.rs).
 
 import { Duplex } from "node:stream";
@@ -12,7 +12,7 @@ import type { DriverStream } from "./driver.js";
  * Its two ways end apart, as a socket's do with `allowHalfOpen`: `end()` says that this
  * end sends no more, and the app's answer can still be read to its end. It is destroyed
  * with a {@link TunnelError} where there is a name for what happened: `refused` where the
- * agent refuses the mapping or closes the stream as its grant ran out, and `session
+ * agent refuses the service or closes the stream as its grant ran out, and `session
  * lost`. Destroyed by the program, what it wrote still goes out.
  */
 export class TunnelStream extends Duplex {

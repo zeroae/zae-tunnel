@@ -1,5 +1,5 @@
 // A stand-in for the test app's `http` service (examples/README.md), in Node, for the
-// package's tests: what a page or a program reaches through a mapping.
+// package's tests: what a page or a program reaches through a service.
 //
 // - `GET /source/<count>`: that many bytes of the content, chunked and streamed;
 // - `POST /sink` with a body: a report on the body, with a content length;

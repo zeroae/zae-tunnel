@@ -534,7 +534,7 @@ impl State {
                 self.made += 1;
                 let code = format!("zt1_code-{}", self.made);
                 self.registration_codes.push(code.clone());
-                let tunnel = json!({"name": body["name"], "code_expires_in": 600, "mappings": []});
+                let tunnel = json!({"name": body["name"], "code_expires_in": 600, "services": []});
                 self.tunnels.push(tunnel);
                 let answer =
                     json!({"name": body["name"], "code": code, "expires_in": 600, "more": 1});

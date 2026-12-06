@@ -17,13 +17,13 @@ use tokio::{
 };
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions};
 
-/// A deployment whose broker says that the person has the mapping, and their client.
+/// A deployment whose broker says that the person has the service, and their client.
 async fn client() -> (Deployment, Client) {
     let deployment = Deployment::start().await;
     deployment.state().access_tokens.push("the-token".into());
     let token = || async { Ok(AccessToken::new("the-token")) };
     let client = Client::new(&deployment.url, token).unwrap();
-    let has = json!({"tunnel": "home", "mapping": "web"}).to_string();
+    let has = json!({"tunnel": "home", "service": "web"}).to_string();
     let has = (200, "application/json", has);
     deployment.state().answers.insert("/check", has);
     (deployment, client)
@@ -32,19 +32,19 @@ async fn client() -> (Deployment, Client) {
 #[tokio::test]
 async fn a_name_that_is_not_the_callers_fails_at_once_and_starts_no_session() {
     let (deployment, client) = client().await;
-    let none = json!({"error": "no_such_mapping", "message": "you have none"}).to_string();
+    let none = json!({"error": "no_such_service", "message": "you have none"}).to_string();
     let none = (404, "application/json", none);
     deployment.state().answers.insert("/check", none);
 
     let listened = client.listen("hoem", "web", ListenOptions::default()).await;
 
     let error = listened.unwrap_err();
-    assert_eq!(error, Error::NoSuchMapping("you have none".into()));
+    assert_eq!(error, Error::NoSuchService("you have none".into()));
     assert_eq!(deployment.state().asked, ["/check"]);
 
     // What no name can be is sent to nobody.
-    for (tunnel, mapping) in [("", "web"), ("My Home", "web"), ("home", "a/b")] {
-        let listened = client.listen(tunnel, mapping, ListenOptions::default());
+    for (tunnel, service) in [("", "web"), ("My Home", "web"), ("home", "a/b")] {
+        let listened = client.listen(tunnel, service, ListenOptions::default());
         let error = listened.await.unwrap_err();
         assert!(matches!(error, Error::InvalidName(_)), "{error}");
     }

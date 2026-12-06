@@ -678,7 +678,7 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
     let code = code("id-of-home", "home");
     let registration = register(&code, &a_box.tunnels, &remote).await.unwrap();
     // As the recorded report has it.
-    a_box.add("home", "the-mapping", "nas.home.arpa:8080");
+    a_box.add("home", "the-service", "nas.home.arpa:8080");
     a_box.start_on(remote, settings());
     let closed = Event::SessionClosed("Standard_Stream".into());
     a_box.until(&aws, "home", |event| *event == closed).await;
@@ -699,7 +699,7 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
         "someone@example.com".into(),
         gethostname::gethostname().to_string_lossy().into_owned(),
         "127.0.0.1".into(),
-        "the-mapping".into(),
+        "the-service".into(),
         "nas.home.arpa".into(),
     ]);
     assert!(secrets.len() > 15, "{secrets:?}");

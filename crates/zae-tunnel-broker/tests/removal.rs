@@ -29,7 +29,7 @@ const CLIENT_X: &str = "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo";
 async fn start(deployment: &Deployment, person: &str, tunnel: &str) -> Answer {
     let request = json!({
         "tunnel": tunnel,
-        "mapping": "web",
+        "service": "web",
         "client_key": jwk(CLIENT_X),
         "protocols": [NOISE],
     });
@@ -89,13 +89,13 @@ async fn an_owner_removes_a_tunnel_and_its_live_sessions_end_with_its_node() {
 }
 
 async fn call(deployment: &Deployment, path: &str, session: &str) -> Answer {
-    let request = json!({"session": session, "mapping": "web"});
+    let request = json!({"session": session, "service": "web"});
     deployment.call(ALICE, "POST", path, &request).await
 }
 
 /// What a client of Alice's is answered for a tunnel and a session of it.
 async fn refused(deployment: &Deployment, session: &str) -> Vec<(u16, Value)> {
-    let check = json!({"tunnel": "home", "mapping": "web"});
+    let check = json!({"tunnel": "home", "service": "web"});
     let answers = [
         start(deployment, ALICE, "home").await,
         deployment.call(ALICE, "POST", "/check", &check).await,
@@ -120,8 +120,8 @@ async fn nothing_is_started_granted_or_resumed_for_a_removed_tunnel_and_its_name
     assert_eq!(
         refused(&deployment, &session).await,
         [
-            (404, json!("no_such_mapping")),
-            (404, json!("no_such_mapping")),
+            (404, json!("no_such_service")),
+            (404, json!("no_such_service")),
             (404, json!("no_such_session")),
             (404, json!("no_such_session")),
         ],
@@ -181,7 +181,7 @@ async fn report(deployment: &Deployment, node: &str) -> Answer {
         "tunnel": tunnel,
         "public_key": jwk(TUNNEL_X),
         "protocols": [NOISE],
-        "mappings": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
+        "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         "sent": sent.as_millis() as u64,
     });
     deployment.report(node, &report).await
@@ -211,9 +211,9 @@ async fn a_removal_that_fails_midway_lets_nothing_go_on_and_is_done_when_asked_a
             let [start, check, grant, resume] = &refused(&deployment, &session).await[..] else {
                 panic!("not four answers");
             };
-            assert_eq!(start, &(404, json!("no_such_mapping")), "{call} {fails}");
-            assert_eq!(check, &(404, json!("no_such_mapping")), "{call} {fails}");
-            let gone = [json!("no_such_mapping"), json!("no_such_session")];
+            assert_eq!(start, &(404, json!("no_such_service")), "{call} {fails}");
+            assert_eq!(check, &(404, json!("no_such_service")), "{call} {fails}");
+            let gone = [json!("no_such_service"), json!("no_such_session")];
             assert!(
                 grant.0 == 404 && gone.contains(&grant.1),
                 "{call} {grant:?}"
@@ -254,7 +254,7 @@ async fn the_box_of_a_tunnel_that_is_being_removed_or_is_gone_reports_nothing() 
         "tunnel": tunnel,
         "public_key": jwk(TUNNEL_X),
         "protocols": [NOISE],
-        "mappings": [],
+        "services": [],
         "sent": SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64,
     });
     let gone = deployment.report(node, &report).await;
@@ -283,7 +283,7 @@ async fn a_session_that_starts_while_its_tunnel_is_removed_ends_and_is_given_to_
 
     assert_eq!(removed.status, 200, "{removed:?}");
     assert_eq!(started.status, 404, "{started:?}");
-    assert_eq!(started.body["error"], "no_such_mapping");
+    assert_eq!(started.body["error"], "no_such_service");
     assert!(deployment.active_sessions().await.is_empty());
     assert!(deployment.session_records(ALICE).await.is_empty());
 }

@@ -1,5 +1,5 @@
 //! The streams of a channel. A stream that a client opens begins with the name of
-//! its mapping, after the name's length as one byte.
+//! its service, after the name's length as one byte.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +37,7 @@ fn limits() -> Limits {
 pub(super) enum Happened {
     /// What its driver is to know, or nothing.
     Event(Option<Event>),
-    /// The client opened a stream to the mapping of this name.
+    /// The client opened a stream to the service of this name.
     Named(StreamId, Vec<u8>),
     /// A message came in on the reserved stream.
     Message(Message),
@@ -48,9 +48,9 @@ pub(super) struct Streams {
     /// Only the client opens streams.
     is_client: bool,
     reserved: Reserved,
-    /// The mapping of each stream that the client opened, or the agent let through, and of
+    /// The service of each stream that the client opened, or the agent let through, and of
     /// some that are over.
-    mappings: BTreeMap<StreamId, String>,
+    services: BTreeMap<StreamId, String>,
     /// The streams that the agent's driver is not told of.
     untold: BTreeMap<StreamId, Untold>,
     /// The other end said that it takes no further grants.
@@ -60,7 +60,7 @@ pub(super) struct Streams {
 }
 
 enum Untold {
-    /// What came in of its mapping's name, and of the length before it.
+    /// What came in of its service's name, and of the length before it.
     Naming(Vec<u8>),
     /// It is the client's to reset, after it read why.
     Refused,
@@ -90,20 +90,20 @@ impl Streams {
             mux,
             is_client,
             reserved: Reserved::default(),
-            mappings: BTreeMap::new(),
+            services: BTreeMap::new(),
             untold: BTreeMap::new(),
             no_grants: false,
             over: false,
         }
     }
 
-    pub(super) fn open(&mut self, mapping: &str) -> Result<StreamId, CallError> {
-        let length = u8::try_from(mapping.len()).map_err(|_| CallError::MappingName)?;
+    pub(super) fn open(&mut self, service: &str) -> Result<StreamId, CallError> {
+        let length = u8::try_from(service.len()).map_err(|_| CallError::ServiceName)?;
         let stream = self.mux.open()?;
         // A stream that was just opened has room for it.
         self.mux
-            .write(stream, &[&[length], mapping.as_bytes()].concat())?;
-        self.leads(stream, mapping);
+            .write(stream, &[&[length], service.as_bytes()].concat())?;
+        self.leads(stream, service);
         Ok(stream)
     }
 
@@ -186,16 +186,16 @@ impl Streams {
         self.reserved.send(reserved::REFUSED, &body);
     }
 
-    /// A stream leads to a mapping.
-    pub(super) fn leads(&mut self, stream: StreamId, mapping: &str) {
+    /// A stream leads to a service.
+    pub(super) fn leads(&mut self, stream: StreamId, service: &str) {
         let open: BTreeSet<_> = self.all().collect();
-        self.mappings.retain(|stream, _| open.contains(stream));
-        self.mappings.insert(stream, mapping.into());
+        self.services.retain(|stream, _| open.contains(stream));
+        self.services.insert(stream, service.into());
     }
 
-    /// The streams that lead to a mapping.
-    pub(super) fn to(&self, mapping: &str) -> Vec<StreamId> {
-        let to = |stream: &StreamId| self.mappings.get(stream).is_some_and(|it| it == mapping);
+    /// The streams that lead to a service.
+    pub(super) fn to(&self, service: &str) -> Vec<StreamId> {
+        let to = |stream: &StreamId| self.services.get(stream).is_some_and(|it| it == service);
         self.all().filter(to).collect()
     }
 
@@ -217,7 +217,7 @@ impl Streams {
         }
     }
 
-    /// Takes the agent's refusal of a stream, with the reason and the stream's mapping.
+    /// Takes the agent's refusal of a stream, with the reason and the stream's service.
     pub(super) fn refused(
         &mut self,
         body: &[u8],
@@ -227,9 +227,9 @@ impl Streams {
         let reason = reserved::read_reason(reason)?;
         // One that is over here already was no longer wanted.
         let wanted = self.known(stream).is_ok() && self.mux.reset(stream);
-        let mapping = self.mappings.remove(&stream).unwrap_or_default();
+        let service = self.services.remove(&stream).unwrap_or_default();
         let event = Event::Refused { stream, reason };
-        Ok(wanted.then_some((event, reason, mapping)))
+        Ok(wanted.then_some((event, reason, service)))
     }
 
     /// Whether a stream is one that the driver was told of.
@@ -329,7 +329,7 @@ impl Streams {
         Ok(Some(Happened::Event(event)))
     }
 
-    /// Reads more of the name of a stream's mapping, as far as it came in.
+    /// Reads more of the name of a stream's service, as far as it came in.
     fn name(&mut self, stream: StreamId, mut name: Vec<u8>) -> Happened {
         loop {
             let length = name.first().map_or(1, |length| 1 + usize::from(*length));

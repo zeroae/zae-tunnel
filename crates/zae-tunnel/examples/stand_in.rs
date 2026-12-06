@@ -1,6 +1,6 @@
 //! A stand-in for a deployment and a box, for the tests of a client in another language:
 //! the broker that the joined tests call, the agent at the other end of each session, and
-//! the test app behind it. There is no AWS. Its tunnel is `home`, with the mappings
+//! the test app behind it. There is no AWS. Its tunnel is `home`, with the services
 //! `echo` and `http` to the test app's services of those names.
 //!
 //!   cargo run -p zae-tunnel --example stand_in
@@ -29,8 +29,8 @@ use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("echo").await;
+    ends.add_app_service("http").await;
     let started = json!({
         "broker": ends.client.broker(),
         "token": "the-access-token",

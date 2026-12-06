@@ -46,35 +46,35 @@ macro_rules! text {
     };
 }
 
-/// The name of a mapping, unique in its tunnel. It is as a tunnel's name is: up to 63
+/// The name of a service, unique in its tunnel. It is as a tunnel's name is: up to 63
 /// lower case letters and digits, with single hyphens between them.
 ///
 /// So it is one word of a command line, and a grant that names it needs no escapes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct MappingName(String);
+pub struct ServiceName(String);
 
-/// Why a text is not a mapping's name.
+/// Why a text is not a service's name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotAMappingName;
+pub struct NotAServiceName;
 
-text!(MappingName, NotAMappingName);
+text!(ServiceName, NotAServiceName);
 
-impl TryFrom<String> for MappingName {
-    type Error = NotAMappingName;
+impl TryFrom<String> for ServiceName {
+    type Error = NotAServiceName;
 
-    fn try_from(name: String) -> Result<MappingName, NotAMappingName> {
+    fn try_from(name: String) -> Result<ServiceName, NotAServiceName> {
         match is_name(&name) {
-            true => Ok(MappingName(name)),
-            false => Err(NotAMappingName),
+            true => Ok(ServiceName(name)),
+            false => Err(NotAServiceName),
         }
     }
 }
 
-impl fmt::Display for NotAMappingName {
+impl fmt::Display for NotAServiceName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(
-            "a mapping's name is up to 63 lower case letters and digits, with single hyphens \
+            "a service's name is up to 63 lower case letters and digits, with single hyphens \
              between them",
         )
     }
@@ -142,7 +142,7 @@ impl fmt::Display for NotAHost {
     }
 }
 
-/// Where a box connects for a mapping. Its text is a host and a port, with the brackets
+/// Where a box connects for a service. Its text is a host and a port, with the brackets
 /// of an IPv6 address, as in `[::1]:8080`. Of a port alone the host is `127.0.0.1`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LocalTarget {
@@ -154,8 +154,8 @@ pub struct LocalTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotATarget;
 
-/// So that a text finds a mapping in a list of them.
-impl Borrow<str> for MappingName {
+/// So that a text finds a service in a list of them.
+impl Borrow<str> for ServiceName {
     fn borrow(&self) -> &str {
         &self.0
     }
@@ -202,71 +202,71 @@ impl std::error::Error for NotATarget {}
 
 /// One named local target that a tunnel leads to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mapping {
-    pub name: MappingName,
+pub struct Service {
+    pub name: ServiceName,
     #[serde(flatten)]
     pub target: LocalTarget,
 }
 
-/// The mappings of a tunnel, by name: each name once, and no more than
-/// [`MOST`](Mappings::MOST). As JSON it is an array of them, and what is no such array
+/// The services of a tunnel, by name: each name once, and no more than
+/// [`MOST`](Services::MOST). As JSON it is an array of them, and what is no such array
 /// is refused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<Mapping>", into = "Vec<Mapping>")]
-pub struct Mappings(BTreeMap<MappingName, LocalTarget>);
+#[serde(try_from = "Vec<Service>", into = "Vec<Service>")]
+pub struct Services(BTreeMap<ServiceName, LocalTarget>);
 
-/// Why a list is not the mappings of a tunnel, or why one is not changed.
+/// Why a list is not the services of a tunnel, or why one is not changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MappingsError {
-    /// The name is another mapping's, which is this one.
-    Taken(Mapping),
+pub enum ServicesError {
+    /// The name is another service's, which is this one.
+    Taken(Service),
     /// There is none of this name.
-    Missing(MappingName),
+    Missing(ServiceName),
     /// There would be more than a tunnel has.
     Full,
 }
 
-impl Mappings {
+impl Services {
     /// The most that a tunnel has, so that what reports and records them is bounded.
     pub const MOST: usize = 64;
 
     /// Adds one whose name is new.
-    pub fn add(&mut self, mapping: Mapping) -> Result<(), MappingsError> {
-        if let Some(target) = self.0.get(&mapping.name) {
-            return Err(MappingsError::Taken(Mapping {
-                name: mapping.name,
+    pub fn add(&mut self, service: Service) -> Result<(), ServicesError> {
+        if let Some(target) = self.0.get(&service.name) {
+            return Err(ServicesError::Taken(Service {
+                name: service.name,
                 target: target.clone(),
             }));
         }
-        if self.0.len() >= Mappings::MOST {
-            return Err(MappingsError::Full);
+        if self.0.len() >= Services::MOST {
+            return Err(ServicesError::Full);
         }
-        self.0.insert(mapping.name, mapping.target);
+        self.0.insert(service.name, service.target);
         Ok(())
     }
 
     /// Gives one that is there another target, and returns the one it had.
-    pub fn change(&mut self, mapping: Mapping) -> Result<LocalTarget, MappingsError> {
-        match self.0.get_mut(&mapping.name) {
-            Some(target) => Ok(mem::replace(target, mapping.target)),
-            None => Err(MappingsError::Missing(mapping.name)),
+    pub fn change(&mut self, service: Service) -> Result<LocalTarget, ServicesError> {
+        match self.0.get_mut(&service.name) {
+            Some(target) => Ok(mem::replace(target, service.target)),
+            None => Err(ServicesError::Missing(service.name)),
         }
     }
 
     /// Removes one, and returns the target it had.
-    pub fn remove(&mut self, name: &MappingName) -> Result<LocalTarget, MappingsError> {
+    pub fn remove(&mut self, name: &ServiceName) -> Result<LocalTarget, ServicesError> {
         let removed = self.0.remove(name);
-        removed.ok_or_else(|| MappingsError::Missing(name.clone()))
+        removed.ok_or_else(|| ServicesError::Missing(name.clone()))
     }
 
-    /// The target of the mapping of this name, which need be no name of one.
+    /// The target of the service of this name, which need be no name of one.
     pub fn target(&self, name: &str) -> Option<&LocalTarget> {
         self.0.get(name)
     }
 
     /// Their names.
     pub fn names(&self) -> BTreeSet<String> {
-        self.0.keys().map(MappingName::to_string).collect()
+        self.0.keys().map(ServiceName::to_string).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -277,69 +277,69 @@ impl Mappings {
         self.0.is_empty()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = Mapping> + '_ {
-        self.0.iter().map(|(name, target)| Mapping {
+    pub fn iter(&self) -> impl Iterator<Item = Service> + '_ {
+        self.0.iter().map(|(name, target)| Service {
             name: name.clone(),
             target: target.clone(),
         })
     }
 }
 
-impl TryFrom<Vec<Mapping>> for Mappings {
-    type Error = MappingsError;
+impl TryFrom<Vec<Service>> for Services {
+    type Error = ServicesError;
 
-    fn try_from(all: Vec<Mapping>) -> Result<Mappings, MappingsError> {
-        let mut mappings = Mappings::default();
-        for mapping in all {
-            mappings.add(mapping)?;
+    fn try_from(all: Vec<Service>) -> Result<Services, ServicesError> {
+        let mut services = Services::default();
+        for service in all {
+            services.add(service)?;
         }
-        Ok(mappings)
+        Ok(services)
     }
 }
 
-impl From<Mappings> for Vec<Mapping> {
-    fn from(mappings: Mappings) -> Vec<Mapping> {
-        mappings.iter().collect()
+impl From<Services> for Vec<Service> {
+    fn from(services: Services) -> Vec<Service> {
+        services.iter().collect()
     }
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Copied {
-    Mapping(Mapping),
+    Service(Service),
     Other(IgnoredAny),
 }
 
-/// Reads a copy of a tunnel's mappings as far as it is one: what is no mapping of this
+/// Reads a copy of a tunnel's services as far as it is one: what is no service of this
 /// release is none, and stops nobody from reading the rest.
-pub(crate) fn copy<'de, D: Deserializer<'de>>(copy: D) -> Result<Mappings, D::Error> {
+pub(crate) fn copy<'de, D: Deserializer<'de>>(copy: D) -> Result<Services, D::Error> {
     let copy = Vec::<Copied>::deserialize(copy)?;
-    let mut mappings = Mappings::default();
+    let mut services = Services::default();
     for copied in copy {
-        if let Copied::Mapping(mapping) = copied {
+        if let Copied::Service(service) = copied {
             // Nor is the second of a name, or one past the most.
-            let _ = mappings.add(mapping);
+            let _ = services.add(service);
         }
     }
-    Ok(mappings)
+    Ok(services)
 }
 
-impl fmt::Display for Mapping {
+impl fmt::Display for Service {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}  {}", self.name, self.target)
     }
 }
 
-impl fmt::Display for MappingsError {
+impl fmt::Display for ServicesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MappingsError::Taken(Mapping { name, target }) => {
-                write!(f, "there is a mapping {name} already, to {target}")
+            ServicesError::Taken(Service { name, target }) => {
+                write!(f, "there is a service {name} already, to {target}")
             }
-            MappingsError::Missing(name) => write!(f, "there is no mapping {name}"),
-            MappingsError::Full => write!(f, "a tunnel has at most {} mappings", Mappings::MOST),
+            ServicesError::Missing(name) => write!(f, "there is no service {name}"),
+            ServicesError::Full => write!(f, "a tunnel has at most {} services", Services::MOST),
         }
     }
 }
 
-impl std::error::Error for MappingsError {}
+impl std::error::Error for ServicesError {}

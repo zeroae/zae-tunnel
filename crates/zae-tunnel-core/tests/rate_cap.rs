@@ -669,16 +669,16 @@ fn the_tunnel_layers_own_messages_wait_for_no_cap() {
     let grant = tunnel::broker().sign(&cores.grant_for("db"));
     cores.further_grant(&grant).unwrap();
     cores.run();
-    let mapping = "db".into();
-    assert_eq!(cores.client.events, [TunnelEvent::Granted { mapping }]);
+    let service = "db".into();
+    assert_eq!(cores.client.events, [TunnelEvent::Granted { service }]);
     assert_eq!(cores.now, now);
 
     let core = &mut cores.agent.tunnel;
-    core.refuse(two_cores::time(now), stream, Refusal::MappingUnknown)
+    core.refuse(two_cores::time(now), stream, Refusal::ServiceUnknown)
         .unwrap();
     cores.agent.poll(now);
     cores.run();
-    let reason = Refusal::MappingUnknown;
+    let reason = Refusal::ServiceUnknown;
     assert_eq!(
         cores.client.events[1..],
         [TunnelEvent::Refused { stream, reason }]

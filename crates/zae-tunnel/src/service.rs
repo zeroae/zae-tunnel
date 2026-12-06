@@ -1,54 +1,54 @@
-//! The mappings of the tunnels that are registered on this box, which a person at the box
+//! The services of the tunnels that are registered on this box, which a person at the box
 //! decides.
 
 use std::{collections::BTreeSet, fmt};
 
 use clap::{Subcommand, ValueEnum};
 use zae_tunnel_agent::{FindError, OwnListError, Registration, Tunnels};
-use zae_tunnel_types::{LocalTarget, Mapping, MappingName, Mappings, MappingsError, TunnelId};
+use zae_tunnel_types::{LocalTarget, Service, ServiceName, Services, ServicesError, TunnelId};
 
 use crate::plain as printable;
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Add a mapping to a tunnel of this box
+    /// Add a service to a tunnel of this box
     Add {
         #[command(flatten)]
-        mapping: Named,
+        service: Named,
         #[arg(help = TARGET)]
         target: LocalTarget,
     },
-    /// Give a mapping another target
+    /// Give a service another target
     Change {
         #[command(flatten)]
-        mapping: Named,
+        service: Named,
         #[arg(help = TARGET)]
         target: LocalTarget,
     },
-    /// Remove a mapping from a tunnel
+    /// Remove a service from a tunnel
     Remove {
         #[command(flatten)]
-        mapping: Named,
+        service: Named,
     },
-    /// Turn plain access to a mapping on or off
+    /// Turn plain access to a service on or off
     ///
     /// Plain access skips the encryption and the grant. A plain session is what AWS's own
-    /// client opens, as with `aws ssm start-session`. While plain access to a mapping is
+    /// client opens, as with `aws ssm start-session`. While plain access to a service is
     /// on, AWS can read and alter what such a session carries to it, and whoever your AWS
     /// account lets start a session to this box reaches its target. It is off until you
-    /// turn it on here, and off again for a mapping that is removed. Nothing else turns it
+    /// turn it on here, and off again for a service that is removed. Nothing else turns it
     /// on.
     ///
     /// A session that the deployment's own session document starts leads to the one
-    /// mapping with plain access. Where several have it, a session names one by its
+    /// service with plain access. Where several have it, a session names one by its
     /// target: `portNumber`, and `host` where that is not this box, as in AWS's documents
     /// AWS-StartPortForwardingSession and AWS-StartPortForwardingSessionToRemoteHost.
     PlainAccess {
         #[command(flatten)]
-        mapping: Named,
+        service: Named,
         switch: Switch,
     },
-    /// List the tunnels of this box and their mappings
+    /// List the tunnels of this box and their services
     List {
         /// The tunnel's name, for that one alone
         tunnel: Option<String>,
@@ -68,9 +68,9 @@ pub enum Switch {
 pub struct Named {
     /// The tunnel's name
     tunnel: String,
-    /// The mapping's name: up to 63 lower case letters and digits, with single hyphens
+    /// The service's name: up to 63 lower case letters and digits, with single hyphens
     /// between them
-    name: MappingName,
+    name: ServiceName,
 }
 
 /// Runs a command, and returns what it says or the error to print. `runs` says whether the
@@ -85,24 +85,24 @@ pub fn run(
         false => "To serve it: zae-tunnel run",
     };
     match command {
-        Commands::Add { mapping, target } => {
-            let Named { tunnel, name } = mapping;
+        Commands::Add { service, target } => {
+            let Named { tunnel, name } = service;
             let added = change(tunnels, &tunnel, |all| all.add(with(&name, &target)));
             added.map_err(|failed| match failed {
                 Failed::Taken(why) => format!(
-                    "{why}\nTo change it: zae-tunnel mapping change {tunnel} {name} {target}"
+                    "{why}\nTo change it: zae-tunnel service change {tunnel} {name} {target}"
                 ),
                 failed => failed.to_string(),
             })?;
             let next = next();
             Ok(format!("Added {name} to {tunnel}, to {target}.\n{next}"))
         }
-        Commands::Change { mapping, target } => {
-            let Named { tunnel, name } = mapping;
+        Commands::Change { service, target } => {
+            let Named { tunnel, name } = service;
             let changed = change(tunnels, &tunnel, |all| all.change(with(&name, &target)));
             let before = changed.map_err(|failed| match failed {
                 Failed::Missing(why) => {
-                    format!("{why}\nTo add it: zae-tunnel mapping add {tunnel} {name} {target}")
+                    format!("{why}\nTo add it: zae-tunnel service add {tunnel} {name} {target}")
                 }
                 failed => failed.to_string(),
             })?;
@@ -115,16 +115,16 @@ pub fn run(
                 "Changed {name} of {tunnel} from {before} to {target}.{plain}\n{next}"
             ))
         }
-        Commands::Remove { mapping } => {
-            let Named { tunnel, name } = mapping;
+        Commands::Remove { service } => {
+            let Named { tunnel, name } = service;
             let removed = change(tunnels, &tunnel, |all| all.remove(&name));
             let before = removed.map_err(|failed| failed.to_string())?;
             Ok(format!(
                 "Removed {name} from {tunnel}, which led to {before}."
             ))
         }
-        Commands::PlainAccess { mapping, switch } => {
-            let Named { tunnel, name } = mapping;
+        Commands::PlainAccess { service, switch } => {
+            let Named { tunnel, name } = service;
             let on = matches!(switch, Switch::On);
             let set = set_plain(tunnels, &tunnel, &name, on);
             let target = set.map_err(|failed| failed.to_string())?;
@@ -134,7 +134,7 @@ pub fn run(
             let several = match plain(tunnels, &tunnel)?.len() {
                 1 => String::new(),
                 count => format!(
-                    "{count} mappings of {tunnel} have plain access: a plain session has to \
+                    "{count} services of {tunnel} have plain access: a plain session has to \
                      name one by the port of its target.\n"
                 ),
             };
@@ -143,7 +143,7 @@ pub fn run(
                 "Plain access to {name} of {tunnel} is on. It skips the encryption and the \
                  grant: AWS can read and alter what a plain session carries, and whoever your \
                  AWS account lets start a session to this box reaches {target}.\n{several}\
-                 To turn it off: zae-tunnel mapping plain-access {tunnel} {name} off\n{next}"
+                 To turn it off: zae-tunnel service plain-access {tunnel} {name} off\n{next}"
             ))
         }
         Commands::List { tunnel: None } => list(tunnels),
@@ -161,14 +161,14 @@ pub fn run(
     }
 }
 
-fn with(name: &MappingName, target: &LocalTarget) -> Mapping {
-    Mapping {
+fn with(name: &ServiceName, target: &LocalTarget) -> Service {
+    Service {
         name: name.clone(),
         target: target.clone(),
     }
 }
 
-/// Why a mapping is not added, changed or removed, in words for a person.
+/// Why a service is not added, changed or removed, in words for a person.
 enum Failed {
     /// Its name is another's.
     Taken(String),
@@ -177,55 +177,55 @@ enum Failed {
     Other(String),
 }
 
-/// Changes the mappings of the tunnel that a person calls this.
+/// Changes the services of the tunnel that a person calls this.
 fn change<T>(
     tunnels: &Tunnels,
     tunnel: &str,
-    change: impl FnOnce(&mut Mappings) -> Result<T, MappingsError>,
+    change: impl FnOnce(&mut Services) -> Result<T, ServicesError>,
 ) -> Result<T, Failed> {
     let (id, _) = tunnels.find(tunnel)?;
-    let changed = tunnels.mappings(&id).change(change);
+    let changed = tunnels.services(&id).change(change);
     changed.map_err(|error| failed(tunnel, error))
 }
 
-/// Turns plain access to a mapping on or off, and gives the mapping's target.
+/// Turns plain access to a service on or off, and gives the service's target.
 fn set_plain(
     tunnels: &Tunnels,
     tunnel: &str,
-    name: &MappingName,
+    name: &ServiceName,
     on: bool,
 ) -> Result<LocalTarget, Failed> {
     let (id, _) = tunnels.find(tunnel)?;
-    let set = tunnels.mappings(&id).set_plain(name, on);
+    let set = tunnels.services(&id).set_plain(name, on);
     set.map_err(|error| failed(tunnel, error))
 }
 
-/// The mappings that have plain access, of the tunnel that a person calls this.
-fn plain(tunnels: &Tunnels, tunnel: &str) -> Result<BTreeSet<MappingName>, String> {
+/// The services that have plain access, of the tunnel that a person calls this.
+fn plain(tunnels: &Tunnels, tunnel: &str) -> Result<BTreeSet<ServiceName>, String> {
     let (id, _) = tunnels
         .find(tunnel)
         .map_err(|error| Failed::from(error).to_string())?;
-    let plain = tunnels.mappings(&id).read_plain();
+    let plain = tunnels.services(&id).read_plain();
     plain.map_err(|error| error.to_string())
 }
 
 fn failed(tunnel: &str, error: OwnListError) -> Failed {
     match error {
-        OwnListError::Refused(MappingsError::Taken(Mapping { name, target })) => Failed::Taken(
-            format!("{tunnel} has a mapping {name} already, to {target}"),
+        OwnListError::Refused(ServicesError::Taken(Service { name, target })) => Failed::Taken(
+            format!("{tunnel} has a service {name} already, to {target}"),
         ),
-        OwnListError::Refused(MappingsError::Missing(name)) => {
-            Failed::Missing(format!("{tunnel} has no mapping {name}"))
+        OwnListError::Refused(ServicesError::Missing(name)) => {
+            Failed::Missing(format!("{tunnel} has no service {name}"))
         }
         OwnListError::Refused(error) => Failed::Other(error.to_string()),
         OwnListError::Unreadable(why) => Failed::Other(format!(
-            "nothing is changed: {why}\nMend the file, or remove it to start with no mappings."
+            "nothing is changed: {why}\nMend the file, or remove it to start with no services."
         )),
         OwnListError::Files(error) => Failed::Other(format!("nothing is changed: {error}")),
     }
 }
 
-/// Every tunnel of this box with its mappings, by name.
+/// Every tunnel of this box with its services, by name.
 fn list(tunnels: &Tunnels) -> Result<String, String> {
     let kept = tunnels.list().map_err(|error| error.to_string())?;
     if kept.is_empty() {
@@ -258,12 +258,12 @@ fn list(tunnels: &Tunnels) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
-/// One tunnel with its mappings.
+/// One tunnel with its services.
 fn listed(tunnels: &Tunnels, id: &TunnelId, heading: String) -> Vec<String> {
     let mut all = vec![heading];
-    let list = tunnels.mappings(id);
+    let list = tunnels.services(id);
     match list.read().and_then(|all| Ok((all, list.read_plain()?))) {
-        Ok((mappings, plain)) => all.extend(with_plain(&mappings, &plain)),
+        Ok((services, plain)) => all.extend(with_plain(&services, &plain)),
         Err(error) => all.push(format!("  not readable: {error}")),
     }
     all
@@ -284,7 +284,7 @@ impl From<FindError> for Failed {
                 format!("{error}\nSay which by its id in place of its name:{ids}")
             }
             FindError::None(_) => {
-                format!("{error}\nTo see those that are: zae-tunnel mapping list")
+                format!("{error}\nTo see those that are: zae-tunnel service list")
             }
             FindError::Files(_) => error.to_string(),
         })
@@ -298,20 +298,20 @@ impl fmt::Display for Failed {
     }
 }
 
-/// What is said of mappings, each on a line.
-pub fn lines(mappings: &Mappings) -> Vec<String> {
-    with_plain(mappings, &BTreeSet::new())
+/// What is said of services, each on a line.
+pub fn lines(services: &Services) -> Vec<String> {
+    with_plain(services, &BTreeSet::new())
 }
 
 /// Likewise, where some have plain access.
-fn with_plain(mappings: &Mappings, plain: &BTreeSet<MappingName>) -> Vec<String> {
-    let line = |it: Mapping| match plain.contains(&it.name) {
+fn with_plain(services: &Services, plain: &BTreeSet<ServiceName>) -> Vec<String> {
+    let line = |it: Service| match plain.contains(&it.name) {
         true => format!("  {it}  plain access"),
         false => format!("  {it}"),
     };
-    let lines: Vec<_> = mappings.iter().map(line).collect();
+    let lines: Vec<_> = services.iter().map(line).collect();
     match lines.is_empty() {
-        true => vec!["  no mappings".into()],
+        true => vec!["  no services".into()],
         false => lines,
     }
 }

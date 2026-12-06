@@ -722,28 +722,28 @@ async fn a_code_is_not_shown_at_a_terminal() {
     assert!(!screen.contains(&code[..8]), "{screen:?}");
 }
 
-/// Runs `zae-tunnel mapping`.
-async fn mapping(aws: &Aws, home: &Path, arguments: &[&str]) -> Run {
-    let arguments = [&["mapping"], arguments].concat();
+/// Runs `zae-tunnel service`.
+async fn service(aws: &Aws, home: &Path, arguments: &[&str]) -> Run {
+    let arguments = [&["service"], arguments].concat();
     with_input(program(aws, home, &arguments), "").await
 }
 
 /// What such a run says when it succeeds.
 async fn said(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
-    let run = mapping(aws, home, arguments).await;
+    let run = service(aws, home, arguments).await;
     assert!(run.succeeded && run.stderr.is_empty(), "{run:?}");
     run.stdout
 }
 
 /// What such a run says when it fails.
 async fn refused(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
-    let run = mapping(aws, home, arguments).await;
+    let run = service(aws, home, arguments).await;
     assert!(!run.succeeded && run.stdout.is_empty(), "{run:?}");
     run.stderr
 }
 
 #[tokio::test]
-async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
+async fn a_person_at_the_box_adds_changes_lists_and_removes_services() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
@@ -770,7 +770,7 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
     );
     assert_eq!(
         said(&aws, home, &["list"]).await,
-        "desk\n  no mappings\nhome\n  six  [::1]:80\n  web  nas:9090\n"
+        "desk\n  no services\nhome\n  six  [::1]:80\n  web  nas:9090\n"
     );
     assert_eq!(
         said(&aws, home, &["list", "home"]).await,
@@ -788,16 +788,16 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
     // What cannot be done changes nothing, and says what can.
     assert_eq!(
         refused(&aws, home, &["add", "home", "six", "81"]).await,
-        "home has a mapping six already, to [::1]:80\n\
-         To change it: zae-tunnel mapping change home six 127.0.0.1:81\n"
+        "home has a service six already, to [::1]:80\n\
+         To change it: zae-tunnel service change home six 127.0.0.1:81\n"
     );
     assert_eq!(
         refused(&aws, home, &["change", "home", "web", "81"]).await,
-        "home has no mapping web\nTo add it: zae-tunnel mapping add home web 127.0.0.1:81\n"
+        "home has no service web\nTo add it: zae-tunnel service add home web 127.0.0.1:81\n"
     );
     assert_eq!(
         refused(&aws, home, &["remove", "home", "web"]).await,
-        "home has no mapping web\n"
+        "home has no service web\n"
     );
     for arguments in [
         &["add", "shed", "web", "8080"][..],
@@ -808,19 +808,19 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_mappings() {
         assert_eq!(
             refused(&aws, home, arguments).await,
             "no tunnel named shed is registered on this box\n\
-             To see those that are: zae-tunnel mapping list\n"
+             To see those that are: zae-tunnel service list\n"
         );
     }
     assert_eq!(
         said(&aws, home, &["list"]).await,
-        "desk\n  no mappings\nhome\n  six  [::1]:80\n"
+        "desk\n  no services\nhome\n  six  [::1]:80\n"
     );
     // Nothing of it is asked of anybody.
     assert_eq!(aws.state().asked.len(), asked);
 }
 
 #[tokio::test]
-async fn a_person_at_the_box_turns_plain_access_to_one_mapping_on_and_off() {
+async fn a_person_at_the_box_turns_plain_access_to_one_service_on_and_off() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
@@ -838,7 +838,7 @@ async fn a_person_at_the_box_turns_plain_access_to_one_mapping_on_and_off() {
             "Plain access to echo of home is on. It skips the encryption and the grant: AWS \
              can read and alter what a plain session carries, and whoever your AWS account \
              lets start a session to this box reaches 127.0.0.1:9000.\n\
-             To turn it off: zae-tunnel mapping plain-access home echo off\n{next}"
+             To turn it off: zae-tunnel service plain-access home echo off\n{next}"
         )
     );
     let on = "home\n  echo  127.0.0.1:9000  plain access\n  web  127.0.0.1:8080\n";
@@ -857,7 +857,7 @@ async fn a_person_at_the_box_turns_plain_access_to_one_mapping_on_and_off() {
     );
     // Then the deployment's own document names neither.
     let two = said(&aws, home, &["plain-access", "home", "web", "on"]).await;
-    let says = "2 mappings of home have plain access: a plain session has to name one by the \
+    let says = "2 services of home have plain access: a plain session has to name one by the \
                 port of its target.\n";
     assert!(two.contains(says), "{two}");
     said(&aws, home, &["plain-access", "home", "web", "off"]).await;
@@ -872,7 +872,7 @@ async fn a_person_at_the_box_turns_plain_access_to_one_mapping_on_and_off() {
 
     assert_eq!(
         refused(&aws, home, &["plain-access", "home", "ssh", "on"]).await,
-        "home has no mapping ssh\n"
+        "home has no service ssh\n"
     );
     for arguments in [
         &["plain-access", "home", "web"][..],
@@ -916,7 +916,7 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     for at in (0..64).step_by(8) {
         let names: Vec<_> = (at..at + 8).map(|at| format!("m{at}")).collect();
         let runs = names.iter().map(|name| {
-            let arguments = ["mapping", "add", "home", name, "8080"];
+            let arguments = ["service", "add", "home", name, "8080"];
             program(&aws, home, &arguments).spawn().unwrap()
         });
         for run in runs.collect::<Vec<_>>() {
@@ -926,7 +926,7 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     }
     assert_eq!(
         refused(&aws, home, &["add", "home", "one-more", "8080"]).await,
-        "a tunnel has at most 64 mappings\n"
+        "a tunnel has at most 64 services\n"
     );
     // None of those at the same time was lost.
     let listed = said(&aws, home, &["list"]).await;
@@ -953,16 +953,16 @@ async fn two_tunnels_of_one_name_on_a_box_are_told_apart_by_their_ids() {
     said(&aws, home, &["add", "id-of-yours", "web", "8080"]).await;
     assert_eq!(
         said(&aws, home, &["list"]).await,
-        "home (id-of-mine)\n  no mappings\nhome (id-of-yours)\n  web  127.0.0.1:8080\n"
+        "home (id-of-mine)\n  no services\nhome (id-of-yours)\n  web  127.0.0.1:8080\n"
     );
     assert_eq!(
         said(&aws, home, &["list", "id-of-mine"]).await,
-        "home (id-of-mine)\n  no mappings\n"
+        "home (id-of-mine)\n  no services\n"
     );
 }
 
 #[tokio::test]
-async fn a_mapping_that_is_added_while_the_agent_runs_is_reported_with_no_restart() {
+async fn a_service_that_is_added_while_the_agent_runs_is_reported_with_no_restart() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), TUNNEL, "home").await;
@@ -979,7 +979,7 @@ async fn a_mapping_that_is_added_while_the_agent_runs_is_reported_with_no_restar
     aws.until("it is reported", |state| {
         let web = serde_json::json!([{"name": "web", "host": "127.0.0.1", "port": 8080}]);
         let reports = state.asked("POST report");
-        reports.iter().any(|it| it.body["mappings"] == web)
+        reports.iter().any(|it| it.body["services"] == web)
     })
     .await;
     agent.program.kill().await.unwrap();
@@ -994,7 +994,7 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
     register(&aws, home, TUNNEL, "home").await;
     register(&aws, home, "id-of-desk", "desk").await;
     said(&aws, home, &["add", "home", "web", "8080"]).await;
-    let file = home.join("tunnels").join(TUNNEL).join("mappings.json");
+    let file = home.join("tunnels").join(TUNNEL).join("services.json");
     let broken = fs::read_to_string(&file)
         .unwrap()
         .replace("web", "We\\u001bb");
@@ -1008,10 +1008,10 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
         let why = refused(&aws, home, arguments).await;
 
         assert!(why.starts_with("nothing is changed: "), "{why}");
-        assert!(why.contains("mappings.json"), "{why}");
-        assert!(why.contains("a mapping's name is"), "{why}");
+        assert!(why.contains("services.json"), "{why}");
+        assert!(why.contains("a service's name is"), "{why}");
         assert!(
-            why.ends_with("\nMend the file, or remove it to start with no mappings.\n"),
+            why.ends_with("\nMend the file, or remove it to start with no services.\n"),
             "{why}"
         );
         assert!(!why.contains('\u{1b}'), "{why}");
@@ -1019,7 +1019,7 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
     }
     let listed = said(&aws, home, &["list"]).await;
     assert!(
-        listed.starts_with("desk\n  no mappings\nhome\n  not readable: "),
+        listed.starts_with("desk\n  no services\nhome\n  not readable: "),
         "{listed}"
     );
 }

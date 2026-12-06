@@ -10,7 +10,7 @@ These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for
 | `code-used.jsonl`     | A registration with a code that was used                                                                                                                                                                                        |
 | `online.jsonl`        | A run of the agent with one tunnel                                                                                                                                                                                              |
 | `session.jsonl`       | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
-| `report.jsonl`        | A report to the broker of a tunnel with one mapping                                                                                                                                                                             |
+| `report.jsonl`        | A report to the broker of a tunnel with one service                                                                                                                                                                             |
 | `deregister.jsonl`    | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
 | `key-changed.jsonl`   | AWS taking the public half of a node's new key, as the node asks with its old key                                                                                                                                               |
 | `key-not-taken.jsonl` | AWS refusing the credentials of a node asked for with the key it had before AWS took another                                                                                                                                    |
@@ -34,7 +34,7 @@ ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel r
 
 # The tunnel's name is the one its code was for. The port is in the recording, and in the
 # tests that read it.
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel mapping add home web 8080
+ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service add home web 8080
 
 # Ctrl+C after it prints that the tunnel is online and `zae-tunnel tunnels` no longer
 # says that it is not registered yet.

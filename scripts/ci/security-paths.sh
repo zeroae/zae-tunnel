@@ -39,7 +39,7 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 
 # Access decisions: who may register, start, resume, end or remove, and whose a tunnel is.
 # Grants: the broker mints them (sessions.rs) with keys in KMS. The agent's core checks
-# each grant, checks that the client holds the grant's key, and checks the mapping each
+# each grant, checks that the client holds the grant's key, and checks the service each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
 # broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience.
@@ -75,10 +75,10 @@ sign-in           crates/zae-tunnel-broker/src/lib.rs
 sign-in           crates/zae-tunnel-broker/src/caller.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts
 
-plain-access      crates/zae-tunnel-agent/src/mappings.rs
+plain-access      crates/zae-tunnel-agent/src/services.rs
 plain-access      crates/zae-tunnel-agent/src/plain.rs
 plain-access      crates/zae-tunnel-agent/src/server.rs
-plain-access      crates/zae-tunnel/src/mapping.rs
+plain-access      crates/zae-tunnel/src/service.rs
 plain-access      crates/zae-tunnel-core/src/arrival.rs
 plain-access      crates/zae-tunnel-native/src/plain.rs
 

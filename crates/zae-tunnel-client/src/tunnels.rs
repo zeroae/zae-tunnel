@@ -5,7 +5,7 @@ use std::{fmt, time::Duration};
 use ::http::Method;
 use serde::Deserialize;
 use serde_json::json;
-use zae_tunnel_types::{MappingName, Removal, Target, Tunnel, TunnelName};
+use zae_tunnel_types::{Removal, ServiceName, Target, Tunnel, TunnelName};
 
 use crate::{Client, Error};
 
@@ -65,7 +65,7 @@ impl Client {
         Ok(code)
     }
 
-    /// The person's tunnels, by name, each with its mappings as its box last reported
+    /// The person's tunnels, by name, each with its services as its box last reported
     /// them.
     pub async fn tunnels(&self) -> Result<Vec<Tunnel>, Error> {
         let Listed { tunnels } = self.0.caller.call(Method::GET, "/tunnels", None).await?;
@@ -74,7 +74,7 @@ impl Client {
 
     /// Removes a tunnel of the person's, by its name. Its sessions end, whoever has them,
     /// its box can register it no more, and its name is free. A tunnel that the person
-    /// does not have is [`Error::NoSuchMapping`].
+    /// does not have is [`Error::NoSuchService`].
     pub async fn remove(&self, name: &str) -> Result<(), Error> {
         let tunnel: TunnelName = name
             .parse()
@@ -88,7 +88,7 @@ impl Client {
         Ok(())
     }
 
-    /// Asks whether the person has a mapping, which starts no session.
+    /// Asks whether the person has a service, which starts no session.
     pub(crate) async fn check(&self, target: &Target) -> Result<(), Error> {
         let _: Target = self
             .0
@@ -99,15 +99,15 @@ impl Client {
     }
 }
 
-/// A mapping, by its tunnel's name and its own.
-pub(crate) fn target(tunnel: &str, mapping: &str) -> Result<Target, Error> {
+/// A service, by its tunnel's name and its own.
+pub(crate) fn target(tunnel: &str, service: &str) -> Result<Target, Error> {
     let invalid = |name: &str, why: String| Error::InvalidName(format!("{name:?}: {why}"));
     Ok(Target {
         tunnel: tunnel
             .parse::<TunnelName>()
             .map_err(|error| invalid(tunnel, error.to_string()))?,
-        mapping: mapping
-            .parse::<MappingName>()
-            .map_err(|error| invalid(mapping, error.to_string()))?,
+        service: service
+            .parse::<ServiceName>()
+            .map_err(|error| invalid(service, error.to_string()))?,
     })
 }

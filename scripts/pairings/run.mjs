@@ -11,7 +11,7 @@
 //
 // 1. downloads AWS's agent and client at the versions given;
 // 2. registers a fresh tunnel for our agent, as the examples do, with plain access on
-//    for the test app's echo and HTTP mappings;
+//    for the test app's echo and HTTP services;
 // 3. runs AWS's agent in a container on this machine, registered with an activation of
 //    its own, as a managed node of the test deployment's account;
 // 4. reaches the echo and the HTTP service, one session each, in each pairing: our
@@ -268,8 +268,8 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
     );
     log(`registered ${name} as node ${ours}`);
     for (const service of SERVICES) {
-      await zae(box, "mapping", "add", name, service, String(ports[service]));
-      await zae(box, "mapping", "plain-access", name, service, "on");
+      await zae(box, "service", "add", name, service, String(ports[service]));
+      await zae(box, "service", "plain-access", name, service, "on");
     }
     const agent = start("agent", program("zae-tunnel"), ["run"], {
       env: env(box),

@@ -13,7 +13,7 @@ use zae_tunnel_test_app::content;
 
 use crate::{echo_line, named, tap::Tap};
 
-/// How long a check waits for what it waits for, at most: a stream to end, a mapping to
+/// How long a check waits for what it waits for, at most: a stream to end, a service to
 /// go. A grant of the test deployment runs out in two minutes, and the run gives each
 /// check a few minutes more than this (scripts/examples/full.mjs).
 const LONGEST: Duration = Duration::from_secs(300);
@@ -21,9 +21,9 @@ const LONGEST: Duration = Duration::from_secs(300);
 /// What the many streams came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Streams {
-    /// How many were open at once, to how many mappings.
+    /// How many were open at once, to how many services.
     pub streams: usize,
-    pub mappings: usize,
+    pub services: usize,
     /// How many bytes each sent, and how many of them came back as they were sent.
     pub bytes: usize,
     pub intact: usize,
@@ -36,14 +36,14 @@ impl Streams {
     }
 }
 
-/// Opens `count` streams at once, to two mappings to apps that send back what they get,
+/// Opens `count` streams at once, to two services to apps that send back what they get,
 /// each in turn, and has `bytes` echoed over each while all are open. One client, so one
 /// session, carries them all.
 pub async fn streams<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mappings: [&str; 2],
+    services: [&str; 2],
     count: usize,
     bytes: usize,
 ) -> Result<Streams, Error>
@@ -54,12 +54,12 @@ where
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
     // The first starts the session, which the rest then share.
-    let first = client.connect(tunnel, mappings[0]).await?;
+    let first = client.connect(tunnel, services[0]).await?;
     let mut opening = JoinSet::new();
     for index in 1..count {
         let (client, tunnel) = (client.clone(), tunnel.to_owned());
-        let mapping = mappings[index % 2].to_owned();
-        opening.spawn(async move { (index, client.connect(&tunnel, &mapping).await) });
+        let service = services[index % 2].to_owned();
+        opening.spawn(async move { (index, client.connect(&tunnel, &service).await) });
     }
     let mut open = vec![(0, first)];
     while let Some(opened) = opening.join_next().await {
@@ -89,7 +89,7 @@ where
     client.close().await;
     Ok(Streams {
         streams: count,
-        mappings: mappings.len(),
+        services: services.len(),
         bytes,
         intact,
         sessions: tap.sessions(),
@@ -100,8 +100,8 @@ impl fmt::Display for Streams {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "streams open at once: {}, to {} mappings",
-            self.streams, self.mappings
+            "streams open at once: {}, to {} services",
+            self.streams, self.services
         )?;
         writeln!(
             f,
@@ -134,7 +134,7 @@ pub async fn quiet<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     quiet: Duration,
 ) -> Result<Quiet, Error>
 where
@@ -143,7 +143,7 @@ where
 {
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
-    let mut stream = client.connect(tunnel, mapping).await?;
+    let mut stream = client.connect(tunnel, service).await?;
     echo_line(&mut stream, "before the quiet\n").await?;
     sleep(quiet).await;
     let after = echo_line(&mut stream, "after the quiet\n").await;
@@ -206,7 +206,7 @@ pub async fn lost<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     ready: impl FnOnce(),
 ) -> Result<Ended, Error>
 where
@@ -215,9 +215,9 @@ where
 {
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
-    let (after, with) = until_it_ends(&client, tunnel, mapping, ready).await?;
+    let (after, with) = until_it_ends(&client, tunnel, service, ready).await?;
     let next = async {
-        let mut stream = client.connect(tunnel, mapping).await?;
+        let mut stream = client.connect(tunnel, service).await?;
         echo_line(&mut stream, "the next connection\n").await
     };
     let next_works = next.await.is_ok();
@@ -237,7 +237,7 @@ pub async fn expired<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
 ) -> Result<Ended, Error>
 where
     F: Fn() -> T + Send + Sync + 'static,
@@ -246,7 +246,7 @@ where
     let tap = Tap::start(broker).await?;
     tap.withhold_grants(true);
     let client = Client::new(tap.url(), access_token)?;
-    let (after, with) = until_it_ends(&client, tunnel, mapping, || {}).await?;
+    let (after, with) = until_it_ends(&client, tunnel, service, || {}).await?;
     client.close().await;
     Ok(Ended {
         after,
@@ -261,10 +261,10 @@ where
 async fn until_it_ends(
     client: &Client,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     ready: impl FnOnce(),
 ) -> Result<(Duration, Option<Error>), Error> {
-    let mut stream = client.connect(tunnel, mapping).await?;
+    let mut stream = client.connect(tunnel, service).await?;
     echo_line(&mut stream, "the first\n").await?;
     ready();
     let began = Instant::now();
@@ -298,7 +298,7 @@ impl fmt::Display for Ended {
     }
 }
 
-/// What a stream to a mapping that the box removed came to.
+/// What a stream to a service that the box removed came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unknown {
     /// What the last stream that was tried ended with, if one did.
@@ -310,18 +310,18 @@ pub struct Unknown {
 
 impl Unknown {
     pub fn passed(&self) -> bool {
-        self.refused == Some(Error::Refused(Refusal::MappingUnknown)) && self.sessions == 1
+        self.refused == Some(Error::Refused(Refusal::ServiceUnknown)) && self.sessions == 1
     }
 }
 
-/// Holds a stream to a mapping, and calls `ready`: the box is then to remove the mapping.
+/// Holds a stream to a service, and calls `ready`: the box is then to remove the service.
 /// It opens another stream to it each second, in the same session, whose grant for it the
 /// agent still holds, until one is refused.
 pub async fn unknown<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     ready: impl FnOnce(),
 ) -> Result<Unknown, Error>
 where
@@ -330,14 +330,14 @@ where
 {
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
-    let mut first = client.connect(tunnel, mapping).await?;
+    let mut first = client.connect(tunnel, service).await?;
     echo_line(&mut first, "the first\n").await?;
     ready();
     let trying = async {
         loop {
             sleep(Duration::from_secs(1)).await;
             let tried = async {
-                let mut stream = client.connect(tunnel, mapping).await?;
+                let mut stream = client.connect(tunnel, service).await?;
                 echo_line(&mut stream, "another\n").await
             };
             if let Err(error) = tried.await {
@@ -374,7 +374,7 @@ pub async fn held<F, T>(
     broker: &str,
     access_token: F,
     tunnel: &str,
-    mapping: &str,
+    service: &str,
     ready: impl FnOnce(),
     wake: impl Future<Output = ()>,
 ) -> Result<Woken, Error>
@@ -384,7 +384,7 @@ where
 {
     let tap = Tap::start(broker).await?;
     let client = Client::new(tap.url(), access_token)?;
-    let mut stream = client.connect(tunnel, mapping).await?;
+    let mut stream = client.connect(tunnel, service).await?;
     echo_line(&mut stream, "before\n").await?;
     ready();
     wake.await;

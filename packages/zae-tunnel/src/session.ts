@@ -1,4 +1,4 @@
-// The session to a tunnel, which all streams to its mappings share
+// The session to a tunnel, which all streams to its services share
 // (crates/zae-tunnel-client/src/session.rs).
 
 import { type Caller, isThisMachine } from "./broker.js";
@@ -47,9 +47,9 @@ export class Session {
   #closing: Promise<void> | undefined;
   /** The broker says that the person does not have it. */
   #gone = false;
-  /** The mappings whose fresh grants are asked for. */
+  /** The services whose fresh grants are asked for. */
   #renewing = new Set<string>();
-  /** The further grants under way, by who asked for them and mapping. */
+  /** The further grants under way, by who asked for them and service. */
   #granting = new Map<Caller, Map<string, Promise<void>>>();
   /** No other client is to have it from now on. */
   #unshared = false;
@@ -87,7 +87,7 @@ export class Session {
   }
 
   /**
-   * Starts a session, with a grant for a mapping, as the person of a token. It is there
+   * Starts a session, with a grant for a service, as the person of a token. It is there
    * once the agent has let the client in.
    */
   static async start(
@@ -102,7 +102,7 @@ export class Session {
     try {
       started = await caller.callWith<Started>(token, "POST", "/sessions", {
         tunnel: target.tunnel,
-        mapping: target.mapping,
+        service: target.service,
         client_key: core.clientKey(),
         protocols: await protocols(),
       });
@@ -283,25 +283,25 @@ export class Session {
         return;
       case "event":
         if (happened.event.type === "grant_needed") {
-          this.#renew(happened.event.mapping);
+          this.#renew(happened.event.service);
         }
         return;
     }
   }
 
   /**
-   * Gives the agent a fresh grant for a mapping that a stream is open to. Where the
+   * Gives the agent a fresh grant for a service that a stream is open to. Where the
    * broker gives none, the core asks again. The stream moves nothing once the grant
    * ran out, and the box closes it a minute after it hears the client.
    */
-  async #renew(mapping: string): Promise<void> {
-    if (this.#renewing.has(mapping)) return;
-    this.#renewing.add(mapping);
+  async #renew(service: string): Promise<void> {
+    if (this.#renewing.has(service)) return;
+    this.#renewing.add(service);
     try {
-      for (const caller of this.#callers(mapping)) {
+      for (const caller of this.#callers(service)) {
         let grant: string;
         try {
-          grant = await this.#fetch(mapping, caller);
+          grant = await this.#fetch(service, caller);
         } catch {
           continue;
         }
@@ -311,7 +311,7 @@ export class Session {
       }
       // Where none gets one, the core asks again.
     } finally {
-      this.#renewing.delete(mapping);
+      this.#renewing.delete(service);
     }
   }
 
@@ -405,42 +405,42 @@ export class Session {
   }
 
   /**
-   * Has the agent hold a grant for a mapping, which a client asks for unless it holds
+   * Has the agent hold a grant for a service, which a client asks for unless it holds
    * one. Another client asks for its own.
    */
-  async granted(caller: Caller, mapping: string): Promise<void> {
+  async granted(caller: Caller, service: string): Promise<void> {
     if (this.#driver.ended !== undefined) {
       throw new TunnelError("session lost", words(this.#driver.ended));
     }
-    if (this.#driver.core.holdsGrant(mapping)) return;
+    if (this.#driver.core.holdsGrant(service)) return;
     let asked = this.#granting.get(caller);
     if (asked === undefined) {
       asked = new Map();
       this.#granting.set(caller, asked);
     }
-    let granting = asked.get(mapping);
+    let granting = asked.get(service);
     if (granting === undefined) {
       const ask = async () =>
-        this.ask(caller, await caller.accessToken(), mapping);
+        this.ask(caller, await caller.accessToken(), service);
       granting = ask().finally(() => {
-        asked.delete(mapping);
+        asked.delete(service);
         if (asked.size === 0) this.#granting.delete(caller);
       });
-      asked.set(mapping, granting);
+      asked.set(service, granting);
     }
     return granting;
   }
 
   /**
    * Asks the broker for a further grant as the person of a token, and gives it to the
-   * agent, unless that holds one for the mapping.
+   * agent, unless that holds one for the service.
    */
-  async ask(caller: Caller, token: string, mapping: string): Promise<void> {
-    const grant = await this.#fetch(mapping, caller, token);
+  async ask(caller: Caller, token: string, service: string): Promise<void> {
+    const grant = await this.#fetch(service, caller, token);
     if (this.#driver.ended !== undefined) {
       throw new TunnelError("session lost", words(this.#driver.ended));
     }
-    if (this.#driver.core.holdsGrant(mapping)) return;
+    if (this.#driver.core.holdsGrant(service)) return;
     try {
       await this.#driver.furtherGrant(grant);
     } catch (error) {
@@ -448,9 +448,9 @@ export class Session {
     }
   }
 
-  /** A further grant for a mapping, as the person of a token, or of the caller's. */
+  /** A further grant for a service, as the person of a token, or of the caller's. */
   async #fetch(
-    mapping: string,
+    service: string,
     caller: Caller,
     token?: string,
   ): Promise<string> {
@@ -458,30 +458,30 @@ export class Session {
       token ?? (await caller.accessToken()),
       "POST",
       "/grants",
-      { session: this.id, mapping },
+      { session: this.id, service },
     );
     if (typeof grant !== "string") throw unusable();
     return grant;
   }
 
-  /** Opens a stream of a use to a mapping that the agent holds a grant for. */
-  open(use: Use, mapping: string): DriverStream {
+  /** Opens a stream of a use to a service that the agent holds a grant for. */
+  open(use: Use, service: string): DriverStream {
     let stream: DriverStream;
     try {
-      stream = this.#driver.open(mapping);
+      stream = this.#driver.open(service);
     } catch (error) {
       throw notTaken(error);
     }
-    use.mapping = mapping;
+    use.service = service;
     this.#uses.set(stream.id, use);
     return stream;
   }
 
-  /** Those who have a stream to a mapping, each once. */
-  #callers(mapping: string): Caller[] {
+  /** Those who have a stream to a service, each once. */
+  #callers(service: string): Caller[] {
     const callers = new Set<Caller>();
     for (const use of this.#uses.values()) {
-      if (use.mapping === mapping) callers.add(use.kept.user.caller);
+      if (use.service === service) callers.add(use.kept.user.caller);
     }
     return [...callers];
   }
@@ -570,8 +570,8 @@ export class Kept {
 /** The use of a session, as of one of its streams. */
 export class Use {
   readonly kept: Kept;
-  /** The mapping of its stream, once it has one. */
-  mapping: string | undefined;
+  /** The service of its stream, once it has one. */
+  service: string | undefined;
   #release: (() => void) | undefined;
 
   constructor(kept: Kept, release: () => void) {
@@ -688,7 +688,7 @@ export async function terminate(
 function ended(event: Extract<CoreEvent, { type: "ended" }>): TunnelError {
   switch (event.name) {
     case "refused":
-      return TunnelError.refused(refusal(event.reason ?? "mapping_unknown"));
+      return TunnelError.refused(refusal(event.reason ?? "service_unknown"));
     case "tunnel offline":
       return new TunnelError("tunnel offline", "its agent does not answer");
     case "broker unreachable":

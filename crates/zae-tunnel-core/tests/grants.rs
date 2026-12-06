@@ -14,7 +14,7 @@ use zae_tunnel_core::{
 /// When the grant of the handshake ends, in milliseconds.
 const END: u64 = EXPIRES * 1000;
 
-/// The most mappings that a session holds a grant for: `GRANTS` in
+/// The most services that a session holds a grant for: `GRANTS` in
 /// `src/tunnel/agent.rs`.
 const GRANTS: usize = 256;
 
@@ -35,12 +35,12 @@ fn millis(duration: std::time::Duration) -> u64 {
 
 /// Opens a stream that the agent takes.
 #[track_caller]
-fn opened(cores: &mut TwoTunnels, mapping: &str) -> StreamId {
+fn opened(cores: &mut TwoTunnels, service: &str) -> StreamId {
     cores.agent.events.clear();
-    let stream = cores.client.open(cores.now, mapping).unwrap();
+    let stream = cores.client.open(cores.now, service).unwrap();
     cores.run();
-    let mapping = mapping.into();
-    assert_eq!(cores.agent.events, [Event::Opened { stream, mapping }]);
+    let service = service.into();
+    assert_eq!(cores.agent.events, [Event::Opened { stream, service }]);
     cores.agent.events.clear();
     stream
 }
@@ -60,9 +60,9 @@ fn expired(stream: StreamId) -> Event {
     }
 }
 
-/// Two cores whose client holds grants for two mappings, where the one for `db` lasts an
+/// Two cores whose client holds grants for two services, where the one for `db` lasts an
 /// hour longer, and a stream to each.
-fn two_mappings() -> (TwoTunnels, StreamId, StreamId) {
+fn two_services() -> (TwoTunnels, StreamId, StreamId) {
     let mut cores = TwoTunnels::open(Settings::default());
     let longer = Grant {
         expires: EXPIRES + 3600,
@@ -76,8 +76,8 @@ fn two_mappings() -> (TwoTunnels, StreamId, StreamId) {
 }
 
 #[test]
-fn the_agent_closes_a_mappings_streams_when_its_grant_runs_out_and_no_others() {
-    let (mut cores, web, db) = two_mappings();
+fn the_agent_closes_a_services_streams_when_its_grant_runs_out_and_no_others() {
+    let (mut cores, web, db) = two_services();
     let another = opened(&mut cores, "web");
     cores.agent.poll(END - 1);
     assert_eq!(cores.agent.events, []);
@@ -203,13 +203,13 @@ fn a_stream_that_the_client_is_done_with_leaves_its_place_when_its_grant_runs_ou
 }
 
 #[test]
-fn a_fresh_grant_for_the_mapping_keeps_its_streams_open_and_nothing_else_does() {
-    let (mut cores, web, _) = two_mappings();
+fn a_fresh_grant_for_the_service_keeps_its_streams_open_and_nothing_else_does() {
+    let (mut cores, web, _) = two_services();
     cores.now = END - 1_000;
-    let grant = |cores: &TwoTunnels, mapping: &str, expires| {
+    let grant = |cores: &TwoTunnels, service: &str, expires| {
         broker().sign(&Grant {
             expires,
-            ..cores.grant_for(mapping)
+            ..cores.grant_for(service)
         })
     };
     let others = [
@@ -219,8 +219,8 @@ fn a_fresh_grant_for_the_mapping_keeps_its_streams_open_and_nothing_else_does() 
         ("db", EXPIRES + 7200),
         ("other", EXPIRES + 7200),
     ];
-    for (mapping, expires) in others {
-        let grant = grant(&cores, mapping, expires);
+    for (service, expires) in others {
+        let grant = grant(&cores, service, expires);
         cores.further_grant(&grant).unwrap();
         cores.run();
     }
@@ -301,7 +301,7 @@ fn an_agents_clock_that_steps_back_makes_no_grant_last_longer() {
     cores.further_grant(&same).unwrap();
     cores.run();
     let refused = Event::GrantRefused {
-        mapping: "web".into(),
+        service: "web".into(),
         reason: Refusal::GrantExpired,
     };
     assert_eq!(cores.client.events, [refused]);
@@ -312,7 +312,7 @@ fn an_agents_clock_that_steps_back_makes_no_grant_last_longer() {
 
 #[test]
 fn an_agent_asks_to_be_called_when_a_grant_runs_out() {
-    let (mut cores, _, _) = two_mappings();
+    let (mut cores, _, _) = two_services();
     cores.agent.poll(END - 1);
     assert_eq!(cores.agent.next_call, Some(END));
     cores.agent.poll(END);
@@ -322,9 +322,9 @@ fn an_agent_asks_to_be_called_when_a_grant_runs_out() {
 
 const MINUTE: u64 = 60_000;
 
-fn needed(mapping: &str) -> Event {
-    let mapping = mapping.into();
-    Event::GrantNeeded { mapping }
+fn needed(service: &str) -> Event {
+    let service = service.into();
+    Event::GrantNeeded { service }
 }
 
 /// Lets time pass up to this one, and calls each core when it wants to be.
@@ -341,12 +341,12 @@ fn pass(cores: &mut TwoTunnels, until: u64) {
     panic!("it goes on and on");
 }
 
-/// The client's driver has the broker's fresh grant for a mapping, which holds for an
+/// The client's driver has the broker's fresh grant for a service, which holds for an
 /// hour, and hands it over.
-fn renew(cores: &mut TwoTunnels, mapping: &str) {
+fn renew(cores: &mut TwoTunnels, service: &str) {
     let fresh = Grant {
         expires: cores.now / 1000 + 3600,
-        ..cores.grant_for(mapping)
+        ..cores.grant_for(service)
     };
     cores.further_grant(&broker().sign(&fresh)).unwrap();
     cores.run();
@@ -457,8 +457,8 @@ fn a_grant_whose_held_streams_are_gone_leaves_its_place_to_another() {
     cores.further_grant(&broker().sign(&grant)).unwrap();
     cores.run();
 
-    let mapping = one_more;
-    assert_eq!(cores.client.events, [Event::Granted { mapping }]);
+    let service = one_more;
+    assert_eq!(cores.client.events, [Event::Granted { service }]);
     assert_eq!(cores.agent.events, []);
 }
 
@@ -475,8 +475,8 @@ fn a_client_asks_for_a_fresh_grant_before_the_last_runs_out_while_a_stream_uses_
 
         cores.client.events.clear();
         renew(&mut cores, "web");
-        let mapping = "web".into();
-        assert_eq!(cores.client.events, [Event::Granted { mapping }]);
+        let service = "web".into();
+        assert_eq!(cores.client.events, [Event::Granted { service }]);
         cores.client.events.clear();
     }
     assert!(cores.now > END + 60 * MINUTE);
@@ -487,9 +487,9 @@ fn a_client_asks_for_a_fresh_grant_before_the_last_runs_out_while_a_stream_uses_
 }
 
 #[test]
-fn nothing_is_renewed_while_no_stream_is_open_to_the_mapping() {
+fn nothing_is_renewed_while_no_stream_is_open_to_the_service() {
     let mut cores = TwoTunnels::open(Settings::default());
-    // Streams to another mapping are none to this one.
+    // Streams to another service are none to this one.
     let longer = Grant {
         expires: EXPIRES + 100 * 3600,
         ..cores.grant_for("db")
@@ -640,9 +640,9 @@ fn a_client_whose_clock_is_wrong_does_not_ask_over_and_over() {
                 let fresh = broker().sign(&fresh);
                 cores.client.further_grant(wrong(now), &fresh).unwrap();
                 exchange(&mut cores, wrong(now), now);
-                let mapping = "web".into();
-                assert_eq!(cores.client.events, [Event::Granted { mapping }]);
-                // One for another mapping changes nothing about it.
+                let service = "web".into();
+                assert_eq!(cores.client.events, [Event::Granted { service }]);
+                // One for another service changes nothing about it.
                 let other = broker().sign(&cores.grant_for("db"));
                 cores.client.further_grant(wrong(now), &other).unwrap();
                 exchange(&mut cores, wrong(now), now);

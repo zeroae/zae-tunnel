@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{Mappings, TunnelId};
+use crate::{Services, TunnelId};
 
 /// What a tunnel's agent reports of it to the broker, signed with the AWS identity of
 /// the tunnel's managed node.
@@ -17,8 +17,8 @@ pub struct TunnelReport {
     pub public_key: PublicKey,
     /// What the agent can encrypt a session with, the best first.
     pub protocols: Vec<Protocol>,
-    /// The mappings that the box has, all of them.
-    pub mappings: Mappings,
+    /// The services that the box has, all of them.
+    pub services: Services,
     /// When it was sent, in milliseconds since 1970 by the box's clock. Of two reports of
     /// a tunnel the later has more, so one that comes late does not take the place of a
     /// newer one.

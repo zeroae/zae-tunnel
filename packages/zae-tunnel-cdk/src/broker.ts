@@ -298,9 +298,9 @@ export class Broker extends Construct {
         schemaVersion: "1.0",
         description: "A zae-tunnel session",
         sessionType: "Port",
-        // The port means nothing: a stream names its mapping to the agent, which
+        // The port means nothing: a stream names its service to the agent, which
         // decides. A literal leaves the caller no parameter to set. The agent takes
-        // the port 1 of a plain session for the one mapping with plain access.
+        // the port 1 of a plain session for the one service with plain access.
         properties: { type: "LocalPortForwarding", portNumber: "1" },
       },
     });

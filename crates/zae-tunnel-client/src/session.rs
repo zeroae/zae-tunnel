@@ -1,4 +1,4 @@
-//! The session to a tunnel, which all streams to its mappings share.
+//! The session to a tunnel, which all streams to its services share.
 
 use std::{
     fmt,
@@ -22,7 +22,7 @@ use zae_tunnel_native::{
     driver::{self, Driver, GrantError, Happened, Link, Stream},
 };
 use zae_tunnel_types::{
-    FurtherGrant, GrantRequest, KnownSession, MappingName, ResumedSession, SessionId,
+    FurtherGrant, GrantRequest, KnownSession, ResumedSession, ServiceName, SessionId,
     SessionRequest, StartedSession, Target,
 };
 
@@ -57,7 +57,7 @@ pub(crate) struct Session {
 
 /// What a stream uses a session for, as long as a program has the stream.
 pub(crate) struct Use {
-    mapping: MappingName,
+    service: ServiceName,
     /// Who opened it, and calls the broker for it.
     caller: Arc<Caller>,
     /// Who else may call the broker for the session.
@@ -71,38 +71,38 @@ impl Drop for Use {
 }
 
 impl Session {
-    /// Has the agent hold a grant for a mapping.
+    /// Has the agent hold a grant for a service.
     pub(crate) async fn granted(
         self: &Arc<Session>,
         client: &Client,
-        mapping: &MappingName,
+        service: &ServiceName,
     ) -> Result<(), Error> {
-        let held = || self.link.holds_grant(mapping.as_str());
+        let held = || self.link.holds_grant(service.as_str());
         if held() {
             return Ok(());
         }
         let ask = || {
-            let (session, client, mapping) = (self.clone(), client.clone(), mapping.clone());
+            let (session, client, service) = (self.clone(), client.clone(), service.clone());
             async move {
                 let token = client.access_token().await?;
-                session.ask(&client, &token, mapping).await
+                session.ask(&client, &token, service).await
             }
         };
-        let key = (self.id.clone(), mapping.clone());
+        let key = (self.id.clone(), service.clone());
         let granted = client.0.grants.get(key, |()| held(), ask).await;
         granted.unwrap_or_else(|| Err(stopped()))
     }
 
     /// Asks the broker for a further grant, and gives it to the agent, unless that holds
-    /// one for the mapping.
+    /// one for the service.
     pub(crate) async fn ask(
         &self,
         client: &Client,
         token: &AccessToken,
-        mapping: MappingName,
+        service: ServiceName,
     ) -> Result<(), Error> {
-        let grant = self.fetch(&client.0.caller, token, &mapping).await?;
-        if self.link.holds_grant(mapping.as_str()) {
+        let grant = self.fetch(&client.0.caller, token, &service).await?;
+        if self.link.holds_grant(service.as_str()) {
             return Ok(());
         }
         let given = self.link.further_grant(&grant).await;
@@ -117,11 +117,11 @@ impl Session {
         &self,
         caller: &Caller,
         token: &AccessToken,
-        mapping: &MappingName,
+        service: &ServiceName,
     ) -> Result<String, Error> {
         let request = GrantRequest {
             session: self.id.clone(),
-            mapping: mapping.clone(),
+            service: service.clone(),
         };
         let FurtherGrant { grant } = caller
             .call_with(token, Method::POST, "/grants", Some(json!(request)))
@@ -129,14 +129,14 @@ impl Session {
         Ok(grant)
     }
 
-    /// Gives the agent a fresh grant for a mapping, where one of those who have a stream to
+    /// Gives the agent a fresh grant for a service, where one of those who have a stream to
     /// it gets one. Where none does, the core asks again.
-    async fn renew(&self, mapping: &str) {
-        for caller in self.callers(mapping) {
+    async fn renew(&self, service: &str) {
+        for caller in self.callers(service) {
             let fetched = async {
                 let token = caller.access_token().await?;
-                let mapping = mapping.parse().map_err(|_| stopped())?;
-                self.fetch(&caller, &token, &mapping).await
+                let service = service.parse().map_err(|_| stopped())?;
+                self.fetch(&caller, &token, &service).await
             };
             if let Ok(grant) = fetched.await {
                 // Its answer is the core's to act on.
@@ -146,8 +146,8 @@ impl Session {
         }
     }
 
-    /// Those who have a stream to a mapping, each once.
-    fn callers(&self, mapping: &str) -> Vec<Arc<Caller>> {
+    /// Those who have a stream to a service, each once.
+    fn callers(&self, service: &str) -> Vec<Arc<Caller>> {
         let mut callers: Vec<Arc<Caller>> = Vec::new();
         for its_use in self
             .uses
@@ -159,7 +159,7 @@ impl Session {
                 continue;
             };
             let known = |it: &Arc<Caller>| Arc::ptr_eq(it, &its_use.caller);
-            if its_use.mapping.as_str() == mapping && !callers.iter().any(known) {
+            if its_use.service.as_str() == service && !callers.iter().any(known) {
                 callers.push(its_use.caller.clone());
             }
         }
@@ -195,16 +195,16 @@ impl Session {
         self.rate_caps.cap(&self.link);
     }
 
-    /// Opens a stream of a client's to a mapping that the agent holds a grant for.
+    /// Opens a stream of a client's to a service that the agent holds a grant for.
     pub(crate) fn open(
         &self,
         client: &Client,
-        mapping: &MappingName,
+        service: &ServiceName,
     ) -> Result<(Stream, Arc<Use>), Error> {
         let caller = &client.0.caller;
         self.life.held_by(caller);
         let its_use = Arc::new(Use {
-            mapping: mapping.clone(),
+            service: service.clone(),
             caller: caller.clone(),
             life: self.life.clone(),
         });
@@ -213,7 +213,7 @@ impl Session {
         uses.retain(|known| known.strong_count() > 0);
         uses.push(Arc::downgrade(&its_use));
         drop(uses);
-        let stream = self.link.open(mapping.as_str()).map_err(not_taken)?;
+        let stream = self.link.open(service.as_str()).map_err(not_taken)?;
         Ok((stream, its_use))
     }
 }
@@ -231,8 +231,8 @@ impl fmt::Debug for Session {
 }
 
 impl Client {
-    /// The session to a mapping's tunnel. If the client has none, it joins that of another
-    /// client of the person's, or starts one, with a grant for the mapping.
+    /// The session to a service's tunnel. If the client has none, it joins that of another
+    /// client of the person's, or starts one, with a grant for the service.
     pub(crate) async fn session(&self, target: &Target) -> Result<Using, Error> {
         let join = || {
             let (client, target) = (self.clone(), target.clone());
@@ -241,7 +241,7 @@ impl Client {
                 let _starting = starting;
                 let joined = client.join(&target).await;
                 let kept = joined.map(|session| client.keep(session));
-                kept.map_err(|why| (target.mapping, why))
+                kept.map_err(|why| (target.service, why))
             }
         };
         let goes_on = |kept: &Arc<Kept>| kept.goes_on();
@@ -251,20 +251,20 @@ impl Client {
             }
             let sessions = &self.0.sessions;
             let joined = sessions.get(target.tunnel.clone(), goes_on, join).await;
-            match joined.unwrap_or_else(|| Err((target.mapping.clone(), stopped()))) {
+            match joined.unwrap_or_else(|| Err((target.service.clone(), stopped()))) {
                 Ok(kept) => {
                     if let Some(using) = kept.using() {
                         return Ok(using);
                     }
                 }
-                // It is true of the mapping that somebody else wanted.
-                Err((mapping, Error::NoSuchMapping(_))) if mapping != target.mapping => {}
+                // It is true of the service that somebody else wanted.
+                Err((service, Error::NoSuchService(_))) if service != target.service => {}
                 Err((_, why)) => return Err(why),
             }
         }
     }
 
-    /// Starts a session, with a grant for a mapping, when its turn has come. It is there
+    /// Starts a session, with a grant for a service, when its turn has come. It is there
     /// once the agent has let the client in, and lasts while it is kept, or one of its
     /// streams.
     pub(crate) async fn start(
@@ -299,7 +299,7 @@ impl Client {
         match &opened {
             Ok(_) => turn.opened(),
             // Nothing was started, for a reason that is not the tunnel's.
-            Err(Error::SignInNeeded(_) | Error::NoSuchMapping(_)) => {}
+            Err(Error::SignInNeeded(_) | Error::NoSuchService(_)) => {}
             Err(_) => turn.ended(),
         }
         let (id, driver, socket) = opened?;
@@ -440,9 +440,9 @@ impl Carried {
             match connection.next(&mut driver).await {
                 Happened::Unused => driver.close(),
                 Happened::Ended(_) => break,
-                Happened::Event(Event::GrantNeeded { mapping }) => {
+                Happened::Event(Event::GrantNeeded { service }) => {
                     if let Some(session) = self.session.upgrade() {
-                        tokio::spawn(async move { session.renew(&mapping).await });
+                        tokio::spawn(async move { session.renew(&service).await });
                     }
                 }
                 Happened::Event(_) | Happened::Opened { .. } | Happened::Reconnect => {}

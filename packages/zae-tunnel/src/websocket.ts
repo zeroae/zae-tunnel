@@ -1,4 +1,4 @@
-// The `WebSocket` stand-in: a WebSocket to the app that a mapping leads to, over a
+// The `WebSocket` stand-in: a WebSocket to the app that a service leads to, over a
 // stream of its own, in plain HTTP/1.1 (crates/zae-tunnel-http). It behaves as the
 // browser's does, as far as its interface says.
 
@@ -41,7 +41,7 @@ function closeEvent(code: number, reason: string, wasClean: boolean): Event {
   return Object.assign(new Event("close"), { code, reason, wasClean });
 }
 
-/** The class of a mapping's stand-in, whose WebSockets each open a stream. */
+/** The class of a service's stand-in, whose WebSockets each open a stream. */
 export function webSocketClass(
   open: () => Promise<DriverStream>,
 ): typeof TunnelWebSocket {

@@ -165,7 +165,7 @@ mod tests {
              path, so the program cannot start from it"
         );
         // The whole command is 260 letters at most, in Windows' own count.
-        let longest = format!(r"C:\{}\zae-tunnel.exe", "é".repeat(226));
+        let longest = format!(r"C:\{}\zae-tunnel.exe", "é".repeat(228));
         assert_eq!(command(&longest, set).unwrap().encode_utf16().count(), 260);
         let longer = longest.replace("é\\", "éé\\");
         assert!(

@@ -117,7 +117,7 @@ async fn a_transfer_goes_on_after_a_network_that_carries_nothing_for_a_while() {
 #[tokio::test]
 async fn a_client_asks_again_for_another_connection_until_there_is_one() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     assert!(answers(&mut stream).await);
 
@@ -143,7 +143,7 @@ async fn a_client_asks_again_for_another_connection_until_there_is_one() {
 async fn a_client_asks_again_for_another_connection_after_the_broker_does_not_take_its_token() {
     for status in [401, 403] {
         let ends = Ends::start().await;
-        ends.maps_to_app("echo").await;
+        ends.add_app_service("echo").await;
         let mut stream = ends.client.connect("home", "echo").await.unwrap();
         assert!(answers(&mut stream).await);
 
@@ -162,7 +162,7 @@ async fn a_client_asks_again_for_another_connection_after_the_broker_does_not_ta
 #[tokio::test]
 async fn a_session_that_the_broker_does_not_have_any_more_is_lost_and_a_fresh_one_starts() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     assert!(answers(&mut stream).await);
 
@@ -182,7 +182,7 @@ async fn a_session_that_the_broker_does_not_have_any_more_is_lost_and_a_fresh_on
 #[tokio::test]
 async fn the_broker_ends_a_session_that_is_over_when_its_client_asks_to_resume_it() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     assert!(answers(&mut stream).await);
 
@@ -222,7 +222,7 @@ async fn a_session_ended_from_outside_loses_a_listeners_connections_and_the_port
 #[tokio::test]
 async fn a_client_that_nobody_uses_makes_no_call() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let listener = listen(&ends.client, "echo").await;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     assert!(answers(&mut stream).await);
@@ -258,7 +258,7 @@ fn terminated(ends: &Ends) -> Vec<String> {
 #[tokio::test]
 async fn a_session_ends_when_the_last_that_uses_it_is_dropped() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let client = ends.another_client();
     let listener = listen(&client, "echo").await;
     let mut stream = client.connect("home", "echo").await.unwrap();
@@ -274,13 +274,13 @@ async fn a_session_ends_when_the_last_that_uses_it_is_dropped() {
     ends.until("ended", |state| !state.terminated.is_empty())
         .await;
     assert_eq!(terminated(&ends), ["session-1"]);
-    assert!(ends.state().served().is_empty());
+    assert!(ends.state().service_at().is_empty());
 }
 
 #[tokio::test]
 async fn a_session_is_kept_no_longer_than_an_idle_limit_after_its_last_stream() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let client = ends.another_client().idle_limit(Duration::from_secs(1));
     let mut stream = client.connect("home", "echo").await.unwrap();
 
@@ -305,7 +305,7 @@ async fn a_session_is_kept_no_longer_than_an_idle_limit_after_its_last_stream() 
 #[tokio::test]
 async fn a_client_with_no_idle_limit_keeps_its_session_after_its_last_stream() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let client = ends.another_client();
     drop(client.connect("home", "echo").await.unwrap());
 
@@ -321,7 +321,7 @@ async fn a_client_with_no_idle_limit_keeps_its_session_after_its_last_stream() {
 async fn a_client_that_closes_has_ended_its_sessions_and_what_they_carried() {
     let ends = Ends::start().await;
     let app = app_of_ones_own(&ends).await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let reported = Reported::default();
     let options = reported.options();
     let listener = ends.client.listen("home", "own", options).await.unwrap();
@@ -338,7 +338,8 @@ async fn a_client_that_closes_has_ended_its_sessions_and_what_they_carried() {
     assert_eq!(end_of(&mut here).await, io::ErrorKind::ConnectionReset);
     assert_eq!(end_of(&mut there).await, io::ErrorKind::ConnectionReset);
     assert!(matches!(reported.all(1).await[..], [Error::SessionLost(_)]));
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
 
     // For good.
     let error = ends.client.connect("home", "echo").await.unwrap_err();
@@ -351,7 +352,7 @@ async fn a_client_that_closes_has_ended_its_sessions_and_what_they_carried() {
 #[tokio::test]
 async fn a_client_that_closes_leaves_a_session_to_the_others_that_have_it() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
     first.connect("home", "echo").await.unwrap();
     let mut stream = second.connect("home", "echo").await.unwrap();
@@ -369,7 +370,7 @@ async fn a_client_that_closes_leaves_a_session_to_the_others_that_have_it() {
 #[tokio::test]
 async fn a_shared_session_whose_starter_is_gone_is_resumed_and_ended_by_another_client() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let signed_out = Arc::new(AtomicBool::new(false));
     let out = signed_out.clone();
     let first = Client::new(ends.client.broker(), move || {
@@ -395,7 +396,8 @@ async fn a_shared_session_whose_starter_is_gone_is_resumed_and_ended_by_another_
     drop(stream);
     second.close().await;
     assert_eq!(terminated(&ends), ["session-1"]);
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
 }
 
 /// A client of a person's whose token comes to say that it is somebody else's.
@@ -416,7 +418,7 @@ fn turning(ends: &Ends, turned: Arc<AtomicBool>) -> Client {
 #[tokio::test]
 async fn a_shared_session_is_not_lost_while_the_broker_cannot_resume_it_for_now() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let turned = Arc::new(AtomicBool::new(false));
     let first = turning(&ends, turned.clone());
     first.connect("home", "echo").await.unwrap();
@@ -439,7 +441,7 @@ async fn a_shared_session_is_not_lost_while_the_broker_cannot_resume_it_for_now(
 #[tokio::test]
 async fn a_shared_session_is_asked_to_end_once_where_the_broker_refuses_for_a_reason_of_its_own() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let [first, second] = ["ann", "ann"].map(|person| ends.client_of(person));
     first.connect("home", "echo").await.unwrap();
     drop(second.connect("home", "echo").await.unwrap());
@@ -457,7 +459,7 @@ async fn a_shared_session_is_asked_to_end_once_where_the_broker_refuses_for_a_re
 #[tokio::test]
 async fn a_client_that_closes_ends_what_it_is_about_to_have() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     ends.state().unserved = true;
     let client = ends.another_client();
     let connecting = tokio::spawn({
@@ -493,7 +495,8 @@ async fn an_agent_whose_client_ends_the_session_closes_its_apps_connections() {
         unreachable!();
     };
     assert_eq!(why, "the session was ended");
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
 }
 
 #[tokio::test]
@@ -521,7 +524,7 @@ async fn an_agent_ends_a_session_whose_client_it_has_not_heard_from_for_long_eno
     settings.tunnel.away = unheard;
     let ends = Ends::with(settings).await;
     let app = app_of_ones_own(&ends).await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let listener = listen(&ends.client, "own").await;
     let (_here, mut there) = through(&listener, &app).await;
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
@@ -543,7 +546,8 @@ async fn an_agent_ends_a_session_whose_client_it_has_not_heard_from_for_long_eno
         unreachable!();
     };
     assert_eq!(why, "its client was not heard from for too long");
-    ends.until("free", |state| state.served().is_empty()).await;
+    ends.until("free", |state| state.service_at().is_empty())
+        .await;
 }
 
 fn ended(event: &Event) -> bool {
@@ -553,7 +557,7 @@ fn ended(event: &Event) -> bool {
 #[tokio::test]
 async fn a_session_that_was_started_and_did_not_open_is_ended() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     // The agent does not let the client in.
     ends.state().grant_holds = -3600;
 
@@ -579,7 +583,7 @@ async fn starts(ends: &Ends, connects: usize, connect: impl AsyncFn() -> Error) 
 #[tokio::test]
 async fn a_client_waits_twice_as_long_after_each_session_that_it_could_not_start() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
 
     let connect = async || ends.client.connect("home", "echo").await.unwrap_err();
     assert_eq!(starts(&ends, 4, connect).await, [0, 1, 3, 7]);
@@ -597,7 +601,7 @@ async fn a_client_waits_twice_as_long_after_each_session_that_it_could_not_start
 #[tokio::test]
 async fn the_clients_of_a_person_wait_together_and_for_one_tunnel() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
 
     // Each is made anew, as by a program that makes one for each thing it does.
     let connect = async || {
@@ -616,7 +620,7 @@ async fn the_clients_of_a_person_wait_together_and_for_one_tunnel() {
 #[tokio::test]
 async fn a_client_waits_after_a_session_that_was_short_lived_and_not_to_join_one() {
     let ends = Ends::start().await;
-    ends.maps_to_app("echo").await;
+    ends.add_app_service("echo").await;
     let client = ends.client_of("ann");
     let stream = client.connect("home", "echo").await.unwrap();
     ends.end_sessions();

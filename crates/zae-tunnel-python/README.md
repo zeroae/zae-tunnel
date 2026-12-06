@@ -17,7 +17,7 @@ async def main():
 asyncio.run(main())
 ```
 
-A `Client` takes the broker's URL and a function that returns a current access token. It **connects** to a mapping of a tunnel, which gives `asyncio`'s own `StreamReader` and `StreamWriter` to the app on the box, and it **listens** on a port of this machine that leads to a mapping, for software that knows nothing of any tunnel. It lists its person's tunnels and their mappings. The docstrings of `zae_tunnel` say the rest.
+A `Client` takes the broker's URL and a function that returns a current access token. It **connects** to a service of a tunnel, which gives `asyncio`'s own `StreamReader` and `StreamWriter` to the app on the box, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. It lists its person's tunnels and their services. The docstrings of `zae_tunnel` say the rest.
 
 The package is built for this machine with `scripts/build-python.sh <folder>`, into a folder that goes on Python's path; `examples/python/` is a program that uses it.
 

@@ -55,7 +55,7 @@ impl Reports {
         let id = record.id;
         let public_key = serde_dynamo::to_attribute_value(report.public_key);
         let protocols = serde_dynamo::to_attribute_value(&report.protocols);
-        let mappings = serde_dynamo::to_attribute_value(&report.mappings);
+        let services = serde_dynamo::to_attribute_value(&report.services);
         let written = self
             .dynamodb
             .update_item()
@@ -64,7 +64,7 @@ impl Reports {
             .key("sk", text(record.key.sk))
             .update_expression(
                 "SET kept = :node, public_key = :key, protocols = :protocols, \
-                 mappings = :mappings, reported = :sent",
+                 services = :services, reported = :sent",
             )
             // It may be another's since it was read, and a newer report may be there. One
             // as new is this one, of a call that the SDK makes again because its answer
@@ -79,7 +79,7 @@ impl Reports {
             .expression_attribute_values(":node", text(node.id()))
             .expression_attribute_values(":key", public_key.map_err(failed("a key"))?)
             .expression_attribute_values(":protocols", protocols.map_err(failed("protocols"))?)
-            .expression_attribute_values(":mappings", mappings.map_err(failed("mappings"))?)
+            .expression_attribute_values(":services", services.map_err(failed("services"))?)
             .expression_attribute_values(":sent", number(report.sent))
             .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld)
             .send()

@@ -1,4 +1,4 @@
-// A port of this machine that leads to a mapping (crates/zae-tunnel-client/src/listen.rs).
+// A port of this machine that leads to a service (crates/zae-tunnel-client/src/listen.rs).
 
 import type { Server, Socket } from "node:net";
 import type { Target } from "./client.js";
@@ -22,7 +22,7 @@ export interface ListenOptions {
   onError?: (error: TunnelError) => void;
 }
 
-/** A port of this machine that leads to a mapping, until it is closed. */
+/** A port of this machine that leads to a service, until it is closed. */
 export interface Listener {
   /** Where it listens. */
   readonly host: string;
@@ -31,7 +31,7 @@ export interface Listener {
   close(): Promise<void>;
 }
 
-/** Listens for connections to a mapping, each of which gets a stream of its own. */
+/** Listens for connections to a service, each of which gets a stream of its own. */
 export async function listen(
   target: Target,
   options: ListenOptions,

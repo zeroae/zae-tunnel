@@ -1,5 +1,5 @@
 // The package in a page, in headless Chromium: the page is on an origin of its own and
-// calls a stand-in for a deployment, whose box maps `http` to a stand-in for the test
+// calls a stand-in for a deployment, whose box has a service `http` at a stand-in for the test
 // app's HTTP service. There is no AWS.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -31,7 +31,7 @@ test("in a page, fetch gives the app's status, headers and streamed body, and ta
     async ({ broker, token }) => {
       const { Client } = await import("@zeroae/zae-tunnel");
       const client = new Client(broker, () => token);
-      const { fetch } = client.mapping("home", "http");
+      const { fetch } = client.service("home", "http");
       const hex = async (bytes) =>
         [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
           .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -86,14 +86,14 @@ test("in a page, fetch gives the app's status, headers and streamed body, and ta
   assert.equal(seen.report, seen.sent);
 });
 
-test("in a page, fetch follows a redirect within the mapping's origin as fetch does", async (t) => {
+test("in a page, fetch follows a redirect within the service's origin as fetch does", async (t) => {
   const { deployment, page } = await ends(t);
 
   const seen = await page.evaluate(
     async ({ broker, token }) => {
       const { Client } = await import("@zeroae/zae-tunnel");
       const client = new Client(broker, () => token);
-      const { fetch } = client.mapping("home", "http");
+      const { fetch } = client.service("home", "http");
       const failure = (asked) =>
         asked.then(
           () => "answered",
@@ -155,7 +155,7 @@ test("in a page, a WebSocket holds a live socket to the app", async (t) => {
     async ({ broker, token }) => {
       const { Client } = await import("@zeroae/zae-tunnel");
       const client = new Client(broker, () => token);
-      const { WebSocket } = client.mapping("home", "http");
+      const { WebSocket } = client.service("home", "http");
       const next = (target, type) =>
         new Promise((resolve) =>
           target.addEventListener(type, resolve, { once: true }),
@@ -201,7 +201,7 @@ test("in a page, a person's client that is closed has the broker end its session
     async ({ broker, token }) => {
       const { Client } = await import("@zeroae/zae-tunnel");
       const client = new Client(broker, () => token);
-      const { fetch, WebSocket } = client.mapping("home", "http");
+      const { fetch, WebSocket } = client.service("home", "http");
       await (await fetch("/source/10")).arrayBuffer();
       const socket = new WebSocket("/websocket");
       await new Promise((resolve) => socket.addEventListener("open", resolve));
@@ -226,7 +226,7 @@ test("the page opens the session's WebSocket itself, with no signed headers", as
     async ({ broker, token }) => {
       const { Client } = await import("@zeroae/zae-tunnel");
       const client = new Client(broker, () => token);
-      await (await client.mapping("home", "http").fetch("/source/10")).text();
+      await (await client.service("home", "http").fetch("/source/10")).text();
       await client.close();
     },
     { broker: deployment.url, token: TOKEN },
@@ -251,7 +251,7 @@ test("a tab ends its session 30 minutes after its last stream, unless the page s
       const { Client } = await import("@zeroae/zae-tunnel");
       const byDefault = new Client(broker, () => token);
       const shorter = new Client(broker, () => token, { idleLimit: 300 });
-      await (await shorter.mapping("home", "http").fetch("/source/10")).text();
+      await (await shorter.service("home", "http").fetch("/source/10")).text();
       await new Promise((resolve) => setTimeout(resolve, 1000));
       return [byDefault.idleLimit, shorter.idleLimit];
     },
@@ -272,7 +272,7 @@ test("in a page, the binding gives the core the browser's randomness and the rea
       const { Client } = await import("@zeroae/zae-tunnel");
       for (let tab = 0; tab < 2; tab += 1) {
         const client = new Client(broker, () => token);
-        const socket = new (client.mapping("home", "http").WebSocket)(
+        const socket = new (client.service("home", "http").WebSocket)(
           "/websocket",
         );
         await new Promise((resolve) =>
@@ -331,7 +331,7 @@ test("a page signs its person in with PKCE and an ordinary redirect, and gives t
     const signIn = new PageSignIn(broker);
     const completed = await signIn.complete();
     const client = new Client(broker, signIn.accessToken);
-    const response = await client.mapping("home", "http").fetch("/source/8");
+    const response = await client.service("home", "http").fetch("/source/8");
     await response.arrayBuffer();
     await client.close();
     return {

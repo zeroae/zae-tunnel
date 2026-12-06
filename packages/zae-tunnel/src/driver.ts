@@ -38,8 +38,8 @@ export type Happened =
         { type: "open" | "grant_keys_needed" | "grant_needed" }
       >;
     }
-  /** The other end opened a stream to this mapping. */
-  | { type: "opened"; stream: DriverStream; mapping: string }
+  /** The other end opened a stream to this service. */
+  | { type: "opened"; stream: DriverStream; service: string }
   /** The connection is lost, and another is wanted now. */
   | { type: "reconnect" }
   /** The session has ended, and so did its streams. */
@@ -171,7 +171,7 @@ export class Driver {
       case "opened": {
         const stream = new DriverStream(this, event.stream);
         this.#streams.set(event.stream, stream);
-        this.#happened({ type: "opened", stream, mapping: event.mapping });
+        this.#happened({ type: "opened", stream, service: event.service });
         return;
       }
       case "reconnect":
@@ -217,12 +217,12 @@ export class Driver {
     }
   }
 
-  /** Opens a stream to a mapping, which can be written to at once. */
-  open(mapping: string): DriverStream {
+  /** Opens a stream to a service, which can be written to at once. */
+  open(service: string): DriverStream {
     if (this.#freed || this.ended !== undefined) {
       throw new TunnelError("session lost", words(this.ended ?? "it ended"));
     }
-    const id = this.core.open(mapping);
+    const id = this.core.open(service);
     const stream = new DriverStream(this, id);
     this.#streams.set(id, stream);
     this.wake();

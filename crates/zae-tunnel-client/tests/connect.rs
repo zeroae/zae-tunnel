@@ -27,7 +27,7 @@ fn started(stream_url: &str) -> Value {
         "token": "the-sessions-token",
         "grant": concat!(
             "eyJhbGciOiJFUzI1NiIsImtpZCI6ImtleS0xIn0.",
-            "eyJhdWQiOiJ0dW5uZWwtMSIsIm1hcHBpbmciOiJ3ZWIiLCJzdWIiOiJvd25lci0xIiwiY25mIjp7Imp3",
+            "eyJhdWQiOiJ0dW5uZWwtMSIsInNlcnZpY2UiOiJ3ZWIiLCJzdWIiOiJvd25lci0xIiwiY25mIjp7Imp3",
             "ayI6eyJrdHkiOiJPS1AiLCJjcnYiOiJYMjU1MTkiLCJ4IjoiM3A3YmZYdDl3YlRUVzJIQzdPUTFOei1E",
             "UThoYmVHZE5yZngtRkctSUswOCJ9fSwicHJvdG9jb2wiOiJOb2lzZV9JS18yNTUxOV9DaGFDaGFQb2x5",
             "X1NIQTI1NiIsImV4cCI6MTc2NDYzNzIwMH0.",

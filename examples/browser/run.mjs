@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `node run.mjs <BROKER> <TUNNEL> <MAPPING> <BYTES>` serves the example's page at
+// `node run.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES>` serves the example's page at
 // http://localhost:8080/ and opens it in Chromium, where you sign in and the page runs:
 // it holds a WebSocket to the test app's `http` service while it receives and sends so
 // many bytes through `fetch`, and prints what it found. It exits with 1 when a checksum
@@ -80,7 +80,7 @@ export async function serve(port) {
 export async function runInBrowser({
   broker,
   tunnel,
-  mapping,
+  service,
   bytes,
   port = Number(new URL(ORIGIN).port),
   signIn,
@@ -103,7 +103,7 @@ export async function runInBrowser({
       page.waitForFunction(() => window.exampleReady === true, null, {
         timeout: 30_000,
       });
-    const settings = new URLSearchParams({ tunnel, mapping, bytes });
+    const settings = new URLSearchParams({ tunnel, service, bytes });
     await page.goto(`${origin}/?${settings}`);
     await ready();
     // The page takes no broker from its address.
@@ -151,21 +151,21 @@ export async function runInBrowser({
   }
 }
 
-async function main([broker, tunnel, mapping, count, ...rest]) {
+async function main([broker, tunnel, service, count, ...rest]) {
   const bytes = Number(count);
   if (
     rest.length > 0 ||
-    !mapping ||
+    !service ||
     !Number.isSafeInteger(bytes) ||
     bytes < 0
   ) {
-    console.error("usage: node run.mjs <BROKER> <TUNNEL> <MAPPING> <BYTES>");
+    console.error("usage: node run.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES>");
     return 2;
   }
   const { ok } = await runInBrowser({
     broker,
     tunnel,
-    mapping,
+    service,
     bytes,
     log: (line) => console.log(line),
   });

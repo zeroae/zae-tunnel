@@ -15,7 +15,7 @@ use zae_tunnel_native::{
     Connection, WebSocket,
     plain::{Arriving, Driver, Happened, Stream, carry},
 };
-use zae_tunnel_types::{LocalTarget, MappingName};
+use zae_tunnel_types::{LocalTarget, ServiceName};
 
 use crate::{
     AGENT_VERSION, Error, Event,
@@ -24,7 +24,7 @@ use crate::{
 };
 
 impl Server {
-    /// Serves a session whose document names a mapping that has plain access, until it
+    /// Serves a session whose document names a service that has plain access, until it
     /// ends. Its client may have a grant all the same.
     pub(crate) async fn serve_either<O, F>(
         &self,
@@ -51,12 +51,12 @@ impl Server {
         arriving.handle(arrival::Input::Connected { token: &token });
         let mut connection = self.connection(socket, &open, arriving.client_id());
 
-        let named = || self.list.plain_mapping(&started.properties);
+        let named = || self.list.plain_service(&started.properties);
         let mut look = self.looks();
         let away = sleep_until(self.first_look());
         let mut away = pin!(away);
         let mut over = pin!(over);
-        let mapping = loop {
+        let service = loop {
             let (why, ended_by_aws) = tokio::select! {
                 event = connection.next(&mut arriving) => match event {
                     arrival::Event::Speaks(Speaks::Plain) => break named(),
@@ -88,10 +88,10 @@ impl Server {
                 .await;
             return Ok(());
         };
-        match mapping {
-            Some(mapping) => {
+        match service {
+            Some(service) => {
                 let plain = arriving.into_plain();
-                self.serve_plain(started, mapping, plain, connection, over)
+                self.serve_plain(started, service, plain, connection, over)
                     .await;
             }
             // It waits no longer for a client to say what it has no grant for.
@@ -105,7 +105,7 @@ impl Server {
         Ok(())
     }
 
-    /// Serves a session with no tunnel layer for as long as its mapping has plain access,
+    /// Serves a session with no tunnel layer for as long as its service has plain access,
     /// over the channel of its connection and those after it, and while its client is
     /// heard from as often as one of a session with the tunnel layer has to be. AWS's
     /// client of now says nothing while it carries nothing, so a client that is quiet for
@@ -113,13 +113,13 @@ impl Server {
     async fn serve_plain(
         &self,
         started: Started,
-        mapping: MappingName,
+        service: ServiceName,
         mut driver: Driver,
         mut connection: Connection<'_>,
         over: impl Future<Output = ()> + Send,
     ) {
-        self.say(Event::PlainSessionOpen(mapping.as_str().to_owned()));
-        let target = || self.list.plain_target(&mapping, &started.properties);
+        self.say(Event::PlainSessionOpen(service.as_str().to_owned()));
+        let target = || self.list.plain_target(&service, &started.properties);
         let mut look = self.looks();
         let mut rate_cap = self.settings.configuration.rate_cap();
         driver.handle(plain::Input::RateCap(*rate_cap.borrow_and_update()));
@@ -157,7 +157,7 @@ impl Server {
         };
         let why = match &ended {
             Ended::By(error) => words(&error.to_string()),
-            Ended::NoPlainAccess => "its mapping has no plain access any more".into(),
+            Ended::NoPlainAccess => "its service has no plain access any more".into(),
             Ended::Unheard => UNHEARD.into(),
         };
         self.say(Event::SessionEnded(why));
@@ -186,7 +186,7 @@ enum Ended {
     Unheard,
 }
 
-/// Connects a stream to its session's mapping, and carries it until either closes it.
+/// Connects a stream to its session's service, and carries it until either closes it.
 async fn serve_stream(stream: Stream, target: LocalTarget) {
     if let Some(connection) = connect(&target).await {
         // Both ends know of an error.

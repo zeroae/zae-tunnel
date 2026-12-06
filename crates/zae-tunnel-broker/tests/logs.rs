@@ -45,7 +45,7 @@ async fn no_registration_code_no_signature_and_nothing_that_opens_a_session_is_l
     deployment.reported(ALICE, "desk", &node).await;
     let request = json!({
         "tunnel": "desk",
-        "mapping": "web",
+        "service": "web",
         "client_key": jwk(TUNNEL_X),
         "protocols": [NOISE],
     });
@@ -67,7 +67,7 @@ async fn no_registration_code_no_signature_and_nothing_that_opens_a_session_is_l
         "tunnel": code.tunnel,
         "public_key": jwk(TUNNEL_X),
         "protocols": [NOISE],
-        "mappings": [],
+        "services": [],
         "sent": 1,
     });
     let node = "mi-0123456789abcdef0";

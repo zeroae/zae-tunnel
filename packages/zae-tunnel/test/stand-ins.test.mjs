@@ -1,5 +1,5 @@
 // The `fetch` and `WebSocket` stand-ins in Node, against a stand-in for a deployment
-// whose box maps `http` to a stand-in for the test app's HTTP service. A page has the
+// whose box has a service `http` at a stand-in for the test app's HTTP service. A page has the
 // same, in headless Chromium (browser.test.mjs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,7 +29,7 @@ async function bytesOf(body) {
 
 test("fetch gives the app's status, headers and streamed body", async (t) => {
   const { client } = await ends(t);
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
 
   const response = await fetch("/source/1000000");
 
@@ -46,7 +46,7 @@ test("fetch gives the app's status, headers and streamed body", async (t) => {
 
 test("fetch sends the request's method, headers and body, whole or streamed", async (t) => {
   const { client } = await ends(t);
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
 
   const asked = await fetch("http://app.example:8080/request?a=1", {
     method: "PUT",
@@ -85,9 +85,9 @@ test("fetch sends the request's method, headers and body, whole or streamed", as
   assert.equal(await streamed.text(), report(sent));
 });
 
-test("fetch follows a redirect within the mapping's origin by default", async (t) => {
+test("fetch follows a redirect within the service's origin by default", async (t) => {
   const { client } = await ends(t);
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
 
   const response = await fetch("/redirect/302?to=/request%3Fb%3D2");
 
@@ -121,7 +121,7 @@ test("fetch follows a redirect within the mapping's origin by default", async (t
 
 test("a redirect keeps or drops the method and body as the Fetch standard says", async (t) => {
   const { client } = await ends(t);
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
   const seenAfter = async (status, method, body = "hello") => {
     const response = await fetch(`/redirect/${status}?to=/request`, {
       method,
@@ -179,7 +179,7 @@ test("a redirect keeps or drops the method and body as the Fetch standard says",
 
 test('redirect "error" rejects on a redirect, and "manual" gives it as the app sent it', async (t) => {
   const { client } = await ends(t);
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
 
   await assert.rejects(
     fetch("/redirect/302?to=/request", { redirect: "error" }),
@@ -210,9 +210,9 @@ test('redirect "error" rejects on a redirect, and "manual" gives it as the app s
   assert.equal(await nowhere.text(), "moved\n");
 });
 
-test("a redirect out of the mapping's origin, or past 20, fails as fetch does", async (t) => {
+test("a redirect out of the service's origin, or past 20, fails as fetch does", async (t) => {
   const { client } = await ends(t);
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
   const to = (location) =>
     fetch(`/redirect/302?to=${encodeURIComponent(location)}`);
 
@@ -258,7 +258,7 @@ const next = (target, type) =>
 
 test("a WebSocket holds a live socket to the app", async (t) => {
   const { app, client } = await ends(t);
-  const { WebSocket } = client.mapping("home", "http");
+  const { WebSocket } = client.service("home", "http");
 
   const socket = new WebSocket("/websocket?a=1");
   assert.equal(socket.readyState, WebSocket.CONNECTING);
@@ -292,11 +292,11 @@ test("a WebSocket holds a live socket to the app", async (t) => {
 test("what fails reaches the app by its name, through either stand-in", async (t) => {
   const { client } = await ends(t);
 
-  // The box has no mapping of that name.
-  const ghost = client.mapping("home", "ghost");
+  // The box has no service of that name.
+  const ghost = client.service("home", "ghost");
   await assert.rejects(ghost.fetch("/"), {
     name: "refused",
-    refusal: "mapping unknown",
+    refusal: "service unknown",
   });
   const refused = new ghost.WebSocket("/websocket");
   // Both in one turn, as a browser fires them.
@@ -309,12 +309,12 @@ test("what fails reaches the app by its name, through either stand-in", async (t
   assert.equal(closed.wasClean, false);
   assert.equal(refused.readyState, refused.CLOSED);
 
-  await assert.rejects(client.mapping("a home", "http").fetch("/"), {
+  await assert.rejects(client.service("a home", "http").fetch("/"), {
     name: "invalid name",
   });
 
   // The app answers a WebSocket's request with a response of its own.
-  const { WebSocket } = client.mapping("home", "http");
+  const { WebSocket } = client.service("home", "http");
   const unopened = new WebSocket("/no-websocket-here");
   assert.equal((await next(unopened, "error")).error.status, 404);
 });
@@ -324,7 +324,7 @@ const sleep = (millis) => new Promise((resolve) => setTimeout(resolve, millis));
 test("a session ends once its last stream has been closed for the idle limit", async (t) => {
   const { deployment, client } = await ends(t, { idleLimit: 300 });
   assert.equal(client.idleLimit, 300);
-  const { fetch, WebSocket } = client.mapping("home", "http");
+  const { fetch, WebSocket } = client.service("home", "http");
 
   const socket = new WebSocket("/websocket");
   await next(socket, "open");
@@ -349,7 +349,7 @@ test("in Node a session has no idle limit unless the app gives one", async (t) =
   const { deployment, client } = await ends(t);
   assert.equal(client.idleLimit, null);
   await (
-    await client.mapping("home", "http").fetch("/source/10")
+    await client.service("home", "http").fetch("/source/10")
   ).arrayBuffer();
   await sleep(500);
   assert.deepEqual(deployment.asked["/terminate"], []);
@@ -361,7 +361,7 @@ test("in Node a session has no idle limit unless the app gives one", async (t) =
 
 test("a fetch aborted while its stream opens lets go of the stream, and the idle limit still ends the session", async (t) => {
   const { deployment, client } = await ends(t, { idleLimit: 300 });
-  const { fetch } = client.mapping("home", "http");
+  const { fetch } = client.service("home", "http");
 
   const abort = new AbortController();
   const asked = fetch("/source/10", { signal: abort.signal });
@@ -375,7 +375,7 @@ test("a fetch aborted while its stream opens lets go of the stream, and the idle
 
 test("a WebSocket closed with a reason and no code closes with 1000, as a browser's does", async (t) => {
   const { client } = await ends(t);
-  const { WebSocket } = client.mapping("home", "http");
+  const { WebSocket } = client.service("home", "http");
   const socket = new WebSocket("/websocket");
   await next(socket, "open");
 

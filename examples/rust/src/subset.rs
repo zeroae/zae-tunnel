@@ -22,7 +22,7 @@ const APART: Duration = Duration::from_millis(100);
 /// What a small echo sends.
 const SMALL: &[u8] = b"a small echo\n";
 
-/// What the short subset saw: one client, one session, streams to three mappings at once.
+/// What the short subset saw: one client, one session, streams to three services at once.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Subset {
     /// How many sessions the broker was asked for.
@@ -47,10 +47,10 @@ impl Subset {
     }
 }
 
-/// Echoes a known payload through a mapping to the test app's `echo`, then sends so many
+/// Echoes a known payload through a service at the test app's `echo`, then sends so many
 /// bytes of the test app's content to its `sink` while as many come from its `source`,
 /// and times small echoes until both are done. All of it goes over one client, so one
-/// session carries streams to the three mappings at once.
+/// session carries streams to the three services at once.
 pub async fn subset<F, T>(
     broker: &str,
     access_token: F,

@@ -226,7 +226,7 @@ fn an_end_that_does_not_read_still_hears_what_the_other_acknowledges() {
 
 /// A message of AWS's service, which has no payload. Any message does for the rest
 /// of its header.
-fn service(like: &Bytes, kind: &str) -> Bytes {
+fn from_aws(like: &Bytes, kind: &str) -> Bytes {
     let mut message = forge(like, 0, b"").to_vec();
     message[4..36].copy_from_slice(format!("{kind:32}").as_bytes());
     message[112..116].fill(0);
@@ -239,7 +239,7 @@ fn paused(end: End) -> (TwoCores, Bytes) {
     assert_eq!(cores.write(end, b"before, "), 8);
     let lost = take_message(&mut cores, end);
     let now = cores.now;
-    let pause = service(&lost, "pause_publication");
+    let pause = from_aws(&lost, "pause_publication");
     cores.core(end).handle(now, Input::Message(pause));
     (cores, lost)
 }
@@ -256,7 +256,7 @@ fn an_end_that_is_paused_sends_nothing_until_publication_starts() {
         assert!(sent(&mut cores, end).is_empty());
 
         let now = cores.now;
-        let start = service(&lost, "start_publication");
+        let start = from_aws(&lost, "start_publication");
         cores.core(end).handle(now, Input::Message(start));
         let next = sequence(&lost) + 1;
         assert_eq!(sent(&mut cores, end), [next - 1, next]);
@@ -276,7 +276,7 @@ fn an_end_that_is_paused_takes_a_window_and_no_more() {
         // The message that was lost is one of the window's 1,024.
         assert_eq!(taken, 1023 * 1024);
         let now = cores.now;
-        let start = service(&lost, "start_publication");
+        let start = from_aws(&lost, "start_publication");
         cores.core(end).handle(now, Input::Message(start));
         assert_eq!(sent(&mut cores, end).len(), 1023);
     }
@@ -574,7 +574,7 @@ fn acknowledgement(like: &Bytes, kind: &str, sequence: impl Display) -> Bytes {
     let payload = format!(
         r#"{{"AcknowledgedMessageType":"{kind}","AcknowledgedMessageId":"","AcknowledgedMessageSequenceNumber":{sequence},"IsSequentialMessage":true}}"#
     );
-    let mut message = service(like, "acknowledge").to_vec();
+    let mut message = from_aws(like, "acknowledge").to_vec();
     message.truncate(116);
     message.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     message.extend_from_slice(payload.as_bytes());
@@ -650,7 +650,7 @@ fn an_acknowledgement_of_what_was_not_sent_changes_nothing() {
             let next = sequence(&lost) + 1;
             let now = cores.now;
             if !paused_first {
-                let start = service(&lost, "start_publication");
+                let start = from_aws(&lost, "start_publication");
                 cores.core(end).handle(now, Input::Message(start));
             }
             let bytes = payload(1 << 20);
@@ -668,7 +668,7 @@ fn an_acknowledgement_of_what_was_not_sent_changes_nothing() {
             bad.push(acknowledgement(&lost, kind(other(end)), next - 1));
             bad.push(acknowledgement(&lost, kind(end), "1.5"));
             bad.push(acknowledgement(&lost, kind(end), "[".repeat(60_000)));
-            bad.push(service(&lost, "acknowledge"));
+            bad.push(from_aws(&lost, "acknowledge"));
             for message in bad {
                 cores.core(end).handle(now, Input::Message(message));
             }
@@ -780,7 +780,7 @@ fn what_came_in_is_put_out_before_the_end_though_it_is_not_read() {
         let session = &mut cores.core(end).session;
         session.handle(now, Input::Reading(false));
         session.handle(now, Input::Message(message.clone()));
-        session.handle(now, Input::Message(service(&message, "channel_closed")));
+        session.handle(now, Input::Message(from_aws(&message, "channel_closed")));
 
         let mut events = Vec::new();
         for _ in 0..10 {
@@ -838,8 +838,8 @@ fn a_hostile_peer_neither_breaks_a_core_nor_makes_it_grow() {
                 let message = match below(6) {
                     0 | 1 => forge(&like, sequence, &bytes[..below(2_000) as usize]),
                     2 | 3 => acknowledgement(&like, kind(end), sequence),
-                    4 => service(&like, "pause_publication"),
-                    _ => service(&like, "start_publication"),
+                    4 => from_aws(&like, "pause_publication"),
+                    _ => from_aws(&like, "start_publication"),
                 };
                 session.handle(time(now), Input::Message(message));
                 match below(10) {

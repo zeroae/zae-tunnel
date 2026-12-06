@@ -348,14 +348,14 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert!(code.stderr.contains("home"), "{code:?}");
     assert!(code.stderr.contains("10 minutes"), "{code:?}");
 
-    let mapping = |name: &str, port| json!({"name": name, "host": "127.0.0.1", "port": port});
+    let service = |name: &str, port| json!({"name": name, "host": "127.0.0.1", "port": port});
     deployment.state().tunnels.push(json!({
         "name": "desk",
-        "mappings": [mapping("web", 8080), mapping("ssh", 22)],
+        "services": [service("web", 8080), service("ssh", 22)],
     }));
     deployment.state().tunnels.push(json!({
         "name": "odd",
-        "mappings": [
+        "services": [
             {"name": "six", "host": "::1", "port": 80},
             // What no broker lists neither controls the terminal nor forges a line.
             {"name": "caf\u{e9}'s\u{1b}[2J\nhome", "host": "a\u{202e}b\u{7}", "port": 1},
@@ -365,7 +365,7 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     assert!(listed.succeeded, "{listed:?}");
     assert_eq!(
         listed.stdout,
-        "home\n  not registered yet: its code holds for 10 minutes more\n  no mappings\n\
+        "home\n  not registered yet: its code holds for 10 minutes more\n  no services\n\
          desk\n  ssh  127.0.0.1:22\n  web  127.0.0.1:8080\n\
          odd\n  six  [::1]:80\n",
     );
@@ -392,7 +392,7 @@ async fn an_owner_removes_a_tunnel_through_the_broker_from_any_machine() {
     assert_eq!(again.stdout, "");
     assert_eq!(
         again.stderr,
-        "no such mapping: you have no tunnel named home\n"
+        "no such service: you have no tunnel named home\n"
     );
 }
 
@@ -523,14 +523,14 @@ async fn signed_in_with_an_agent() -> (Deployment, TempDir, Ends) {
 #[tokio::test]
 async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("http").await;
     let arguments = ["connect", &deployment.url, "home", "http"];
 
     let mut connected = Connected::start(program(home.path(), &arguments)).await;
 
     assert!(connected.address.ip().is_loopback());
     let said = connected.says().await;
-    assert!(said.contains("the mapping http of home"), "{said}");
+    assert!(said.contains("the service http of home"), "{said}");
     assert!(
         said.contains("Any program on this machine can use it"),
         "{said}"
@@ -548,7 +548,7 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
     ends.unmaps("http");
     connected.fetch("/").await.unwrap_err();
     let mut said = connected.says().await;
-    assert_eq!(said, "refused: mapping unknown");
+    assert_eq!(said, "refused: service unknown");
     // The broker's.
     ends.end_sessions();
     let refusal = json!({"error": "tunnel_offline", "message": "why"});
@@ -560,7 +560,7 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
     }
     // It runs on.
     assert!(connected.program.try_wait().unwrap().is_none());
-    ends.maps_to_app("http").await;
+    ends.add_app_service("http").await;
     ends.state().refusals.clear();
     let answer = connected.fetch("/source/24").await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
@@ -569,7 +569,7 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_box() {
 #[tokio::test]
 async fn connect_prints_a_cap_and_aws_s_limit_on_starts_by_name() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("http").await;
     let arguments = ["connect", &deployment.url, "home", "http"];
     let mut connected = Connected::start(program(home.path(), &arguments)).await;
     connected.says().await;
@@ -589,9 +589,9 @@ async fn connect_prints_a_cap_and_aws_s_limit_on_starts_by_name() {
 }
 
 #[tokio::test]
-async fn connect_fails_at_once_for_a_mapping_that_is_not_the_callers() {
+async fn connect_fails_at_once_for_a_service_that_is_not_the_callers() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
-    let none = json!({"error": "no_such_mapping", "message": "you have none"});
+    let none = json!({"error": "no_such_service", "message": "you have none"});
     ends.state().refusals.insert("/check", (404, none));
     deployment.state().asked.clear();
     let connect = ["connect", &*deployment.url, "hoem", "http"];
@@ -600,8 +600,8 @@ async fn connect_fails_at_once_for_a_mapping_that_is_not_the_callers() {
 
     assert!(!misspelt.succeeded, "{misspelt:?}");
     assert_eq!(misspelt.stdout, "");
-    assert_eq!(misspelt.stderr, "no such mapping: you have none\n");
-    let checked = json!({"tunnel": "hoem", "mapping": "http"});
+    assert_eq!(misspelt.stderr, "no such service: you have none\n");
+    let checked = json!({"tunnel": "hoem", "service": "http"});
     assert_eq!(ends.state().checked, [checked]);
     assert_eq!(ends.state().asked.len(), 0);
     assert!(!deployment.state().asked.iter().any(|it| it == "/sessions"));
@@ -641,7 +641,7 @@ async fn connect_listens_where_it_is_told() {
 #[tokio::test]
 async fn connect_sends_at_the_cap_it_is_told() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
-    ends.maps_to_app("sink").await;
+    ends.add_app_service("sink").await;
     let connect = ["connect", &*deployment.url, "home", "sink"];
     for none in ["0", "-1", "1MB", ""] {
         let cap = format!("--rate-cap={none}");
@@ -673,7 +673,7 @@ async fn connect_sends_at_the_cap_it_is_told() {
 #[tokio::test]
 async fn connect_runs_until_it_is_stopped() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
-    ends.maps_to_app("http").await;
+    ends.add_app_service("http").await;
     let connect = ["connect", &*deployment.url, "home", "http"];
     let mut connected = Connected::start(program(home.path(), &connect)).await;
     let answer = connected.fetch("/source/24").await.unwrap();
@@ -692,7 +692,7 @@ async fn connect_runs_until_it_is_stopped() {
     // Its session is over.
     let terminated = json!({"session": "session-1"});
     assert_eq!(ends.state().terminated, [terminated]);
-    assert!(ends.state().served().is_empty());
+    assert!(ends.state().service_at().is_empty());
 }
 
 #[tokio::test]
@@ -730,7 +730,7 @@ async fn the_help_says_what_the_commands_do() {
     }
     let help = run(home.path(), &["connect", "--help"]).await;
     for said in [
-        "<BROKER> <TUNNEL> <MAPPING>",
+        "<BROKER> <TUNNEL> <SERVICE>",
         "--port",
         "--address",
         "--rate-cap",

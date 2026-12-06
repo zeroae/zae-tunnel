@@ -82,7 +82,7 @@ pub async fn stranger(started: &Started, tunnel: &str, tunnel_key: &str) -> Resu
         + Duration::from_secs(3600);
     let claims = Grant {
         tunnel: tunnel.to_owned(),
-        mapping: "echo".into(),
+        service: "echo".into(),
         owner: "a stranger".into(),
         client_key,
         protocol: Protocol::NoiseIk,

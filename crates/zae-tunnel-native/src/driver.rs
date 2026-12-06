@@ -93,8 +93,8 @@ pub struct Driver {
 pub enum Happened {
     /// What the core says of the channel, or wants of the broker.
     Event(Event),
-    /// A client opened a stream to this mapping.
-    Opened { stream: Stream, mapping: String },
+    /// A client opened a stream to this service.
+    Opened { stream: Stream, service: String },
     /// The connection is lost, and another is wanted now. The WebSocket is of no more
     /// use.
     Reconnect,
@@ -243,9 +243,9 @@ impl Link {
         self.shared.state().tunnel.client_key()
     }
 
-    /// Opens a stream to a mapping, as [`Tunnel::open`] does.
-    pub fn open(&self, mapping: &str) -> Result<Stream, CallError> {
-        let id = self.shared.state().tunnel.open(now(), mapping)?;
+    /// Opens a stream to a service, as [`Tunnel::open`] does.
+    pub fn open(&self, service: &str) -> Result<Stream, CallError> {
+        let id = self.shared.state().tunnel.open(now(), service)?;
         self.shared.wake.notify_one();
         Ok(Stream::new(self.shared.clone(), id))
     }
@@ -268,9 +268,9 @@ impl Link {
         self.shared.state().ended.is_some()
     }
 
-    /// Whether the agent holds a grant for a mapping, as [`Tunnel::holds_grant`] says.
-    pub fn holds_grant(&self, mapping: &str) -> bool {
-        self.shared.state().tunnel.holds_grant(now(), mapping)
+    /// Whether the agent holds a grant for a service, as [`Tunnel::holds_grant`] says.
+    pub fn holds_grant(&self, service: &str) -> bool {
+        self.shared.state().tunnel.holds_grant(now(), service)
     }
 
     /// Sends the agent a further grant, as [`Tunnel::further_grant`] does, and waits for
@@ -601,9 +601,9 @@ impl Next {
     fn into_happened(self, shared: &Arc<Shared>) -> Happened {
         match self {
             Next::Happened(happened) => happened,
-            Next::Opened(id, mapping) => Happened::Opened {
+            Next::Opened(id, service) => Happened::Opened {
                 stream: Stream::new(shared.clone(), id),
-                mapping,
+                service,
             },
         }
     }
@@ -629,7 +629,7 @@ impl State {
     /// Takes an event, and gives what the driver's caller is to know.
     fn happened(&mut self, event: Event) -> Option<Next> {
         let (stream, over) = match event {
-            Event::Opened { stream, mapping } => return Some(Next::Opened(stream, mapping)),
+            Event::Opened { stream, service } => return Some(Next::Opened(stream, service)),
             Event::Reconnect => return Some(Next::Happened(Happened::Reconnect)),
             Event::Ended(error) => {
                 self.end(&error.to_string());

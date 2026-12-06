@@ -35,7 +35,7 @@ use zae_tunnel_core::{
         StreamId, Tunnel,
     },
 };
-use zae_tunnel_types::{MappingName, Tunnel as Listed, TunnelName};
+use zae_tunnel_types::{ServiceName, Tunnel as Listed, TunnelName};
 
 pub mod http;
 
@@ -167,13 +167,13 @@ impl Core {
         match event {
             Event::Open { peer_version } => json!({"type": "open", "peer_version": peer_version}),
             Event::GrantKeysNeeded => json!({"type": "grant_keys_needed"}),
-            Event::Opened { stream, mapping } => {
-                json!({"type": "opened", "stream": self.number(stream), "mapping": mapping})
+            Event::Opened { stream, service } => {
+                json!({"type": "opened", "stream": self.number(stream), "service": service})
             }
-            Event::GrantNeeded { mapping } => json!({"type": "grant_needed", "mapping": mapping}),
-            Event::Granted { mapping } => json!({"type": "granted", "mapping": mapping}),
-            Event::GrantRefused { mapping, reason } => {
-                json!({"type": "grant_refused", "mapping": mapping, "reason": reason})
+            Event::GrantNeeded { service } => json!({"type": "grant_needed", "service": service}),
+            Event::Granted { service } => json!({"type": "granted", "service": service}),
+            Event::GrantRefused { service, reason } => {
+                json!({"type": "grant_refused", "service": service, "reason": reason})
             }
             Event::Readable(stream) => json!({"type": "readable", "stream": self.number(stream)}),
             Event::Writable(stream) => json!({"type": "writable", "stream": self.number(stream)}),
@@ -213,7 +213,7 @@ fn call_error(error: CallError) -> &'static str {
         CallError::TooManyStreams => "too_many_streams",
         CallError::NotTheClient => "not_the_client",
         CallError::NotTheAgent => "not_the_agent",
-        CallError::MappingName => "mapping_name",
+        CallError::ServiceName => "service_name",
         CallError::UnusableGrant => "unusable_grant",
         CallError::Unsupported => "unsupported",
         CallError::TooManyGrants => "too_many_grants",
@@ -244,7 +244,7 @@ pub extern "C" fn zt_client() -> *mut Core {
 
 /// A core in the agent's role, as JSON in the input buffer describes it: `version`,
 /// `instance_id`, `session_id`, `tunnel`, `key` (its 32 bytes, base64url), `grant_keys`
-/// (a JWK set), `mappings` (their names) and `properties`. Null where that is not so.
+/// (a JWK set), `services` (their names) and `properties`. Null where that is not so.
 #[unsafe(no_mangle)]
 pub extern "C" fn zt_agent(length: usize) -> *mut Core {
     let Some(role) = json_input(length).and_then(|it| agent(&it)) else {
@@ -257,8 +257,8 @@ fn agent(config: &Value) -> Option<Role> {
     let text = |name: &str| config.get(name)?.as_str().map(str::to_owned);
     let key = BASE64URL_NOPAD.decode(text("key")?.as_bytes()).ok()?;
     let grant_keys = Keys::read(config.get("grant_keys")?.to_string().as_bytes())?;
-    let names = config.get("mappings")?.as_array()?.iter();
-    let mappings: Option<BTreeSet<_>> = names.map(|it| it.as_str().map(str::to_owned)).collect();
+    let names = config.get("services")?.as_array()?.iter();
+    let services: Option<BTreeSet<_>> = names.map(|it| it.as_str().map(str::to_owned)).collect();
     let properties = config.get("properties").and_then(Value::as_object);
     let properties = properties.into_iter().flatten();
     let properties =
@@ -271,7 +271,7 @@ fn agent(config: &Value) -> Option<Role> {
         tunnel: text("tunnel")?,
         key: SecretKey::new(key.try_into().ok()?),
         grant_keys,
-        mappings: mappings?,
+        services: services?,
     })
 }
 
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn zt_free(core: *mut Core) {
 /// 3. A message came in over the WebSocket; its bytes.
 /// 4. The broker's grant, with the tunnel's key: `{"grant", "tunnel_key"}`.
 /// 5. The broker's keys: a JWK set.
-/// 6. The mappings that an agent's tunnel has now: their names.
+/// 6. The services that an agent's tunnel has now: their names.
 /// 7. The rate cap from now on, in bytes a second, or null.
 ///
 /// 0 where it was taken, and -1 where what goes with it cannot be read.
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn zt_handle(core: *mut Core, now: f64, kind: u32, length:
         6 => {
             let names = serde_json::from_slice::<BTreeSet<String>>(&input(length));
             match names {
-                Ok(names) => tunnel.handle(now, Input::Mappings(names)),
+                Ok(names) => tunnel.handle(now, Input::Services(names)),
                 Err(_) => return -1,
             }
         }
@@ -434,7 +434,7 @@ pub unsafe extern "C" fn zt_is_delivered(core: *mut Core) -> i32 {
     i32::from(unsafe { self::core(core) }.tunnel.is_delivered())
 }
 
-/// 1 where the agent holds a grant for the mapping named in the input buffer.
+/// 1 where the agent holds a grant for the service named in the input buffer.
 ///
 /// # Safety
 ///
@@ -443,8 +443,8 @@ pub unsafe extern "C" fn zt_is_delivered(core: *mut Core) -> i32 {
 pub unsafe extern "C" fn zt_holds_grant(core: *mut Core, now: f64, length: usize) -> i32 {
     // SAFETY: as the caller promises.
     let core = unsafe { self::core(core) };
-    let mapping = text(length).unwrap_or_default();
-    i32::from(core.tunnel.holds_grant(at(now), &mapping))
+    let service = text(length).unwrap_or_default();
+    i32::from(core.tunnel.holds_grant(at(now), &service))
 }
 
 /// Sends the agent the further grant in the input buffer. -1 where the core did not
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn zt_further_grant(core: *mut Core, now: f64, length: usi
     }
 }
 
-/// Opens a stream to the mapping named in the input buffer, and gives its number. -1
+/// Opens a stream to the service named in the input buffer, and gives its number. -1
 /// where it was not, and why as JSON in the output buffer.
 ///
 /// # Safety
@@ -474,8 +474,8 @@ pub unsafe extern "C" fn zt_further_grant(core: *mut Core, now: f64, length: usi
 pub unsafe extern "C" fn zt_open(core: *mut Core, now: f64, length: usize) -> i32 {
     // SAFETY: as the caller promises.
     let core = unsafe { self::core(core) };
-    let mapping = text(length).unwrap_or_default();
-    match core.tunnel.open(at(now), &mapping) {
+    let service = text(length).unwrap_or_default();
+    match core.tunnel.open(at(now), &service) {
         Ok(stream) => core.number(stream) as i32,
         Err(error) => failed(error),
     }
@@ -590,12 +590,12 @@ pub extern "C" fn zt_protocols() {
     output_json(&json!(PROTOCOLS));
 }
 
-/// Checks the names of a tunnel and a mapping, as JSON in the input buffer:
-/// `[tunnel, mapping]`. -1 where one is no name, and why in the output buffer.
+/// Checks the names of a tunnel and a service, as JSON in the input buffer:
+/// `[tunnel, service]`. -1 where one is no name, and why in the output buffer.
 #[unsafe(no_mangle)]
 pub extern "C" fn zt_target(length: usize) -> i32 {
     let names = serde_json::from_slice::<(String, String)>(&input(length));
-    let Ok((tunnel, mapping)) = names else {
+    let Ok((tunnel, service)) = names else {
         output(b"no names");
         return -1;
     };
@@ -603,16 +603,16 @@ pub extern "C" fn zt_target(length: usize) -> i32 {
         output(format!("{tunnel:?}: {error}").as_bytes());
         return -1;
     }
-    if let Err(error) = mapping.parse::<MappingName>() {
-        output(format!("{mapping:?}: {error}").as_bytes());
+    if let Err(error) = service.parse::<ServiceName>() {
+        output(format!("{service:?}: {error}").as_bytes());
         return -1;
     }
     0
 }
 
 /// Reads the broker's list of tunnels in the input buffer, as the Rust client does: a
-/// mapping that is none of this release's is passed over. The list goes in the output
-/// buffer, each tunnel `{"name", "code_expires_in", "mappings": [{"name", "host",
+/// service that is none of this release's is passed over. The list goes in the output
+/// buffer, each tunnel `{"name", "code_expires_in", "services": [{"name", "host",
 /// "port"}]}`. -1 where it is no list, and why in the output buffer.
 #[unsafe(no_mangle)]
 pub extern "C" fn zt_tunnels(length: usize) -> i32 {

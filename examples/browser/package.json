@@ -1,6 +1,6 @@
 {
   "name": "@zeroae/zae-tunnel-browser-example",
-  "description": "A page that reaches a mapping through the zae-tunnel package's fetch and WebSocket stand-ins",
+  "description": "A page that reaches a service through the zae-tunnel package's fetch and WebSocket stand-ins",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",

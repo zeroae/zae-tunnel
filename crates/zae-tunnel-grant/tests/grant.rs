@@ -15,7 +15,7 @@ fn key() -> PublicKey {
 fn grant() -> Grant {
     Grant {
         tunnel: "tunnel-1".into(),
-        mapping: "web".into(),
+        service: "web".into(),
         owner: "owner-1".into(),
         client_key: key(),
         protocol: Protocol::NoiseIk,
@@ -46,7 +46,7 @@ fn what_is_signed_is_the_published_form_of_a_grant() {
     });
     let expected = json!({
         "aud": "tunnel-1",
-        "mapping": "web",
+        "service": "web",
         "sub": "owner-1",
         "cnf": cnf,
         "protocol": "Noise_IK_25519_ChaChaPoly_SHA256",
@@ -69,8 +69,8 @@ fn a_signed_grant_has_the_signature_after_what_was_signed() {
 fn each_reason_of_a_refusal_has_its_name() {
     for (refusal, name) in [
         (Refusal::GrantExpired, "grant_expired"),
-        (Refusal::MappingUnknown, "mapping_unknown"),
-        (Refusal::MappingNotAllowed, "mapping_not_allowed"),
+        (Refusal::ServiceUnknown, "service_unknown"),
+        (Refusal::ServiceNotAllowed, "service_not_allowed"),
         (Refusal::ProtocolUnsupported, "protocol_unsupported"),
     ] {
         assert_eq!(serde_json::to_value(refusal).unwrap(), json!(name));

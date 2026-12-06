@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::{Broker, WebSocket};
-use zae_tunnel_types::{Deregistration, Mappings, PublicKey, Reported, TunnelReport};
+use zae_tunnel_types::{Deregistration, PublicKey, Reported, Services, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, Event, NodeKey, NotAKey, Registration, Tunnels,
@@ -170,14 +170,14 @@ impl Node {
     pub(crate) async fn report(
         &self,
         credentials: &Credentials,
-        mappings: Mappings,
+        services: Services,
         sent: u64,
     ) -> Result<Reported, Error> {
         let report = TunnelReport {
             tunnel: self.registration.tunnel.clone(),
             public_key: self.public_key,
             protocols: PROTOCOLS.to_vec(),
-            mappings,
+            services,
             sent,
         };
         let region = &self.registration.region;
@@ -217,7 +217,7 @@ impl Node {
     }
 
     /// The role's credentials. Others are asked for at half of their time, so that
-    /// there is time for a service that does not answer. Whether AWS asks with them for
+    /// there is time for AWS when it does not answer. Whether AWS asks with them for
     /// another key of the node's is kept for [`change_key`](Node::change_key).
     pub(crate) async fn credentials(&self) -> Result<Credentials, Error> {
         let mut kept = self.credentials.lock().await;

@@ -676,8 +676,8 @@ fn an_agent_that_speaks_before_it_was_asked_ends_the_clients_channel() {
 #[test]
 fn a_grant_too_long_for_a_first_message_is_one_the_client_cannot_use() {
     let cores = show(|grant| {
-        let mapping = "m".repeat(60_000);
-        broker().sign(&Grant { mapping, ..grant })
+        let service = "m".repeat(60_000);
+        broker().sign(&Grant { service, ..grant })
     });
     assert_eq!(cores.client.events, [Event::Ended(Error::UnusableGrant)]);
     assert_eq!(carried(&cores, End::Client), b"");

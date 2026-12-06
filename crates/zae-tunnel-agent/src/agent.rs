@@ -14,7 +14,7 @@ use std::{
 use tokio::{sync::watch, task::JoinHandle, time::timeout};
 use zae_tunnel_core::tunnel;
 use zae_tunnel_native::files::private_folder;
-use zae_tunnel_types::{Mappings, TunnelId};
+use zae_tunnel_types::{Services, TunnelId};
 
 use crate::{
     Configuration, Error, OwnList, Registration, Remote, Tunnels, clock::wait, node::Node,
@@ -38,14 +38,14 @@ pub struct Settings {
     /// Before the first attempt after one that failed. Each that follows takes twice as
     /// long, up to the one or the other of the next two.
     pub retry: Duration,
-    /// What an attempt waits at most after a service that could not be reached.
+    /// What an attempt waits at most after AWS or a broker could not be reached.
     pub unreachable: Duration,
-    /// What it waits at most after a service that refused.
+    /// What it waits at most after AWS or a broker refused.
     pub refused: Duration,
-    /// How long the service refuses a session another channel before that session is taken
+    /// How long AWS refuses a session another channel before that session is taken
     /// to have ended.
     pub gone: Duration,
-    /// How long the service has to act on each step of a session's close.
+    /// How long AWS has to act on each step of a session's close.
     pub settle: Duration,
     /// What the box's person sets.
     pub configuration: Configuration,
@@ -65,7 +65,7 @@ impl Default for Settings {
             look: Duration::from_secs(2),
             // As AWS's agent does. A node without one for longer is offline.
             heartbeat: Duration::from_secs(5 * 60),
-            // Its service closes a channel that is silent for longer.
+            // AWS closes a channel that is silent for longer.
             quiet: Duration::from_secs(54),
             patience: Duration::from_secs(10),
             retry: Duration::from_secs(1),
@@ -108,14 +108,14 @@ pub enum Event {
     RemovedThroughBroker,
     /// What this box keeps of it cannot be read, and why.
     Unreadable(String),
-    /// The box's list of its mappings cannot be read, and why. It is served by the last
+    /// The box's list of its services cannot be read, and why. It is served by the last
     /// one that could.
-    MappingsUnreadable(String),
+    ServicesUnreadable(String),
     /// The list can be read again.
-    MappingsRead,
+    ServicesRead,
     /// A client of the tunnel's owner has a session open.
     SessionOpen,
-    /// A plain session has this mapping open to it, with no encryption and no grant, since
+    /// A plain session has this service open to it, with no encryption and no grant, since
     /// the box turned plain access to it on.
     PlainSessionOpen(String),
     /// Somebody started a session and is let nowhere, and why. Only a client that the
@@ -236,10 +236,10 @@ struct Agent<'a> {
 
 struct Running {
     registration: Registration,
-    /// The box's list of its mappings, and what it is told of it: nothing before the
+    /// The box's list of its services, and what it is told of it: nothing before the
     /// first look at that.
     list: Arc<OwnList>,
-    mappings: watch::Sender<Option<Mappings>>,
+    services: watch::Sender<Option<Services>>,
     /// What was said of a list that cannot be read, so that it is said once.
     unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
@@ -250,7 +250,7 @@ struct Running {
 }
 
 impl Running {
-    /// Takes up the mappings that are there now. While they cannot be read, the ones
+    /// Takes up the services that are there now. While they cannot be read, the ones
     /// before them stay, of which there are none at first.
     fn look(&mut self, report: &Report) {
         let now = match self.list.look() {
@@ -262,24 +262,24 @@ impl Running {
             Ok(now) => now,
             Err(why) => {
                 if self.unreadable.as_ref() != Some(&why) {
-                    report(name, &Event::MappingsUnreadable(why.clone()));
+                    report(name, &Event::ServicesUnreadable(why.clone()));
                     self.unreadable = Some(why);
                 }
-                self.mappings.send_if_modified(|mappings| {
-                    let first = mappings.is_none();
-                    mappings.get_or_insert_default();
+                self.services.send_if_modified(|services| {
+                    let first = services.is_none();
+                    services.get_or_insert_default();
                     first
                 });
                 return;
             }
         };
         if self.unreadable.take().is_some() {
-            report(name, &Event::MappingsRead);
+            report(name, &Event::ServicesRead);
         }
-        self.mappings.send_if_modified(|mappings| {
+        self.services.send_if_modified(|services| {
             let now = Some(now);
-            let changed = *mappings != now;
-            *mappings = now;
+            let changed = *services != now;
+            *services = now;
             changed
         });
     }
@@ -378,12 +378,12 @@ impl Agent<'_> {
         let before = self.running.remove(id);
         let (list, unreadable, current) = match before {
             Some(before) => {
-                let current = before.mappings.borrow().clone();
+                let current = before.services.borrow().clone();
                 (before.list, before.unreadable, current)
             }
-            None => (Arc::new(self.tunnels.mappings(id)), None, None),
+            None => (Arc::new(self.tunnels.services(id)), None, None),
         };
-        let (mappings, changed) = watch::channel(current);
+        let (services, changed) = watch::channel(current);
         let server = Server::new(
             &registration,
             self.remote.clone(),
@@ -405,7 +405,7 @@ impl Agent<'_> {
         let mut running = Running {
             registration,
             list,
-            mappings,
+            services,
             unreadable,
             stop,
             removed,
@@ -445,14 +445,14 @@ impl fmt::Display for Event {
                 f.write_str("removed through its broker, and served no more")
             }
             Event::Unreadable(why) => write!(f, "does not run: {why}"),
-            Event::MappingsUnreadable(why) => {
-                write!(f, "serves the mappings it had, if any: {why}")
+            Event::ServicesUnreadable(why) => {
+                write!(f, "serves the services it had, if any: {why}")
             }
-            Event::MappingsRead => f.write_str("its mappings can be read again"),
+            Event::ServicesRead => f.write_str("its services can be read again"),
             Event::SessionOpen => f.write_str("a session is open"),
-            Event::PlainSessionOpen(mapping) => write!(
+            Event::PlainSessionOpen(service) => write!(
                 f,
-                "a plain session to mapping {mapping} is open, with no encryption and no grant"
+                "a plain session to service {service} is open, with no encryption and no grant"
             ),
             Event::SessionRefused(why) => write!(f, "let nobody into a session: {why}"),
             Event::SessionEnded(why) => write!(f, "a session ended: {why}"),

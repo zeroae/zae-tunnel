@@ -112,7 +112,7 @@ fn from_python(error: PyErr) -> Error {
                 "invalid name" => Error::InvalidName(reason),
                 "busy" => Error::Busy(reason),
                 "tunnel offline" => Error::TunnelOffline(reason),
-                "no such mapping" => Error::NoSuchMapping(reason),
+                "no such service" => Error::NoSuchService(reason),
                 "port unavailable" => Error::PortUnavailable(reason),
                 "too many streams" => Error::TooManyStreams(reason),
                 "session lost" => Error::SessionLost(reason),
@@ -126,8 +126,8 @@ fn from_python(error: PyErr) -> Error {
                 }
                 "refused" => Error::Refused(match reason.as_str() {
                     "grant expired" => Refusal::GrantExpired,
-                    "mapping unknown" => Refusal::MappingUnknown,
-                    "mapping not allowed" => Refusal::MappingNotAllowed,
+                    "service unknown" => Refusal::ServiceUnknown,
+                    "service not allowed" => Refusal::ServiceNotAllowed,
                     "protocol unsupported" => Refusal::ProtocolUnsupported,
                     _ => return Ok(None),
                 }),
@@ -186,12 +186,12 @@ impl Client {
         &self,
         py: Python<'py>,
         tunnel: String,
-        mapping: String,
+        service: String,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.event_loop.running(py)?;
         let client = self.client.clone();
         future_into_py(py, async move {
-            let stream = client.connect(&tunnel, &mapping).await.map_err(raised)?;
+            let stream = client.connect(&tunnel, &service).await.map_err(raised)?;
             let (reader, writer) = split(stream);
             Ok(Stream {
                 reader: Arc::new(AsyncMutex::new(Some(reader))),
@@ -206,7 +206,7 @@ impl Client {
         &self,
         py: Python<'py>,
         tunnel: String,
-        mapping: String,
+        service: String,
         port: u16,
         on_error: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
@@ -232,7 +232,7 @@ impl Client {
         }
         let client = self.client.clone();
         future_into_py(py, async move {
-            let listener = client.listen(&tunnel, &mapping, options).await;
+            let listener = client.listen(&tunnel, &service, options).await;
             let listener = listener.map_err(raised)?;
             Ok(Listener {
                 address: listener.local_addr(),
@@ -324,7 +324,7 @@ fn closed() -> PyErr {
     io::Error::new(io::ErrorKind::NotConnected, "the stream is closed").into()
 }
 
-/// A port of this machine that leads to a mapping, until it is closed.
+/// A port of this machine that leads to a service, until it is closed.
 #[pyclass(frozen, module = "zae_tunnel._native")]
 struct Listener {
     address: SocketAddr,

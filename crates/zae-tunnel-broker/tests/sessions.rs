@@ -1,4 +1,4 @@
-//! Checking a mapping and starting a session: the handler, with its AWS clients pointed
+//! Checking a service and starting a session: the handler, with its AWS clients pointed
 //! at AWS's emulator.
 #![cfg(target_os = "linux")]
 
@@ -29,10 +29,10 @@ const BOB: &str = "66666666-7777-8888-9999-000000000000";
 const CLIENT_X: &str = "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo";
 
 /// What a client sends to start a session.
-fn request(tunnel: &str, mapping: &str) -> Value {
+fn request(tunnel: &str, service: &str) -> Value {
     json!({
         "tunnel": tunnel,
-        "mapping": mapping,
+        "service": service,
         "client_key": jwk(CLIENT_X),
         "protocols": [NOISE],
     })
@@ -83,7 +83,7 @@ async fn a_start_gives_the_owner_a_session_with_a_grant_that_the_agent_admits() 
 
     let grant = granted(&deployment, &answer).await;
     assert_eq!(grant.tunnel, code.tunnel.as_str());
-    assert_eq!(grant.mapping, "web");
+    assert_eq!(grant.service, "web");
     assert_eq!(grant.owner, format!("user:{ALICE}"));
     assert_eq!(
         serde_json::to_value(grant.client_key).unwrap(),
@@ -102,8 +102,8 @@ async fn a_start_gives_the_owner_a_session_with_a_grant_that_the_agent_admits() 
     assert_eq!(header, json!({"alg": "ES256", "kid": id}));
 }
 
-async fn check(deployment: &Deployment, person: &str, tunnel: &str, mapping: &str) -> Answer {
-    let target = json!({"tunnel": tunnel, "mapping": mapping});
+async fn check(deployment: &Deployment, person: &str, tunnel: &str, service: &str) -> Answer {
+    let target = json!({"tunnel": tunnel, "service": service});
     deployment.call(person, "POST", "/check", &target).await
 }
 
@@ -114,7 +114,7 @@ async fn sessions(deployment: &Deployment, person: &str) -> (usize, usize) {
 }
 
 #[tokio::test]
-async fn the_check_says_yes_to_a_mapping_of_the_callers_own_tunnel_and_starts_nothing() {
+async fn the_check_says_yes_to_a_service_of_the_callers_own_tunnel_and_starts_nothing() {
     let deployment = Deployment::new().await;
     let code = deployment.code(ALICE, "home").await;
     deployment.register(&code, ALICE).await;
@@ -122,12 +122,12 @@ async fn the_check_says_yes_to_a_mapping_of_the_callers_own_tunnel_and_starts_no
     let answer = check(&deployment, ALICE, "home", "web").await;
 
     assert_eq!(answer.status, 200, "{answer:?}");
-    assert_eq!(answer.body, json!({"tunnel": "home", "mapping": "web"}));
+    assert_eq!(answer.body, json!({"tunnel": "home", "service": "web"}));
     assert_eq!(sessions(&deployment, ALICE).await, (0, 0));
 }
 
-/// A tunnel of Bob's, and of Alice's: one with a mapping, one whose code is not used yet,
-/// and one whose code ran out. Returns what Alice has no mapping of.
+/// A tunnel of Bob's, and of Alice's: one with a service, one whose code is not used yet,
+/// and one whose code ran out. Returns what Alice has no service of.
 async fn nothing_of_alices(deployment: &Deployment) -> [(&'static str, &'static str); 5] {
     deployment.code(ALICE, "ran-out").await;
     deployment.clock.advance(LIFE);
@@ -151,13 +151,13 @@ async fn the_check_refuses_what_is_not_there_and_what_is_someone_elses_with_one_
     let deployment = Deployment::new().await;
 
     let mut refused = Vec::new();
-    for (tunnel, mapping) in nothing_of_alices(&deployment).await {
-        refused.push(check(&deployment, ALICE, tunnel, mapping).await);
+    for (tunnel, service) in nothing_of_alices(&deployment).await {
+        refused.push(check(&deployment, ALICE, tunnel, service).await);
     }
 
     for answer in &refused {
         assert_eq!(answer.status, 404, "{answer:?}");
-        assert_eq!(answer.body["error"], "no_such_mapping");
+        assert_eq!(answer.body["error"], "no_such_service");
         // In every header too.
         assert_eq!(answer, &refused[0]);
     }
@@ -175,13 +175,13 @@ async fn a_check_that_is_not_one_is_refused_with_the_reason() {
         ("", "EOF"),
         (r#"["home","web"]"#, "expected a map"),
         ("{}", "`tunnel`"),
-        (r#"{"tunnel":"home"}"#, "`mapping`"),
-        (r#"{"tunnel":"home","mapping":1}"#, "expected a string"),
-        (r#"{"tunnel":"Home","mapping":"web"}"#, "lower case letters"),
-        (r#"{"tunnel":"home","mapping":""}"#, "a mapping's name"),
-        (r#"{"tunnel":"home","mapping":"Web"}"#, "a mapping's name"),
+        (r#"{"tunnel":"home"}"#, "`service`"),
+        (r#"{"tunnel":"home","service":1}"#, "expected a string"),
+        (r#"{"tunnel":"Home","service":"web"}"#, "lower case letters"),
+        (r#"{"tunnel":"home","service":""}"#, "a service's name"),
+        (r#"{"tunnel":"home","service":"Web"}"#, "a service's name"),
         (
-            &json!({"tunnel": "home", "mapping": "a".repeat(5000)}).to_string(),
+            &json!({"tunnel": "home", "service": "a".repeat(5000)}).to_string(),
             "4096 bytes",
         ),
     ] {
@@ -205,19 +205,19 @@ async fn a_start_refuses_what_is_not_there_and_what_is_someone_elses_with_one_an
     deployment.reported(ALICE, "desk", &node).await;
 
     let mut refused = Vec::new();
-    for (tunnel, mapping) in targets
+    for (tunnel, service) in targets
         .into_iter()
         .chain([("shed", "web"), ("desk", "ssh")])
     {
         // Her own that never reported is another answer, below.
         if tunnel != "home" {
-            refused.push(start(&deployment, ALICE, &request(tunnel, mapping)).await);
+            refused.push(start(&deployment, ALICE, &request(tunnel, service)).await);
         }
     }
 
     for answer in &refused {
         assert_eq!(answer.status, 404, "{answer:?}");
-        assert_eq!(answer.body["error"], "no_such_mapping");
+        assert_eq!(answer.body["error"], "no_such_service");
         assert_eq!(answer, &refused[0]);
     }
     assert_eq!(check(&deployment, ALICE, "shed", "web").await, refused[0]);
@@ -241,8 +241,8 @@ async fn a_tunnel_whose_agent_never_reported_its_key_is_offline() {
     let deployment = Deployment::new().await;
     let code = deployment.code(ALICE, "home").await;
     deployment.register(&code, ALICE).await;
-    for mapping in ["web", "ssh"] {
-        let answer = start(&deployment, ALICE, &request("home", mapping)).await;
+    for service in ["web", "ssh"] {
+        let answer = start(&deployment, ALICE, &request("home", service)).await;
 
         assert_eq!(answer.status, 409, "{answer:?}");
         assert_eq!(answer.body["error"], "tunnel_offline");
@@ -349,7 +349,7 @@ async fn a_start_that_is_not_one_is_refused_with_the_reason() {
     for (member, value, reason) in [
         ("tunnel", json!("Home"), "lower case letters"),
         ("tunnel", Value::Null, "expected a string"),
-        ("mapping", json!(["web"]), "expected a string"),
+        ("service", json!(["web"]), "expected a string"),
         ("client_key", json!(CLIENT_X), "expected struct"),
         ("client_key", json!({}), "`kty`"),
         ("client_key", key("kty", json!("EC")), "`OKP`"),
@@ -395,7 +395,7 @@ async fn a_start_that_is_not_one_is_refused_with_the_reason() {
         let message = answer.body["message"].as_str().unwrap();
         assert!(message.contains(reason), "{case}: {message}");
     }
-    for member in ["tunnel", "mapping", "client_key", "protocols"] {
+    for member in ["tunnel", "service", "client_key", "protocols"] {
         let mut request = request("home", "web");
         request.as_object_mut().unwrap().remove(member);
         let answer = start(&deployment, ALICE, &request).await;
@@ -476,9 +476,9 @@ async fn a_session_is_recorded_for_its_owner_and_holds_no_token() {
     assert_eq!(deployment.session_records(BOB).await, []);
 }
 
-/// Asks for a grant for a mapping within a session.
-async fn further(deployment: &Deployment, person: &str, session: &str, mapping: &str) -> Answer {
-    let request = json!({"session": session, "mapping": mapping});
+/// Asks for a grant for a service within a session.
+async fn further(deployment: &Deployment, person: &str, session: &str, service: &str) -> Answer {
+    let request = json!({"session": session, "service": service});
     deployment.call(person, "POST", "/grants", &request).await
 }
 
@@ -490,14 +490,14 @@ async fn started(deployment: &Deployment, person: &str, tunnel: &str) -> String 
 }
 
 #[tokio::test]
-async fn a_further_grant_is_for_another_mapping_within_the_session_and_starts_nothing() {
+async fn a_further_grant_is_for_another_service_within_the_session_and_starts_nothing() {
     let deployment = Deployment::new().await;
     let node = deployment.node().await;
     let code = deployment.reported(ALICE, "home", &node).await;
     let session = started(&deployment, ALICE, "home").await;
     // The box has another since the session started.
     deployment
-        .report_mappings(&code, ALICE, &["web", "ssh"])
+        .report_services(&code, ALICE, &["web", "ssh"])
         .await;
     let before = deployment.session_records(ALICE).await;
     let asked = now();
@@ -510,7 +510,7 @@ async fn a_further_grant_is_for_another_mapping_within_the_session_and_starts_no
     assert_eq!(members, ["grant"]);
     let grant = granted(&deployment, &answer).await;
     assert_eq!(grant.tunnel, code.tunnel.as_str());
-    assert_eq!(grant.mapping, "ssh");
+    assert_eq!(grant.service, "ssh");
     assert_eq!(grant.owner, format!("user:{ALICE}"));
     assert_eq!(
         serde_json::to_value(grant.client_key).unwrap(),
@@ -524,8 +524,8 @@ async fn a_further_grant_is_for_another_mapping_within_the_session_and_starts_no
     assert_eq!(deployment.session_records(ALICE).await, before);
 
     // Another for the same one is given too.
-    for mapping in ["web", "ssh"] {
-        let answer = further(&deployment, ALICE, &session, mapping).await;
+    for service in ["web", "ssh"] {
+        let answer = further(&deployment, ALICE, &session, service).await;
         assert_eq!(answer.status, 201, "{answer:?}");
     }
     assert_eq!(sessions(&deployment, ALICE).await, (1, 1));
@@ -565,7 +565,7 @@ async fn a_further_grant_is_refused_for_a_session_that_is_not_the_callers_with_o
         assert_eq!(answer, &refused[0]);
     }
     // Whatever a caller says of who they are.
-    let body = json!({"session": bobs, "mapping": "web"}).to_string();
+    let body = json!({"session": bobs, "service": "web"}).to_string();
     let mut event = event(ALICE, "POST", "/grants", &body);
     event["headers"]["x-owner"] = BOB.into();
     event["rawQueryString"] = format!("owner={BOB}&sub={BOB}").into();
@@ -578,28 +578,28 @@ async fn a_further_grant_is_refused_for_a_session_that_is_not_the_callers_with_o
 }
 
 #[tokio::test]
-async fn a_further_grant_is_refused_for_a_mapping_that_is_not_the_sessions_tunnels() {
+async fn a_further_grant_is_refused_for_a_service_that_is_not_the_sessions_tunnels() {
     let deployment = Deployment::new().await;
     let node = deployment.node().await;
     let home = deployment.reported(ALICE, "home", &node).await;
     let desk = deployment.reported(ALICE, "desk", &node).await;
-    deployment.report_mappings(&desk, ALICE, &["ssh"]).await;
+    deployment.report_services(&desk, ALICE, &["ssh"]).await;
     let session = started(&deployment, ALICE, "home").await;
-    let refused = async |mapping: &str| {
-        let answer = further(&deployment, ALICE, &session, mapping).await;
-        assert_eq!(answer.status, 404, "{mapping} {answer:?}");
-        assert_eq!(answer.body["error"], "no_such_mapping", "{mapping}");
+    let refused = async |service: &str| {
+        let answer = further(&deployment, ALICE, &session, service).await;
+        assert_eq!(answer.status, 404, "{service} {answer:?}");
+        assert_eq!(answer.body["error"], "no_such_service", "{service}");
     };
 
     // Her own, and another tunnel's.
     refused("ssh").await;
     refused("nowhere").await;
     // The box decides.
-    deployment.report_mappings(&home, ALICE, &["ssh"]).await;
+    deployment.report_services(&home, ALICE, &["ssh"]).await;
     refused("web").await;
 
-    // The name is another tunnel's now, which has that mapping.
-    deployment.report_mappings(&home, ALICE, &["web"]).await;
+    // The name is another tunnel's now, which has that service.
+    deployment.report_services(&home, ALICE, &["web"]).await;
     let answer = further(&deployment, ALICE, &session, "web").await;
     assert_eq!(answer.status, 201, "{answer:?}");
     let another = AttributeValue::S("another-tunnel".into());
@@ -613,11 +613,11 @@ async fn a_further_grant_that_is_not_asked_for_as_one_is_refused_with_the_reason
     for (body, reason) in [
         ("", "EOF"),
         ("{}", "`session`"),
-        (r#"{"session":"one"}"#, "`mapping`"),
-        (r#"{"session":1,"mapping":"web"}"#, "expected a string"),
-        (r#"{"session":"one","mapping":"Web"}"#, "a mapping's name"),
+        (r#"{"session":"one"}"#, "`service`"),
+        (r#"{"session":1,"service":"web"}"#, "expected a string"),
+        (r#"{"session":"one","service":"Web"}"#, "a service's name"),
         (
-            &json!({"session": "one", "mapping": "web", "more": "a".repeat(5000)}).to_string(),
+            &json!({"session": "one", "service": "web", "more": "a".repeat(5000)}).to_string(),
             "4096 bytes",
         ),
     ] {

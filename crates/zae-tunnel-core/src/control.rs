@@ -18,7 +18,7 @@ use crate::{
     },
 };
 
-/// What the service says on a control channel.
+/// What AWS says on a control channel.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Event {
     /// Somebody started a session to this node.

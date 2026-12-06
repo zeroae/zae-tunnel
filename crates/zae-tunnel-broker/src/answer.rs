@@ -24,7 +24,7 @@ pub(crate) enum Refusal {
     NodeUnknown,
     NotFound,
     /// Whatever it is that the caller does not have, and whoever does.
-    NoSuchMapping,
+    NoSuchService,
     /// The caller has no such session.
     NoSuchSession,
     /// The caller has no tunnel of this name, whoever does.
@@ -83,7 +83,7 @@ impl Refusal {
             Refusal::ReportOutdated => (StatusCode::CONFLICT, "report_outdated"),
             Refusal::NodeUnknown => (StatusCode::SERVICE_UNAVAILABLE, "node_unknown"),
             Refusal::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Refusal::NoSuchMapping => (StatusCode::NOT_FOUND, "no_such_mapping"),
+            Refusal::NoSuchService => (StatusCode::NOT_FOUND, "no_such_service"),
             Refusal::NoSuchSession => (StatusCode::NOT_FOUND, "no_such_session"),
             Refusal::NoSuchTunnel(_) => (StatusCode::NOT_FOUND, "no_such_tunnel"),
             Refusal::InvalidRequest(_) => (StatusCode::BAD_REQUEST, "invalid_request"),
@@ -127,8 +127,8 @@ impl fmt::Display for Refusal {
             }
             Refusal::NodeUnknown => f.write_str("AWS does not list this node yet: try again"),
             Refusal::NotFound => f.write_str("the broker has no such call"),
-            Refusal::NoSuchMapping => {
-                f.write_str("you have no tunnel of this name with this mapping")
+            Refusal::NoSuchService => {
+                f.write_str("you have no tunnel of this name with this service")
             }
             Refusal::NoSuchSession => f.write_str("you have no such session"),
             Refusal::NoSuchTunnel(name) => write!(f, "you have no tunnel named {name}"),

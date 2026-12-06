@@ -13,7 +13,7 @@ use crate::UnixMillis;
 /// session that is never answered leaves its caller waiting, so the agent answers it
 /// and says that it ends, as AWS's agent does when a shell exits. It tells no reason.
 ///
-/// The service acts on each in its time: the driver waits a second after `connected`,
+/// AWS acts on each in its time: the driver waits a second after `connected`,
 /// and another after `terminating`, before it closes the WebSocket.
 pub struct Refusal {
     client_id: Id,
@@ -35,12 +35,12 @@ impl Refusal {
         }
     }
 
-    /// The id of this end, with which the driver asks the service for the channel.
+    /// The id of this end, with which the driver asks AWS for the channel.
     pub fn client_id(&self) -> String {
         self.client_id.to_string()
     }
 
-    /// `token` is the one that the service gave for the channel.
+    /// `token` is the one that AWS gave for the channel.
     pub fn frames(
         &self,
         now: UnixMillis,
@@ -86,7 +86,7 @@ pub fn reopening(
 }
 
 /// What an agent sends on a session's channel to end a session, whether or not it served
-/// it. The service acts on it in its time, so the driver waits a second before it closes
+/// it. AWS acts on it in its time, so the driver waits a second before it closes
 /// the WebSocket. It tells no reason.
 pub fn terminating(now: UnixMillis, session_id: &str, random: &mut impl FnMut(&mut [u8])) -> Frame {
     state(now, "Terminating", session_id, random)

@@ -23,7 +23,7 @@ const MINUTE: u64 = 60_000;
 /// comes near.
 const LASTING: u64 = START / 1000 + 365 * 24 * 3600;
 
-/// Two cores whose channel is open, with a stream to a mapping.
+/// Two cores whose channel is open, with a stream to a service.
 fn with_stream(settings: Settings) -> (TwoTunnels, StreamId) {
     with_stream_until(LASTING, settings)
 }
@@ -157,7 +157,7 @@ fn a_call_that_comes_late_makes_one_ping() {
     }
 }
 
-/// Two cores with their drivers, over a service whose connections a test cuts. A
+/// Two cores with their drivers, over a stand-in for AWS whose connections a test cuts. A
 /// message takes 10 ms, and a driver reconnects at once where it can.
 struct Network {
     cores: TwoTunnels,
@@ -380,7 +380,7 @@ fn client_comes_back(cores: &mut TwoTunnels, stream: StreamId) {
 fn an_agent_that_the_service_pauses_sends_nothing_and_keeps_its_streams() {
     let (mut cores, stream) = without_client();
     let (_, like) = cores.sent.last().unwrap();
-    let pause = service(like, "pause_publication");
+    let pause = from_aws(like, "pause_publication");
     cores.agent.handle(cores.now, Input::Message(pause));
 
     assert_eq!(an_hour_alone(&mut cores), (0, 0));
@@ -389,7 +389,7 @@ fn an_agent_that_the_service_pauses_sends_nothing_and_keeps_its_streams() {
 }
 
 /// Its own connection may be the dead one, so it tries another. If that is as quiet,
-/// it takes it that the client is away, whether or not the service says so: what
+/// it takes it that the client is away, whether or not AWS says so: what
 /// it would send only keeps AWS from ending the session.
 #[test]
 fn an_agent_that_is_not_answered_on_two_connections_sends_nothing_and_keeps_its_streams() {
@@ -415,7 +415,7 @@ fn an_agent_without_a_client_holds_the_streams_of_a_grant_that_runs_out_and_send
         cores.client.events.clear();
         cores.write_to(End::Agent, stream, b"nobody is there");
         if paused {
-            let pause = service(&cores.sent.last().unwrap().1, "pause_publication");
+            let pause = from_aws(&cores.sent.last().unwrap().1, "pause_publication");
             cores.agent.handle(now, Input::Message(pause));
         }
         alone(&mut cores, 9 * MINUTE);
@@ -453,7 +453,7 @@ fn an_idle_agent_without_a_client_pings_on_two_connections_and_then_sends_nothin
 
 /// A message of AWS's service, which has no payload. Any message does for the rest
 /// of its header.
-fn service(like: &Bytes, kind: &str) -> Bytes {
+fn from_aws(like: &Bytes, kind: &str) -> Bytes {
     let mut message = forge(like, 0, b"").to_vec();
     message[4..36].copy_from_slice(format!("{kind:32}").as_bytes());
     message[112..116].fill(0);
@@ -479,7 +479,7 @@ fn every_stream_ends_when_the_session_is_gone() {
             cores.core(end).events.clear();
 
             let now = cores.now;
-            let closed = service(&cores.sent.last().unwrap().1, "channel_closed");
+            let closed = from_aws(&cores.sent.last().unwrap().1, "channel_closed");
             let core = cores.core(end);
             core.handle(
                 now,
@@ -859,7 +859,7 @@ fn a_client_that_connects_again_before_its_channel_is_open_wakes_an_agent_that_s
     assert_eq!(cores.client.events, []);
     let now = cores.now;
     cores.client.handle(now, Input::Disconnected);
-    let pause = service(&cores.sent.last().unwrap().1, "pause_publication");
+    let pause = from_aws(&cores.sent.last().unwrap().1, "pause_publication");
     cores.agent.handle(now, Input::Message(pause));
     cores.agent.outgoing.clear();
 

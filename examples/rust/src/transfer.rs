@@ -20,7 +20,7 @@ pub struct Transferred {
     pub received: Duration,
 }
 
-/// Sends so many bytes to a mapping to the test app's `sink`, and then has as many sent
+/// Sends so many bytes to a service at the test app's `sink`, and then has as many sent
 /// from one to its `source`, each under the client's rate cap if there is one. The box
 /// sends under its own. Neither time has the start of the session in it.
 pub async fn transfer<F, T>(
