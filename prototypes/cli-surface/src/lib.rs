@@ -405,3 +405,8 @@ pub fn new_mapping_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
     would(&format!("ask the broker to add mapping `{name}` -> {target} to `{}/{tunnel}`", shown(b)));
     println!("       its box takes it only if someone there allowed {target}:  zae-tunnel box allow {tunnel} {target}");
 }
+
+pub fn remove_mapping_remote(g: &Globals, tunnel: &str, name: &str) {
+    let b = resolve(g);
+    would(&format!("ask the broker to remove mapping `{name}` from `{}/{tunnel}`", shown(b)));
+}

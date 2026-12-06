@@ -21,8 +21,11 @@ const HELP: &str = "{about}
   \x1b[1mlist\x1b[0m     List your tunnels at every broker, by their full names
   \x1b[1mcreate\x1b[0m   Make a tunnel, and print the code that registers it on a box
   \x1b[1mdelete\x1b[0m   Remove a tunnel of yours
+
+\x1b[1;4mMappings:\x1b[0m
   \x1b[1mconnect\x1b[0m  Open ports of this machine that lead to a tunnel's mappings
   \x1b[1mmap\x1b[0m      Add a mapping from here, where the tunnel's box allows its target
+  \x1b[1munmap\x1b[0m    Remove a mapping from here
 
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mauth\x1b[0m     Sign in to brokers and out of them, and choose the default
@@ -105,6 +108,12 @@ enum C {
         tunnel: String,
         name: String,
         target: String,
+    },
+    /// Remove a mapping of a tunnel from here, through its broker
+    Unmap {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        name: String,
     },
     /// This box: the tunnels registered on it, their mappings and its agent
     #[command(subcommand, name = "box", help_template = BOX_HELP)]
@@ -224,6 +233,11 @@ fn main() {
             let (b, t) = qualified(&tunnel);
             let g = at(b);
             new_mapping_remote(&g, &t, &name, &target)
+        }
+        C::Unmap { tunnel, name } => {
+            let (b, t) = qualified(&tunnel);
+            let g = at(b);
+            remove_mapping_remote(&g, &t, &name)
         }
         C::Box_(BoxC::Register) => register(),
         C::Box_(BoxC::Run) => {
