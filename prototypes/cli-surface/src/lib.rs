@@ -6,6 +6,40 @@ pub mod flat;
 /// Shapes D and E have no ZAE_TUNNEL_BROKER.
 pub static NO_BROKER_VARIABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Shape G spells the hints its own way: `service add`, `auth login`, `agent run`.
+pub static SHAPE_G: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn shape_g() -> bool {
+    SHAPE_G.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A command of shape D, as the running shape spells it.
+pub fn says(flat: &str) -> String {
+    let g = match flat {
+        "expose" => "service add",
+        "unexpose" => "service remove",
+        "allow" => "service allow",
+        "login" => "auth login",
+        "switch" => "auth switch",
+        "run" => "agent run",
+        "install" => "agent install",
+        other => other,
+    };
+    format!("zae-tunnel {}", if shape_g() { g } else { flat })
+}
+
+/// The person signed out of the default broker, and is signed in to others (ADR 0006, decision 3).
+pub fn no_default() -> bool {
+    std::env::var("FAKE_NO_DEFAULT").is_ok()
+}
+
+fn brokers_left() {
+    eprintln!("       there is no default broker: you signed out of it. Name a broker, or choose one with `{} BROKER`:", says("switch"));
+    for b in BROKERS.iter().filter(|b| b.name != DEFAULT) {
+        eprintln!("         {}", host(b));
+    }
+}
+
 fn variable() -> Option<String> {
     if NO_BROKER_VARIABLE.load(std::sync::atomic::Ordering::Relaxed) { None } else { std::env::var("ZAE_TUNNEL_BROKER").ok() }
 }
@@ -72,6 +106,11 @@ fn resolve(g: &Globals) -> &'static Broker {
     let (broker, why) = match (&g.broker, variable()) {
         (Some(flag), _) => (find(flag), "named on the command"),
         (None, Some(env)) if !env.is_empty() => (find(&env), "from ZAE_TUNNEL_BROKER"),
+        _ if no_default() => {
+            eprintln!("error: no broker was named");
+            brokers_left();
+            std::process::exit(1)
+        }
         _ => (find(DEFAULT), "the stored default"),
     };
     eprintln!("[broker: {}, {why}]", host(broker));
@@ -135,7 +174,11 @@ pub fn whoami(g: &Globals) {
 
 pub fn use_broker(name: &str) {
     let b = find(name);
-    would(&format!("make {} the default broker, in place of {}", host(b), host(find(DEFAULT))));
+    if no_default() {
+        would(&format!("make {} the default broker; there was none", host(b)));
+    } else {
+        would(&format!("make {} the default broker, in place of {}", host(b), host(find(DEFAULT))));
+    }
 }
 
 pub fn rename_broker(old: &str, new: &str) {
@@ -344,10 +387,17 @@ pub fn whoami_fq(g: &Globals) {
 pub fn status_fq() {
     println!("  {:<51} SIGNED IN AS", "BROKER");
     for b in BROKERS {
+        if no_default() && b.name == DEFAULT {
+            continue;
+        }
         let mark = if b.name == DEFAULT { "*" } else { " " };
         println!("{mark} {:<51} {}", host(b), b.person);
     }
-    println!("\n* the default: a tunnel named with no broker is one of this broker's");
+    if no_default() {
+        println!("\nNo default broker: `{} BROKER` chooses one, and so does the next sign-in", says("switch"));
+    } else {
+        println!("\n* the default: a tunnel named with no broker is one of this broker's");
+    }
 }
 
 pub fn tunnels_fq(only: Option<&str>) {
@@ -420,7 +470,7 @@ pub fn box_unregister_fq(tunnel: &str) {
 pub fn new_service_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
     let b = resolve(g);
     would(&format!("ask the broker to expose service `{name}` -> {target} of `{}/{tunnel}`", shown(b)));
-    println!("       its box takes it only if someone there allowed {target}:  zae-tunnel allow {tunnel} {target}");
+    println!("       its box takes it only if someone there allowed {target}:  {} {tunnel} {target}", says("allow"));
 }
 
 pub fn remove_service_remote(g: &Globals, tunnel: &str, name: &str) {
@@ -430,7 +480,7 @@ pub fn remove_service_remote(g: &Globals, tunnel: &str, name: &str) {
 
 pub fn kept() {
     println!("  127.0.0.1:5432  ->  db of tunnel.dev.zeroae.com/desk                               listening, no session");
-    println!("  127.0.0.1:4450  ->  files of k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas    sign-in needed: `zae-tunnel login`");
+    println!("  127.0.0.1:4450  ->  files of k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas    sign-in needed: `{}`", says("login"));
 }
 
 pub fn signed_out() -> bool {
@@ -463,6 +513,14 @@ pub fn here(given: &str) -> Result<Option<String>, ()> {
                 }
             }
         }
+        None if no_default() => {
+            eprintln!("error: `{name}` names no broker");
+            brokers_left();
+            for (t, x) in ON_BOX.iter().filter(|(t, _)| *t == name) {
+                eprintln!("       this machine has {}/{t}: name it in full", host(find(x)));
+            }
+            Err(())
+        }
         None => {
             let b = find(variable().as_deref().unwrap_or(DEFAULT));
             if local(b) {
@@ -488,7 +546,10 @@ pub fn list_short(only: Option<&str>) {
             continue;
         }
         for (tunnel, online, services) in b.tunnels {
-            let mark = if b.name == DEFAULT { "*" } else { " " };
+            if no_default() && b.name == DEFAULT && ON_BOX.iter().all(|(t, x)| t != tunnel || *x != b.name) {
+                continue; // signed out of it: only what is registered here is still known
+            }
+            let mark = if b.name == DEFAULT && !no_default() { "*" } else { " " };
             let state = if *online { "online" } else { "offline" };
             let here = if ON_BOX.iter().any(|(t, x)| t == tunnel && *x == b.name) { "yes" } else { "-" };
             let names: Vec<String> = services
@@ -502,7 +563,11 @@ pub fn list_short(only: Option<&str>) {
             println!("{mark} {:<52} {:<8} {:<5} {}", format!("{}/{tunnel}", host(b)), state, here, names.join(", "));
         }
     }
-    println!("\n* of the default broker: named without it, as in `desk`     (:PORT) a saved listener of this machine");
+    if no_default() {
+        println!("\nNo default broker: name each in full     (:PORT) a saved listener of this machine");
+    } else {
+        println!("\n* of the default broker: named without it, as in `desk`     (:PORT) a saved listener of this machine");
+    }
     println!("`zae-tunnel show TUNNEL` says more of one.");
 }
 
@@ -521,7 +586,7 @@ pub fn show(given: &str) {
     for (m, target) in *services {
         let listens = match (b.name, name.as_str(), *m) {
             ("work", "desk", "db") => "127.0.0.1:5432, saved: listening, no session",
-            ("home", "nas", "files") => "127.0.0.1:4450, saved: sign-in needed (`zae-tunnel login`)",
+            ("home", "nas", "files") => if shape_g() { "127.0.0.1:4450, saved: sign-in needed (`zae-tunnel auth login`)" } else { "127.0.0.1:4450, saved: sign-in needed (`zae-tunnel login`)" },
             _ => "-",
         };
         println!("  {:<8} {:<20} {:<13} {}", m, target, if here { "off" } else { "?" }, listens);

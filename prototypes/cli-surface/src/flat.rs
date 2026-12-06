@@ -205,23 +205,44 @@ pub fn run(args: Vec<String>) {
             let url = if b.starts_with("https://") { b } else { format!("https://{b}") };
             println!("would: open the browser to sign in to {url}");
             println!("would: keep the sign-in. Its tunnels are {}/TUNNEL", url.trim_start_matches("https://"));
-            println!("       (the default broker stays as it is; a first broker would become the default)");
+            if no_default() {
+                println!("would: make it the default broker, since there is none");
+            } else {
+                println!("       (the default broker stays as it is; a first broker would become the default)");
+            }
         }
         C::Login { broker: None } => login(&at(None), None, None, false),
-        C::Logout { broker, all } => logout(&at(broker), all),
+        C::Logout { all: true, .. } => println!("would: revoke and remove the sign-in to every broker of this machine"),
+        C::Logout { broker, .. } => {
+            if broker.is_none() && no_default() {
+                login(&at(None), None, None, false); // fails as any command with no broker named
+            }
+            let b = find_broker(broker.as_deref());
+            println!("would: revoke and remove the sign-in to {b}");
+            if broker.is_none() || b == "tunnel.dev.zeroae.com" {
+                println!("       it was the default broker, and there is none now: a bare name fails until `{} BROKER`,", says("switch"));
+                println!("       or until the next sign-in, whose broker becomes the default");
+                println!("       its tunnels registered on this machine go on, and are named in full");
+            }
+        }
         C::Whoami => status_fq(),
         C::Switch { broker } => use_broker(&broker),
         C::List { broker } => list_short(broker.as_deref()),
-        C::Show { tunnel } => show(&tunnel),
+        C::Show { tunnel } => {
+            if no_default() && !tunnel.contains('/') && here(&tunnel).is_err() {
+                std::process::exit(1)
+            }
+            show(&tunnel)
+        }
         C::Create { tunnel, here } => {
             let Some(tunnel) = tunnel else {
                 println!("Registration code: (not shown as pasted)");
                 println!("would: register the tunnel that the code names on this machine, at the broker that the code names");
-                println!("       no sign-in is needed. Next: `zae-tunnel expose TUNNEL web 8080`, then `zae-tunnel run`");
+                println!("       no sign-in is needed. Next: `{} TUNNEL web 8080`, then `{}`", says("expose"), says("run"));
                 return;
             };
             if signed_out() {
-                eprintln!("error: sign-in needed: making a tunnel takes a sign-in. `zae-tunnel login BROKER` first,");
+                eprintln!("error: sign-in needed: making a tunnel takes a sign-in. `{} BROKER` first,", says("login"));
                 eprintln!("       or, with a code that someone made for this machine, `zae-tunnel create` alone");
                 std::process::exit(1);
             }
@@ -229,7 +250,7 @@ pub fn run(args: Vec<String>) {
             let g = at(b);
             if here {
                 println!("would: ask the broker (as below) for a tunnel named `{t}`, and register it on this machine at once");
-                println!("       no code is shown. Next: `zae-tunnel expose {t} web 8080`, then `zae-tunnel run`");
+                println!("       no code is shown. Next: `{} {t} web 8080`, then `{}`", says("expose"), says("run"));
                 whoami_fq(&g);
             } else {
                 new_tunnel(&g, &t)
@@ -299,7 +320,9 @@ pub fn run(args: Vec<String>) {
             }
         }
         C::Expose { tunnel, name, target, plain_access, only } => {
-            let known = ["web", "db", "files", "ssh"].contains(&name.as_str());
+            // In the fake, `api` of `laptop` is the one service that was added from elsewhere.
+            let from_elsewhere = name == "api" && tunnel.ends_with("laptop");
+            let known = ["web", "db", "files", "ssh"].contains(&name.as_str()) || (from_elsewhere && only.as_deref() == Some("change"));
             match only.as_deref() {
                 Some("new") if known => {
                     eprintln!("error: `{tunnel}` has a service `{name}` already. `zae-tunnel service set {tunnel} {name} …` changes it");
@@ -339,6 +362,17 @@ pub fn run(args: Vec<String>) {
                     std::process::exit(2)
                 };
                 let (b, t) = qualified(&tunnel);
+                if only.as_deref() == Some("change") {
+                    if !from_elsewhere {
+                        set_on_box(&tunnel, &name);
+                    }
+                    println!("[{tunnel} is not registered on this machine: asking its broker]");
+                    println!("would: ask the broker to lead service `{name}` of `{t}` to {target} instead");
+                    println!("       `{name}` was added from elsewhere, so it may be changed from elsewhere");
+                    println!("       its box takes it only if someone there allowed {target}:  {} {tunnel} {target}", says("allow"));
+                    let _ = b;
+                    return;
+                }
                 println!("[{tunnel} is not registered on this machine: asking its broker]");
                 new_service_remote(&at(b), &t, &name, &target)
             }
@@ -351,6 +385,9 @@ pub fn run(args: Vec<String>) {
                 println!("would: remove service `{name}` from `{full}`");
             }
             Ok(None) => {
+                if shape_g() && !(name == "api" && tunnel.ends_with("laptop")) {
+                    set_on_box(&tunnel, &name);
+                }
                 let (b, t) = qualified(&tunnel);
                 println!("[{tunnel} is not registered on this machine: asking its broker]");
                 remove_service_remote(&at(b), &t, &name)
@@ -374,6 +411,24 @@ fn plain(s: Option<Switch>) -> &'static str {
         Some(true) => ", with plain access ON,",
         Some(false) => ", with plain access off,",
         None => "",
+    }
+}
+
+fn set_on_box(tunnel: &str, name: &str) -> ! {
+    eprintln!("error: service `{name}` of `{tunnel}` was set on the tunnel's box, and only its box changes or removes it");
+    eprintln!("       from elsewhere you change or remove only a service that was added from elsewhere");
+    std::process::exit(1)
+}
+
+fn find_broker(given: Option<&str>) -> &'static str {
+    match given {
+        Some(g) if g.contains("k3j2x9a1bc") => "k3j2x9a1bc.execute-api.us-east-1.amazonaws.com",
+        Some(g) if g.contains("tunnel.dev.zeroae.com") => "tunnel.dev.zeroae.com",
+        Some(g) => {
+            eprintln!("error: nobody is signed in to `{g}` on this machine");
+            std::process::exit(1)
+        }
+        None => "tunnel.dev.zeroae.com",
     }
 }
 

@@ -91,5 +91,6 @@ fn main() {
             }
         }
     }
+    cli_surface_prototype::SHAPE_G.store(true, std::sync::atomic::Ordering::Relaxed);
     flat::run(args)
 }

@@ -77,3 +77,12 @@ Shape G has the tunnel's own commands at the top (`list`, `show`, `create`, `del
 
 **G is what the owner chose, on 2026-12-05.** It also has `service set` (a change; `service add`
 is for a new one), `agent status` and `agent set --rate-cap`. The record is ADR 0006.
+
+## Shape G after the review of ADR 0006
+
+`./session g` also shows what the review of ADR 0006 decided: a change or removal from elsewhere
+only of a service that was added from elsewhere (`service set laptop api …` against `… ssh …`),
+`connect TUNNEL --save` refused with no port, and the state with no default broker
+(`FAKE_NO_DEFAULT=1 ./try g auth whoami`): a bare name and a command with no broker fail and name
+the brokers left, until `auth switch` or the next sign-in. Shape G's hints spell commands its own
+way (`service add`, `auth login`, `agent run`). Not shown: a broker of several addresses.

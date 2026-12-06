@@ -131,6 +131,10 @@ g)
   z service add laptop api localhost:8080
   z service remove laptop api
   z service set laptop ssh --plain-access on
+  z service set laptop api localhost:9000
+  z service set laptop ssh localhost:2222
+  z service remove laptop ssh
+  z connect desk --save
   z service add desk api 8080
   z service add nas photos 8081
   z service add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
@@ -142,6 +146,22 @@ g)
   z agent status
   z agent set --rate-cap 1000000
   z agent set --rate-cap off
+  z agent uninstall
+  z auth logout k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
+  z auth logout
+  echo; echo "# after that: signed out of the default broker, signed in to another (FAKE_NO_DEFAULT=1)"
+  export FAKE_NO_DEFAULT=1
+  z auth whoami
+  z list
+  z show desk
+  z show tunnel.dev.zeroae.com/desk
+  z connect nas
+  z create garage
+  z auth login
+  z auth logout
+  z auth login tunnel.example.org
+  z auth switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
+  unset FAKE_NO_DEFAULT
   echo; echo "# on a box that nobody signed in on (the stub is told so with FAKE_SIGNED_OUT=1)"
   export FAKE_SIGNED_OUT=1
   z create garage
