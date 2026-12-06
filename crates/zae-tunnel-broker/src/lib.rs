@@ -567,7 +567,7 @@ impl Broker {
 
     async fn answer(&self, request: &Request) -> Result<Response<Body>, Refusal> {
         // API Gateway checks that a token is for one of the broker's addresses, and not
-        // that it was asked at one: an API service added by hand leads here too.
+        // that it was asked at one: an API mapping added by hand leads here too.
         let asked = caller::address(request).filter(|it| self.sign_in.addresses.contains(it));
         let asked = asked.ok_or(Refusal::NotFound)?;
         match (request.method(), request.uri().path()) {
