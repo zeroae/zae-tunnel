@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
 
 ## 1. AWS keeps a session live as long as the agent holds its data channel
 
@@ -82,6 +82,7 @@ AWS closes the client's data channel of the session with close code 1003, "Servi
 - With an SSO profile, the plugin's every ResumeSession failed, "Failed to get credential for sign", and the session carried nothing more: AWS answered each of the agent's resends on its new channel with `pause_publication`, 792 in 90 seconds. With the same credentials in the environment, the plugin resumed, four times during a 10-second cut.
 - With the client resuming: 512 MiB from the test app's source arrived intact and in order through a 10-second cut, in one session; an idle connection to echo answered 5 seconds after a 10-second cut.
 - On each channel it reopened, the agent sent first the open message with the session's client id and the channel's new token, and nothing else, as AWS's agent does (`Reconnect` in `agent/session/datachannel/datachannel.go` of `aws/amazon-ssm-agent` 3.3.5828.0); AWS took it, and the 512 MiB went on over it.
+- AWS takes a `Terminating` on a channel that the agent opens only to say it. With the box sending, the cut lost the agent's channel; 2 seconds in, the box took plain access away from the mapping, and the agent ended the session with no channel. The agent's requests for another channel, five from the cut to the mend, before the end and after it, failed; after the network came back, the next one got a token, and on that channel the agent sent the open message, then `Terminating`. AWS listed the session in its history and no longer as active 5.7 seconds after the network came back, and AWS's client exited by itself.
 - With an app writing to echo through the client during a 10-second cut, the plugin logged "Unable to send stream data message: Connection is closed" seven times while it reconnected; the agent then had the client's messages up to sequence 2253 and no more, and the session carried nothing more. This is the wedge that #23 measured with AWS's own agent: a box frozen for 9 seconds or more wedged all 7 runs.
 
 **Beyond AWS's documentation.** [Session Manager's troubleshooting](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-troubleshooting.html) and [ResumeSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ResumeSession.html) say that a disconnected session can be resumed, and nothing of what the service does with the other end's channel, or of what AWS's client keeps while it resumes.
@@ -92,5 +93,4 @@ AWS closes the client's data channel of the session with close code 1003, "Servi
 
 - Whether a resume resets AWS's idle timer (#47). The [idle timeout page](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) lists "Session reconnection (ResumeSession)" among the inputs that reset it, for a shell; nothing here depends on it.
 - What becomes of a session whose box's network drops what it carries, without resetting it, as a lost Wi-Fi does: whether the agent notices a channel that it has nothing to send on, and when AWS closes its client's (#105).
-- Whether AWS takes a `Terminating` on a channel that the agent opens only to say it, for a session whose channel was lost (#105). The joined tests check what the agent sends; no run against AWS did.
 - How long AWS keeps a session in its history. On 2026-12-04 the oldest it listed had started on 2026-12-02.
