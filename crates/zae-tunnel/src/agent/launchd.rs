@@ -38,6 +38,11 @@ pub fn uninstall() -> Result<Option<Vec<String>>, String> {
     Launchd::of_this_person()?.uninstall()
 }
 
+/// The agent's LaunchAgent, where `install` made it.
+pub fn installed() -> Result<Option<String>, String> {
+    Launchd::of_this_person()?.installed()
+}
+
 /// The system's launchd, and where the person's files are.
 struct Launchd {
     tool: PathBuf,
@@ -151,6 +156,11 @@ impl Launchd {
                 Err(_) => Ok(false),
             },
         }
+    }
+
+    fn installed(&self) -> Result<Option<String>, String> {
+        let plist = self.plist();
+        Ok(made(&plist)?.map(|_| format!("LaunchAgent: {}", shown(&plist))))
     }
 
     fn uninstall(&self) -> Result<Option<Vec<String>>, String> {
@@ -599,6 +609,23 @@ esac
         assert_eq!(refused.unwrap(), "launchctl: Bootstrap failed: 5");
         assert!(!person.plist().exists());
         assert!(!person.log().parent().unwrap().exists());
+    }
+
+    #[test]
+    fn the_agent_is_installed_while_its_launch_agent_is_there() {
+        let person = Person::new();
+        assert_eq!(person.launchd.installed(), Ok(None));
+        person.install("/zae-tunnel").unwrap();
+        person.calls();
+
+        let installed = person.launchd.installed();
+
+        let plist = person.plist().display().to_string();
+        assert_eq!(installed, Ok(Some(format!("LaunchAgent: {plist}"))));
+        // It changes nothing of launchd's.
+        assert_eq!(person.calls(), Vec::<String>::new());
+        person.launchd.uninstall().unwrap();
+        assert_eq!(person.launchd.installed(), Ok(None));
     }
 
     #[test]

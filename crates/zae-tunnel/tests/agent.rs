@@ -110,6 +110,21 @@ impl Agent {
         lines
     }
 
+    /// Waits for a line that starts so.
+    async fn until_start(&mut self, start: &str) {
+        let mut lines = Vec::new();
+        let found = timeout(Duration::from_secs(20), async {
+            while lines
+                .last()
+                .is_none_or(|last: &String| !last.starts_with(start))
+            {
+                let next = self.printed.next_line().await.unwrap();
+                lines.push(next.unwrap_or_else(|| panic!("no more lines")));
+            }
+        });
+        assert!(found.await.is_ok(), "no {start:?} in {lines:?}");
+    }
+
     /// Starts a session to its one tunnel once its control channel is open: it says that
     /// the tunnel is online before then, and a session that is started in between reaches
     /// nobody.
@@ -1161,6 +1176,146 @@ async fn agent_set_sets_what_the_agent_sends_and_the_agent_that_runs_takes_it_up
 /// Runs the program, with nothing on its standard input.
 async fn command(aws: &Aws, home: &Path, arguments: &[&str]) -> Run {
     with_input(program(aws, home, arguments), "").await
+}
+
+/// What `agent status` says, in a home of its own where nothing is installed.
+async fn status(aws: &Aws, home: &Path) -> String {
+    let mut status = program(aws, home, &["agent", "status"]);
+    // Where Linux and macOS look for what is installed.
+    status.env("HOME", home);
+    let run = with_input(status, "").await;
+    assert!(run.succeeded && run.stderr.is_empty(), "{run:?}");
+    run.stdout
+}
+
+/// What it says of an agent that is installed nowhere.
+const NOT_INSTALLED: &str = "It is not installed, so it does not start when you log in. \
+                             To install it: zae-tunnel agent install\n";
+
+#[tokio::test]
+async fn agent_status_with_no_agent_running_says_so_and_that_nothing_is_registered() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+
+    let said = status(&aws, home.path()).await;
+
+    assert_eq!(
+        said,
+        format!(
+            "The agent of this machine does not run. To run it: zae-tunnel agent run\n\
+             {NOT_INSTALLED}\
+             It sends with no rate cap.\n\
+             No tunnel is registered on this machine.\n"
+        )
+    );
+    // Whoever asks is no agent.
+    assert!(!home.path().join("agent-status.json").exists());
+    assert!(aws.state().asked.is_empty());
+}
+
+#[tokio::test]
+async fn agent_status_with_no_agent_running_lists_what_is_registered_here_by_full_name() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    for (broker, id, name) in [
+        ("https://other.example", "id-of-other-home", "home"),
+        ("https://broker.example", TUNNEL, "home"),
+        ("https://broker.example", "id-of-desk", "desk"),
+    ] {
+        let run = register_at(&aws, home, broker, id, name).await;
+        assert!(run.succeeded, "{run:?}");
+    }
+    said(&aws, home, &["add", TUNNEL, "web", "8080"]).await;
+    let set = command(&aws, home, &["agent", "set", "--rate-cap", "250000"]).await;
+    assert!(set.succeeded, "{set:?}");
+    let asked = aws.state().asked.len();
+
+    let said = status(&aws, home).await;
+
+    assert_eq!(
+        said,
+        format!(
+            "The agent of this machine does not run. To run it: zae-tunnel agent run\n\
+             {NOT_INSTALLED}\
+             It sends at most 250000 bytes a second in each session.\n\
+             Registered on this machine, which it serves when it runs:\n  \
+             broker.example/desk\n    no services\n  \
+             broker.example/home\n    web  127.0.0.1:8080\n  \
+             other.example/home\n    no services\n"
+        )
+    );
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+/// Waits until `agent status` says this, which it does after the agent's next look.
+async fn status_until(aws: &Aws, home: &Path, expected: &str) {
+    let mut said = String::new();
+    let found = timeout(Duration::from_secs(20), async {
+        while said != expected {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            said = status(aws, home).await;
+        }
+    });
+    assert!(found.await.is_ok(), "{said}\nis not\n{expected}");
+}
+
+#[tokio::test]
+async fn agent_status_says_what_the_running_agent_serves_as_of_its_last_look() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    command(&aws, home, &["agent", "set", "--rate-cap", "250000"]).await;
+    let mut agent = Agent::start(&aws, home);
+    agent.until("home: online").await;
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    let capped = "It sends at most 250000 bytes a second in each session.\n";
+    let home_web = "  broker.example/home\n    web  127.0.0.1:8080\n";
+
+    status_until(&aws, home, &format!("{runs}{capped}It serves:\n{home_web}")).await;
+
+    // What is registered meanwhile, it serves from its next look.
+    register(&aws, home, "id-of-desk", "desk").await;
+    agent.until("desk: online").await;
+    let desk = "  broker.example/desk\n    no services\n";
+    status_until(
+        &aws,
+        home,
+        &format!("{runs}{capped}It serves:\n{desk}{home_web}"),
+    )
+    .await;
+
+    // A list broken by hand is not what it serves: it serves the last one it read.
+    let file = home.join("tunnels").join(TUNNEL).join("services.json");
+    fs::write(&file, "[{").unwrap();
+    agent
+        .until_start("home: serves the services it had, if any: ")
+        .await;
+    command(&aws, home, &["agent", "set", "--rate-cap", "off"]).await;
+    agent.until("this machine: sends with no rate cap").await;
+    let uncapped = "It sends with no rate cap.\n";
+    status_until(
+        &aws,
+        home,
+        &format!("{runs}{uncapped}It serves:\n{desk}{home_web}"),
+    )
+    .await;
+
+    // What an agent that has stopped wrote is no longer so.
+    agent.program.kill().await.unwrap();
+    agent.program.wait().await.unwrap();
+    let stopped = status(&aws, home).await;
+    assert!(
+        stopped.starts_with(&format!(
+            "The agent of this machine does not run. To run it: zae-tunnel agent run\n\
+             {NOT_INSTALLED}{uncapped}\
+             Registered on this machine, which it serves when it runs:\n{desk}  \
+             broker.example/home\n    not readable: "
+        )),
+        "{stopped}"
+    );
 }
 
 #[tokio::test]

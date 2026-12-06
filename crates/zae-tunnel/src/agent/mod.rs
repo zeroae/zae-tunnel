@@ -27,6 +27,7 @@ mod launchd;
 mod registry;
 #[cfg(any(windows, test))]
 mod run_key;
+pub mod status;
 #[cfg(target_os = "linux")]
 mod systemd;
 #[cfg(target_os = "macos")]
@@ -53,6 +54,8 @@ pub enum Commands {
     Install,
     /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
+    /// Say whether the agent runs, whether it is installed, and what it serves
+    Status,
     /// Set what the agent of this machine sends
     ///
     /// The agent that runs takes it up within seconds, in its open sessions too.
@@ -115,6 +118,7 @@ pub async fn run(command: &Commands) -> Result<String, String> {
     match command {
         Commands::Run => crate::run_in_foreground().await,
         Commands::Install => install(),
+        Commands::Status => status::status(),
         Commands::Set { rate_cap } => set(*rate_cap),
         Commands::Uninstall => {
             let Some(removed) = system::uninstall()? else {
@@ -142,8 +146,7 @@ fn install() -> Result<String, String> {
     };
     // Before the lock is looked at, which an agent of the old name holds.
     let earlier = system::replace()?;
-    let lock = crate::lock(&agent.folder);
-    let locked = lock.exists() && matches!(Lock::take(&lock), Ok(None));
+    let locked = runs(&agent.folder);
     let Installed { state, mut set } = system::install(&agent, earlier.as_ref())?;
     let first = match state {
         State::Started if locked => {
@@ -172,14 +175,10 @@ fn set(RateCap(cap): RateCap) -> Result<String, String> {
             shown(&file)
         )
     };
-    let mut kept = match fs::read(&file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
-        Err(error) => return Err(failed(&file)(error)),
-        Ok(text) => match serde_json::from_slice(&text) {
-            Ok(Value::Object(kept)) => kept,
-            Ok(_) => return Err(broken("this is no JSON object".into())),
-            Err(error) => return Err(broken(plain(&error.to_string()))),
-        },
+    let mut kept = match configuration(&file) {
+        Ok(kept) => kept,
+        Err(Unread::Files(error)) => return Err(error),
+        Err(Unread::Broken(why)) => return Err(broken(why)),
     };
     let said = match cap {
         Some(cap) => {
@@ -197,12 +196,38 @@ fn set(RateCap(cap): RateCap) -> Result<String, String> {
         draft.keep(&file)
     });
     written.map_err(failed(&file))?;
-    let lock = crate::lock(&folder);
-    let then = match lock.exists() && matches!(Lock::take(&lock), Ok(None)) {
+    let then = match runs(&folder) {
         true => "The agent that runs takes this up within seconds, in its open sessions too.",
         false => "It takes this up when it runs: zae-tunnel agent run",
     };
     Ok(format!("The agent of this machine {said}.\n{then}"))
+}
+
+/// Why the machine's configuration was not read.
+enum Unread {
+    /// It cannot be, and this is said of its file.
+    Files(String),
+    /// It is no configuration, and why.
+    Broken(String),
+}
+
+/// What the machine's configuration holds, which is nothing where there is none.
+fn configuration(file: &Path) -> Result<Map<String, Value>, Unread> {
+    match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(error) => Err(Unread::Files(failed(file)(error))),
+        Ok(text) => match serde_json::from_slice(&text) {
+            Ok(Value::Object(kept)) => Ok(kept),
+            Ok(_) => Err(Unread::Broken("this is no JSON object".into())),
+            Err(error) => Err(Unread::Broken(plain(&error.to_string()))),
+        },
+    }
+}
+
+/// Whether an agent holds the lock of this folder now.
+fn runs(folder: &Path) -> bool {
+    let lock = crate::lock(folder);
+    lock.exists() && matches!(Lock::take(&lock), Ok(None))
 }
 
 fn said(first: [String; 1], details: Vec<String>) -> Vec<String> {

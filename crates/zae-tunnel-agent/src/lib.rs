@@ -9,7 +9,8 @@
 //! which nothing but a person at the device changes. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a service
 //! that the device turned [plain access](OwnList#plain-access) on for. The device's
-//! [`Configuration`] is what else its person sets, as the most that a session sends. A
+//! [`Configuration`] is what else its person sets, as the most that a session sends, and
+//! [`Serving`] is what the agent serves at each look. A
 //! [`Remote`] is AWS's, or what stands in for it in a test.
 
 mod agent;
@@ -24,6 +25,7 @@ mod register;
 mod remote;
 mod server;
 mod services;
+mod serving;
 pub mod sign;
 mod tunnel;
 mod tunnels;
@@ -38,6 +40,7 @@ pub use register::{RegisterError, register};
 pub use remote::{NotThisMachine, Remote};
 pub use server::{Server, Started};
 pub use services::{OwnList, OwnListError};
+pub use serving::{Served, Serving};
 pub use tunnels::{FindError, Kept, Registration, Tunnels};
 pub use unregister::{UnregisterError, Unregistered, unregister};
 pub use version::{AGENT_NAME, AGENT_VERSION};

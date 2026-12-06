@@ -74,6 +74,11 @@ impl Configuration {
         told
     }
 
+    /// The cap that was taken up last.
+    pub(crate) fn current_rate_cap(&self) -> Option<NonZeroU64> {
+        *self.shared.rate_cap.borrow()
+    }
+
     /// The most bytes a second that each session sends to its client.
     pub(crate) fn rate_cap(&self) -> watch::Receiver<Option<NonZeroU64>> {
         self.shared.rate_cap.subscribe()

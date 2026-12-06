@@ -17,8 +17,8 @@ use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::{Services, TunnelId};
 
 use crate::{
-    Configuration, Error, OwnList, Registration, Remote, Tunnels, clock::wait, node::Node,
-    server::Server, tunnel::Tunnel, version::VERSION,
+    Configuration, Error, OwnList, Registration, Remote, Served, Serving, Tunnels, clock::wait,
+    node::Node, server::Server, tunnel::Tunnel, version::VERSION,
 };
 
 /// How long a stopped tunnel may take to say so to AWS's service.
@@ -49,6 +49,9 @@ pub struct Settings {
     pub settle: Duration,
     /// What the machine's person sets.
     pub configuration: Configuration,
+    /// What the agent serves, which it says after each look where that is another now, and
+    /// after its first. It is nothing before then.
+    pub serving: watch::Sender<Option<Serving>>,
     /// Whether each tunnel's node makes itself a new key once it starts, as when AWS asks
     /// for one, which nobody has seen AWS do yet. It is for a check against AWS's service.
     pub new_key: bool,
@@ -74,6 +77,7 @@ impl Default for Settings {
             gone: Duration::from_secs(5 * 60),
             settle: Duration::from_secs(1),
             configuration: Configuration::default(),
+            serving: watch::Sender::new(None),
             new_key: false,
             tunnel: tunnel::Settings::default(),
         }
@@ -286,8 +290,40 @@ impl Running {
 }
 
 impl Agent<'_> {
-    /// Takes up what the machine's person set, and the tunnels that are there now.
+    /// Takes up what the machine's person set, and the tunnels that are there now, and
+    /// says what it serves then.
     fn look(&mut self) {
+        self.take_up();
+        let mut tunnels: Vec<_> = self
+            .running
+            .iter()
+            .map(|(id, running)| Served {
+                tunnel: id.clone(),
+                name: running.registration.name.clone(),
+                broker: running.registration.broker.clone(),
+                services: running.services.borrow().clone().unwrap_or_default(),
+            })
+            .collect();
+        let order = |it: &Served| {
+            (
+                it.broker.clone(),
+                it.name.clone(),
+                it.tunnel.as_str().to_owned(),
+            )
+        };
+        tunnels.sort_by_key(order);
+        let now = Some(Serving {
+            rate_cap: self.settings.configuration.current_rate_cap(),
+            tunnels,
+        });
+        self.settings.serving.send_if_modified(|serving| {
+            let changed = *serving != now;
+            *serving = now;
+            changed
+        });
+    }
+
+    fn take_up(&mut self) {
         for event in self.settings.configuration.look() {
             (self.report)("this machine", &event);
         }
