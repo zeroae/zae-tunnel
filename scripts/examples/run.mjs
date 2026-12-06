@@ -201,7 +201,7 @@ async function main(argv) {
     const name = await makeRoom({
       kind: "run",
       tunnels,
-      remove: (left) => zae(me, "remove", broker, left),
+      remove: (left) => zae(me, "delete", `${broker}/${left}`),
       longestRun: LONGEST_RUN,
       giveUpAfter: GIVE_WAY,
       log,
@@ -213,16 +213,14 @@ async function main(argv) {
     await app.line(/^http /, 30_000);
     const ports = testAppPorts(app.lines);
 
-    const code = (
-      await zae(me, "registration-code", broker, name)
-    ).stdout.trim();
+    const code = (await zae(me, "create", `${broker}/${name}`)).stdout.trim();
     teardown.add(`removing ${name}`, async () => {
       if ((await tunnels()).includes(name))
-        await undo(me, "remove", broker, name);
+        await undo(me, "delete", `${broker}/${name}`);
       if ((await tunnels()).includes(name))
         throw new Error(`${name} is still listed`);
     });
-    await run(program("zae-tunnel"), ["register"], {
+    await run(program("zae-tunnel"), ["create"], {
       env: env(device),
       input: `${code}\n`,
     });

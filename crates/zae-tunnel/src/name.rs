@@ -149,7 +149,7 @@ pub fn resolve(given: &str, machine: &Machine) -> Result<Named, String> {
 }
 
 /// The broker's URL, where one is given, and the tunnel's name.
-fn split(given: &str) -> Result<(Option<String>, String), String> {
+pub fn split(given: &str) -> Result<(Option<String>, String), String> {
     let (scheme, rest) = match given.split_once("://") {
         Some((scheme, rest)) => (Some(scheme), rest),
         None => (None, given),
