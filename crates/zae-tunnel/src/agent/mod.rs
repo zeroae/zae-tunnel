@@ -3,6 +3,7 @@
 
 use std::{
     env, fs, io,
+    num::NonZeroU64,
     path::{Path, PathBuf},
 };
 #[cfg(unix)]
@@ -12,7 +13,9 @@ use std::{
 };
 
 use clap::Subcommand;
+use serde_json::{Map, Value};
 use zae_tunnel_agent::Lock;
+use zae_tunnel_native::files::Draft;
 
 use crate::plain;
 
@@ -50,6 +53,15 @@ pub enum Commands {
     Install,
     /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
+    /// Set what the agent of this machine sends
+    ///
+    /// The agent that runs takes it up within seconds, in its open sessions too.
+    Set {
+        /// The most bytes a second that the agent sends in each session, over all of the
+        /// session's connections together, or off for no limit
+        #[arg(long, value_name = "BYTES|off", value_parser = rate_cap)]
+        rate_cap: RateCap,
+    },
     /// Start the agent that is installed, as Windows does at login
     #[cfg(windows)]
     #[command(hide = true)]
@@ -58,6 +70,20 @@ pub enum Commands {
     #[cfg(windows)]
     #[command(hide = true)]
     Agent,
+}
+
+/// The most bytes a second, or no limit.
+#[derive(Clone, Copy)]
+pub struct RateCap(Option<NonZeroU64>);
+
+fn rate_cap(said: &str) -> Result<RateCap, String> {
+    if said == "off" {
+        return Ok(RateCap(None));
+    }
+    let cap = said
+        .parse()
+        .map_err(|_| "a whole number of bytes above zero, or off")?;
+    Ok(RateCap(Some(cap)))
 }
 
 /// The agent as it is to start.
@@ -89,6 +115,7 @@ pub async fn run(command: &Commands) -> Result<String, String> {
     match command {
         Commands::Run => crate::run_in_foreground().await,
         Commands::Install => install(),
+        Commands::Set { rate_cap } => set(*rate_cap),
         Commands::Uninstall => {
             let Some(removed) = system::uninstall()? else {
                 return Ok(
@@ -133,6 +160,49 @@ fn install() -> Result<String, String> {
     let mut lines = said([first.into()], set);
     lines.push("To undo this: zae-tunnel agent uninstall".into());
     Ok(lines.join("\n"))
+}
+
+/// Writes the machine's configuration, which the agent reads at each look.
+fn set(RateCap(cap): RateCap) -> Result<String, String> {
+    let folder = crate::folder()?;
+    let file = folder.join(crate::CONFIGURATION);
+    let broken = |why: String| {
+        format!(
+            "{}: {why}\nIt is left as it is: mend it, or remove it, and set the rate cap again.",
+            shown(&file)
+        )
+    };
+    let mut kept = match fs::read(&file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
+        Err(error) => return Err(failed(&file)(error)),
+        Ok(text) => match serde_json::from_slice(&text) {
+            Ok(Value::Object(kept)) => kept,
+            Ok(_) => return Err(broken("this is no JSON object".into())),
+            Err(error) => return Err(broken(plain(&error.to_string()))),
+        },
+    };
+    let said = match cap {
+        Some(cap) => {
+            kept.insert("rate_cap".into(), cap.get().into());
+            format!("sends at most {cap} bytes a second in each session")
+        }
+        None => {
+            kept.remove("rate_cap");
+            "sends with no rate cap".into()
+        }
+    };
+    let text = serde_json::to_string_pretty(&kept).map_err(|error| error.to_string())? + "\n";
+    let written = Draft::new(&folder).and_then(|mut draft| {
+        draft.write(text.as_bytes())?;
+        draft.keep(&file)
+    });
+    written.map_err(failed(&file))?;
+    let lock = crate::lock(&folder);
+    let then = match lock.exists() && matches!(Lock::take(&lock), Ok(None)) {
+        true => "The agent that runs takes this up within seconds, in its open sessions too.",
+        false => "It takes this up when it runs: zae-tunnel agent run",
+    };
+    Ok(format!("The agent of this machine {said}.\n{then}"))
 }
 
 fn said(first: [String; 1], details: Vec<String>) -> Vec<String> {

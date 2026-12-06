@@ -632,7 +632,10 @@ fn a_unit_that_cannot_be_written_leaves_nothing_set() {
     let person = Person::new();
     // A folder is where the unit is written first.
     fs::create_dir_all(person.unit().with_extension("service.new")).unwrap();
-    person.refuse("disable", "Unit file zae-tunnel-agent.service does not exist");
+    person.refuse(
+        "disable",
+        "Unit file zae-tunnel-agent.service does not exist",
+    );
 
     let run = person.agent("install");
 

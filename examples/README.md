@@ -38,7 +38,7 @@ cargo build -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
 PATH="$PWD/target/debug:$PATH"
 zae-tunnel-test-app --echo 9000                                        # in a terminal of its own
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home echo 9000
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run                              # likewise
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent run                        # likewise
 ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel auth login "$URL"
 ```
 
@@ -94,18 +94,18 @@ sessions started: 1, further grants: 1
 
 ### A rate cap
 
-With `transfer` it sends so many bytes to the test app's `sink` and then has as many sent from its `source`, one stream each, and prints how long each way took, without the start of the session. Its last argument is the most bytes a second that its client sends (`Client::set_rate_cap`). The device sends under a cap of its own, which a person at the device writes in `agent.json` in the device's configuration folder and the agent takes up within seconds. Here each end sends at most 1 MB a second, so 10 MB take about ten seconds each way:
+With `transfer` it sends so many bytes to the test app's `sink` and then has as many sent from its `source`, one stream each, and prints how long each way took, without the start of the session. Its last argument is the most bytes a second that its client sends (`Client::set_rate_cap`). The device sends under a cap of its own, which a person at the device sets with `zae-tunnel agent set --rate-cap` and the agent takes up within seconds. Here each end sends at most 1 MB a second, so 10 MB take about ten seconds each way:
 
 ```console
 $ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home sink 9002          # the test app has --sink 9002 --source 9003
 $ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home source 9003
-$ echo '{"rate_cap": 1000000}' > "$device/agent.json"                         # the agent prints: this machine: sends at most 1000000 bytes a second in a session
+$ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent set --rate-cap 1000000       # the agent prints: this machine: sends at most 1000000 bytes a second in a session
 $ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example transfer "$URL" home sink source 10000000 1000000
 sent 10000000 bytes in 10.02 s: 998004 bytes a second
 received 10000000 bytes in 9.95 s: 1005025 bytes a second
 ```
 
-A cap lets a session send a tenth of a second's worth at once, after a pause, so a time is a little under what the cap implies. Without the last argument and the file, each way takes as long as the network does. `zae-tunnel connect --rate-cap 1000000` caps what a port of the command line's sends.
+A cap lets a session send a tenth of a second's worth at once, after a pause, so a time is a little under what the cap implies. Without the last argument and the device's cap, each way takes as long as the network does. `zae-tunnel connect --rate-cap 1000000` caps what a port of the command line's sends.
 
 ### A network that carries nothing
 

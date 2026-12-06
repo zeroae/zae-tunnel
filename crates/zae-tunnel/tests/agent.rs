@@ -420,7 +420,10 @@ async fn an_agent_that_is_started_with_nohup_outlives_its_terminal() {
     register(&aws, home.path(), TUNNEL, "home").await;
     let run = program(&aws, home.path(), &["agent", "run"]);
     let mut nohup = Command::new("nohup");
-    nohup.arg(run.as_std().get_program()).args(["agent", "run"]).env_clear();
+    nohup
+        .arg(run.as_std().get_program())
+        .args(["agent", "run"])
+        .env_clear();
     for (name, value) in run.as_std().get_envs() {
         nohup.env(name, value.unwrap());
     }
@@ -1081,6 +1084,78 @@ async fn the_agent_reads_the_machines_configuration_and_takes_up_a_change() {
     agent.until(says).await;
     std::fs::remove_file(&file).unwrap();
     agent.until("this machine: sends with no rate cap").await;
+}
+
+#[tokio::test]
+async fn agent_set_sets_what_the_agent_sends_and_the_agent_that_runs_takes_it_up() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("agent.json");
+
+    let set = command(&aws, home.path(), &["agent", "set", "--rate-cap", "250000"]).await;
+    assert!(set.succeeded, "{set:?}");
+    assert_eq!(
+        set.stdout,
+        "The agent of this machine sends at most 250000 bytes a second in each session.\n\
+         It takes this up when it runs: zae-tunnel agent run\n"
+    );
+    let mut agent = Agent::start(&aws, home.path());
+    agent
+        .until("this machine: sends at most 250000 bytes a second in a session")
+        .await;
+
+    let set = command(
+        &aws,
+        home.path(),
+        &["agent", "set", "--rate-cap", "1000000"],
+    )
+    .await;
+    assert!(set.succeeded, "{set:?}");
+    assert_eq!(
+        set.stdout,
+        "The agent of this machine sends at most 1000000 bytes a second in each session.\n\
+         The agent that runs takes this up within seconds, in its open sessions too.\n"
+    );
+    agent
+        .until("this machine: sends at most 1000000 bytes a second in a session")
+        .await;
+
+    let off = command(&aws, home.path(), &["agent", "set", "--rate-cap", "off"]).await;
+    assert!(off.succeeded, "{off:?}");
+    assert!(
+        off.stdout
+            .starts_with("The agent of this machine sends with no rate cap.\n"),
+        "{off:?}"
+    );
+    agent.until("this machine: sends with no rate cap").await;
+    let kept = fs::read_to_string(&file).unwrap();
+
+    for bad in ["0", "-1", "1MB", "OFF", ""] {
+        let given = format!("--rate-cap={bad}");
+        let refused = command(&aws, home.path(), &["agent", "set", &given]).await;
+        assert!(!refused.succeeded, "{bad}: {refused:?}");
+        let said = format!("error: invalid value '{bad}' for '--rate-cap <BYTES|off>'");
+        assert!(refused.stderr.starts_with(&said), "{bad}: {refused:?}");
+    }
+    let nothing = command(&aws, home.path(), &["agent", "set"]).await;
+    assert!(!nothing.succeeded, "{nothing:?}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), kept);
+
+    // What a person broke by hand is theirs to mend.
+    fs::write(&file, "{\"rate_cap\": 1000").unwrap();
+    let refused = command(&aws, home.path(), &["agent", "set", "--rate-cap", "5"]).await;
+    assert!(!refused.succeeded, "{refused:?}");
+    assert!(
+        refused.stderr.starts_with(&format!("{}: ", file.display())),
+        "{refused:?}"
+    );
+    assert!(
+        refused.stderr.ends_with(
+            "\nIt is left as it is: mend it, or remove it, and set the rate cap again.\n"
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"rate_cap\": 1000");
 }
 
 /// Runs the program, with nothing on its standard input.

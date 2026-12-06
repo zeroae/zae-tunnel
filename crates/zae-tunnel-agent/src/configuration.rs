@@ -12,8 +12,8 @@ use tokio::sync::watch;
 
 use crate::{Event, error::words};
 
-/// The machine's configuration: a file that its person writes by hand, as in
-/// `{"rate_cap": 1000000}`, and may leave out. What it says is taken up at each
+/// The machine's configuration: a file that `zae-tunnel agent set` writes, as in
+/// `{"rate_cap": 1000000}`, where there is one. What it says is taken up at each
 /// [look](Configuration::look), in the sessions that are open too. The default has no file.
 #[derive(Clone, Debug, Default)]
 pub struct Configuration {

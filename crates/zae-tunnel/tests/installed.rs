@@ -309,7 +309,9 @@ mod system {
         assert!(program.exists());
         until("the agent is the program", || {
             let runs = printed("ps", &["-ww", "-o", "command=", "-p", &agent.to_string()])?;
-            runs.trim_end().ends_with("/zae-tunnel agent run").then_some(())
+            runs.trim_end()
+                .ends_with("/zae-tunnel agent run")
+                .then_some(())
         });
     }
 

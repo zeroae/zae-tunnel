@@ -31,6 +31,7 @@
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
+//! - `zae-tunnel agent set --rate-cap <BYTES|off>` sets what the agent sends, as below.
 //!
 //! A service's name is up to 63 lower case letters and digits, with single hyphens between
 //! them. Its target is a port of this machine, as in `8080`, or a host and a port, as in
@@ -59,11 +60,14 @@
 //!   `AWS-StartPortForwardingSessionToRemoteHost`. Without a `host` it is a port of this
 //!   device. One that names no service with plain access leads nowhere.
 //!
-//! The agent sends as fast as it can, unless a person at the device writes `agent.json` in
-//! the folder named below, as in `{"rate_cap": 1000000}`: the most bytes a second that it
-//! sends in each session, over all of the session's connections together. It takes up a
-//! change within seconds, in the sessions that are open too, and prints a line for it.
-//! While it cannot read the file it says so, and the last cap that it could read holds.
+//! The agent sends as fast as it can, unless a person at the device sets a rate cap with
+//! `agent set --rate-cap BYTES`: the most bytes a second that it sends in each session,
+//! over all of the session's connections together. `agent set --rate-cap off` takes the
+//! cap away. The command writes `agent.json` in the folder named below, as in
+//! `{"rate_cap": 1000000}`, and refuses to write over one that cannot be read. The agent
+//! takes up a change within seconds, in the sessions that are open too, and prints a line
+//! for it. While it cannot read the file it says so, and the last cap that it could read
+//! holds.
 //! What the other end sends is under that end's own cap, as `connect --rate-cap` sets it.
 //!
 //! `agent install` uses the system's own mechanism for one person, and says what it
@@ -248,7 +252,7 @@ const HELP: &str = "\
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mservice\x1b[0m            What the tunnels of this machine lead to: add, change, remove, plain-access, list
   \x1b[1mauth\x1b[0m               Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
-  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall
+  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall, set
 
 \x1b[1;4mOptions:\x1b[0m
 {options}{after-help}";
