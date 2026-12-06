@@ -25,7 +25,7 @@ const ALICE: &str = "11111111-2222-3333-4444-555555555555";
 
 const BOB: &str = "66666666-7777-8888-9999-000000000000";
 
-/// Two boxes, by the ids AWS gave their nodes.
+/// Two devices, by the ids AWS gave their nodes.
 const NODE: &str = "mi-0123456789abcdef0";
 const OTHER_NODE: &str = "mi-0fedcba9876543210";
 
@@ -64,7 +64,7 @@ async fn listed(deployment: &Deployment, person: &str) -> Value {
 }
 
 #[tokio::test]
-async fn a_report_puts_the_boxs_services_in_place_of_those_the_owner_is_listed() {
+async fn a_report_puts_the_devices_services_in_place_of_those_the_owner_is_listed() {
     let deployment = Deployment::new().await;
     let code = used(&deployment, ALICE, "home", NODE).await;
     let web = service("web", "127.0.0.1", 8080);
@@ -92,7 +92,7 @@ async fn a_report_puts_the_boxs_services_in_place_of_those_the_owner_is_listed()
     }
 }
 
-/// A tunnel whose code a box has used, so that AWS lists its node.
+/// A tunnel whose code a device has used, so that AWS lists its node.
 async fn used(deployment: &Deployment, person: &str, name: &str, node: &str) -> RegistrationCode {
     let code = deployment.code(person, name).await;
     deployment.faults.list_node(node, Some(&code.activation_id));
@@ -292,7 +292,7 @@ async fn a_node_that_aws_does_not_list_yet_is_told_to_try_again() {
 #[tokio::test]
 async fn a_node_of_an_earlier_tunnel_of_the_same_name_is_refused() {
     let deployment = Deployment::new().await;
-    // A box used the code, and never reported. Then the name was given away.
+    // A device used the code, and never reported. Then the name was given away.
     let earlier = used(&deployment, ALICE, "home", NODE).await;
     deployment.clock.advance(LIFE);
     let code = used(&deployment, ALICE, "home", OTHER_NODE).await;
@@ -425,7 +425,7 @@ async fn a_report_whose_tunnel_became_another_meanwhile_changes_nothing() {
     assert_waits(&deployment, ALICE, "home", "another").await;
 }
 
-/// The largest list that a box has, and what comes with it.
+/// The largest list that a device has, and what comes with it.
 fn largest(code: &RegistrationCode) -> Value {
     let label = "a".repeat(63);
     let host = [&*label, &label, &label, &label[..61]].join(".");
@@ -561,7 +561,7 @@ async fn an_older_report_that_is_held_up_in_the_broker_does_not_put_the_old_list
     assert_eq!(listed(&deployment, ALICE).await, json!([]));
 }
 
-/// A box whose clock is far ahead would leave its tunnel with a list that nothing
+/// A device whose clock is far ahead would leave its tunnel with a list that nothing
 /// replaces until then.
 #[tokio::test]
 async fn a_report_from_a_time_to_come_is_refused() {
@@ -581,11 +581,18 @@ async fn a_report_from_a_time_to_come_is_refused() {
             .await;
 
         assert_eq!(answer.status, status, "{sent} {answer:?}");
+        if status == 400 {
+            let message = answer.body["message"].as_str().unwrap_or_default();
+            assert!(
+                message.contains("set the clock of the tunnel's device"),
+                "{answer:?}"
+            );
+        }
     }
 }
 
 #[tokio::test]
-async fn nothing_that_a_person_sends_changes_a_boxs_services() {
+async fn nothing_that_a_person_sends_changes_a_devices_services() {
     let deployment = Deployment::new().await;
     let code = used(&deployment, ALICE, "home", NODE).await;
     let web = json!([service("web", "127.0.0.1", 8080)]);

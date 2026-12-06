@@ -20,7 +20,7 @@ zae-tunnel uses only the process labels: `triage:` (`docs/agents/triage-labels.m
 
 The foresight plugin is installed per machine, not vendored here, so its `labels.json` and `labels.py` are not in this repository. That declaration also holds the foresight repository's own `area:`, `deploy:`, `migration:` and `flag:` labels, so never run `labels.py sync --apply` against `zeroae/zae-tunnel`: it would add them. Creating or changing a label is the owner's step, by hand with `gh label create` or `gh label edit`.
 
-`origin:` goes on an issue opened from somewhere other than planning: `origin:review` for a review finding, `origin:retro` for a retro, `origin:site` for something found where zae-tunnel is deployed (someone's AWS account or box), `origin:alarm` for an alarm. Planned work carries none.
+`origin:` goes on an issue opened from somewhere other than planning: `origin:review` for a review finding, `origin:retro` for a retro, `origin:site` for something found where zae-tunnel is deployed (someone's AWS account or device), `origin:alarm` for an alarm. Planned work carries none.
 
 ## Pull requests as a triage surface
 

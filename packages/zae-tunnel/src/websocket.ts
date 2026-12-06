@@ -12,7 +12,7 @@ const CLOSING = 2;
 const CLOSED = 3;
 
 /**
- * What a URL that names no host is taken against: the app on the box, as a program
+ * What a URL that names no host is taken against: the app on the device, as a program
  * there reaches it.
  */
 const BASE = "ws://localhost/";
@@ -53,7 +53,7 @@ export function webSocketClass(
 }
 
 /**
- * A WebSocket to the app on the box, as the browser's `WebSocket` is. Where it fails,
+ * A WebSocket to the app on the device, as the browser's `WebSocket` is. Where it fails,
  * the `error` event's `error` is why: a {@link TunnelError} where there is a name for
  * it.
  */

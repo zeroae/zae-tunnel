@@ -1,4 +1,4 @@
-//! A WebSocket over a connection to the box's test app, and over one to
+//! A WebSocket over a connection to the device's test app, and over one to
 //! another WebSocket implementation.
 
 mod common;

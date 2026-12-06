@@ -53,7 +53,7 @@ class Joined(unittest.IsolatedAsyncioTestCase):
 
 
 class Connect(Joined):
-    async def test_connect_returns_asyncios_reader_and_writer_to_the_app_on_the_box(self) -> None:
+    async def test_connect_returns_asyncios_reader_and_writer_to_the_app_on_the_device(self) -> None:
         reader, writer = await self.client.connect("home", "echo")
 
         self.assertIsInstance(reader, asyncio.StreamReader)
@@ -127,7 +127,7 @@ class Listen(Joined):
         async with await self.client.listen("home", "echo", port=port) as listener:
             self.assertEqual(listener.port, port)
 
-    async def test_a_connection_the_box_refuses_is_reported_to_on_error(self) -> None:
+    async def test_a_connection_the_device_refuses_is_reported_to_on_error(self) -> None:
         reported: asyncio.Queue[zae_tunnel.Error] = asyncio.Queue()
         listener = await self.client.listen("home", "ghost", on_error=reported.put_nowait)
 
@@ -285,7 +285,7 @@ class Errors(Joined):
 
     async def test_what_the_broker_answers_is_raised_by_its_name(self) -> None:
         cases = [
-            (503, {"error": "tunnel_offline", "message": "the box is off"}, zae_tunnel.TunnelOffline),
+            (503, {"error": "tunnel_offline", "message": "the device is off"}, zae_tunnel.TunnelOffline),
             (503, {"error": "busy", "message": "AWS says no"}, zae_tunnel.Busy),
             (404, {"error": "no_such_service", "message": "none"}, zae_tunnel.NoSuchService),
         ]
@@ -306,7 +306,7 @@ class Errors(Joined):
         with self.assertRaises(zae_tunnel.NoSuchService):
             await self.client.listen("home", "echo")
 
-    async def test_a_service_the_box_does_not_know_is_refused_on_the_stream(self) -> None:
+    async def test_a_service_the_device_does_not_know_is_refused_on_the_stream(self) -> None:
         reader, writer = await self.client.connect("home", "ghost")
 
         with self.assertRaises(zae_tunnel.Refused) as raised:

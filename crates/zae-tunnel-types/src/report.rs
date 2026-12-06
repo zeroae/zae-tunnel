@@ -17,9 +17,9 @@ pub struct TunnelReport {
     pub public_key: PublicKey,
     /// What the agent can encrypt a session with, the best first.
     pub protocols: Vec<Protocol>,
-    /// The services that the box has, all of them.
+    /// The services that the device has, all of them.
     pub services: Services,
-    /// When it was sent, in milliseconds since 1970 by the box's clock. Of two reports of
+    /// When it was sent, in milliseconds since 1970 by the device's clock. Of two reports of
     /// a tunnel the later has more, so one that comes late does not take the place of a
     /// newer one.
     pub sent: u64,
@@ -28,11 +28,11 @@ pub struct TunnelReport {
 const AHEAD_MILLIS: u64 = 15 * 60 * 1000;
 
 impl TunnelReport {
-    /// How far a box's clock may be ahead of the broker's, which refuses a report that was
+    /// How far a device's clock may be ahead of the broker's, which refuses a report that was
     /// sent later than that. API Gateway takes no signature of more than 5 minutes ahead.
     pub const AHEAD: Duration = Duration::from_millis(AHEAD_MILLIS);
 
-    /// When a report is sent, at this time by the box's clock, where `last` is when the one
+    /// When a report is sent, at this time by the device's clock, where `last` is when the one
     /// before it was. It is later, also where the clock was set back a little. One that is
     /// so far ahead that the broker took nothing of then does not count.
     pub fn date(last: Option<u64>, now: u64) -> u64 {

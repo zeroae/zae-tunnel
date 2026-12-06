@@ -87,7 +87,7 @@ jobs:
             cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
           done
 
-  # The Python package's tests, against the stand-in for a deployment and a box.
+  # The Python package's tests, against the stand-in for a deployment and a device.
   python:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-python-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30

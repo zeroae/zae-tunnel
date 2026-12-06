@@ -525,7 +525,7 @@ impl Shared {
     }
 }
 
-/// Whether a request is one that was recorded. A report has the services of the box it is
+/// Whether a request is one that was recorded. A report has the services of the device it is
 /// of, however many, and each is as one that was recorded, to whichever port.
 fn same(recorded: &Value, request: &Value) -> bool {
     let without_services = |request: &Value| {
@@ -547,7 +547,7 @@ fn same(recorded: &Value, request: &Value) -> bool {
 }
 
 impl Inner {
-    /// The node that signed a request, or nobody for one that a box sends before it is
+    /// The node that signed a request, or nobody for one that a device sends before it is
     /// a node.
     fn signer(&mut self, parts: &Parts, body: &[u8]) -> Result<String, String> {
         let header = |name: &str| {

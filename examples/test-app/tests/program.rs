@@ -78,7 +78,7 @@ fn it_prints_the_loopback_ports_the_system_picked_and_each_is_its_service() {
     );
     let response = program.ask(
         "http",
-        "POST /sink HTTP/1.1\r\nHost: box\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
+        "POST /sink HTTP/1.1\r\nHost: device\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
     );
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
 }

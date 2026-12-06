@@ -33,7 +33,7 @@ pub struct Subset {
     pub echoes: usize,
     pub echo_delay: Duration,
     pub bytes: u64,
-    /// To the box and from it, each with whether its checksum matched.
+    /// To the device and from it, each with whether its checksum matched.
     pub sent: Duration,
     pub sent_matches: bool,
     pub received: Duration,

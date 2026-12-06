@@ -435,7 +435,7 @@ impl Deployment {
         self.change(code, person, "protocols", all).await;
     }
 
-    /// Reports the services of a tunnel's box.
+    /// Reports the services of a tunnel's device.
     pub async fn report_services(&self, code: &RegistrationCode, person: &str, names: &[&str]) {
         let service = |name: &&str| json!({"name": name, "host": "127.0.0.1", "port": 8080});
         let services: Vec<_> = names.iter().map(service).collect();
@@ -468,11 +468,11 @@ impl Deployment {
 
     /// A managed node that is online.
     pub async fn node(&self) -> String {
-        let name = format!("zae-tunnel-{}-box-{}", self.id, Uuid::new_v4());
+        let name = format!("zae-tunnel-{}-device-{}", self.id, Uuid::new_v4());
         create_node(&self.emulator, &name).await
     }
 
-    /// Marks a tunnel registered, as the broker does once its box has reported.
+    /// Marks a tunnel registered, as the broker does once its device has reported.
     pub async fn register(&self, code: &RegistrationCode, person: &str) {
         self.register_as(code, person, "web").await;
     }

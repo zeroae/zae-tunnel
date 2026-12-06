@@ -1,4 +1,4 @@
-//! A managed node, as AWS's service knows this box for one tunnel.
+//! A managed node, as AWS's service knows this machine for one tunnel.
 
 use std::{
     mem,
@@ -129,7 +129,7 @@ impl Node {
         &self.registration.instance_id
     }
 
-    /// Says that this box is there.
+    /// Says that this machine is there.
     pub(crate) async fn heartbeat(&self) -> Result<(), Error> {
         let body = json!({
             "InstanceId": self.instance_id(),

@@ -9,7 +9,7 @@
 //! use zae_tunnel_http::{Event, Exchange, RequestBody, http::Request};
 //!
 //! fn status_and_body(stream: &mut (impl Read + Write)) -> io::Result<(u16, Vec<u8>)> {
-//!     let request = Request::get("http://box/path").body(()).unwrap();
+//!     let request = Request::get("http://device/path").body(()).unwrap();
 //!     let mut exchange = Exchange::new(&request, RequestBody::None).unwrap();
 //!     let (mut status, mut body) = (0, Vec::new());
 //!     let (mut buffer, mut unread) = ([0; 4096], 0..0);

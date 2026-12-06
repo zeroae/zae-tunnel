@@ -122,7 +122,7 @@ async function main(argv) {
   const program = (name) => join(folder, `${name}${exe}`);
   const work = mkdtempSync(join(tmpdir(), "zae-tunnel-examples-"));
   const me = join(work, "me");
-  const box = join(work, "box");
+  const device = join(work, "device");
   // A browser that is never there: the run signs in on the page itself.
   const browser = join(work, "no-browser");
   const env = (folder) =>
@@ -223,25 +223,32 @@ async function main(argv) {
         throw new Error(`${name} is still listed`);
     });
     await run(program("zae-tunnel"), ["register"], {
-      env: env(box),
+      env: env(device),
       input: `${code}\n`,
     });
-    const registration = readdirSync(join(box, "tunnels")).map((id) =>
+    const registration = readdirSync(join(device, "tunnels")).map((id) =>
       JSON.parse(
-        readFileSync(join(box, "tunnels", id, "registration.json"), "utf8"),
+        readFileSync(join(device, "tunnels", id, "registration.json"), "utf8"),
       ),
     )[0];
     const node = registration.instance_id;
     const since = new Date(Date.now() - 60_000);
     log(`registered ${name} as node ${node}`);
     for (const service of ["echo", "sink", "source", "http"]) {
-      await zae(box, "service", "add", name, service, String(ports[service]));
+      await zae(
+        device,
+        "service",
+        "add",
+        name,
+        service,
+        String(ports[service]),
+      );
     }
     for (const service of full ? MORE_SERVICES : []) {
-      await zae(box, "service", "add", name, service, String(ports.echo));
+      await zae(device, "service", "add", name, service, String(ports.echo));
     }
     const agent = start("agent", program("zae-tunnel"), ["run"], {
-      env: env(box),
+      env: env(device),
       log,
     });
     teardown.add("stopping the agent", () => agent.stop());
@@ -270,7 +277,7 @@ async function main(argv) {
           enforceSpeed,
           log,
           check,
-          onBox: (...args) => zae(box, ...args),
+          onDevice: (...args) => zae(device, ...args),
           agentLines: () => agent.lines,
           sessions,
           terminateSession,

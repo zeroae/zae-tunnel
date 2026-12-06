@@ -31,7 +31,7 @@ use zae_tunnel_native::driver::{Happened, StreamError};
 use zae_tunnel_rust_example::{Cut, Listening, Shown, Transferred, cut, hold, show, transfer};
 
 #[tokio::test]
-async fn a_program_reaches_an_app_on_a_box() {
+async fn a_program_reaches_an_app_on_a_device() {
     let ends = Ends::start().await;
     ends.add_app_service("echo").await;
 
@@ -1010,7 +1010,7 @@ async fn a_refusal_reaches_the_caller_with_the_agents_reason() {
 }
 
 #[tokio::test]
-async fn a_service_that_the_box_does_not_have_is_refused_whatever_the_broker_says() {
+async fn a_service_that_the_device_does_not_have_is_refused_whatever_the_broker_says() {
     let ends = Ends::start().await;
     ends.add_app_service("echo").await;
 
@@ -1132,7 +1132,7 @@ async fn a_tunnel_whose_agent_does_not_answer_is_offline() {
 }
 
 #[tokio::test]
-async fn whoever_has_no_grant_is_closed_without_a_reason_and_the_box_knows_why() {
+async fn whoever_has_no_grant_is_closed_without_a_reason_and_the_device_knows_why() {
     let ends = Ends::with(impatient()).await;
     ends.add_app_service("echo").await;
 
@@ -1192,7 +1192,7 @@ fn assert_closed_without_a_reason(ends: &Ends) {
 }
 
 #[tokio::test]
-async fn a_session_has_the_services_that_the_box_decides_meanwhile() {
+async fn a_session_has_the_services_that_the_device_decides_meanwhile() {
     let ends = Ends::start().await;
     let (link, mut driver, mut socket) = ends.bypassing(Some("echo")).await;
     let happened = driver.next(Some(&mut socket)).await;
@@ -1220,7 +1220,7 @@ async fn a_session_has_the_services_that_the_box_decides_meanwhile() {
     answered.expect("the session has the services that it had");
     assert_eq!(&answer, b"hello");
 
-    // The core is not told yet, and the box's list is what counts.
+    // The core is not told yet, and the device's list is what counts.
     ends.unmaps("echo");
     let mut stream = link.open("echo").unwrap();
     let error = stream.read(&mut answer).await.unwrap_err();
@@ -1409,7 +1409,7 @@ async fn fetch(listener: &Listener, path: &str) -> String {
 }
 
 #[tokio::test]
-async fn software_that_cannot_be_changed_reaches_an_app_on_a_box_through_a_listener() {
+async fn software_that_cannot_be_changed_reaches_an_app_on_a_device_through_a_listener() {
     let ends = Ends::start().await;
     ends.add_app_service("http").await;
 
@@ -1504,7 +1504,7 @@ async fn on_an_error_a_listener_closes_the_apps_connection_and_reports_it() {
     assert_eq!(reported.all(3).await.len(), 3);
 }
 
-/// An app on the box, for a test to act as.
+/// An app on the device, for a test to act as.
 async fn app_of_ones_own(ends: &Ends) -> TcpListener {
     let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
     ends.add_service("own", &app.local_addr().unwrap().to_string());
@@ -1562,7 +1562,7 @@ async fn what_becomes_of_one_end_of_a_connection_becomes_of_the_other() {
         .await
         .expect("it is still there");
 
-    // The app on the box breaks off.
+    // The app on the device breaks off.
     let (mut here, there) = through(&listener, &app).await;
     there.set_zero_linger().unwrap();
     drop(there);
@@ -1727,7 +1727,7 @@ async fn receives(client: &Client, bytes: usize) -> Duration {
 }
 
 #[tokio::test]
-async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_session_runs() {
+async fn a_device_sends_at_the_cap_of_its_configuration_which_changes_while_a_session_runs() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("agent.json");
     let configuration = Configuration::new(file.clone());
@@ -1743,7 +1743,7 @@ async fn a_box_sends_at_the_cap_of_its_configuration_which_changes_while_a_sessi
     std::fs::write(&file, r#"{"rate_cap": 200000}"#).unwrap();
     configuration.look();
     is_at(200_000, 300_000, receives(&ends.client, 300_000).await);
-    // It is for what the box sends.
+    // It is for what the device sends.
     let the_other_way = sends(&ends.client, 600_000).await;
     std::fs::write(&file, r#"{"rate_cap": 400000}"#).unwrap();
     configuration.look();

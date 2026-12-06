@@ -1,13 +1,13 @@
 //! The agent, against recorded exchanges.
 
-mod boxes;
+mod devices;
 mod replay;
 
 use std::{fs, time::Duration};
 
 use tokio::time::timeout;
 
-use boxes::{Box, impatient, settings};
+use devices::{Device, impatient, settings};
 use replay::{Aws, Inner, carrying, code};
 use serde_json::json;
 use zae_tunnel_agent::{
@@ -24,21 +24,21 @@ fn is_online(node: &str) -> impl Fn(&Inner) -> bool {
 #[tokio::test]
 async fn a_node_is_online_while_the_agent_runs_and_offline_after_it_stops() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    let node = a_device.register(&aws, "home").await;
 
-    a_box.start(&aws);
-    a_box
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
     aws.until("the node is online", is_online(&node)).await;
-    a_box.stop().await;
+    a_device.stop().await;
 
     aws.until("the channel closes", |state| state.online.is_empty())
         .await;
     aws.assert_as_recorded();
     assert_eq!(aws.state().goodbyes, 1);
-    assert_eq!(a_box.events("home"), [Event::Online]);
+    assert_eq!(a_device.events("home"), [Event::Online]);
     // The channel is there before its token is asked for.
     let asked: Vec<_> = aws.state().asked.iter().map(|it| it.what.clone()).collect();
     let at = |what| asked.iter().position(|it| it == what).unwrap();
@@ -57,15 +57,15 @@ async fn a_node_is_online_while_the_agent_runs_and_offline_after_it_stops() {
 #[tokio::test]
 async fn one_process_runs_every_tunnel_and_takes_up_one_that_is_registered_meanwhile() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let first = a_box.register(&aws, "first").await;
-    a_box.start(&aws);
-    a_box
+    let mut a_device = Device::new();
+    let first = a_device.register(&aws, "first").await;
+    a_device.start(&aws);
+    a_device
         .until(&aws, "first", |event| *event == Event::Online)
         .await;
 
-    let second = a_box.register(&aws, "second").await;
-    a_box
+    let second = a_device.register(&aws, "second").await;
+    a_device
         .until(&aws, "second", |event| *event == Event::Online)
         .await;
 
@@ -75,8 +75,8 @@ async fn one_process_runs_every_tunnel_and_takes_up_one_that_is_registered_meanw
             .all(|node| state.online.contains(*node))
     })
     .await;
-    assert_eq!(a_box.events("first"), [Event::Online]);
-    a_box.stop().await;
+    assert_eq!(a_device.events("first"), [Event::Online]);
+    a_device.stop().await;
     aws.until("both close", |state| state.goodbyes == 2).await;
     aws.assert_as_recorded();
 }
@@ -84,37 +84,37 @@ async fn one_process_runs_every_tunnel_and_takes_up_one_that_is_registered_meanw
 #[tokio::test]
 async fn a_tunnel_whose_registration_is_removed_goes_offline() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let first = a_box.register(&aws, "first").await;
-    a_box.register(&aws, "second").await;
-    a_box.start(&aws);
+    let mut a_device = Device::new();
+    let first = a_device.register(&aws, "first").await;
+    a_device.register(&aws, "second").await;
+    a_device.start(&aws);
     aws.until("both are online", |state| state.online.len() == 2)
         .await;
 
-    fs::remove_dir_all(a_box.home.path().join("tunnels/id-of-second")).unwrap();
+    fs::remove_dir_all(a_device.home.path().join("tunnels/id-of-second")).unwrap();
 
     aws.until("the second closes", |state| state.goodbyes == 1)
         .await;
     assert_eq!(aws.state().online, [first].into());
-    assert_eq!(a_box.events("second").last(), Some(&Event::Removed));
-    a_box.stop().await;
+    assert_eq!(a_device.events("second").last(), Some(&Event::Removed));
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn a_session_is_closed() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
     let closed = Event::SessionClosed("Standard_Stream".into());
-    a_box.until(&aws, "home", |event| *event == closed).await;
+    a_device.until(&aws, "home", |event| *event == closed).await;
     aws.until("it is said", |state| {
         state.sessions.values().any(|said| said.len() == 3)
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
     aws.assert_as_recorded();
     let sessions = aws.state().sessions.clone();
     assert_eq!(sessions.len(), 1);
@@ -126,13 +126,13 @@ async fn a_session_is_closed() {
 #[tokio::test]
 async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each_time() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     // A plain session is a port's only, too.
-    a_box.add("home", "echo", "9000");
-    a_box.plain_access("home", "echo");
-    a_box.start(&aws);
-    a_box
+    a_device.add("home", "echo", "9000");
+    a_device.plain_access("home", "echo");
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
@@ -156,12 +156,12 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
     // The recording's own is one more.
     let shells = |event: &&Event| **event == Event::SessionClosed("Standard_Stream".into());
     aws.until("each is told of", |_| {
-        a_box.events("home").iter().filter(shells).count() == 3
+        a_device.events("home").iter().filter(shells).count() == 3
     })
     .await;
     aws.until("each start is answered", |state| state.failed == 7)
         .await;
-    a_box.stop().await;
+    a_device.stop().await;
     let opened = aws.state().asked("GET data-channel").len();
     assert_eq!(opened, 6);
 }
@@ -169,21 +169,21 @@ async fn every_kind_of_session_but_a_ports_is_closed_once_each_and_answered_each
 #[tokio::test]
 async fn a_session_that_plain_access_may_let_in_ends_where_its_client_never_opens_it() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    a_box.plain_access("home", "echo");
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    a_device.plain_access("home", "echo");
     let mut settings = settings();
     settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
-    a_box.start_on(aws.remote(), settings);
-    a_box
+    a_device.start_on(aws.remote(), settings);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
     aws.start_session("a@example.com-1", "Port");
 
     let refused = Event::SessionRefused("the handshake took too long".into());
-    let told = a_box.until(&aws, "home", |event| *event == refused);
+    let told = a_device.until(&aws, "home", |event| *event == refused);
     // In about the time that is set, and not the default.
     timeout(Duration::from_secs(8), told).await.unwrap();
     let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
@@ -191,16 +191,16 @@ async fn a_session_that_plain_access_may_let_in_ends_where_its_client_never_open
         state.sessions.get("a@example.com-1").is_some_and(ended)
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn a_ports_session_too_many_is_closed_once_and_answered_each_time() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.start(&aws);
-    a_box
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
@@ -214,24 +214,24 @@ async fn a_ports_session_too_many_is_closed_once_and_answered_each_time() {
     }
 
     let closed = Event::SessionClosed("Port".into());
-    a_box.until(&aws, "home", |event| *event == closed).await;
+    a_device.until(&aws, "home", |event| *event == closed).await;
     // The recording's own is one more.
     aws.until("each start is answered", |state| state.failed == 3)
         .await;
-    let told = a_box.events("home");
+    let told = a_device.events("home");
     assert_eq!(told.iter().filter(|event| **event == closed).count(), 1);
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     let mut settings = settings();
     settings.tunnel.session.handshake_timeout = Duration::from_millis(500);
-    a_box.start_on(aws.remote(), settings);
-    a_box
+    a_device.start_on(aws.remote(), settings);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
@@ -241,15 +241,17 @@ async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
     }
 
     let refused = Event::SessionRefused("the handshake took too long".into());
-    a_box.until(&aws, "home", |event| *event == refused).await;
+    a_device
+        .until(&aws, "home", |event| *event == refused)
+        .await;
     let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
     aws.until("it ends", |state| {
         state.sessions.get("a@example.com-1").is_some_and(ended)
     })
     .await;
-    let told = a_box.events("home");
+    let told = a_device.events("home");
     assert_eq!(told.iter().filter(|event| **event == refused).count(), 1);
-    a_box.stop().await;
+    a_device.stop().await;
     let state = aws.state();
     let opened = state.asked("GET data-channel");
     // The recording's own is one more.
@@ -265,19 +267,19 @@ async fn a_ports_session_is_served_and_ended_where_no_client_comes() {
     );
 }
 
-/// A box whose agent serves a session that no client has come to yet, with as long as a
+/// A device whose agent serves a session that no client has come to yet, with as long as a
 /// client has to come.
-async fn serving(aws: &Aws, settings: zae_tunnel_agent::Settings) -> Box {
-    let mut a_box = Box::new();
-    a_box.register(aws, "home").await;
-    a_box.start_on(aws.remote(), settings);
-    a_box
+async fn serving(aws: &Aws, settings: zae_tunnel_agent::Settings) -> Device {
+    let mut a_device = Device::new();
+    a_device.register(aws, "home").await;
+    a_device.start_on(aws.remote(), settings);
+    a_device
         .until(aws, "home", |event| *event == Event::Online)
         .await;
     aws.start_session("a@example.com-1", "Port");
     let opened = |state: &Inner| state.asked("GET data-channel").len() == 2;
     aws.until("its channel is open", opened).await;
-    a_box
+    a_device
 }
 
 fn refused(event: &Event) -> bool {
@@ -287,18 +289,18 @@ fn refused(event: &Event) -> bool {
 #[tokio::test]
 async fn a_session_that_aws_says_is_closed_ends_at_once() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = serving(&aws, settings()).await;
+    let mut a_device = serving(&aws, settings()).await;
     let began = std::time::Instant::now();
 
     let closed = json!({"MessageType": "channel_closed", "SessionId": "a@example.com-1"});
     aws.say("channel_closed", closed);
 
-    a_box.until(&aws, "home", refused).await;
+    a_device.until(&aws, "home", refused).await;
     assert!(began.elapsed() < Duration::from_secs(5));
     // It is over, so the agent says nothing more of it.
     let said = aws.state().sessions["a@example.com-1"].clone();
     assert!(!said.iter().any(|it| it == "Terminating"), "{said:?}");
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
@@ -308,17 +310,17 @@ async fn a_session_whose_channel_aws_refuses_for_long_enough_has_ended() {
         gone: Duration::from_millis(300),
         ..settings()
     };
-    let mut a_box = serving(&aws, settings).await;
+    let mut a_device = serving(&aws, settings).await;
     let began = std::time::Instant::now();
 
     let refusal = json!({"__type": "ValidationException", "message": "no such session"});
     aws.refuse("POST data-channel", 400, refusal);
     aws.drop_channels();
 
-    a_box.until(&aws, "home", refused).await;
+    a_device.until(&aws, "home", refused).await;
     assert!(began.elapsed() < Duration::from_secs(8));
     assert!(aws.state().asked("POST data-channel").len() >= 3);
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
@@ -326,11 +328,11 @@ async fn a_session_whose_client_is_not_heard_from_for_long_enough_is_ended_and_a
     let aws = Aws::replay(&["register", "session", "report"]).await;
     let mut settings = settings();
     settings.tunnel.away = Duration::from_millis(300);
-    let mut a_box = serving(&aws, settings).await;
+    let mut a_device = serving(&aws, settings).await;
     let began = std::time::Instant::now();
 
     let why = Event::SessionRefused("its client was not heard from for too long".into());
-    a_box.until(&aws, "home", |event| *event == why).await;
+    a_device.until(&aws, "home", |event| *event == why).await;
     // Well before its handshake would have taken too long.
     assert!(began.elapsed() < Duration::from_secs(5));
     let ended = |said: &Vec<String>| said.last().is_some_and(|last| last == "Terminating");
@@ -338,7 +340,7 @@ async fn a_session_whose_client_is_not_heard_from_for_long_enough_is_ended_and_a
         state.sessions.get("a@example.com-1").is_some_and(ended)
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
@@ -348,7 +350,7 @@ async fn a_session_whose_channel_cannot_be_reached_is_asked_for_again_and_again(
         gone: Duration::from_millis(300),
         ..settings()
     };
-    let mut a_box = serving(&aws, settings).await;
+    let mut a_device = serving(&aws, settings).await;
 
     aws.refuse("POST data-channel", 503, json!({}));
     aws.drop_channels();
@@ -356,24 +358,24 @@ async fn a_session_whose_channel_cannot_be_reached_is_asked_for_again_and_again(
     // For longer than a channel that is refused.
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(aws.state().asked("POST data-channel").len() >= 4);
-    assert!(!a_box.events("home").iter().any(refused));
-    a_box.stop().await;
+    assert!(!a_device.events("home").iter().any(refused));
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn a_session_is_taken_up_after_a_call_that_fails_and_one_that_cannot_be_is_told_of() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     aws.refuse("POST data-channel", 500, json!({}));
-    a_box.start(&aws);
+    a_device.start(&aws);
     aws.until("it is tried", |state| {
         !state.asked("POST data-channel").is_empty()
     })
     .await;
     aws.recover();
     let closed = Event::SessionClosed("Standard_Stream".into());
-    a_box.until(&aws, "home", |event| *event == closed).await;
+    a_device.until(&aws, "home", |event| *event == closed).await;
 
     aws.refuse("POST data-channel", 400, json!({"message": "no"}));
     aws.start_session("a@example.com-1", "Standard_Stream");
@@ -386,7 +388,7 @@ async fn a_session_is_taken_up_after_a_call_that_fails_and_one_that_cannot_be_is
         Event::SessionNotClosed(refused.clone()),
         Event::SessionNotOpened(refused),
     ] {
-        a_box.until(&aws, "home", |told| *told == event).await;
+        a_device.until(&aws, "home", |told| *told == event).await;
     }
     // The tunnel is none the worse for it.
     aws.until("it is online", |state| state.online.len() == 1)
@@ -399,16 +401,16 @@ async fn a_session_is_taken_up_after_a_call_that_fails_and_one_that_cannot_be_is
     for id in ["a@example.com-1", "a@example.com-2"] {
         aws.until(id, |state| state.sessions.contains_key(id)).await;
     }
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.start(&aws);
-    a_box
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
@@ -417,13 +419,13 @@ async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
 
     let ignored = |kind: &str| Event::Ignored(kind.into());
     for event in [ignored("agent_job"), ignored("an unreadable message")] {
-        a_box.until(&aws, "home", |it| *it == event).await;
+        a_device.until(&aws, "home", |it| *it == event).await;
     }
     aws.until("many heartbeats", |state| {
         state.asked("UpdateInstanceInformation").len() > 4
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
     // An answer would be no frame that was recorded.
     aws.assert_as_recorded();
 }
@@ -431,10 +433,10 @@ async fn what_the_agent_does_not_act_on_is_told_of_and_not_answered() {
 #[tokio::test]
 async fn a_lost_control_channel_comes_back() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
-    a_box.start_on(aws.remote(), impatient());
-    a_box
+    let mut a_device = Device::new();
+    let node = a_device.register(&aws, "home").await;
+    a_device.start_on(aws.remote(), impatient());
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
@@ -454,30 +456,30 @@ async fn a_lost_control_channel_comes_back() {
     })
     .await;
     aws.until("it is told of", |_| {
-        a_box.events("home").last() == Some(&Event::Online)
+        a_device.events("home").last() == Some(&Event::Online)
     })
     .await;
     let silent = Error::Unreachable("the control channel is silent".into());
-    assert!(a_box.events("home").contains(&Event::Offline(silent)));
-    a_box.stop().await;
+    assert!(a_device.events("home").contains(&Event::Offline(silent)));
+    a_device.stop().await;
     aws.assert_as_recorded();
 }
 
 #[tokio::test]
 async fn a_channel_that_is_there_stays_open_though_nothing_is_said() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.start_on(aws.remote(), impatient());
-    a_box
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.start_on(aws.remote(), impatient());
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
     tokio::time::sleep(Duration::from_secs(3)).await;
 
     assert_eq!(aws.state().asked("GET control-channel").len(), 1);
-    assert_eq!(a_box.events("home"), [Event::Online]);
-    a_box.stop().await;
+    assert_eq!(a_device.events("home"), [Event::Online]);
+    a_device.stop().await;
 }
 
 #[tokio::test]
@@ -494,22 +496,22 @@ async fn a_service_that_fails_is_asked_again_until_it_answers() {
         ("POST control-channel", 502, json!({})),
     ] {
         let aws = Aws::replay(&["register", "online", "report"]).await;
-        let mut a_box = Box::new();
-        let node = a_box.register(&aws, "home").await;
+        let mut a_device = Device::new();
+        let node = a_device.register(&aws, "home").await;
         aws.refuse(what, status, body);
-        a_box.start(&aws);
+        a_device.start(&aws);
         let offline = |event: &Event| matches!(event, Event::Offline(_));
-        a_box.until(&aws, "home", offline).await;
+        a_device.until(&aws, "home", offline).await;
         aws.until("it is asked again", |state| state.asked(what).len() > 2)
             .await;
 
         aws.recover();
 
-        a_box
+        a_device
             .until(&aws, "home", |event| *event == Event::Online)
             .await;
         aws.until("the node is online", is_online(&node)).await;
-        a_box.stop().await;
+        a_device.stop().await;
         aws.assert_as_recorded();
     }
 }
@@ -518,12 +520,12 @@ async fn a_service_that_fails_is_asked_again_until_it_answers() {
 async fn one_tunnel_that_fails_stops_no_other() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let elsewhere = Aws::replay(&["register"]).await;
-    let mut a_box = Box::new();
+    let mut a_device = Device::new();
     // Nodes that AWS does not know here, as ones that their owner removed.
-    a_box.register(&elsewhere, "b-unknown").await;
-    a_box.register(&elsewhere, "d-unknown").await;
+    a_device.register(&elsewhere, "b-unknown").await;
+    a_device.register(&elsewhere, "d-unknown").await;
     let registration = |name: &str| {
-        let folder = a_box
+        let folder = a_device
             .home
             .path()
             .join("tunnels")
@@ -554,28 +556,28 @@ async fn one_tunnel_that_fails_stops_no_other() {
         fs::create_dir(registration(name).parent().unwrap()).unwrap();
         fs::write(registration(name), text).unwrap();
     }
-    fs::write(a_box.home.path().join("tunnels/.DS_Store"), "").unwrap();
-    fs::create_dir(a_box.home.path().join("tunnels/empty")).unwrap();
+    fs::write(a_device.home.path().join("tunnels/.DS_Store"), "").unwrap();
+    fs::create_dir(a_device.home.path().join("tunnels/empty")).unwrap();
 
     // The stand-in numbers its nodes, so that this one is no other's.
     for other in ["f-good", "g-good"] {
-        a_box.register(&aws, other).await;
+        a_device.register(&aws, other).await;
     }
-    let node = a_box.register(&aws, "e-good").await;
-    a_box.start(&aws);
+    let node = a_device.register(&aws, "e-good").await;
+    a_device.start(&aws);
 
-    a_box
+    a_device
         .until(&aws, "e-good", |event| *event == Event::Online)
         .await;
     for other in ["f-good", "g-good"] {
-        a_box
+        a_device
             .until(&aws, other, |event| *event == Event::Online)
             .await;
     }
     let refused = |event: &Event| matches!(event, Event::Offline(Error::Refused { .. }));
-    a_box.until(&aws, "d-unknown", refused).await;
+    a_device.until(&aws, "d-unknown", refused).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(a_box.events("e-good"), [Event::Online]);
+    assert_eq!(a_device.events("e-good"), [Event::Online]);
     aws.until("the node is online", is_online(&node)).await;
     // What cannot be read is told of once, and by what it is kept as.
     for name in [
@@ -585,7 +587,7 @@ async fn one_tunnel_that_fails_stops_no_other() {
         "id-of-a-other-broker",
         "id-of-c-keyless",
     ] {
-        let events = a_box.events(name);
+        let events = a_device.events(name);
         assert!(
             matches!(&events[..], [Event::Unreadable(_)]),
             "{name}: {events:?}"
@@ -593,21 +595,21 @@ async fn one_tunnel_that_fails_stops_no_other() {
         let said = format!("{events:?}");
         assert!(!said.contains("MII"), "{said}");
     }
-    let [Event::Unreadable(why)] = &a_box.events("id-of-a-older")[..] else {
+    let [Event::Unreadable(why)] = &a_device.events("id-of-a-older")[..] else {
         unreachable!();
     };
     assert!(why.contains("register the tunnel again"), "{why}");
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn credentials_are_renewed_at_half_of_their_time() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     aws.credentials_hold(8);
-    a_box.start(&aws);
-    a_box
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
     assert_eq!(
@@ -626,18 +628,18 @@ async fn credentials_are_renewed_at_half_of_their_time() {
         .await;
     aws.recover();
 
-    assert_eq!(a_box.events("home"), [Event::Online]);
-    a_box.stop().await;
+    assert_eq!(a_device.events("home"), [Event::Online]);
+    a_device.stop().await;
     aws.assert_as_recorded();
 }
 
 #[tokio::test]
 async fn credentials_that_are_refused_are_not_used_again() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.start(&aws);
-    a_box
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
 
@@ -650,10 +652,10 @@ async fn credentials_that_are_refused_are_not_used_again() {
     .await;
     aws.recover();
     aws.until("it is online again", |_| {
-        a_box.events("home").last() == Some(&Event::Online)
+        a_device.events("home").last() == Some(&Event::Online)
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[test]
@@ -672,23 +674,23 @@ fn one_process_runs_the_tunnels() {
 #[tokio::test]
 async fn no_secret_is_in_what_is_told_or_recorded() {
     let aws = Aws::replay(&["register", "session", "report"]).await;
-    let mut a_box = Box::new();
-    let file = a_box.home.path().join("recording.jsonl");
+    let mut a_device = Device::new();
+    let file = a_device.home.path().join("recording.jsonl");
     let remote = aws.remote().recorded(Recorder::create(&file).unwrap());
     let code = code("id-of-home", "home");
-    let registration = register(&code, &a_box.tunnels, &remote).await.unwrap();
+    let registration = register(&code, &a_device.tunnels, &remote).await.unwrap();
     // As the recorded report has it.
-    a_box.add("home", "the-service", "nas.home.arpa:8080");
-    a_box.start_on(remote, settings());
+    a_device.add("home", "the-service", "nas.home.arpa:8080");
+    a_device.start_on(remote, settings());
     let closed = Event::SessionClosed("Standard_Stream".into());
-    a_box.until(&aws, "home", |event| *event == closed).await;
+    a_device.until(&aws, "home", |event| *event == closed).await;
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    a_box.stop().await;
+    a_device.stop().await;
 
     let recording = fs::read_to_string(&file).unwrap();
-    let told = format!("{:?}", a_box.events("home"));
+    let told = format!("{:?}", a_device.events("home"));
     let mut secrets = aws.state().secrets.clone();
     secrets.extend([
         registration.private_key,
@@ -740,15 +742,15 @@ async fn no_secret_is_in_what_is_told_or_recorded() {
 #[tokio::test]
 async fn a_refusal_is_recorded_without_what_it_names() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let file = a_box.home.path().join("recording.jsonl");
+    let mut a_device = Device::new();
+    let file = a_device.home.path().join("recording.jsonl");
     let remote = aws.remote().recorded(Recorder::create(&file).unwrap());
-    a_box.register(&aws, "home").await;
+    a_device.register(&aws, "home").await;
     let named = [
-        "arn:aws:sts::123456789012:assumed-role/Box/mi-0fedcba9876543210",
+        "arn:aws:sts::123456789012:assumed-role/Device/mi-0fedcba9876543210",
         "mi-0fedcba9876543210",
         "203.0.113.7",
-        "box.example.com",
+        "device.example.com",
         "6d9a5a56-2ab0-4d3d-93b7-0f8f1fa5c2b1",
     ];
     let [arn, node, address, host, request] = named;
@@ -770,14 +772,14 @@ async fn a_refusal_is_recorded_without_what_it_names() {
             "Later": {"Field": [request]},
         }),
     );
-    a_box.start_on(remote, settings());
+    a_device.start_on(remote, settings());
     aws.until("both are refused", |state| {
         ["GET control-channel", "UpdateInstanceInformation"]
             .iter()
             .all(|what| state.asked(what).len() > 1)
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
 
     let recording = fs::read_to_string(&file).unwrap();
     for named in named.iter().chain(&["123456789012", "example"]) {

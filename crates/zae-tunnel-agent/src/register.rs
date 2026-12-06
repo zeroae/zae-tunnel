@@ -1,4 +1,4 @@
-//! The registration of a tunnel on this box.
+//! The registration of a tunnel on this machine.
 
 use std::{fmt, io};
 
@@ -15,7 +15,7 @@ use crate::{
 /// Why a tunnel is not registered. It holds nothing of the code.
 #[derive(Debug)]
 pub enum RegisterError {
-    /// The tunnel is registered on this box already.
+    /// The tunnel is registered on this machine already.
     Already,
     /// The code registered a tunnel before, here or elsewhere.
     Used,
@@ -27,13 +27,13 @@ pub enum RegisterError {
     Malformed,
     /// Its files cannot be written.
     Files(io::Error),
-    /// AWS registered the box, and what proves it cannot be written: the code is used,
+    /// AWS registered the device, and what proves it cannot be written: the code is used,
     /// for nothing.
     Lost(io::Error),
     Remote(Error),
 }
 
-/// Registers a code's tunnel on this box, with the keys made for it, and keeps it among
+/// Registers a code's tunnel on this machine, with the keys made for it, and keeps it among
 /// the person's tunnels.
 pub async fn register(
     code: &RegistrationCode,
@@ -127,7 +127,7 @@ impl fmt::Display for RegisterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RegisterError::Already => {
-                f.write_str("the tunnel of this registration code is registered on this box")
+                f.write_str("the tunnel of this registration code is registered on this machine")
             }
             RegisterError::Used => {
                 f.write_str("the registration code is used: it registers one tunnel, once")

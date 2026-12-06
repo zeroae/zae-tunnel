@@ -1,14 +1,14 @@
-//! The agent: what makes a box the managed node of each of its tunnels, with AWS's
+//! The agent: what makes a device the managed node of each of its tunnels, with AWS's
 //! session service, and keeps it there. It is the driver around a core in the agent's
 //! role (ADR 0004).
 //!
 //! [`register`] registers a tunnel with a registration code, and keeps it among the
 //! person's [`Tunnels`], and [`unregister`] removes one through its broker. [`run`] runs
 //! all of those, in one process, and reports each to its broker, with its services, until
-//! the broker says that the tunnel's owner removed it. Those are the box's [`OwnList`],
-//! which nothing but a person at the box changes. A tunnel's [`Server`] serves its sessions, and lets in
+//! the broker says that the tunnel's owner removed it. Those are the device's [`OwnList`],
+//! which nothing but a person at the device changes. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a service
-//! that the box turned [plain access](OwnList#plain-access) on for. The box's
+//! that the device turned [plain access](OwnList#plain-access) on for. The device's
 //! [`Configuration`] is what else its person sets, as the most that a session sends. A
 //! [`Remote`] is AWS's, or what stands in for it in a test.
 

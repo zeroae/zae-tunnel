@@ -1,4 +1,4 @@
-//! A request and its response over a connection to the box's test app.
+//! A request and its response over a connection to the device's test app.
 
 mod common;
 

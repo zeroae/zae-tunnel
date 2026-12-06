@@ -25,7 +25,7 @@ pub fn install(agent: &Agent) -> Result<Installed, String> {
     )?;
     let runs = systemctl(&["is-active", "--quiet", UNIT]).is_ok();
     let uid = getuid().to_string();
-    let always = "so the agent starts when the box does, and runs on when you log out";
+    let always = "so the agent starts when this machine does, and runs on when you log out";
     let mut turned_on = false;
     let lingering = if lingers(&uid) {
         if before.as_ref().is_some_and(|it| it.ends_with(LINGERING)) {
@@ -173,7 +173,7 @@ fn unit(agent: &Agent) -> Result<String, String> {
     Ok(format!(
         "# {MADE}. To undo it: zae-tunnel agent uninstall\n\
          [Unit]\n\
-         Description=zae-tunnel: the tunnels of this box\n\
+         Description=zae-tunnel: the tunnels of this machine\n\
          \n\
          [Service]\n\
          Type=exec\n\

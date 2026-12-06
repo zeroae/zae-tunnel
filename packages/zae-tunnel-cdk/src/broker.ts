@@ -133,7 +133,7 @@ export interface BrokerProps {
   /**
    * How long a grant lives, in whole minutes: up to an hour. A client gets a fresh one
    * in time while it has a stream open. A person who loses access moves nothing over what
-   * is open for longer than this, and the box closes it a minute after it hears their
+   * is open for longer than this, and the device closes it a minute after it hears their
    * client.
    *
    * @default Duration.hours(1)

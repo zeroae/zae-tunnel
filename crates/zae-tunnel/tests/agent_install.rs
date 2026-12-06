@@ -148,7 +148,7 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
              \x20 program: {program}\n\
              \x20 unit: {home}/.config/systemd/user/zae-tunnel.service\n\
              \x20 logs: journalctl --user --unit zae-tunnel.service\n\
-             \x20 lingering: turned on, so the agent starts when the box does, and runs on \
+             \x20 lingering: turned on, so the agent starts when this machine does, and runs on \
              when you log out\n\
              To undo this: zae-tunnel agent uninstall\n",
             program = person.program.display(),
@@ -159,7 +159,7 @@ fn the_agent_is_made_a_systemd_unit_of_the_persons_own() {
         format!(
             "# Made by `zae-tunnel agent install`. To undo it: zae-tunnel agent uninstall\n\
              [Unit]\n\
-             Description=zae-tunnel: the tunnels of this box\n\
+             Description=zae-tunnel: the tunnels of this machine\n\
              \n\
              [Service]\n\
              Type=exec\n\
@@ -237,7 +237,7 @@ fn lingering_that_is_on_already_is_left_as_it_is() {
     let run = person.agent("install");
 
     assert!(run.succeeded, "{run:?}");
-    let said = "  lingering: on already, so the agent starts when the box does, and runs on \
+    let said = "  lingering: on already, so the agent starts when this machine does, and runs on \
                 when you log out\n";
     assert!(run.stdout.contains(said), "{run:?}");
     let asked = person.calls().join("\n");

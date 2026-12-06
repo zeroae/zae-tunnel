@@ -40,7 +40,7 @@
 //! whose grant the broker signed, for the tunnel and for the key that the client
 //! holds, and that has not expired. It tells a client why it is refused only if
 //! the broker vouched for it. To anyone else it says nothing: the driver closes
-//! the session when it has [`Event::Ended`], and logs the reason on the box.
+//! the session when it has [`Event::Ended`], and logs the reason on the device.
 //!
 //! An open channel carries streams, each to a service of the tunnel that the client
 //! names. The agent's core has the client's grants and the services the tunnel has
@@ -136,7 +136,7 @@ pub enum Role {
     Agent {
         /// The version it reports, in AWS's numbering.
         version: String,
-        /// The id AWS gave the box.
+        /// The id AWS gave the device.
         instance_id: String,
         session_id: String,
         /// What the session's document says of the port.

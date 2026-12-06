@@ -23,14 +23,14 @@ fn a_request_goes_out_with_its_path_host_and_headers() {
         .unwrap();
     assert_eq!(
         sent(&get, RequestBody::None).unwrap(),
-        "GET /a/b?c=d%20e HTTP/1.1\r\nhost: box:8080\r\nconnection: close\r\n\
+        "GET /a/b?c=d%20e HTTP/1.1\r\nhost: device:8080\r\nconnection: close\r\n\
          x-twice: 1\r\nx-twice: 2\r\n\r\n",
     );
 
-    let bare = Request::get("http://box").body(()).unwrap();
+    let bare = Request::get("http://device").body(()).unwrap();
     assert_eq!(
         sent(&bare, RequestBody::None).unwrap(),
-        "GET / HTTP/1.1\r\nhost: box\r\nconnection: close\r\n\r\n",
+        "GET / HTTP/1.1\r\nhost: device\r\nconnection: close\r\n\r\n",
     );
 }
 
@@ -62,10 +62,12 @@ fn a_request_http_cannot_carry_is_refused() {
         Request::get("/no-host").body(()).unwrap(),
         Request::builder()
             .method(Method::CONNECT)
-            .uri("box:8080")
+            .uri("device:8080")
             .body(())
             .unwrap(),
-        Request::get("http://name:password@box/").body(()).unwrap(),
+        Request::get("http://name:password@device/")
+            .body(())
+            .unwrap(),
         builder("GET", "/")
             .header("host", "a")
             .header("host", "b")

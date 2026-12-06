@@ -1,4 +1,4 @@
-//! A box with an agent on it, for the tests.
+//! A device with an agent on it, for the tests.
 
 // Each file of tests uses some of this.
 #![allow(dead_code)]
@@ -46,18 +46,18 @@ pub fn service_at(name: &str, target: &str) -> Service {
     }
 }
 
-/// A box, and the agent that runs on it.
-pub struct Box {
+/// A device, and the agent that runs on it.
+pub struct Device {
     pub home: TempDir,
     pub tunnels: Tunnels,
     events: Arc<Mutex<Vec<(String, Event)>>>,
     running: Option<(oneshot::Sender<()>, JoinHandle<()>)>,
 }
 
-impl Box {
-    pub fn new() -> Box {
+impl Device {
+    pub fn new() -> Device {
         let home = tempfile::tempdir().unwrap();
-        Box {
+        Device {
             tunnels: Tunnels::new(home.path().join("tunnels")),
             home,
             events: Arc::default(),
@@ -101,7 +101,7 @@ impl Box {
         ended.expect("the agent does not end").unwrap();
     }
 
-    /// The list of a tunnel's services, as a command at the box has it.
+    /// The list of a tunnel's services, as a command at the device has it.
     pub fn list(&self, name: &str) -> OwnList {
         self.tunnels
             .services(&TunnelId::new(format!("id-of-{name}")))

@@ -290,7 +290,7 @@ async fn the_protocol_is_the_first_of_the_tunnels_that_the_client_offers() {
         (&[NOISE], &[NOISE], NOISE),
         (&[NOISE], &["later", NOISE], NOISE),
         (&["later", NOISE], &[NOISE], NOISE),
-        // Neither is one that this broker knows, and the box prefers the second.
+        // Neither is one that this broker knows, and the device prefers the second.
         (&["later", NOISE], &[NOISE, "later"], "later"),
         (&["b", "a"], &["a", "b"], "b"),
     ];
@@ -495,7 +495,7 @@ async fn a_further_grant_is_for_another_service_within_the_session_and_starts_no
     let node = deployment.node().await;
     let code = deployment.reported(ALICE, "home", &node).await;
     let session = started(&deployment, ALICE, "home").await;
-    // The box has another since the session started.
+    // The device has another since the session started.
     deployment
         .report_services(&code, ALICE, &["web", "ssh"])
         .await;
@@ -594,7 +594,7 @@ async fn a_further_grant_is_refused_for_a_service_that_is_not_the_sessions_tunne
     // Her own, and another tunnel's.
     refused("ssh").await;
     refused("nowhere").await;
-    // The box decides.
+    // The device decides.
     deployment.report_services(&home, ALICE, &["ssh"]).await;
     refused("web").await;
 

@@ -15,13 +15,13 @@ const CHUNK: u64 = 64 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transferred {
     pub bytes: u64,
-    /// To the box, and from it.
+    /// To the device, and from it.
     pub sent: Duration,
     pub received: Duration,
 }
 
 /// Sends so many bytes to a service at the test app's `sink`, and then has as many sent
-/// from one to its `source`, each under the client's rate cap if there is one. The box
+/// from one to its `source`, each under the client's rate cap if there is one. The device
 /// sends under its own. Neither time has the start of the session in it.
 pub async fn transfer<F, T>(
     broker: &str,

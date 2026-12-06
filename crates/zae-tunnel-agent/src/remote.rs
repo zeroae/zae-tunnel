@@ -17,7 +17,7 @@ use crate::{
     sign::{Identity, Scope, sign},
 };
 
-/// The paths of the broker's calls: what a report is, what a box's removal of its
+/// The paths of the broker's calls: what a report is, what a device's removal of its
 /// tunnel is, and what its key set is.
 const REPORT: &str = "/report";
 const DEREGISTER: &str = "/deregister";
@@ -36,7 +36,7 @@ pub struct Remote {
 pub(crate) struct Call<'a> {
     pub(crate) region: &'a str,
     pub(crate) operation: &'a str,
-    /// Nobody, for a box that is no node yet.
+    /// Nobody, for a device that is no node yet.
     pub(crate) identity: Option<Identity<'a>>,
     pub(crate) body: Value,
 }

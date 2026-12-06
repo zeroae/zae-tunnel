@@ -1,5 +1,5 @@
 // The page: it signs its person in with PKCE and an ordinary redirect, then reaches
-// the test app's `http` service on a box through the `fetch` and `WebSocket` stand-ins.
+// the test app's `http` service on a device through the `fetch` and `WebSocket` stand-ins.
 //
 // It holds a WebSocket to the app's `/websocket` from the start to the end, and
 // meanwhile receives so many bytes of the test app's content from `GET /source/<count>`

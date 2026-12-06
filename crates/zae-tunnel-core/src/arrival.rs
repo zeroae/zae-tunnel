@@ -1,7 +1,7 @@
 //! An agent's session whose client may speak either: the tunnel layer, or no layer at
 //! all, as AWS's own client does. What the client says first tells which.
 //!
-//! It is for a session that the box lets in without the tunnel layer. Any other is a
+//! It is for a session that the device lets in without the tunnel layer. Any other is a
 //! [`Tunnel`] from its start, which takes nothing from a client that has no grant.
 //!
 //! An [`Arrival`] is driven as a [`Session`](crate::session::Session) is, until

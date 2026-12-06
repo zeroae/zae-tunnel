@@ -1,4 +1,4 @@
-//! What the box's person sets for the agent.
+//! What the machine's person sets for the agent.
 
 use std::{
     fs, io, mem,
@@ -12,7 +12,7 @@ use tokio::sync::watch;
 
 use crate::{Event, error::words};
 
-/// The box's configuration: a file that its person writes by hand, as in
+/// The machine's configuration: a file that its person writes by hand, as in
 /// `{"rate_cap": 1000000}`, and may leave out. What it says is taken up at each
 /// [look](Configuration::look), in the sessions that are open too. The default has no file.
 #[derive(Clone, Debug, Default)]

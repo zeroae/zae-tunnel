@@ -63,7 +63,7 @@ async function rest(stream) {
   return Buffer.concat(chunks);
 }
 
-test("a program reaches an app on a box", async (t) => {
+test("a program reaches an app on a device", async (t) => {
   const { client } = await ends(t);
 
   const stream = await client.connect("home", "echo");

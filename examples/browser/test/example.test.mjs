@@ -77,7 +77,7 @@ test("the page signs in, holds a WebSocket and moves bytes each way with matchin
   assert.deepEqual(stand.asked["/terminate"], [{ session: "session-1" }]);
 });
 
-test("the page says by its name that the box refuses a service it does not know", async (t) => {
+test("the page says by its name that the device refuses a service it does not know", async (t) => {
   const stand = await deployment(t);
 
   const result = await runInBrowser(options(stand, { service: "ghost" }));

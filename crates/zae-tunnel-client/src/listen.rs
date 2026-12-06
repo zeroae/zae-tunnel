@@ -56,7 +56,7 @@ impl ListenOptions {
     /// Calls `report` with the error that ends a connection. It is called where the
     /// connections are carried, so it does not wait for anything.
     ///
-    /// What an app on the box does to a connection of its own, such as break it off, is
+    /// What an app on the device does to a connection of its own, such as break it off, is
     /// no error: it is done to the connection here too.
     pub fn on_error(mut self, report: impl Fn(Error) + Send + Sync + 'static) -> ListenOptions {
         self.on_error = Arc::new(report);
@@ -102,7 +102,7 @@ impl Client {
     /// stream of its own, in the client's session to the tunnel.
     ///
     /// **Any program on the machine can use the port**, whoever runs it, and reaches the
-    /// app on the box as this client's person. The port asks for no password: if the app
+    /// app on the device as this client's person. The port asks for no password: if the app
     /// is not for everybody on the machine, the app has to ask. A program that can open
     /// a stream itself has no need of a port, with [`Client::connect`].
     ///

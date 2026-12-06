@@ -79,7 +79,7 @@ async fn a_registration_code_is_an_activation_for_one_machine_that_expires_in_mi
 }
 
 #[tokio::test]
-async fn the_code_holds_what_the_box_needs_and_nothing_of_the_owner() {
+async fn the_code_holds_what_the_device_needs_and_nothing_of_the_owner() {
     let deployment = Deployment::new().await;
 
     let code = deployment.code(ALICE, "home").await;
@@ -292,7 +292,7 @@ async fn a_tunnel_whose_code_ran_out_unused_is_not_listed() {
     deployment.clock.advance(LIFE);
     assert_eq!(deployment.list(ALICE).await, [Value::Null; 0]);
 
-    // The code was used in its last second, and the box's report comes after it.
+    // The code was used in its last second, and the device's report comes after it.
     deployment.register(&code, ALICE).await;
     assert_eq!(deployment.list(ALICE).await[0]["name"], "home");
     assert_eq!(deployment.ask(ALICE, "home").await.status, 409);
@@ -507,7 +507,7 @@ async fn a_registration_deletes_its_deployments_expired_activations_and_no_other
     assert_eq!(activation_ids(&deployment).await, stay);
 }
 
-/// AWS says when an activation runs out: it is what refuses the box.
+/// AWS says when an activation runs out: it is what refuses the device.
 #[tokio::test]
 async fn an_activation_that_aws_still_takes_is_not_deleted_whatever_the_brokers_clock() {
     let deployment = Deployment::new().await;
@@ -578,7 +578,7 @@ async fn dynamodb_removes_the_record_of_a_code_that_ran_out_unused_and_no_tunnel
     deployment.code(ALICE, "home").await;
     let desk = deployment.code(ALICE, "desk").await;
 
-    // Some time after the code, for a box whose report comes late.
+    // Some time after the code, for a device whose report comes late.
     let left = SystemTime::now() + LIFE + Duration::from_secs(3600);
     let left = left.duration_since(UNIX_EPOCH).unwrap().as_secs();
     for (item, kept) in deployment.kept(ALICE).await {
@@ -586,7 +586,7 @@ async fn dynamodb_removes_the_record_of_a_code_that_ran_out_unused_and_no_tunnel
         assert!((left..left + 7 * 86400).contains(&until), "{item} {until}");
     }
 
-    // All that keeps a tunnel is its box's report.
+    // All that keeps a tunnel is its device's report.
     deployment.register(&desk, ALICE).await;
     deployment.age(ALICE, "tunnel#home").await;
     deployment.age(ALICE, "codes").await;

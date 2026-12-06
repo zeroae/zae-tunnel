@@ -1,6 +1,6 @@
 # zae-tunnel
 
-zae-tunnel's client for Python, under `asyncio`: it reaches a local port on a box through a tunnel in your own AWS account. It is the Rust client, and does what that does: one session for each tunnel, paid for once, kept through a network that drops for a while, and a fresh one after a session that was lost.
+zae-tunnel's client for Python, under `asyncio`: it reaches a local port on a device through a tunnel in your own AWS account. It is the Rust client, and does what that does: one session for each tunnel, paid for once, kept through a network that drops for a while, and a fresh one after a session that was lost.
 
 ```python
 import asyncio, zae_tunnel
@@ -17,7 +17,7 @@ async def main():
 asyncio.run(main())
 ```
 
-A `Client` takes the broker's URL and a function that returns a current access token. It **connects** to a service of a tunnel, which gives `asyncio`'s own `StreamReader` and `StreamWriter` to the app on the box, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. It lists its person's tunnels and their services. The docstrings of `zae_tunnel` say the rest.
+A `Client` takes the broker's URL and a function that returns a current access token. It **connects** to a service of a tunnel, which gives `asyncio`'s own `StreamReader` and `StreamWriter` to the app on the device, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. It lists its person's tunnels and their services. The docstrings of `zae_tunnel` say the rest.
 
 The package is built for this machine with `scripts/build-python.sh <folder>`, into a folder that goes on Python's path; `examples/python/` is a program that uses it.
 

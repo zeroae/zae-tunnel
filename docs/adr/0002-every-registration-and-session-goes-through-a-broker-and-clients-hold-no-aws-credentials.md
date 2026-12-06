@@ -26,9 +26,9 @@ What drove it:
 7. **A device signs in with the authorization code grant and PKCE when it has a browser, and with the device authorization grant (RFC 8628) when it does not.** That covers a command-line client, a page in a browser, and an agent registering a tunnel on a machine reached only over SSH. Cognito user pools have not offered the device authorization grant, so how it is provided is still open; whatever provides it follows the RFC.
 8. **Removal is immediate.** When a tunnel is deleted or a person removed, the broker ends their live sessions and refuses to renew them.
 9. **In AWS's own permissions, only the broker's role may start a session to a tunnel.** This is the second layer behind the signed grant.
-10. **The box decides its services.** Adding, changing or removing a service is a local command on the box by default. The owner may add a service remotely, through the broker, only for targets the box has opted in to locally: an allow-list kept on the box, empty unless someone at the box fills it, as with SSH's `PermitOpen`. The broker's table holds a copy of the services for display and lookup; the agent's own list is the one that counts.
+10. **The device decides its services.** Adding, changing or removing a service is a local command on the device by default. The owner may add a service remotely, through the broker, only for targets the device has opted in to locally: an allow-list kept on the device, empty unless someone at the device fills it, as with SSH's `PermitOpen`. The broker's table holds a copy of the services for display and lookup; the agent's own list is the one that counts.
 
-This narrows ADR 0001's wording: where it says the agent serves "ports the box's owner allowed", read "the services of each tunnel". The plain-access switch is per service, and is set only on the box.
+This narrows ADR 0001's wording: where it says the agent serves "ports the device's owner allowed", read "the services of each tunnel". The plain-access switch is per service, and is set only on the device.
 
 ## Considered options
 
@@ -41,7 +41,7 @@ This narrows ADR 0001's wording: where it says the agent serves "ports the box's
 - **One grant for a whole session,** with a session reaching one service. This ADR first said so; corrected on 2026-12-02, before anything was built, because a session carries streams to several services (ADR 0004) and each session is billed.
 - **One local target per tunnel,** with another tunnel registered for each further port. This ADR first said so; corrected on 2026-12-02, before anything was built, because the owner wants to add services to a tunnel that is already up.
 - **The owner adding a service for any port remotely.** Rejected: whoever controls the broker, or steals the owner's sign-in, could then reach every service on the machine. cloudflared's centrally managed tunnels work this way.
-- **Services set only on the box, never remotely.** Rejected: the owner wants to add a service from elsewhere once a tunnel is up, and the allow-list gives that without opening the machine.
+- **Services set only on the device, never remotely.** Rejected: the owner wants to add a service from elsewhere once a tunnel is up, and the allow-list gives that without opening the machine.
 - **Tags as the only record.** Rejected: a table makes a tunnel's name unique per owner, counts exactly and can cap sessions per person.
 - **No check of the grant by the agent.** Rejected: the rule would then live only in the broker, and anyone in the AWS account who may start sessions could go around it.
 
@@ -51,6 +51,6 @@ This narrows ADR 0001's wording: where it says the agent serves "ports the box's
 - The broker is trusted: its role can start a session to any tunnel, and its key signs every grant. AWS's audit log shows the broker as the caller; who asked is in the broker's own record.
 - Library mode has a fixed cost of about one dollar a month, for the signing key. Everything else bills per use.
 - A client needs a Cognito sign-in and nothing from AWS: no request signing in any language, including a browser.
-- AWS's permissions cannot tell one service from another, so which service a session may reach is enforced by the grant and the agent alone. A compromised broker can reach the services a tunnel has and any target on the box's allow-list, and nothing else on the machine.
+- AWS's permissions cannot tell one service from another, so which service a session may reach is enforced by the grant and the agent alone. A compromised broker can reach the services a tunnel has and any target on the device's allow-list, and nothing else on the machine.
 - A tunnel owned by a group, and a client that connects with nobody present, are later work. Both need an identity that is not one person, so the table and the grant must leave room for one.
 - The first release's infrastructure creates its own user pool. Taking an existing pool, with membership of a named group as the gate, is later and must not be blocked.

@@ -1,4 +1,4 @@
-//! All of the tunnels of a person on this box, in one process.
+//! All of the tunnels of a person on this machine, in one process.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -47,7 +47,7 @@ pub struct Settings {
     pub gone: Duration,
     /// How long AWS has to act on each step of a session's close.
     pub settle: Duration,
-    /// What the box's person sets.
+    /// What the machine's person sets.
     pub configuration: Configuration,
     /// Whether each tunnel's node makes itself a new key once it starts, as when AWS asks
     /// for one, which nobody has seen AWS do yet. It is for a check against AWS's service.
@@ -96,19 +96,19 @@ pub enum Event {
     Online,
     /// It is not, and why. The agent keeps trying.
     Offline(Error),
-    /// Its registration is gone from this box, and the agent runs it no more.
+    /// Its registration is gone from this machine, and the agent runs it no more.
     Removed,
     /// AWS no longer knows its node, as after its owner removed it through its broker
     /// while the agent was stopped, and so its broker cannot be asked. The agent keeps
     /// trying. It holds what the tunnel is called, for `zae-tunnel unregister`, which
-    /// removes it from the box.
+    /// removes it from the device.
     NodeUnknown(String),
     /// Its owner removed it through its broker, as the broker says once AWS refuses its
-    /// node. The agent runs it no more, and removes its registration from this box.
+    /// node. The agent runs it no more, and removes its registration from this machine.
     RemovedThroughBroker,
-    /// What this box keeps of it cannot be read, and why.
+    /// What this machine keeps of it cannot be read, and why.
     Unreadable(String),
-    /// The box's list of its services cannot be read, and why. It is served by the last
+    /// The device's list of its services cannot be read, and why. It is served by the last
     /// one that could.
     ServicesUnreadable(String),
     /// The list can be read again.
@@ -116,7 +116,7 @@ pub enum Event {
     /// A client of the tunnel's owner has a session open.
     SessionOpen,
     /// A plain session has this service open to it, with no encryption and no grant, since
-    /// the box turned plain access to it on.
+    /// the device turned plain access to it on.
     PlainSessionOpen(String),
     /// Somebody started a session and is let nowhere, and why. Only a client that the
     /// broker vouched for is told that.
@@ -133,9 +133,9 @@ pub enum Event {
     /// Likewise, and it could not be closed.
     SessionNotClosed(Error),
     /// The most bytes a second that each session sends to its client is another now, or
-    /// there is no such cap any more. It is told of the box, as the next two are.
+    /// there is no such cap any more. It is told of the machine, as the next two are.
     RateCap(Option<NonZeroU64>),
-    /// The box's configuration cannot be read, and why. The last that could is used.
+    /// The machine's configuration cannot be read, and why. The last that could is used.
     ConfigurationUnreadable(String),
     /// It can be read again.
     ConfigurationRead,
@@ -236,7 +236,7 @@ struct Agent<'a> {
 
 struct Running {
     registration: Registration,
-    /// The box's list of its services, and what it is told of it: nothing before the
+    /// The device's list of its services, and what it is told of it: nothing before the
     /// first look at that.
     list: Arc<OwnList>,
     services: watch::Sender<Option<Services>>,
@@ -286,10 +286,10 @@ impl Running {
 }
 
 impl Agent<'_> {
-    /// Takes up what the box's person set, and the tunnels that are there now.
+    /// Takes up what the machine's person set, and the tunnels that are there now.
     fn look(&mut self) {
         for event in self.settings.configuration.look() {
-            (self.report)("this box", &event);
+            (self.report)("this machine", &event);
         }
         self.forget_removed();
         let kept = match self.tunnels.list() {
@@ -435,11 +435,11 @@ impl fmt::Display for Event {
         match self {
             Event::Online => f.write_str("online"),
             Event::Offline(error) => write!(f, "offline: {error}"),
-            Event::Removed => f.write_str("no longer registered on this box"),
+            Event::Removed => f.write_str("no longer registered on this machine"),
             Event::NodeUnknown(called) => write!(
                 f,
                 "AWS no longer knows its node, as after its owner removed it through its \
-                 broker. To remove it from this box: zae-tunnel unregister {called}"
+                 broker. To remove it from this machine: zae-tunnel unregister {called}"
             ),
             Event::RemovedThroughBroker => {
                 f.write_str("removed through its broker, and served no more")

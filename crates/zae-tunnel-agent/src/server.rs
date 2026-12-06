@@ -52,8 +52,8 @@ const LOOK: Duration = Duration::from_secs(60);
 ///
 /// It is where a tunnel is enforced: whoever started a session, its core lets in none
 /// but the holder of a valid grant of the broker's, and its streams lead nowhere but to
-/// the targets of the box's own list. A session with no tunnel layer leads to the one of
-/// them that it names, and only where the box turned [plain access](OwnList#plain-access)
+/// the targets of the device's own list. A session with no tunnel layer leads to the one of
+/// them that it names, and only where the device turned [plain access](OwnList#plain-access)
 /// to it on.
 pub struct Server {
     name: String,
@@ -356,7 +356,7 @@ impl Server {
     }
 
     /// What came of asking for another channel, where `refused` says since when AWS has
-    /// refused one. It may be what says that the session ended while the box was away.
+    /// refused one. It may be what says that the session ended while the device was away.
     fn reopened(
         &self,
         opened: Result<(WebSocket, String), Error>,
@@ -431,7 +431,7 @@ impl Server {
 
 /// Connects a stream to its service's target, and carries it until both ways are done.
 async fn carry(stream: Stream, list: &OwnList, service: &str) {
-    // What the box decided since the core was told of it.
+    // What the device decided since the core was told of it.
     let Some(target) = list.target(service) else {
         return stream.refuse(Refusal::ServiceUnknown);
     };

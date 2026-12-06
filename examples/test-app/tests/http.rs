@@ -20,7 +20,7 @@ async fn answer(method: &str, path: &str, body: &'static [u8]) -> Response<Incom
     let request = Request::builder()
         .method(method)
         .uri(path)
-        .header(header::HOST, "box")
+        .header(header::HOST, "device")
         .body(Full::new(Bytes::from_static(body)))
         .unwrap();
     sender.send_request(request).await.unwrap()

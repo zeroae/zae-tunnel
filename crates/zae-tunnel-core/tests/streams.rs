@@ -102,7 +102,7 @@ fn assert_opened(cores: &mut TwoTunnels, service: &str) -> StreamId {
 }
 
 #[test]
-fn a_service_the_session_holds_no_grant_for_is_not_allowed_whether_or_not_the_box_has_it() {
+fn a_service_the_session_holds_no_grant_for_is_not_allowed_whether_or_not_the_device_has_it() {
     let mut cores = TwoTunnels::open(Settings::default());
     for service in ["db", "nothing", ""] {
         assert_refused(&mut cores, service, Refusal::ServiceNotAllowed);
@@ -128,7 +128,7 @@ fn a_service_the_tunnel_does_not_have_is_unknown_to_a_session_that_holds_a_grant
 }
 
 #[test]
-fn an_agents_driver_refuses_a_stream_to_a_service_that_its_box_just_removed() {
+fn an_agents_driver_refuses_a_stream_to_a_service_that_its_device_just_removed() {
     let mut cores = TwoTunnels::open(Settings::default());
     let stream = cores.client.open(cores.now, "web").unwrap();
     cores.run();
@@ -173,7 +173,7 @@ fn a_stream_to_a_service_whose_grant_ran_out_by_the_clock_is_refused() {
 
     cores.now += 1;
     assert_refused(&mut cores, "web", Refusal::GrantExpired);
-    // Whether the box has the service is not said.
+    // Whether the device has the service is not said.
     cores.services(&[]);
     assert_refused(&mut cores, "web", Refusal::GrantExpired);
     assert_refused(&mut cores, "db", Refusal::ServiceNotAllowed);

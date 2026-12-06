@@ -97,7 +97,7 @@ export function speedProblems(record, enforced) {
 
 /**
  * The public half of a tunnel's encryption key, an X25519 one, as a JWK's `x` has it,
- * from the private half in base64, as the box keeps it.
+ * from the private half in base64, as the device keeps it.
  */
 export function publicKeyOf(privateKey) {
   // PKCS #8's wrapping of a raw X25519 key (RFC 8410).

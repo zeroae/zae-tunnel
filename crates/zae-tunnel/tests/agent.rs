@@ -1,4 +1,4 @@
-//! The program as the agent on a box, run as a process of its own against the agent
+//! The program as the agent on a device, run as a process of its own against the agent
 //! crate's stand-in for AWS's services.
 
 #[path = "../../zae-tunnel-agent/tests/replay/mod.rs"]
@@ -146,7 +146,7 @@ async fn a_code_that_was_used_says_so_and_what_to_do() {
     let first = register(&aws, home.path(), TUNNEL, "home").await;
     assert!(first.succeeded, "{first:?}");
 
-    // The same code on another box.
+    // The same code on another device.
     let again = register(&aws, other.path(), TUNNEL, "home").await;
 
     assert!(!again.succeeded);
@@ -163,7 +163,7 @@ async fn a_code_that_was_used_says_so_and_what_to_do() {
     assert!(!here.succeeded);
     assert_eq!(
         here.stderr,
-        "the tunnel of this registration code is registered on this box\n"
+        "the tunnel of this registration code is registered on this machine\n"
     );
     assert_eq!(aws.state().asked.len(), asked);
 }
@@ -234,7 +234,7 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
     let second = register(&aws, home.path(), "id-of-second", "second").await;
     assert_eq!(
         second.stdout,
-        "Registered second.\nThe agent that runs on this box brings it online.\n"
+        "Registered second.\nThe agent that runs on this machine brings it online.\n"
     );
     agent.until("second: online").await;
     aws.until("both are online", |state| state.online.len() == 2)
@@ -267,7 +267,7 @@ async fn one_agent_runs_every_tunnel_until_it_is_stopped() {
 }
 
 #[tokio::test]
-async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_stops_it() {
+async fn a_person_at_the_device_removes_a_tunnel_through_its_broker_and_the_agent_stops_it() {
     let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), "id-of-home", "home").await;
@@ -279,11 +279,13 @@ async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_s
     assert!(run.succeeded, "{run:?}");
     assert_eq!(
         run.stdout,
-        "Removed home. Its broker ended its sessions, and its keys are gone from this box.\n"
+        "Removed home. Its broker ended its sessions, and its keys are gone from this machine.\n"
     );
     assert_eq!(aws.state().asked("POST deregister").len(), 1);
     assert!(!home.path().join("tunnels/id-of-home").exists());
-    agent.until("home: no longer registered on this box").await;
+    agent
+        .until("home: no longer registered on this machine")
+        .await;
     aws.until("it is offline", |state| state.online.is_empty())
         .await;
 
@@ -291,7 +293,7 @@ async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_s
     assert!(!again.succeeded);
     assert_eq!(
         again.stderr,
-        "no tunnel named home is registered on this box\n"
+        "no tunnel named home is registered on this machine\n"
     );
     agent.program.kill().await.unwrap();
     aws.assert_as_recorded();
@@ -299,7 +301,7 @@ async fn a_person_at_the_box_removes_a_tunnel_through_its_broker_and_the_agent_s
 
 /// As after its owner removed it through its broker while its agent was stopped.
 #[tokio::test]
-async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_box() {
+async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_device() {
     let aws = Aws::replay(&["register", "node-removed"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), "id-of-home", "home").await;
@@ -307,7 +309,7 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_bo
     agent
         .until(
             "home: AWS no longer knows its node, as after its owner removed it through its \
-             broker. To remove it from this box: zae-tunnel unregister home",
+             broker. To remove it from this machine: zae-tunnel unregister home",
         )
         .await;
     agent.program.kill().await.unwrap();
@@ -317,9 +319,9 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_bo
     assert!(run.succeeded, "{run:?}");
     assert_eq!(
         run.stdout,
-        "Removed home from this box. AWS no longer knows its node, as after its owner \
+        "Removed home from this machine. AWS no longer knows its node, as after its owner \
          removed it through its broker, so its broker could not be told, and its keys are \
-         gone from this box.\nIf it is still listed, its owner removes it where they are \
+         gone from this machine.\nIf it is still listed, its owner removes it where they are \
          signed in: zae-tunnel remove https://broker.example home\n"
     );
     assert_eq!(run.stderr, "");
@@ -537,7 +539,7 @@ async fn what_stands_in_for_aws_is_on_this_machine() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn what_proves_the_box_is_in_the_users_own_configuration_folder_and_theirs_alone() {
+async fn what_proves_the_device_is_in_the_users_own_configuration_folder_and_theirs_alone() {
     use std::os::unix::fs::PermissionsExt;
 
     let aws = Aws::replay(&["register"]).await;
@@ -570,7 +572,7 @@ async fn what_proves_the_box_is_in_the_users_own_configuration_folder_and_theirs
 /// No variable moves the local profile folder, so this is the real one.
 #[cfg(windows)]
 #[tokio::test]
-async fn what_proves_the_box_is_in_the_local_profile_folder_and_its_users_alone() {
+async fn what_proves_the_device_is_in_the_local_profile_folder_and_its_users_alone() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     // A tunnel of its own, whatever else is registered here.
@@ -743,13 +745,13 @@ async fn refused(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
 }
 
 #[tokio::test]
-async fn a_person_at_the_box_adds_changes_lists_and_removes_services() {
+async fn a_person_at_the_device_adds_changes_lists_and_removes_services() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     assert_eq!(
         said(&aws, home, &["list"]).await,
-        "No tunnel is registered on this box.\n"
+        "No tunnel is registered on this machine.\n"
     );
     register(&aws, home, TUNNEL, "home").await;
     register(&aws, home, "id-of-desk", "desk").await;
@@ -807,7 +809,7 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_services() {
     ] {
         assert_eq!(
             refused(&aws, home, arguments).await,
-            "no tunnel named shed is registered on this box\n\
+            "no tunnel named shed is registered on this machine\n\
              To see those that are: zae-tunnel service list\n"
         );
     }
@@ -820,7 +822,7 @@ async fn a_person_at_the_box_adds_changes_lists_and_removes_services() {
 }
 
 #[tokio::test]
-async fn a_person_at_the_box_turns_plain_access_to_one_service_on_and_off() {
+async fn a_person_at_the_device_turns_plain_access_to_one_service_on_and_off() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
@@ -837,7 +839,7 @@ async fn a_person_at_the_box_turns_plain_access_to_one_service_on_and_off() {
         format!(
             "Plain access to echo of home is on. It skips the encryption and the grant: AWS \
              can read and alter what a plain session carries, and whoever your AWS account \
-             lets start a session to this box reaches 127.0.0.1:9000.\n\
+             lets start a session to this machine reaches 127.0.0.1:9000.\n\
              To turn it off: zae-tunnel service plain-access home echo off\n{next}"
         )
     );
@@ -934,7 +936,7 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
 }
 
 #[tokio::test]
-async fn two_tunnels_of_one_name_on_a_box_are_told_apart_by_their_ids() {
+async fn two_tunnels_of_one_name_on_a_device_are_told_apart_by_their_ids() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
@@ -944,7 +946,7 @@ async fn two_tunnels_of_one_name_on_a_box_are_told_apart_by_their_ids() {
     for arguments in [&["add", "home", "web", "8080"][..], &["list", "home"]] {
         assert_eq!(
             refused(&aws, home, arguments).await,
-            "more than one tunnel named home is registered on this box\n\
+            "more than one tunnel named home is registered on this machine\n\
              Say which by its id in place of its name:\n  \
              id-of-mine  registered with https://broker.example\n  \
              id-of-yours  registered with https://broker.example\n"
@@ -974,7 +976,7 @@ async fn a_service_that_is_added_while_the_agent_runs_is_reported_with_no_restar
     assert_eq!(
         added,
         "Added web to home, to 127.0.0.1:8080.\n\
-         The agent that runs on this box takes it up within seconds.\n"
+         The agent that runs on this machine takes it up within seconds.\n"
     );
     aws.until("it is reported", |state| {
         let web = serde_json::json!([{"name": "web", "host": "127.0.0.1", "port": 8080}]);
@@ -1025,7 +1027,7 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
 }
 
 #[tokio::test]
-async fn the_agent_reads_the_boxs_configuration_and_takes_up_a_change() {
+async fn the_agent_reads_the_machines_configuration_and_takes_up_a_change() {
     let aws = Aws::replay(&[]).await;
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("agent.json");
@@ -1033,8 +1035,8 @@ async fn the_agent_reads_the_boxs_configuration_and_takes_up_a_change() {
 
     let mut agent = Agent::start(&aws, home.path());
 
-    let says = "this box: sends at most 1000000 bytes a second in a session";
+    let says = "this machine: sends at most 1000000 bytes a second in a session";
     agent.until(says).await;
     std::fs::remove_file(&file).unwrap();
-    agent.until("this box: sends with no rate cap").await;
+    agent.until("this machine: sends with no rate cap").await;
 }

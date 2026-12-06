@@ -45,10 +45,10 @@ preflight https://evil.example      # no access-control- header
 
 ### An agent's report
 
-It takes a registered tunnel, as in [the agent's live run](../crates/zae-tunnel-agent/tests/recordings/README.md), where `$box` is its folder. With the AWS credentials of a person of the account, and `$URL` the broker's:
+It takes a registered tunnel, as in [the agent's live run](../crates/zae-tunnel-agent/tests/recordings/README.md), where `$device` is its folder. With the AWS credentials of a person of the account, and `$URL` the broker's:
 
 ```bash
-tunnel=$(jq -r .tunnel "$box"/tunnels/*/registration.json)
+tunnel=$(jq -r .tunnel "$device"/tunnels/*/registration.json)
 body=$(jq -nc --arg tunnel "$tunnel" '{$tunnel, protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
   services: [], sent: (now * 1000 | floor), public_key: {kty: "OKP", crv: "X25519", x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}}')
 
@@ -74,21 +74,21 @@ aws dynamodb get-item --region us-east-1 --table-name zae-tunnel-test --key "$ke
   --projection-expression kept,public_key,protocols,services,reported
 ```
 
-A change on the box is listed from any machine, here from a folder `$me` that somebody signed in with. `home` is the tunnel's name on the box:
+A change on the device is listed from any machine, here from a folder `$me` that somebody signed in with. `home` is the tunnel's name on the device:
 
 ```bash
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run    # in another terminal, until it is online
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run    # in another terminal, until it is online
 
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service add home web 8080
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  127.0.0.1:8080
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service change home web localhost:3000
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service change home web localhost:3000
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, web  localhost:3000
 
 # Stop the agent (Ctrl+C) and start it again: the same.
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service list
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service list
 ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"
 
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service remove home web
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service remove home web
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel tunnels "$URL"    # home, no services
 ```
 
@@ -104,16 +104,16 @@ lowest() {
   aws lambda wait function-updated --region us-east-1 --function-name zae-tunnel-test-broker
 }
 lowest 99.0.0
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run   # a newer zae-tunnel is needed: ...
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run   # a newer zae-tunnel is needed: ...
 lowest 0.1.0
 ```
 
 ### How many sessions a broker started
 
-AWS lists the sessions to a node, those that are live and those that ended. The broker's records do not count them: a client that ends its session has the broker remove the record. To list those of a box since `$since`, with the AWS credentials of a person of the account and `$box` the folder of the box:
+AWS lists the sessions to a node, those that are live and those that ended. The broker's records do not count them: a client that ends its session has the broker remove the record. To list those of a device since `$since`, with the AWS credentials of a person of the account and `$device` the folder of the device:
 
 ```bash
-node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+node=$(jq -r .instance_id "$device"/tunnels/*/registration.json)
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 # Active for the live ones, History for those that ended.
 sessions() {
@@ -129,7 +129,7 @@ The difference between two counts is the number of sessions that were started be
 
 ### What a client keeps
 
-A client keeps its session through a network that carries nothing for a while, and a machine that sleeps, and ends it when it is done. With `$URL`, `$box`, `$me`, a service `echo` at the test app's `echo` on the box, and `sessions` and `starts` as above:
+A client keeps its session through a network that carries nothing for a while, and a machine that sleeps, and ends it when it is done. With `$URL`, `$device`, `$me`, a service `echo` at the test app's `echo` on the device, and `sessions` and `starts` as above:
 
 ```bash
 # A minute in which this machine's network carries nothing, in the middle of 64 MiB that
@@ -163,14 +163,14 @@ kill -INT $connect; wait $connect                  # Stopped.
 sessions Active                                    # none
 ```
 
-On the box, `zae-tunnel run` has closed the connections to echo of each session that ended.
+On the device, `zae-tunnel run` has closed the connections to echo of each session that ended.
 
 ### Which sessions a broker may start
 
-A deployment's broker may start a session to a node that has the deployment's tag, with the deployment's document, and AWS refuses its role any other. Nobody but the Lambda assumes that role, so the test deployment has another, `PowerUserPB-zae-tunnel-test-session-check-us-east-1`, with what the broker's policy says of starting sessions and nothing else. Whoever of the account may assume roles may assume it. To check, with the AWS credentials of such a person and a registered tunnel, whose folder is `$box`:
+A deployment's broker may start a session to a node that has the deployment's tag, with the deployment's document, and AWS refuses its role any other. Nobody but the Lambda assumes that role, so the test deployment has another, `PowerUserPB-zae-tunnel-test-session-check-us-east-1`, with what the broker's policy says of starting sessions and nothing else. Whoever of the account may assume roles may assume it. To check, with the AWS credentials of such a person and a registered tunnel, whose folder is `$device`:
 
 ```bash
-node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+node=$(jq -r .instance_id "$device"/tunnels/*/registration.json)
 role=$(aws cloudformation describe-stacks --region us-east-1 --stack-name zae-tunnel-test \
   --query "Stacks[0].Outputs[?OutputKey=='SessionCheckRoleArn'].OutputValue" --output text)
 tag() { aws ssm "$1" --region us-east-1 --resource-type ManagedInstance --resource-id "$node" "${@:2}"; }
@@ -203,11 +203,11 @@ A check whose first call starts a session, or whose last one is refused, says th
 
 ### What a plain session reaches
 
-A box closes a plain session, as AWS's own client opens one, unless a person there turned plain access on for a service. Plain access skips the encryption and the grant. To check, with the AWS credentials of a person who may start sessions, AWS's Session Manager plugin, and a registered tunnel `home` whose folder is `$box` and whose agent runs:
+A device closes a plain session, as AWS's own client opens one, unless a person there turned plain access on for a service. Plain access skips the encryption and the grant. To check, with the AWS credentials of a person who may start sessions, AWS's Session Manager plugin, and a registered tunnel `home` whose folder is `$device` and whose agent runs:
 
 ```bash
-node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
-export ZAE_TUNNEL_CONFIG_DIR=$box
+node=$(jq -r .instance_id "$device"/tunnels/*/registration.json)
+export ZAE_TUNNEL_CONFIG_DIR=$device
 zae-tunnel service add home echo <the port of the test app's echo>
 
 # Opens a session with the deployment's document, sends a line to the port that AWS's
@@ -229,7 +229,7 @@ plain --document-name zae-tunnel-test-port           # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<the port of the test app's echo>,localPortNumber=0   # hello
 plain --document-name AWS-StartPortForwardingSession \
-  --parameters portNumber=<another port of the box>,localPortNumber=0           # nothing
+  --parameters portNumber=<another port of the device>,localPortNumber=0           # nothing
 zae-tunnel service plain-access home echo off
 plain --document-name zae-tunnel-test-port           # nothing
 ```
@@ -270,7 +270,7 @@ The test deployment holds what the run needs, and nothing of it is stored in Git
 - the user `examples@example.invalid`, to whom nothing is sent. Each run gives it a fresh password, which only that run knows, and signs in with it on the hosted page by script, since a token with our scope and audience comes only from there;
 - the role `PowerUserPB-zae-tunnel-test-examples-us-east-1`, which only a job of `examples.yml` on `main` may assume. It may set the password of a user of the test deployment's pool, read the test stack's outputs, and list SSM's sessions and managed nodes. For the full list, it acts as the account's own credentials do: it may start a session as the test deployment's broker may, to a node with the test deployment's tag and with its session document alone, which is the stranger's, and end a session that the test deployment's broker started, and no other, which is how a session is lost from outside. The run finds it in the account of `AWS_DEPLOY_ROLE_ARN`.
 
-**The run's job may ask GitHub for a token while it runs programs built from dependencies.** They are built in another job, which can ask for none, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What a hostile one could reach is what the examples' role allows: another user's password in the test pool, what SSM lists, a session to a box of the test deployment, which no box lets in without a grant that the broker signed, unless the box turned plain access on for exactly one service, since the deployment's session document leads only to the one service with plain access (the pairings' run turns it on for two, so its tunnel is out of reach), and the end of a session of the test deployment's. The deploy role lets in no token of that workflow, which is why the run is a workflow of its own.
+**The run's job may ask GitHub for a token while it runs programs built from dependencies.** They are built in another job, which can ask for none, and they are started with none of AWS's variables, but they run as the same user as the run on the runner. What a hostile one could reach is what the examples' role allows: another user's password in the test pool, what SSM lists, a session to a device of the test deployment, which no device lets in without a grant that the broker signed, unless the device turned plain access on for exactly one service, since the deployment's session document leads only to the one service with plain access (the pairings' run turns it on for two, so its tunnel is out of reach), and the end of a session of the test deployment's. The deploy role lets in no token of that workflow, which is why the run is a workflow of its own.
 
 To run it from a machine, with the AWS credentials of a person of the account:
 

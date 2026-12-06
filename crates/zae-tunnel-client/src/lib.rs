@@ -6,7 +6,7 @@
 //! an optional part: the feature `sign-in`, on by default.
 //!
 //! A client [connects](Client::connect) to a service of a tunnel, which gives one stream
-//! of bytes to the app on the box. It [listens](Client::listen) on a port of the machine
+//! of bytes to the app on the device. It [listens](Client::listen) on a port of the machine
 //! that leads to a service, for software that knows nothing of any tunnel. It
 //! [lists](Client::tunnels) its person's tunnels with their services, gets a
 //! [registration code](Client::registration_code) for a new one, and
@@ -95,7 +95,7 @@ impl fmt::Debug for AccessToken {
 /// is open, the client gets a fresh one in time, with a token as each call of it needs one,
 /// also after the client itself was dropped. Once the grant ran out the stream moves
 /// nothing until a fresh one comes, as one does when a client that slept past it wakes,
-/// and where the broker gives none, the box closes it a minute after it hears the client.
+/// and where the broker gives none, the device closes it a minute after it hears the client.
 /// A client that has no stream open makes no calls.
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);

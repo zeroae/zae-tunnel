@@ -9,7 +9,7 @@ use zae_tunnel_types::{Removal, ServiceName, Target, Tunnel, TunnelName};
 
 use crate::{Client, Error};
 
-/// A registration code: what a person pastes on a box to register one tunnel. It is
+/// A registration code: what a person pastes on a device to register one tunnel. It is
 /// a secret while it holds, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct RegistrationCode {
@@ -65,7 +65,7 @@ impl Client {
         Ok(code)
     }
 
-    /// The person's tunnels, by name, each with its services as its box last reported
+    /// The person's tunnels, by name, each with its services as its device last reported
     /// them.
     pub async fn tunnels(&self) -> Result<Vec<Tunnel>, Error> {
         let Listed { tunnels } = self.0.caller.call(Method::GET, "/tunnels", None).await?;
@@ -73,7 +73,7 @@ impl Client {
     }
 
     /// Removes a tunnel of the person's, by its name. Its sessions end, whoever has them,
-    /// its box can register it no more, and its name is free. A tunnel that the person
+    /// its device can register it no more, and its name is free. A tunnel that the person
     /// does not have is [`Error::NoSuchService`].
     pub async fn remove(&self, name: &str) -> Result<(), Error> {
         let tunnel: TunnelName = name

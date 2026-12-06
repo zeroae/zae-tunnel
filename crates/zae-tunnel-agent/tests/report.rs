@@ -1,6 +1,6 @@
 //! What the agent reports to the broker, against recorded exchanges.
 
-mod boxes;
+mod devices;
 mod replay;
 
 use std::{
@@ -8,7 +8,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use boxes::{Box, settings};
+use devices::{Device, settings};
 use replay::Aws;
 use serde_json::{Value, json};
 use tokio::{task::JoinSet, time::sleep};
@@ -20,8 +20,8 @@ const PRIVATE: &str = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
 const PUBLIC: &str = "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo";
 
 /// Gives a tunnel that key in place of its own.
-fn with_the_key(a_box: &Box, name: &str) {
-    let file = a_box
+fn with_the_key(a_device: &Device, name: &str) {
+    let file = a_device
         .home
         .path()
         .join(format!("tunnels/id-of-{name}/registration.json"));
@@ -33,11 +33,11 @@ fn with_the_key(a_box: &Box, name: &str) {
 #[tokio::test]
 async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
-    with_the_key(&a_box, "home");
+    let mut a_device = Device::new();
+    let node = a_device.register(&aws, "home").await;
+    with_the_key(&a_device, "home");
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
@@ -45,7 +45,7 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
         state.asked("UpdateInstanceInformation").len() > 4
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
     aws.assert_as_recorded();
     let state = aws.state();
     // An agent that is idle makes no other call of it.
@@ -74,19 +74,19 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
 #[tokio::test]
 async fn a_tunnel_reports_its_new_key_once_it_has_another() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.start(&aws);
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.start(&aws);
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
 
-    with_the_key(&a_box, "home");
+    with_the_key(&a_device, "home");
 
     aws.until("it reports again", |state| {
         state.asked("POST report").len() > 1
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
     let state = aws.state();
     let keys = state.asked("POST report").into_iter();
     let keys: Vec<_> = keys.map(|it| it.body["public_key"]["x"].clone()).collect();
@@ -98,12 +98,12 @@ async fn a_tunnel_reports_its_new_key_once_it_has_another() {
 #[tokio::test]
 async fn a_node_that_aws_has_no_heartbeat_of_reports_nothing_yet() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     let failure = json!({"__type": "InternalServerError"});
     aws.refuse("UpdateInstanceInformation", 500, failure);
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
     aws.until("some heartbeats", |state| {
         state.asked("UpdateInstanceInformation").len() > 5
@@ -113,7 +113,7 @@ async fn a_node_that_aws_has_no_heartbeat_of_reports_nothing_yet() {
     aws.recover();
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 /// What a broker, and what is before it, can answer that is no success.
@@ -143,14 +143,14 @@ async fn a_broker_that_fails_is_asked_again_and_takes_no_tunnel_offline() {
 
 async fn a_broker_that_fails(status: u16, body: Value) {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    let node = a_device.register(&aws, "home").await;
     aws.refuse("POST report", status, body.clone());
     let reports = || aws.state().asked("POST report").len();
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
-    a_box
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
     aws.until("a second report", |state| {
@@ -178,22 +178,22 @@ async fn a_broker_that_fails(status: u16, body: Value) {
     let reported = reports();
     sleep(Duration::from_secs(1)).await;
     assert_eq!(reports(), reported, "{status} {body}");
-    a_box.stop().await;
+    a_device.stop().await;
     aws.assert_as_recorded();
     let offline = |event: &Event| matches!(event, Event::Offline(_));
-    assert!(!a_box.events("home").iter().any(offline), "{body}");
+    assert!(!a_device.events("home").iter().any(offline), "{body}");
 }
 
 #[tokio::test]
 async fn a_broker_that_does_not_answer_keeps_no_tunnel_from_coming_online() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     aws.ignore("POST report");
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
-    a_box
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
     let beats = aws.state().asked("UpdateInstanceInformation").len();
@@ -201,13 +201,13 @@ async fn a_broker_that_does_not_answer_keeps_no_tunnel_from_coming_online() {
         state.asked("UpdateInstanceInformation").len() > beats + 3
     })
     .await;
-    a_box.stop().await;
-    assert_eq!(a_box.events("home"), [Event::Online]);
+    a_device.stop().await;
+    assert_eq!(a_device.events("home"), [Event::Online]);
 }
 
 /// What the agent tells of its reports.
-fn told(a_box: &Box) -> Vec<String> {
-    let events = a_box.events("home");
+fn told(a_device: &Device) -> Vec<String> {
+    let events = a_device.events("home");
     let events = events.iter().filter(|event| **event != Event::Online);
     events.map(Event::to_string).collect()
 }
@@ -215,33 +215,33 @@ fn told(a_box: &Box) -> Vec<String> {
 #[tokio::test]
 async fn a_broker_that_refuses_is_told_of_once_and_so_is_its_recovery() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     let refusal = json!({"error": "not_your_tunnel", "message": "not its node"});
     aws.refuse("POST report", 403, refusal);
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
     aws.until("some reports", |state| state.asked("POST report").len() > 3)
         .await;
     assert_eq!(
-        told(&a_box),
+        told(&a_device),
         ["not reported to its broker: the broker refuses: not_your_tunnel: not its node"]
     );
     // API Gateway's own.
     aws.refuse("POST report", 403, json!({"message": "Forbidden"}));
-    a_box
+    a_device
         .until(&aws, "home", |event| {
             event.to_string().contains("Forbidden")
         })
         .await;
     aws.recover();
-    a_box
+    a_device
         .until(&aws, "home", |event| *event == Event::Reported)
         .await;
-    a_box.stop().await;
+    a_device.stop().await;
     assert_eq!(
-        told(&a_box)[1..],
+        told(&a_device)[1..],
         [
             "not reported to its broker: the broker refuses: 403: Forbidden",
             "reported to its broker",
@@ -252,8 +252,8 @@ async fn a_broker_that_refuses_is_told_of_once_and_so_is_its_recovery() {
 #[tokio::test]
 async fn a_broker_that_does_not_know_the_node_yet_is_told_of_only_if_that_lasts() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     let unknown = json!({"error": "node_unknown", "message": "not listed"});
     aws.refuse("POST report", 503, unknown);
 
@@ -262,33 +262,33 @@ async fn a_broker_that_does_not_know_the_node_yet_is_told_of_only_if_that_lasts(
         unreachable: Duration::from_millis(500),
         ..settings()
     };
-    a_box.start_on(aws.remote(), patient);
+    a_device.start_on(aws.remote(), patient);
 
     aws.until("two reports", |state| state.asked("POST report").len() == 2)
         .await;
     sleep(Duration::from_millis(200)).await;
-    assert_eq!(told(&a_box), <[String; 0]>::default());
+    assert_eq!(told(&a_device), <[String; 0]>::default());
     aws.until("a fifth report", |state| {
         state.asked("POST report").len() == 5
     })
     .await;
     assert_eq!(
-        told(&a_box),
+        told(&a_device),
         ["not reported to its broker: the broker cannot be reached: answered 503 node_unknown"]
     );
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn an_agent_that_is_too_old_says_so_once_and_runs_on() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     aws.accept_from("99.0.0");
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    let node = a_device.register(&aws, "home").await;
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
-    a_box
+    a_device
         .until(&aws, "home", |event| {
             matches!(event, Event::UpdateNeeded { .. })
         })
@@ -300,10 +300,10 @@ async fn an_agent_that_is_too_old_says_so_once_and_runs_on() {
     .await;
     assert!(aws.state().online.contains(&node));
     assert_eq!(aws.state().asked("POST report").len(), 1);
-    a_box.stop().await;
+    a_device.stop().await;
     let own = env!("CARGO_PKG_VERSION");
     assert_eq!(
-        told(&a_box),
+        told(&a_device),
         [format!(
             "a newer zae-tunnel is needed: this one is {own}, and its broker accepts 99.0.0 or newer"
         )]
@@ -316,15 +316,15 @@ async fn an_agent_that_is_new_enough_says_nothing_of_it() {
     for lowest in [env!("CARGO_PKG_VERSION"), "0.0.1", "99", "a newer one"] {
         let aws = Aws::replay(&["register", "online", "report"]).await;
         aws.accept_from(lowest);
-        let mut a_box = Box::new();
-        a_box.register(&aws, "home").await;
+        let mut a_device = Device::new();
+        a_device.register(&aws, "home").await;
 
-        a_box.start(&aws);
+        a_device.start(&aws);
 
         aws.until("it reports", |state| !state.asked("POST report").is_empty())
             .await;
         sleep(Duration::from_millis(300)).await;
-        a_box.stop().await;
-        assert_eq!(told(&a_box), <[String; 0]>::default(), "{lowest}");
+        a_device.stop().await;
+        assert_eq!(told(&a_device), <[String; 0]>::default(), "{lowest}");
     }
 }

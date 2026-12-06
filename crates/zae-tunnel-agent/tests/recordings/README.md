@@ -13,37 +13,37 @@ These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for
 | `online.jsonl`        | A run of the agent with one tunnel                                                                                                                                                                                              |
 | `session.jsonl`       | Such a run, in which somebody starts a shell session                                                                                                                                                                            |
 | `report.jsonl`        | A report to the broker of a tunnel with one service                                                                                                                                                                             |
-| `deregister.jsonl`    | The box's request to the broker to remove its tunnel                                                                                                                                                                            |
+| `deregister.jsonl`    | The device's request to the broker to remove its tunnel                                                                                                                                                                         |
 | `key-changed.jsonl`   | AWS taking the public half of a node's new key, as the node asks with its old key                                                                                                                                               |
 | `key-not-taken.jsonl` | AWS refusing the credentials of a node asked for with the key it had before AWS took another                                                                                                                                    |
 | `node-removed.jsonl`  | AWS refusing the credentials of a node that was deregistered, as when its owner removed the tunnel through the broker while its agent was stopped (a live run on 2026-12-04: `zae-tunnel unregister` after `zae-tunnel remove`) |
 
 ## A live run
 
-It takes a deployment in `us-east-1`, whose region the tests expect, and a registration code of it. `box` and `other` are empty folders. A recording is a new file: the program does not write over one.
+It takes a deployment in `us-east-1`, whose region the tests expect, and a registration code of it. `device` and `other` are empty folders. A recording is a new file: the program does not write over one.
 
 ```bash
 cargo build -p zae-tunnel
 PATH="$PWD/target/debug:$PATH"
 out=$(mktemp -d)
-box=$(mktemp -d)
+device=$(mktemp -d)
 other=$(mktemp -d)
 
 # Each asks for the code. The second goes to AWS, because the tunnel is not registered
 # in its folder, and it is to fail.
-ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/register.jsonl zae-tunnel register
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/register.jsonl zae-tunnel register
 ZAE_TUNNEL_CONFIG_DIR=$other ZAE_TUNNEL_RECORD=$out/code-used.jsonl zae-tunnel register
 
 # The tunnel's name is the one its code was for. The port is in the recording, and in the
 # tests that read it.
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel service add home web 8080
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 
 # Ctrl+C after it prints that the tunnel is online and `zae-tunnel tunnels` no longer
 # says that it is not registered yet.
-ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/online.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/online.jsonl zae-tunnel run
 
 # Ctrl+C after it prints that it closed a session.
-ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/session.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/session.jsonl zae-tunnel run
 
 # Each run reports too, and more than once if AWS does not list the node yet. The last
 # report is kept, in a file of its own.
@@ -56,7 +56,7 @@ done
 
 # Last, as it removes the tunnel. Its credentials are asked for as in `online.jsonl`, so
 # only the call to the broker is kept.
-ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_RECORD=$out/all.jsonl zae-tunnel unregister home
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_RECORD=$out/all.jsonl zae-tunnel unregister home
 removal='map(select(.request.path == "/deregister").exchange) as $removal | .[]'
 jq -sc "$removal | select(.exchange | IN(\$removal[]))" $out/all.jsonl > $out/deregister.jsonl
 ```
@@ -64,7 +64,7 @@ jq -sc "$removal | select(.exchange | IN(\$removal[]))" $out/all.jsonl > $out/de
 Meanwhile, with AWS credentials of the deployment's account in another terminal:
 
 ```bash
-node=$(jq -r .instance_id "$box"/tunnels/*/registration.json)
+node=$(jq -r .instance_id "$device"/tunnels/*/registration.json)
 aws ssm describe-instance-information --region us-east-1 \
   --filters "Key=InstanceIds,Values=$node" \
   --query 'InstanceInformationList[].[PingStatus,AgentVersion]'
@@ -76,14 +76,14 @@ The node is `Online` while `zae-tunnel run` runs and `ConnectionLost` after it s
 
 ## A changed key
 
-Nobody has seen AWS ask for another key, so `ZAE_TUNNEL_NEW_KEY=1` has the agent change its node's key as if AWS had. With a registered tunnel in `$box`, as above:
+Nobody has seen AWS ask for another key, so `ZAE_TUNNEL_NEW_KEY=1` has the agent change its node's key as if AWS had. With a registered tunnel in `$device`, as above:
 
 ```bash
 old=$(mktemp -d)
-cp -a "$box"/. "$old"   # the box with its old key
+cp -a "$device"/. "$old"   # the device with its old key
 
 # Ctrl+C after it prints that its node has a new key and that it is online.
-ZAE_TUNNEL_CONFIG_DIR=$box ZAE_TUNNEL_NEW_KEY=1 ZAE_TUNNEL_RECORD=$out/changed.jsonl zae-tunnel run
+ZAE_TUNNEL_CONFIG_DIR=$device ZAE_TUNNEL_NEW_KEY=1 ZAE_TUNNEL_RECORD=$out/changed.jsonl zae-tunnel run
 
 # Ctrl+C after it prints that it is offline.
 ZAE_TUNNEL_CONFIG_DIR=$old ZAE_TUNNEL_RECORD=$out/old-key.jsonl zae-tunnel run
@@ -97,15 +97,15 @@ jq -c 'select(.exchange == 1)' $out/old-key.jsonl > $out/key-not-taken.jsonl
 The two runs that are not kept as recordings, each of which is to print that it is online:
 
 ```bash
-# The box with its new key, started again.
-ZAE_TUNNEL_CONFIG_DIR=$box zae-tunnel run
+# The device with its new key, started again.
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run
 
-# A box as a run that stopped after AWS took the new key, and before it kept it, leaves it:
+# A device as a run that stopped after AWS took the new key, and before it kept it, leaves it:
 # the old key, and the new one pending. It comes online with the new one, and keeps it.
 stopped=$(mktemp -d)
 cp -a "$old"/. "$stopped"
 file=$(ls "$stopped"/tunnels/*/registration.json)
-jq --arg next "$(jq -r .private_key "$box"/tunnels/*/registration.json)" \
+jq --arg next "$(jq -r .private_key "$device"/tunnels/*/registration.json)" \
   '. + {next_private_key: $next}' "$file" > "$file.new" && mv "$file.new" "$file"
 chmod 600 "$file"
 ZAE_TUNNEL_CONFIG_DIR=$stopped zae-tunnel run

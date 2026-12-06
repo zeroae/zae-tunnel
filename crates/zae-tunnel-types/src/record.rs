@@ -55,7 +55,7 @@ pub enum Kept {
 /// It is written before the registration code is made, kept until some time after
 /// the code runs out, and holds the name until `code_expires`. Whoever marks it
 /// registered sets `kept` to the managed node, on the condition that `id` is still the
-/// one of the code the box used, and not on the time: a code used in its last second
+/// one of the code the device used, and not on the time: a code used in its last second
 /// is good, and one whose name was given away since is not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelRecord {
@@ -69,11 +69,11 @@ pub struct TunnelRecord {
     /// has it here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation_id: Option<String>,
-    /// The managed node of the box that registered the tunnel, or until when the item
-    /// stays while no box has. The one attribute holds both, so that a tunnel with a
+    /// The managed node of the device that registered the tunnel, or until when the item
+    /// stays while no device has. The one attribute holds both, so that a tunnel with a
     /// node has no time at which DynamoDB removes it.
     pub kept: Kept,
-    /// A copy: the box's own list is the one that counts.
+    /// A copy: the device's own list is the one that counts.
     #[serde(deserialize_with = "copy")]
     pub services: Services,
     /// The tunnel's public encryption key, once its agent has reported it. Until then
@@ -99,7 +99,7 @@ impl TunnelRecord {
     pub const PREFIX: &str = "tunnel#";
 
     /// The table's index, which has the keys of every item with an `id`, by that and the
-    /// sort key. A tunnel's item is found in it by what a box knows of the tunnel, which
+    /// sort key. A tunnel's item is found in it by what a device knows of the tunnel, which
     /// is not its owner.
     pub const INDEX: &str = "ids";
 
@@ -115,7 +115,7 @@ impl TunnelRecord {
         }
     }
 
-    /// The managed node of the box that registered the tunnel.
+    /// The managed node of the device that registered the tunnel.
     pub fn node_id(&self) -> Option<&str> {
         match &self.kept {
             Kept::For(node) => Some(node),
@@ -123,7 +123,7 @@ impl TunnelRecord {
         }
     }
 
-    /// Whether its box reported a service of this name.
+    /// Whether its device reported a service of this name.
     pub fn has(&self, service: &ServiceName) -> bool {
         self.services.target(service.as_str()).is_some()
     }

@@ -262,7 +262,7 @@ impl Client {
     }
 }
 
-/// One stream of bytes to an app on a box, in two halves, so that a read waits for no
+/// One stream of bytes to an app on a device, in two halves, so that a read waits for no
 /// write. Each is gone once the stream is closed.
 #[pyclass(frozen, module = "zae_tunnel._native")]
 struct Stream {

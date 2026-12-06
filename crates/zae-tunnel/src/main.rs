@@ -1,31 +1,31 @@
-//! The one program of zae-tunnel: the agent on a box, and the command-line client.
+//! The one program of zae-tunnel: the agent on a device, and the command-line client.
 //!
-//! These commands are for a box. They need no sign-in, and no AWS credentials:
+//! These commands are for a device. They need no sign-in, and no AWS credentials:
 //!
-//! - `zae-tunnel register` registers a tunnel on this box. It asks for a registration
+//! - `zae-tunnel register` registers a tunnel on this machine. It asks for a registration
 //!   code and does not show it, or reads it as a line of its standard input where that
 //!   is no terminal. It takes the code as no argument, since a process's arguments are
-//!   shown to every other user of the box.
+//!   shown to every other user of this machine.
 //! - `zae-tunnel run` is the agent. It runs every tunnel that is registered on this
-//!   box, and each that is registered meanwhile, in the foreground until it is
+//!   device, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. It reports each to its broker, and prints a line for what happens to
 //!   each. It serves a tunnel's sessions to clients that the broker gave a grant, and
-//!   closes any other that this box turned no plain access on for. Why it did is in the
+//!   closes any other that this machine turned no plain access on for. Why it did is in the
 //!   line that it prints, and not for the caller. Once AWS refuses a tunnel's node, it
 //!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
 //!   says so, and removes its keys. A node that AWS no longer knows at all, as after its
 //!   owner removed the tunnel while the agent was stopped, cannot ask the broker: the
 //!   agent says so and names `zae-tunnel unregister` for it, and keeps trying.
-//! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this box through its broker,
+//! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this machine through its broker,
 //!   which ends its sessions and frees its name, and then removes its keys. The agent
 //!   that runs it stops serving it within seconds. Where the broker does not answer, the
 //!   tunnel is kept, and a second run, or `remove` where its owner is signed in, finishes.
 //!   Where AWS no longer knows the tunnel's node, the broker cannot be told, and only its
 //!   keys are removed; if the tunnel is still listed, its owner runs `remove`.
 //! - `zae-tunnel service add <TUNNEL> <NAME> <TARGET>` adds a service to a tunnel of this
-//!   box, `zae-tunnel service change <TUNNEL> <NAME> <TARGET>` gives it another target, and
+//!   device, `zae-tunnel service change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel service remove <TUNNEL> <NAME>` removes it. `zae-tunnel service list`
-//!   lists this box's tunnels and their services, or those of the one it is given.
+//!   lists this machine's tunnels and their services, or those of the one it is given.
 //! - `zae-tunnel service plain-access <TUNNEL> <NAME> <on|off>` turns plain access to a
 //!   service on or off. **Plain access skips the encryption and the grant**, as below.
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
@@ -33,7 +33,7 @@
 //!   Neither needs an administrator, and a second run of either is harmless.
 //!
 //! A service's name is up to 63 lower case letters and digits, with single hyphens between
-//! them. Its target is a port of this box, as in `8080`, or a host and a port, as in
+//! them. Its target is a port of this machine, as in `8080`, or a host and a port, as in
 //! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
 //! takes up a change within seconds and reports it to the broker, or does when it starts.
 //! Where two tunnels of one name are registered here, each is called by its id, which
@@ -42,7 +42,7 @@
 //!
 //! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
 //! access to a service is on, AWS can read and alter what such a session carries to it, and
-//! whoever the AWS account lets start a session to the box reaches its target. It is off
+//! whoever the AWS account lets start a session to the device reaches its target. It is off
 //! until the command turns it on, and off again for a service that is removed. Nothing else
 //! turns it on: the broker has no way to, and is not told of it. A change of the target
 //! leaves it as it was. Turned off, it ends the plain sessions that it let in. A session
@@ -57,9 +57,9 @@
 //! - Any other `portNumber`, and the `host` where there is one, names the service with that
 //!   target, as in AWS's documents `AWS-StartPortForwardingSession` and
 //!   `AWS-StartPortForwardingSessionToRemoteHost`. Without a `host` it is a port of this
-//!   box. One that names no service with plain access leads nowhere.
+//!   device. One that names no service with plain access leads nowhere.
 //!
-//! The agent sends as fast as it can, unless a person at the box writes `agent.json` in
+//! The agent sends as fast as it can, unless a person at the device writes `agent.json` in
 //! the folder named below, as in `{"rate_cap": 1000000}`: the most bytes a second that it
 //! sends in each session, over all of the session's connections together. It takes up a
 //! change within seconds, in the sessions that are open too, and prints a line for it.
@@ -101,20 +101,20 @@
 //!   it says so and the sign-in is removed all the same. Sign-ins on other machines
 //!   and in other browsers hold.
 //! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
-//!   a tunnel of that name on a box. It prints the code alone on its standard output,
+//!   a tunnel of that name on a device. It prints the code alone on its standard output,
 //!   and how long it holds on its standard error. The code is a secret while it holds.
 //! - `zae-tunnel tunnels <BROKER>` lists the person's tunnels, each with its services.
-//!   One that no box has registered yet is listed while its code holds.
+//!   One that no device has registered yet is listed while its code holds.
 //! - `zae-tunnel remove <BROKER> <TUNNEL>` removes a tunnel of the person's. Its sessions
-//!   end at once, its box can serve it no more and stops, and its name is free. A tunnel
-//!   whose code no box has used is removed with its code.
+//!   end at once, its device can serve it no more and stops, and its name is free. A tunnel
+//!   whose code no device has used is removed with its code.
 //! - `zae-tunnel connect <BROKER> <TUNNEL> <SERVICE>` opens a port of this machine that
 //!   leads to a service, until it is stopped. The first line of its standard output is
 //!   where it listens, as in `127.0.0.1:40123`. It prints what ends a connection on its
 //!   standard error, by the error's name. Any program on this machine can use the port,
-//!   whoever runs it, and reaches the app on the box as whoever is signed in. The port is
+//!   whoever runs it, and reaches the app on the device as whoever is signed in. The port is
 //!   at `127.0.0.1` and the system picks it, unless `--port` and `--address` say otherwise.
-//!   `--rate-cap` is the most bytes a second that it sends to the box, with no limit by
+//!   `--rate-cap` is the most bytes a second that it sends to the device, with no limit by
 //!   default.
 //!   No session is started before the first connection, which the others share. The
 //!   session is kept until the command is stopped, through a network that drops for a
@@ -130,8 +130,8 @@
 //! `~/Library/Application Support/zae-tunnel` on macOS, `zae-tunnel` in the local
 //! profile folder (`%LOCALAPPDATA%`) on Windows. A sign-in is a refresh token, in a
 //! file for each broker in the `sign-in` folder there. A tunnel that is registered on
-//! this box is a file in a folder of its own in `tunnels`, with the key that proves to
-//! AWS that this box is the tunnel's and with the tunnel's encryption key. Its services
+//! this machine is a file in a folder of its own in `tunnels`, with the key that proves to
+//! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services
 //! are `services.json` there, beside `services.lock`, which a command holds. Nothing here
 //! reads, asks for or stores the AWS credentials of a person.
 //!
@@ -187,7 +187,7 @@ const RECORD: &str = "ZAE_TUNNEL_RECORD";
 const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
 const NEW_KEY: &str = "ZAE_TUNNEL_NEW_KEY";
 
-/// The box's configuration, in the configuration folder.
+/// The machine's configuration, in the configuration folder.
 const CONFIGURATION: &str = "agent.json";
 
 /// How long the agent waits for its lock, and between two attempts.
@@ -204,7 +204,7 @@ Environment:
   ZAE_TUNNEL_BROWSER     The program run with the address to open, in place of the
                          default browser";
 
-/// Reaches a local port on a box through a tunnel in your own AWS account.
+/// Reaches a local port on a device through a tunnel in your own AWS account.
 #[derive(Parser)]
 #[command(version, after_help = ENVIRONMENT)]
 struct Arguments {
@@ -214,7 +214,7 @@ struct Arguments {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Register a tunnel on this box with a one-use code, which it asks for
+    /// Register a tunnel on this machine with a one-use code, which it asks for
     ///
     /// The code is not shown as it is pasted. Where the standard input is no terminal,
     /// its first line is the code.
@@ -223,9 +223,9 @@ enum Commands {
         #[arg(hide = true)]
         not_the_code: Vec<OsString>,
     },
-    /// Run the tunnels that are registered on this box, until stopped
+    /// Run the tunnels that are registered on this machine, until stopped
     Run,
-    /// Remove a tunnel of this box through its broker, which ends its sessions, and
+    /// Remove a tunnel of this machine through its broker, which ends its sessions, and
     /// then its keys
     ///
     /// Where AWS no longer knows the tunnel's node, as after its owner removed it, its
@@ -234,7 +234,7 @@ enum Commands {
         /// The tunnel's name, or its id
         tunnel: String,
     },
-    /// Decide what the tunnels of this box lead to
+    /// Decide what the tunnels of this machine lead to
     #[command(subcommand)]
     Service(service::Commands),
     /// Start the agent when you log in, or undo that
@@ -246,7 +246,7 @@ enum Commands {
     Status(Deployment),
     /// Sign out of a deployment on this machine
     SignOut(Deployment),
-    /// Get a one-use code that registers a tunnel on a box
+    /// Get a one-use code that registers a tunnel on a device
     RegistrationCode {
         #[command(flatten)]
         deployment: Deployment,
@@ -256,7 +256,7 @@ enum Commands {
     },
     /// List your tunnels and their services
     Tunnels(Deployment),
-    /// Remove a tunnel of yours: its sessions end, and its box serves it no more
+    /// Remove a tunnel of yours: its sessions end, and its device serves it no more
     Remove {
         #[command(flatten)]
         deployment: Deployment,
@@ -266,7 +266,7 @@ enum Commands {
     /// Open a port of this machine that leads to a service, until stopped
     ///
     /// Any program on this machine can use the port, whoever runs it, and reaches the app
-    /// on the box as you.
+    /// on the tunnel's device as you.
     Connect {
         #[command(flatten)]
         deployment: Deployment,
@@ -281,7 +281,7 @@ enum Commands {
         /// machine over the network can use the port too
         #[arg(long, default_value = "127.0.0.1")]
         address: IpAddr,
-        /// The most bytes a second to send to the box, over all connections together
+        /// The most bytes a second to send to the tunnel's device, over all connections together
         #[arg(long, value_name = "BYTES")]
         rate_cap: Option<NonZeroU64>,
     },
@@ -323,7 +323,7 @@ async fn run(command: Commands) -> Result<String, String> {
         Commands::Register { not_the_code } => {
             if !not_the_code.is_empty() {
                 return Err(
-                    "a registration code is no argument: other users of this box \
+                    "a registration code is no argument: other users of this machine \
                             could see it\nTo register a tunnel: zae-tunnel register"
                         .into(),
                 );
@@ -360,7 +360,7 @@ async fn run(command: Commands) -> Result<String, String> {
             let code = client(&broker)?.registration_code(&name).await;
             let code = code.map_err(|error| advice(&error, &broker))?;
             eprintln!(
-                "Paste this code on the box within {} to register {name}. It works once:",
+                "Paste this code on {name}'s device within {} to register it. It works once:",
                 minutes(code.expires_in().as_secs()),
             );
             Ok(code.secret().to_owned())
@@ -453,7 +453,7 @@ async fn register() -> Result<String, String> {
             RegisterError::Used | RegisterError::Expired | RegisterError::Unknown => {
                 format!("{error}\nTo get another, {another}")
             }
-            // AWS may have registered the box all the same.
+            // AWS may have registered the device all the same.
             RegisterError::Remote(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
                 format!(
                     "{error}\nThe registration code may be used now. If it is, get \
@@ -464,7 +464,7 @@ async fn register() -> Result<String, String> {
         }
     })?;
     let next = match Lock::take(&lock(&folder)) {
-        Ok(None) => "The agent that runs on this box brings it online.",
+        Ok(None) => "The agent that runs on this machine brings it online.",
         _ => "To bring it online: zae-tunnel run",
     };
     Ok(format!("Registered {}.\n{next}", registration.name))
@@ -475,7 +475,7 @@ async fn unregister(called: &str) -> Result<String, String> {
     let removed = zae_tunnel_agent::unregister(called, &tunnels, &remote()?).await;
     let removed = removed.map_err(|error| match &error {
         UnregisterError::Broker(_) => {
-            // The name, in case another owner's tunnel on this box has its id.
+            // The name, in case another owner's tunnel on this machine has its id.
             let name = tunnels.find(called).map(|(_, it)| it);
             let (broker, name) = match &name {
                 Ok(it) => (plain(&it.broker), it.name.as_str()),
@@ -490,13 +490,13 @@ async fn unregister(called: &str) -> Result<String, String> {
     })?;
     Ok(match removed {
         Unregistered::ThroughBroker(registration) => format!(
-            "Removed {}. Its broker ended its sessions, and its keys are gone from this box.",
+            "Removed {}. Its broker ended its sessions, and its keys are gone from this machine.",
             registration.name
         ),
         Unregistered::NodeUnknown(registration) => format!(
-            "Removed {name} from this box. AWS no longer knows its node, as after its owner \
+            "Removed {name} from this machine. AWS no longer knows its node, as after its owner \
              removed it through its broker, so its broker could not be told, and its keys \
-             are gone from this box.\nIf it is still listed, its owner removes it where they \
+             are gone from this machine.\nIf it is still listed, its owner removes it where they \
              are signed in: zae-tunnel remove {broker} {name}",
             name = registration.name,
             broker = plain(&registration.broker),
@@ -527,7 +527,7 @@ async fn run_in_foreground() -> Result<String, String> {
             Some(lock) => break lock,
             None if Instant::now() < until => tokio::time::sleep(PAUSE).await,
             None => {
-                let why = "an agent runs already: it runs every tunnel of yours on this box";
+                let why = "an agent runs already: it runs every tunnel of yours on this machine";
                 return Err(why.into());
             }
         }
@@ -553,7 +553,7 @@ async fn run_tunnels(
     };
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
     settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
-    eprintln!("Running the tunnels of this box. To stop: Ctrl+C");
+    eprintln!("Running the tunnels of this machine. To stop: Ctrl+C");
     zae_tunnel_agent::run(&tunnels(folder), &remote, &settings, Arc::new(report), stop).await;
     Ok("Stopped.".into())
 }

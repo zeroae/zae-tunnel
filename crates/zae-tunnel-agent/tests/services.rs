@@ -1,6 +1,6 @@
-//! The services that a box gives its tunnels, against recorded exchanges.
+//! The services that a device gives its tunnels, against recorded exchanges.
 
-mod boxes;
+mod devices;
 mod replay;
 
 use std::{
@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use boxes::{Box, service_at, settings};
+use devices::{Device, service_at, settings};
 use replay::Aws;
 use serde_json::{Value, json};
 use tokio::time::sleep;
@@ -47,14 +47,14 @@ fn web(port: u16) -> Value {
 #[tokio::test]
 async fn what_was_added_before_the_agent_starts_is_in_its_first_report() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "web", "8080");
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "web", "8080");
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
     until_reported(&aws, json!([web(8080)])).await;
-    a_box.stop().await;
+    a_device.stop().await;
     assert_eq!(reported(&aws), [json!([web(8080)])]);
     aws.assert_as_recorded();
 }
@@ -62,15 +62,15 @@ async fn what_was_added_before_the_agent_starts_is_in_its_first_report() {
 #[tokio::test]
 async fn a_list_that_is_being_changed_when_the_agent_starts_is_not_reported_as_empty() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "web", "8080");
-    let held = file(&a_box, "home").with_file_name("services.lock");
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "web", "8080");
+    let held = file(&a_device, "home").with_file_name("services.lock");
     let held = fs::File::open(held).unwrap();
     held.lock().unwrap();
 
-    a_box.start(&aws);
-    a_box
+    a_device.start(&aws);
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
     // As long as several looks and reports take.
@@ -78,17 +78,17 @@ async fn a_list_that_is_being_changed_when_the_agent_starts_is_not_reported_as_e
     held.unlock().unwrap();
 
     until_reported(&aws, json!([web(8080)])).await;
-    a_box.stop().await;
+    a_device.stop().await;
     assert_eq!(reported(&aws), [json!([web(8080)])]);
 }
 
 #[tokio::test]
 async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.register(&aws, "desk").await;
-    a_box.start(&aws);
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.register(&aws, "desk").await;
+    a_device.start(&aws);
     aws.until("both report", |state| state.asked("POST report").len() == 2)
         .await;
     let of_home = |aws: &Aws| -> Vec<Value> {
@@ -99,13 +99,19 @@ async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart(
     };
     let channels = aws.state().asked("GET control-channel").len();
 
-    a_box.add("home", "web", "8080");
+    a_device.add("home", "web", "8080");
     until_reported(&aws, json!([web(8080)])).await;
     let moved = service_at("web", "9090");
-    a_box.list("home").change(|all| all.change(moved)).unwrap();
+    a_device
+        .list("home")
+        .change(|all| all.change(moved))
+        .unwrap();
     until_reported(&aws, json!([web(9090)])).await;
     let name = "web".parse().unwrap();
-    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    a_device
+        .list("home")
+        .change(|all| all.remove(&name))
+        .unwrap();
     until_reported(&aws, json!([])).await;
 
     // Nothing follows, and the other tunnel had nothing to say.
@@ -126,48 +132,51 @@ async fn a_change_on_a_running_tunnel_is_reported_soon_and_once_with_no_restart(
     // The tunnel ran on.
     assert_eq!(aws.state().asked("GET control-channel").len(), channels);
     assert_eq!(aws.state().asked("RegisterManagedInstance").len(), 2);
-    a_box.stop().await;
-    assert_eq!(a_box.events("home"), [Event::Online]);
+    a_device.stop().await;
+    assert_eq!(a_device.events("home"), [Event::Online]);
     aws.assert_as_recorded();
 }
 
 #[tokio::test]
 async fn the_list_survives_a_restart_and_so_does_a_change_made_meanwhile() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.start(&aws);
-    a_box.add("home", "web", "8080");
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.start(&aws);
+    a_device.add("home", "web", "8080");
     until_reported(&aws, json!([web(8080)])).await;
-    a_box.stop().await;
+    a_device.stop().await;
 
     let before = reported(&aws).len();
-    a_box.start(&aws);
+    a_device.start(&aws);
     aws.until("it reports", |state| {
         state.asked("POST report").len() > before
     })
     .await;
     assert_eq!(reported(&aws)[before], json!([web(8080)]));
-    a_box.stop().await;
+    a_device.stop().await;
 
     let name = "web".parse().unwrap();
-    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    a_device
+        .list("home")
+        .change(|all| all.remove(&name))
+        .unwrap();
     let before = reported(&aws).len();
-    a_box.start(&aws);
+    a_device.start(&aws);
     aws.until("it reports", |state| {
         state.asked("POST report").len() > before
     })
     .await;
     assert_eq!(reported(&aws)[before], json!([]));
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 /// So that none waits for the time that a refusal before it made long.
 #[tokio::test]
 async fn a_change_is_reported_at_once_though_the_broker_refused_the_report_before() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     let refusal = json!({"error": "report_outdated", "message": "a newer one"});
     aws.refuse("POST report", 409, refusal);
     let patient = Settings {
@@ -175,35 +184,35 @@ async fn a_change_is_reported_at_once_though_the_broker_refused_the_report_befor
         refused: Duration::from_secs(60),
         ..settings()
     };
-    a_box.start_on(aws.remote(), patient);
-    a_box
+    a_device.start_on(aws.remote(), patient);
+    a_device
         .until(&aws, "home", |event| matches!(event, Event::NotReported(_)))
         .await;
     aws.recover();
 
-    a_box.add("home", "web", "8080");
+    a_device.add("home", "web", "8080");
 
-    a_box
+    a_device
         .until(&aws, "home", |event| *event == Event::Reported)
         .await;
     assert_eq!(reported(&aws), [json!([]), json!([web(8080)])]);
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 /// One at a time, and each with the list as it is when it is sent.
 #[tokio::test]
 async fn changes_made_while_a_report_is_under_way_are_in_one_after_it() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
     aws.ignore("POST report");
-    a_box.start(&aws);
+    a_device.start(&aws);
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
 
-    a_box.add("home", "web", "8080");
+    a_device.add("home", "web", "8080");
     sleep(Duration::from_millis(300)).await;
-    a_box.add("home", "ssh", "22");
+    a_device.add("home", "ssh", "22");
     sleep(Duration::from_millis(300)).await;
 
     assert_eq!(reported(&aws), [json!([])]);
@@ -213,20 +222,20 @@ async fn changes_made_while_a_report_is_under_way_are_in_one_after_it() {
     let ssh = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
     until_reported(&aws, json!([ssh, web(8080)])).await;
     assert_eq!(reported(&aws).len(), 2);
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 /// The file of a tunnel's services.
-fn file(a_box: &Box, name: &str) -> PathBuf {
-    let tunnels = a_box.home.path().join("tunnels");
+fn file(a_device: &Device, name: &str) -> PathBuf {
+    let tunnels = a_device.home.path().join("tunnels");
     tunnels.join(format!("id-of-{name}/services.json"))
 }
 
 /// Puts a text there at once, as an editor does.
-fn write(a_box: &Box, name: &str, text: &str) {
-    let draft = a_box.home.path().join("draft");
+fn write(a_device: &Device, name: &str, text: &str) {
+    let draft = a_device.home.path().join("draft");
     fs::write(&draft, text).unwrap();
-    fs::rename(draft, file(a_box, name)).unwrap();
+    fs::rename(draft, file(a_device, name)).unwrap();
 }
 
 fn target(list: &OwnList, name: &str) -> Option<String> {
@@ -234,11 +243,11 @@ fn target(list: &OwnList, name: &str) -> Option<String> {
 }
 
 #[tokio::test]
-async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers_word() {
+async fn the_agent_serves_by_the_devices_list_as_it_stands_and_never_by_the_brokers_word() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "web", "8080");
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "web", "8080");
     // All that a broker could say of services, in all that it answers.
     let evil = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
     let answer = json!({
@@ -249,15 +258,15 @@ async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers
         "service": evil,
     });
     aws.refuse("POST report", 200, answer.clone());
-    let kept = fs::read(file(&a_box, "home")).unwrap();
+    let kept = fs::read(file(&a_device, "home")).unwrap();
 
-    a_box.start(&aws);
+    a_device.start(&aws);
     // What its driver asks.
-    let list = a_box.list("home");
+    let list = a_device.list("home");
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
     aws.refuse("POST report", 409, answer);
-    a_box.add("home", "db", "5432");
+    a_device.add("home", "db", "5432");
     aws.until("it reports again", |state| {
         state.asked("POST report").len() > 2
     })
@@ -272,12 +281,15 @@ async fn the_agent_serves_by_the_boxs_list_as_it_stands_and_never_by_the_brokers
     let db = json!({"name": "db", "host": "127.0.0.1", "port": 5432});
     assert_eq!(reported(&aws).last(), Some(&json!([db, web(8080)])));
     let name = "db".parse().unwrap();
-    a_box.list("home").change(|all| all.remove(&name)).unwrap();
-    assert_eq!(fs::read(file(&a_box, "home")).unwrap(), kept);
+    a_device
+        .list("home")
+        .change(|all| all.remove(&name))
+        .unwrap();
+    assert_eq!(fs::read(file(&a_device, "home")).unwrap(), kept);
     // With no wait for anything to notice, as a stream may come now.
     assert_eq!(target(&list, "db"), None);
     assert_eq!(list.names(), ["web".to_owned()].into());
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 /// What a hand leaves in the file that is no list.
@@ -293,73 +305,73 @@ const BROKEN: [&str; 6] = [
 #[tokio::test]
 async fn a_list_that_is_broken_by_hand_is_told_of_and_the_last_good_one_is_served() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "web", "8080");
-    a_box.start(&aws);
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "web", "8080");
+    a_device.start(&aws);
     until_reported(&aws, json!([web(8080)])).await;
     // The first report waits for a heartbeat, and Online for the control channel too
     // (`src/tunnel.rs`), so a slow machine tells Online after the report, where it
     // would be counted among what a broken list tells.
-    a_box
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
-    let list = a_box.list("home");
+    let list = a_device.list("home");
     assert!(list.target("web").is_some());
-    let good = fs::read_to_string(file(&a_box, "home")).unwrap();
+    let good = fs::read_to_string(file(&a_device, "home")).unwrap();
 
     for text in BROKEN {
-        let before = a_box.events("home").len();
-        write(&a_box, "home", text);
-        aws.until("it is told of", |_| a_box.events("home").len() > before)
+        let before = a_device.events("home").len();
+        write(&a_device, "home", text);
+        aws.until("it is told of", |_| a_device.events("home").len() > before)
             .await;
         sleep(Duration::from_millis(300)).await;
 
         assert_eq!(target(&list, "web").as_deref(), Some("127.0.0.1:8080"));
-        let told = &a_box.events("home")[before..];
+        let told = &a_device.events("home")[before..];
         assert!(
             matches!(told, [Event::ServicesUnreadable(_)]),
             "{text}: {told:?}"
         );
         // A command does not write over it.
         for change in [
-            a_box
+            a_device
                 .list("home")
                 .change(|all| all.add(service_at("ssh", "22"))),
-            a_box.list("home").read().map(drop),
+            a_device.list("home").read().map(drop),
         ] {
             let refused = matches!(change, Err(OwnListError::Unreadable(_)));
             assert!(refused, "{text}: {change:?}");
         }
-        assert_eq!(fs::read_to_string(file(&a_box, "home")).unwrap(), text);
+        assert_eq!(fs::read_to_string(file(&a_device, "home")).unwrap(), text);
     }
     // It was never reported as another.
     assert_eq!(reported(&aws).last(), Some(&json!([web(8080)])));
 
-    write(&a_box, "home", &good);
-    a_box
+    write(&a_device, "home", &good);
+    a_device
         .until(&aws, "home", |event| *event == Event::ServicesRead)
         .await;
-    a_box.add("home", "ssh", "22");
+    a_device.add("home", "ssh", "22");
     let ssh = json!({"name": "ssh", "host": "127.0.0.1", "port": 22});
     until_reported(&aws, json!([ssh, web(8080)])).await;
-    a_box.stop().await;
+    a_device.stop().await;
 }
 
 #[tokio::test]
 async fn an_agent_that_starts_with_a_broken_list_says_so_serves_none_and_keeps_the_file() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    fs::write(file(&a_box, "home"), BROKEN[2]).unwrap();
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    fs::write(file(&a_device, "home"), BROKEN[2]).unwrap();
 
-    a_box.start(&aws);
+    a_device.start(&aws);
 
-    a_box
+    a_device
         .until(&aws, "home", |event| *event == Event::Online)
         .await;
     until_reported(&aws, json!([])).await;
-    let told = a_box.events("home");
+    let told = a_device.events("home");
     let broken: Vec<_> = told
         .iter()
         .filter(|it| matches!(it, Event::ServicesUnreadable(_)))
@@ -367,9 +379,12 @@ async fn an_agent_that_starts_with_a_broken_list_says_so_serves_none_and_keeps_t
     assert_eq!(broken.len(), 1, "{told:?}");
     let why = broken[0].to_string();
     assert!(why.contains("services.json"), "{why}");
-    assert_eq!(a_box.list("home").target("web"), None);
-    assert_eq!(fs::read_to_string(file(&a_box, "home")).unwrap(), BROKEN[2]);
-    a_box.stop().await;
+    assert_eq!(a_device.list("home").target("web"), None);
+    assert_eq!(
+        fs::read_to_string(file(&a_device, "home")).unwrap(),
+        BROKEN[2]
+    );
+    a_device.stop().await;
 }
 
 /// What a reader has read, which the writers wait on.
@@ -574,18 +589,18 @@ fn says(properties: &[(&str, &str)]) -> BTreeMap<String, String> {
 /// What the deployment's own session document says.
 const OURS: [(&str, &str); 2] = [("type", "LocalPortForwarding"), ("portNumber", "1")];
 
-fn switch(a_box: &Box, name: &str, on: bool) -> Result<LocalTarget, OwnListError> {
-    a_box.list("home").set_plain(&name.parse().unwrap(), on)
+fn switch(a_device: &Device, name: &str, on: bool) -> Result<LocalTarget, OwnListError> {
+    a_device.list("home").set_plain(&name.parse().unwrap(), on)
 }
 
 #[tokio::test]
 async fn a_plain_session_leads_to_a_service_only_while_its_switch_is_on() {
     let aws = Aws::replay(&["register"]).await;
-    let a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    a_box.add("home", "web", "8080");
-    let list = a_box.list("home");
+    let a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    a_device.add("home", "web", "8080");
+    let list = a_device.list("home");
     let on = |list: &OwnList| -> Vec<String> {
         let on = list.read_plain().unwrap().into_iter();
         on.map(|name| name.to_string()).collect()
@@ -593,7 +608,7 @@ async fn a_plain_session_leads_to_a_service_only_while_its_switch_is_on() {
     assert_eq!(plain(&list, &OURS), None);
     assert!(on(&list).is_empty());
 
-    switch(&a_box, "echo", true).unwrap();
+    switch(&a_device, "echo", true).unwrap();
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
     assert_eq!(on(&list), ["echo"]);
     // It opens no other, and the services are as they were.
@@ -606,11 +621,11 @@ async fn a_plain_session_leads_to_a_service_only_while_its_switch_is_on() {
         .collect();
     assert_eq!(names, ["echo", "web"]);
 
-    switch(&a_box, "echo", false).unwrap();
+    switch(&a_device, "echo", false).unwrap();
     assert_eq!(plain(&list, &OURS), None);
     assert_eq!(leads_on(&list, "echo", &OURS), None);
     assert!(on(&list).is_empty());
-    let missing = switch(&a_box, "ssh", true);
+    let missing = switch(&a_device, "ssh", true);
     let refused = matches!(
         missing,
         Err(OwnListError::Refused(ServicesError::Missing(_)))
@@ -621,16 +636,16 @@ async fn a_plain_session_leads_to_a_service_only_while_its_switch_is_on() {
 #[tokio::test]
 async fn a_plain_session_names_one_service_that_has_plain_access_or_none() {
     let aws = Aws::replay(&["register"]).await;
-    let a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    a_box.add("home", "nas", "192.168.1.10:22");
-    a_box.add("home", "ssh", "[::1]:22");
-    a_box.add("home", "web", "8080");
+    let a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    a_device.add("home", "nas", "192.168.1.10:22");
+    a_device.add("home", "ssh", "[::1]:22");
+    a_device.add("home", "web", "8080");
     for name in ["echo", "nas", "ssh"] {
-        switch(&a_box, name, true).unwrap();
+        switch(&a_device, name, true).unwrap();
     }
-    let list = a_box.list("home");
+    let list = a_device.list("home");
     let of = |port: &str, host: Option<&str>| {
         let mut properties = vec![("type", "LocalPortForwarding"), ("portNumber", port)];
         properties.extend(host.map(|host| ("host", host)));
@@ -673,32 +688,32 @@ async fn a_plain_session_names_one_service_that_has_plain_access_or_none() {
     }
 
     // Two that lead to one place are not told apart either.
-    a_box.add("home", "again", "localhost:9000");
+    a_device.add("home", "again", "localhost:9000");
     assert_eq!(of("9000", None).as_deref(), Some("echo 127.0.0.1:9000"));
-    switch(&a_box, "again", true).unwrap();
+    switch(&a_device, "again", true).unwrap();
     assert_eq!(of("9000", None), None);
 }
 
 #[tokio::test]
 async fn a_plain_session_goes_on_to_the_target_that_it_named() {
     let aws = Aws::replay(&["register"]).await;
-    let a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    a_box.add("home", "web", "8080");
-    switch(&a_box, "echo", true).unwrap();
-    let list = a_box.list("home");
+    let a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    a_device.add("home", "web", "8080");
+    switch(&a_device, "echo", true).unwrap();
+    let list = a_device.list("home");
     let named = [("type", "LocalPortForwarding"), ("portNumber", "9000")];
     let leads = |name, properties: &[_]| leads_on(&list, name, properties);
     assert_eq!(leads("echo", &named).as_deref(), Some("127.0.0.1:9000"));
     assert_eq!(leads("web", &named), None);
 
     // Another that has the switch on stops no session that led to this one before.
-    switch(&a_box, "web", true).unwrap();
+    switch(&a_device, "web", true).unwrap();
     assert_eq!(plain(&list, &OURS), None);
     assert_eq!(leads("echo", &OURS).as_deref(), Some("127.0.0.1:9000"));
 
-    a_box
+    a_device
         .list("home")
         .change(|all| all.change(service_at("echo", "9001")))
         .unwrap();
@@ -709,68 +724,74 @@ async fn a_plain_session_goes_on_to_the_target_that_it_named() {
 #[tokio::test]
 async fn plain_access_is_off_again_for_a_service_that_was_removed_and_stays_on_for_a_changed_one() {
     let aws = Aws::replay(&["register"]).await;
-    let a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    switch(&a_box, "echo", true).unwrap();
-    let list = a_box.list("home");
+    let a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    switch(&a_device, "echo", true).unwrap();
+    let list = a_device.list("home");
 
     let moved = service_at("echo", "9001");
-    a_box.list("home").change(|all| all.change(moved)).unwrap();
+    a_device
+        .list("home")
+        .change(|all| all.change(moved))
+        .unwrap();
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9001"));
 
     let name = "echo".parse().unwrap();
-    a_box.list("home").change(|all| all.remove(&name)).unwrap();
+    a_device
+        .list("home")
+        .change(|all| all.remove(&name))
+        .unwrap();
     assert_eq!(plain(&list, &OURS), None);
-    let kept = fs::read_to_string(file(&a_box, "home")).unwrap();
+    let kept = fs::read_to_string(file(&a_device, "home")).unwrap();
     assert_eq!(kept, r#"{"services":[]}"#);
-    a_box.add("home", "echo", "9000");
+    a_device.add("home", "echo", "9000");
     assert_eq!(plain(&list, &OURS), None);
 
     // A name that a hand left there is no service's that is added later.
-    write(&a_box, "home", r#"{"services":[],"plain":["echo"]}"#);
-    a_box.add("home", "echo", "9000");
+    write(&a_device, "home", r#"{"services":[],"plain":["echo"]}"#);
+    a_device.add("home", "echo", "9000");
     assert_eq!(plain(&list, &OURS), None);
 }
 
 #[tokio::test]
 async fn a_list_that_cannot_be_read_gives_no_plain_access() {
     let aws = Aws::replay(&["register"]).await;
-    let a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    switch(&a_box, "echo", true).unwrap();
-    let list = a_box.list("home");
+    let a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    switch(&a_device, "echo", true).unwrap();
+    let list = a_device.list("home");
     assert!(plain(&list, &OURS).is_some());
-    let good = fs::read_to_string(file(&a_box, "home")).unwrap();
+    let good = fs::read_to_string(file(&a_device, "home")).unwrap();
 
     let no_names = good.replace(r#"["echo"]"#, r#"["No Name"]"#);
     for text in BROKEN.into_iter().chain([&*no_names]) {
-        write(&a_box, "home", text);
+        write(&a_device, "home", text);
         assert_eq!(plain(&list, &OURS), None, "{text}");
         assert_eq!(leads_on(&list, "echo", &OURS), None, "{text}");
         // The service itself is served as it was.
         assert_eq!(target(&list, "echo").as_deref(), Some("127.0.0.1:9000"));
         // Nor does one that is being changed then.
-        let held = file(&a_box, "home").with_file_name("services.lock");
+        let held = file(&a_device, "home").with_file_name("services.lock");
         let held = fs::File::open(held).unwrap();
         held.lock().unwrap();
         assert_eq!(plain(&list, &OURS), None, "{text}");
         held.unlock().unwrap();
     }
 
-    write(&a_box, "home", &good);
+    write(&a_device, "home", &good);
     assert!(plain(&list, &OURS).is_some());
 }
 
 #[tokio::test]
 async fn nothing_that_crosses_to_the_broker_or_from_it_has_the_switch() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
-    let mut a_box = Box::new();
-    a_box.register(&aws, "home").await;
-    a_box.add("home", "echo", "9000");
-    a_box.add("home", "web", "8080");
-    switch(&a_box, "echo", true).unwrap();
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    a_device.add("home", "echo", "9000");
+    a_device.add("home", "web", "8080");
+    switch(&a_device, "echo", true).unwrap();
     // All that a broker could say of it, in all that it answers.
     let on = json!({"name": "web", "host": "127.0.0.1", "port": 8080, "plain": true});
     let answer = json!({
@@ -781,27 +802,27 @@ async fn nothing_that_crosses_to_the_broker_or_from_it_has_the_switch() {
     });
     aws.refuse("POST report", 200, answer);
 
-    a_box.start(&aws);
-    let list = a_box.list("home");
+    a_device.start(&aws);
+    let list = a_device.list("home");
     aws.until("it reports", |state| !state.asked("POST report").is_empty())
         .await;
     // Nothing is reported for the switch alone, for as long as several looks take.
-    switch(&a_box, "web", true).unwrap();
+    switch(&a_device, "web", true).unwrap();
     sleep(Duration::from_millis(500)).await;
-    switch(&a_box, "web", false).unwrap();
+    switch(&a_device, "web", false).unwrap();
     assert_eq!(reported(&aws).len(), 1);
     // What the broker says of a service has no switch where it is taken as one.
     let service = serde_json::from_value(on).unwrap();
-    a_box
+    a_device
         .list("home")
         .change(|all| all.change(service))
         .unwrap();
-    a_box.add("home", "ssh", "22");
+    a_device.add("home", "ssh", "22");
     aws.until("it reports again", |state| {
         state.asked("POST report").len() > 1
     })
     .await;
-    a_box.stop().await;
+    a_device.stop().await;
 
     assert_eq!(plain(&list, &OURS).as_deref(), Some("echo 127.0.0.1:9000"));
     assert_eq!(leads_on(&list, "web", &OURS), None);

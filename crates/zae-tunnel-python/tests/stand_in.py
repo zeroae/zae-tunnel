@@ -1,4 +1,4 @@
-"""The stand-in for a deployment and a box that the tests run against: the program of
+"""The stand-in for a deployment and a device that the tests run against: the program of
 ``crates/zae-tunnel/examples/stand_in.rs``, at the path in ``ZAE_TUNNEL_STAND_IN``
 (``scripts/test-python.sh`` builds it). Its tunnel is ``home``, with the services
 ``echo`` and ``http`` to the test app."""

@@ -73,7 +73,7 @@ impl Node {
     }
 }
 
-/// Whether it is the id of a box that registered, and not of an EC2 instance.
+/// Whether it is the id of a device that registered, and not of an EC2 instance.
 fn is_node(id: &str) -> bool {
     let digit = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
     id.strip_prefix("mi-")
