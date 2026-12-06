@@ -109,7 +109,7 @@ fn next(folder: &Path) -> &'static str {
 
 /// Registers on this machine the tunnel of a registration code, which it reads, with no
 /// sign-in: the code names the tunnel and its broker.
-pub async fn create_here() -> Result<String, String> {
+pub async fn register_with_a_code() -> Result<String, String> {
     let folder = folder()?;
     let remote = remote()?;
     let code = read_code().map_err(|error| format!("no code can be read: {error}"))?;

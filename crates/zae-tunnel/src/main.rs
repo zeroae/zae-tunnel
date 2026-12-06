@@ -412,7 +412,7 @@ async fn run(command: Commands) -> Result<String, String> {
         }
         Commands::Agent(command) => agent::run(&command).await,
         Commands::Auth(command) => auth::run(command, &folder()?).await,
-        Commands::Create { tunnel: None, .. } => tunnel::create_here().await,
+        Commands::Create { tunnel: None, .. } => tunnel::register_with_a_code().await,
         Commands::Create {
             tunnel: Some(tunnel),
             here,
