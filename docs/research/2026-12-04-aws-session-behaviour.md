@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, and fact 8 the same day, from 07:35Z to 08:43Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, and fact 9 from 09:13Z to 09:15Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
 
 ## 1. AWS keeps a session live while the agent holds its data channel
 
@@ -105,8 +105,22 @@ Only TerminateSession, or the agent's `Terminating` on a data channel (fact 7), 
 
 **Relied on by** `Server::end` in `crates/zae-tunnel-agent/src/server.rs`, which says what becomes of a session that it could not tell AWS of: past its attempts, as in run B, or where a send that the machine took never reached AWS, as in run A. And by the comments that say what ends a session that nothing crosses and that no client can have ended: in the native client and the npm package (`crates/zae-tunnel-client/src/session.rs`, `packages/zae-tunnel/src/session.ts`), the broker's `over` (`crates/zae-tunnel-broker/src/sessions.rs`) and its record of a start whose outcome nobody knows (`SessionRecord` in `crates/zae-tunnel-types/src/record.rs`): its agent ends it, as fact 1 says, and AWS does not.
 
+## 9. AWS shows the agent nothing of a `Terminating` that it took
+
+AWS ends the session within tens of milliseconds of the agent's `Terminating`: it lists the session in its history, as `Terminating`, ended at that moment, and AWS's client is told and exits. On the agent's channel AWS sends nothing in answer, and does not close it: 30 seconds later the channel was open and quiet. So a send that went through is all that the agent can know of it, and a `Terminating` that AWS took looks to the agent the same as one that a channel broken unseen lost (fact 8, run A).
+
+**Measured.** Two probes against the test deployment on 2026-12-06, with the rig of fact 8 and a probe build of the agent: a5261fb with a patch, not kept, that in place of the second the agent waits after `Terminating` held the channel for 30 seconds and printed, with the time, each thing that came in on it and its close. The agent recorded what crossed (`ZAE_TUNNEL_RECORD`).
+
+- Probe 1, with the network up and an idle connection to echo through AWS's client. The device took plain access away at 09:13:26.1Z, and the agent sent `Terminating` at 09:13:27.153Z on the channel it held. AWS's history has the session ended at 09:13:27.167Z; AWS's client logged "Exiting session" in that second, and its app's connection was closed at 09:13:27.161Z. Nothing came in on the agent's channel, nor on its control channel (the recording), and the channel was open at 09:13:57.154Z.
+- Probe 2, over a reopened channel, as in fact 7, with AWS's client reading from `source`. The network was cut at 09:14:28.651Z, the device took plain access away at 09:14:30.666Z, and the network came back at 09:14:33.673Z. The agent opened another channel, and sent the open message and `Terminating` on it at 09:14:34.812Z. What came in was one `start_publication`, AWS's answer to a reopened channel (fact 7), and nothing more. AWS's history has the session ended at 09:14:34.848Z, and AWS's client exited; the channel was open at 09:15:04.814Z.
+
+**Beyond AWS's documentation.** No AWS page describes what the agent and the service send each other on a data channel: `agent_session_state` is known from AWS's agent and from measuring, as the agent's own calls are (fact 5).
+
+**Relied on by** `Server::end` in `crates/zae-tunnel-agent/src/server.rs`, which takes a send of `Terminating` that went through as AWS told, since nothing else can say so, and says that such a send may still have been lost.
+
 ## Not measured
 
 - Whether a resume resets AWS's idle timer (#47). The [idle timeout page](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) lists "Session reconnection (ResumeSession)" among the inputs that reset it, for a shell; nothing here depends on it.
 - What becomes of a session whose box's network drops what it carries, without resetting it, as a lost Wi-Fi does: whether the agent notices a channel that it has nothing to send on, and when AWS closes its client's (#105).
+- Whether AWS refuses another channel for a session that it has ended, which the agent could ask for to learn whether its `Terminating` was taken (fact 9).
 - How long AWS keeps a session in its history. On 2026-12-04 the oldest it listed had started on 2026-12-02.

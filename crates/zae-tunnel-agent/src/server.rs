@@ -302,10 +302,13 @@ impl Server {
     ///
     /// Past those attempts, as through a network outage that outlasts them, AWS is not told,
     /// and neither is it where a send that this machine took on a channel that an outage had
-    /// broken unseen never reached AWS. No length of asking would outlast every outage. AWS
-    /// then ends the session only when something calls TerminateSession on it, as a client
-    /// with the tunnel layer asks its broker to, once, when it ends its session and can
-    /// (`crates/zae-tunnel-client/src/session.rs`); nothing of ours does for a plain one.
+    /// broken unseen never reached AWS: AWS answers a `Terminating` that it took with nothing
+    /// on the channel, so a send that went through is all that the agent can know of it
+    /// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 9). No length of asking
+    /// would outlast every outage. AWS then ends the session only when something calls
+    /// TerminateSession on it, as a client with the tunnel layer asks its broker to, once,
+    /// when it ends its session and can (`crates/zae-tunnel-client/src/session.rs`);
+    /// nothing of ours does for a plain one.
     /// AWS's idle timeout does not end it, nor the node's deregistration, nor AWS's client
     /// exiting without ending it: AWS lists it as connected meanwhile, and AWS's client,
     /// while it runs, resumes it every few seconds
