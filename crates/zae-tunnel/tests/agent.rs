@@ -514,6 +514,34 @@ async fn a_person_at_the_device_deletes_a_tunnel_through_its_broker_and_the_agen
     aws.assert_as_recorded();
 }
 
+#[tokio::test]
+async fn a_person_signed_in_at_the_device_deletes_its_tunnel_with_the_device_s_key() {
+    let aws = Aws::replay(&["register", "online", "report", "deregister"]).await;
+    let home = tempfile::tempdir().unwrap();
+    register(&aws, home.path(), "id-of-home", "home").await;
+    let mut agent = Agent::start(&aws, home.path());
+    agent.until("home: online").await;
+    // Signed in to another broker, the default one, which is not asked.
+    let other = Deployment::start().await;
+    sign_in(&aws, home.path(), &other.url).await;
+
+    let run = command(&aws, home.path(), &["delete", "broker.example/home"]).await;
+
+    assert!(run.succeeded, "{run:?}");
+    assert!(
+        run.stdout
+            .starts_with("Deleted broker.example/home on this machine."),
+        "{run:?}"
+    );
+    assert_eq!(aws.state().asked("POST deregister").len(), 1);
+    assert!(other.state().tunnels.is_empty());
+    assert!(!home.path().join("tunnels/id-of-home").exists());
+    agent
+        .until("home: no longer registered on this machine")
+        .await;
+    agent.program.kill().await.unwrap();
+}
+
 /// As after its owner removed it through its broker while its agent was stopped.
 #[tokio::test]
 async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_device() {
