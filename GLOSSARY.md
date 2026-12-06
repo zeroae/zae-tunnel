@@ -50,11 +50,11 @@ _Avoid_: token, ticket, lease
 
 **Machine**:
 A computer that runs zae-tunnel's program, at either end.
-_Avoid_: computer, host, device (for a machine in general)
+_Avoid_: computer, host (for a machine), device (for a machine in general)
 
 **Device**:
-A machine, as the place a tunnel is registered on: the tunnel's device. One machine may be the device of several tunnels and a client of others. A device needs no sign-in.
-_Avoid_: box, host, node, server
+A machine, as the place a tunnel is registered on: the tunnel's device. One machine may be the device of several tunnels and run clients of others. A device needs no sign-in.
+_Avoid_: box, host (for a machine), node, server
 
 **Agent**:
 zae-tunnel's own program on a machine, which runs the tunnels registered there and the machine's saved listeners.
