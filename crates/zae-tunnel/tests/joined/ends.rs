@@ -352,8 +352,13 @@ impl Ends {
     /// The client's end of a session that somebody started without the broker, with a
     /// document that has these properties.
     pub async fn session_with(&self, properties: &[(&str, &str)]) -> WebSocket {
+        self.named_session_with(properties).await.1
+    }
+
+    /// The same, with the session's id, by which its client connects to it again.
+    pub async fn named_session_with(&self, properties: &[(&str, &str)]) -> (String, WebSocket) {
         self.documents_say(properties);
-        self.stranger().await
+        self.named_stranger().await
     }
 
     /// The document of each session that is started from now on has these properties.
@@ -364,8 +369,10 @@ impl Ends {
     }
 
     async fn stranger(&self) -> WebSocket {
-        let address = self.state().streams.unwrap();
-        let connection = TcpStream::connect(address).await.unwrap();
+        self.named_stranger().await.1
+    }
+
+    async fn named_stranger(&self) -> (String, WebSocket) {
         // Each is a session of its own, which the stand-in does not take for another's
         // further connection.
         static STARTED: AtomicU64 = AtomicU64::new(0);
@@ -373,7 +380,16 @@ impl Ends {
             "session-of-a-stranger-{}",
             STARTED.fetch_add(1, Ordering::Relaxed)
         );
-        let url = self.state().stream(&session);
+        let socket = self.connect_to(&session).await;
+        (session, socket)
+    }
+
+    /// A connection to a session's stream, which the agent of a session it serves takes
+    /// for its next.
+    pub async fn connect_to(&self, session: &str) -> WebSocket {
+        let address = self.state().streams.unwrap();
+        let connection = TcpStream::connect(address).await.unwrap();
+        let url = self.state().stream(session);
         let opened = tokio_tungstenite::client_async(url, connection).await;
         WebSocket::client(opened.unwrap().0.into_inner()).await
     }

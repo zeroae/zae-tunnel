@@ -14,7 +14,7 @@ use tokio::{
 use zae_tunnel_agent::{Event, Settings};
 use zae_tunnel_client::{Error, Refusal};
 use zae_tunnel_core::session::{
-    Role,
+    Received, Role,
     plain::{Event as PlainEvent, Input, Output, PlainSession, StreamId},
 };
 use zae_tunnel_native::{Incoming, WebSocket, driver, plain};
@@ -37,6 +37,8 @@ const OURS: [(&str, &str); 2] = [("type", "LocalPortForwarding"), ("portNumber",
 /// A client with no tunnel layer.
 struct Plain {
     session: PlainSession<fn(&mut [u8])>,
+    /// Its id, by which it connects again.
+    id: String,
     socket: WebSocket,
     open: bool,
     had: HashMap<StreamId, Vec<u8>>,
@@ -53,10 +55,11 @@ impl Plain {
         let random: fn(&mut [u8]) = driver::random;
         let role = Role::Client { version };
         let mut session = PlainSession::new(role, Default::default(), random);
-        let socket = ends.session_with(properties).await;
+        let (id, socket) = ends.named_session_with(properties).await;
         session.handle(driver::now(), Input::Connected { token: "a-token" });
         Plain {
             session,
+            id,
             socket,
             open: false,
             had: HashMap::new(),
@@ -122,6 +125,18 @@ impl Plain {
             PlainEvent::Ended(_) => self.gone = true,
             PlainEvent::Opened(_) | PlainEvent::Writable(_) | PlainEvent::Reconnect => {}
         }
+    }
+
+    /// Its connection is lost, as one that AWS relays is where a box's network carries
+    /// nothing for a while, and it has another to the same session.
+    async fn reconnect(&mut self, ends: &Ends) {
+        ends.drop_connections();
+        self.gone().await;
+        self.session.handle(driver::now(), Input::Disconnected);
+        self.socket = ends.connect_to(&self.id).await;
+        self.gone = false;
+        self.session
+            .handle(driver::now(), Input::Connected { token: "a-token" });
     }
 
     /// A connection of an app's to it.
@@ -502,7 +517,9 @@ async fn an_app_whose_plain_session_is_gone_does_not_take_what_it_has_for_all() 
     let mut had = [0; 5];
     plain.during(connection.read_exact(&mut had)).await.unwrap();
 
+    // A client that lost its channel may connect again, until AWS ends the session.
     drop(plain);
+    ends.end_sessions();
 
     let read = timeout(PATIENCE, connection.read(&mut had)).await;
     let end = read.unwrap().unwrap_err();
@@ -589,7 +606,7 @@ async fn our_client_carries_connections_in_a_plain_session_with_the_native_drive
     driver.handle(Input::Connected { token: "a-token" });
     assert!(driver.open().is_none(), "a stream before the handshake");
 
-    let opened = timeout(PATIENCE, driver.next(&mut socket)).await;
+    let opened = timeout(PATIENCE, driver.next(Some(&mut socket))).await;
     assert!(matches!(opened, Ok(plain::Happened::Open)), "{opened:?}");
     let sent = [payload(100_000), payload(3)];
     let [big, small] = sent.each_ref().map(|_| driver.open().expect("it is open"));
@@ -604,7 +621,7 @@ async fn our_client_carries_connections_in_a_plain_session_with_the_native_drive
     };
     let carried = async {
         loop {
-            let happened = driver.next(&mut socket).await;
+            let happened = driver.next(Some(&mut socket)).await;
             assert!(
                 !matches!(happened, plain::Happened::Ended(_)),
                 "{happened:?}"
@@ -619,4 +636,104 @@ async fn our_client_carries_connections_in_a_plain_session_with_the_native_drive
     };
 
     assert!([answers.0, answers.1] == sent);
+}
+
+#[tokio::test]
+async fn a_plain_session_goes_on_over_another_channel_when_its_channel_is_lost() {
+    let ends = Ends::start().await;
+    let (app, its_port) = mapped_app(&ends, "echo").await;
+    ends.plain_access("echo", true);
+    let mut plain = Plain::start(&ends, &port(&its_port)).await;
+    let stream = plain.connect().await;
+    plain.write(stream, b"hello");
+    let mut connection = plain.during(app.accept()).await.unwrap().0;
+    let mut had = [0; 5];
+    plain.during(connection.read_exact(&mut had)).await.unwrap();
+
+    plain.reconnect(&ends).await;
+
+    // The app's connection is the one it was, and carries what was sent since, both ways.
+    plain.write(stream, b"again");
+    plain.during(connection.read_exact(&mut had)).await.unwrap();
+    assert_eq!(&had, b"again");
+    plain.during(connection.write_all(b"back")).await.unwrap();
+    assert_eq!(plain.read(stream, 4).await, b"back");
+    let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
+    assert!(
+        !ends.state().events.iter().any(ended),
+        "{:?}",
+        ends.state().events
+    );
+}
+
+/// What the box's agent takes to be gone soon: a client not heard from for so long.
+fn unheard_for(unheard: Duration) -> Settings {
+    let mut settings = settings();
+    settings.tunnel.away = unheard;
+    settings
+}
+
+/// The last that the agent sent tells AWS that the session ended.
+fn assert_aws_told(ends: &Ends) {
+    let crossed = ends.crossed();
+    let messages = crossed.messages(false).into_iter();
+    let last = messages.filter_map(Received::decode).last().unwrap();
+    let last: serde_json::Value = serde_json::from_slice(&last.payload).unwrap();
+    assert_eq!(last["SessionState"], "Terminating");
+}
+
+const UNHEARD: &str = "its client was not heard from for too long";
+
+#[tokio::test]
+async fn an_agent_ends_a_plain_session_whose_client_it_has_not_heard_from_for_long_enough() {
+    let unheard = Duration::from_secs(1);
+    let ends = Ends::with(unheard_for(unheard)).await;
+    let (app, its_port) = mapped_app(&ends, "echo").await;
+    ends.plain_access("echo", true);
+    let mut plain = Plain::start(&ends, &port(&its_port)).await;
+    let stream = plain.connect().await;
+    plain.write(stream, b"hello");
+    let mut connection = plain.during(app.accept()).await.unwrap().0;
+    let mut had = [0; 5];
+    plain.during(connection.read_exact(&mut had)).await.unwrap();
+
+    // A client that is heard keeps it, for longer than that.
+    let began = Instant::now();
+    while began.elapsed() < unheard * 3 {
+        plain.write(stream, b"again");
+        plain.during(connection.read_exact(&mut had)).await.unwrap();
+        plain.during(sleep(unheard / 4)).await;
+    }
+    let ended = |event: &Event| matches!(event, Event::SessionEnded(_));
+    assert!(!ends.state().events.iter().any(ended));
+
+    // One that says nothing, as AWS's client that died or that carries nothing does.
+    let began = Instant::now();
+    let end = timeout(PATIENCE, connection.read(&mut had)).await;
+    assert_eq!(
+        end.unwrap().unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionReset
+    );
+    assert!(began.elapsed() < unheard * 4, "{:?}", began.elapsed());
+    let Event::SessionEnded(why) = ends.event("end of the session", ended).await else {
+        unreachable!();
+    };
+    assert_eq!(why, UNHEARD);
+    ends.until("free", |state| state.served().is_empty()).await;
+    assert_aws_told(&ends);
+    drop(plain);
+}
+
+#[tokio::test]
+async fn an_agent_ends_a_session_to_a_mapping_with_plain_access_whose_client_never_spoke() {
+    let unheard = Duration::from_secs(1);
+    let ends = Ends::with(unheard_for(unheard)).await;
+    ends.maps_to_app("echo").await;
+    ends.plain_access("echo", true);
+    let mut plain = Plain::start(&ends, &OURS).await;
+    plain.until("it is open", |it| it.open.then_some(())).await;
+
+    assert_eq!(refusal(&ends).await, UNHEARD);
+    ends.until("free", |state| state.served().is_empty()).await;
+    assert_aws_told(&ends);
 }

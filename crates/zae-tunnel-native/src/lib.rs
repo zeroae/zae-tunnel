@@ -25,7 +25,7 @@ pub use broker::{Broker, NotABroker, is_this_machine};
 #[cfg(feature = "driver")]
 pub use carry::carry;
 #[cfg(feature = "driver")]
-pub use connection::{Connection, NotReopened, Reopened};
+pub use connection::{Connection, NotReopened, Reconnects, Reopened};
 #[cfg(feature = "http")]
 pub use https::{Http, Unreachable};
 #[cfg(feature = "driver")]

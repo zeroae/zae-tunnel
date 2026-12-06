@@ -49,6 +49,8 @@
 //! AWS's client opens its first stream when an app connects to it, so it may say nothing
 //! for long. No time is too long for that.
 
+use std::time::Duration;
+
 use bytes::Bytes;
 
 use crate::{
@@ -121,6 +123,13 @@ impl<R: FnMut(&mut [u8])> Arrival<R> {
     /// The id of this end: see [`Session::client_id`].
     pub fn client_id(&self) -> String {
         self.session.client_id()
+    }
+
+    /// For how long the client has not been heard, over whatever connections there were
+    /// meanwhile. Nothing says that a client is there before it speaks.
+    pub fn unheard(&mut self, now: UnixMillis) -> Duration {
+        self.session.pass(now);
+        Duration::from_millis(self.session.unheard())
     }
 
     /// The one way in. Take all that comes out after each call.
