@@ -102,6 +102,9 @@ pub struct State {
     pub tunnels: Vec<Value>,
     /// Every registration code given.
     pub registration_codes: Vec<String>,
+    /// The codes that the next registration codes are, in this order, in place of ones it
+    /// makes: a device registers with them.
+    pub next_codes: Vec<String>,
     codes: HashMap<String, HashMap<String, String>>,
     /// What the sign-in of each refresh token asked for.
     sign_ins: HashMap<String, HashMap<String, String>>,
@@ -166,6 +169,7 @@ impl Deployment {
             refresh_tokens: Vec::new(),
             tunnels: Vec::new(),
             registration_codes: Vec::new(),
+            next_codes: Vec::new(),
             codes: HashMap::new(),
             sign_ins: HashMap::new(),
             made: 0,
@@ -532,7 +536,10 @@ impl State {
                     return json_answer(409, &refused);
                 }
                 self.made += 1;
-                let code = format!("zt1_code-{}", self.made);
+                let code = match self.next_codes.is_empty() {
+                    true => format!("zt1_code-{}", self.made),
+                    false => self.next_codes.remove(0),
+                };
                 self.registration_codes.push(code.clone());
                 let tunnel = json!({"name": body["name"], "code_expires_in": 600, "services": []});
                 self.tunnels.push(tunnel);

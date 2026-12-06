@@ -1492,6 +1492,7 @@ async fn the_help_says_what_the_commands_do() {
     let help = run(home.path(), &["create", "--help"]).await;
     assert!(help.stdout.contains("[TUNNEL]"), "{help:?}");
     assert!(help.stdout.contains("[BROKER/]TUNNEL"), "{help:?}");
+    assert!(help.stdout.contains("--here"), "{help:?}");
     let help = run(home.path(), &["delete", "--help"]).await;
     assert!(help.stdout.contains("<TUNNEL>"), "{help:?}");
     assert!(help.stdout.contains("[BROKER/]TUNNEL"), "{help:?}");

@@ -30,6 +30,48 @@ pub async fn create_at_broker(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
+    let (full, code) = made(given, folder, tunnels).await?;
+    eprintln!(
+        "Created {full} through its broker. On its device, run zae-tunnel create and paste \
+         this code within {}. It works once:",
+        minutes(code.expires_in().as_secs()),
+    );
+    Ok(code.secret().to_owned())
+}
+
+/// Makes a tunnel at its broker, as the person signed in, and registers it on this machine
+/// with its code, which nobody sees.
+pub async fn create_and_register(
+    given: &str,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<String, String> {
+    let (full, code) = made(given, folder, tunnels).await?;
+    // The tunnel is made, and nobody holds its code: what fails from here leaves it to be
+    // removed.
+    let failed = |error: &dyn std::fmt::Display| {
+        format!(
+            "{error}\n{full} was made at its broker, and is not registered on this machine.\n\
+             To remove it: zae-tunnel delete {full}"
+        )
+    };
+    let code: RegistrationCode = code.secret().parse().map_err(|error| failed(&error))?;
+    let remote = remote().map_err(|error| failed(&error))?;
+    let registered = zae_tunnel_agent::register(&code, tunnels, &remote).await;
+    registered.map_err(|error| failed(&error))?;
+    Ok(format!(
+        "Created {full} through its broker, and registered it on this machine.\n{}",
+        next(folder)
+    ))
+}
+
+/// Makes a tunnel at its broker, as the person signed in, and gives its full name and its
+/// registration code.
+async fn made(
+    given: &str,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<(String, zae_tunnel_client::RegistrationCode), String> {
     // A process's arguments are shown to every other user of this machine.
     if given.parse::<RegistrationCode>().is_ok() {
         return Err(
@@ -53,13 +95,15 @@ pub async fn create_at_broker(
         Error::SignInNeeded(_) => format!("{}\n{REGISTER}", advice(&error, &named.broker)),
         _ => advice(&error, &named.broker),
     })?;
-    eprintln!(
-        "Created {} through its broker. On its device, run zae-tunnel create and paste this \
-         code within {}. It works once:",
-        name::full(&named.broker, &named.name),
-        minutes(code.expires_in().as_secs()),
-    );
-    Ok(code.secret().to_owned())
+    Ok((name::full(&named.broker, &named.name), code))
+}
+
+/// What brings a tunnel registered here online.
+fn next(folder: &Path) -> &'static str {
+    match Lock::take(&lock(folder)) {
+        Ok(None) => "The agent that runs on this machine brings it online.",
+        _ => "To bring it online: zae-tunnel agent run",
+    }
 }
 
 /// Registers on this machine the tunnel of a registration code, which it reads, with no
@@ -90,13 +134,10 @@ pub async fn create_here() -> Result<String, String> {
             _ => error.to_string(),
         }
     })?;
-    let next = match Lock::take(&lock(&folder)) {
-        Ok(None) => "The agent that runs on this machine brings it online.",
-        _ => "To bring it online: zae-tunnel agent run",
-    };
     Ok(format!(
-        "Registered {} on this machine.\n{next}",
-        name::full(&auth::url(&registration.broker), registration.name.as_str())
+        "Registered {} on this machine.\n{}",
+        name::full(&auth::url(&registration.broker), registration.name.as_str()),
+        next(&folder)
     ))
 }
 
