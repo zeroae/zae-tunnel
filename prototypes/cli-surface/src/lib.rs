@@ -1,6 +1,8 @@
 //! PROTOTYPE, to be thrown away. What every shape shares: a fake configuration with two
 //! brokers, and what each action would do. Nothing is kept between two runs.
 
+pub mod flat;
+
 pub struct Broker {
     pub name: &'static str,
     pub url: &'static str,
