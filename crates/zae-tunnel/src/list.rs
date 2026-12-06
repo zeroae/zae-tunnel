@@ -1,0 +1,315 @@
+//! `list` and `show`: a person's tunnels at every broker they are signed in to, joined
+//! with those registered on this machine (spec #151, decisions 4, 14 and 15).
+
+use std::{collections::BTreeSet, path::Path};
+
+use serde_json::{Value, json};
+use zae_tunnel_agent::Tunnels;
+use zae_tunnel_types::{ServiceName, Services};
+
+use crate::{
+    advice, auth, client, minutes,
+    name::{self, Here, Machine},
+    plain, print, service,
+};
+
+/// A tunnel as `list` and `show` say it.
+struct Entry {
+    /// Its broker's URL.
+    broker: String,
+    name: String,
+    default: bool,
+    state: State,
+    /// Where it is registered here, its record.
+    here: Option<Here>,
+    /// Its services, or why they cannot be read.
+    services: Result<Services, String>,
+}
+
+/// What is known of a tunnel.
+enum State {
+    /// No device has registered it, and its code holds for so many seconds.
+    Waiting(u64),
+    /// Its broker says that a device has registered it.
+    Registered,
+    /// Its broker was not asked, or did not answer: it is known from the device's record
+    /// alone.
+    Unknown,
+}
+
+/// Lists the tunnels of every broker that somebody is signed in to here, or of the one
+/// named, and those registered here.
+pub async fn list(
+    only: Option<String>,
+    json: bool,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<String, String> {
+    let machine = Machine::read(folder, tunnels)?;
+    let only = only.map(|broker| auth::url(&broker));
+    // Only where every tunnel is listed is it said that none is named without its broker.
+    let no_default = only.is_none()
+        && machine.brokers.default.is_none()
+        && !machine.brokers.signed_in.is_empty();
+    let holds = |url: &String| machine.here.iter().any(|it| it.broker == *url);
+    let asked: Vec<String> = match &only {
+        // One that nobody is signed in to is asked all the same where this machine holds
+        // none of its tunnels, so that the person is told to sign in.
+        Some(url) if machine.is_signed_in(url) || !holds(url) => vec![url.clone()],
+        Some(_) => Vec::new(),
+        None => machine.brokers.signed_in.clone(),
+    };
+    let mut entries = Vec::new();
+    let mut failures = Vec::new();
+    for url in &asked {
+        let listed = match client(url)?.tunnels().await {
+            Ok(listed) => listed,
+            Err(error) => {
+                failures.push(advice(&error, url));
+                continue;
+            }
+        };
+        let default = machine.is_default(url);
+        entries.extend(listed.into_iter().map(|tunnel| {
+            let name = tunnel.name.to_string();
+            Entry {
+                here: machine.registered(url, &name).cloned(),
+                broker: url.clone(),
+                name,
+                default,
+                state: State::of(tunnel.code_expires_in),
+                services: Ok(tunnel.services),
+            }
+        }));
+    }
+    // Those that no broker listed, from the device's own record.
+    let mut known: Vec<_> = machine
+        .here
+        .iter()
+        .filter(|here| only.as_ref().is_none_or(|url| here.broker == *url))
+        .filter(|here| {
+            let mut listed = entries.iter();
+            !listed.any(|it| it.broker == here.broker && it.name == here.name)
+        })
+        .map(|here| Entry {
+            broker: here.broker.clone(),
+            name: here.name.clone(),
+            default: machine.is_default(&here.broker),
+            state: State::Unknown,
+            services: tunnels.services(&here.id).read().map_err(|e| e.to_string()),
+            here: Some(here.clone()),
+        })
+        .collect();
+    known.sort_by(|a, b| (&a.broker, &a.name).cmp(&(&b.broker, &b.name)));
+    entries.extend(known);
+    let failed = failures.join("\n");
+    let said = match json {
+        true => {
+            let tunnels: Vec<_> = entries.iter().map(Entry::json).collect();
+            document(&json!({ "tunnels": tunnels }))
+        }
+        false if entries.is_empty() => {
+            if !failures.is_empty() {
+                return Err(failed);
+            }
+            match machine.brokers.signed_in.is_empty() && only.is_none() {
+                true => "You are signed in to no broker, and no tunnel is registered on this \
+                         machine.\nTo sign in: zae-tunnel auth login BROKER"
+                    .into(),
+                false => "You have no tunnels.".into(),
+            }
+        }
+        false => said(&entries, no_default),
+    };
+    match failures.is_empty() {
+        true => Ok(said),
+        false => {
+            print(&said)?;
+            Err(failed)
+        }
+    }
+}
+
+/// What `list` says of its tunnels.
+fn said(entries: &[Entry], no_default: bool) -> String {
+    let mut lines = Vec::new();
+    for entry in entries {
+        let mark = if entry.default { '*' } else { ' ' };
+        lines.push(format!("{mark} {}  {}", entry.full_name(), entry.said()));
+        let services = entry.service_lines(None);
+        lines.extend(services.into_iter().map(|line| format!("  {line}")));
+    }
+    if let Some(first) = entries.iter().find(|entry| entry.default) {
+        lines.push(format!(
+            "\n* the default broker's: named without it, as in {}",
+            plain(&first.name)
+        ));
+    } else if no_default {
+        lines.push("\nThere is no default broker: name each tunnel in full.".into());
+    }
+    lines.join("\n")
+}
+
+/// Shows one tunnel in full.
+pub async fn show(
+    given: &str,
+    json: bool,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<String, String> {
+    let machine = Machine::read(folder, tunnels)?;
+    let named = name::resolve(given, &machine)?;
+    let url = &named.broker;
+    let mut failed = None;
+    // A broker that nobody is signed in to is not asked of a tunnel registered here.
+    let (state, listed) = match &named.here {
+        Some(_) if !machine.is_signed_in(url) => (State::Unknown, Services::default()),
+        _ => match client(url)?.tunnels().await {
+            Ok(listed) => {
+                let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
+                match tunnel {
+                    Some(tunnel) => (State::of(tunnel.code_expires_in), tunnel.services),
+                    // Another owner's, on this device: as `list` says it.
+                    None if named.here.is_some() => (State::Unknown, Services::default()),
+                    None => return Err(named.missing(&machine)),
+                }
+            }
+            // One registered here is shown from the device's record, as `list` shows it.
+            Err(error) if named.here.is_some() => {
+                failed = Some(advice(&error, url));
+                (State::Unknown, Services::default())
+            }
+            Err(error) => return Err(advice(&error, url)),
+        },
+    };
+    // On the tunnel's device, its own list, which says plain access too.
+    let (services, plain) = match &named.here {
+        Some(here) => {
+            let list = tunnels.services(&here.id);
+            match list.read().and_then(|all| Ok((all, list.read_plain()?))) {
+                Ok((services, plain)) => (Ok(services), Some(plain)),
+                Err(error) => (Err(error.to_string()), None),
+            }
+        }
+        None => (Ok(listed), None),
+    };
+    let entry = Entry {
+        default: machine.is_default(url),
+        state,
+        services,
+        here: named.here.clone(),
+        broker: named.broker.clone(),
+        name: named.name.clone(),
+    };
+    let said = match json {
+        true => {
+            let mut shown = entry.json();
+            if let Some(Value::Array(services)) = shown.get_mut("services") {
+                for service in services {
+                    let name = service["name"].as_str().unwrap_or_default();
+                    let on = plain.as_ref().map(|plain| plain.contains(name));
+                    service["plain_access"] = json!(on);
+                }
+            }
+            document(&shown)
+        }
+        false => {
+            let mut lines = vec![format!("{}  {}", entry.full_name(), entry.said())];
+            lines.extend(entry.service_lines(plain.as_ref()));
+            if entry.here.is_none() {
+                lines.push("Plain access to its services is known at its device alone.".into());
+            }
+            lines.join("\n")
+        }
+    };
+    match failed {
+        None => Ok(said),
+        Some(failed) => {
+            print(&said)?;
+            Err(failed)
+        }
+    }
+}
+
+/// One JSON document, as it is printed.
+fn document(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+impl State {
+    fn of(code_expires_in: Option<u64>) -> State {
+        match code_expires_in {
+            Some(seconds) => State::Waiting(seconds),
+            None => State::Registered,
+        }
+    }
+}
+
+impl Entry {
+    fn full_name(&self) -> String {
+        name::full(&self.broker, &self.name)
+    }
+
+    /// What is known of where it is registered.
+    fn said(&self) -> String {
+        match (&self.state, self.here.is_some()) {
+            (State::Waiting(seconds), _) => format!(
+                "not registered yet: its code holds for {} more",
+                minutes(*seconds)
+            ),
+            (State::Registered, true) => "registered on this machine".into(),
+            (State::Registered, false) => "registered on another machine".into(),
+            (State::Unknown, _) => "registered on this machine, its state unknown".into(),
+        }
+    }
+
+    /// Its services, each on a line, and with its plain access where that is known.
+    fn service_lines(&self, plain: Option<&BTreeSet<ServiceName>>) -> Vec<String> {
+        let services = match &self.services {
+            Ok(services) => services,
+            Err(why) => return vec![format!("  not readable: {why}")],
+        };
+        let Some(plain) = plain else {
+            return service::lines(services);
+        };
+        let lines: Vec<_> = services
+            .iter()
+            .map(|service| {
+                let on = match plain.contains(&service.name) {
+                    true => "on",
+                    false => "off",
+                };
+                format!("  {service}  plain access {on}")
+            })
+            .collect();
+        match lines.is_empty() {
+            true => vec!["  no services".into()],
+            false => lines,
+        }
+    }
+
+    /// What `--json` prints of it.
+    fn json(&self) -> Value {
+        let state = match self.state {
+            State::Waiting(_) => "not registered yet",
+            State::Registered => "registered",
+            State::Unknown => "unknown",
+        };
+        let mut entry = json!({
+            "full_name": format!("{}/{}", auth::shown(&self.broker), self.name),
+            "broker": self.broker,
+            "name": self.name,
+            "default": self.default,
+            "state": state,
+            "registered_here": self.here.is_some(),
+            "services": self.services.as_ref().ok(),
+        });
+        if let State::Waiting(seconds) = self.state {
+            entry["code_expires_in"] = json!(seconds);
+        }
+        if let Err(why) = &self.services {
+            entry["services_unreadable"] = json!(why);
+        }
+        entry
+    }
+}

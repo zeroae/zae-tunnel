@@ -3,7 +3,7 @@ through a service of a tunnel.
 
     python example.py <broker> <tunnel> <service>
 
-It signs in as the command line left it (``zae-tunnel sign-in <broker>``, in the folder
+It signs in as the command line left it (``zae-tunnel auth login <broker>``, in the folder
 that ``ZAE_TUNNEL_CONFIG_DIR`` names when it is set). Over one session it has bytes
 echoed through a stream that ``Client.connect`` opens, and then through a connection to
 a port that ``Client.listen`` opens, and prints what came back. It exits with 1 when

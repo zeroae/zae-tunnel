@@ -2,7 +2,7 @@
 // no browser: the page is a form that the server renders, and its answer is a redirect.
 //
 // Measured against the test deployment on 2026-12-04, with managed login's newer
-// version: the address that `zae-tunnel sign-in` opens redirects to `/login`, whose
+// version: the address that `zae-tunnel auth login` opens redirects to `/login`, whose
 // form `primary-form` posts `csrf`, `username`, `password` and an empty
 // `cognitoAsfData` with the cookies of the first answer, and the post's answer is a
 // 302 to the client's loopback address with the code.
@@ -97,7 +97,7 @@ export async function codeOnPage(address, username, password) {
 }
 
 /**
- * Goes to `address`, the sign-out page that `zae-tunnel sign-out` printed, as a browser
+ * Goes to `address`, the sign-out page that `zae-tunnel auth logout` printed, as a browser
  * does, and to the command line's loopback address it sends the run back to.
  *
  * `/logout` answers a 302 to `logout_uri` when it is one of the app client's sign-out
@@ -122,11 +122,11 @@ export async function signOutOnPage(address) {
 }
 
 /**
- * Signs out with `zae-tunnel sign-out` (`program`), as the teardown does, on the
+ * Signs out with `zae-tunnel auth logout` (`program`), as the teardown does, on the
  * sign-out page it prints, as a person in a browser does.
  */
 export async function signOut(program, broker, { env, log }) {
-  const signingOut = start("sign-out", program, ["sign-out", broker], {
+  const signingOut = start("sign-out", program, ["auth", "logout", broker], {
     env,
     log,
     undoing: true,

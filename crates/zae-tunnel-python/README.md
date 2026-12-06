@@ -8,7 +8,7 @@ import asyncio, zae_tunnel
 BROKER = "https://tunnel.example.com"
 
 async def main():
-    sign_in = zae_tunnel.SignIn(BROKER)  # as `zae-tunnel sign-in` left it
+    sign_in = zae_tunnel.SignIn(BROKER)  # as `zae-tunnel auth login` left it
     async with zae_tunnel.Client(BROKER, sign_in.access_token) as client:
         reader, writer = await client.connect("home", "echo")
         writer.write(b"hello")

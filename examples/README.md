@@ -39,7 +39,7 @@ PATH="$PWD/target/debug:$PATH"
 zae-tunnel-test-app --echo 9000                                        # in a terminal of its own
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home echo 9000
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel run                              # likewise
-ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel sign-in "$URL"
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel auth login "$URL"
 ```
 
 ```console
@@ -166,7 +166,7 @@ On CI the two speed numbers are recorded and not enforced. On the owner's own ma
 
 ```bash
 scripts/build-python.sh target/python-package
-ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel sign-in "$URL"
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel auth login "$URL"
 ```
 
 ```console
@@ -182,7 +182,7 @@ It exits with 1 when what came back is not what it sent, and prints an error by 
 
 `node/` is a program in Node that calls `Client.listen` and `Client.connect` of the npm package, [`@zeroae/zae-tunnel`](../packages/zae-tunnel). It lists the tunnel's services, opens a port of this machine to a service at the test app's `echo` and sends so many bytes of the test app's content through a connection to it, then opens a stream to the service and sends as many through that. The port and the stream share one session to the tunnel. It exits with 1 when what came back is not what it sent. Every merge to `main` runs it against the test deployment, with the Rust example's short subset.
 
-The package takes the broker's URL and a function that gives an access token, and nothing else. A program of your own has a sign-in of its own; this one renews the sign-in that `zae-tunnel sign-in` keeps ([`node/sign-in.mjs`](node/sign-in.mjs)). With the device and `$me` as for Rust, and the package built:
+The package takes the broker's URL and a function that gives an access token, and nothing else. A program of your own has a sign-in of its own; this one renews the sign-in that `zae-tunnel auth login` keeps ([`node/sign-in.mjs`](node/sign-in.mjs)). With the device and `$me` as for Rust, and the package built:
 
 ```bash
 pnpm install && pnpm --filter @zeroae/zae-tunnel build

@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use replay::{Aws, code};
+use replay::{Aws, code, code_at};
 use serde_json::json;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
@@ -71,6 +71,12 @@ async fn with_input(mut program: Command, input: &str) -> Run {
 
 async fn register(aws: &Aws, home: &Path, tunnel: &str, name: &str) -> Run {
     let input = format!("{}\n", code(tunnel, name).secret());
+    with_input(program(aws, home, &["register"]), &input).await
+}
+
+/// Registers a tunnel of another broker.
+async fn register_at(aws: &Aws, home: &Path, broker: &str, tunnel: &str, name: &str) -> Run {
+    let input = format!("{}\n", code_at(broker, tunnel, name).secret());
     with_input(program(aws, home, &["register"]), &input).await
 }
 
@@ -1039,4 +1045,76 @@ async fn the_agent_reads_the_machines_configuration_and_takes_up_a_change() {
     agent.until(says).await;
     std::fs::remove_file(&file).unwrap();
     agent.until("this machine: sends with no rate cap").await;
+}
+
+/// Runs the program, with nothing on its standard input.
+async fn command(aws: &Aws, home: &Path, arguments: &[&str]) -> Run {
+    with_input(program(aws, home, arguments), "").await
+}
+
+#[tokio::test]
+async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_registered_here() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let nothing = command(&aws, home, &["list"]).await;
+    assert!(nothing.succeeded, "{nothing:?}");
+    assert_eq!(
+        nothing.stdout,
+        "You are signed in to no broker, and no tunnel is registered on this machine.\n\
+         To sign in: zae-tunnel auth login BROKER\n"
+    );
+    let none = "no tunnel named home is registered on this machine, and you are signed in to \
+                no broker\nTo sign in: zae-tunnel auth login BROKER\n";
+    assert_eq!(command(&aws, home, &["show", "home"]).await.stderr, none);
+    for (broker, id, name) in [
+        ("https://broker.example", TUNNEL, "home"),
+        ("https://other.example", "id-of-other-home", "home"),
+        ("https://broker.example", "id-of-desk", "desk"),
+    ] {
+        let run = register_at(&aws, home, broker, id, name).await;
+        assert!(run.succeeded, "{run:?}");
+    }
+    said(&aws, home, &["add", "desk", "web", "8080"]).await;
+    said(&aws, home, &["plain-access", "desk", "web", "on"]).await;
+    let asked = aws.state().asked.len();
+
+    let shown = command(&aws, home, &["show", "desk"]).await;
+
+    assert!(shown.succeeded, "{shown:?}");
+    assert_eq!(
+        shown.stdout,
+        "broker.example/desk  registered on this machine, its state unknown\n  \
+         web  127.0.0.1:8080  plain access on\n"
+    );
+    let full = command(&aws, home, &["show", "broker.example/desk"]).await;
+    assert_eq!(full.stdout, shown.stdout);
+    // Two of one name, from two brokers.
+    let several = command(&aws, home, &["show", "home"]).await;
+    assert!(!several.succeeded, "{several:?}");
+    assert_eq!(
+        several.stderr,
+        "more than one tunnel named home is registered on this machine: name it in full, as \
+         one of:\n  broker.example/home\n  other.example/home\n"
+    );
+    let other = command(&aws, home, &["show", "https://other.example/home"]).await;
+    assert_eq!(
+        other.stdout,
+        "other.example/home  registered on this machine, its state unknown\n  no services\n"
+    );
+    let barn = command(&aws, home, &["show", "barn"]).await;
+    assert_eq!(barn.stderr, none.replace("home", "barn"));
+    let listed = command(&aws, home, &["list"]).await;
+    assert!(listed.succeeded, "{listed:?}");
+    assert_eq!(
+        listed.stdout,
+        "  broker.example/desk  registered on this machine, its state unknown\n    \
+         web  127.0.0.1:8080\n  \
+         broker.example/home  registered on this machine, its state unknown\n    \
+         no services\n  \
+         other.example/home  registered on this machine, its state unknown\n    \
+         no services\n"
+    );
+    // A device asks nobody for any of it.
+    assert_eq!(aws.state().asked.len(), asked);
 }

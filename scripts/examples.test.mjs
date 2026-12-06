@@ -159,13 +159,22 @@ test("the run reads the test app's ports and the tunnels that are listed", () =>
     http: 40125,
   });
 
-  assert.deepEqual(tunnelNames("You have no tunnels.\n"), []);
-  assert.deepEqual(
-    tunnelNames(
-      "home\n  echo  127.0.0.1:9000\nrun-abc\n  not registered yet: its code holds for 9 minutes more\n",
-    ),
-    ["home", "run-abc"],
-  );
+  // What `zae-tunnel list BROKER --json` prints.
+  assert.deepEqual(tunnelNames('{\n  "tunnels": []\n}\n'), []);
+  const listed = {
+    tunnels: [
+      {
+        name: "home",
+        full_name: "tunnel.example.com/home",
+        state: "registered",
+      },
+      { name: "run-abc", code_expires_in: 540, state: "not registered yet" },
+    ],
+  };
+  assert.deepEqual(tunnelNames(JSON.stringify(listed, null, 2)), [
+    "home",
+    "run-abc",
+  ]);
 });
 
 /**
