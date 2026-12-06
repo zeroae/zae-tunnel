@@ -45,11 +45,10 @@ pub async fn list(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
-    let machine = Machine::read(folder, tunnels)?;
+    let only = only.map(|broker| auth::url(&broker));
+    let machine = Machine::read(only.as_deref(), folder, tunnels).await?;
     // By any address of the broker, as it is known here.
-    let only = only
-        .map(|broker| machine.broker(&auth::url(&broker)))
-        .transpose()?;
+    let only = only.map(|broker| machine.broker(&broker)).transpose()?;
     // Only where every tunnel is listed is it said that none is named without its broker.
     let no_default = only.is_none()
         && machine.brokers.default.is_none()
@@ -176,7 +175,7 @@ pub async fn show(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
-    let machine = Machine::read(folder, tunnels)?;
+    let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
     let url = &named.broker;
     let mut failed = None;

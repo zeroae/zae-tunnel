@@ -904,6 +904,37 @@ async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
 }
 
 #[tokio::test]
+async fn an_address_a_broker_added_since_the_sign_in_works_on_the_first_command_that_names_it() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    let shown = said(home.path(), &["show", "desk"]).await;
+    // Since the sign-in, the broker names an address of its own, whose document lists it
+    // back, and another whose document does not.
+    let added = Deployment::start().await;
+    added.state().addresses.push(url.into());
+    let unconfirmed = Deployment::start().await;
+    for it in [&added, &unconfirmed] {
+        work.state().addresses.push(it.url.clone());
+    }
+
+    let named = format!("{}/desk", added.url);
+    assert_eq!(said(home.path(), &["show", &named]).await, shown);
+    assert_eq!(
+        said(home.path(), &["list", &added.url]).await,
+        said(home.path(), &["list", url]).await,
+    );
+    let unconfirmed_url = &*unconfirmed.url;
+    assert_eq!(
+        refused(home.path(), &["show", &format!("{unconfirmed_url}/desk")]).await,
+        format!(
+            "sign-in needed: not signed in to {unconfirmed_url}\n\
+             To sign in: zae-tunnel auth login {unconfirmed_url}\n"
+        ),
+    );
+}
+
+#[tokio::test]
 async fn a_broker_that_names_another_brokers_address_is_not_that_broker() {
     let (work, home) = signed_in().await;
     let hostile = Deployment::start().await;
