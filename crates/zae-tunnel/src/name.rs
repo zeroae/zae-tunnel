@@ -3,10 +3,11 @@
 //! tunnel asks this module, and no other place knows the rule.
 //!
 //! A broker may have several addresses, as a custom domain and AWS's own (spec #151,
-//! decision 11). Any address of a broker is that broker: the addresses that a sign-in
-//! keeps, and those that a tunnel registered here keeps, say which are one. A broker is
-//! then named by the host the person signed in through, or else the one the device
-//! registered through.
+//! decision 11). Any address of a broker that lists the broker back is that broker: the
+//! addresses that a sign-in keeps, each one whose own metadata document lists the
+//! address the person signed in through (#160), and those that a tunnel registered here
+//! keeps, say which are one. A broker is then named by the host the person signed in
+//! through, or else the one the device registered through.
 
 use std::path::Path;
 

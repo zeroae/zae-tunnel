@@ -853,8 +853,11 @@ async fn a_name_that_no_broker_has_fails_with_the_full_names_registered_here() {
 async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
     let work = Deployment::start().await;
     let url = &*work.url;
-    // A custom domain, beside the address that the person signs in through.
-    let custom = "https://tunnel.example";
+    // A custom domain, beside the address that the person signs in through, whose own
+    // document lists that one back, as each address of one deployment does.
+    let custom = Deployment::start().await;
+    custom.state().addresses.push(url.into());
+    let custom = &*custom.url;
     work.state().addresses.push(custom.into());
     let home = tempfile::tempdir().unwrap();
     assert!(sign_in(home.path(), url).await.succeeded);
@@ -872,14 +875,10 @@ async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
         shown,
         format!("{url}/desk  registered on this machine\n  no services\n"),
     );
-    for name in [
-        &format!("{url}/desk"),
-        "tunnel.example/desk",
-        &format!("{custom}/desk"),
-    ] {
+    for name in [&format!("{url}/desk"), &format!("{custom}/desk")] {
         assert_eq!(said(home.path(), &["show", name]).await, shown, "{name}");
     }
-    let home_shown = said(home.path(), &["show", "tunnel.example/home"]).await;
+    let home_shown = said(home.path(), &["show", &format!("{custom}/home")]).await;
     assert!(home_shown.starts_with(&format!("{url}/home  registered on another machine\n")));
     // Listed once, with its services as its broker lists them.
     let all = format!(
@@ -889,19 +888,19 @@ async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
     );
     assert_eq!(said(home.path(), &["list"]).await, all);
     assert_eq!(
-        said(home.path(), &["list", "tunnel.example"]).await,
+        said(home.path(), &["list", custom]).await,
         said(home.path(), &["list", url]).await,
     );
 
     // An address the broker names since is known once the sign-in reads its document
     // again, as any call to the broker does.
-    let added = "tunnel.example.org/desk";
-    assert!(!run(home.path(), &["show", added]).await.succeeded);
-    work.state()
-        .addresses
-        .push("https://tunnel.example.org".into());
+    let later = Deployment::start().await;
+    later.state().addresses.push(url.into());
+    let added = format!("{}/desk", later.url);
+    assert!(!run(home.path(), &["show", &added]).await.succeeded);
+    work.state().addresses.push(later.url.clone());
     said(home.path(), &["auth", "whoami"]).await;
-    assert_eq!(said(home.path(), &["show", added]).await, shown);
+    assert_eq!(said(home.path(), &["show", &added]).await, shown);
 }
 
 #[tokio::test]
@@ -968,6 +967,33 @@ async fn a_broker_that_names_the_address_of_a_broker_that_lists_none_is_not_that
              \n* the default broker's: named without it, as in desk\n"
         ),
     );
+}
+
+#[tokio::test]
+async fn a_broker_that_names_an_address_whose_document_leaves_it_out_is_not_asked_under_it() {
+    // Signed in to another broker beside the default one, which says that an address
+    // no broker known here is known by is its own. The document at that address leaves
+    // it out.
+    let (_work, home) = signed_in().await;
+    let hostile = Deployment::start().await;
+    let elsewhere = Deployment::start().await;
+    let (hostile_url, elsewhere_url) = (&*hostile.url, &*elsewhere.url);
+    hostile.state().addresses.push(elsewhere_url.into());
+    let run = sign_in(home.path(), hostile_url).await;
+    assert!(run.succeeded, "{run:?}");
+    hostile.state().tunnels.push(listed("desk", "web", 9090));
+    let asked = hostile.state().brought.len();
+
+    // A name under that address goes to no broker that is signed in here.
+    let named = format!("{elsewhere_url}/desk");
+    assert_eq!(
+        refused(home.path(), &["show", &named]).await,
+        format!(
+            "sign-in needed: not signed in to {elsewhere_url}\n\
+             To sign in: zae-tunnel auth login {elsewhere_url}\n"
+        ),
+    );
+    assert_eq!(hostile.state().brought.len(), asked);
 }
 
 #[tokio::test]

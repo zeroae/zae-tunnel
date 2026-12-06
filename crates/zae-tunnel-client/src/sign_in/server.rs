@@ -2,6 +2,7 @@
 
 use std::{net::Ipv4Addr, time::SystemTime};
 
+use futures_util::future::join_all;
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
@@ -201,14 +202,9 @@ impl Server {
         let addresses = addresses
             .iter()
             .map(|text| {
-                let url = address("addresses", text)?;
-                let origin = url.origin().ascii_serialization();
-                match format!("{origin}/") == url.as_str() {
-                    true => Ok(origin),
-                    false => Err(wrong(
-                        "addresses has one that is more than an origin".into(),
-                    )),
-                }
+                address("addresses", text)?;
+                origin(text)
+                    .ok_or_else(|| wrong("addresses has one that is more than an origin".into()))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
@@ -251,6 +247,19 @@ impl Server {
             addresses,
             issuer: metadata.issuer,
         })
+    }
+
+    /// Keeps, of the broker's addresses, the one it was read at and those whose own
+    /// metadata document lists that one among its addresses. Any broker can say that any
+    /// address is its own, so an address is the broker's only where the address says so
+    /// too (spec #151, decision 11, as #160 narrows it). One whose document cannot be
+    /// read, or does not list it, is not kept, and nothing fails.
+    pub(super) async fn confirm(&mut self, http: &Http) {
+        let own = &self.broker;
+        let each = (self.addresses.iter())
+            .map(|address| async move { address == own || lists(http, address, own).await });
+        let mut confirmed = join_all(each).await.into_iter();
+        self.addresses.retain(|_| confirmed.next() == Some(true));
     }
 
     fn client(&self) -> Client {
@@ -469,6 +478,32 @@ impl Server {
         let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
         Ok(token.claims)
     }
+}
+
+/// Whether the metadata document served at `address` lists `broker` among its own
+/// addresses. A redirect is not followed, so the document is the address's own.
+async fn lists(http: &Http, address: &str, broker: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Listed {
+        addresses: Vec<String>,
+    }
+    let Ok(address) = Broker::parse(address) else {
+        return false;
+    };
+    let document = http.get(&address.join("/.well-known/zae-tunnel")).await;
+    let listed = document.map(|it| serde_json::from_slice::<Listed>(&it));
+    let Ok(Ok(Listed { addresses })) = listed else {
+        return false;
+    };
+    (addresses.iter()).any(|it| origin(it).as_deref() == Some(broker))
+}
+
+/// The origin that a text is, as a broker's URL is written, where it is an origin and
+/// nothing else.
+fn origin(text: &str) -> Option<String> {
+    let url = Url::parse(text).ok()?;
+    let origin = url.origin().ascii_serialization();
+    (format!("{origin}/") == url.as_str()).then_some(origin)
 }
 
 /// What the revocation endpoint answers a request it refuses.
