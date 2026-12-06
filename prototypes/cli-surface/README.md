@@ -28,3 +28,7 @@ layer higher (`list`, `create`, `delete`, `connect`), `broker` folded into `auth
 `gh` names a repository `[HOST/]OWNER/REPO`. A broker is its host, or the name given at
 login. It has no `--broker`: the name carries the broker, and a bare name is the default
 broker's. On a box, which has no default, a bare name works where it is the only one.
+
+`box` is one level in D: `box register|unregister|list|run`, `box map|unmap|allow`,
+`box install|uninstall`. `map` at the top adds a mapping from elsewhere, through the broker
+(ADR 0002, decision 10), and `box allow` keeps the list of targets that may be so mapped.

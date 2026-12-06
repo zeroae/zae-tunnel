@@ -35,7 +35,10 @@ b)
   echo; echo "# on the box"
   z box register
   z box list
-  z box mapping add nas photos 8081 --plain-access on
+  z box map nas photos 8081
+  z box map nas photos --plain-access on
+  z box unmap nas photos
+  z box allow desk localhost:8080
   z box unregister desk
   z box unregister desk@home
   z box service install ;;
@@ -50,15 +53,19 @@ d)
   z connect desk
   z connect home/nas web files:4450
   z connect k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas web
+  z map desk api localhost:8080
   z delete home/desk
   z auth switch home
   echo; echo "# on the box"
   z box register
   z box list
-  z box mapping add nas photos 8081 --plain-access on
+  z box map nas photos 8081
+  z box map nas photos --plain-access on
+  z box unmap nas photos
+  z box allow nas localhost:8081
   z box unregister desk
   z box unregister k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/desk
-  z box service install ;;
+  z box install ;;
 c)
   z login https://tunnel.example.org --name lab
   z whoami
@@ -71,7 +78,10 @@ c)
   echo; echo "# on the box"
   z box register
   z box mapping list
-  z box mapping add nas photos 8081 --plain-access on
+  z box map nas photos 8081
+  z box map nas photos --plain-access on
+  z box unmap nas photos
+  z box allow desk localhost:8080
   z box unregister desk
   z box unregister desk@home
   z box service install ;;

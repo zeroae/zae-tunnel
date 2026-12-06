@@ -383,6 +383,8 @@ pub fn box_list_fq() {
             println!("{:<52} {:<8} {:<20} off", format!("{}/{t}", host(broker)), m, target);
         }
     }
+    println!("\nMay be mapped from elsewhere:");
+    println!("  tunnel.dev.zeroae.com/desk  localhost:8080, localhost:9000");
     println!("\n(a box knows a broker by its host alone, and has no default: a bare name works where only one tunnel here has it)");
 }
 
@@ -396,4 +398,10 @@ pub fn box_unregister_fq(tunnel: &str) {
     if let Some((t, b)) = box_find_fq(tunnel) {
         would(&format!("remove `{}/{t}` through its broker, then its keys from this box", host(b)));
     }
+}
+
+pub fn new_mapping_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
+    let b = resolve(g);
+    would(&format!("ask the broker to add mapping `{name}` -> {target} to `{}/{tunnel}`", shown(b)));
+    println!("       its box takes it only if someone there allowed {target}:  zae-tunnel box allow {tunnel} {target}");
 }

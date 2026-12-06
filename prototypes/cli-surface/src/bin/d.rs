@@ -22,6 +22,7 @@ const HELP: &str = "{about}
   \x1b[1mcreate\x1b[0m   Make a tunnel, and print the code that registers it on a box
   \x1b[1mdelete\x1b[0m   Remove a tunnel of yours
   \x1b[1mconnect\x1b[0m  Open ports of this machine that lead to a tunnel's mappings
+  \x1b[1mmap\x1b[0m      Add a mapping from here, where the tunnel's box allows its target
 
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mauth\x1b[0m     Sign in to brokers and out of them, and choose the default
@@ -76,6 +77,13 @@ enum C {
         #[arg(long, default_value = "127.0.0.1")]
         address: String,
     },
+    /// Add a mapping to a tunnel from here, through its broker, where its box allows the target
+    Map {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        name: String,
+        target: String,
+    },
     /// This box: the tunnels registered on it, their mappings and its agent
     #[command(subcommand, name = "box")]
     Box_(BoxC),
@@ -108,54 +116,44 @@ enum Auth {
 enum BoxC {
     /// Register a tunnel on this box with a one-use code, which it asks for
     Register,
-    /// Run the tunnels registered on this box, until stopped
-    Run,
-    /// List the tunnels of this box and their mappings
-    List,
     /// Remove a tunnel from this box, through its broker
     Unregister {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
     },
-    /// Decide what the tunnels of this box lead to
-    #[command(subcommand)]
-    Mapping(Mapping),
-    /// Start the agent when you log in, or undo that
-    #[command(subcommand)]
-    Service(Service),
-}
-
-#[derive(Subcommand)]
-enum Mapping {
-    /// Add a mapping to a tunnel of this box
-    Add {
+    /// List the tunnels of this box, their mappings and what may be mapped from elsewhere
+    List,
+    /// Add a mapping to a tunnel of this box, or change one
+    Map {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
-        target: String,
-        #[arg(long, value_name = "on|off")]
-        plain_access: Option<Switch>,
-    },
-    /// Change a mapping's target, or its plain access
-    Set {
-        #[arg(value_name = "[BROKER/]TUNNEL")]
-        tunnel: String,
-        name: String,
+        /// Where it leads, as in 8080 or 192.168.1.10:22. Needed for a new mapping
         target: Option<String>,
+        /// Let a plain session reach it, with no encryption and no grant
         #[arg(long, value_name = "on|off")]
         plain_access: Option<Switch>,
     },
     /// Remove a mapping
-    Remove {
+    Unmap {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
     },
-}
-
-#[derive(Subcommand)]
-enum Service {
+    /// Let a tunnel's owner map a target of this box from elsewhere, or no longer
+    Allow {
+        #[arg(value_name = "[BROKER/]TUNNEL")]
+        tunnel: String,
+        target: String,
+        /// Take the target off the list instead
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Run the tunnels registered on this box, until stopped
+    Run,
+    /// Start the agent now, and whenever you log in
     Install,
+    /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
 }
 
@@ -200,6 +198,11 @@ fn main() {
             };
             connect(&at(b), &address, &parsed)
         }
+        C::Map { tunnel, name, target } => {
+            let (b, t) = qualified(&tunnel);
+            let g = at(b);
+            new_mapping_remote(&g, &t, &name, &target)
+        }
         C::Box_(BoxC::Register) => register(),
         C::Box_(BoxC::Run) => {
             println!("would: run every tunnel registered on this box, of every broker, until stopped:");
@@ -207,16 +210,20 @@ fn main() {
         }
         C::Box_(BoxC::List) => box_list_fq(),
         C::Box_(BoxC::Unregister { tunnel }) => box_unregister_fq(&tunnel),
-        C::Box_(BoxC::Mapping(Mapping::Add { tunnel, name, target, plain_access })) => {
-            box_act(&tunnel, &format!("add mapping `{name}` -> {target}{} to", plain(plain_access)))
-        }
-        C::Box_(BoxC::Mapping(Mapping::Set { tunnel, name, target, plain_access })) => box_act(
+        C::Box_(BoxC::Map { tunnel, name, target, plain_access }) => box_act(
             &tunnel,
-            &format!("change mapping `{name}`{}{} of", target.map(|t| format!(" to lead to {t}")).unwrap_or_default(), plain(plain_access)),
+            &match target {
+                Some(t) => format!("lead mapping `{name}` to {t}{} (adding it if new), in", plain(plain_access)),
+                None => format!("change mapping `{name}`{} of", plain(plain_access)),
+            },
         ),
-        C::Box_(BoxC::Mapping(Mapping::Remove { tunnel, name })) => box_act(&tunnel, &format!("remove mapping `{name}` from")),
-        C::Box_(BoxC::Service(Service::Install)) => service(true),
-        C::Box_(BoxC::Service(Service::Uninstall)) => service(false),
+        C::Box_(BoxC::Unmap { tunnel, name }) => box_act(&tunnel, &format!("remove mapping `{name}` from")),
+        C::Box_(BoxC::Allow { tunnel, target, remove }) => box_act(
+            &tunnel,
+            &if remove { format!("no longer let the owner map {target} from elsewhere, for") } else { format!("let the owner map {target} from elsewhere, for") },
+        ),
+        C::Box_(BoxC::Install) => service(true),
+        C::Box_(BoxC::Uninstall) => service(false),
     }
 }
 
