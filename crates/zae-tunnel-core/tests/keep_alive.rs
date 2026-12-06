@@ -491,11 +491,15 @@ fn every_stream_ends_when_the_session_is_gone() {
 
             let streams = [first, others[0], others[1]];
             let (ended, lost) = core.events.split_last().unwrap();
-            assert_eq!(lost, streams.map(Event::SessionLost));
-            assert!(
-                matches!(ended, Event::Ended(Error::Session(_))),
-                "{ended:?}"
-            );
+            let Event::Ended(error @ Error::Session(_)) = ended else {
+                panic!("{ended:?}");
+            };
+            let error = error.clone();
+            let lost_with = |stream| Event::SessionLost {
+                stream,
+                error: error.clone(),
+            };
+            assert_eq!(lost, streams.map(lost_with));
             assert_eq!((core.outgoing.len(), core.next_call), (0, None));
             // What came in before can still be read, and nothing can be written.
             assert_eq!(core.write(now, first, b"more"), Err(CallError::NoChannel));
@@ -836,8 +840,13 @@ fn a_stream_that_was_reset_is_not_lost_with_the_session() {
     cores.client.events.clear();
 
     cores.client.handle(now, Input::Lost);
-    let ended = Event::Ended(Error::Session(session::Error::Lost));
-    let lost = others.map(Event::SessionLost).into_iter();
+    let error = Error::Session(session::Error::Lost);
+    let ended = Event::Ended(error.clone());
+    let lost_with = |stream| Event::SessionLost {
+        stream,
+        error: error.clone(),
+    };
+    let lost = others.map(lost_with).into_iter();
     let expected: Vec<_> = lost.chain([ended]).collect();
     assert_eq!(cores.client.events, expected);
 }

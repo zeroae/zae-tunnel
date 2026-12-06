@@ -246,6 +246,19 @@ test("a stream whose session is gone ends with session lost, and the next connec
   assert.equal(deployment.asked["/sessions"].length, 2);
 });
 
+test("a stream whose tunnel is removed says that its session was terminated", async (t) => {
+  const { deployment, client } = await ends(t);
+  const stream = await client.connect("home", "echo");
+  assert.deepEqual(await echo(stream, Buffer.from("one")), Buffer.from("one"));
+
+  deployment.terminateSessions();
+
+  await assert.rejects(rest(stream), {
+    name: "session lost",
+    message: "the session was terminated in AWS",
+  });
+});
+
 test("the agent's refusals and the broker's errors reach the caller by their names", async (t) => {
   const { deployment, client } = await ends(t);
 

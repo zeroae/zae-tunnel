@@ -155,7 +155,8 @@ export type CoreEvent =
   | { type: "writable"; stream: number }
   | { type: "reset"; stream: number }
   | { type: "refused"; stream: number; reason: RefusalName }
-  | { type: "session_lost"; stream: number }
+  /** The session ended, and the stream with it, for the reason the `ended` after it gives. */
+  | { type: "session_lost"; stream: number; why: string }
   | { type: "reconnect" }
   | {
       type: "ended";

@@ -643,9 +643,8 @@ impl State {
             Event::Readable(stream) | Event::Writable(stream) => (stream, None),
             Event::Reset(stream) => (stream, Some(StreamError::Reset)),
             Event::Refused { stream, reason } => (stream, Some(StreamError::Refused(reason))),
-            Event::SessionLost(stream) => {
-                let why = StreamError::Lost("the session is gone".into());
-                (stream, Some(why))
+            Event::SessionLost { stream, error } => {
+                (stream, Some(StreamError::Lost(error.to_string())))
             }
         };
         if let Some(slot) = self.streams.get_mut(&stream) {

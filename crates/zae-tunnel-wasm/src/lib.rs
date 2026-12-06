@@ -181,8 +181,9 @@ impl Core {
             Event::Refused { stream, reason } => {
                 json!({"type": "refused", "stream": self.number(stream), "reason": reason})
             }
-            Event::SessionLost(stream) => {
-                json!({"type": "session_lost", "stream": self.number(stream)})
+            Event::SessionLost { stream, error } => {
+                let stream = self.number(stream);
+                json!({"type": "session_lost", "stream": stream, "why": error.to_string()})
             }
             Event::Reconnect => json!({"type": "reconnect"}),
             Event::Ended(error) => ended(&error),
