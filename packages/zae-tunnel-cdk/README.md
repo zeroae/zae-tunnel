@@ -58,6 +58,7 @@ All are optional.
 | `sessionStartLimit`           | How many sessions an owner starts in a day: 200, or up to 5000                      |
 | `deploymentSessionStartLimit` | How many sessions the deployment starts in a day: 1000, or up to 5000               |
 | `grantLife`                   | How long a grant lives: an hour, or less in whole minutes                           |
+| `signInLife`                  | How long a person's sign-in lasts: 30 days, or from an hour to 3650 days            |
 | `lowestAgentVersion`          | The lowest version of the agent it accepts, as `0.1.0`: what this release needs     |
 | `disposable`                  | `true` for a deployment meant to be thrown away                                     |
 | `roleNameFormat`              | The format of role names, such as `PowerUserPB-{name}`                              |
@@ -65,6 +66,14 @@ All are optional.
 | `permissionsBoundary`         | The boundary of both roles. It has to allow what the roles do, `iam:PassRole` too   |
 
 In a format, `{name}` is the construct's own name for the role or policy: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. A role's name has at most 64 characters.
+
+### How long a sign-in lasts
+
+`signInLife` is how long a person's sign-in lasts: the life of the refresh token that the app client gives, in whole minutes. Left out, the app client keeps the user pool's own, 30 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
+
+It is also how long a listener that a person saved on a machine keeps working with nobody there. The machine's agent opens the listener's sessions with that person's sign-in, so when it runs out the listener stops, and the agent says that it needs a sign-in until the person signs in again on that machine. A device's own tunnels do not stop, since a device holds a key of its own.
+
+A shorter life ends a lost laptop's access sooner, and asks everyone to sign in more often; a longer one keeps saved listeners working longer unattended.
 
 ### Domain names
 
