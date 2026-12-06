@@ -103,7 +103,7 @@ Only TerminateSession, or the agent's `Terminating` on a data channel (fact 7), 
 
 **Beyond AWS's documentation.** [Session Manager's idle timeout](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) ends a session after 20 minutes with no activity, by default; it ended none of these, and the page does not say what counts as activity where the agent holds no channel. [ResumeSession](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_ResumeSession.html) says nothing of a resume where the agent holds no channel, and [deregistering a managed node](https://docs.aws.amazon.com/systems-manager/latest/userguide/fleet-manager-deregister-hybrid-nodes.html) nothing of its sessions.
 
-**Relied on by** `Server::end` in `crates/zae-tunnel-agent/src/server.rs`, which says what becomes of a session that it could not tell AWS of: past its attempts, as in run B, or where a send that the machine took never reached AWS, as in run A.
+**Relied on by** `Server::end` in `crates/zae-tunnel-agent/src/server.rs`, which says what becomes of a session that it could not tell AWS of: past its attempts, as in run B, or where a send that the machine took never reached AWS, as in run A. And by the comments that say what ends a session that nothing crosses and that no client can have ended: in the native client and the npm package (`crates/zae-tunnel-client/src/session.rs`, `packages/zae-tunnel/src/session.ts`), the broker's `over` (`crates/zae-tunnel-broker/src/sessions.rs`) and its record of a start whose outcome nobody knows (`SessionRecord` in `crates/zae-tunnel-types/src/record.rs`): its agent ends it, as fact 1 says, and AWS does not.
 
 ## Not measured
 
