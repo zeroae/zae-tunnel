@@ -64,7 +64,8 @@ export async function activated(activationId) {
  * made, in Unix milliseconds (`earlierRuns` in parts.mjs sorts them). AWS's command line
  * gives a date in its own words, with the machine's offset and six digits of a second
  * ("2026-12-06T01:43:29.610000-05:00", aws-cli 2.41.0, describe-activations, 2026-12-06),
- * which `Date.parse` reads.
+ * which `Date.parse` reads. A node's `RegistrationDate` and `ActivationId` are those of
+ * AWS's API reference, InstanceInformation; no node was there to measure them on.
  */
 export async function leftovers() {
   const nodes = await aws([
