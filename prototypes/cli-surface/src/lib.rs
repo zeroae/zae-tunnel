@@ -352,15 +352,15 @@ pub fn status_fq() {
 
 pub fn tunnels_fq(only: Option<&str>) {
     let only = only.map(find);
-    println!("  {:<30} {:<8} {:<5} MAPPINGS", "TUNNEL", "STATE", "HERE");
+    println!("  {:<30} {:<8} {:<5} SERVICES", "TUNNEL", "STATE", "HERE");
     for b in BROKERS {
         if only.is_some_and(|o| o.name != b.name) {
             continue;
         }
-        for (tunnel, online, mappings) in b.tunnels {
+        for (tunnel, online, services) in b.tunnels {
             let mark = if b.name == DEFAULT { "*" } else { " " };
             let state = if *online { "online" } else { "offline" };
-            let names: Vec<&str> = mappings.iter().map(|m| m.0).collect();
+            let names: Vec<&str> = services.iter().map(|m| m.0).collect();
             let here = if ON_BOX.iter().any(|(t, x)| t == tunnel && *x == b.name) { "yes" } else { "-" };
             println!("{mark} {:<30} {:<8} {:<5} {}", format!("{}/{tunnel}", shown(b)), state, here, names.join(", "));
         }
@@ -393,14 +393,14 @@ fn box_find_fq(given: &str) -> Option<(&'static str, &'static Broker)> {
 }
 
 pub fn box_list_fq() {
-    println!("{:<52} {:<8} {:<20} PLAIN ACCESS", "TUNNEL", "MAPPING", "TARGET");
+    println!("{:<52} {:<8} {:<20} PLAIN ACCESS", "TUNNEL", "SERVICE", "TARGET");
     for (t, b) in ON_BOX {
         let broker = find(b);
         for (m, target) in broker.tunnels.iter().find(|x| x.0 == *t).unwrap().2 {
             println!("{:<52} {:<8} {:<20} off", format!("{}/{t}", host(broker)), m, target);
         }
     }
-    println!("\nMay be mapped from elsewhere:");
+    println!("\nMay be exposed from elsewhere:");
     println!("  tunnel.dev.zeroae.com/desk  localhost:8080, localhost:9000");
     println!("\n(listed with no sign-in: a box knows its tunnels' brokers by their hosts)");
 }
@@ -417,15 +417,15 @@ pub fn box_unregister_fq(tunnel: &str) {
     }
 }
 
-pub fn new_mapping_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
+pub fn new_service_remote(g: &Globals, tunnel: &str, name: &str, target: &str) {
     let b = resolve(g);
-    would(&format!("ask the broker to add mapping `{name}` -> {target} to `{}/{tunnel}`", shown(b)));
+    would(&format!("ask the broker to expose service `{name}` -> {target} of `{}/{tunnel}`", shown(b)));
     println!("       its box takes it only if someone there allowed {target}:  zae-tunnel allow {tunnel} {target}");
 }
 
-pub fn remove_mapping_remote(g: &Globals, tunnel: &str, name: &str) {
+pub fn remove_service_remote(g: &Globals, tunnel: &str, name: &str) {
     let b = resolve(g);
-    would(&format!("ask the broker to remove mapping `{name}` from `{}/{tunnel}`", shown(b)));
+    would(&format!("ask the broker to remove service `{name}` from `{}/{tunnel}`", shown(b)));
 }
 
 pub fn kept() {
@@ -482,16 +482,16 @@ pub fn here(given: &str) -> Result<Option<String>, ()> {
 
 pub fn list_short(only: Option<&str>) {
     let only = only.map(find);
-    println!("  {:<52} {:<8} {:<5} MAPPINGS", "TUNNEL", "STATE", "HERE");
+    println!("  {:<52} {:<8} {:<5} SERVICES", "TUNNEL", "STATE", "HERE");
     for b in BROKERS {
         if only.is_some_and(|o| o.name != b.name) {
             continue;
         }
-        for (tunnel, online, mappings) in b.tunnels {
+        for (tunnel, online, services) in b.tunnels {
             let mark = if b.name == DEFAULT { "*" } else { " " };
             let state = if *online { "online" } else { "offline" };
             let here = if ON_BOX.iter().any(|(t, x)| t == tunnel && *x == b.name) { "yes" } else { "-" };
-            let names: Vec<String> = mappings
+            let names: Vec<String> = services
                 .iter()
                 .map(|m| match (b.name, *tunnel, m.0) {
                     ("work", "desk", "db") => "db (:5432)".to_string(),
@@ -509,7 +509,7 @@ pub fn list_short(only: Option<&str>) {
 pub fn show(given: &str) {
     let (broker, name) = qualified(given);
     let b = find(broker.as_deref().unwrap_or(DEFAULT));
-    let Some((_, online, mappings)) = b.tunnels.iter().find(|t| t.0 == name) else {
+    let Some((_, online, services)) = b.tunnels.iter().find(|t| t.0 == name) else {
         eprintln!("error: no such tunnel `{name}` at {}", host(b));
         std::process::exit(1)
     };
@@ -517,8 +517,8 @@ pub fn show(given: &str) {
     println!("{}/{name}", host(b));
     println!("  {}, {}", if *online { "online" } else { "offline" }, if here { "registered on this machine" } else { "registered on another machine" });
     println!("  owner: {}\n", b.person);
-    println!("  {:<8} {:<20} {:<13} LISTENS HERE AT", "MAPPING", "TARGET", "PLAIN ACCESS");
-    for (m, target) in *mappings {
+    println!("  {:<8} {:<20} {:<13} LISTENS HERE AT", "SERVICE", "TARGET", "PLAIN ACCESS");
+    for (m, target) in *services {
         let listens = match (b.name, name.as_str(), *m) {
             ("work", "desk", "db") => "127.0.0.1:5432, saved: listening, no session",
             ("home", "nas", "files") => "127.0.0.1:4450, saved: sign-in needed (`zae-tunnel login`)",
@@ -527,9 +527,9 @@ pub fn show(given: &str) {
         println!("  {:<8} {:<20} {:<13} {}", m, target, if here { "off" } else { "?" }, listens);
     }
     if here {
-        println!("\n  Its owner may map from elsewhere: localhost:8080, localhost:9000   (`allow`, `disallow`)");
+        println!("\n  Its owner may expose from elsewhere: localhost:8080, localhost:9000   (`allow`, `disallow`)");
     } else {
-        println!("\n  (plain access, and what may be mapped from elsewhere, are known at its box alone)");
+        println!("\n  (plain access, and what may be exposed from elsewhere, are known at its box alone)");
     }
 }
 

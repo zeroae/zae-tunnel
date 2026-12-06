@@ -66,3 +66,6 @@ Shape E is D under four command groups, to compare: `tunnel`, `mapping`, `auth`,
 Each command does what it does in D; `map` and `unmap` are `mapping add` and `mapping remove`.
 
 D and E have no `ZAE_TUNNEL_BROKER`: a full name says the broker, and `switch` the default.
+
+D and E say "service" where the glossary says "mapping", to try the word: `expose` and
+`unexpose` in D, the `service` group in E. Shapes A to C still say "mapping".

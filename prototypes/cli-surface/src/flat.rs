@@ -19,17 +19,17 @@ const HELP: &str = "{about}
 
 \x1b[1;4mTunnels:\x1b[0m
   \x1b[1mlist\x1b[0m        List your tunnels at every broker, and those registered on this machine
-  \x1b[1mshow\x1b[0m        Show one tunnel in full: its mappings, their targets and what listens here
+  \x1b[1mshow\x1b[0m        Show one tunnel in full: its services, their targets and what listens here
   \x1b[1mcreate\x1b[0m      Make a tunnel, and register it on a box with a one-use code
   \x1b[1mdelete\x1b[0m      Remove a tunnel
 
-\x1b[1;4mMappings:\x1b[0m
-  \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's mappings
+\x1b[1;4mServices:\x1b[0m
+  \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's services
   \x1b[1mdisconnect\x1b[0m  Forget a saved listener, and close its port
-  \x1b[1mmap\x1b[0m         Add a mapping to a tunnel, or change one
-  \x1b[1munmap\x1b[0m       Remove a mapping
-  \x1b[1mallow\x1b[0m       On a tunnel's box: let its owner map a target from elsewhere
-  \x1b[1mdisallow\x1b[0m    On a tunnel's box: let its owner map that target no more
+  \x1b[1mexpose\x1b[0m      Add a service to a tunnel, or change one
+  \x1b[1munexpose\x1b[0m    Remove a service
+  \x1b[1mallow\x1b[0m       On a tunnel's box: let its owner expose a target from elsewhere
+  \x1b[1mdisallow\x1b[0m    On a tunnel's box: let its owner expose that target no more
 
 \x1b[1;4mSign-in:\x1b[0m
   \x1b[1mlogin\x1b[0m       Sign in to a broker through your browser
@@ -84,7 +84,7 @@ enum C {
         /// Of this broker alone
         broker: Option<String>,
     },
-    /// Show one tunnel in full: its mappings, their targets and what listens here
+    /// Show one tunnel in full: its services, their targets and what listens here
     Show {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
@@ -114,13 +114,13 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
     },
-    /// Open ports of this machine that lead to a tunnel's mappings, until stopped
+    /// Open ports of this machine that lead to a tunnel's services, until stopped
     Connect {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
-        /// MAPPING, or MAPPING:PORT for a port of your choice. None: every mapping
-        #[arg(value_name = "MAPPING[:PORT]")]
-        mappings: Vec<String>,
+        /// SERVICE, or SERVICE:PORT for a port of your choice. None: every service
+        #[arg(value_name = "SERVICE[:PORT]")]
+        services: Vec<String>,
         /// The address to listen at
         #[arg(long, default_value = "127.0.0.1")]
         address: String,
@@ -136,7 +136,7 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         /// None: every saved listener of the tunnel
-        mappings: Vec<String>,
+        services: Vec<String>,
     },
     /// Run what this machine has, until stopped: its saved listeners and the tunnels registered on it
     Run,
@@ -144,36 +144,36 @@ and removes its keys. Anywhere else it asks the tunnel's broker, as you, and the
     Install,
     /// Stop the agent that `install` started, and remove all that it set
     Uninstall,
-    /// Add a mapping to a tunnel, or change one: at once on the tunnel's box, through the broker from elsewhere
-    #[command(long_about = "Add a mapping to a tunnel, or change one
+    /// Add a service to a tunnel, or change one: at once on the tunnel's box, through the broker from elsewhere
+    #[command(long_about = "Add a service to a tunnel, or change one
 
 On the box that the tunnel is registered on, this changes the box at once, and needs no sign-in.
 Anywhere else it asks the tunnel's broker, as you, and the box takes only a target that someone
 there allowed with `allow`. Plain access can be changed on the box alone.")]
-    Map {
+    Expose {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
-        /// Where it leads on the box, as in 8080 or 192.168.1.10:22. Needed for a new mapping
+        /// Where it leads on the box, as in 8080 or 192.168.1.10:22. Needed for a new service
         target: Option<String>,
         /// Let a plain session reach it, with no encryption and no grant. On the box alone
         #[arg(long, value_name = "on|off")]
         plain_access: Option<Switch>,
     },
-    /// Remove a mapping: at once on the tunnel's box, through the broker from elsewhere
-    Unmap {
+    /// Remove a service: at once on the tunnel's box, through the broker from elsewhere
+    Unexpose {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         name: String,
     },
-    /// On a tunnel's box: let its owner map a target of this box from elsewhere, or no longer
+    /// On a tunnel's box: let its owner expose a target of this box from elsewhere, or no longer
     Allow {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
         /// As in 8080 or 192.168.1.10:22
         target: String,
     },
-    /// On a tunnel's box: let its owner map that target from elsewhere no more
+    /// On a tunnel's box: let its owner expose that target from elsewhere no more
     Disallow {
         #[arg(value_name = "[BROKER/]TUNNEL")]
         tunnel: String,
@@ -206,7 +206,7 @@ pub fn run(args: Vec<String>) {
             let Some(tunnel) = tunnel else {
                 println!("Registration code: (not shown as pasted)");
                 println!("would: register the tunnel that the code names on this machine, at the broker that the code names");
-                println!("       no sign-in is needed. Next: `zae-tunnel map TUNNEL web 8080`, then `zae-tunnel run`");
+                println!("       no sign-in is needed. Next: `zae-tunnel expose TUNNEL web 8080`, then `zae-tunnel run`");
                 return;
             };
             if signed_out() {
@@ -218,7 +218,7 @@ pub fn run(args: Vec<String>) {
             let g = at(b);
             if here {
                 println!("would: ask the broker (as below) for a tunnel named `{t}`, and register it on this machine at once");
-                println!("       no code is shown. Next: `zae-tunnel map {t} web 8080`, then `zae-tunnel run`");
+                println!("       no code is shown. Next: `zae-tunnel expose {t} web 8080`, then `zae-tunnel run`");
                 whoami_fq(&g);
             } else {
                 new_tunnel(&g, &t)
@@ -237,12 +237,12 @@ pub fn run(args: Vec<String>) {
                 delete_tunnel(&at(b), &t)
             }
         },
-        C::Connect { tunnel, mappings, address, save, rate_cap: _ } => {
+        C::Connect { tunnel, services, address, save, rate_cap: _ } => {
             let (b, tunnel) = qualified(&tunnel);
-            let parsed: Vec<_> = if mappings.is_empty() {
+            let parsed: Vec<_> = if services.is_empty() {
                 vec![(tunnel.clone(), None, None)]
             } else {
-                mappings
+                services
                     .iter()
                     .map(|m| match m.split_once(':') {
                         Some((m, p)) => (tunnel.clone(), Some(m.to_string()), Some(p.to_string())),
@@ -256,8 +256,8 @@ pub fn run(args: Vec<String>) {
             }
             connect(&at(b), &address, &parsed, save);
         }
-        C::Disconnect { tunnel, mappings } => {
-            let which = if mappings.is_empty() { "every mapping".to_string() } else { mappings.join(", ") };
+        C::Disconnect { tunnel, services } => {
+            let which = if services.is_empty() { "every service".to_string() } else { services.join(", ") };
             println!("would: forget the saved listener of {which} of `{tunnel}`, and close its port");
         }
         C::Run => {
@@ -269,13 +269,13 @@ pub fn run(args: Vec<String>) {
         }
         C::Install => service(true),
         C::Uninstall => service(false),
-        C::Map { tunnel, name, target, plain_access } => match here(&tunnel) {
+        C::Expose { tunnel, name, target, plain_access } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
             Ok(Some(full)) => {
                 println!("[{full} is registered on this machine: changing it here, with no broker]");
                 match target {
-                    Some(t) => println!("would: lead mapping `{name}` of `{full}` to {t}{} adding it if new", plain(plain_access)),
-                    None => println!("would: change mapping `{name}` of `{full}`{}", plain(plain_access).trim_end_matches(',')),
+                    Some(t) => println!("would: expose `{name}` of `{full}`, leading to {t}{} adding it if new", plain(plain_access)),
+                    None => println!("would: change service `{name}` of `{full}`{}", plain(plain_access).trim_end_matches(',')),
                 }
             }
             Ok(None) => {
@@ -284,34 +284,34 @@ pub fn run(args: Vec<String>) {
                     std::process::exit(1);
                 }
                 let Some(target) = target else {
-                    eprintln!("error: say where the mapping leads, as in `map {tunnel} {name} 8080`");
+                    eprintln!("error: say where the service leads, as in `expose {tunnel} {name} 8080`");
                     std::process::exit(2)
                 };
                 let (b, t) = qualified(&tunnel);
                 println!("[{tunnel} is not registered on this machine: asking its broker]");
-                new_mapping_remote(&at(b), &t, &name, &target)
+                new_service_remote(&at(b), &t, &name, &target)
             }
         },
-        C::Unmap { tunnel, name } => match here(&tunnel) {
+        C::Unexpose { tunnel, name } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
             Ok(Some(full)) => {
                 println!("[{full} is registered on this machine: changing it here, with no broker]");
-                println!("would: remove mapping `{name}` from `{full}`");
+                println!("would: remove service `{name}` from `{full}`");
             }
             Ok(None) => {
                 let (b, t) = qualified(&tunnel);
                 println!("[{tunnel} is not registered on this machine: asking its broker]");
-                remove_mapping_remote(&at(b), &t, &name)
+                remove_service_remote(&at(b), &t, &name)
             }
         },
         C::Allow { tunnel, target } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
-            Ok(Some(full)) => println!("would: let the owner of `{full}` map {target} from elsewhere"),
+            Ok(Some(full)) => println!("would: let the owner of `{full}` expose {target} from elsewhere"),
             Ok(None) => not_here(&tunnel),
         },
         C::Disallow { tunnel, target } => match here(&tunnel) {
             Err(()) => std::process::exit(1),
-            Ok(Some(full)) => println!("would: let the owner of `{full}` map {target} from elsewhere no more"),
+            Ok(Some(full)) => println!("would: let the owner of `{full}` expose {target} from elsewhere no more"),
             Ok(None) => not_here(&tunnel),
         },
     }
@@ -326,6 +326,6 @@ fn plain(s: Option<Switch>) -> &'static str {
 }
 
 fn not_here(tunnel: &str) {
-    eprintln!("error: `{tunnel}` is not registered on this machine. Only someone at a tunnel's box says what may be mapped from elsewhere");
+    eprintln!("error: `{tunnel}` is not registered on this machine. Only someone at a tunnel's box says what may be exposed from elsewhere");
     std::process::exit(1)
 }

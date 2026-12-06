@@ -56,12 +56,12 @@ d)
   z connect desk db:5432 --save
   z connect desk web --save
   z disconnect desk db
-  z map laptop api localhost:8080
-  z unmap laptop api
-  z map laptop api --plain-access on
-  z map desk api 8080
-  z map nas photos 8081
-  z map k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
+  z expose laptop api localhost:8080
+  z unexpose laptop api
+  z expose laptop api --plain-access on
+  z expose desk api 8080
+  z expose nas photos 8081
+  z expose k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
   z delete laptop
   z delete desk
   z switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
@@ -71,10 +71,10 @@ d)
   export FAKE_SIGNED_OUT=1
   z create garage
   z create
-  z map nas photos 8081
-  z map nas photos --plain-access on
-  z unmap nas photos
-  z map desk api 8080
+  z expose nas photos 8081
+  z expose nas photos --plain-access on
+  z unexpose nas photos
+  z expose desk api 8080
   z allow nas localhost:8081
   z disallow nas localhost:8081
   z delete nas ;;
@@ -92,12 +92,12 @@ e)
   z tunnel connect desk db:5432 --save
   z tunnel connect desk web --save
   z tunnel disconnect desk db
-  z mapping add laptop api localhost:8080
-  z mapping remove laptop api
-  z mapping add laptop api --plain-access on
-  z mapping add desk api 8080
-  z mapping add nas photos 8081
-  z mapping add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
+  z service add laptop api localhost:8080
+  z service remove laptop api
+  z service add laptop api --plain-access on
+  z service add desk api 8080
+  z service add nas photos 8081
+  z service add k3j2x9a1bc.execute-api.us-east-1.amazonaws.com/nas photos 8081
   z tunnel delete laptop
   z tunnel delete desk
   z auth switch k3j2x9a1bc.execute-api.us-east-1.amazonaws.com
@@ -107,12 +107,12 @@ e)
   export FAKE_SIGNED_OUT=1
   z tunnel create garage
   z tunnel create
-  z mapping add nas photos 8081
-  z mapping add nas photos --plain-access on
-  z mapping remove nas photos
-  z mapping add desk api 8080
-  z mapping allow nas localhost:8081
-  z mapping disallow nas localhost:8081
+  z service add nas photos 8081
+  z service add nas photos --plain-access on
+  z service remove nas photos
+  z service add desk api 8080
+  z service allow nas localhost:8081
+  z service disallow nas localhost:8081
   z tunnel delete nas ;;
 c)
   z login https://tunnel.example.org --name lab

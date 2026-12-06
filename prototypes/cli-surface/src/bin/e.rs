@@ -1,5 +1,5 @@
 //! PROTOTYPE. Shape E: shape D's commands, each doing what it does there, under four
-//! command groups. `map` and `unmap` are `mapping add` and `mapping remove` here.
+//! command groups. `expose` and `unexpose` are `service add` and `service remove` here.
 use clap::{Arg, ArgAction, Command};
 use cli_surface_prototype::flat;
 
@@ -11,9 +11,9 @@ const GROUPS: &[(&str, &str, &[(&str, &str)])] = &[
         &[("list", "list"), ("show", "show"), ("create", "create"), ("delete", "delete"), ("connect", "connect"), ("disconnect", "disconnect")],
     ),
     (
-        "mapping",
-        "What a tunnel leads to on its box",
-        &[("add", "map"), ("remove", "unmap"), ("allow", "allow"), ("disallow", "disallow")],
+        "service",
+        "What a tunnel leads to on its box: each service is a name for one address there",
+        &[("add", "expose"), ("remove", "unexpose"), ("allow", "allow"), ("disallow", "disallow")],
     ),
     (
         "auth",
