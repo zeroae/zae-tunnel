@@ -73,6 +73,10 @@ pub struct Inner {
     pub keys_asked: usize,
     /// How many of those calls fail, from now.
     pub keys_fail: usize,
+    /// How many of the agent's further channels it fails, from now, once they connect.
+    pub channels_fail: usize,
+    /// How many of them it gives the agent, from now, and then loses at once.
+    pub channels_lost: usize,
     /// Nobody is at the other end of a session.
     pub unserved: bool,
     /// The number of the key that it signs with, and of those that it shows.
@@ -188,6 +192,8 @@ impl Ends {
             asked: Vec::new(),
             keys_asked: 0,
             keys_fail: 0,
+            channels_fail: 0,
+            channels_lost: 0,
             unserved: false,
             signs_with: 1,
             shows: vec![1],
@@ -352,8 +358,13 @@ impl Ends {
     /// The client's end of a session that somebody started without the broker, with a
     /// document that has these properties.
     pub async fn session_with(&self, properties: &[(&str, &str)]) -> WebSocket {
+        self.named_session_with(properties).await.1
+    }
+
+    /// The same, with the session's id, by which its client connects to it again.
+    pub async fn named_session_with(&self, properties: &[(&str, &str)]) -> (String, WebSocket) {
         self.documents_say(properties);
-        self.stranger().await
+        self.named_stranger().await
     }
 
     /// The document of each session that is started from now on has these properties.
@@ -364,8 +375,10 @@ impl Ends {
     }
 
     async fn stranger(&self) -> WebSocket {
-        let address = self.state().streams.unwrap();
-        let connection = TcpStream::connect(address).await.unwrap();
+        self.named_stranger().await.1
+    }
+
+    async fn named_stranger(&self) -> (String, WebSocket) {
         // Each is a session of its own, which the stand-in does not take for another's
         // further connection.
         static STARTED: AtomicU64 = AtomicU64::new(0);
@@ -373,7 +386,16 @@ impl Ends {
             "session-of-a-stranger-{}",
             STARTED.fetch_add(1, Ordering::Relaxed)
         );
-        let url = self.state().stream(&session);
+        let socket = self.connect_to(&session).await;
+        (session, socket)
+    }
+
+    /// A connection to a session's stream, which the agent of a session it serves takes
+    /// for its next.
+    pub async fn connect_to(&self, session: &str) -> WebSocket {
+        let address = self.state().streams.unwrap();
+        let connection = TcpStream::connect(address).await.unwrap();
+        let url = self.state().stream(session);
         let opened = tokio_tungstenite::client_async(url, connection).await;
         WebSocket::client(opened.unwrap().0.into_inner()).await
     }
@@ -563,12 +585,31 @@ impl Broker {
         let (connections, next) = mpsc::unbounded_channel();
         connections.send(socket).unwrap_or_else(|_| unreachable!());
         let next = Arc::new(AsyncMutex::new(next));
+        let broker = self.clone();
         let open = move |_| {
-            let next = next.clone();
+            let (next, broker) = (next.clone(), broker.clone());
             async move {
                 let socket = next.lock().await.recv().await;
                 let gone = zae_tunnel_agent::Error::Unreachable("it is over".into());
                 let socket = socket.ok_or(gone)?;
+                let lost = {
+                    let mut state = broker.state();
+                    if state.channels_fail > 0 {
+                        state.channels_fail -= 1;
+                        let failed = zae_tunnel_agent::Error::Unreachable("it failed".into());
+                        return Err(failed);
+                    }
+                    let lost = state.channels_lost > 0;
+                    if lost {
+                        state.channels_lost -= 1;
+                        state.drops.send_modify(|drops| *drops += 1);
+                    }
+                    lost
+                };
+                if lost {
+                    // Its connection is gone before the agent sends anything on it.
+                    sleep(Duration::from_millis(50)).await;
+                }
                 Ok((socket, "the-agents-token".to_owned()))
             }
         };

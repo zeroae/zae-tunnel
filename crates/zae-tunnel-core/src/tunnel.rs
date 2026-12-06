@@ -190,6 +190,9 @@ pub struct Settings {
     /// the agent then ends it and tells AWS, and a client no longer resumes it, and opens
     /// another session on its next connection. AWS does not end a session whose client is
     /// gone while the agent holds its channel: `docs/research/2026-12-04-aws-session-behaviour.md`.
+    /// The agent keeps a plain session as long, and no longer (the owner, 2026-12-05, on
+    /// #105): AWS's client says nothing while it carries nothing, so the agent cannot tell
+    /// one that is quiet from one that is gone.
     pub away: Duration,
     /// How long the client has, from when it is heard after a mapping's grant ran out, to
     /// give a fresh one before the agent closes the mapping's streams. They move nothing

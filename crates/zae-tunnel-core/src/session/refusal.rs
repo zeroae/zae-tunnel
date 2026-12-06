@@ -1,4 +1,5 @@
-//! The close of a session that an agent does not serve.
+//! The close of a session: one that an agent does not serve, or one that it ends on a channel
+//! opened only for that.
 
 use super::{
     Frame,
@@ -62,6 +63,26 @@ impl Refusal {
             terminating: terminating(now, session_id, random),
         }
     }
+}
+
+/// What an agent sends first on another channel of a session that it serves, opened with
+/// `token` for the client id that it has had all along. It is all that comes first on
+/// such a channel, as AWS's agent sends on one, and AWS takes it
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 7).
+pub fn reopening(
+    instance_id: &str,
+    client_id: &str,
+    token: &str,
+    random: &mut impl FnMut(&mut [u8]),
+) -> Frame {
+    Frame::Text(json::write(&OpenDataChannel {
+        message_schema_version: "1.0",
+        request_id: Id::new(random).to_string(),
+        token_value: token,
+        client_instance_id: Some(instance_id),
+        client_id: client_id.to_owned(),
+        client_version: None,
+    }))
 }
 
 /// What an agent sends on a session's channel to end a session, whether or not it served

@@ -32,7 +32,7 @@ use zae_tunnel_core::{
 };
 
 use crate::{
-    Frame, Incoming, Turn, WebSocket,
+    Frame, Incoming, Reconnects, Turn, WebSocket,
     carry::{Local, copy},
     driver::{self, Link, STEP, now, random},
 };
@@ -59,17 +59,25 @@ trait Carried {
     fn disconnected(&mut self);
 }
 
-/// Carries a session until there is something to act on. It may be dropped before, and
-/// called again.
-async fn next<C: Carried>(core: &mut C, wake: &Notify, socket: &mut WebSocket) -> C::Happened {
-    let mut connected = true;
+/// Carries a session until there is something to act on, over the WebSocket there is, or
+/// with none while another is asked for. It may be dropped before, and called again.
+async fn next<C: Carried>(
+    core: &mut C,
+    wake: &Notify,
+    mut socket: Option<&mut WebSocket>,
+) -> C::Happened {
+    let mut connected = socket.is_some();
     loop {
         let woken = wake.notified();
         let now = now();
         let mut until = STEP;
-        while !connected || socket.has_room() {
+        while !connected || socket.as_deref().is_none_or(WebSocket::has_room) {
             match core.poll(now) {
-                Out::Send(frame) if connected => socket.put(frame),
+                Out::Send(frame) if connected => {
+                    if let Some(socket) = socket.as_deref_mut() {
+                        socket.put(frame);
+                    }
+                }
                 Out::Send(_) => {}
                 Out::Happened(happened) => return happened,
                 Out::Wait(at) => {
@@ -83,16 +91,23 @@ async fn next<C: Carried>(core: &mut C, wake: &Notify, socket: &mut WebSocket) -
         tokio::select! {
             () = woken => {}
             () = sleep(until.min(STEP)) => {}
-            turn = socket.turn(), if connected => match turn {
+            turn = turn(socket.as_deref_mut()), if connected => match turn {
                 Turn::Incoming(Incoming::Message(message)) => core.message(message),
                 Turn::Incoming(Incoming::Closed) => lost = true,
                 Turn::Incoming(Incoming::Alive) | Turn::Sent => {}
             }
         }
-        if connected && (lost || socket.is_stuck()) {
+        if connected && (lost || socket.as_deref().is_some_and(WebSocket::is_stuck)) {
             core.disconnected();
             connected = false;
         }
+    }
+}
+
+async fn turn(socket: Option<&mut WebSocket>) -> Turn {
+    match socket {
+        Some(socket) => socket.turn().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -115,9 +130,16 @@ impl Arriving {
         self.0.handle(now(), input);
     }
 
-    /// Carries the session, until there is something to act on. It may be dropped before,
-    /// and called again.
-    pub async fn next(&mut self, socket: &mut WebSocket) -> arrival::Event {
+    /// For how long the client has not been heard, over whatever connections there were
+    /// meanwhile.
+    pub fn unheard(&mut self) -> Duration {
+        self.0.unheard(now())
+    }
+
+    /// Carries the session, until there is something to act on, over the WebSocket there
+    /// is, or with none while another is asked for. It may be dropped before, and called
+    /// again.
+    pub async fn next(&mut self, socket: Option<&mut WebSocket>) -> arrival::Event {
         next(&mut self.0, &Notify::new(), socket).await
     }
 
@@ -217,9 +239,21 @@ impl Driver {
         self.0.wake.notify_one();
     }
 
-    /// Carries the session, until there is something to act on. It may be dropped before,
-    /// and called again.
-    pub async fn next(&mut self, socket: &mut WebSocket) -> Happened {
+    /// For how long the other end has not been heard, over whatever connections there
+    /// were meanwhile.
+    pub fn unheard(&self) -> Duration {
+        self.0.state().session.unheard(now())
+    }
+
+    /// The id that the channels are asked for with.
+    pub fn client_id(&self) -> String {
+        self.0.state().session.client_id()
+    }
+
+    /// Carries the session, until there is something to act on, over the WebSocket there
+    /// is, or with none while another is asked for. It may be dropped before, and called
+    /// again.
+    pub async fn next(&mut self, socket: Option<&mut WebSocket>) -> Happened {
         let shared = self.0.clone();
         next(&mut &*shared, &shared.wake, socket)
             .await
@@ -230,6 +264,70 @@ impl Driver {
 impl Drop for Driver {
     fn drop(&mut self) {
         self.0.state().end();
+    }
+}
+
+/// Its caller knows how long a client may be away.
+impl Reconnects for Driver {
+    type Happened = Happened;
+
+    fn carry<'a>(
+        &'a mut self,
+        socket: Option<&'a mut WebSocket>,
+    ) -> impl Future<Output = Happened> + Send + 'a {
+        self.next(socket)
+    }
+
+    fn wants_another(happened: &Happened) -> bool {
+        matches!(happened, Happened::Reconnect)
+    }
+
+    fn is_away(&mut self) -> bool {
+        false
+    }
+
+    fn connected(&mut self, token: &str) {
+        self.handle(Input::Connected { token });
+    }
+
+    fn disconnected(&mut self) {
+        self.handle(Input::Disconnected);
+    }
+
+    fn lost(&mut self) {
+        self.handle(Input::Lost);
+    }
+}
+
+/// Its caller knows how long a client may be away.
+impl Reconnects for Arriving {
+    type Happened = arrival::Event;
+
+    fn carry<'a>(
+        &'a mut self,
+        socket: Option<&'a mut WebSocket>,
+    ) -> impl Future<Output = arrival::Event> + Send + 'a {
+        self.next(socket)
+    }
+
+    fn wants_another(happened: &arrival::Event) -> bool {
+        matches!(happened, arrival::Event::Reconnect)
+    }
+
+    fn is_away(&mut self) -> bool {
+        false
+    }
+
+    fn connected(&mut self, token: &str) {
+        self.handle(arrival::Input::Connected { token });
+    }
+
+    fn disconnected(&mut self) {
+        self.handle(arrival::Input::Disconnected);
+    }
+
+    fn lost(&mut self) {
+        self.handle(arrival::Input::Lost);
     }
 }
 

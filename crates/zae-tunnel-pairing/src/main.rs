@@ -75,7 +75,7 @@ async fn run() -> Result<std::convert::Infallible, String> {
     let mut carried = JoinSet::new();
     let ended = loop {
         tokio::select! {
-            happened = driver.next(&mut socket) => match happened {
+            happened = driver.next(Some(&mut socket)) => match happened {
                 Happened::Open => {
                     for connection in waiting.take().into_iter().flatten() {
                         if let Some(stream) = driver.open() {

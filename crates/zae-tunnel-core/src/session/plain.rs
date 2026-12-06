@@ -70,7 +70,7 @@ mod single;
 mod smux;
 mod version;
 
-use std::{collections::VecDeque, num::NonZeroU64};
+use std::{collections::VecDeque, num::NonZeroU64, time::Duration};
 
 use bytes::Bytes;
 
@@ -230,6 +230,15 @@ impl<R: FnMut(&mut [u8])> PlainSession<R> {
     /// The id of this end: see [`Session::client_id`].
     pub fn client_id(&self) -> String {
         self.session.client_id()
+    }
+
+    /// For how long the other end has not been heard, over whatever connections there
+    /// were meanwhile. A client of AWS's that keeps no smux alive says nothing while it
+    /// carries nothing, so that what is quiet for long may be there or gone: its agent
+    /// cannot tell.
+    pub fn unheard(&mut self, now: UnixMillis) -> Duration {
+        self.pass(now);
+        Duration::from_millis(self.session.unheard())
     }
 
     /// Opens a stream, which can be written to at once. `None` for an agent's, and

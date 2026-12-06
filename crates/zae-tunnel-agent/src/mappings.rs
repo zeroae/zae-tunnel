@@ -59,6 +59,15 @@ const THIS_BOX: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 ///
 /// Only a mapping with plain access is named, and only where one alone is. Nothing that a
 /// session says is connected to: that is the mapping's own target.
+///
+/// A plain session outlives a short drop of the box's network: the agent asks AWS for
+/// another channel, and the app's connections go on, as far as AWS's own client lets
+/// them. It loses what its app writes while its own channel is closed, and the session
+/// then carries nothing more (`docs/research/2026-12-04-aws-session-behaviour.md`, fact
+/// 7). It ends once its client has not been heard from for as long as a session with the
+/// tunnel layer may not be, 22 minutes unless the agent's settings say otherwise, and the
+/// agent tells AWS. AWS's own client says nothing while it carries nothing, so a session
+/// that carries nothing for that long ends too, as one whose client died does.
 #[derive(Debug)]
 pub struct OwnList {
     folder: PathBuf,

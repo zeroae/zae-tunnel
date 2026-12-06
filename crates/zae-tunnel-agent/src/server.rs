@@ -12,7 +12,7 @@ use tokio::{
     net::TcpStream,
     sync::{Mutex as AsyncMutex, watch},
     task::JoinSet,
-    time::{Instant, sleep, timeout},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use zae_tunnel_core::{
     grant::{Keys, Refusal},
@@ -20,7 +20,7 @@ use zae_tunnel_core::{
     tunnel::{self, Input, Role},
 };
 use zae_tunnel_native::{
-    Broker, Connection, NotReopened, Reopened, WebSocket,
+    Broker, Connection, LastChannel, NotReopened, Reopened, WebSocket,
     driver::{self, Driver, Happened, Link, Stream},
 };
 use zae_tunnel_types::{LocalTarget, Mappings};
@@ -31,6 +31,9 @@ use crate::{
     error::words,
     key::EncryptionKey,
 };
+
+/// Why the agent ends a session whose client it has not heard from for too long.
+pub(crate) const UNHEARD: &str = "its client was not heard from for too long";
 
 /// How long a connection to a mapping's target may take.
 const CONNECTING: Duration = Duration::from_secs(10);
@@ -136,9 +139,43 @@ impl Server {
         let (link, driver) = driver::session(role, self.settings.tunnel.clone());
         let (socket, token) = self.first_channel(&open, driver.client_id()).await?;
         driver.handle(Input::Connected { token: &token });
-        self.serve_tunnel(started.session_id, (link, driver), socket, &open, over)
+        let connection = self.connection(socket, &open, driver.client_id());
+        self.serve_tunnel(started.session_id, (link, driver), connection, over)
             .await;
         Ok(())
+    }
+
+    /// A session's channel, and the next that `open` gives where that is lost, asked for
+    /// with the id of the session's end.
+    pub(crate) fn connection<'a, O, F>(
+        &'a self,
+        socket: WebSocket,
+        open: &'a O,
+        client_id: String,
+    ) -> Connection<'a>
+    where
+        O: Fn(String) -> F + Send + Sync,
+        F: Future<Output = Result<(WebSocket, String), Error>> + Send + 'a,
+    {
+        let refused = Arc::new(Mutex::new(None));
+        Connection::new(socket, move |_| {
+            let opening = open(client_id.clone());
+            let refused = refused.clone();
+            async move { self.reopened(opening.await, &refused) }
+        })
+    }
+
+    /// When to look again at how long a session's client was not heard, which is now so
+    /// long. `None` once that is so long that the session is taken to be gone.
+    pub(crate) fn look_again(&self, unheard: Duration) -> Option<Instant> {
+        let away = self.settings.tunnel.away;
+        let left = away.checked_sub(unheard).filter(|left| !left.is_zero())?;
+        Some(Instant::now() + left.min(LOOK))
+    }
+
+    /// When first to look at how long a session's client was not heard.
+    pub(crate) fn first_look(&self) -> Instant {
+        Instant::now() + self.settings.tunnel.away.min(LOOK)
     }
 
     /// The session's first channel, tried a few times.
@@ -178,28 +215,18 @@ impl Server {
         }
     }
 
-    /// Serves a session with the tunnel layer until it ends, over the channel it has and
-    /// those that `open` gives after it.
-    pub(crate) async fn serve_tunnel<O, F>(
+    /// Serves a session with the tunnel layer until it ends, over the channel of its
+    /// connection and those after it.
+    pub(crate) async fn serve_tunnel(
         &self,
         session_id: String,
         // The link keeps the session, which ends when its client or AWS ends it.
         (_link, mut driver): (Link, Driver),
-        socket: WebSocket,
-        open: &O,
+        mut connection: Connection<'_>,
         over: impl Future<Output = ()> + Send,
-    ) where
-        O: Fn(String) -> F + Send + Sync,
-        F: Future<Output = Result<(WebSocket, String), Error>> + Send,
-    {
+    ) {
         let mut rate_cap = self.settings.configuration.rate_cap();
         driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));
-        let client_id = driver.client_id();
-        let refused = Mutex::new(None);
-        let mut connection = Connection::new(socket, |_| {
-            let opening = open(client_id.clone());
-            async { self.reopened(opening.await, &refused) }
-        });
         let mut over = pin!(over);
         let mut told = false;
 
@@ -208,15 +235,13 @@ impl Server {
         let mut asking: Option<Asking<'_>> = None;
         let mut streams = JoinSet::new();
         let mut open = false;
-        let away = sleep(self.settings.tunnel.away.min(LOOK));
+        let away = sleep_until(self.first_look());
         let mut away = pin!(away);
         let ended = loop {
             tokio::select! {
-                () = &mut away => match self.settings.tunnel.away.checked_sub(driver.unheard()) {
-                    Some(left) if !left.is_zero() => {
-                        away.as_mut().reset(Instant::now() + left.min(LOOK));
-                    }
-                    _ => break None,
+                () = &mut away => match self.look_again(driver.unheard()) {
+                    Some(at) => away.as_mut().reset(at),
+                    None => break None,
                 },
                 happened = connection.next(&mut driver) => match happened {
                     Happened::Event(tunnel::Event::Open { .. }) => {
@@ -256,39 +281,78 @@ impl Server {
         let over = matches!(&ended, Some(tunnel::Error::Session(error)) if is_over(error));
         let why = match &ended {
             Some(error) => words(&error.to_string()),
-            None => "its client was not heard from for too long".into(),
+            None => UNHEARD.into(),
         };
         self.say(match open {
             true => Event::SessionEnded(why),
             false => Event::SessionRefused(why),
         });
+        let client_id = driver.client_id();
         // The streams know, and have what came in.
         drop(driver);
-        self.end(&session_id, connection.into_socket(), over, streams)
+        self.end((&session_id, &client_id), connection, over, streams)
             .await;
     }
 
-    /// Ends a session, whose streams have what came in. AWS is told of it over its
-    /// channel, unless it is over or has none.
+    /// Ends a session, whose streams have what came in, and whose client id is the one its
+    /// channels were asked for with. Unless it is over, AWS is told of it over its channel,
+    /// or over another where it has none or that one fails, asked for as often as a
+    /// session's first channel is: nobody else tells AWS, which keeps it live meanwhile
+    /// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 1).
     pub(crate) async fn end(
         &self,
-        session_id: &str,
-        socket: Option<WebSocket>,
+        (session_id, client_id): (&str, &str),
+        mut connection: Connection<'_>,
         over: bool,
         mut streams: JoinSet<()>,
     ) {
         let drained = async { while streams.join_next().await.is_some() {} };
         let ended = async {
-            let Some(mut socket) = socket.filter(|_| !over) else {
+            if over {
                 return;
-            };
-            let frame = session::terminating(driver::now(), session_id, &mut driver::random);
-            if socket.send(frame).await.is_ok() {
-                sleep(self.settings.settle).await;
             }
-            socket.close().await;
+            let mut backoff = Backoff::new(self.settings.retry);
+            for attempt in 1..=ATTEMPTS {
+                match connection.last_channel().await {
+                    Ok(channel) => {
+                        if self.say_ended(channel, (session_id, client_id)).await {
+                            return;
+                        }
+                    }
+                    Err(NotReopened::Gone) => return,
+                    Err(NotReopened::NotNow) => {}
+                }
+                if attempt < ATTEMPTS {
+                    wait(backoff.next(self.settings.unreachable)).await;
+                }
+            }
         };
         tokio::join!(timeout(DRAINING, drained), ended).0.ok();
+    }
+
+    /// Tells AWS over a channel that a session ended, and whether it could. A channel
+    /// opened only for that is opened as any further one is first.
+    async fn say_ended(&self, channel: LastChannel, (session_id, client_id): (&str, &str)) -> bool {
+        let mut socket = match channel {
+            LastChannel::Carried(socket) => socket,
+            LastChannel::Opened { mut socket, token } => {
+                let open =
+                    session::reopening(&self.instance_id, client_id, &token, &mut driver::random);
+                if socket.send(open).await.is_err() {
+                    socket.close().await;
+                    return false;
+                }
+                sleep(self.settings.settle).await;
+                socket
+            }
+        };
+        let frame = session::terminating(driver::now(), session_id, &mut driver::random);
+        let told = socket.send(frame).await.is_ok();
+        if told {
+            sleep(self.settings.settle).await;
+        }
+        socket.close().await;
+        told
     }
 
     /// What came of asking for another channel, where `refused` says since when AWS has

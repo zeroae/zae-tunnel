@@ -5,14 +5,14 @@ use std::{future::Future, pin::pin};
 
 use tokio::{
     task::JoinSet,
-    time::{Instant, Interval, MissedTickBehavior, interval_at},
+    time::{Instant, Interval, MissedTickBehavior, interval_at, sleep_until},
 };
 use zae_tunnel_core::{
     arrival::{self, Speaks},
     session::{self, plain},
 };
 use zae_tunnel_native::{
-    WebSocket,
+    Connection, WebSocket,
     plain::{Arriving, Driver, Happened, Stream, carry},
 };
 use zae_tunnel_types::{LocalTarget, MappingName};
@@ -20,7 +20,7 @@ use zae_tunnel_types::{LocalTarget, MappingName};
 use crate::{
     AGENT_VERSION, Error, Event,
     error::words,
-    server::{Server, Started, connect, is_over},
+    server::{Server, Started, UNHEARD, connect, is_over},
 };
 
 impl Server {
@@ -47,60 +47,75 @@ impl Server {
             ..session::Settings::default()
         };
         let mut arriving = Arriving::new(role, settings);
-        let (mut socket, token) = self.first_channel(&open, arriving.client_id()).await?;
+        let (socket, token) = self.first_channel(&open, arriving.client_id()).await?;
         arriving.handle(arrival::Input::Connected { token: &token });
+        let mut connection = self.connection(socket, &open, arriving.client_id());
 
         let named = || self.list.plain_mapping(&started.properties);
         let mut look = self.looks();
+        let away = sleep_until(self.first_look());
+        let mut away = pin!(away);
         let mut over = pin!(over);
         let mapping = loop {
-            tokio::select! {
-                event = arriving.next(&mut socket) => match event {
+            let (why, ended_by_aws) = tokio::select! {
+                event = connection.next(&mut arriving) => match event {
                     arrival::Event::Speaks(Speaks::Plain) => break named(),
                     arrival::Event::Speaks(Speaks::Tunnel) => break None,
-                    arrival::Event::Reconnect => arriving.handle(arrival::Input::Lost),
+                    // The connection asks for another itself.
+                    arrival::Event::Reconnect => continue,
                     arrival::Event::Ended(error) => {
-                        self.say(Event::SessionRefused(words(&error.to_string())));
-                        let streams = JoinSet::new();
-                        self.end(&started.session_id, Some(socket), is_over(&error), streams)
-                            .await;
-                        return Ok(());
+                        let why = words(&error.to_string());
+                        (why, is_over(&error))
                     }
                 },
-                () = &mut over => {
-                    self.say(Event::SessionRefused("AWS ended it".into()));
-                    self.end(&started.session_id, Some(socket), true, JoinSet::new())
-                        .await;
-                    return Ok(());
-                }
+                () = &mut over => ("AWS ended it".into(), true),
+                () = &mut away => match self.look_again(arriving.unheard()) {
+                    Some(at) => {
+                        away.as_mut().reset(at);
+                        continue;
+                    }
+                    None => (UNHEARD.into(), false),
+                },
                 _ = look.tick() => if named().is_none() {
                     break None;
+                } else {
+                    continue;
                 }
-            }
+            };
+            self.say(Event::SessionRefused(why));
+            let ids = (started.session_id.as_str(), arriving.client_id());
+            self.end((ids.0, &ids.1), connection, ended_by_aws, JoinSet::new())
+                .await;
+            return Ok(());
         };
         match mapping {
             Some(mapping) => {
-                self.serve_plain(started, mapping, arriving.into_plain(), socket, over)
+                let plain = arriving.into_plain();
+                self.serve_plain(started, mapping, plain, connection, over)
                     .await;
             }
             // It waits no longer for a client to say what it has no grant for.
             None => {
                 let role = self.role(&started);
                 let tunnel = arriving.into_tunnel(role, self.settings.tunnel.clone());
-                self.serve_tunnel(started.session_id, tunnel, socket, &open, over)
+                self.serve_tunnel(started.session_id, tunnel, connection, over)
                     .await;
             }
         }
         Ok(())
     }
 
-    /// Serves a session with no tunnel layer for as long as its mapping has plain access.
+    /// Serves a session with no tunnel layer for as long as its mapping has plain access,
+    /// over the channel of its connection and those after it, and while its client is
+    /// heard from as often as one of a session with the tunnel layer has to be. AWS's
+    /// client of now says nothing while it carries nothing, so a client that is quiet for
+    /// that long is taken to be gone, as one that died is.
     async fn serve_plain(
         &self,
         started: Started,
         mapping: MappingName,
         mut driver: Driver,
-        mut socket: WebSocket,
+        mut connection: Connection<'_>,
         over: impl Future<Output = ()> + Send,
     ) {
         self.say(Event::PlainSessionOpen(mapping.as_str().to_owned()));
@@ -109,24 +124,30 @@ impl Server {
         let mut rate_cap = self.settings.configuration.rate_cap();
         driver.handle(plain::Input::RateCap(*rate_cap.borrow_and_update()));
         let mut streams = JoinSet::new();
+        let away = sleep_until(self.first_look());
+        let mut away = pin!(away);
         let mut over = pin!(over);
         let ended = loop {
             tokio::select! {
                 // AWS says that it ended.
-                () = &mut over => break Some(plain::Error::Session(session::Error::Lost)),
-                happened = driver.next(&mut socket) => match happened {
+                () = &mut over => break Ended::By(plain::Error::Session(session::Error::Lost)),
+                happened = connection.next(&mut driver) => match happened {
                     Happened::Opened(stream) => match target() {
                         Some(target) => {
                             streams.spawn(serve_stream(stream, target));
                         }
-                        None => break None,
+                        None => break Ended::NoPlainAccess,
                     },
-                    Happened::Open => {}
-                    Happened::Reconnect => driver.handle(plain::Input::Lost),
-                    Happened::Ended(error) => break Some(error),
+                    // The connection asks for another itself.
+                    Happened::Open | Happened::Reconnect => {}
+                    Happened::Ended(error) => break Ended::By(error),
+                },
+                () = &mut away => match self.look_again(driver.unheard()) {
+                    Some(at) => away.as_mut().reset(at),
+                    None => break Ended::Unheard,
                 },
                 _ = look.tick() => if target().is_none() {
-                    break None;
+                    break Ended::NoPlainAccess;
                 },
                 Ok(()) = rate_cap.changed() => {
                     driver.handle(plain::Input::RateCap(*rate_cap.borrow_and_update()));
@@ -135,14 +156,16 @@ impl Server {
             }
         };
         let why = match &ended {
-            Some(error) => words(&error.to_string()),
-            None => "its mapping has no plain access any more".into(),
+            Ended::By(error) => words(&error.to_string()),
+            Ended::NoPlainAccess => "its mapping has no plain access any more".into(),
+            Ended::Unheard => UNHEARD.into(),
         };
         self.say(Event::SessionEnded(why));
-        let over = matches!(&ended, Some(plain::Error::Session(error)) if is_over(error));
+        let over = matches!(&ended, Ended::By(plain::Error::Session(error)) if is_over(error));
+        let client_id = driver.client_id();
         // The streams know, and have what came in.
         drop(driver);
-        self.end(&started.session_id, Some(socket), over, streams)
+        self.end((&started.session_id, &client_id), connection, over, streams)
             .await;
     }
 
@@ -153,6 +176,14 @@ impl Server {
         looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         looks
     }
+}
+
+/// Why the agent ends a plain session.
+enum Ended {
+    By(plain::Error),
+    NoPlainAccess,
+    /// Its client was not heard from for too long.
+    Unheard,
 }
 
 /// Connects a stream to its session's mapping, and carries it until either closes it.
