@@ -29,15 +29,6 @@ use crate::{
 /// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
 const NODE_UNKNOWN: &str = "AccessDeniedException";
 
-/// What AWS calls its refusal of a request that is signed with a key that is not the one
-/// it has for the node. Measured with the key that the node had before AWS took another,
-/// on 2026-12-05, US Eastern, in `tests/recordings/key-not-taken.jsonl`, and written down
-/// in `docs/research/2026-12-04-aws-session-behaviour.md`, fact 6. AWS checks a signature
-/// against the one public key it has for the node, so a key it never took is such a key
-/// too; were it to answer such a key otherwise, the node keeps both keys, and asks with
-/// both, until AWS says so.
-const KEY_NOT_HELD: &str = "InvalidSignatureException";
-
 pub(crate) struct Node {
     service: Service,
     registration: Registration,
@@ -49,6 +40,9 @@ pub(crate) struct Node {
     new_key: AtomicBool,
     /// Whether AWS asked for a new key of it, with the credentials it gave last.
     asked: AtomicBool,
+    /// Whether AWS took the key it has and not the one it keeps beside it, the last time
+    /// it was asked with both, so that it is told of that one again.
+    not_taken: AtomicBool,
     /// What became of a key that AWS may have taken, once that is settled, which its
     /// tunnel tells.
     settled: Plain<Vec<Event>>,
@@ -102,6 +96,7 @@ impl Node {
             keys: Mutex::new(keys),
             new_key: AtomicBool::new(false),
             asked: AtomicBool::new(false),
+            not_taken: AtomicBool::new(false),
             settled: Plain::default(),
             broker,
             public_key: encryption_key.map_err(not_a_key)?.public(),
@@ -259,36 +254,27 @@ impl Node {
     }
 
     /// The role's credentials, asked for with the node's key. While the node has a key
-    /// that AWS may have taken in place of it, it asks with that one first, and keeps the
-    /// one that AWS takes.
+    /// that AWS may have taken in place of it, it asks with that one first, and keeps it
+    /// once AWS takes it. It never drops that key for an answer to it: AWS may take it
+    /// later (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 6), so where AWS
+    /// takes the other one, it is told of this one again.
     async fn role(&self, keys: &mut Keys) -> Result<Credentials, Error> {
-        let mut not_held = None;
-        if let Some(next) = &keys.next {
-            match self.role_with(next).await {
-                Ok(credentials) => {
-                    keys.current = keys.next.take().expect("it is there");
-                    self.keep_or_settle_later(keys);
-                    self.unknown.store(false, Ordering::Relaxed);
-                    self.settle(Event::KeyChanged);
-                    return Ok(credentials);
-                }
-                Err(refusal) if refusal.is(KEY_NOT_HELD) => {
-                    not_held = Some(refusal);
-                }
-                // It may be that AWS has it, and did not say so this time.
-                Err(_) => {}
-            }
+        if let Some(next) = &keys.next
+            && let Ok(credentials) = self.role_with(next).await
+        {
+            keys.current = keys.next.take().expect("it is there");
+            self.keep_or_settle_later(keys);
+            self.unknown.store(false, Ordering::Relaxed);
+            self.settle(Event::KeyChanged);
+            return Ok(credentials);
         }
         let answer = self.role_with(&keys.current).await;
         let unknown = answer
             .as_ref()
             .is_err_and(|refusal| refusal.is(NODE_UNKNOWN));
         self.unknown.store(unknown, Ordering::Relaxed);
-        // AWS does not have the one, and has the other.
-        if let (Ok(_), Some(refusal)) = (&answer, not_held) {
-            keys.next = None;
-            self.keep_or_settle_later(keys);
-            self.settle(Event::KeyNotChanged(refusal));
+        if answer.is_ok() && keys.next.is_some() {
+            self.not_taken.store(true, Ordering::Relaxed);
         }
         answer
     }
@@ -332,29 +318,41 @@ impl Node {
     /// credentials that are due.
     pub(crate) async fn change_key(&self) -> Option<Event> {
         let forced = self.new_key.swap(false, Ordering::Relaxed);
-        if !self.asked.swap(false, Ordering::Relaxed) && !forced {
+        let asked = self.asked.swap(false, Ordering::Relaxed);
+        let not_taken = self.not_taken.swap(false, Ordering::Relaxed);
+        if !asked && !forced && !not_taken {
             return None;
         }
         let mut keys = self.keys.lock().await;
-        // AWS may have taken the one it has already: the next credentials settle that
-        // first.
-        if keys.next.is_some() {
-            self.new_key.fetch_or(forced, Ordering::Relaxed);
-            self.asked.store(true, Ordering::Relaxed);
-            return None;
-        }
-        let made = tokio::task::spawn_blocking(NodeKey::generate).await;
-        let made = match made {
-            Ok(made) => made,
-            Err(error) => return Some(Event::KeyNotChanged(Error::Unexpected(error.to_string()))),
+        let public = match &keys.next {
+            // AWS has the node's key and not this one, which it is told of again.
+            Some(next) if not_taken => next.public(),
+            // AWS may have taken it already: the next credentials settle that first.
+            Some(_) => {
+                self.new_key.fetch_or(forced, Ordering::Relaxed);
+                self.asked.fetch_or(asked, Ordering::Relaxed);
+                return None;
+            }
+            None if !asked && !forced => return None,
+            None => {
+                let made = tokio::task::spawn_blocking(NodeKey::generate).await;
+                let made = match made {
+                    Ok(made) => made,
+                    Err(error) => {
+                        let error = Error::Unexpected(error.to_string());
+                        return Some(Event::KeyNotChanged(error));
+                    }
+                };
+                let public = made.public();
+                keys.next = Some(made);
+                if let Err(error) = self.keep(&keys) {
+                    keys.next = None;
+                    let why = format!("the new key could not be kept: {error}");
+                    return Some(Event::KeyNotChanged(Error::Unexpected(why)));
+                }
+                public
+            }
         };
-        let public = made.public();
-        keys.next = Some(made);
-        if let Err(error) = self.keep(&keys) {
-            keys.next = None;
-            let why = format!("the new key could not be kept: {error}");
-            return Some(Event::KeyNotChanged(Error::Unexpected(why)));
-        }
         let identity = Identity::Node {
             instance_id: self.instance_id(),
             key: &keys.current,

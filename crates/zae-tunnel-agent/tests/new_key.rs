@@ -146,82 +146,57 @@ async fn a_stop_after_aws_took_the_new_key_and_before_the_agent_heard_leaves_it(
     assert_eq!(changed.count(), 1, "{events:?}");
 }
 
-#[tokio::test]
-async fn a_stop_after_the_new_key_is_kept_and_before_aws_is_told_leaves_the_old_one() {
-    let aws = Aws::replay(&RECORDINGS).await;
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
-    let before = kept(&a_box);
-    // As a run that stopped there left it.
-    let made = NodeKey::generate();
-    aws.never_took(&made.public());
-    keep(
-        &a_box,
-        &Registration {
-            next_private_key: Some(made.private()),
-            ..before.clone()
-        },
-    );
-
-    a_box.start(&aws);
-    a_box
-        .until(&aws, "home", |event| *event == Event::Online)
-        .await;
-    aws.until("the node is online", |state| state.online.contains(&node))
-        .await;
-    a_box
-        .until(&aws, "home", |event| {
-            matches!(event, Event::KeyNotChanged(refusal) if refusal.to_string().contains("InvalidSignatureException"))
-        })
-        .await;
-    a_box.stop().await;
-
-    aws.assert_as_recorded();
-    assert_eq!(kept(&a_box), before);
-    assert!(
-        aws.state()
-            .asked("UpdateManagedInstancePublicKey")
-            .is_empty()
-    );
-}
+/// A key that the node kept and that AWS does not take: as a run that stopped after it
+/// kept the key and before AWS was told of it left it, or one that AWS took and does not
+/// use yet. Each row is what AWS answers to it: `None` is the recorded answer to a key
+/// that the node no longer has.
+const NOT_TAKEN: [(&str, Option<(u16, &str)>); 3] = [
+    ("the recorded refusal", None),
+    ("throttling", Some((400, "ThrottlingException"))),
+    ("another refusal", Some((400, "ValidationException"))),
+];
 
 #[tokio::test]
-async fn a_new_key_that_aws_does_not_say_it_lacks_is_kept_beside_the_old_one() {
-    let aws = Aws::replay(&RECORDINGS).await;
-    let mut a_box = Box::new();
-    let node = a_box.register(&aws, "home").await;
-    let before = kept(&a_box);
-    // AWS may have it, and its answer to it says nothing of the key.
-    let made = NodeKey::generate();
-    aws.never_took(&made.public());
-    aws.answer_unheld_keys(
-        400,
-        json!({"__type": "ThrottlingException", "message": "slow"}),
-    );
-    let pending = Registration {
-        next_private_key: Some(made.private()),
-        ..before.clone()
-    };
-    keep(&a_box, &pending);
+async fn a_kept_key_that_aws_does_not_take_is_sent_to_it_again_whatever_it_answers() {
+    for (row, answer) in NOT_TAKEN {
+        let aws = Aws::replay(&RECORDINGS).await;
+        let mut a_box = Box::new();
+        let node = a_box.register(&aws, "home").await;
+        let before = kept(&a_box);
+        let made = NodeKey::generate();
+        aws.never_took(&made.public());
+        if let Some((status, kind)) = answer {
+            aws.answer_unheld_keys(status, json!({"__type": kind, "message": row}));
+        }
+        keep(
+            &a_box,
+            &Registration {
+                next_private_key: Some(made.private()),
+                ..before.clone()
+            },
+        );
+        aws.credentials_hold(2);
 
-    a_box.start(&aws);
-    a_box
-        .until(&aws, "home", |event| *event == Event::Online)
-        .await;
-    aws.until("the node is online", |state| state.online.contains(&node))
-        .await;
-    a_box.stop().await;
+        a_box.start(&aws);
+        a_box
+            .until(&aws, "home", |event| *event == Event::KeyChanged)
+            .await;
+        let since = given_since("UpdateManagedInstancePublicKey");
+        aws.until("credentials with the kept key", |state| since(state) >= 1)
+            .await;
+        a_box.stop().await;
 
-    aws.assert_as_recorded();
-    assert_eq!(kept(&a_box), pending);
-    let events = a_box.events("home");
-    let told = events.iter().filter(|it| {
-        matches!(
-            it,
-            Event::KeyChanged | Event::KeyNotChanged(_) | Event::KeyUnsettled(_)
-        )
-    });
-    assert_eq!(told.count(), 0, "{events:?}");
+        aws.assert_as_recorded();
+        let state = aws.state();
+        let changes = state.asked("UpdateManagedInstancePublicKey");
+        assert_eq!(changes.len(), 1, "{row}");
+        assert_eq!(changes[0].node, node, "{row}");
+        assert_eq!(changes[0].body["NewPublicKey"], made.public(), "{row}");
+        drop(state);
+        let after = kept(&a_box);
+        assert_eq!(after.private_key, made.private(), "{row}");
+        assert_eq!(after.next_private_key, None, "{row}");
+    }
 }
 
 #[tokio::test]
