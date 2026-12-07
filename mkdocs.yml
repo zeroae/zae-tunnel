@@ -38,6 +38,8 @@ theme:
 # A new page gets an entry here and a row in the home page's table.
 nav:
   - zae-tunnel: index.md
+  - Reference:
+      - Errors: reference/errors.md
   - Develop and release: develop.md
 
 plugins:
