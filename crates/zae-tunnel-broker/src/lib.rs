@@ -165,6 +165,7 @@
 //!   "tunnels": [
 //!     {
 //!       "name": "desk",
+//!       "online": true,
 //!       "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}]
 //!     },
 //!     {"name": "home", "code_expires_in": 540, "services": []}
@@ -175,6 +176,12 @@
 //! `code_expires_in` is the seconds left to use the tunnel's registration code, while
 //! no device has. A tunnel whose code ran out unused is not listed: no device has it, and
 //! its name is free.
+//!
+//! `online` says, of a tunnel that a device has registered, whether AWS has the device's
+//! managed node online: `PingStatus` `Online` in `DescribeInstanceInformation`. AWS goes on
+//! listing a node online for up to half an hour after its agent stops
+//! (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11). A tunnel that no device
+//! has registered has no `online`, and neither has any tunnel when AWS did not answer.
 //!
 //! A service has `"added": "elsewhere"` when it was added from elsewhere, and a tunnel has
 //! `asked` when its owner has asked for a change of its services, as `POST /services` keeps

@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. Fact 11 was measured there on 2026-12-03. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
 
 ## 1. AWS keeps a session live while the agent holds its data channel
 
@@ -128,9 +128,20 @@ A client of ours whose session somebody terminates, as the broker does each of a
 
 **Relied on by** the words of `session::Error::ChannelClosed` in `crates/zae-tunnel-core/src/session/error.rs`, and by the message with which the joined tests end a session as a removal does: `terminated` in `crates/zae-tunnel/tests/joined/main.rs` and in `packages/zae-tunnel/test/stand-in.mjs`.
 
+## 11. AWS lists a node `Online` while its agent runs, and `ConnectionLost` within half an hour after it stops
+
+`DescribeInstanceInformation` gives each managed node's `PingStatus`. It is `Online` while the agent runs. After the agent stops, `GetConnectionStatus` says `notconnected` at once, and `DescribeInstanceInformation` goes on listing the node `Online` for a while: it lists it `ConnectionLost` within half an hour.
+
+**Measured.** Live run 1 of pull request #99 (commit 2f7d35f, its body's evidence), on 2026-12-03, against the test deployment, with the agent of that commit and one registered tunnel. While the agent ran (then spelled `zae-tunnel run`), `aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$node" --query 'InstanceInformationList[].[PingStatus,AgentVersion]'` answered `Online` and `3.3.5828.0`. After Ctrl+C, `aws ssm get-connection-status --target $node` answered `notconnected` at once, and `describe-instance-information` answered `ConnectionLost` within half an hour. The run did not record when within the half hour it changed (Not measured, below). `crates/zae-tunnel-agent/tests/recordings/README.md`, "A live run", gives the same calls for a run made again.
+
+**Beyond AWS's documentation.** [`InstanceInformation`](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_InstanceInformation.html) gives `PingStatus` as the "connection status of SSM Agent", one of `Online`, `ConnectionLost` and `Inactive`, the last no longer in use, and `LastPingDateTime` as when the agent last pinged the service. Neither says how soon a node whose agent stopped stops being `Online`.
+
+**Relied on by** the broker's `online` (`crates/zae-tunnel-broker/src/tunnels.rs`): `GET /tunnels` says a registered tunnel is online where AWS lists its node `Online`, and offline where it lists it otherwise or not at all. For up to half an hour after a device's agent stops, the broker still says it is online. The broker's tests list a stopped node as `ConnectionLost` (`lose_node` in `crates/zae-tunnel-broker/tests/faults/mod.rs`).
+
 ## Not measured
 
 - Whether a resume resets AWS's idle timer (#47). The [idle timeout page](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) lists "Session reconnection (ResumeSession)" among the inputs that reset it, for a shell; nothing here depends on it.
 - What becomes of a session whose box's network drops what it carries, without resetting it, as a lost Wi-Fi does: whether the agent notices a channel that it has nothing to send on, and when AWS closes its client's (#105).
 - Whether AWS refuses another channel for a session that it has ended, which the agent could ask for to learn whether its `Terminating` was taken (fact 9).
 - How long AWS keeps a session in its history. On 2026-12-04 the oldest it listed had started on 2026-12-02.
+- How long after a node's agent stops `DescribeInstanceInformation` lists it `ConnectionLost` (fact 11): within half an hour, and no closer. Nor whether `LastPingDateTime` stops moving at once, which would let the broker tell sooner.
