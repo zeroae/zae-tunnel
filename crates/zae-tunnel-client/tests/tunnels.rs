@@ -245,3 +245,23 @@ async fn a_change_the_broker_kept_is_waited_for_through_a_listing_that_fails() {
     let waiting = client.remove_service("desk", "web", patience).await;
     assert_eq!(waiting.unwrap(), zae_tunnel_client::Outcome::Waiting);
 }
+
+/// A failed listing is waited through only while it may pass: a sign-in that no longer
+/// holds is said at once, not taken for a device that is offline.
+#[tokio::test]
+async fn a_change_the_broker_kept_ends_on_a_sign_in_that_no_longer_holds() {
+    let (deployment, client) = client().await;
+    deployment
+        .state()
+        .tunnels
+        .push(json!({"name": "desk", "services": []}));
+    deployment.state().listings_refuse_the_token = true;
+
+    let web = "8080".parse().unwrap();
+    let asked = client
+        .add_service("desk", "web", &web, Duration::from_secs(3))
+        .await;
+
+    assert!(matches!(asked, Err(Error::SignInNeeded(_))), "{asked:?}");
+    assert_eq!(deployment.state().service_requests.len(), 1);
+}

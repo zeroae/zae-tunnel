@@ -184,8 +184,12 @@ impl Client {
         let until = Instant::now() + patience;
         loop {
             // The broker has kept the change, and the device makes it whatever this hears
-            // after: a listing that fails is no answer yet.
-            let tunnels = self.tunnels().await.unwrap_or_default();
+            // after: a listing that fails, and may pass, is no answer yet.
+            let tunnels = match self.tunnels().await {
+                Ok(tunnels) => tunnels,
+                Err(Error::BrokerUnreachable(_)) => Vec::new(),
+                Err(error) => return Err(error),
+            };
             let tunnel = tunnels.iter().find(|it| it.name == asked.tunnel);
             let answer = tunnel
                 .and_then(|tunnel| tunnel.asked.iter().find(|it| it.id == asked.asked.id))

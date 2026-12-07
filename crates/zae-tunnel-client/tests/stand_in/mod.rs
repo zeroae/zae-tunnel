@@ -114,6 +114,9 @@ pub struct State {
     /// How many of the next listings of the tunnels fail, as a broker that is briefly
     /// unavailable.
     pub listings_failing: usize,
+    /// Whether listings of the tunnels refuse the token, as a sign-in that no longer holds,
+    /// while other calls take it.
+    pub listings_refuse_the_token: bool,
     codes: HashMap<String, HashMap<String, String>>,
     /// What the sign-in of each refresh token asked for.
     sign_ins: HashMap<String, HashMap<String, String>>,
@@ -182,6 +185,7 @@ impl Deployment {
             device_answers: Vec::new(),
             service_requests: Vec::new(),
             listings_failing: 0,
+            listings_refuse_the_token: false,
             codes: HashMap::new(),
             sign_ins: HashMap::new(),
             made: 0,
@@ -545,6 +549,9 @@ impl State {
             return json_answer(401, &json!({"message": "Unauthorized"}));
         }
         match *method {
+            Method::GET if self.listings_refuse_the_token => {
+                json_answer(401, &json!({"message": "Unauthorized"}))
+            }
             Method::GET if self.listings_failing > 0 => {
                 self.listings_failing -= 1;
                 json_answer(503, &json!({"message": "Service Unavailable"}))
