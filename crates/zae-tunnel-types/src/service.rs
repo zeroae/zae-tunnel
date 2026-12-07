@@ -87,7 +87,7 @@ impl fmt::Display for NotAServiceName {
 /// with dots between them. One whose last label is a number is none, since systems read
 /// it as an address: `127.1` is 127.0.0.1. Each is held in one form, so that two that
 /// are the same are equal.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Host(String);
 
@@ -144,7 +144,7 @@ impl fmt::Display for NotAHost {
 
 /// Where a device connects for a service. Its text is a host and a port, with the brackets
 /// of an IPv6 address, as in `[::1]:8080`. Of a port alone the host is `127.0.0.1`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LocalTarget {
     pub host: Host,
     pub port: NonZeroU16,

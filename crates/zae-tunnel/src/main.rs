@@ -31,6 +31,10 @@
 //!   says that it changed the tunnel on this machine, by its full name, and whether an agent
 //!   runs here. `add` refuses a name that the tunnel has, and `set` one that it has not.
 //!   `zae-tunnel show` gives a tunnel's services.
+//! - `zae-tunnel service allow [BROKER/]TUNNEL TARGET` lets the tunnel's owner add a service
+//!   to that target from elsewhere, through the tunnel's broker, and `service disallow`
+//!   lets them no more. The list is empty until a person at the device allows a target, and
+//!   is changed on the device alone. `show` gives it.
 //! - `zae-tunnel service set [BROKER/]TUNNEL NAME --plain-access <on|off>` turns plain
 //!   access to a service on or off, with a target too or alone. **Plain access skips the
 //!   encryption and the grant**, as below.
@@ -266,7 +270,7 @@ const HELP: &str = "\
   \x1b[1mconnect\x1b[0m   Open a port of this machine that leads to a service, until stopped
 
 \x1b[1;4mCommand groups:\x1b[0m
-  \x1b[1mservice\x1b[0m   What the tunnels of this machine lead to: add, set, remove
+  \x1b[1mservice\x1b[0m   What the tunnels of this machine lead to: add, set, remove, allow, disallow
   \x1b[1mauth\x1b[0m      Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
   \x1b[1magent\x1b[0m     The agent of this machine, which runs its tunnels: run, install, uninstall, status, set
 

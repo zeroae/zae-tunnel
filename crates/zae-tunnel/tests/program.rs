@@ -764,6 +764,14 @@ fn registered_here(home: &Path, id: &str, name: &str, broker: &str) {
     std::fs::write(folder.join("registration.json"), registration.to_string()).unwrap();
 }
 
+/// What `show` says on a tunnel's device of the targets that may be added from elsewhere,
+/// where there are none.
+const NONE_ALLOWED: &str = "Targets its owner may add a service to from elsewhere: none\n";
+
+/// What `show` says elsewhere of what is known at the device alone.
+const AT_THE_DEVICE: &str = "Plain access to its services, and the targets its owner may add a \
+                             service to from elsewhere, are known at its device alone.";
+
 /// What a run says when it succeeds.
 async fn said(home: &Path, arguments: &[&str]) -> String {
     let run = run(home, arguments).await;
@@ -909,7 +917,7 @@ async fn show_gives_a_tunnel_of_the_default_broker_by_its_bare_name_or_its_full_
         shown,
         format!(
             "{url}/desk  registered on another machine\n  db  nas:5432\n  web  127.0.0.1:8080\n\
-             Plain access to its services is known at its device alone.\n"
+             {AT_THE_DEVICE}\n"
         ),
     );
     assert_eq!(
@@ -990,7 +998,7 @@ async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
     let shown = said(home.path(), &["show", "desk"]).await;
     assert_eq!(
         shown,
-        format!("{url}/desk  registered on this machine\n  no services\n"),
+        format!("{url}/desk  registered on this machine\n  no services\n{NONE_ALLOWED}"),
     );
     for name in [&format!("{url}/desk"), &format!("{custom}/desk")] {
         assert_eq!(said(home.path(), &["show", name]).await, shown, "{name}");
@@ -1228,7 +1236,7 @@ async fn show_on_the_tunnel_s_device_adds_each_service_s_plain_access() {
         format!(
             "{url}/desk  registered on this machine\n\
              \x20 echo  127.0.0.1:9000  plain access on\n\
-             \x20 web  127.0.0.1:8080  plain access off\n"
+             \x20 web  127.0.0.1:8080  plain access off\n{NONE_ALLOWED}"
         ),
     );
     assert_eq!(
@@ -1312,12 +1320,14 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
             "services": [
                 {"name": "web", "host": "127.0.0.1", "port": 8080, "plain_access": true},
             ],
+            "allowed": [],
         }),
     );
-    // Elsewhere, plain access is not known.
+    // Elsewhere, plain access and what may be added from elsewhere are not known.
     let home_shown = json(home.path(), &["show", "--json", "home"]).await;
     assert_eq!(home_shown["registered_here"], false);
     assert_eq!(home_shown["services"], json!([]));
+    assert_eq!(home_shown["allowed"], json!(null));
     assert_eq!(
         json(home.path(), &["auth", "whoami", "--json"]).await,
         json!({
@@ -1371,7 +1381,10 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
     assert!(!shown.succeeded, "{shown:?}");
     assert_eq!(
         shown.stdout,
-        format!("{work_url}/desk  registered on this machine, its state unknown\n  no services\n"),
+        format!(
+            "{work_url}/desk  registered on this machine, its state unknown\n  no services\n\
+             {NONE_ALLOWED}"
+        ),
     );
     assert!(
         shown.stderr.starts_with("broker unreachable: "),
@@ -1423,7 +1436,10 @@ async fn a_tunnel_registered_here_that_its_broker_does_not_list_is_shown_from_th
 
     assert_eq!(
         said(home.path(), &["show", "barn"]).await,
-        format!("{url}/barn  registered on this machine, its state unknown\n  no services\n"),
+        format!(
+            "{url}/barn  registered on this machine, its state unknown\n  no services\n\
+             {NONE_ALLOWED}"
+        ),
     );
 }
 

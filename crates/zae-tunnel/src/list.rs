@@ -200,16 +200,21 @@ pub async fn show(
             Err(error) => return Err(advice(&error, url)),
         },
     };
-    // On the tunnel's device, its own list, which says plain access too.
-    let (services, plain) = match &named.here {
+    // On the tunnel's device, its own list, which says plain access too, and what its owner
+    // may add from elsewhere.
+    let (services, plain, allowed) = match &named.here {
         Some(here) => {
             let list = tunnels.services(&here.id);
-            match list.read().and_then(|all| Ok((all, list.read_plain()?))) {
-                Ok((services, plain)) => (Ok(services), Some(plain)),
-                Err(error) => (Err(error.to_string()), None),
+            let read = list.read().and_then(|all| {
+                let plain = list.read_plain()?;
+                Ok((all, plain, list.read_allowed()?))
+            });
+            match read {
+                Ok((services, plain, allowed)) => (Ok(services), Some(plain), Some(allowed)),
+                Err(error) => (Err(error.to_string()), None, None),
             }
         }
-        None => (Ok(listed), None),
+        None => (Ok(listed), None, None),
     };
     let entry = Entry {
         default: machine.is_default(url),
@@ -229,13 +234,33 @@ pub async fn show(
                     service["plain_access"] = json!(on);
                 }
             }
+            let allowed = allowed.as_ref().map(|allowed| {
+                let allowed = allowed.iter().map(ToString::to_string);
+                allowed.collect::<Vec<_>>()
+            });
+            shown["allowed"] = json!(allowed);
             document(&shown)
         }
         false => {
             let mut lines = vec![format!("{}  {}", entry.full_name(), entry.said())];
             lines.extend(entry.service_lines(plain.as_ref()));
-            if entry.here.is_none() {
-                lines.push("Plain access to its services is known at its device alone.".into());
+            match (&allowed, &entry.here) {
+                (Some(allowed), _) => {
+                    let allowed: Vec<_> = allowed.iter().map(ToString::to_string).collect();
+                    let allowed = match allowed.is_empty() {
+                        true => "none".into(),
+                        false => allowed.join(", "),
+                    };
+                    lines.push(format!(
+                        "Targets its owner may add a service to from elsewhere: {allowed}"
+                    ));
+                }
+                (None, Some(_)) => {}
+                (None, None) => lines.push(
+                    "Plain access to its services, and the targets its owner may add a service \
+                     to from elsewhere, are known at its device alone."
+                        .into(),
+                ),
             }
             lines.join("\n")
         }

@@ -48,10 +48,36 @@ pub enum Commands {
         #[command(flatten)]
         service: Named,
     },
+    /// Let the owner of a tunnel of this machine add a service to a target from elsewhere
+    ///
+    /// The owner, signed in on another machine, may then add a service of this target to
+    /// the tunnel through its broker. Nothing else can be added from elsewhere: there is no
+    /// target to add to until one is allowed here.
+    Allow {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
+        #[arg(help = TARGET)]
+        target: LocalTarget,
+    },
+    /// Let the owner of a tunnel of this machine add no service to a target from elsewhere
+    Disallow {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
+        #[arg(help = TARGET)]
+        target: LocalTarget,
+    },
 }
 
 const TARGET: &str = "Where it leads: a port of this machine, or a host and a port, as in 8080, \
                       localhost:3000, 192.168.1.10:22 or [::1]:8080";
+
+/// Why a service is not added, set or removed from elsewhere, for now.
+const ON_ITS_DEVICE: &str = "its services are added, set and removed on the device it is \
+                             registered on";
+
+/// Why the list of what may be added from elsewhere is changed nowhere else.
+const ALLOWED_ON_ITS_DEVICE: &str = "the targets that its owner may add a service to from \
+                                     elsewhere are allowed at its device alone";
 
 /// Why `set` with nothing to change is refused.
 const NOTHING: &str = "nothing to change: give the service another TARGET, \
@@ -96,7 +122,7 @@ pub async fn run(
     match command {
         Commands::Add { service, target } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels).await?;
+            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
             let added = change(tunnels, &id, &full, |all| all.add(with(&name, &target)));
             added.map_err(|failed| match failed {
                 Failed::Taken(why) => {
@@ -121,7 +147,7 @@ pub async fn run(
             plain_access,
         } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels).await?;
+            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
             let missing = |failed| match failed {
                 Failed::Missing(why) => {
                     let target = target.as_ref().map_or("TARGET".into(), ToString::to_string);
@@ -185,7 +211,7 @@ pub async fn run(
         }
         Commands::Remove { service } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels).await?;
+            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
             let removed = change(tunnels, &id, &full, |all| all.remove(&name));
             let before = removed.map_err(|failed| failed.to_string())?;
             let next = match runs() {
@@ -195,6 +221,30 @@ pub async fn run(
             Ok(format!(
                 "Removed {name} from {full} on this machine, which led to {before}.\n{next}"
             ))
+        }
+        Commands::Allow { tunnel, target } => {
+            let (full, id) = here(&tunnel, folder, tunnels, ALLOWED_ON_ITS_DEVICE).await?;
+            let allowed = tunnels.services(&id).allow(&target);
+            match allowed.map_err(|error| failed(&full, error).to_string())? {
+                true => Ok(format!(
+                    "Allowed {target} for {full} on this machine: its owner may add a service \
+                     to it from elsewhere."
+                )),
+                false => Ok(format!("{target} is allowed for {full} already.")),
+            }
+        }
+        Commands::Disallow { tunnel, target } => {
+            let (full, id) = here(&tunnel, folder, tunnels, ALLOWED_ON_ITS_DEVICE).await?;
+            let disallowed = tunnels.services(&id).disallow(&target);
+            match disallowed.map_err(|error| failed(&full, error).to_string())? {
+                true => Ok(format!(
+                    "Disallowed {target} for {full} on this machine: its owner may add no \
+                     service to it from elsewhere."
+                )),
+                false => Err(format!(
+                    "{target} is not allowed for {full}: nothing is changed"
+                )),
+            }
         }
     }
 }
@@ -207,17 +257,20 @@ fn with(name: &ServiceName, target: &LocalTarget) -> Service {
 }
 
 /// The full name and the id of the tunnel registered here that a person names
-/// `[BROKER/]TUNNEL`, by the one rule of [`name`].
-async fn here(given: &str, folder: &Path, tunnels: &Tunnels) -> Result<(String, TunnelId), String> {
+/// `[BROKER/]TUNNEL`, by the one rule of [`name`]. Of a tunnel registered elsewhere, `why`
+/// says why that is refused.
+async fn here(
+    given: &str,
+    folder: &Path,
+    tunnels: &Tunnels,
+    why: &str,
+) -> Result<(String, TunnelId), String> {
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
     let full = name::full(&named.broker, &named.name);
     match named.here {
         Some(here) => Ok((full, here.id)),
-        None => Err(format!(
-            "{full} is not registered on this machine: its services are added, set and \
-             removed on the device it is registered on"
-        )),
+        None => Err(format!("{full} is not registered on this machine: {why}")),
     }
 }
 

@@ -82,12 +82,17 @@ struct Kept {
     /// Those with plain access.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     plain: BTreeSet<ServiceName>,
+    /// The targets that the tunnel's owner may add a service to from elsewhere.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    allowed: BTreeSet<LocalTarget>,
 }
 
 impl Kept {
     /// What says nothing of a service that is not there.
     fn tidy(&mut self) {
-        let Kept { services, plain } = self;
+        let Kept {
+            services, plain, ..
+        } = self;
         plain.retain(|name| services.target(name.as_str()).is_some());
     }
 }
@@ -120,6 +125,25 @@ impl OwnList {
     pub fn read_plain(&self) -> Result<BTreeSet<ServiceName>, OwnListError> {
         let _lock = self.lock_shared();
         Ok(self.read_locked()?.plain)
+    }
+
+    /// The targets that the tunnel's owner may add a service to from elsewhere, as the list
+    /// stands now. There are none until a person at the device allows one.
+    pub fn read_allowed(&self) -> Result<BTreeSet<LocalTarget>, OwnListError> {
+        let _lock = self.lock_shared();
+        Ok(self.read_locked()?.allowed)
+    }
+
+    /// Lets the tunnel's owner add a service to a target from elsewhere, and says whether
+    /// it was not allowed before. Nothing but a person at the device calls it.
+    pub fn allow(&self, target: &LocalTarget) -> Result<bool, OwnListError> {
+        self.change_kept(|kept| Ok(kept.allowed.insert(target.clone())))
+    }
+
+    /// Lets the owner add a service to a target from elsewhere no more, and says whether
+    /// it was allowed.
+    pub fn disallow(&self, target: &LocalTarget) -> Result<bool, OwnListError> {
+        self.change_kept(|kept| Ok(kept.allowed.remove(target)))
     }
 
     /// Turns plain access to a service on or off, and returns the service's target.
@@ -190,7 +214,9 @@ impl OwnList {
     /// it leads to any: see [Plain access](OwnList#plain-access).
     pub fn plain_service(&self, properties: &BTreeMap<String, String>) -> Option<ServiceName> {
         let named = Named::read(properties)?;
-        let Kept { services, plain } = self.served();
+        let Kept {
+            services, plain, ..
+        } = self.served();
         let mut all = plain.into_iter().filter(|name| {
             let target = services.target(name.as_str());
             target.is_some_and(|target| named.is(target))
@@ -208,7 +234,9 @@ impl OwnList {
         properties: &BTreeMap<String, String>,
     ) -> Option<LocalTarget> {
         let named = Named::read(properties)?;
-        let Kept { services, plain } = self.served();
+        let Kept {
+            services, plain, ..
+        } = self.served();
         let target = services.target(name.as_str())?;
         let leads = plain.contains(name) && named.is(target);
         leads.then(|| target.clone())
