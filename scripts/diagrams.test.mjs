@@ -63,7 +63,7 @@ const diagramProblems = ({ sources, renderings, pages }) => {
   }
   // Each theme ends its address with the suffix that hides it in the other theme, on
   // GitHub and in Material alike; without it, it shows in both.
-  const SHOWN = /diagrams\/([a-z0-9][a-z0-9-]*?)(-dark)?\.svg(#[\w-]+)?/g;
+  const SHOWN = /diagrams\/([^/#)\s"']+?)(-dark)?\.svg(#[\w-]+)?/g;
   for (const [path, text] of pages) {
     const shown = new Map();
     for (const [, name, dark, suffix] of text.matchAll(SHOWN)) {
@@ -199,6 +199,15 @@ test("a page that shows one theme of a diagram without the other is told", () =>
     diagramProblems(page(`${LIGHT}${DARK.replace("dark-mode", "light-mode")}`)),
     [
       "docs/index.md shows flow.svg without flow-dark.svg#gh-dark-mode-only: show both themes",
+    ],
+  );
+  // Whatever the diagram's name, as the script renders any source's.
+  assert.deepEqual(
+    diagramProblems(
+      page("![A flow.](assets/diagrams/Flow_v2.svg#gh-light-mode-only)"),
+    ),
+    [
+      "docs/index.md shows Flow_v2.svg without Flow_v2-dark.svg#gh-dark-mode-only: show both themes",
     ],
   );
 });
