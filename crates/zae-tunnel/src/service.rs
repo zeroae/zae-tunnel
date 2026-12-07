@@ -112,8 +112,8 @@ fn patience_default() -> Duration {
     zae_tunnel_agent::Settings::default().ask + TWO_CALLS
 }
 
-/// What two of an agent's calls to its broker may take, a cold start of its Lambda or a
-/// retry among them.
+/// What two of an agent's calls to its broker may take. It is a margin, not a measure: no
+/// note has measured how long a call of the broker's Lambda takes.
 const TWO_CALLS: Duration = Duration::from_secs(10);
 
 /// What a test sets in place of it, in seconds.
@@ -558,14 +558,11 @@ mod tests {
     use std::time::Duration;
 
     /// The agent asks at most every `ask`, then answers on its next report: a command that
-    /// waits only a few seconds past `ask` says an online device has not answered.
+    /// waits no longer than `ask` says an online device has not answered.
     #[test]
     fn a_command_from_elsewhere_waits_out_the_agents_ask_and_two_calls() {
         let ask = zae_tunnel_agent::Settings::default().ask;
-        assert!(
-            super::patience_default() >= ask + Duration::from_secs(10),
-            "{:?} against an ask of {ask:?}",
-            super::patience_default()
-        );
+        assert_eq!(super::patience_default(), ask + super::TWO_CALLS);
+        assert!(super::TWO_CALLS > Duration::ZERO);
     }
 }
