@@ -94,6 +94,23 @@ pub fn status() -> Result<String, String> {
                         }
                     }
                 }
+                // What it has not taken up yet: one saved since its last look, or a file
+                // that it cannot read, which it says in its own output alone.
+                match saved::read(&folder) {
+                    Ok(saved) => {
+                        let listened = |it: &&saved::Saved| {
+                            status.listeners.iter().any(|each| &each.saved == *it)
+                        };
+                        let new: Vec<_> = saved.iter().filter(|it| !listened(it)).collect();
+                        if !new.is_empty() {
+                            lines.push(
+                                "Saved on this machine, which it opens at its next look:".into(),
+                            );
+                            lines.extend(new.iter().map(|it| format!("  {}", it.said())));
+                        }
+                    }
+                    Err(why) => lines.push(format!("Its saved listeners cannot be read: {why}")),
+                }
                 return Ok(lines.join("\n"));
             }
             Ok(None) => lines.push(

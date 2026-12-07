@@ -2332,6 +2332,51 @@ async fn a_saved_listener_with_no_working_sign_in_says_so_while_the_tunnels_are_
 }
 
 #[tokio::test]
+async fn agent_status_with_an_agent_running_says_what_it_has_not_yet_taken_up_of_the_saved_listeners()
+ {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (deployment, _ends) = signed_in_with_an_agent(&aws, home, &["echo", "http"]).await;
+    let url = &*deployment.url;
+    let (echo, http) = (free_port(), free_port());
+    let at = format!("echo:{echo}");
+    assert!(
+        command(&aws, home, &["connect", "home", &at, "--save"])
+            .await
+            .succeeded
+    );
+    let mut agent = Agent::start(&aws, home);
+    agent
+        .until(&format!("{url}/home echo: listening at 127.0.0.1:{echo}"))
+        .await;
+
+    // Saved since its last look.
+    let at = format!("http:{http}");
+    assert!(
+        command(&aws, home, &["connect", "home", &at, "--save"])
+            .await
+            .succeeded
+    );
+    let said = status(&aws, home).await;
+    assert!(
+        said.contains(&format!("127.0.0.1:{http}  http of {url}/home")),
+        "{said}"
+    );
+
+    // A file that it cannot read, while those that listen go on.
+    std::fs::write(home.join("listeners.json"), "not a list").unwrap();
+    agent
+        .until_start("this machine: its saved listeners cannot be read")
+        .await;
+    let said = status(&aws, home).await;
+    assert!(
+        said.contains("Its saved listeners cannot be read: "),
+        "{said}"
+    );
+}
+
+#[tokio::test]
 async fn a_saved_listener_whose_sign_in_stops_holding_is_closed_until_auth_login() {
     let aws = Aws::replay(&[]).await;
     let home = tempfile::tempdir().unwrap();
