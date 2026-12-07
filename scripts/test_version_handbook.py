@@ -42,17 +42,22 @@ def run(*command, cwd):
 
 
 class Archive:
-    """A throwaway repository with the handbook's sources, and its origin."""
+    """A throwaway repository with a copy of the checkout, and its origin."""
 
     def __init__(self, folder):
         self.folder = folder
         self.origin = folder / "origin.git"
         run("git", "init", "--quiet", "--bare", "--initial-branch=main",
             str(self.origin), cwd=folder)
+        # The checkout as a commit would hold it, since the build reads files outside
+        # docs/ too, such as the hooks that mkdocs.yml names.
         source = folder / "source"
-        source.mkdir()
-        shutil.copy(ROOT / "mkdocs.yml", source)
-        shutil.copytree(ROOT / "docs", source / "docs")
+        listed = run("git", "ls-files", "-z", "--cached", "--others",
+                     "--exclude-standard", cwd=ROOT)
+        for name in filter(None, listed.split("\0")):
+            if (ROOT / name).is_file():
+                (source / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, source / name)
         run("git", "init", "--quiet", "--initial-branch=main", cwd=source)
         run("git", "add", ".", cwd=source)
         run("git", "commit", "--quiet", "-m", "the handbook", cwd=source)
