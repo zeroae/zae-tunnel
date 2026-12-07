@@ -2260,3 +2260,125 @@ async fn a_saved_listeners_session_starts_at_its_first_connection_and_ends_when_
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_saved_listener_with_no_working_sign_in_says_so_while_the_tunnels_are_served_until_auth_login()
+ {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "desk").await;
+    let (deployment, _ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let url = &*deployment.url;
+    let echo = free_port();
+    let at = format!("echo:{echo}");
+    let saved = command(&aws, home, &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    // The sign-in no longer holds, as one that ran out.
+    deployment.state().refresh_tokens.clear();
+
+    let mut agent = Agent::start(&aws, home);
+
+    let needed = format!("{url}/home echo: sign-in needed: ");
+    let mut online = false;
+    let found = timeout(Duration::from_secs(20), async {
+        let mut needed_said = false;
+        while !(online && needed_said) {
+            let line = agent
+                .printed
+                .next_line()
+                .await
+                .unwrap()
+                .expect("it is gone");
+            online |= line == "desk: online";
+            needed_said |= line.starts_with(&needed)
+                && line.ends_with(&format!("; to sign in: zae-tunnel auth login {url}"));
+        }
+    });
+    assert!(found.await.is_ok(), "online: {online}");
+    TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/desk\n    no services\n";
+    let said = status(&aws, home).await;
+    let (before, after) = said
+        .split_once(&format!(
+            "Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  sign-in needed: "
+        ))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(before, format!("{runs}{serves}"));
+    assert!(
+        after.ends_with(&format!("\n    To sign in: zae-tunnel auth login {url}\n")),
+        "{said}"
+    );
+    // It asks nobody again at each look, while the sign-in is as it was.
+    let asked = deployment.state().token_requests.len();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(deployment.state().token_requests.len(), asked);
+
+    sign_in(&aws, home, url).await;
+
+    agent
+        .until(&format!("{url}/home echo: listening at 127.0.0.1:{echo}"))
+        .await;
+    assert_eq!(echoed(echo, "back\n").await, "back\n");
+    status_until(
+        &aws,
+        home,
+        &format!(
+            "{runs}{serves}Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  listening\n"
+        ),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_saved_listener_whose_sign_in_stops_holding_is_closed_until_auth_login() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (deployment, _ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let url = &*deployment.url;
+    let echo = free_port();
+    let at = format!("echo:{echo}");
+    let saved = command(&aws, home, &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    // The agent's access tokens are renewed whenever they are used: they expire within
+    // the minute before their expiry in which a sign-in renews them.
+    deployment.state().expires_in = 30;
+    let mut agent = Agent::start(&aws, home);
+    let listening = format!("{url}/home echo: listening at 127.0.0.1:{echo}");
+    agent.until(&listening).await;
+
+    // The sign-in no longer holds, as one that ran out, and the next connection finds it.
+    deployment.state().refresh_tokens.clear();
+    let mut connection = TcpStream::connect(("127.0.0.1", echo)).await.unwrap();
+    let mut nothing = Vec::new();
+    let read = timeout(
+        Duration::from_secs(20),
+        connection.read_to_end(&mut nothing),
+    );
+    assert!(read.await.unwrap().is_err() || nothing.is_empty());
+
+    agent
+        .until(&format!(
+            "{url}/home echo: sign-in needed: invalid_grant; to sign in: zae-tunnel auth login {url}"
+        ))
+        .await;
+    TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    let serves = "It sends with no rate cap.\nIt serves no tunnel.\n";
+    status_until(
+        &aws,
+        home,
+        &format!(
+            "{runs}{serves}Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  \
+             sign-in needed: invalid_grant\n    To sign in: zae-tunnel auth login {url}\n"
+        ),
+    )
+    .await;
+
+    sign_in(&aws, home, url).await;
+
+    agent.until(&listening).await;
+    assert_eq!(echoed(echo, "back\n").await, "back\n");
+}

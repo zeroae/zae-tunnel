@@ -16,7 +16,11 @@ use zae_tunnel_agent::{Configuration, Serving};
 use zae_tunnel_native::files::Draft;
 use zae_tunnel_types::{Services, TunnelId};
 
-use super::{failed, listening::Listened, runs, system};
+use super::{
+    failed,
+    listening::{Listened, State},
+    runs, system,
+};
 use crate::{auth, name, plain, saved, service};
 
 /// The status file, in the configuration folder.
@@ -82,8 +86,13 @@ pub fn status() -> Result<String, String> {
                 }
                 if !status.listeners.is_empty() {
                     lines.push("Saved on this machine:".into());
-                    let each = status.listeners.iter();
-                    lines.extend(each.map(|it| format!("  {}  {}", it.saved.said(), it.state)));
+                    for it in &status.listeners {
+                        lines.push(format!("  {}  {}", it.saved.said(), it.state));
+                        if let State::SignInNeeded(_) = it.state {
+                            let command = crate::sign_in_command(&it.saved.broker);
+                            lines.push(format!("    To sign in: {command}"));
+                        }
+                    }
                 }
                 return Ok(lines.join("\n"));
             }

@@ -343,7 +343,12 @@ pub fn shown(url: &str) -> &str {
 
 /// The sign-in to a broker, kept in the folder `sign-in` of the configuration folder.
 pub fn sign_in(url: &str, folder: &Path) -> Result<SignIn, String> {
-    SignIn::new(url, folder.join("sign-in")).map_err(|error| error.to_string())
+    SignIn::new(url, sign_ins(folder)).map_err(|error| error.to_string())
+}
+
+/// The folder that the sign-ins of the machine are kept in.
+pub fn sign_ins(folder: &Path) -> PathBuf {
+    folder.join("sign-in")
 }
 
 async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {

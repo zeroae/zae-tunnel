@@ -203,8 +203,14 @@
 //!   agent of this machine opens the saved listeners whenever it runs, as whoever is signed
 //!   in to the tunnel's broker here, within seconds of their saving: it says so when no
 //!   agent runs. At each look it tries again those whose port it could not open, and
-//!   prints a line for each that listens, does not, or is closed. `list` marks each
-//!   service with a saved listener here, and `show` gives the listener's address.
+//!   prints a line for each that listens, does not, or is closed. A saved listener's
+//!   session starts at its first connection, and ends once it has carried no stream for 30
+//!   minutes, while its port stays open for the next connection. One whose broker has no
+//!   working sign-in here, or whose connection found none, has its port closed, and the
+//!   agent and `agent status` say "sign-in needed" for it, with the command that signs in
+//!   again; it opens at the agent's first look after a sign-in, with no restart, and the
+//!   tunnels registered here are served throughout. `list` marks each service with a saved
+//!   listener here, and `show` gives the listener's address.
 //! - `zae-tunnel disconnect [BROKER/]TUNNEL [SERVICE]...` forgets the saved listeners of
 //!   the services named, or every one of the tunnel's, and the agent closes their ports
 //!   within seconds. A service named with no saved listener forgets nothing.
@@ -683,13 +689,15 @@ fn client(broker: &str) -> Result<Client, String> {
 /// The error, and what to do about it where that is known.
 fn advice(error: &Error, broker: &str) -> String {
     match error {
-        Error::SignInNeeded(_) => {
-            let broker = auth::url(broker);
-            let broker = auth::shown(&broker);
-            format!("{error}\nTo sign in: zae-tunnel auth login {broker}")
-        }
+        Error::SignInNeeded(_) => format!("{error}\nTo sign in: {}", sign_in_command(broker)),
         _ => error.to_string(),
     }
+}
+
+/// The command that signs in to a broker again.
+fn sign_in_command(broker: &str) -> String {
+    let broker = auth::url(broker);
+    format!("zae-tunnel auth login {}", auth::shown(&broker))
 }
 
 /// The folder that everything is kept in.

@@ -4,15 +4,28 @@
 //! that are new, closes those that were forgotten, and tries again those that it could not
 //! open. A saved listener holds no session while nobody uses it: its session starts at its
 //! first connection and ends once it has carried no stream for the idle limit, while its
-//! port stays open (spec #151, decision 32).
+//! port stays open (spec #151, decision 32). One whose broker has no working sign-in here
+//! keeps its port closed and is said to need a sign-in, as is one whose connection finds
+//! that, and it is tried again at the first look after the machine's sign-ins change, as
+//! `auth login` changes them (decision 33).
 
-use std::{fmt, num::NonZeroU64, path::Path, sync::Arc, time::Duration};
+use std::{
+    fmt, fs,
+    hash::{DefaultHasher, Hash, Hasher},
+    num::NonZeroU64,
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
-use zae_tunnel_client::{Client, ListenOptions, Listener};
+use zae_tunnel_client::{Client, Error, ListenOptions, Listener};
 
-use crate::saved::{self, Saved};
+use crate::{
+    auth,
+    saved::{self, Saved},
+};
 
 /// How long a saved listener's session is kept after its last stream: the idle limit that
 /// spec #51's decision 53 gives the browser client, which spec #151's decision 32 gives a
@@ -34,6 +47,9 @@ pub enum State {
     Listening,
     /// Its port is closed, and why. The agent tries again at its next look.
     NotListening(String),
+    /// Its port is closed, since its broker has no working sign-in here, and why. The agent
+    /// tries again once the sign-ins of the machine change.
+    SignInNeeded(String),
 }
 
 impl fmt::Display for State {
@@ -41,6 +57,9 @@ impl fmt::Display for State {
         match self {
             State::Listening => f.write_str("listening"),
             State::NotListening(why) => write!(f, "not listening: {why}"),
+            State::SignInNeeded(why) => {
+                write!(f, "{}: {why}", Error::SignInNeeded(why.clone()).name())
+            }
         }
     }
 }
@@ -61,6 +80,11 @@ pub struct Listening<'a> {
     clients: Vec<((String, Option<NonZeroU64>), Client)>,
     /// What was last said of each, so that each thing is said once.
     said: Vec<(Saved, State)>,
+    /// Those that need a sign-in, each with what the sign-ins of the machine were when it
+    /// was last tried, and why: each try asks the broker.
+    signing_in: Vec<(Saved, u64, String)>,
+    /// Those whose connection found no working sign-in since the last look.
+    lapsed: Arc<Mutex<Vec<Saved>>>,
     /// What was said of a file that cannot be read.
     unreadable: Option<String>,
 }
@@ -80,6 +104,8 @@ impl<'a> Listening<'a> {
             open: Vec::new(),
             clients: Vec::new(),
             said: Vec::new(),
+            signing_in: Vec::new(),
+            lapsed: Arc::default(),
             unreadable: None,
         }
     }
@@ -121,18 +147,34 @@ impl<'a> Listening<'a> {
             drop(listener);
             (self.report)(&format!("{}: closed", label(&it)));
         }
+        // Those whose sign-in no longer holds are closed, and tried again below.
+        let lapsed =
+            std::mem::take(&mut *self.lapsed.lock().unwrap_or_else(PoisonError::into_inner));
+        self.open.retain(|(it, _)| !lapsed.contains(it));
         self.said.retain(|(it, _)| saved.contains(it));
+        self.signing_in.retain(|(it, _, _)| saved.contains(it));
+        // Before they are tried, so that a sign-in meanwhile is tried at the next look.
+        let sign_ins = sign_ins(self.folder);
         let mut listened = Vec::new();
         for it in &saved {
-            let state = match self.open.iter().any(|(open, _)| open == it) {
-                true => State::Listening,
-                false => match self.open_one(it).await {
+            let waits = self.signing_in.iter().find(|(each, _, _)| each == it);
+            let state = if self.open.iter().any(|(open, _)| open == it) {
+                State::Listening
+            } else if let Some((_, _, why)) = waits.filter(|(_, at, _)| *at == sign_ins) {
+                State::SignInNeeded(why.clone())
+            } else {
+                self.signing_in.retain(|(each, _, _)| each != it);
+                match self.open_one(it).await {
                     Ok(listener) => {
                         self.open.push((it.clone(), listener));
                         State::Listening
                     }
-                    Err(why) => State::NotListening(why),
-                },
+                    Err(State::SignInNeeded(why)) => {
+                        self.signing_in.push((it.clone(), sign_ins, why.clone()));
+                        State::SignInNeeded(why)
+                    }
+                    Err(state) => state,
+                }
             };
             self.say(it, &state);
             listened.push(Listened {
@@ -153,25 +195,36 @@ impl<'a> Listening<'a> {
 
     /// Opens a saved listener's port, which the broker is asked first whether the person
     /// has its service.
-    async fn open_one(&mut self, it: &Saved) -> Result<Listener, String> {
+    async fn open_one(&mut self, it: &Saved) -> Result<Listener, State> {
         let key = client_key(it);
         let client = match self.clients.iter().find(|(each, _)| *each == key) {
             Some((_, client)) => client.clone(),
             None => {
-                let client = crate::client(&it.broker)?.idle_limit(self.idle_limit);
+                let client = crate::client(&it.broker).map_err(State::NotListening)?;
+                let client = client.idle_limit(self.idle_limit);
                 client.set_rate_cap(it.rate_cap);
                 self.clients.push((key, client.clone()));
                 client
             }
         };
         let (report, label) = (self.report.clone(), label(it));
+        let (lapsed, saved) = (self.lapsed.clone(), it.clone());
         let options = ListenOptions::default()
             .address(it.address)
             .port(it.port)
             // The connections that come do not depend on somebody who reads this.
-            .on_error(move |error| report(&format!("{label}: {error}")));
+            .on_error(move |error| {
+                report(&format!("{label}: {error}"));
+                if let Error::SignInNeeded(_) = error {
+                    let mut lapsed = lapsed.lock().unwrap_or_else(PoisonError::into_inner);
+                    lapsed.push(saved.clone());
+                }
+            });
         let listened = client.listen(&it.tunnel, &it.service, options).await;
-        listened.map_err(|error| error.to_string())
+        listened.map_err(|error| match error {
+            Error::SignInNeeded(why) => State::SignInNeeded(why),
+            error => State::NotListening(error.to_string()),
+        })
     }
 
     /// Says what became of a saved listener, where that is another than was last said.
@@ -185,6 +238,12 @@ impl<'a> Listening<'a> {
         let said = match state {
             State::Listening => format!("listening at {}", it.local_addr()),
             State::NotListening(_) => state.to_string(),
+            State::SignInNeeded(_) => {
+                format!(
+                    "{state}; to sign in: {}",
+                    crate::sign_in_command(&it.broker)
+                )
+            }
         };
         (self.report)(&format!("{}: {said}", label(it)));
     }
@@ -196,6 +255,19 @@ impl<'a> Listening<'a> {
             client.close().await;
         }
     }
+}
+
+/// What the sign-ins of the machine are now, as a number that changes whenever one of
+/// them does: at a sign-in, a sign-out, or a renewal that keeps another refresh token.
+fn sign_ins(folder: &Path) -> u64 {
+    let files = fs::read_dir(auth::sign_ins(folder)).into_iter().flatten();
+    let mut files: Vec<_> = (files.flatten())
+        .map(|file| (file.file_name(), fs::read(file.path()).ok()))
+        .collect();
+    files.sort();
+    let mut hasher = DefaultHasher::new();
+    files.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn client_key(it: &Saved) -> (String, Option<NonZeroU64>) {
