@@ -744,6 +744,43 @@ test("a pull request runs the Python package's tests", () => {
   assert.ok(steps.includes("scripts/test-python.sh"), "no job runs them");
 });
 
+test("every pull request builds the handbook strictly and keeps the built site", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  // A path filter would skip a change outside docs/ that a page depends on (ADR 0008).
+  assert.deepEqual(checks.on.pull_request, null);
+  assert.deepEqual(checks.permissions, { contents: "read" });
+
+  const { handbook } = checks.jobs;
+  assert.ok(handbook, "no job builds the handbook");
+  assert.equal(handbook.if, undefined);
+  assert.equal(handbook.permissions, undefined);
+  // On the runners the other checks use.
+  assert.match(
+    handbook["runs-on"],
+    /^\$\{\{ vars\.ZAE_CI_RUNNER && .*-handbook-.* \|\| 'ubuntu-latest' \}\}$/,
+  );
+
+  const steps = handbook.steps;
+  const build = steps.findIndex(
+    ({ run }) => run === "scripts/build-handbook.sh",
+  );
+  assert.notEqual(build, -1, "the job does not run scripts/build-handbook.sh");
+  assert.match(
+    read("scripts/build-handbook.sh"),
+    /-m mkdocs build --strict\b.*\n.*--site-dir "\$root\/target\/handbook\/site"/,
+  );
+
+  const kept = steps.findIndex(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.ok(kept > build, "the job keeps no built site after the build");
+  assert.deepEqual(steps[kept].with, {
+    name: "zae-tunnel-handbook",
+    path: "target/handbook/site/",
+    "if-no-files-found": "error",
+  });
+});
+
 test("the examples' run has the Python package that the build made, and runs its example", () => {
   const { build } = examplesRun().jobs;
   const built = steps(build);
