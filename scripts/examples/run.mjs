@@ -341,15 +341,19 @@ async function main(argv) {
           const port = start(
             "connect",
             program("zae-tunnel"),
-            ["connect", broker, name, "http"],
+            ["connect", `${broker}/${name}`, "http"],
             {
               env: env(me),
               log,
             },
           );
           try {
-            const listening = await port.line(/^127\.0\.0\.1:\d+$/, 30_000);
-            const at = `http://${listening}`;
+            // A line for each port: its address, and the service it leads to.
+            const listening = await port.line(
+              /^127\.0\.0\.1:\d+ {2}http$/,
+              30_000,
+            );
+            const at = `http://${listening.split(" ")[0]}`;
             const expected = content(CURL_BYTES);
             const curl = (...args) =>
               run("curl", [

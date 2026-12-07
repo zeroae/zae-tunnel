@@ -443,13 +443,19 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
         const client = start(
           "zae-tunnel connect",
           program("zae-tunnel"),
-          ["connect", broker, name, service],
+          ["connect", `${broker}/${name}`, service],
           { env: env(me), log },
         );
         const stop = () => client.stop();
         try {
           return {
-            address: await client.line(/^127\.0\.0\.1:\d+$/, 60_000),
+            // A line for each port: its address, and the service it leads to.
+            address: (
+              await client.line(
+                new RegExp(`^127\\.0\\.0\\.1:\\d+  ${service}$`),
+                60_000,
+              )
+            ).split(" ")[0],
             stop,
           };
         } catch (error) {

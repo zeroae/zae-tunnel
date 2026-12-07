@@ -12,7 +12,7 @@ use tokio::{
     task::{self, AbortHandle},
     time::sleep,
 };
-use zae_tunnel_types::Target;
+use zae_tunnel_types::{ServiceName, Target};
 
 use crate::{Client, Error, tunnels::target};
 
@@ -80,6 +80,7 @@ impl fmt::Debug for ListenOptions {
 #[derive(Debug)]
 pub struct Listener {
     address: SocketAddr,
+    service: ServiceName,
     accepting: AbortHandle,
 }
 
@@ -87,6 +88,11 @@ impl Listener {
     /// Where it listens.
     pub fn local_addr(&self) -> SocketAddr {
         self.address
+    }
+
+    /// The name of the service that it leads to.
+    pub fn service(&self) -> &str {
+        self.service.as_str()
     }
 }
 
@@ -116,17 +122,53 @@ impl Client {
         service: &str,
         options: ListenOptions,
     ) -> Result<Listener, Error> {
-        let target = target(tunnel, service)?;
-        self.check(&target).await?;
-        let address = SocketAddr::new(options.address, options.port);
-        let unavailable = |error| Error::PortUnavailable(format!("{address}: {error}"));
-        let listener = TcpListener::bind(address).await.map_err(unavailable)?;
-        let address = listener.local_addr().map_err(unavailable)?;
-        let accepting = task::spawn(accept(listener, self.clone(), target, options.on_error));
-        Ok(Listener {
-            address,
-            accepting: accepting.abort_handle(),
-        })
+        let mut listeners = self.listen_all(tunnel, [(service, options)]).await?;
+        Ok(listeners.remove(0))
+    }
+
+    /// Opens a port of this machine for each of several services of one tunnel, by their
+    /// names, each as its options say, as [`Client::listen`] does for one. They are in the
+    /// client's one session to the tunnel (ADR 0004), which the first connection to any of
+    /// them starts. A service may be named more than once, for a port of each.
+    ///
+    /// Nothing listens before the broker has said that the person has every service, and
+    /// every port is open: where one of them fails, none is left open, and the error is
+    /// that of the first that failed. The listeners are in the order of the services.
+    pub async fn listen_all<S: AsRef<str>>(
+        &self,
+        tunnel: &str,
+        services: impl IntoIterator<Item = (S, ListenOptions)>,
+    ) -> Result<Vec<Listener>, Error> {
+        let wanted = services.into_iter().map(|(service, options)| {
+            let target = target(tunnel, service.as_ref())?;
+            Ok((target, options))
+        });
+        let wanted: Vec<(Target, ListenOptions)> = wanted.collect::<Result<_, Error>>()?;
+        for (target, _) in &wanted {
+            self.check(target).await?;
+        }
+        let mut bound = Vec::new();
+        for (target, options) in wanted {
+            let address = SocketAddr::new(options.address, options.port);
+            let unavailable = |error| Error::PortUnavailable(format!("{address}: {error}"));
+            let listener = TcpListener::bind(address).await.map_err(unavailable)?;
+            let address = listener.local_addr().map_err(unavailable)?;
+            bound.push((listener, address, target, options.on_error));
+        }
+        // Each takes connections once all are open, so that none was used of a call that
+        // failed.
+        let listeners = bound
+            .into_iter()
+            .map(|(listener, address, target, on_error)| {
+                let service = target.service.clone();
+                let accepting = task::spawn(accept(listener, self.clone(), target, on_error));
+                Listener {
+                    address,
+                    service,
+                    accepting: accepting.abort_handle(),
+                }
+            });
+        Ok(listeners.collect())
     }
 }
 

@@ -159,7 +159,7 @@ sleep 60; starts                                   # 1
 sessions Active                                    # none: the example ended it
 
 # A client stopped for less than 20 minutes goes on with its streams.
-ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel connect "$URL" home echo &   # prints its port, $port
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel connect "$URL/home" echo &   # prints its address and echo: $port is its port
 connect=$!
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 coproc nc 127.0.0.1 "$port"
