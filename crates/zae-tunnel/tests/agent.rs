@@ -2529,6 +2529,61 @@ async fn a_saved_listener_that_is_open_is_closed_at_auth_logout_of_its_broker_un
 }
 
 #[tokio::test]
+async fn a_saved_listener_of_a_broker_signed_out_of_stays_closed_while_its_sign_in_is_left_behind()
+{
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (work, _ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let url = &*work.url;
+    let echo = free_port();
+    let at = format!("echo:{echo}");
+    let saved = command(&aws, home, &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let mut agent = Agent::start(&aws, home);
+    agent
+        .until(&format!("{url}/home echo: listening at 127.0.0.1:{echo}"))
+        .await;
+    // What a sign-out that could neither revoke the sign-in nor remove its file leaves:
+    // the broker is off the list of those signed in to, and the sign-in still works.
+    let tokens = work.state().refresh_tokens.clone();
+    let folder = home.join("sign-in");
+    let files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|it| {
+            let path = it.unwrap().path();
+            let text = std::fs::read(&path).unwrap();
+            (path, text)
+        })
+        .collect();
+    sign_out(&aws, home, &[url]).await;
+    agent
+        .until_start(&format!(
+            "{url}/home echo: sign-in needed: signed out of {url}"
+        ))
+        .await;
+
+    work.state().refresh_tokens = tokens;
+    for (path, text) in &files {
+        std::fs::write(path, text).unwrap();
+    }
+
+    // The sign-ins changed, and it is tried again at the next looks, and stays closed.
+    let mut said = Vec::new();
+    let _ = timeout(Duration::from_secs(5), async {
+        while let Ok(Some(line)) = agent.printed.next_line().await {
+            said.push(line);
+        }
+    })
+    .await;
+    assert!(
+        !said.iter().any(|it| it.contains("listening at")),
+        "{said:?}"
+    );
+    TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
+}
+
+#[tokio::test]
 async fn the_saved_listeners_that_are_open_are_closed_at_auth_logout_all() {
     let aws = Aws::replay(&[]).await;
     let home = tempfile::tempdir().unwrap();

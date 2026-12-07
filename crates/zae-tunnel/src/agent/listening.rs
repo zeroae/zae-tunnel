@@ -161,7 +161,7 @@ impl<'a> Listening<'a> {
         self.signing_in.retain(|(it, _, _)| saved.contains(it));
         // Before they are tried, so that a sign-in meanwhile is tried at the next look.
         let sign_ins = sign_ins(self.folder);
-        self.close_signed_out(sign_ins).await;
+        let signed_out = self.close_signed_out().await;
         let mut listened = Vec::new();
         for it in &saved {
             let waits = self.signing_in.iter().find(|(each, _, _)| each == it);
@@ -169,6 +169,11 @@ impl<'a> Listening<'a> {
                 State::Listening
             } else if let Some((_, _, why)) = waits.filter(|(_, at, _)| *at == sign_ins) {
                 State::SignInNeeded(why.clone())
+            } else if let Some(why) = signed_out(&it.broker) {
+                // Not with a sign-in that is left behind, nor with its client's token.
+                self.signing_in.retain(|(each, _, _)| each != it);
+                self.signing_in.push((it.clone(), sign_ins, why.clone()));
+                State::SignInNeeded(why)
             } else {
                 self.signing_in.retain(|(each, _, _)| each != it);
                 match self.open_one(it).await {
@@ -204,21 +209,26 @@ impl<'a> Listening<'a> {
     /// and keeps them closed until the sign-ins of the machine change: the access token
     /// that a session holds would otherwise keep it until the token runs out. A listener
     /// signs in with the sign-in kept under its broker's URL alone, so a sign-in under
-    /// another address of the broker keeps none open. While the list of brokers cannot be
-    /// read, those that are open stay so.
-    async fn close_signed_out(&mut self, sign_ins: u64) {
-        let Ok(brokers) = auth::Brokers::read(self.folder) else {
-            return;
+    /// another address of the broker keeps none open. Answers, for a broker, why a
+    /// listener of it is not to be opened, where it was signed out of: neither with a
+    /// sign-in that a sign-out could not remove, nor with a client's token. While the list
+    /// of brokers cannot be read, those that are open stay so, and any may open.
+    async fn close_signed_out(&mut self) -> impl Fn(&str) -> Option<String> + use<> {
+        let signed_in = auth::Brokers::read(self.folder).ok().map(|it| it.signed_in);
+        let why = move |broker: &str| {
+            let url = auth::url(broker);
+            let out = signed_in.as_ref().is_some_and(|all| !all.contains(&url));
+            out.then(|| format!("signed out of {} on this machine", auth::shown(&url)))
         };
-        let (kept, out): (Vec<_>, Vec<_>) = (self.open.drain(..))
-            .partition(|(it, _)| brokers.signed_in.contains(&auth::url(&it.broker)));
+        let (out, kept): (Vec<_>, Vec<_>) =
+            (self.open.drain(..)).partition(|(it, _)| why(&it.broker).is_some());
         self.open = kept;
-        for (it, listener) in out {
+        for (_, listener) in out {
             listener.close().await;
-            let url = auth::url(&it.broker);
-            let why = format!("signed out of {} on this machine", auth::shown(&url));
-            self.signing_in.push((it, sign_ins, why));
         }
+        self.clients
+            .retain(|((broker, _), _)| why(broker).is_none());
+        why
     }
 
     /// Opens a saved listener's port, which the broker is asked first whether the person

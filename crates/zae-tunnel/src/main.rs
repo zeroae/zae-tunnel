@@ -143,7 +143,8 @@
 //!   with `--all` out of every one. Signing out of the default broker leaves no default:
 //!   while somebody is signed in to another, `auth login` and `auth logout` with no
 //!   broker then fail and name the brokers left, until `auth switch` or the next sign-in
-//!   sets one.
+//!   sets one. The agent of this machine closes the open saved listeners of a broker
+//!   signed out of at its next look, and says "sign-in needed" for them.
 //! - `zae-tunnel create [BROKER/]TUNNEL` makes a tunnel at its broker and gets the one-use
 //!   code that registers it on a device, with `create` there. It prints the code alone on
 //!   its standard output, and on its standard error the tunnel's full name and how long the
@@ -206,7 +207,8 @@
 //!   prints a line for each that listens, does not, or is closed. A saved listener's
 //!   session starts at its first connection, and ends once it has carried no stream for 30
 //!   minutes, while its port stays open for the next connection. One whose broker has no
-//!   working sign-in here, or whose connection found none, has its port closed, and the
+//!   working sign-in here, or was signed out of with `auth logout`, or whose connection
+//!   found none, has its port closed, and the
 //!   agent and `agent status` say "sign-in needed" for it, with the command that signs in
 //!   again; it opens at the agent's first look after a sign-in, with no restart, and the
 //!   tunnels registered here are served throughout. `list` marks each service with a saved
