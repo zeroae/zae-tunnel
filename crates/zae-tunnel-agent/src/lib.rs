@@ -8,7 +8,8 @@
 //! the broker says that the tunnel's owner removed it. Those are the device's [`OwnList`],
 //! which nothing but a person at the device changes, but for what the tunnel's owner asks
 //! from elsewhere through its broker and the device takes, by [`answer`]: a service to a
-//! target that a person at the device allowed. A tunnel's [`Server`] serves its sessions, and lets in
+//! target that a person at the device allowed, and another such target or its removal for a
+//! service that was added so. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a service
 //! that the device turned [plain access](OwnList#plain-access) on for. The device's
 //! [`Configuration`] is what else its person sets, as the most that a session sends, and

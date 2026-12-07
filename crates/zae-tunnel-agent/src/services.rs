@@ -169,12 +169,17 @@ impl OwnList {
     }
 
     /// Changes the list by the targets that the tunnel's owner may add a service to from
-    /// elsewhere, as [`change`](OwnList::change) does.
+    /// elsewhere, and the services that have plain access, as [`change`](OwnList::change)
+    /// does.
     pub(crate) fn change_allowed<T>(
         &self,
-        change: impl FnOnce(&mut Services, &BTreeSet<LocalTarget>) -> Result<T, ServicesError>,
+        change: impl FnOnce(
+            &mut Services,
+            &BTreeSet<LocalTarget>,
+            &BTreeSet<ServiceName>,
+        ) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
-        self.change_kept(|kept| change(&mut kept.services, &kept.allowed))
+        self.change_kept(|kept| change(&mut kept.services, &kept.allowed, &kept.plain))
     }
 
     fn change_kept<T>(
