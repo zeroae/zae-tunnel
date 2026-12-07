@@ -1127,6 +1127,35 @@ async fn show_gives_each_change_from_elsewhere_with_what_the_device_answered() {
 }
 
 #[tokio::test]
+async fn show_json_gives_each_change_from_elsewhere_with_what_the_device_answered() {
+    let (work, home) = signed_in().await;
+    desk_with_three_changes(&work, home.path()).await;
+    work.state().tunnels.push(listed("shed", "web", 8080));
+
+    let shown = json(home.path(), &["show", "desk", "--json"]).await;
+    let none = json(home.path(), &["show", "shed", "--json"]).await;
+
+    assert_eq!(
+        shown["changes"],
+        json!([
+            {"change": "add", "name": "ssh", "host": "127.0.0.1", "port": 22, "outcome": "taken"},
+            {"change": "remove", "name": "app", "outcome": "not_answered"},
+            {
+                "change": "add",
+                "name": "db",
+                "host": "127.0.0.1",
+                "port": 5432,
+                "outcome": "refused",
+                "refusal": "not_allowed",
+                "reason": "127.0.0.1:5432 is not a target that the device allows to be added from \
+                           elsewhere\x1b[2J",
+            },
+        ]),
+    );
+    assert_eq!(none["changes"], json!([]));
+}
+
+#[tokio::test]
 async fn service_set_with_plain_access_from_elsewhere_is_refused_before_the_broker_is_asked() {
     let (work, home) = signed_in().await;
     let url = &*work.url;
@@ -1663,8 +1692,12 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 {"name": "web", "host": "127.0.0.1", "port": 8080, "plain_access": true},
             ],
             "allowed": [],
+            "changes": [],
         }),
     );
+    // Where its broker is not asked, what was asked from elsewhere is not known.
+    let shed = json(home.path(), &["show", "broker.example/shed", "--json"]).await;
+    assert_eq!(shed["changes"], json!(null));
     // Elsewhere, plain access and what may be added from elsewhere are not known.
     let home_shown = json(home.path(), &["show", "--json", "home"]).await;
     assert_eq!(home_shown["registered_here"], false);

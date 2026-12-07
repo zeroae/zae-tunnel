@@ -160,7 +160,9 @@
 //!   that did not answer fails the command, after the rest is listed.
 //! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: each service and its
 //!   target. On the tunnel's device it gives the device's own list, with each service's
-//!   plain access; elsewhere it says that plain access is known at the device alone.
+//!   plain access; elsewhere it says that plain access is known at the device alone. Then
+//!   each change its owner asked from elsewhere, the earliest first, with what the device
+//!   answered: taken, refused and why, or not answered yet.
 //! - `--json` makes `list`, `show` and `auth whoami` print one JSON document on their
 //!   standard output, and nothing else there. No other command takes it.
 //! - `zae-tunnel service add [BROKER/]TUNNEL NAME TARGET`, `service set [BROKER/]TUNNEL NAME

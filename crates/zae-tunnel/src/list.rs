@@ -245,6 +245,11 @@ pub async fn show(
                 allowed.collect::<Vec<_>>()
             });
             shown["allowed"] = json!(allowed);
+            let changes = changes.as_ref().map(|changes| {
+                let changes = changes.iter().map(change_json);
+                changes.collect::<Vec<_>>()
+            });
+            shown["changes"] = json!(changes);
             document(&shown)
         }
         false => {
@@ -293,6 +298,20 @@ fn change_line(asked: &Asked) -> String {
         None => "not answered yet: its device takes it up when it is next online".into(),
     };
     format!("  {}  {answer}", asked.change)
+}
+
+/// What `show --json` prints of a change that the owner asked from elsewhere: the change,
+/// and the device's answer as its `outcome`, `"not_answered"` until it has one.
+fn change_json(asked: &Asked) -> Value {
+    let mut shown = json!(asked.change);
+    let answer = match &asked.answer {
+        Some(answer) => json!(answer),
+        None => json!({"outcome": "not_answered"}),
+    };
+    if let (Some(shown), Value::Object(answer)) = (shown.as_object_mut(), answer) {
+        shown.extend(answer);
+    }
+    shown
 }
 
 /// One JSON document, as it is printed.
