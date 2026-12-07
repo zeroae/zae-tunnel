@@ -1516,6 +1516,86 @@ async fn fetch(listener: &Listener, path: &str) -> String {
 }
 
 #[tokio::test]
+async fn one_call_listens_for_several_services_in_one_session() {
+    let ends = Ends::start().await;
+    ends.add_app_service("http").await;
+    ends.add_app_service("echo").await;
+    let at = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = at.local_addr().unwrap().port();
+    drop(at);
+
+    let wanted = [
+        ("http", ListenOptions::default().port(port)),
+        ("echo", ListenOptions::default()),
+    ];
+    let listeners = ends.client.listen_all("home", wanted).await.unwrap();
+
+    let services: Vec<_> = listeners.iter().map(Listener::service).collect();
+    assert_eq!(services, ["http", "echo"]);
+    assert_eq!(listeners[0].local_addr().port(), port);
+    assert_eq!(ends.state().checked.len(), 2);
+    assert_eq!(ends.state().asked, [] as [Value; 0]);
+    let answer = fetch(&listeners[0], "/source/24").await;
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    let mut echo = TcpStream::connect(listeners[1].local_addr()).await.unwrap();
+    echo.write_all(b"one").await.unwrap();
+    let mut back = [0; 3];
+    timeout(Duration::from_secs(20), echo.read_exact(&mut back))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&back, b"one");
+    assert_eq!(ends.state().asked.len(), 1);
+}
+
+#[tokio::test]
+async fn where_one_port_of_a_call_is_taken_none_is_left_open() {
+    let ends = Ends::start().await;
+    let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let free = at.local_addr().unwrap().port();
+    drop(at);
+
+    let wanted = [
+        ("http", ListenOptions::default().port(free)),
+        ("echo", ListenOptions::default()),
+        (
+            "web",
+            ListenOptions::default().port(taken.local_addr().unwrap().port()),
+        ),
+    ];
+    let error = ends.client.listen_all("home", wanted).await.unwrap_err();
+
+    assert!(matches!(error, Error::PortUnavailable(_)), "{error}");
+    // The port that was open is free again at once.
+    TcpListener::bind(("127.0.0.1", free)).await.unwrap();
+
+    // Nor where the broker refuses one, which is asked before any port opens.
+    let none = json!({"error": "no_such_service", "message": "you have none"});
+    ends.state().refusals.insert("/check", (404, none));
+    let wanted = [("http", ListenOptions::default().port(free))];
+    let error = ends.client.listen_all("home", wanted).await.unwrap_err();
+    assert_eq!(error, Error::NoSuchService("you have none".into()));
+    TcpListener::bind(("127.0.0.1", free)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_listener_that_is_closed_listens_no_more_once_close_returns() {
+    let ends = Ends::start().await;
+    let wanted = [("http", ListenOptions::default())];
+    let mut listeners = ends.client.listen_all("home", wanted).await.unwrap();
+    let listener = listeners.remove(0);
+    let port = listener.local_addr().port();
+
+    listener.close().await;
+
+    // Nothing takes a connection there, with nothing awaited in between that would let
+    // the runtime finish what was left to it, as it would after a drop.
+    std::net::TcpStream::connect(("127.0.0.1", port)).unwrap_err();
+    TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+}
+
+#[tokio::test]
 async fn software_that_cannot_be_changed_reaches_an_app_on_a_device_through_a_listener() {
     let ends = Ends::start().await;
     ends.add_app_service("http").await;

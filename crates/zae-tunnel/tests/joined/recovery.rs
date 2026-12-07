@@ -302,6 +302,43 @@ async fn a_session_is_kept_no_longer_than_an_idle_limit_after_its_last_stream() 
     assert_eq!(ends.state().asked.len(), 2);
 }
 
+/// Whether the echo service answers through a port.
+async fn echoes(port: std::net::SocketAddr) -> bool {
+    let mut connection = TcpStream::connect(port).await.unwrap();
+    let mut answer = [0; 5];
+    let answered = async {
+        connection.write_all(b"hello").await?;
+        connection.read_exact(&mut answer).await
+    };
+    let answered = timeout(PATIENCE, answered).await;
+    answered.expect("it does not answer").is_ok() && &answer == b"hello"
+}
+
+/// As a saved listener's (spec #151, decision 32): it holds no session until its first
+/// connection, and none after its idle limit, while its port stays open.
+#[tokio::test]
+async fn a_listeners_session_starts_at_its_first_connection_ends_when_idle_and_starts_again() {
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+    let client = ends.another_client().idle_limit(Duration::from_secs(1));
+    let listener = client
+        .listen("home", "echo", Default::default())
+        .await
+        .unwrap();
+    sleep(Duration::from_millis(300)).await;
+    assert!(ends.state().asked.is_empty());
+
+    assert!(echoes(listener.local_addr()).await);
+    assert_eq!(ends.state().asked.len(), 1);
+    ends.until("ended", |state| !state.terminated.is_empty())
+        .await;
+    assert_eq!(terminated(&ends), ["session-1"]);
+
+    // The port is still open, and its next connection starts another.
+    assert!(echoes(listener.local_addr()).await);
+    assert_eq!(ends.state().asked.len(), 2);
+}
+
 #[tokio::test]
 async fn a_client_with_no_idle_limit_keeps_its_session_after_its_last_stream() {
     let ends = Ends::start().await;

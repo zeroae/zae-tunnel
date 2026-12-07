@@ -90,7 +90,7 @@ sessions started: 1, further grants: 0
 sessions started: 1, further grants: 1
 ```
 
-`zae-tunnel connect "$URL" home http` opens one such port from the command line, and prints where it is.
+`zae-tunnel connect "$URL/home" http` opens one such port from the command line, and prints where it is with its service, as in `127.0.0.1:40123  http`. `zae-tunnel connect "$URL/home"` opens one for every service of the tunnel, all in one session, and `http:8080` names a port of its own.
 
 ### A rate cap
 

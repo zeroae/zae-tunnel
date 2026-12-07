@@ -16,19 +16,26 @@ use zae_tunnel_agent::{Configuration, Serving};
 use zae_tunnel_native::files::Draft;
 use zae_tunnel_types::{Services, TunnelId};
 
-use super::{failed, runs, system};
-use crate::{auth, name, plain, service};
+use super::{
+    failed,
+    listening::{Listened, State},
+    runs, system,
+};
+use crate::{auth, name, plain, saved, service};
 
 /// The status file, in the configuration folder.
 const STATUS: &str = "agent-status.json";
 
 /// What the status file holds: what the agent serves, as of its last look. A part that a
-/// later release adds, as the saved listeners, is a key of its own, which a release that
-/// does not know it passes over.
+/// later release adds is a key of its own, which a release that does not know it passes
+/// over, as one before the saved listeners passes over `listeners`.
 #[derive(Serialize, Deserialize)]
 struct Status {
     rate_cap: Option<NonZeroU64>,
     tunnels: Vec<Kept>,
+    /// The saved listeners, each with whether its port is open.
+    #[serde(default)]
+    listeners: Vec<Listened>,
 }
 
 /// A tunnel that the agent runs, in the status file.
@@ -77,6 +84,33 @@ pub fn status() -> Result<String, String> {
                         lines.extend(tunnels.iter().flat_map(Tunnel::lines));
                     }
                 }
+                if !status.listeners.is_empty() {
+                    lines.push("Saved on this machine:".into());
+                    for it in &status.listeners {
+                        lines.push(format!("  {}  {}", it.saved.said(), it.state));
+                        if let State::SignInNeeded(_) = it.state {
+                            let command = crate::sign_in_command(&it.saved.broker);
+                            lines.push(format!("    To sign in: {command}"));
+                        }
+                    }
+                }
+                // What it has not taken up yet: one saved since its last look, or a file
+                // that it cannot read, which it says in its own output alone.
+                match saved::read(&folder) {
+                    Ok(saved) => {
+                        let listened = |it: &&saved::Saved| {
+                            status.listeners.iter().any(|each| &each.saved == *it)
+                        };
+                        let new: Vec<_> = saved.iter().filter(|it| !listened(it)).collect();
+                        if !new.is_empty() {
+                            lines.push(
+                                "Saved on this machine, which it opens at its next look:".into(),
+                            );
+                            lines.extend(new.iter().map(|it| format!("  {}", it.said())));
+                        }
+                    }
+                    Err(why) => lines.push(format!("Its saved listeners cannot be read: {why}")),
+                }
                 return Ok(lines.join("\n"));
             }
             Ok(None) => lines.push(
@@ -103,6 +137,20 @@ pub fn status() -> Result<String, String> {
             .into(),
         );
         lines.extend(tunnels.iter().flat_map(Tunnel::lines));
+    }
+    match saved::read(&folder) {
+        Ok(listeners) if listeners.is_empty() => {}
+        Ok(listeners) => {
+            lines.push(
+                match running {
+                    true => "Saved on this machine:",
+                    false => "Saved on this machine, which it opens when it runs:",
+                }
+                .into(),
+            );
+            lines.extend(listeners.iter().map(|it| format!("  {}", it.said())));
+        }
+        Err(why) => lines.push(format!("Its saved listeners cannot be read: {why}")),
     }
     Ok(lines.join("\n"))
 }
@@ -186,23 +234,27 @@ pub fn forget(folder: &Path) {
 pub async fn tell(
     folder: &Path,
     mut serving: watch::Receiver<Option<Serving>>,
+    mut listened: watch::Receiver<Vec<Listened>>,
     look: Duration,
     report: impl Fn(&str),
 ) {
     let file = status_file(folder);
     let mut unwritten: Option<Vec<u8>> = None;
     let mut said: Option<String> = None;
+    let mut listening = true;
     loop {
         tokio::select! {
             changed = serving.changed() => {
                 if changed.is_err() {
                     return;
                 }
-                if let Some(now) = serving.borrow_and_update().clone() {
-                    unwritten = Some(text(now));
-                }
             }
+            changed = listened.changed(), if listening => listening = changed.is_ok(),
             () = tokio::time::sleep(look), if unwritten.is_some() => {}
+        }
+        // What the tunnels' part serves is said from its first look on.
+        if let Some(now) = serving.borrow_and_update().clone() {
+            unwritten = Some(text(now, listened.borrow_and_update().clone()));
         }
         let Some(text) = &unwritten else {
             continue;
@@ -229,8 +281,9 @@ pub async fn tell(
 }
 
 /// What the status file holds for what the agent serves.
-fn text(now: Serving) -> Vec<u8> {
+fn text(now: Serving, listeners: Vec<Listened>) -> Vec<u8> {
     let status = Status {
+        listeners,
         rate_cap: now.rate_cap,
         tunnels: now
             .tunnels

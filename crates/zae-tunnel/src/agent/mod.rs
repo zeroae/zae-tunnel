@@ -22,6 +22,7 @@ use crate::plain;
 #[cfg(any(target_os = "macos", all(unix, test)))]
 #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "macOS's"))]
 mod launchd;
+pub mod listening;
 #[cfg(windows)]
 mod registry;
 #[cfg(any(windows, test))]
@@ -42,9 +43,13 @@ const MADE: &str = "Made by `zae-tunnel agent install`";
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Run the tunnels that are registered on this machine, until stopped
+    /// Run the tunnels that are registered on this machine, and its saved listeners, until
+    /// stopped
     ///
-    /// With nothing to serve, it waits, and runs each tunnel that is registered meanwhile.
+    /// With nothing to serve, it waits, and runs each tunnel that is registered meanwhile,
+    /// and opens each listener that is saved. A saved listener's session starts at its
+    /// first connection and ends after 30 minutes with no stream. One whose sign-in no
+    /// longer holds waits, closed, for `zae-tunnel auth login`.
     Run,
     /// Start the agent now, and whenever you log in
     ///
@@ -190,7 +195,7 @@ fn set(RateCap(cap): RateCap) -> Result<String, String> {
 }
 
 /// Whether an agent holds the lock of this folder now.
-fn runs(folder: &Path) -> bool {
+pub(crate) fn runs(folder: &Path) -> bool {
     let lock = crate::lock(folder);
     lock.exists() && matches!(Lock::take(&lock), Ok(None))
 }

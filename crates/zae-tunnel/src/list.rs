@@ -1,5 +1,6 @@
 //! `list` and `show`: a person's tunnels at every broker they are signed in to, joined
-//! with those registered on this machine (spec #151, decisions 4, 14 and 15).
+//! with those registered on this machine, and the saved listeners of this machine (spec
+//! #151, decisions 4, 14 and 15).
 
 use std::{collections::BTreeSet, path::Path};
 
@@ -10,7 +11,8 @@ use zae_tunnel_types::{Answer, Asked, ServiceName, Services};
 use crate::{
     advice, auth, client, minutes,
     name::{self, Here, Machine},
-    plain, print, service,
+    plain, print,
+    saved::{self, Saved},
 };
 
 /// A tunnel as `list` and `show` say it.
@@ -24,6 +26,8 @@ struct Entry {
     here: Option<Here>,
     /// Its services, or why they cannot be read.
     services: Result<Services, String>,
+    /// The saved listeners of this machine that lead to it.
+    listeners: Vec<Saved>,
 }
 
 /// What is known of a tunnel.
@@ -47,6 +51,8 @@ pub async fn list(
 ) -> Result<String, String> {
     let only = only.map(|broker| auth::url(&broker));
     let machine = Machine::read(only.as_deref(), folder, tunnels).await?;
+    // `agent status` says why they cannot be read.
+    let saved = saved::read(folder).unwrap_or_default();
     // By any address of the broker, as it is known here.
     let only = only.map(|broker| machine.broker(&broker)).transpose()?;
     // Only where every tunnel is listed is it said that none is named without its broker.
@@ -88,6 +94,7 @@ pub async fn list(
             let name = tunnel.name.to_string();
             Entry {
                 here: machine.registered(url, &name).cloned(),
+                listeners: listeners(&saved, &machine, url, &name),
                 broker: url.clone(),
                 name,
                 default,
@@ -110,6 +117,7 @@ pub async fn list(
             !listed.any(|it| machine.same(&it.broker, &here.broker) && it.name == here.name)
         })
         .map(|here| Entry {
+            listeners: listeners(&saved, &machine, &here.broker, &here.name),
             broker: here.broker.clone(),
             name: here.name.clone(),
             default: machine.is_default(&here.broker),
@@ -222,7 +230,9 @@ pub async fn show(
         }
         None => (Ok(listed), None, None),
     };
+    let saved = saved::read(folder).unwrap_or_default();
     let entry = Entry {
+        listeners: listeners(&saved, &machine, url, &named.name),
         default: machine.is_default(url),
         state,
         services,
@@ -346,23 +356,28 @@ impl Entry {
         }
     }
 
-    /// Its services, each on a line, and with its plain access where that is known.
+    /// Its services, each on a line, with its plain access where that is known, and the
+    /// address of its saved listener where there is one.
     fn service_lines(&self, plain: Option<&BTreeSet<ServiceName>>) -> Vec<String> {
         let services = match &self.services {
             Ok(services) => services,
             Err(why) => return vec![format!("  not readable: {why}")],
         };
-        let Some(plain) = plain else {
-            return service::lines(services);
-        };
         let lines: Vec<_> = services
             .iter()
             .map(|service| {
-                let on = match plain.contains(&service.name) {
-                    true => "on",
-                    false => "off",
-                };
-                format!("  {service}  plain access {on}")
+                let mut line = format!("  {service}");
+                if let Some(plain) = plain {
+                    let on = match plain.contains(&service.name) {
+                        true => "on",
+                        false => "off",
+                    };
+                    line.push_str(&format!("  plain access {on}"));
+                }
+                if let Some(saved) = self.listener(service.name.as_str()) {
+                    line.push_str(&format!("  saved listener at {}", saved.local_addr()));
+                }
+                line
             })
             .collect();
         match lines.is_empty() {
@@ -393,6 +408,24 @@ impl Entry {
         if let Err(why) = &self.services {
             entry["services_unreadable"] = json!(why);
         }
+        if let Some(Value::Array(services)) = entry.get_mut("services") {
+            for service in services {
+                let name = service["name"].as_str().unwrap_or_default();
+                let at = self.listener(name).map(|it| it.local_addr().to_string());
+                service["saved_listener"] = json!(at);
+            }
+        }
         entry
     }
+
+    /// The saved listener of a service of its, if there is one.
+    fn listener(&self, service: &str) -> Option<&Saved> {
+        self.listeners.iter().find(|it| it.service == service)
+    }
+}
+
+/// The saved listeners of a tunnel, by any address of its broker.
+fn listeners(saved: &[Saved], machine: &Machine, broker: &str, name: &str) -> Vec<Saved> {
+    let of_it = |it: &&Saved| machine.same(&it.broker, broker) && it.tunnel == name;
+    saved.iter().filter(of_it).cloned().collect()
 }

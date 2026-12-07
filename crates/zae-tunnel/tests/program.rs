@@ -365,6 +365,26 @@ async fn the_old_tunnel_commands_are_gone_with_no_alias() {
 }
 
 #[tokio::test]
+async fn the_old_connect_form_and_its_port_option_are_gone() {
+    let (deployment, home) = signed_in().await;
+    let url = &*deployment.url;
+    home_with(&deployment, &["http"]);
+    let asked = deployment.state().asked.len();
+
+    let old = run(home.path(), &["connect", url, "home", "http"]).await;
+    assert!(!old.succeeded, "{old:?}");
+    assert_eq!(
+        old.stderr,
+        format!("{url} names no tunnel: name one as TUNNEL, or BROKER/TUNNEL\n")
+    );
+    let port = run(home.path(), &["connect", "home", "http", "--port", "8080"]).await;
+    assert!(!port.succeeded, "{port:?}");
+    let said = "error: unexpected argument '--port' found";
+    assert!(port.stderr.starts_with(said), "{port:?}");
+    assert_eq!(deployment.state().asked.len(), asked);
+}
+
+#[tokio::test]
 async fn no_token_and_no_code_is_printed() {
     let deployment = Deployment::start().await;
     let home = tempfile::tempdir().unwrap();
@@ -1638,7 +1658,8 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     ] {
         said(home.path(), arguments).await;
     }
-    let web = json!({"name": "web", "host": "127.0.0.1", "port": 8080});
+    // Each service says the address of its saved listener here, of which it has none.
+    let web = json!({"name": "web", "host": "127.0.0.1", "port": 8080, "saved_listener": null});
 
     let mut listed = json(home.path(), &["list", "--json"]).await;
 
@@ -1675,7 +1696,9 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 "default": false,
                 "state": "unknown",
                 "registered_here": true,
-                "services": [{"name": "ssh", "host": "127.0.0.1", "port": 22}],
+                "services": [
+                    {"name": "ssh", "host": "127.0.0.1", "port": 22, "saved_listener": null},
+                ],
             },
         ]}),
     );
@@ -1689,7 +1712,13 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
             "state": "registered",
             "registered_here": true,
             "services": [
-                {"name": "web", "host": "127.0.0.1", "port": 8080, "plain_access": true},
+                {
+                    "name": "web",
+                    "host": "127.0.0.1",
+                    "port": 8080,
+                    "saved_listener": null,
+                    "plain_access": true,
+                },
             ],
             "allowed": [],
             "changes": [],
@@ -1713,7 +1742,8 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
 
     for arguments in [
         &["create", "barn", "--json"][..],
-        &["connect", url, "desk", "web", "--json"],
+        &["connect", "desk", "web", "--json"],
+        &["disconnect", "desk", "--json"],
         &["delete", "desk", "--json"],
         &["auth", "switch", url, "--json"],
         &["service", "remove", "desk", "web", "--json"],
@@ -1945,6 +1975,9 @@ async fn a_refusal_of_the_brokers_is_printed_by_its_name() {
 
 /// `connect` as it runs, and where it says that it listens.
 struct Connected {
+    /// Where each listener is, with its service, as it printed them.
+    listening: Vec<(SocketAddr, String)>,
+    /// Where the first listener is.
     address: SocketAddr,
     /// What it prints for a person.
     said: Lines<BufReader<ChildStderr>>,
@@ -1954,21 +1987,42 @@ struct Connected {
 }
 
 impl Connected {
-    async fn start(mut program: Command) -> Connected {
+    /// The program, once it printed where its first listener is.
+    async fn start(program: Command) -> Connected {
+        Connected::listening(program, 1).await
+    }
+
+    /// The program, once it printed where each of so many listeners is.
+    async fn listening(mut program: Command, listeners: usize) -> Connected {
         let mut program = program.spawn().unwrap();
         let mut lines = BufReader::new(program.stdout.take().unwrap()).lines();
-        let line = timeout(Duration::from_secs(20), lines.next_line()).await;
-        let line = line.expect("it prints no address").unwrap();
         let mut said = BufReader::new(program.stderr.take().unwrap()).lines();
-        let Some(line) = line else {
-            panic!("no address: {:?}", said.next_line().await);
-        };
+        let mut listening = Vec::new();
+        while listening.len() < listeners {
+            let line = timeout(Duration::from_secs(20), lines.next_line()).await;
+            let line = line.expect("it prints no address").unwrap();
+            let Some(line) = line else {
+                panic!("no address: {:?}", said.next_line().await);
+            };
+            let (address, service) = line.split_once("  ").expect("an address and a service");
+            listening.push((address.parse().unwrap(), service.to_owned()));
+        }
         Connected {
-            address: line.parse().unwrap(),
+            address: listening[0].0,
+            listening,
             said,
             rest: lines,
             program,
         }
+    }
+
+    /// Where the listener of a service is.
+    fn of(&self, service: &str) -> SocketAddr {
+        let mut each = self.listening.iter();
+        let found = each.find(|(_, it)| it == service);
+        found
+            .unwrap_or_else(|| panic!("no listener of {service}"))
+            .0
     }
 
     /// The next line that it prints for a person.
@@ -1980,17 +2034,41 @@ impl Connected {
 
     /// What an HTTP client that knows nothing of any tunnel gets.
     async fn fetch(&self, path: &str) -> std::io::Result<String> {
-        let mut connection = TcpStream::connect(self.address).await?;
-        let request = format!("GET {path} HTTP/1.1\r\nhost: app\r\nconnection: close\r\n\r\n");
-        connection.write_all(request.as_bytes()).await?;
-        let mut answer = String::new();
-        let read = timeout(
-            Duration::from_secs(20),
-            connection.read_to_string(&mut answer),
-        );
-        read.await.expect("it has no end")?;
-        Ok(answer)
+        fetch(self.address, path).await
     }
+}
+
+/// What an HTTP client that knows nothing of any tunnel gets at an address.
+async fn fetch(address: SocketAddr, path: &str) -> std::io::Result<String> {
+    let mut connection = TcpStream::connect(address).await?;
+    let request = format!("GET {path} HTTP/1.1\r\nhost: app\r\nconnection: close\r\n\r\n");
+    connection.write_all(request.as_bytes()).await?;
+    let mut answer = String::new();
+    let read = timeout(
+        Duration::from_secs(20),
+        connection.read_to_string(&mut answer),
+    );
+    read.await.expect("it has no end")?;
+    Ok(answer)
+}
+
+/// What the echo service sends back of a line, through a listener.
+async fn echoed(address: SocketAddr, line: &str) -> String {
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    connection.write_all(line.as_bytes()).await.unwrap();
+    let mut back = vec![0; line.len()];
+    let read = timeout(Duration::from_secs(20), connection.read_exact(&mut back));
+    read.await.expect("no echo").unwrap();
+    String::from_utf8(back).unwrap()
+}
+
+/// The broker's listing of the tunnel `home`, with these services.
+fn home_with(deployment: &Deployment, services: &[&str]) {
+    let services: Vec<_> = (services.iter().enumerate())
+        .map(|(at, name)| json!({"name": name, "host": "127.0.0.1", "port": 9000 + at}))
+        .collect();
+    let tunnel = json!({"name": "home", "services": services});
+    deployment.state().tunnels.push(tunnel);
 }
 
 /// Somebody who is signed in to a deployment, and an agent of their tunnel's.
@@ -2003,16 +2081,97 @@ async fn signed_in_with_an_agent() -> (Deployment, TempDir, Ends) {
 }
 
 #[tokio::test]
+async fn connect_opens_each_service_named_in_one_session_and_prints_where() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.add_app_service("http").await;
+    ends.add_app_service("echo").await;
+    home_with(&deployment, &["echo", "http", "sink"]);
+    let url = &*deployment.url;
+
+    let arguments = ["connect", "home", "http", "echo"];
+    let mut connected = Connected::listening(program(home.path(), &arguments), 2).await;
+
+    let services: Vec<_> = connected.listening.iter().map(|(_, it)| it).collect();
+    assert_eq!(services, ["http", "echo"]);
+    let ports: Vec<_> = connected.listening.iter().map(|(it, _)| *it).collect();
+    assert!(
+        ports
+            .iter()
+            .all(|it| it.ip().is_loopback() && it.port() != 0)
+    );
+    assert_ne!(ports[0], ports[1]);
+    let said = connected.says().await;
+    assert_eq!(
+        said,
+        format!(
+            "These ports lead to the services of {url}/home. Any program on this machine can \
+             use them. To stop: Ctrl+C"
+        )
+    );
+    assert_eq!(ends.state().asked.len(), 0);
+
+    let answer = fetch(connected.of("http"), "/source/24").await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert_eq!(echoed(connected.of("echo"), "both\n").await, "both\n");
+    // One session, which both use.
+    assert_eq!(ends.state().asked.len(), 1);
+    assert!(connected.program.try_wait().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn connect_with_no_service_opens_every_service_the_broker_lists_for_the_tunnel() {
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.add_app_service("http").await;
+    ends.add_app_service("echo").await;
+    home_with(&deployment, &["http", "echo"]);
+    let full = format!("{}/home", deployment.url);
+
+    let arguments = ["connect", &*full];
+    let mut connected = Connected::listening(program(home.path(), &arguments), 2).await;
+
+    // In the order that the broker's listing has them, by name.
+    let services: Vec<_> = connected.listening.iter().map(|(_, it)| it).collect();
+    assert_eq!(services, ["echo", "http"]);
+    let said = connected.says().await;
+    assert!(said.starts_with(&format!("These ports lead to the services of {full}.")));
+    let answer = fetch(connected.of("http"), "/source/24").await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert_eq!(echoed(connected.of("echo"), "every\n").await, "every\n");
+    assert_eq!(ends.state().asked.len(), 1);
+    let checked = |service| json!({"tunnel": "home", "service": service});
+    assert_eq!(ends.state().checked, [checked("echo"), checked("http")]);
+
+    // A tunnel with none says how to add one.
+    deployment.state().tunnels.clear();
+    home_with(&deployment, &[]);
+    let none = run(home.path(), &arguments).await;
+    assert!(!none.succeeded, "{none:?}");
+    assert_eq!(none.stdout, "");
+    assert_eq!(
+        none.stderr,
+        format!(
+            "{full} has no services\nTo add one, at its device: zae-tunnel service add {full} \
+             NAME TARGET\n"
+        )
+    );
+}
+
+#[tokio::test]
 async fn connect_prints_a_port_that_leads_to_an_app_on_a_device() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
     ends.add_app_service("http").await;
-    let arguments = ["connect", &deployment.url, "home", "http"];
+    home_with(&deployment, &["http"]);
+    let arguments = ["connect", "home", "http"];
 
     let mut connected = Connected::start(program(home.path(), &arguments)).await;
 
     assert!(connected.address.ip().is_loopback());
     let said = connected.says().await;
-    assert!(said.contains("the service http of home"), "{said}");
+    let leads = format!(
+        "This port leads to the service http of {}/home.",
+        deployment.url
+    );
+    assert!(said.starts_with(&leads), "{said}");
     assert!(
         said.contains("Any program on this machine can use it"),
         "{said}"
@@ -2052,7 +2211,8 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_device() {
 async fn connect_prints_a_cap_and_aws_s_limit_on_starts_by_name() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
     ends.add_app_service("http").await;
-    let arguments = ["connect", &deployment.url, "home", "http"];
+    home_with(&deployment, &["http"]);
+    let arguments = ["connect", "home", "http"];
     let mut connected = Connected::start(program(home.path(), &arguments)).await;
     connected.says().await;
     let reason = "you can have 10 live sessions: end one, or ask again in 1 minute";
@@ -2071,60 +2231,113 @@ async fn connect_prints_a_cap_and_aws_s_limit_on_starts_by_name() {
 }
 
 #[tokio::test]
-async fn connect_fails_at_once_for_a_service_that_is_not_the_callers() {
+async fn connect_fails_before_anything_listens_for_a_service_the_tunnel_has_not() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
-    let none = json!({"error": "no_such_service", "message": "you have none"});
-    ends.state().refusals.insert("/check", (404, none));
-    deployment.state().asked.clear();
-    let connect = ["connect", &*deployment.url, "hoem", "http"];
+    home_with(&deployment, &["http", "echo"]);
+    let url = &*deployment.url;
 
-    let misspelt = run(home.path(), &connect).await;
+    let misspelt = run(home.path(), &["connect", "home", "http", "ehco", "db:5432"]).await;
 
     assert!(!misspelt.succeeded, "{misspelt:?}");
     assert_eq!(misspelt.stdout, "");
-    assert_eq!(misspelt.stderr, "no such service: you have none\n");
-    let checked = json!({"tunnel": "hoem", "service": "http"});
+    assert_eq!(
+        misspelt.stderr,
+        format!("{url}/home has no service named ehco or db: its services are echo, http\n")
+    );
+    // Nothing was checked, so nothing listened.
+    assert!(ends.state().checked.is_empty());
+    assert_eq!(ends.state().asked.len(), 0);
+
+    // A tunnel that the broker does not list.
+    let missing = run(home.path(), &["connect", "hoem"]).await;
+    assert!(!missing.succeeded, "{missing:?}");
+    assert_eq!(
+        missing.stderr,
+        format!("the default broker, {url}, has no tunnel of yours named hoem\n")
+    );
+
+    // What the broker refuses at its check, though it lists it.
+    let none = json!({"error": "no_such_service", "message": "you have none"});
+    ends.state().refusals.insert("/check", (404, none));
+    let refused = run(home.path(), &["connect", "home", "http"]).await;
+    assert!(!refused.succeeded, "{refused:?}");
+    assert_eq!(refused.stdout, "");
+    assert_eq!(refused.stderr, "no such service: you have none\n");
+    let checked = json!({"tunnel": "home", "service": "http"});
     assert_eq!(ends.state().checked, [checked]);
     assert_eq!(ends.state().asked.len(), 0);
     assert!(!deployment.state().asked.iter().any(|it| it == "/sessions"));
 
-    let signed_out = sign_out(home.path(), &deployment.url).await;
+    let signed_out = sign_out(home.path(), url).await;
     assert!(signed_out.succeeded, "{signed_out:?}");
-    let run = run(home.path(), &connect).await;
+    let run = run(home.path(), &["connect", &format!("{url}/home")]).await;
     assert!(!run.succeeded, "{run:?}");
     assert!(run.stderr.starts_with("sign-in needed: "), "{run:?}");
-    let next = format!("zae-tunnel auth login {}", deployment.url);
+    let next = format!("zae-tunnel auth login {url}");
     assert!(run.stderr.contains(&next), "{run:?}");
 }
 
 #[tokio::test]
 async fn connect_listens_where_it_is_told() {
     let (deployment, home, _ends) = signed_in_with_an_agent().await;
-    let connect = ["connect", &*deployment.url, "home", "http"];
-    let first = Connected::start(program(home.path(), &connect)).await;
-    let port = first.address.port().to_string();
+    home_with(&deployment, &["http", "echo"]);
+    let first = Connected::start(program(home.path(), &["connect", "home", "http"])).await;
+    let port = first.address.port();
+    let at = format!("http:{port}");
 
-    let taken = run(home.path(), &[&connect[..], &["--port", &port]].concat()).await;
+    let taken = run(home.path(), &["connect", "home", "echo", &at]).await;
     assert!(!taken.succeeded, "{taken:?}");
-    assert!(taken.stderr.starts_with("port unavailable: "), "{taken:?}");
+    assert_eq!(taken.stdout, "");
+    let named = format!("port unavailable: 127.0.0.1:{port}: ");
+    assert!(taken.stderr.starts_with(&named), "{taken:?}");
 
     let Connected { mut program, .. } = first;
     program.kill().await.unwrap();
-    let everywhere = [&connect[..], &["--port", &port, "--address", "0.0.0.0"]].concat();
-    let mut everywhere = Connected::start(self::program(home.path(), &everywhere)).await;
-    assert_eq!(everywhere.address.to_string(), format!("0.0.0.0:{port}"));
+    let everywhere = ["connect", "home", &at, "echo", "--address", "0.0.0.0"];
+    let everywhere = self::program(home.path(), &everywhere);
+    let mut everywhere = Connected::listening(everywhere, 2).await;
+    assert_eq!(everywhere.of("http").to_string(), format!("0.0.0.0:{port}"));
+    let echo = everywhere.of("echo");
+    assert!(echo.ip().is_unspecified() && echo.port() != port, "{echo}");
     let said = everywhere.says().await;
     assert!(
         said.contains("whoever reaches it over the network"),
         "{said}"
     );
+
+    // What is no port.
+    for none in ["http:0", "http:65536", "http:", "http:web"] {
+        let refused = run(home.path(), &["connect", "home", none]).await;
+        assert!(!refused.succeeded, "{refused:?}");
+        assert!(refused.stderr.contains("SERVICE:PORT"), "{refused:?}");
+    }
+}
+
+/// Sends so many bytes to the test app's sink through a listener, and reads what the sink
+/// reports of them.
+async fn sunk(address: SocketAddr, bytes: usize) -> String {
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    connection
+        .write_all(format!("{bytes}\n").as_bytes())
+        .await
+        .unwrap();
+    connection.write_all(&vec![7; bytes]).await.unwrap();
+    let mut report = String::new();
+    let read = connection.read_to_string(&mut report);
+    timeout(Duration::from_secs(20), read)
+        .await
+        .unwrap()
+        .unwrap();
+    report
 }
 
 #[tokio::test]
-async fn connect_sends_at_the_cap_it_is_told() {
+async fn connect_sends_at_the_cap_it_is_told_over_all_its_ports() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
     ends.add_app_service("sink").await;
-    let connect = ["connect", &*deployment.url, "home", "sink"];
+    ends.add_service("drain", &ends.app.sink.to_string());
+    home_with(&deployment, &["drain", "sink"]);
+    let connect = ["connect", "home"];
     for none in ["0", "-1", "1MB", ""] {
         let cap = format!("--rate-cap={none}");
         let refused = run(home.path(), &[&connect[..], &[&cap]].concat()).await;
@@ -2133,33 +2346,34 @@ async fn connect_sends_at_the_cap_it_is_told() {
     }
 
     let capped = [&connect[..], &["--rate-cap", "200000"]].concat();
-    let connected = Connected::start(program(home.path(), &capped)).await;
-    let mut connection = TcpStream::connect(connected.address).await.unwrap();
+    let connected = Connected::listening(program(home.path(), &capped), 2).await;
     let began = Instant::now();
-    connection.write_all(b"300000\n").await.unwrap();
-    connection.write_all(&[7; 300_000]).await.unwrap();
-    let mut report = String::new();
-    let read = connection.read_to_string(&mut report);
-    timeout(Duration::from_secs(20), read)
-        .await
-        .unwrap()
-        .unwrap();
+    let (sink, drain) = tokio::join!(
+        sunk(connected.of("sink"), 150_000),
+        sunk(connected.of("drain"), 150_000),
+    );
 
-    assert!(report.starts_with("300000 "), "{report}");
-    // As 300,000 bytes take at 200,000 a second, but for those that go at once.
+    for report in [sink, drain] {
+        assert!(report.starts_with("150000 "), "{report}");
+    }
+    // The cap is the session's, which both ports share.
     let took = began.elapsed();
-    assert!(took > Duration::from_millis(1350), "{took:?}");
+    assert!(took > ends::least_at_the_cap(300_000, 200_000), "{took:?}");
+    assert_eq!(ends.state().asked.len(), 1);
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn connect_runs_until_it_is_stopped() {
+async fn connect_runs_until_it_is_stopped_and_then_closes_every_port() {
     let (deployment, home, ends) = signed_in_with_an_agent().await;
     ends.add_app_service("http").await;
-    let connect = ["connect", &*deployment.url, "home", "http"];
-    let mut connected = Connected::start(program(home.path(), &connect)).await;
-    let answer = connected.fetch("/source/24").await.unwrap();
+    ends.add_app_service("echo").await;
+    home_with(&deployment, &["echo", "http"]);
+    let connect = ["connect", "home"];
+    let mut connected = Connected::listening(program(home.path(), &connect), 2).await;
+    let answer = fetch(connected.of("http"), "/source/24").await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert_eq!(echoed(connected.of("echo"), "stop\n").await, "stop\n");
 
     let pid = connected.program.id().unwrap().try_into().unwrap();
     let pid = rustix::process::Pid::from_raw(pid).unwrap();
@@ -2170,11 +2384,377 @@ async fn connect_runs_until_it_is_stopped() {
     assert!(ended.success(), "{ended}");
     let rest = connected.rest.next_line().await.unwrap();
     assert_eq!(rest.as_deref(), Some("Stopped."));
-    TcpStream::connect(connected.address).await.unwrap_err();
-    // Its session is over.
+    for (address, _) in &connected.listening {
+        TcpStream::connect(address).await.unwrap_err();
+    }
+    // Its one session is over.
     let terminated = json!({"session": "session-1"});
     assert_eq!(ends.state().terminated, [terminated]);
     assert!(ends.state().service_at().is_empty());
+}
+
+/// A port of this machine that nothing listens at now.
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// What `agent status` says, in a home where nothing is installed.
+async fn agent_status(home: &Path) -> String {
+    let mut status = program(home, &["agent", "status"]);
+    // Where Linux and macOS look for what is installed.
+    status.env("HOME", home);
+    let output = timeout(Duration::from_secs(20), status.output()).await;
+    let output = output.expect("the program does not end").unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[tokio::test]
+async fn connect_save_saves_listeners_with_their_address_and_cap_and_returns() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["echo", "http"]);
+    let url = &*deployment.url;
+    let (http, echo) = (free_port(), free_port());
+    let (at_http, at_echo) = (format!("http:{http}"), format!("echo:{echo}"));
+
+    let saved = run(
+        home.path(),
+        &[
+            "connect",
+            "home",
+            &at_http,
+            &at_echo,
+            "--address",
+            "0.0.0.0",
+            "--rate-cap",
+            "200000",
+            "--save",
+        ],
+    )
+    .await;
+
+    assert!(saved.succeeded, "{saved:?}");
+    assert_eq!(
+        saved.stdout,
+        format!(
+            "Saved on this machine the listeners of {url}/home:\n  \
+             0.0.0.0:{http}  http\n  \
+             0.0.0.0:{echo}  echo\n\
+             They send at most 200000 bytes a second to its device.\n"
+        )
+    );
+    // Nobody runs the agent here.
+    assert_eq!(
+        saved.stderr,
+        "No agent runs on this machine, so nothing listens at them yet.\n\
+         To run it: zae-tunnel agent run\n"
+    );
+    TcpStream::connect(("127.0.0.1", http)).await.unwrap_err();
+    let status = agent_status(home.path()).await;
+    assert!(
+        status.ends_with(&format!(
+            "Saved on this machine, which it opens when it runs:\n  \
+             0.0.0.0:{http}  http of {url}/home, at most 200000 bytes a second\n  \
+             0.0.0.0:{echo}  echo of {url}/home, at most 200000 bytes a second\n"
+        )),
+        "{status}"
+    );
+
+    // Saved again, a service's listener moves, and the rest stay.
+    let moved = free_port();
+    let again = run(
+        home.path(),
+        &["connect", "home", &format!("http:{moved}"), "--save"],
+    )
+    .await;
+    assert!(again.succeeded, "{again:?}");
+    let status = agent_status(home.path()).await;
+    assert!(
+        status.ends_with(&format!(
+            "Saved on this machine, which it opens when it runs:\n  \
+             127.0.0.1:{moved}  http of {url}/home\n  \
+             0.0.0.0:{echo}  echo of {url}/home, at most 200000 bytes a second\n"
+        )),
+        "{status}"
+    );
+}
+
+#[tokio::test]
+async fn connect_save_refuses_a_service_with_no_port_of_its_own_and_writes_nothing() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["echo", "http"]);
+    let at = format!("http:{}", free_port());
+    let before = files(home.path());
+
+    for (arguments, said) in [
+        (
+            &["connect", "home", "--save"][..],
+            "--save saves the services named, each as SERVICE:PORT with a port of its own: \
+             name at least one\n",
+        ),
+        (
+            &["connect", "home", &at, "echo", "--save"][..],
+            "--save saves a listener at a port of its own, named as SERVICE:PORT, and echo \
+             has none\n",
+        ),
+        (
+            &["connect", "home", &at, "http:8", "--save"][..],
+            "--save saves one listener of each service, and http is named twice\n",
+        ),
+    ] {
+        let refused = run(home.path(), arguments).await;
+        assert!(!refused.succeeded, "{refused:?}");
+        assert_eq!(refused.stdout, "");
+        assert_eq!(refused.stderr, said);
+    }
+    // Before the broker was asked.
+    assert!(!deployment.state().asked.iter().any(|it| it == "/tunnels"));
+
+    // A service that the tunnel has not, as `connect` refuses it.
+    let unknown = run(home.path(), &["connect", "home", &at, "db:5432", "--save"]).await;
+    assert!(!unknown.succeeded, "{unknown:?}");
+    let url = &*deployment.url;
+    assert_eq!(
+        unknown.stderr,
+        format!("{url}/home has no service named db: its services are echo, http\n")
+    );
+    assert_eq!(files(home.path()), before);
+    let status = agent_status(home.path()).await;
+    assert!(!status.contains("Saved on this machine"), "{status}");
+}
+
+#[tokio::test]
+async fn connect_save_refuses_a_port_that_another_saved_listener_has_and_writes_nothing() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["echo", "http"]);
+    let desk =
+        json!({"name": "desk", "services": [{"name": "ssh", "host": "127.0.0.1", "port": 22}]});
+    deployment.state().tunnels.push(desk);
+    let url = &*deployment.url;
+    let port = free_port();
+    let (echo, http, ssh) = (
+        format!("echo:{port}"),
+        format!("http:{port}"),
+        format!("ssh:{port}"),
+    );
+
+    // Two of one command.
+    let both = run(home.path(), &["connect", "home", &echo, &http, "--save"]).await;
+    assert!(!both.succeeded, "{both:?}");
+    assert_eq!(both.stdout, "");
+    assert_eq!(
+        both.stderr,
+        format!("--save saves one listener at each port, and echo and http are both at {port}\n")
+    );
+    assert!(!home.path().join("listeners.json").exists());
+
+    let saved = run(home.path(), &["connect", "home", &echo, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let before = files(home.path());
+    // At the same address, or at every address of the machine, which holds that one too.
+    for address in [None, Some("0.0.0.0")] {
+        let mut arguments = vec!["connect", "desk", &ssh, "--save"];
+        arguments.extend(address.map(|it| ["--address", it]).into_iter().flatten());
+        let taken = run(home.path(), &arguments).await;
+        assert!(!taken.succeeded, "{taken:?}");
+        assert_eq!(taken.stdout, "");
+        assert_eq!(
+            taken.stderr,
+            format!(
+                "127.0.0.1:{port} is the saved listener of echo of {url}/home\n\
+                 To forget it first: zae-tunnel disconnect {url}/home echo\n"
+            )
+        );
+        assert_eq!(files(home.path()), before);
+    }
+
+    // The listener of the same service moves, and its own port is no other's.
+    let moved = run(
+        home.path(),
+        &["connect", "home", &echo, "--save", "--rate-cap", "1000"],
+    )
+    .await;
+    assert!(moved.succeeded, "{moved:?}");
+}
+
+#[tokio::test]
+async fn connect_save_through_another_address_of_the_broker_moves_the_same_listener() {
+    // One broker, at two addresses that each serve it, signed in to through both.
+    let (work, home) = signed_in().await;
+    let other = Deployment::start().await;
+    let (url, other_url) = (&*work.url, &*other.url);
+    work.state().addresses.push(other_url.into());
+    other.state().addresses.push(url.into());
+    for deployment in [&work, &other] {
+        home_with(deployment, &["echo", "http"]);
+    }
+    assert!(sign_in(home.path(), other_url).await.succeeded);
+    let (first, second) = (free_port(), free_port());
+
+    for (tunnel, port) in [
+        (format!("{url}/home"), first),
+        (format!("{other_url}/home"), second),
+    ] {
+        let at = format!("echo:{port}");
+        let saved = run(home.path(), &["connect", &tunnel, &at, "--save"]).await;
+        assert!(saved.succeeded, "{saved:?}");
+    }
+
+    let status = agent_status(home.path()).await;
+    let saved = status
+        .split("Saved on this machine")
+        .nth(1)
+        .unwrap_or_default();
+    assert_eq!(saved.matches("  echo of ").count(), 1, "{status}");
+    assert!(saved.contains(&format!(":{second}  echo of ")), "{status}");
+}
+
+#[tokio::test]
+async fn disconnect_forgets_the_saved_listeners_named_or_all_of_the_tunnel_s() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["echo", "http"]);
+    let desk =
+        json!({"name": "desk", "services": [{"name": "ssh", "host": "127.0.0.1", "port": 22}]});
+    deployment.state().tunnels.push(desk);
+    let url = &*deployment.url;
+    let (http, echo, ssh) = (free_port(), free_port(), free_port());
+    for (tunnel, service, port) in [
+        ("home", "http", http),
+        ("home", "echo", echo),
+        ("desk", "ssh", ssh),
+    ] {
+        let at = format!("{service}:{port}");
+        let saved = run(home.path(), &["connect", tunnel, &at, "--save"]).await;
+        assert!(saved.succeeded, "{saved:?}");
+    }
+    let asked = deployment.state().asked.len();
+
+    let one = run(home.path(), &["disconnect", "home", "echo"]).await;
+
+    assert!(one.succeeded, "{one:?}");
+    assert_eq!(
+        one.stdout,
+        format!(
+            "Forgot on this machine the saved listeners of {url}/home:\n  127.0.0.1:{echo}  echo\n"
+        )
+    );
+    let saved = |lines: &[String]| {
+        let lines: String = lines.iter().map(|it| format!("  {it}\n")).collect();
+        format!("Saved on this machine, which it opens when it runs:\n{lines}")
+    };
+    let http_line = format!("127.0.0.1:{http}  http of {url}/home");
+    let ssh_line = format!("127.0.0.1:{ssh}  ssh of {url}/desk");
+    let status = agent_status(home.path()).await;
+    assert!(
+        status.ends_with(&saved(&[http_line.clone(), ssh_line.clone()])),
+        "{status}"
+    );
+
+    // What has no saved listener is refused, and nothing is forgotten.
+    let misspelt = run(home.path(), &["disconnect", "home", "http", "ehco"]).await;
+    assert!(!misspelt.succeeded, "{misspelt:?}");
+    assert_eq!(misspelt.stdout, "");
+    assert_eq!(
+        misspelt.stderr,
+        format!("{url}/home has no saved listener of ehco on this machine: it has one of http\n")
+    );
+    let status = agent_status(home.path()).await;
+    assert!(
+        status.ends_with(&saved(&[http_line, ssh_line.clone()])),
+        "{status}"
+    );
+
+    let all = run(home.path(), &["disconnect", &format!("{url}/home")]).await;
+    assert!(all.succeeded, "{all:?}");
+    assert_eq!(
+        all.stdout,
+        format!(
+            "Forgot on this machine the saved listeners of {url}/home:\n  127.0.0.1:{http}  http\n"
+        )
+    );
+    let status = agent_status(home.path()).await;
+    assert!(status.ends_with(&saved(&[ssh_line])), "{status}");
+    let none = run(home.path(), &["disconnect", "home"]).await;
+    assert!(!none.succeeded, "{none:?}");
+    assert_eq!(
+        none.stderr,
+        format!("{url}/home has no saved listener on this machine\n")
+    );
+    // The broker is asked nothing.
+    assert_eq!(deployment.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn show_says_that_a_sign_in_is_needed_with_the_command_for_a_tunnel_with_a_saved_listener() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["http"]);
+    let url = &*deployment.url;
+    let at = format!("http:{}", free_port());
+    let saved = run(home.path(), &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    // The sign-in no longer holds, as one that ran out, which the agent's saved listener
+    // says too.
+    deployment.state().refresh_tokens.clear();
+
+    let shown = run(home.path(), &["show", "home"]).await;
+
+    assert!(!shown.succeeded, "{shown:?}");
+    assert_eq!(shown.stdout, "");
+    assert!(
+        shown.stderr.starts_with("sign-in needed: ")
+            && shown
+                .stderr
+                .ends_with(&format!("\nTo sign in: zae-tunnel auth login {url}\n")),
+        "{shown:?}"
+    );
+}
+
+#[tokio::test]
+async fn list_marks_a_service_with_a_saved_listener_here_and_show_gives_its_address() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["echo", "http"]);
+    let url = &*deployment.url;
+    let http = free_port();
+    let at = format!("http:{http}");
+    let saved = run(
+        home.path(),
+        &["connect", "home", &at, "--address", "0.0.0.0", "--save"],
+    )
+    .await;
+    assert!(saved.succeeded, "{saved:?}");
+
+    let listed = run(home.path(), &["list"]).await;
+
+    assert!(listed.succeeded, "{listed:?}");
+    assert_eq!(
+        listed.stdout,
+        format!(
+            "* {url}/home  registered on another machine\n    echo  127.0.0.1:9000\n    \
+             http  127.0.0.1:9001  saved listener at 0.0.0.0:{http}\n\
+             \n* the default broker's: named without it, as in home\n"
+        )
+    );
+    let shown = said(home.path(), &["show", "home"]).await;
+    assert_eq!(
+        shown,
+        format!(
+            "{url}/home  registered on another machine\n  echo  127.0.0.1:9000\n  \
+             http  127.0.0.1:9001  saved listener at 0.0.0.0:{http}\n{AT_THE_DEVICE}\n"
+        )
+    );
+    let listed = json(home.path(), &["list", "--json"]).await;
+    let services = &listed["tunnels"][0]["services"];
+    assert_eq!(services[0]["saved_listener"], json!(null));
+    assert_eq!(
+        services[1]["saved_listener"],
+        json!(format!("0.0.0.0:{http}"))
+    );
+    let shown = json(home.path(), &["show", "home", "--json"]).await;
+    assert_eq!(
+        shown["services"][1]["saved_listener"],
+        json!(format!("0.0.0.0:{http}"))
+    );
 }
 
 #[tokio::test]
@@ -2208,6 +2788,7 @@ async fn the_help_says_what_the_commands_do() {
         "  list ",
         "  show ",
         "  connect ",
+        "  disconnect ",
         "  service ",
         "  agent ",
         "  auth ",
@@ -2252,11 +2833,22 @@ async fn the_help_says_what_the_commands_do() {
     assert!(help.stdout.contains("--json"), "{help:?}");
     let help = run(home.path(), &["connect", "--help"]).await;
     for said in [
-        "<BROKER> <TUNNEL> <SERVICE>",
-        "--port",
+        "<TUNNEL> [SERVICE[:PORT]]...",
+        "[BROKER/]TUNNEL",
+        "every service of the tunnel",
         "--address",
         "--rate-cap",
-        "Any program on this machine can use the port",
+        "Any program on this machine can use the ports",
+        "--save",
+    ] {
+        assert!(help.stdout.contains(said), "{said} in {help:?}");
+    }
+    assert!(!help.stdout.contains("--port"), "{help:?}");
+    let help = run(home.path(), &["disconnect", "--help"]).await;
+    for said in [
+        "<TUNNEL> [SERVICE]...",
+        "[BROKER/]TUNNEL",
+        "every one of the tunnel's",
     ] {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }

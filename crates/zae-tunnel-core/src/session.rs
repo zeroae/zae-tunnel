@@ -104,6 +104,8 @@ use link::Link;
 pub use message::Received;
 use message::{Message, payload};
 use pace::Pace;
+/// What a rate cap lets go at once, for a test that derives a least time from it.
+pub use pace::{ALLOWANCE, TURNS};
 use receiving::{EARLY, Receiving, Unread};
 pub use refusal::{Refusal, RefusalFrames, reopening, terminating};
 use sending::Sending;

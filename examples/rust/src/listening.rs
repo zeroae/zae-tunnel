@@ -34,12 +34,15 @@ impl Listening {
     {
         let tap = Tap::start(broker).await?;
         let client = Client::new(tap.url(), access_token)?;
-        let mut listeners = Vec::new();
-        for service in services {
-            let options = ListenOptions::default().on_error(report);
-            let listener = client.listen(tunnel, service, options).await?;
-            listeners.push((service.clone(), listener));
-        }
+        // One call for every service, all in one session.
+        let wanted = services
+            .iter()
+            .map(|service| (service, ListenOptions::default().on_error(report)));
+        let listeners = client.listen_all(tunnel, wanted).await?;
+        let listeners = listeners
+            .into_iter()
+            .map(|listener| (listener.service().to_owned(), listener))
+            .collect();
         Ok(Listening {
             tap,
             client,
