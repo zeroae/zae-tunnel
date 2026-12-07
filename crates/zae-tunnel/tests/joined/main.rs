@@ -1580,6 +1580,22 @@ async fn where_one_port_of_a_call_is_taken_none_is_left_open() {
 }
 
 #[tokio::test]
+async fn a_listener_that_is_closed_listens_no_more_once_close_returns() {
+    let ends = Ends::start().await;
+    let wanted = [("http", ListenOptions::default())];
+    let mut listeners = ends.client.listen_all("home", wanted).await.unwrap();
+    let listener = listeners.remove(0);
+    let port = listener.local_addr().port();
+
+    listener.close().await;
+
+    // Nothing takes a connection there, with nothing awaited in between that would let
+    // the runtime finish what was left to it, as it would after a drop.
+    std::net::TcpStream::connect(("127.0.0.1", port)).unwrap_err();
+    TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+}
+
+#[tokio::test]
 async fn software_that_cannot_be_changed_reaches_an_app_on_a_device_through_a_listener() {
     let ends = Ends::start().await;
     ends.add_app_service("http").await;

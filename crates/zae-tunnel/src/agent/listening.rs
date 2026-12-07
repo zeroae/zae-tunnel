@@ -144,18 +144,24 @@ impl<'a> Listening<'a> {
             (self.open.drain(..)).partition(|(it, _)| saved.contains(it));
         self.open = kept;
         for (it, listener) in gone {
-            drop(listener);
+            // Before it is said to be closed, so that it is.
+            listener.close().await;
             (self.report)(&format!("{}: closed", label(&it)));
         }
         // Those whose sign-in no longer holds are closed, and tried again below.
         let lapsed =
             std::mem::take(&mut *self.lapsed.lock().unwrap_or_else(PoisonError::into_inner));
-        self.open.retain(|(it, _)| !lapsed.contains(it));
+        let (gone, kept): (Vec<_>, Vec<_>) =
+            (self.open.drain(..)).partition(|(it, _)| lapsed.contains(it));
+        self.open = kept;
+        for (_, listener) in gone {
+            listener.close().await;
+        }
         self.said.retain(|(it, _)| saved.contains(it));
         self.signing_in.retain(|(it, _, _)| saved.contains(it));
         // Before they are tried, so that a sign-in meanwhile is tried at the next look.
         let sign_ins = sign_ins(self.folder);
-        self.close_signed_out(sign_ins);
+        self.close_signed_out(sign_ins).await;
         let mut listened = Vec::new();
         for it in &saved {
             let waits = self.signing_in.iter().find(|(each, _, _)| each == it);
@@ -200,7 +206,7 @@ impl<'a> Listening<'a> {
     /// signs in with the sign-in kept under its broker's URL alone, so a sign-in under
     /// another address of the broker keeps none open. While the list of brokers cannot be
     /// read, those that are open stay so.
-    fn close_signed_out(&mut self, sign_ins: u64) {
+    async fn close_signed_out(&mut self, sign_ins: u64) {
         let Ok(brokers) = auth::Brokers::read(self.folder) else {
             return;
         };
@@ -208,7 +214,7 @@ impl<'a> Listening<'a> {
             .partition(|(it, _)| brokers.signed_in.contains(&auth::url(&it.broker)));
         self.open = kept;
         for (it, listener) in out {
-            drop(listener);
+            listener.close().await;
             let url = auth::url(&it.broker);
             let why = format!("signed out of {} on this machine", auth::shown(&url));
             self.signing_in.push((it, sign_ins, why));
@@ -273,7 +279,9 @@ impl<'a> Listening<'a> {
 
     /// Closes every port, and ends the sessions that they used.
     pub async fn close(self) {
-        drop(self.open);
+        for (_, listener) in self.open {
+            listener.close().await;
+        }
         for (_, client) in self.clients {
             client.close().await;
         }

@@ -9,7 +9,7 @@ use std::{
 
 use tokio::{
     net::{TcpListener, TcpStream},
-    task::{self, AbortHandle},
+    task::{self, JoinHandle},
     time::sleep,
 };
 use zae_tunnel_types::{ServiceName, Target};
@@ -73,15 +73,16 @@ impl fmt::Debug for ListenOptions {
     }
 }
 
-/// A port of this machine that leads to a service, until it is dropped. What was
-/// connected before goes on.
+/// A port of this machine that leads to a service, until it is closed or dropped. What
+/// was connected before goes on.
 ///
 /// Any program on the machine can use the port: see [`Client::listen`].
 #[derive(Debug)]
 pub struct Listener {
     address: SocketAddr,
     service: ServiceName,
-    accepting: AbortHandle,
+    /// What takes its connections, until it is closed.
+    accepting: Option<JoinHandle<()>>,
 }
 
 impl Listener {
@@ -94,11 +95,24 @@ impl Listener {
     pub fn service(&self) -> &str {
         self.service.as_str()
     }
+
+    /// Closes its port, and returns once nothing listens there. A listener that is dropped
+    /// closes its port too, but a moment later, when the runtime gets to it, and until
+    /// then the port still takes connections.
+    pub async fn close(mut self) {
+        if let Some(accepting) = self.accepting.take() {
+            accepting.abort();
+            // It ends once what holds the port is dropped.
+            let _ = accepting.await;
+        }
+    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.accepting.abort();
+        if let Some(accepting) = &self.accepting {
+            accepting.abort();
+        }
     }
 }
 
@@ -165,7 +179,7 @@ impl Client {
                 Listener {
                     address,
                     service,
-                    accepting: accepting.abort_handle(),
+                    accepting: Some(accepting),
                 }
             });
         Ok(listeners.collect())
