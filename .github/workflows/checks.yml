@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc tar
+      - run: scripts/check-toolset.sh git curl cc tar python3
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.

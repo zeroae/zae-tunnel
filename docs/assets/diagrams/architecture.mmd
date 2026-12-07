@@ -1,0 +1,44 @@
+flowchart TB
+    accTitle: How the parts of a tunnel fit
+    accDescr: A client on its machine signs in and asks the broker in your AWS account for a session. The broker starts it with AWS's session service and gives the client a grant for it; the device's agent reports its key to the broker. The client's streams go through the session service to the device's agent, encrypted between the two, and the agent passes them on to a service on the device's loopback.
+
+    subgraph machine ["A client's machine"]
+        client["A client: the command line, a program or a page"]
+    end
+
+    subgraph account ["The broker, in your AWS account"]
+        pool@{ icon: "logos:aws-cognito", form: "square", label: "Sign-in", pos: "b", h: 44 }
+        api@{ icon: "logos:aws-api-gateway", form: "square", label: "HTTP API", pos: "b", h: 44 }
+        fn@{ icon: "logos:aws-lambda", form: "square", label: "Broker's Lambda", pos: "b", h: 44 }
+    end
+
+    subgraph aws ["AWS's session service"]
+        ssm@{ icon: "logos:aws-systems-manager", form: "square", label: "Session Manager", pos: "b", h: 44 }
+    end
+
+    subgraph device ["The device, behind NAT"]
+        agent["Agent"]
+        services["Services on 127.0.0.1"]
+    end
+
+    client == "streams, encrypted" ==> ssm
+    ssm == "streams, encrypted" ==> agent
+    agent == "plain, on loopback" ==> services
+
+    client -. "sign in" .-> pool
+    client -. "ask for a session" .-> api
+    api -.-> fn
+    fn -. "start a session" .-> ssm
+    agent -. "report its key" .-> api
+
+    linkStyle 0,1,2 stroke:{traffic},stroke-width:2.5px
+    linkStyle 3,4,5,6,7 stroke:{control},stroke-width:1.5px
+
+    classDef zone fill:{zone-fill},stroke:{zone-stroke},color:{text}
+    classDef local fill:{desk-fill},stroke:{desk-stroke},color:{text}
+    classDef actor fill:{actor-fill},stroke:{box-stroke},color:{text}
+    classDef part fill:{surface},stroke:{local-stroke},color:{text}
+    class machine,account,aws zone
+    class device local
+    class client actor
+    class agent,services part
