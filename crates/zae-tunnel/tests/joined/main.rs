@@ -211,12 +211,7 @@ async fn the_example_shows_what_listening_starts() {
 
 #[tokio::test]
 async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
-    // The example reports an expired grant. The default grace period is exercised
-    // with a simulated clock in crates/zae-tunnel-core/tests/grants.rs.
-    let mut settings = settings();
-    settings.tunnel.ping_in_use = Duration::from_millis(200);
-    settings.tunnel.grace = Duration::from_millis(500);
-    let ends = Ends::with(settings).await;
+    let ends = Ends::start().await;
     ends.add_app_service("echo").await;
     ends.state().grant_holds = 4;
     let token = || async { Ok(AccessToken::new("the-access-token")) };
@@ -231,6 +226,9 @@ async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
     let count = format!("further grants: {}", held.count.further_grants);
     assert!(held.to_string().ends_with(&count), "{held}");
 
+    let ends = ends_with_short_grant_grace().await;
+    ends.add_app_service("echo").await;
+    ends.state().grant_holds = 4;
     ends.state().gives_no_more = true;
     let error = hold(ends.client.broker(), token, "home", "echo", time).await;
     assert_eq!(error, Err(Error::Refused(Refusal::GrantExpired)));
@@ -868,14 +866,18 @@ async fn an_idle_client_makes_no_calls_and_has_a_fresh_grant_for_its_next_stream
     assert_eq!(ends.state().further.len(), 1);
 }
 
-#[tokio::test]
-async fn a_stream_whose_grant_runs_out_is_closed_at_both_ends_and_the_reason_is_named() {
+async fn ends_with_short_grant_grace() -> Ends {
     // The agent hears its quiet client as it pings it, and the client has this long from
     // then for a fresh grant once one ran out.
     let mut settings = settings();
     settings.tunnel.ping_in_use = Duration::from_millis(200);
     settings.tunnel.grace = Duration::from_millis(500);
-    let ends = Ends::with(settings).await;
+    Ends::with(settings).await
+}
+
+#[tokio::test]
+async fn a_stream_whose_grant_runs_out_is_closed_at_both_ends_and_the_reason_is_named() {
+    let ends = ends_with_short_grant_grace().await;
     let app = app_of_ones_own(&ends).await;
     ends.state().grant_holds = 4;
     ends.state().gives_no_more = true;
