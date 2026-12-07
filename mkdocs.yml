@@ -39,6 +39,7 @@ theme:
 nav:
   - zae-tunnel: index.md
   - Reference:
+      - Construct: reference/construct.md
       - Errors: reference/errors.md
   - Develop and release: develop.md
 
