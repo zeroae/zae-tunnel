@@ -8,6 +8,11 @@ mod replay;
 #[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
+// The agent at the other end of a saved listener's session.
+#[allow(dead_code)]
+#[path = "joined/ends.rs"]
+mod ends;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -15,11 +20,13 @@ use std::{
     time::Duration,
 };
 
+use ends::Ends;
 use replay::{Aws, code, code_at};
 use serde_json::json;
 use stand_in::{Deployment, get, sign_in_at};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
+    net::TcpStream,
     process::{Child, ChildStdout, Command},
     time::timeout,
 };
@@ -1986,4 +1993,225 @@ async fn a_service_command_refuses_a_name_that_two_registrations_here_have() {
              by these ids:\n  id-of-mine\n  id-of-yours\n"
         );
     }
+}
+
+/// A port of this machine that nothing listens at now.
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// What the echo service sends back of a line, through a port.
+async fn echoed(port: u16, line: &str) -> String {
+    let mut connection = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    connection.write_all(line.as_bytes()).await.unwrap();
+    let mut back = vec![0; line.len()];
+    let read = timeout(Duration::from_secs(20), connection.read_exact(&mut back));
+    read.await.expect("no echo").unwrap();
+    String::from_utf8(back).unwrap()
+}
+
+/// Somebody signed in to a deployment whose tunnel `home` has these services, which an agent
+/// of its own serves at the other end.
+async fn signed_in_with_an_agent(aws: &Aws, home: &Path, services: &[&str]) -> (Deployment, Ends) {
+    let deployment = Deployment::start().await;
+    sign_in(aws, home, &deployment.url).await;
+    let ends = Ends::start().await;
+    for service in services {
+        ends.add_app_service(service).await;
+    }
+    let broker = ends.client.broker().to_owned();
+    deployment.state().sessions = Some((broker, "the-access-token"));
+    let services: Vec<_> = (services.iter().enumerate())
+        .map(|(at, name)| json!({"name": name, "host": "127.0.0.1", "port": 9000 + at}))
+        .collect();
+    let tunnel = json!({"name": "home", "services": services});
+    deployment.state().tunnels.push(tunnel);
+    (deployment, ends)
+}
+
+#[tokio::test]
+async fn an_agent_with_saved_listeners_and_no_tunnel_opens_them_and_closes_those_forgotten() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (deployment, ends) = signed_in_with_an_agent(&aws, home, &["echo", "http"]).await;
+    let url = &*deployment.url;
+    let (echo, http) = (free_port(), free_port());
+    let saved = command(
+        &aws,
+        home,
+        &["connect", "home", &format!("echo:{echo}"), "--save"],
+    )
+    .await;
+    assert!(saved.succeeded, "{saved:?}");
+
+    let mut agent = Agent::start(&aws, home);
+
+    agent
+        .until(&format!("{url}/home echo: listening at 127.0.0.1:{echo}"))
+        .await;
+    assert_eq!(echoed(echo, "saved\n").await, "saved\n");
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    let listening = format!("  127.0.0.1:{echo}  echo of {url}/home  listening\n");
+    status_until(
+        &aws,
+        home,
+        &format!("{runs}It sends with no rate cap.\nIt serves no tunnel.\nSaved on this machine:\n{listening}"),
+    )
+    .await;
+
+    // What is saved while it runs, it opens at its next look.
+    let more = command(
+        &aws,
+        home,
+        &["connect", "home", &format!("http:{http}"), "--save"],
+    )
+    .await;
+    assert!(more.succeeded, "{more:?}");
+    assert!(
+        more.stdout
+            .ends_with("The agent that runs on this machine opens them within seconds.\n"),
+        "{more:?}"
+    );
+    assert_eq!(more.stderr, "");
+    agent
+        .until(&format!("{url}/home http: listening at 127.0.0.1:{http}"))
+        .await;
+
+    // And what is forgotten, it closes.
+    let forgot = command(&aws, home, &["disconnect", "home", "echo"]).await;
+    assert!(forgot.succeeded, "{forgot:?}");
+    assert!(
+        forgot
+            .stdout
+            .ends_with("The agent that runs on this machine closes their ports within seconds.\n"),
+        "{forgot:?}"
+    );
+    agent.until(&format!("{url}/home echo: closed")).await;
+    TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
+    let answer = {
+        let mut connection = TcpStream::connect(("127.0.0.1", http)).await.unwrap();
+        let request = "GET /source/24 HTTP/1.1\r\nhost: app\r\nconnection: close\r\n\r\n";
+        connection.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        let read = connection.read_to_string(&mut answer);
+        timeout(Duration::from_secs(20), read)
+            .await
+            .unwrap()
+            .unwrap();
+        answer
+    };
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    // One session, which both used, and no AWS of a device's.
+    assert_eq!(ends.state().asked.len(), 1);
+    assert!(aws.state().asked.is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_with_a_tunnel_registered_and_saved_listeners_serves_both() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "desk").await;
+    let (deployment, _ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let url = &*deployment.url;
+    let echo = free_port();
+    let saved = command(
+        &aws,
+        home,
+        &["connect", "home", &format!("echo:{echo}"), "--save"],
+    )
+    .await;
+    assert!(saved.succeeded, "{saved:?}");
+
+    let mut agent = Agent::start(&aws, home);
+
+    let mut lines = vec![
+        "desk: online".to_owned(),
+        format!("{url}/home echo: listening at 127.0.0.1:{echo}"),
+    ];
+    while !lines.is_empty() {
+        let line = timeout(Duration::from_secs(20), agent.printed.next_line()).await;
+        let line = line.expect("it says no more").unwrap().expect("it is gone");
+        lines.retain(|it| *it != line);
+    }
+    assert_eq!(echoed(echo, "both\n").await, "both\n");
+    aws.until("its control channel is open", |state| {
+        !state.online.is_empty()
+    })
+    .await;
+    let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
+    status_until(
+        &aws,
+        home,
+        &format!(
+            "{runs}It sends with no rate cap.\nIt serves:\n  broker.example/desk\n    no services\n\
+             Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  listening\n"
+        ),
+    )
+    .await;
+}
+
+/// Sends so many bytes to the test app's sink through a port, and reads what the sink
+/// reports of them.
+async fn sunk(port: u16, bytes: usize) -> String {
+    let mut connection = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let sent = format!("{bytes}\n");
+    connection.write_all(sent.as_bytes()).await.unwrap();
+    connection.write_all(&vec![7; bytes]).await.unwrap();
+    let mut report = String::new();
+    let read = connection.read_to_string(&mut report);
+    timeout(Duration::from_secs(20), read)
+        .await
+        .unwrap()
+        .unwrap();
+    report
+}
+
+#[tokio::test]
+async fn a_saved_listener_whose_port_is_taken_is_tried_again_and_sends_at_its_cap() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (deployment, ends) = signed_in_with_an_agent(&aws, home, &["sink"]).await;
+    let url = &*deployment.url;
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let sink = taken.local_addr().unwrap().port();
+    let at = format!("sink:{sink}");
+    let saved = command(
+        &aws,
+        home,
+        &["connect", "home", &at, "--rate-cap", "200000", "--save"],
+    )
+    .await;
+    assert!(saved.succeeded, "{saved:?}");
+
+    let mut agent = Agent::start(&aws, home);
+
+    let unavailable =
+        format!("{url}/home sink: not listening: port unavailable: 127.0.0.1:{sink}: ");
+    agent.until_start(&unavailable).await;
+    let line = format!(
+        "  127.0.0.1:{sink}  sink of {url}/home, at most 200000 bytes a second  not listening: port unavailable: "
+    );
+    let found = timeout(Duration::from_secs(20), async {
+        while !status(&aws, home).await.contains(&line) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    });
+    assert!(found.await.is_ok(), "{}", status(&aws, home).await);
+
+    drop(taken);
+    agent
+        .until(&format!("{url}/home sink: listening at 127.0.0.1:{sink}"))
+        .await;
+    let began = tokio::time::Instant::now();
+    let report = sunk(sink, 300_000).await;
+    assert!(report.starts_with("300000 "), "{report}");
+    // As 300,000 bytes take at 200,000 a second, but for those that go at once, as
+    // `connect --rate-cap` is held in the program's tests.
+    let took = began.elapsed();
+    assert!(took > Duration::from_millis(1350), "{took:?}");
+    assert_eq!(ends.state().asked.len(), 1);
 }
