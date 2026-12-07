@@ -178,15 +178,18 @@
 //!   serve it no more and stops, and its name is free. A tunnel whose code no device has
 //!   used is removed with its code. It prints the tunnel's full name, and that it asked
 //!   the broker.
-//! - `zae-tunnel connect <BROKER> <TUNNEL> <SERVICE>` opens a port of this machine that
-//!   leads to a service, until it is stopped. The first line of its standard output is
-//!   where it listens, as in `127.0.0.1:40123`. It prints what ends a connection on its
-//!   standard error, by the error's name. Any program on this machine can use the port,
-//!   whoever runs it, and reaches the app on the device as whoever is signed in. The port is
-//!   at `127.0.0.1` and the system picks it, unless `--port` and `--address` say otherwise.
-//!   `--rate-cap` is the most bytes a second that it sends to the device, with no limit by
+//! - `zae-tunnel connect [BROKER/]TUNNEL [SERVICE[:PORT]]...` opens a port of this machine
+//!   for each service named, or for every service that the tunnel's broker lists for it,
+//!   until it is stopped. A service that the tunnel has not fails before anything listens,
+//!   and the error names those it has. Its standard output has a line for each port, the
+//!   address and then the service, as in `127.0.0.1:40123  web`. It prints what ends a
+//!   connection on its standard error, by the error's name. Any program on this machine can
+//!   use the ports, whoever runs it, and reaches the app on the device as whoever is signed
+//!   in. Each port is at `127.0.0.1`, and the system picks it unless it is named as
+//!   `SERVICE:PORT`; `--address` is another address for all of them. `--rate-cap` is the
+//!   most bytes a second that it sends to the device, over all of them, with no limit by
 //!   default.
-//!   No session is started before the first connection, which the others share. The
+//!   All are in one session, which the first connection to any of them starts. The
 //!   session is kept until the command is stopped, through a network that drops for a
 //!   while or a machine that sleeps, and then it is ended. After one that ended or could
 //!   not start, the next waits, longer each time up to a minute.
@@ -234,6 +237,7 @@
 
 mod agent;
 mod auth;
+mod connect;
 mod list;
 mod name;
 mod service;
@@ -246,17 +250,16 @@ use std::{
     net::IpAddr,
     num::NonZeroU64,
     path::{Path, PathBuf},
-    pin::pin,
     process::ExitCode,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser, Subcommand};
 use zae_tunnel_agent::{
     Configuration, Event, Lock, Remote, Settings, Tunnels, recording::Recorder,
 };
-use zae_tunnel_client::{CONFIG_DIR, Client, Error, ListenOptions, configuration_folder};
+use zae_tunnel_client::{CONFIG_DIR, Client, Error, configuration_folder};
 
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
@@ -283,7 +286,7 @@ const HELP: &str = "\
   \x1b[1mshow\x1b[0m      Show one tunnel in full: its services and their targets
   \x1b[1mcreate\x1b[0m    Make a tunnel, and register it on a device with a one-use code, or here at once
   \x1b[1mdelete\x1b[0m    Remove a tunnel: on its device, or through its broker anywhere else
-  \x1b[1mconnect\x1b[0m   Open a port of this machine that leads to a service, until stopped
+  \x1b[1mconnect\x1b[0m   Open ports of this machine that lead to a tunnel's services, until stopped
 
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mservice\x1b[0m   What the tunnels of this machine lead to: add, set, remove, allow, disallow
@@ -371,34 +374,27 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Open a port of this machine that leads to a service, until stopped
+    /// Open ports of this machine that lead to a tunnel's services, until stopped
     ///
-    /// Any program on this machine can use the port, whoever runs it, and reaches the app
-    /// on the tunnel's device as you.
+    /// It opens a port for each service named, or for every service of the tunnel, all in
+    /// one session, and prints where each is with its service. Each is at a port that the
+    /// system picks, or at the one named with it. Any program on this machine can use the
+    /// ports, whoever runs it, and reaches the app on the tunnel's device as you.
     Connect {
-        #[command(flatten)]
-        deployment: Deployment,
-        /// The tunnel's name
+        /// The tunnel, as [BROKER/]TUNNEL
         tunnel: String,
-        /// The service's name
-        service: String,
-        /// The port to listen on, in place of one that the system picks
-        #[arg(long, default_value_t = 0, hide_default_value = true)]
-        port: u16,
+        /// A service, at a port that the system picks, or at its own as SERVICE:PORT. None
+        /// is every service of the tunnel
+        #[arg(value_name = "SERVICE[:PORT]")]
+        services: Vec<connect::Wanted>,
         /// The address to listen at. At any but a loopback address, whoever reaches this
-        /// machine over the network can use the port too
+        /// machine over the network can use the ports too
         #[arg(long, default_value = "127.0.0.1")]
         address: IpAddr,
         /// The most bytes a second to send to the tunnel's device, over all connections together
         #[arg(long, value_name = "BYTES")]
         rate_cap: Option<NonZeroU64>,
     },
-}
-
-#[derive(Args)]
-struct Deployment {
-    /// The broker's host, as in tunnel.example.com, or its URL
-    broker: String,
 }
 
 fn main() -> ExitCode {
@@ -460,59 +456,16 @@ async fn run(command: Commands) -> Result<String, String> {
             list::list(broker, json, &folder, &tunnels(&folder)).await
         }
         Commands::Connect {
-            deployment,
             tunnel,
-            service,
-            port,
+            services,
             address,
             rate_cap,
         } => {
-            let options = ListenOptions::default().port(port).address(address);
-            connect(deployment.broker, &tunnel, &service, options, rate_cap).await
+            let folder = folder()?;
+            let options = connect::Options { address, rate_cap };
+            connect::connect(&tunnel, services, options, &folder, &tunnels(&folder)).await
         }
     }
-}
-
-/// Listens for a service, until the program is to stop.
-async fn connect(
-    broker: String,
-    tunnel: &str,
-    service: &str,
-    options: ListenOptions,
-    rate_cap: Option<NonZeroU64>,
-) -> Result<String, String> {
-    let client = client(&broker)?;
-    client.set_rate_cap(rate_cap);
-    let said = broker.clone();
-    let report = move |error| {
-        // The connections that come do not depend on somebody who reads this.
-        let _ = writeln!(io::stderr(), "{}", advice(&error, &said));
-    };
-    let options = options.on_error(report);
-    let farewell = || Ok("Stopped.".into());
-    // From here on, so before anybody is told of the port.
-    let mut stop = pin!(stopped());
-    let listener = tokio::select! {
-        biased;
-        () = &mut stop => return farewell(),
-        listener = client.listen(tunnel, service, options) => listener,
-    };
-    let listener = listener.map_err(|error| advice(&error, &broker))?;
-    let address = listener.local_addr();
-    let who = match address.ip().is_loopback() {
-        true => "Any program on this machine",
-        false => "Any program on this machine, and whoever reaches it over the network,",
-    };
-    eprintln!(
-        "This port leads to the service {service} of {tunnel}. {who} can use it. To stop: Ctrl+C"
-    );
-    let written = writeln!(io::stdout(), "{address}");
-    written.map_err(|error| format!("the output cannot be written: {error}"))?;
-    stop.await;
-    // What it connected ends with its session, which is not left live in the account.
-    drop(listener);
-    client.close().await;
-    farewell()
 }
 
 pub(crate) async fn run_in_foreground() -> Result<String, String> {

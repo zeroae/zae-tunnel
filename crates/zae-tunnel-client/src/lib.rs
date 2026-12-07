@@ -7,7 +7,8 @@
 //!
 //! A client [connects](Client::connect) to a service of a tunnel, which gives one stream
 //! of bytes to the app on the device. It [listens](Client::listen) on a port of the machine
-//! that leads to a service, for software that knows nothing of any tunnel. It
+//! that leads to a service, for software that knows nothing of any tunnel, or on a port
+//! for each of several services of one tunnel at once ([`Client::listen_all`]). It
 //! [lists](Client::tunnels) its person's tunnels with their services, gets a
 //! [registration code](Client::registration_code) for a new one,
 //! [adds](Client::add_service), [changes](Client::set_service) and
