@@ -125,7 +125,7 @@ pub async fn connect(
         ));
     }
     if options.save {
-        return save(&named, &full, &wanted, &options, folder);
+        return save(&machine, &named, &full, &wanted, &options, folder);
     }
     let broker = named.broker.clone();
     let report = Arc::new(move |error| {
@@ -196,12 +196,24 @@ fn savable(wanted: &[Wanted]) -> Result<(), String> {
         }
         named.push(&it.service);
     }
+    // All of one command are at one address.
+    for (at, it) in wanted.iter().enumerate() {
+        if let Some(other) = wanted[..at].iter().find(|other| other.port == it.port) {
+            return Err(format!(
+                "--save saves one listener at each port, and {} and {} are both at {}",
+                crate::plain(&other.service),
+                crate::plain(&it.service),
+                it.port.unwrap_or_default()
+            ));
+        }
+    }
     Ok(())
 }
 
 /// Saves a listener of each service, in place of one of the same service that was saved
 /// before, and says what it saved.
 fn save(
+    machine: &Machine,
     named: &name::Named,
     full: &str,
     wanted: &[Wanted],
@@ -219,9 +231,33 @@ fn save(
             rate_cap: options.rate_cap,
         })
         .collect();
+    // The same listener is of the same service of the same tunnel, under any address of
+    // its broker, as `disconnect` and `list` know it.
+    let is = |it: &Saved, record: &Saved| {
+        machine.same(&it.broker, &record.broker)
+            && (&it.tunnel, &it.service) == (&record.tunnel, &record.service)
+    };
     saved::change(folder, |all| {
+        // A port that another holds would never open: the agent could not listen at it.
+        let others = || {
+            all.iter()
+                .filter(|it| !records.iter().any(|record| is(it, record)))
+        };
         for record in &records {
-            match all.iter_mut().find(|it| it.is(record)) {
+            if let Some(it) = others().find(|it| it.overlaps(record)) {
+                return Err(format!(
+                    "{} is the saved listener of {} of {}\nTo forget it first: zae-tunnel \
+                     disconnect {} {}",
+                    it.local_addr(),
+                    crate::plain(&it.service),
+                    it.full_name(),
+                    it.full_name(),
+                    crate::plain(&it.service)
+                ));
+            }
+        }
+        for record in &records {
+            match all.iter_mut().find(|it| is(it, record)) {
                 Some(before) => *before = record.clone(),
                 None => all.push(record.clone()),
             }

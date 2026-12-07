@@ -2526,6 +2526,92 @@ async fn connect_save_refuses_a_service_with_no_port_of_its_own_and_writes_nothi
 }
 
 #[tokio::test]
+async fn connect_save_refuses_a_port_that_another_saved_listener_has_and_writes_nothing() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["echo", "http"]);
+    let desk =
+        json!({"name": "desk", "services": [{"name": "ssh", "host": "127.0.0.1", "port": 22}]});
+    deployment.state().tunnels.push(desk);
+    let url = &*deployment.url;
+    let port = free_port();
+    let (echo, http, ssh) = (
+        format!("echo:{port}"),
+        format!("http:{port}"),
+        format!("ssh:{port}"),
+    );
+
+    // Two of one command.
+    let both = run(home.path(), &["connect", "home", &echo, &http, "--save"]).await;
+    assert!(!both.succeeded, "{both:?}");
+    assert_eq!(both.stdout, "");
+    assert_eq!(
+        both.stderr,
+        format!("--save saves one listener at each port, and echo and http are both at {port}\n")
+    );
+    assert!(!home.path().join("listeners.json").exists());
+
+    let saved = run(home.path(), &["connect", "home", &echo, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let before = files(home.path());
+    // At the same address, or at every address of the machine, which holds that one too.
+    for address in [None, Some("0.0.0.0")] {
+        let mut arguments = vec!["connect", "desk", &ssh, "--save"];
+        arguments.extend(address.map(|it| ["--address", it]).into_iter().flatten());
+        let taken = run(home.path(), &arguments).await;
+        assert!(!taken.succeeded, "{taken:?}");
+        assert_eq!(taken.stdout, "");
+        assert_eq!(
+            taken.stderr,
+            format!(
+                "127.0.0.1:{port} is the saved listener of echo of {url}/home\n\
+                 To forget it first: zae-tunnel disconnect {url}/home echo\n"
+            )
+        );
+        assert_eq!(files(home.path()), before);
+    }
+
+    // The listener of the same service moves, and its own port is no other's.
+    let moved = run(
+        home.path(),
+        &["connect", "home", &echo, "--save", "--rate-cap", "1000"],
+    )
+    .await;
+    assert!(moved.succeeded, "{moved:?}");
+}
+
+#[tokio::test]
+async fn connect_save_through_another_address_of_the_broker_moves_the_same_listener() {
+    // One broker, at two addresses that each serve it, signed in to through both.
+    let (work, home) = signed_in().await;
+    let other = Deployment::start().await;
+    let (url, other_url) = (&*work.url, &*other.url);
+    work.state().addresses.push(other_url.into());
+    other.state().addresses.push(url.into());
+    for deployment in [&work, &other] {
+        home_with(deployment, &["echo", "http"]);
+    }
+    assert!(sign_in(home.path(), other_url).await.succeeded);
+    let (first, second) = (free_port(), free_port());
+
+    for (tunnel, port) in [
+        (format!("{url}/home"), first),
+        (format!("{other_url}/home"), second),
+    ] {
+        let at = format!("echo:{port}");
+        let saved = run(home.path(), &["connect", &tunnel, &at, "--save"]).await;
+        assert!(saved.succeeded, "{saved:?}");
+    }
+
+    let status = agent_status(home.path()).await;
+    let saved = status
+        .split("Saved on this machine")
+        .nth(1)
+        .unwrap_or_default();
+    assert_eq!(saved.matches("  echo of ").count(), 1, "{status}");
+    assert!(saved.contains(&format!(":{second}  echo of ")), "{status}");
+}
+
+#[tokio::test]
 async fn disconnect_forgets_the_saved_listeners_named_or_all_of_the_tunnel_s() {
     let (deployment, home) = signed_in().await;
     home_with(&deployment, &["echo", "http"]);

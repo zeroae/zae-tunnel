@@ -50,10 +50,13 @@ impl Saved {
         name::full(&self.broker, &self.tunnel)
     }
 
-    /// Whether it is the same listener as another: of the same service of the same tunnel.
-    pub fn is(&self, other: &Saved) -> bool {
-        (&self.broker, &self.tunnel, &self.service)
-            == (&other.broker, &other.tunnel, &other.service)
+    /// Whether it listens where another would: at the same port of the same address, or of
+    /// every address of the machine, which holds each of them.
+    pub fn overlaps(&self, other: &Saved) -> bool {
+        self.port == other.port
+            && (self.address == other.address
+                || self.address.is_unspecified()
+                || other.address.is_unspecified())
     }
 
     /// What `agent status` says of it, after its address.
