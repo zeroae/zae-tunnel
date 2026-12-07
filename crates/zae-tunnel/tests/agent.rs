@@ -687,6 +687,41 @@ async fn a_fault_between_aws_s_refusals_of_a_node_starts_the_set_time_again() {
     aws.assert_as_recorded();
 }
 
+/// Only AWS's refusal of a deregistered node removes a tunnel by itself: not another
+/// refusal, as of a key that AWS does not take, however long it lasts.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_refuses_otherwise_for_the_set_time_is_kept() {
+    let aws = Aws::replay(&["register", "key-not-taken"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-home", "home").await;
+    let set = Duration::from_secs(1);
+    let mut agent = agent_removing_after(&aws, home, set);
+    agent
+        .until_start("home: offline: AWS refuses: InvalidSignatureException")
+        .await;
+
+    // Two attempts after the first at least, the last of them past the set time.
+    let asked = |state: &replay::Inner| state.asked("RequestManagedInstanceRoleToken").len();
+    let first = asked(&aws.state());
+    tokio::time::sleep(set * 3).await;
+    aws.until("it tries twice more", |state| asked(state) >= first + 2)
+        .await;
+    agent.program.kill().await.unwrap();
+
+    let mut printed = Vec::new();
+    while let Ok(Some(line)) = agent.printed.next_line().await {
+        printed.push(line);
+    }
+    assert!(home.join("tunnels/id-of-home").exists(), "{printed:?}");
+    let removing = ["AWS no longer knows its node", "AWS refused its node"];
+    assert!(
+        (printed.iter()).all(|line| !removing.iter().any(|it| line.contains(it))),
+        "{printed:?}"
+    );
+    aws.assert_as_recorded();
+}
+
 #[tokio::test]
 async fn a_tunnel_whose_broker_does_not_remove_it_is_kept_and_what_to_do_is_said() {
     let aws = Aws::replay(&["register", "online"]).await;
