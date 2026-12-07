@@ -262,6 +262,8 @@ GitHub Actions signs in with a token of its own, and no AWS key is stored. Only 
 
 The workflow builds in one job, which can ask for no token, and deploys what was built in another, which builds nothing and runs no dependency's install script. Before it signs in, `check-assembly.ts` refuses what the build hands over when it holds more than templates and ready files, since CDK's command line also runs what it is told to make. A hostile dependency of the build cannot sign in to AWS, but the templates and the Lambda it makes are still deployed.
 
+On a push to `main`, Checks publishes the built CDK and JavaScript SDK packages for seven days. The deploy build looks for the CDK package in a Checks run for its exact commit, waiting up to a minute for an active producer. The Linux subset of Examples looks for the SDK for its own checkout. The build jobs have read-only access to Actions artifacts. If no matching package is available they build it from source, and a failed artifact digest check fails the consuming job. Pull requests and other branches cannot supply these packages.
+
 Deploy it by hand once, and again when `github-actions.ts` changes. Then put its ARN where the workflow reads it, the repository secret `AWS_DEPLOY_ROLE_ARN`, since it holds the account's id and only a secret stays out of the log:
 
 ```sh
