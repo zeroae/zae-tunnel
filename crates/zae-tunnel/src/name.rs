@@ -408,5 +408,15 @@ pub fn split(given: &str) -> Result<(Option<String>, String), String> {
             crate::plain(given)
         ));
     }
+    // Every id starts with nothing, so `@` with nothing after it would name any tunnel of
+    // its full name registered here. It is refused here, where every command splits a name
+    // before it reads the machine or asks a broker (#178).
+    if name.split_once('@').map(|(_, start)| start) == Some("") {
+        return Err(format!(
+            "{} gives nothing after @: give the start of its id, as in TUNNEL@ID or \
+             BROKER/TUNNEL@ID",
+            crate::plain(given)
+        ));
+    }
     Ok((broker, name.to_owned()))
 }

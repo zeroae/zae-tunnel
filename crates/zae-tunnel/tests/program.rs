@@ -1746,6 +1746,46 @@ async fn two_tunnels_of_one_full_name_registered_here_are_each_named_by_the_star
     said(home.path(), &["show", "broker.example/shed@id-of-shed"]).await;
 }
 
+/// A name ending in `@` gives no start of an id, and every id starts with nothing: it is
+/// refused by every command that takes a tunnel, before anything is asked, though one tunnel
+/// of that name is registered here and its broker lists it (#178).
+#[tokio::test]
+async fn a_name_with_nothing_after_its_at_is_refused_unasked_and_asks_for_the_start_of_its_id() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-desk");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let asked = work.state().asked.len();
+
+    for given in ["desk@", &format!("{url}/desk@"), "elsewhere.example/desk@"] {
+        for arguments in [
+            &["show", given][..],
+            &["connect", given],
+            &["disconnect", given],
+            &["service", "add", given, "ssh", "22"],
+            &["service", "set", given, "web", "8081"],
+            &["service", "remove", given, "web"],
+            &["service", "allow", given, "22"],
+            &["service", "disallow", given, "22"],
+            &["delete", given],
+        ] {
+            assert_eq!(
+                refused(home.path(), arguments).await,
+                format!(
+                    "{given} gives nothing after @: give the start of its id, as in \
+                     TUNNEL@ID or BROKER/TUNNEL@ID\n"
+                ),
+                "{arguments:?}"
+            );
+        }
+    }
+    assert_eq!(work.state().asked.len(), asked);
+    // It is still registered here, and named as before.
+    said(home.path(), &["show", "desk@id-of-de"]).await;
+}
+
 #[tokio::test]
 async fn of_two_owners_tunnels_of_one_name_here_the_broker_s_is_the_one_of_its_id() {
     let (work, home) = signed_in().await;
