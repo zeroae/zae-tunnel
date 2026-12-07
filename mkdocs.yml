@@ -75,3 +75,6 @@ validation:
     not_found: warn
     anchors: warn
     unrecognized_links: warn
+    # Beyond countersign's: the site is served under /zae-tunnel/, so a link from the
+    # site's root leads nowhere.
+    absolute_links: warn

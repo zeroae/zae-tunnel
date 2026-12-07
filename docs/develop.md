@@ -46,7 +46,7 @@ The handbook is the Markdown under `docs/`, built by MkDocs with the Material th
 scripts/build-handbook.sh
 ```
 
-The script installs the pins in a virtual environment of its own, `target/handbook/venv`, and writes the site to `target/handbook/site`. The build fails on a page that is missing from the navigation, a link to a page that is not there, an anchor that is not there and a link into a folder the site leaves out. To read the pages as you edit them, serve them from that environment and open the address it prints:
+The script installs the pins in a virtual environment of its own, `target/handbook/venv`, and writes the site to `target/handbook/site`. The build fails on a page that is missing from the navigation, a link to a page that is not there, an anchor that is not there, a link from the site's root, such as `/develop.md`, and a link into a folder the site leaves out. To read the pages as you edit them, serve them from that environment and open the address it prints:
 
 ```sh
 target/handbook/venv/bin/python -m mkdocs serve
