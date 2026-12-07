@@ -1778,6 +1778,13 @@ async fn agent_status_with_no_agent_running_lists_what_is_registered_here_by_ful
     assert_eq!(aws.state().asked.len(), asked);
 }
 
+/// Long enough for the agent's next two looks, at the period that the program takes from
+/// `zae_tunnel_agent::Settings::default().look`, and a second more for what a run of the
+/// program does before them.
+fn two_looks() -> Duration {
+    2 * zae_tunnel_agent::Settings::default().look + Duration::from_secs(1)
+}
+
 /// What `agent status` says once it says what is looked for.
 async fn status_when(aws: &Aws, home: &Path, looked_for: impl Fn(&str) -> bool) -> String {
     let mut said = status(aws, home).await;
@@ -2322,7 +2329,7 @@ async fn a_saved_listener_with_no_working_sign_in_says_so_while_the_tunnels_are_
     );
     // It asks nobody again at each look, while the sign-in is as it was.
     let asked = deployment.state().token_requests.len();
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    tokio::time::sleep(two_looks()).await;
     assert_eq!(deployment.state().token_requests.len(), asked);
 
     sign_in(&aws, home, url).await;
@@ -2519,7 +2526,7 @@ async fn a_saved_listener_that_is_open_is_closed_at_auth_logout_of_its_broker_un
     assert_eq!(echoed(kept, "kept\n").await, "kept\n");
     // It asks nobody again at each look, while the sign-ins are as they were.
     let asked = work.state().token_requests.len();
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    tokio::time::sleep(two_looks()).await;
     assert_eq!(work.state().token_requests.len(), asked);
 
     sign_in(&aws, home, url).await;
@@ -2570,7 +2577,7 @@ async fn a_saved_listener_of_a_broker_signed_out_of_stays_closed_while_its_sign_
 
     // The sign-ins changed, and it is tried again at the next looks, and stays closed.
     let mut said = Vec::new();
-    let _ = timeout(Duration::from_secs(5), async {
+    let _ = timeout(two_looks(), async {
         while let Ok(Some(line)) = agent.printed.next_line().await {
             said.push(line);
         }
