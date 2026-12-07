@@ -54,7 +54,10 @@ markdown_extensions:
   - toc:
       permalink: true
 # The ADRs, the notes for agents and the research notes stay off the site (ADR 0008,
-# decision 7): a page links to them at the repository.
+# decision 7): a page links to them at the repository. A relative link to one fails the
+# strict build, by the hook, since MkDocs itself only notes it.
+hooks:
+  - scripts/handbook_hooks.py
 exclude_docs: |
   /adr/
   /agents/
