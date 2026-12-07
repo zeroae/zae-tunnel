@@ -249,10 +249,11 @@ impl Tunnel {
                         lowest = Some(needed.clone());
                         self.say(Event::UpdateNeeded { lowest: needed });
                     }
-                    // A broker of an earlier release names none.
+                    // A broker of an earlier release names none. Addresses are taken as
+                    // the same answer again only once each of them is kept.
                     if !answer.addresses.is_empty()
                         && addresses.as_ref() != Some(&answer.addresses)
-                        && self.node.keep_addresses(&answer.addresses).await.is_ok()
+                        && let Ok(true) = self.node.keep_addresses(&answer.addresses).await
                     {
                         addresses = Some(answer.addresses);
                     }

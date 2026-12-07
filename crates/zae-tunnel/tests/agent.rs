@@ -2084,6 +2084,38 @@ async fn a_device_keeps_an_address_a_report_is_answered_with_only_where_it_lists
 }
 
 #[tokio::test]
+async fn an_address_whose_document_cannot_be_read_at_one_report_is_checked_again_at_the_next() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert!(register(&aws, home, TUNNEL, "desk").await.succeeded);
+    let own = ["https://broker.example", "https://tunnel.example"];
+    // Its address serves no document yet, as a new custom domain's may not.
+    aws.broker_addresses(&own);
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+    let asked = |state: &replay::Inner| state.asked("GET zae-tunnel at tunnel.example").len();
+    aws.until("its document is asked for", |state| asked(state) == 1)
+        .await;
+    assert!(
+        !command(&aws, home, &["show", "tunnel.example/desk"])
+            .await
+            .succeeded
+    );
+
+    // It serves one since, and the broker names the same addresses: the next report, which
+    // a service added here brings at once, asks again and keeps it.
+    aws.document_at("https://tunnel.example", &own);
+    said(&aws, home, &["add", "desk", "web", "8080"]).await;
+    let known = until_shown(&aws, home, "tunnel.example/desk").await;
+    assert!(
+        known.stdout.starts_with("broker.example/desk  "),
+        "{known:?}"
+    );
+    agent.program.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_address_that_never_answers_holds_up_a_registration_and_a_report_only_briefly() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let home = tempfile::tempdir().unwrap();
