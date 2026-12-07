@@ -1779,6 +1779,19 @@ async fn agent_status_with_no_agent_running_lists_what_is_registered_here_by_ful
 }
 
 /// Waits until `agent status` says this, which it does after the agent's next look.
+/// What `agent status` says once it says what is looked for.
+async fn status_when(aws: &Aws, home: &Path, looked_for: impl Fn(&str) -> bool) -> String {
+    let mut said = status(aws, home).await;
+    let found = timeout(Duration::from_secs(20), async {
+        while !looked_for(&said) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            said = status(aws, home).await;
+        }
+    });
+    assert!(found.await.is_ok(), "{said}");
+    said
+}
+
 async fn status_until(aws: &Aws, home: &Path, expected: &str) {
     let mut said = String::new();
     let found = timeout(Duration::from_secs(20), async {
@@ -2297,12 +2310,11 @@ async fn a_saved_listener_with_no_working_sign_in_says_so_while_the_tunnels_are_
     TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
     let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
     let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/desk\n    no services\n";
-    let said = status(&aws, home).await;
-    let (before, after) = said
-        .split_once(&format!(
-            "Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  sign-in needed: "
-        ))
-        .unwrap_or_else(|| panic!("{said}"));
+    // The status file is written after the line is said.
+    let listed =
+        format!("Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  sign-in needed: ");
+    let said = status_when(&aws, home, |said| said.contains(&listed)).await;
+    let (before, after) = said.split_once(&listed).unwrap();
     assert_eq!(before, format!("{runs}{serves}"));
     assert!(
         after.ends_with(&format!("\n    To sign in: zae-tunnel auth login {url}\n")),
