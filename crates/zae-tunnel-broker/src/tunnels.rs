@@ -117,6 +117,7 @@ impl Tunnels {
                     None if record.code_expires <= now => return None,
                     None => Some(record.code_expires - now),
                 },
+                id: record.id,
                 name: record.name,
                 services: record.services,
                 asked: record.asked,

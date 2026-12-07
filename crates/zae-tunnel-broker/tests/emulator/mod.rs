@@ -330,8 +330,24 @@ impl Deployment {
         answer.body["code"].as_str().unwrap().parse().unwrap()
     }
 
-    /// The tunnels a person is listed, each as its name and its services.
+    /// The tunnels a person is listed, each as its name and its services, without its id,
+    /// which is a new random one for each tunnel: [`Deployment::ids`] reads that.
     pub async fn list(&self, person: &str) -> Vec<Value> {
+        let mut listed = self.listed(person).await;
+        for tunnel in &mut listed {
+            tunnel.as_object_mut().unwrap().remove("id");
+        }
+        listed
+    }
+
+    /// The id of each tunnel a person is listed, by its name.
+    pub async fn ids(&self, person: &str) -> Vec<(String, Value)> {
+        let listed = self.listed(person).await.into_iter();
+        let ids = listed.map(|it| (it["name"].as_str().unwrap().to_owned(), it["id"].clone()));
+        ids.collect()
+    }
+
+    async fn listed(&self, person: &str) -> Vec<Value> {
         let answer = self.call(person, "GET", "/tunnels", &Value::Null).await;
         assert_eq!(answer.status, 200, "{answer:?}");
         answer.body["tunnels"].as_array().unwrap().clone()

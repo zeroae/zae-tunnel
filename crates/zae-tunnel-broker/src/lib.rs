@@ -164,13 +164,17 @@
 //! {
 //!   "tunnels": [
 //!     {
+//!       "id": "3f2a91c0-5b7e-4d21-9c3a-0e8f6d4b1a27",
 //!       "name": "desk",
 //!       "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}]
 //!     },
-//!     {"name": "home", "code_expires_in": 540, "services": []}
+//!     {"id": "8d1c0b7e-2f4a-4e39-a6d5-71b9c3e0f8a2", "name": "home", "code_expires_in": 540, "services": []}
 //!   ]
 //! }
 //! ```
+//!
+//! `id` says which registration a tunnel is: the device that registers it keeps the same
+//! one, and a new tunnel of the name, once this one is gone, has another.
 //!
 //! `code_expires_in` is the seconds left to use the tunnel's registration code, while
 //! no device has. A tunnel whose code ran out unused is not listed: no device has it, and

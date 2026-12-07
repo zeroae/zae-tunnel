@@ -98,7 +98,9 @@ pub struct State {
     pub brought: Vec<String>,
     /// The refresh tokens that hold.
     pub refresh_tokens: Vec<String>,
-    /// The tunnels of whoever signed in, as the broker lists them.
+    /// The tunnels of whoever signed in, as the broker lists them. One with no `id` is
+    /// listed with `id-of-` and its name, the id the program's tests register a tunnel of
+    /// that name here with.
     pub tunnels: Vec<Value>,
     /// Every registration code given.
     pub registration_codes: Vec<String>,
@@ -556,7 +558,15 @@ impl State {
                 self.listings_failing -= 1;
                 json_answer(503, &json!({"message": "Service Unavailable"}))
             }
-            Method::GET => json_answer(200, &json!({"tunnels": self.tunnels, "more": 1})),
+            Method::GET => {
+                let mut tunnels = self.tunnels.clone();
+                for tunnel in &mut tunnels {
+                    if tunnel.get("id").is_none() {
+                        tunnel["id"] = json!(format!("id-of-{}", tunnel["name"].as_str().unwrap()));
+                    }
+                }
+                json_answer(200, &json!({"tunnels": tunnels, "more": 1}))
+            }
             Method::POST => {
                 let kind = headers.get(header::CONTENT_TYPE);
                 assert_eq!(kind.unwrap(), "application/json");
