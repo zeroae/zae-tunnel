@@ -1,0 +1,68 @@
+name: Handbook archive
+
+# The job a release calls last, after its own gates (#91), so that a tag whose release
+# fails archives nothing. It adds the release's handbook to the archive on the gh-pages
+# branch, with countersign's versioning script, and is the only job that writes to that
+# branch (ADR 0008, decision 5; #190, decisions 24 and 25). A pull request runs the
+# same script on a repository that it throws away (scripts/test-handbook-versions.sh).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release's version, without the leading v.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Two releases at once would each push a gh-pages that lacks the other's handbook.
+concurrency:
+  group: handbook-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-archive-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # Every branch, so that the script adds to the archive that gh-pages holds.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: scripts/check-toolset.sh git python3 tar
+      # The release's handbook builds strictly, and the build leaves the pins installed
+      # for the script.
+      - run: scripts/build-handbook.sh
+      - name: Add the release to the archive
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"
+          git push origin gh-pages
+      # A site that is served is served to everyone on this plan, so nothing is handed
+      # to GitHub Pages while the repository is private (ADR 0008, decision 5; #190,
+      # decision 26).
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/handbook
+
+  pages:
+    if: github.event.repository.visibility == 'public'
+    needs: archive
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

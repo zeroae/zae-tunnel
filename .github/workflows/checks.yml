@@ -110,8 +110,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git python3
+      - run: scripts/check-toolset.sh git python3 tar
       - run: scripts/build-handbook.sh
+      # The versioning script adds releases to a repository that the test throws away,
+      # and pushes nothing (#190, decision 28).
+      - run: scripts/test-handbook-versions.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zae-tunnel-handbook
