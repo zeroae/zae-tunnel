@@ -280,7 +280,15 @@ async function main([programs, resultsFolder, agentVersion, clientVersion]) {
         service,
         String(ports[service]),
       );
-      await zae(device, "service", "plain-access", name, service, "on");
+      await zae(
+        device,
+        "service",
+        "set",
+        name,
+        service,
+        "--plain-access",
+        "on",
+      );
     }
     const agent = start("agent", program("zae-tunnel"), ["agent", "run"], {
       env: env(device),

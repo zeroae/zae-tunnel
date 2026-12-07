@@ -772,6 +772,92 @@ async fn said(home: &Path, arguments: &[&str]) -> String {
 }
 
 #[tokio::test]
+async fn a_service_command_where_the_tunnel_is_not_registered_says_so_and_asks_nobody() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
+    let asked = work.state().asked.len();
+
+    // The default broker's desk, which is registered on another machine.
+    for arguments in [
+        &["service", "add", "desk", "ssh", "22"][..],
+        &["service", "set", "desk", "web", "8081"],
+        &["service", "set", "desk", "web", "--plain-access", "on"],
+        &["service", "remove", "desk", "web"],
+    ] {
+        assert_eq!(
+            refused(home.path(), arguments).await,
+            format!(
+                "{url}/desk is not registered on this machine: its services are added, set and \
+                 removed on the device it is registered on\n"
+            ),
+            "{arguments:?}"
+        );
+    }
+    // A bare name is the default broker's, though a tunnel of that name is registered here.
+    let bare = refused(home.path(), &["service", "add", "shed", "ssh", "22"]).await;
+    assert!(
+        bare.starts_with(&format!("{url}/shed is not registered on this machine")),
+        "{bare}"
+    );
+    // In full, it is the one here.
+    let full = said(
+        home.path(),
+        &["service", "add", "broker.example/shed", "ssh", "22"],
+    )
+    .await;
+    assert_eq!(
+        full,
+        "Added ssh to broker.example/shed on this machine, to 127.0.0.1:22.\n\
+         To serve it: zae-tunnel agent run\n"
+    );
+    assert_eq!(work.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn the_old_service_commands_are_gone_with_no_alias() {
+    let (_work, home) = signed_in().await;
+    registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
+    said(
+        home.path(),
+        &["service", "add", "broker.example/shed", "web", "8080"],
+    )
+    .await;
+    let before = said(home.path(), &["show", "broker.example/shed"]).await;
+
+    for old in [
+        &["mapping", "add", "broker.example/shed", "ssh", "22"][..],
+        &["mapping", "list"],
+    ] {
+        let run = run(home.path(), old).await;
+        assert!(!run.succeeded, "{run:?}");
+        let said = "error: unrecognized subcommand 'mapping'\n";
+        assert!(run.stderr.starts_with(said), "{old:?}: {run:?}");
+    }
+    for old in [
+        &["service", "change", "broker.example/shed", "web", "8081"][..],
+        &[
+            "service",
+            "plain-access",
+            "broker.example/shed",
+            "web",
+            "on",
+        ],
+        &["service", "list"],
+    ] {
+        let run = run(home.path(), old).await;
+        assert!(!run.succeeded, "{run:?}");
+        let said = format!("error: unrecognized subcommand '{}'\n", old[1]);
+        assert!(run.stderr.starts_with(&said), "{old:?}: {run:?}");
+    }
+    assert_eq!(
+        said(home.path(), &["show", "broker.example/shed"]).await,
+        before
+    );
+}
+
+#[tokio::test]
 async fn list_joins_the_tunnels_registered_on_this_machine() {
     let (work, home) = signed_in().await;
     let url = &*work.url;
@@ -779,7 +865,8 @@ async fn list_joins_the_tunnels_registered_on_this_machine() {
     work.state().tunnels.push(listed("home", "web", 80));
     registered_here(home.path(), "id-of-desk", "desk", url);
     registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
-    said(home.path(), &["service", "add", "shed", "ssh", "22"]).await;
+    let ssh = ["service", "add", "broker.example/shed", "ssh", "22"];
+    said(home.path(), &ssh).await;
 
     let listed = said(home.path(), &["list"]).await;
 
@@ -1129,7 +1216,7 @@ async fn show_on_the_tunnel_s_device_adds_each_service_s_plain_access() {
     for arguments in [
         &["service", "add", "desk", "web", "8080"][..],
         &["service", "add", "desk", "echo", "9000"],
-        &["service", "plain-access", "desk", "echo", "on"],
+        &["service", "set", "desk", "echo", "--plain-access", "on"],
     ] {
         said(home.path(), arguments).await;
     }
@@ -1167,8 +1254,8 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
     for arguments in [
         &["service", "add", "desk", "web", "8080"][..],
-        &["service", "plain-access", "desk", "web", "on"],
-        &["service", "add", "shed", "ssh", "22"],
+        &["service", "set", "desk", "web", "--plain-access", "on"],
+        &["service", "add", "broker.example/shed", "ssh", "22"],
     ] {
         said(home.path(), arguments).await;
     }
@@ -1244,7 +1331,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
         &["connect", url, "desk", "web", "--json"],
         &["delete", "desk", "--json"],
         &["auth", "switch", url, "--json"],
-        &["service", "list", "--json"],
+        &["service", "remove", "desk", "web", "--json"],
     ] {
         let stderr = refused(home.path(), arguments).await;
         assert!(
