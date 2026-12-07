@@ -182,10 +182,14 @@
 //! its name is free.
 //!
 //! `online` says, of a tunnel that a device has registered, whether AWS has the device's
-//! managed node online: `PingStatus` `Online` in `DescribeInstanceInformation`. AWS goes on
-//! listing a node online for up to half an hour after its agent stops
-//! (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11). A tunnel that no device
-//! has registered has no `online`, and neither has any tunnel when AWS did not answer.
+//! managed node online: `PingStatus` `Online` in `DescribeInstanceInformation`, with a
+//! `LastPingDateTime` no older than the agent's heartbeat and a margin, 7 minutes in all
+//! (`HEARD_WITHIN`). AWS goes on listing a node `Online` for about 15 minutes after its
+//! agent's last heartbeat, and its `LastPingDateTime` stays at that heartbeat
+//! (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11), so the broker says a
+//! stopped device is offline at most 7 minutes after it last pinged. A node AWS lists with
+//! no `LastPingDateTime` is online where it is `Online`. A tunnel that no device has
+//! registered has no `online`, and neither has any tunnel when AWS did not answer.
 //!
 //! A service has `"added": "elsewhere"` when it was added from elsewhere, and a tunnel has
 //! `asked` when its owner has asked for a change of its services, as `POST /services` keeps
@@ -539,6 +543,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use sessions::Sessions;
 use tokio::time::timeout;
+pub use tunnels::HEARD_WITHIN;
 use tunnels::Tunnels;
 use zae_tunnel_types::{
     Deregistration, FurtherGrant, GrantRequest, KnownSession, Removal, ServiceRequest,

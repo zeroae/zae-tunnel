@@ -3,6 +3,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use aws_smithy_runtime_api::{
@@ -57,6 +58,7 @@ pub struct Faults {
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
     lost: Arc<Mutex<HashSet<String>>>,
+    pinged: Arc<Mutex<HashMap<String, SystemTime>>>,
     deregistered: Arc<Mutex<Vec<String>>>,
 }
 
@@ -69,6 +71,7 @@ impl Faults {
             released: Arc::default(),
             nodes: Arc::default(),
             lost: Arc::default(),
+            pinged: Arc::default(),
             deregistered: Arc::default(),
         }
     }
@@ -93,6 +96,14 @@ impl Faults {
     /// `docs/research/2026-12-04-aws-session-behaviour.md` has it (fact 11).
     pub fn lose_node(&self, node: &str) {
         self.lost.lock().unwrap().insert(node.to_owned());
+    }
+
+    /// Lists a managed node with the time its agent last pinged as `LastPingDateTime`,
+    /// which AWS moves to each of the agent's heartbeats and leaves at the last once the
+    /// agent stops (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11). A node
+    /// never pinged here is listed with none.
+    pub fn ping_node(&self, node: &str, at: SystemTime) {
+        self.pinged.lock().unwrap().insert(node.to_owned(), at);
     }
 
     /// Waits for a call that gets no answer, is held, or has no fault, to get there.
@@ -139,6 +150,7 @@ impl HttpClient for Faults {
             released: Arc::clone(&self.released),
             nodes: Arc::clone(&self.nodes),
             lost: Arc::clone(&self.lost),
+            pinged: Arc::clone(&self.pinged),
             deregistered: Arc::clone(&self.deregistered),
         })
     }
@@ -152,6 +164,7 @@ struct Connector {
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
     lost: Arc<Mutex<HashSet<String>>>,
+    pinged: Arc<Mutex<HashMap<String, SystemTime>>>,
     deregistered: Arc<Mutex<Vec<String>>>,
 }
 
@@ -170,6 +183,7 @@ impl Connector {
         assert!((1..=100).contains(&values.len()), "{} values", values.len());
         let nodes = self.nodes.lock().unwrap();
         let lost = self.lost.lock().unwrap();
+        let pinged = self.pinged.lock().unwrap();
         let listed = nodes
             .iter()
             .filter(|(id, activation)| match filter["Key"].as_str() {
@@ -185,6 +199,11 @@ impl Connector {
             });
             if let Some(activation) = activation {
                 node["ActivationId"] = json!(activation);
+            }
+            if let Some(at) = pinged.get(id) {
+                // As AWS's JSON gives a time: seconds since the epoch.
+                let at = at.duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+                node["LastPingDateTime"] = json!(at);
             }
             node
         });
