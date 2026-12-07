@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, path::Path};
 
 use serde_json::{Value, json};
 use zae_tunnel_agent::Tunnels;
-use zae_tunnel_types::{Answer, Asked, ServiceName, Services};
+use zae_tunnel_types::{Answer, Asked, ServiceName, Services, TunnelId};
 
 use crate::{
     advice, auth, client, minutes,
@@ -17,9 +17,13 @@ use crate::{
 
 /// A tunnel as `list` and `show` say it.
 struct Entry {
+    /// Which registration it is.
+    id: TunnelId,
     /// Its broker's URL.
     broker: String,
     name: String,
+    /// What a person names it by.
+    named: String,
     default: bool,
     state: State,
     /// Where it is registered here, its record.
@@ -93,9 +97,15 @@ pub async fn list(
         let default = machine.is_default(url);
         entries.extend(listed.into_iter().map(|tunnel| {
             let name = tunnel.name.to_string();
+            let here = machine.registration(url, &tunnel.id).cloned();
             Entry {
-                here: machine.registered(url, &name).cloned(),
+                named: match &here {
+                    Some(here) => machine.named(url, here),
+                    None => name::full(url, &name),
+                },
+                here,
                 listeners: listeners(&saved, &machine, url, &name),
+                id: tunnel.id,
                 broker: url.clone(),
                 name,
                 default,
@@ -114,11 +124,13 @@ pub async fn list(
         })
         // Once, under the host that the person signed in through.
         .filter(|here| {
-            let mut listed = entries.iter();
-            !listed.any(|it| machine.same(&it.broker, &here.broker) && it.name == here.name)
+            let mut listed = entries.iter().filter_map(|it| it.here.as_ref());
+            !listed.any(|it| it.id == here.id)
         })
         .map(|here| Entry {
             listeners: listeners(&saved, &machine, &here.broker, &here.name),
+            id: here.id.clone(),
+            named: machine.named(&here.broker, here),
             broker: here.broker.clone(),
             name: here.name.clone(),
             default: machine.is_default(&here.broker),
@@ -191,28 +203,38 @@ pub async fn show(
     // A broker that nobody is signed in to is not asked of a tunnel registered here.
     // What its owner asked from elsewhere, with what the device answered, where the broker
     // was read.
-    let (state, listed, changes) = match &named.here {
-        Some(_) if !machine.is_signed_in(url) => (State::Unknown, Services::default(), None),
+    let unknown = |here: &Here| (here.id.clone(), State::Unknown, Services::default(), None);
+    let (id, state, listed, changes) = match &named.here {
+        Some(here) if !machine.is_signed_in(url) => unknown(here),
         _ => match client(url)?.tunnels().await {
             Ok(listed) => {
-                let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
-                match tunnel {
-                    Some(tunnel) => (
+                // The record's own tunnel, where one is registered here, and not another
+                // of its name.
+                let tunnel = listed.into_iter().find(|it| match &named.here {
+                    Some(here) => it.id == here.id,
+                    None => it.name.as_str() == named.name,
+                });
+                match (tunnel, &named.here) {
+                    (Some(tunnel), _) => (
+                        tunnel.id,
                         State::of(tunnel.code_expires_in, tunnel.online),
                         tunnel.services,
                         Some(tunnel.asked),
                     ),
-                    // Another owner's, on this device: as `list` says it.
-                    None if named.here.is_some() => (State::Unknown, Services::default(), None),
-                    None => return Err(named.missing(&machine)),
+                    // Another owner's, on this device, or one its broker no longer lists:
+                    // as `list` says it.
+                    (None, Some(here)) => unknown(here),
+                    (None, None) => return Err(named.missing(&machine)),
                 }
             }
             // One registered here is shown from the device's record, as `list` shows it.
-            Err(error) if named.here.is_some() => {
-                failed = Some(advice(&error, url));
-                (State::Unknown, Services::default(), None)
-            }
-            Err(error) => return Err(advice(&error, url)),
+            Err(error) => match &named.here {
+                Some(here) => {
+                    failed = Some(advice(&error, url));
+                    unknown(here)
+                }
+                None => return Err(advice(&error, url)),
+            },
         },
     };
     // On the tunnel's device, its own list, which says plain access too, and what its owner
@@ -233,6 +255,8 @@ pub async fn show(
     };
     let saved = saved::read(folder).unwrap_or_default();
     let entry = Entry {
+        id,
+        named: named.full().to_owned(),
         listeners: listeners(&saved, &machine, url, &named.name),
         default: machine.is_default(url),
         state,
@@ -350,8 +374,8 @@ impl State {
 }
 
 impl Entry {
-    fn full_name(&self) -> String {
-        name::full(&self.broker, &self.name)
+    fn full_name(&self) -> &str {
+        &self.named
     }
 
     /// What is known of where it is registered.
@@ -415,6 +439,7 @@ impl Entry {
             State::Unknown => "unknown",
         };
         let mut entry = json!({
+            "id": self.id,
             "full_name": format!("{}/{}", auth::shown(&self.broker), self.name),
             "broker": self.broker,
             "name": self.name,

@@ -20,6 +20,9 @@ pub struct Deregistration {
 /// A tunnel, as the broker lists it to its owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tunnel {
+    /// Which registration it is: a device's record of it holds the same id, and a new
+    /// tunnel of its name has another.
+    pub id: TunnelId,
     pub name: TunnelName,
     /// The seconds left to use its registration code, while no device has. `None` once
     /// a device has registered it.

@@ -1628,6 +1628,168 @@ async fn a_broker_that_names_an_address_whose_document_leaves_it_out_is_not_aske
 }
 
 #[tokio::test]
+async fn a_record_whose_tunnel_its_broker_no_longer_lists_is_not_a_new_tunnel_of_its_name() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    // The tunnel was deleted from elsewhere, and a new one made under its name, which a
+    // device of its own has registered.
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-the-new-desk");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-desk", "desk", url);
+
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "* {url}/desk  registered on another machine, online\n    web  127.0.0.1:8080\n\
+             * {url}/desk  registered on this machine, its state unknown\n    no services\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+    let listed = json(home.path(), &["list", "--json"]).await;
+    let each = listed["tunnels"].as_array().unwrap().iter();
+    let each: Vec<_> = each.map(|it| (&it["id"], &it["registered_here"])).collect();
+    assert_eq!(
+        each,
+        [
+            (&json!("id-of-the-new-desk"), &json!(false)),
+            (&json!("id-of-desk"), &json!(true)),
+        ],
+    );
+    // The name is still the record's here, which is how it is deleted.
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert_eq!(
+        shown,
+        format!(
+            "{url}/desk  registered on this machine, its state unknown\n  no services\n{NONE_ALLOWED}"
+        ),
+    );
+    assert_eq!(
+        json(home.path(), &["show", "desk", "--json"]).await["id"],
+        "id-of-desk"
+    );
+}
+
+/// Two owners' tunnels of one name at one broker, or one whose record outlived it, on one
+/// device: each is named by its full name, `@` and the shortest start of its id that tells
+/// it from the other, of at least 8 characters.
+#[tokio::test]
+async fn two_tunnels_of_one_full_name_registered_here_are_each_named_by_the_start_of_its_id() {
+    let home = tempfile::tempdir().unwrap();
+    let broker = "https://broker.example";
+    let (mine, yours) = (
+        "3f2a91c0-5b7e-4d21-9c3a-0e8f6d4b1a27",
+        "3f2a91c0-77aa-4e39-a6d5-71b9c3e0f8a2",
+    );
+    registered_here(home.path(), mine, "desk", broker);
+    registered_here(home.path(), yours, "desk", broker);
+    registered_here(home.path(), "id-of-desk", "desk", "https://other.example");
+    registered_here(home.path(), "id-of-shed", "shed", broker);
+    let (mine_named, yours_named) = (
+        "broker.example/desk@3f2a91c0-5",
+        "broker.example/desk@3f2a91c0-7",
+    );
+
+    // The bare name's error, and the full name's, give each in that form.
+    assert_eq!(
+        refused(home.path(), &["show", "desk"]).await,
+        format!(
+            "more than one tunnel named desk is registered on this machine: name it in full, \
+             as one of:\n  {mine_named}\n  {yours_named}\n  other.example/desk\n"
+        ),
+    );
+    let either = format!(
+        "more than one tunnel named broker.example/desk is registered on this machine: name \
+         it with the start of its id, as one of:\n  {mine_named}\n  {yours_named}\n"
+    );
+    assert_eq!(
+        refused(home.path(), &["show", "broker.example/desk"]).await,
+        either
+    );
+    // A start that both have is either's.
+    let both = "broker.example/desk@3f2a91c0";
+    assert_eq!(refused(home.path(), &["show", both]).await, either);
+    assert_eq!(
+        refused(home.path(), &["show", "broker.example/desk@0000"]).await,
+        format!(
+            "no tunnel named broker.example/desk whose id starts with 0000 is registered on \
+             this machine\nRegistered on this machine, by its full name:\n  {mine_named}\n  \
+             {yours_named}\n  other.example/desk\n"
+        ),
+    );
+
+    // Either is shown by that name, the whole id too, and listed by it.
+    assert_eq!(
+        said(home.path(), &["show", yours_named]).await,
+        format!(
+            "{yours_named}  registered on this machine, its state unknown\n  no services\n\
+             {NONE_ALLOWED}"
+        ),
+    );
+    let whole = format!("broker.example/desk@{yours}");
+    assert_eq!(
+        json(home.path(), &["show", &whole, "--json"]).await["id"],
+        yours
+    );
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "  {mine_named}  registered on this machine, its state unknown\n    no services\n\
+             \x20 {yours_named}  registered on this machine, its state unknown\n    no services\n\
+             \x20 broker.example/shed  registered on this machine, its state unknown\n    no \
+             services\n\
+             \x20 other.example/desk  registered on this machine, its state unknown\n    no \
+             services\n"
+        ),
+    );
+    // One that no other here shares a full name with is named as before, and with its id.
+    said(home.path(), &["show", "broker.example/shed@id-of-shed"]).await;
+}
+
+#[tokio::test]
+async fn of_two_owners_tunnels_of_one_name_here_the_broker_s_is_the_one_of_its_id() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-mine");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-mine", "desk", url);
+    registered_here(home.path(), "id-of-yours", "desk", url);
+    let (mine, yours) = (
+        format!("{url}/desk@id-of-mi"),
+        format!("{url}/desk@id-of-yo"),
+    );
+
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "* {mine}  registered on this machine, online\n    web  127.0.0.1:8080\n\
+             * {yours}  registered on this machine, its state unknown\n    no services\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+    assert_eq!(
+        refused(home.path(), &["show", "desk"]).await,
+        format!(
+            "more than one tunnel named {url}/desk is registered on this machine: name it with \
+             the start of its id, as one of:\n  {mine}\n  {yours}\n"
+        ),
+    );
+    let shown = said(home.path(), &["show", "desk@id-of-mi"]).await;
+    assert!(
+        shown.starts_with(&format!("{mine}  registered on this machine, online\n")),
+        "{shown}"
+    );
+    let shown = said(home.path(), &["show", &yours]).await;
+    assert!(
+        shown.starts_with(&format!(
+            "{yours}  registered on this machine, its state unknown\n"
+        )),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
 async fn an_address_that_two_brokers_name_is_neither_s() {
     // On a device nobody is signed in on: two brokers each say that one address is theirs.
     let home = tempfile::tempdir().unwrap();
@@ -1756,6 +1918,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
         listed,
         json!({"tunnels": [
             {
+                "id": "id-of-desk",
                 "full_name": format!("{url}/desk"),
                 "broker": url,
                 "name": "desk",
@@ -1766,6 +1929,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 "services": [web],
             },
             {
+                "id": "id-of-home",
                 "full_name": format!("{url}/home"),
                 "broker": url,
                 "name": "home",
@@ -1776,6 +1940,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 "services": [],
             },
             {
+                "id": "id-of-shed",
                 "full_name": "broker.example/shed",
                 "broker": "https://broker.example",
                 "name": "shed",
@@ -1792,6 +1957,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     assert_eq!(
         json(home.path(), &["show", "desk", "--json"]).await,
         json!({
+            "id": "id-of-desk",
             "full_name": format!("{url}/desk"),
             "broker": url,
             "name": "desk",

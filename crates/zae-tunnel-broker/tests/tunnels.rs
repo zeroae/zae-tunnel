@@ -388,6 +388,31 @@ async fn a_tunnel_whose_code_ran_out_unused_is_not_listed() {
     assert_eq!(deployment.ask(ALICE, "home").await.status, 409);
 }
 
+#[tokio::test]
+async fn each_tunnel_is_listed_with_its_id_and_a_new_tunnel_of_a_name_with_a_new_one() {
+    let deployment = Deployment::new().await;
+    let home = deployment.code(ALICE, "home").await;
+    deployment.register(&home, ALICE).await;
+    let first = deployment.code(ALICE, "desk").await;
+
+    let id = |code: &zae_tunnel_types::RegistrationCode| json!(code.tunnel);
+    let ids = [
+        ("desk".to_owned(), id(&first)),
+        ("home".to_owned(), id(&home)),
+    ];
+    assert_eq!(deployment.ids(ALICE).await, ids);
+
+    // A device may still hold the first, and the second is another tunnel.
+    deployment.clock.advance(LIFE);
+    let second = deployment.code(ALICE, "desk").await;
+    assert_ne!(id(&second), id(&first));
+    let ids = [
+        ("desk".to_owned(), id(&second)),
+        ("home".to_owned(), id(&home)),
+    ];
+    assert_eq!(deployment.ids(ALICE).await, ids);
+}
+
 /// Checks that an answer refuses a code for how many its owner was given, and returns
 /// the seconds it says to wait.
 fn capped(answer: &Answer) -> u64 {

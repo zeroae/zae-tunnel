@@ -169,7 +169,7 @@ fn read_code() -> io::Result<String> {
 pub async fn delete(given: &str, folder: &Path, tunnels: &Tunnels) -> Result<String, String> {
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
-    let full = name::full(&named.broker, &named.name);
+    let full = named.full().to_owned();
     if let Some(here) = &named.here {
         // By its id, since another broker's tunnel here may have its name.
         let removed = zae_tunnel_agent::unregister(&here.id.to_string(), tunnels, &remote()?).await;

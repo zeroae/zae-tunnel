@@ -452,18 +452,7 @@ async fn resolved(
 ) -> Result<(Machine, name::Named, String), String> {
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
-    let full = name::full(&named.broker, &named.name);
-    // Which of them a change is for, its name does not say.
-    let registrations = machine.registrations(&named.broker, &named.name);
-    if registrations.len() > 1 {
-        let ids: String = registrations
-            .iter()
-            .map(|it| format!("\n  {}", crate::plain(it.id.as_str())))
-            .collect();
-        return Err(format!(
-            "more than one tunnel named {full} is registered on this machine, by these ids:{ids}"
-        ));
-    }
+    let full = named.full().to_owned();
     Ok((machine, named, full))
 }
 

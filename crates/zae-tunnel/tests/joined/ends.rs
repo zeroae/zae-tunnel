@@ -683,9 +683,8 @@ async fn tunnels(State(broker): State<Broker>, headers: HeaderMap) -> Response {
     }
     let state = broker.state();
     let (services, asked) = (state.listed.clone(), json!(state.owner_asked));
-    json!({"tunnels": [{"name": "home", "services": services, "asked": asked}]})
-        .to_string()
-        .into_response()
+    let home = json!({"id": "tunnel-1", "name": "home", "services": services, "asked": asked});
+    json!({"tunnels": [home]}).to_string().into_response()
 }
 
 /// Who asks, and what, or what they are answered in place of what they should be.
