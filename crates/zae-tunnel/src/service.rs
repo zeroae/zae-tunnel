@@ -105,9 +105,16 @@ pub enum Commands {
 const TARGET: &str = "Where it leads: a port of this machine, or a host and a port, as in 8080, \
                       localhost:3000, 192.168.1.10:22 or [::1]:8080";
 
-/// How long a command from elsewhere waits for the device's answer: longer than a running
-/// agent goes without asking its broker, 20 seconds (`ask` of `zae_tunnel_agent::Settings`).
-const PATIENCE: Duration = Duration::from_secs(25);
+/// How long a command from elsewhere waits for the device's answer: as long as a running
+/// agent goes without asking its broker (`ask` of `zae_tunnel_agent::Settings`), and
+/// [`TWO_CALLS`] more for the report that hands it the change and the one that answers.
+fn patience_default() -> Duration {
+    zae_tunnel_agent::Settings::default().ask + TWO_CALLS
+}
+
+/// What two of an agent's calls to its broker may take, a cold start of its Lambda or a
+/// retry among them.
+const TWO_CALLS: Duration = Duration::from_secs(10);
 
 /// What a test sets in place of it, in seconds.
 const PATIENCE_VARIABLE: &str = "ZAE_TUNNEL_PATIENCE";
@@ -379,7 +386,7 @@ async fn elsewhere(
     let broker = auth::shown(&named.broker);
     let patience = env::var(PATIENCE_VARIABLE).ok();
     let patience = patience.and_then(|seconds| seconds.parse().ok());
-    let patience = patience.map_or(PATIENCE, Duration::from_secs);
+    let patience = patience.map_or_else(patience_default, Duration::from_secs);
     let client = client(&named.broker)?;
     let (tunnel, service) = (&named.name, name.as_str());
     let (outcome, asked) = match asking {
@@ -532,5 +539,22 @@ pub fn lines(services: &Services) -> Vec<String> {
     match lines.is_empty() {
         true => vec!["  no services".into()],
         false => lines,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    /// The agent asks at most every `ask`, then answers on its next report: a command that
+    /// waits only a few seconds past `ask` says an online device has not answered.
+    #[test]
+    fn a_command_from_elsewhere_waits_out_the_agents_ask_and_two_calls() {
+        let ask = zae_tunnel_agent::Settings::default().ask;
+        assert!(
+            super::patience_default() >= ask + Duration::from_secs(10),
+            "{:?} against an ask of {ask:?}",
+            super::patience_default()
+        );
     }
 }

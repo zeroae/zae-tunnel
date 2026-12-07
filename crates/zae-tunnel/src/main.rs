@@ -170,7 +170,7 @@
 //!   device, ask its broker for the change as the person signed in, and the device decides:
 //!   it adds a service only to a target that a person at it allowed, changes one only to
 //!   such a target, and changes or removes only a service that was added from elsewhere.
-//!   Each waits up to 25 seconds for the device's answer, and says that the device took it,
+//!   Each waits up to 30 seconds for the device's answer, and says that the device took it,
 //!   that it refused it and why, or that it takes it up when it is next online. Plain access
 //!   is refused before the broker is asked: it is set at the device alone.
 //! - `zae-tunnel delete [BROKER/]TUNNEL`, on any machine but the tunnel's device, asks its
@@ -230,7 +230,7 @@
 //! And one for tests of the `service` commands from elsewhere:
 //!
 //! - `ZAE_TUNNEL_PATIENCE` is for how many seconds it waits for the device's answer, in
-//!   place of 25.
+//!   place of 30.
 
 mod agent;
 mod auth;
