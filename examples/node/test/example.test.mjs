@@ -85,6 +85,7 @@ async function deployment(t) {
   await it.mapsToEcho("echo");
   it.tunnels = [
     {
+      id: "id-of-home",
       name: "home",
       services: [{ name: "echo", host: "127.0.0.1", port: 9000 }],
     },

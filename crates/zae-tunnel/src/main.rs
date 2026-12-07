@@ -17,7 +17,9 @@
 //!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
 //!   says so, and removes its keys. A node that AWS no longer knows at all, as after its
 //!   owner removed the tunnel while the agent was stopped, cannot ask the broker: the
-//!   agent says so and names `zae-tunnel delete` for it, and keeps trying.
+//!   agent says so and names `zae-tunnel delete` for it, and keeps trying. Once AWS has
+//!   refused the node so at every attempt for 10 minutes, the agent removes its keys, as
+//!   `delete` does there, and says so; one refusal alone removes nothing.
 //! - `zae-tunnel delete [BROKER/]TUNNEL`, on the device that the tunnel is registered on,
 //!   tells its broker with the device's own key, which ends its sessions and frees its
 //!   name, and then removes its keys. The agent that runs it stops serving it within
@@ -57,7 +59,8 @@
 //! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
 //! takes up a change within seconds and reports it to the broker, or does when it starts.
 //! Where two tunnels of one name are registered here, each is named in full, as
-//! `BROKER/TUNNEL`. A list that cannot be read, as after an edit by hand, is not written
+//! `BROKER/TUNNEL`, and two of one full name each with the start of its id, as
+//! `BROKER/TUNNEL@ID`. A list that cannot be read, as after an edit by hand, is not written
 //! over; the agent says so, and serves the last one it could read.
 //!
 //! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
@@ -122,6 +125,8 @@
 //! its broker. A tunnel is named `[BROKER/]TUNNEL`, as in `tunnel.example.com/desk`, its
 //! full name. A bare name is the default broker's, or, on a machine that nobody is signed
 //! in on, the one tunnel of that name registered there; the module `name` holds the rule.
+//! Two tunnels of one full name registered on a machine are each named with the start of
+//! its id after it, as `tunnel.example.com/desk@3f2a91c0`.
 //!
 //! - `zae-tunnel auth login [BROKER]` signs a person in through their browser. It prints
 //!   the address it opens, so a browser that does not open can be given it by hand. The
@@ -157,15 +162,19 @@
 //! - `zae-tunnel list [BROKER]` lists the person's tunnels at every broker they are
 //!   signed in to, or at the one named, and the tunnels registered on this machine, each
 //!   by its full name with its services. It marks the default broker's, and says whether
-//!   each is registered on this machine. One that no device has registered yet is listed
-//!   while its code holds. One registered here whose broker nobody is signed in to, or did
-//!   not answer, is listed from this machine's record, with its state unknown; a broker
-//!   that did not answer fails the command, after the rest is listed.
-//! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: each service and its
-//!   target. On the tunnel's device it gives the device's own list, with each service's
-//!   plain access; elsewhere it says that plain access is known at the device alone. Then
-//!   each change its owner asked from elsewhere, the earliest first, with what the device
-//!   answered: taken, refused and why, or not answered yet.
+//!   each is registered on this machine, and whether its device is online, as its broker
+//!   says from what AWS last heard of it: a device that stops is said to be online for up
+//!   to 7 minutes after it last pinged, its heartbeat and a margin
+//!   (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+//!   One that no device has registered yet is listed while its code holds. One registered
+//!   here whose broker nobody is signed in to, or did not answer, is listed from this
+//!   machine's record, with its state unknown; a broker that did not answer fails the
+//!   command, after the rest is listed.
+//! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: what `list` says of it,
+//!   then each service and its target. On the tunnel's device it gives the device's own
+//!   list, with each service's plain access; elsewhere it says that plain access is known
+//!   at the device alone. Then each change its owner asked from elsewhere, the earliest
+//!   first, with what the device answered: taken, refused and why, or not answered yet.
 //! - `--json` makes `list`, `show` and `auth whoami` print one JSON document on their
 //!   standard output, and nothing else there. No other command takes it.
 //! - `zae-tunnel service add [BROKER/]TUNNEL NAME TARGET`, `service set [BROKER/]TUNNEL NAME
@@ -242,7 +251,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Five more are for tests of the agent, with `create` and `agent run`:
+//! Six more are for tests of the agent, with `create` and `agent run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -252,6 +261,9 @@
 //!   heard before the agent ends the session, in place of 22 minutes.
 //! - `ZAE_TUNNEL_IDLE` is for how many seconds a saved listener's session is kept after its
 //!   last stream, in place of 30 minutes.
+//! - `ZAE_TUNNEL_DEREGISTERED` is for how many seconds AWS refuses a tunnel's node as
+//!   deregistered, at every attempt, before the agent removes the tunnel's keys, in place
+//!   of 10 minutes.
 //! - `ZAE_TUNNEL_NEW_KEY`, set to `1`, makes each tunnel's node change its key once as
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
@@ -296,6 +308,7 @@ const RECORD: &str = "ZAE_TUNNEL_RECORD";
 const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
 const IDLE: &str = "ZAE_TUNNEL_IDLE";
 const NEW_KEY: &str = "ZAE_TUNNEL_NEW_KEY";
+const DEREGISTERED: &str = "ZAE_TUNNEL_DEREGISTERED";
 
 /// The machine's configuration, in the configuration folder.
 const CONFIGURATION: &str = "agent.json";
@@ -338,6 +351,11 @@ is the default broker, until `auth switch` chooses another, and `auth login` and
 A bare name, as desk, is the default broker's. On a machine that nobody is signed in on, it
 is the one tunnel of that name registered there. Where that is not one tunnel, the error
 gives the full names to choose from.
+
+Where two tunnels of one full name are registered on a machine, as two people's, or one
+deleted elsewhere beside a new one of its name, each is named with the start of its id
+after it, as in tunnel.example.com/desk@3f2a91c0: the fewest characters that tell the two
+apart, and at least 8. `list` and the error for the name alone give each in that form.
 
 Environment:
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in, in place of
@@ -553,6 +571,7 @@ async fn run_tunnels(
     let remote = remote()?;
     let unheard = seconds(UNHEARD)?;
     let idle_limit = seconds(IDLE)?.unwrap_or(agent::listening::IDLE_LIMIT);
+    let deregistered = seconds(DEREGISTERED)?;
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
@@ -562,6 +581,7 @@ async fn run_tunnels(
         ..Settings::default()
     };
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
+    settings.deregistered = deregistered.unwrap_or(settings.deregistered);
     settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
     agent::status::forget(folder);
     let serving = settings.serving.subscribe();

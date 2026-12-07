@@ -23,7 +23,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
 zae-tunnel-core = { path = "../zae-tunnel-core" }
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "driver", "files"] }
+zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "confirm", "driver", "files"] }
 zae-tunnel-types = { path = "../zae-tunnel-types" }
 
 [dev-dependencies]

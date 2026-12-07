@@ -17,7 +17,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use ends::Ends;
@@ -30,7 +30,8 @@ use tokio::{
     process::{Child, ChildStdout, Command},
     time::timeout,
 };
-use zae_tunnel_agent::Lock;
+use zae_tunnel_agent::{Lock, Settings};
+use zae_tunnel_native::CONFIRMING;
 
 const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
 
@@ -556,11 +557,15 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_de
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), "id-of-home", "home").await;
     let mut agent = Agent::start(&aws, home.path());
+    // The time the agent runs with, unless it is set otherwise.
+    let minutes = Settings::default().deregistered.as_secs() / 60;
     agent
-        .until(
+        .until(&format!(
             "home: AWS no longer knows its node, as after its owner removed it through its \
-             broker. To remove it from this machine: zae-tunnel delete broker.example/home",
-        )
+             broker. If AWS refuses it so at every attempt for {minutes} minutes, the agent \
+             removes it from this machine. To remove it now: zae-tunnel delete \
+             broker.example/home"
+        ))
         .await;
     agent.program.kill().await.unwrap();
 
@@ -580,6 +585,174 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_de
     assert!(aws.state().asked("POST deregister").is_empty());
     assert!(!home.path().join("tunnels/id-of-home").exists());
     aws.assert_as_recorded();
+}
+
+/// The agent that runs a tunnel, where AWS refuses its node as deregistered at every attempt
+/// for this long before the agent removes it.
+fn agent_removing_after(aws: &Aws, home: &Path, time: Duration) -> Agent {
+    let mut command = program(aws, home, &["agent", "run"]);
+    command.env("ZAE_TUNNEL_DEREGISTERED", time.as_secs().to_string());
+    Agent::of(&mut command)
+}
+
+/// As after its owner removed it through its broker while its agent was stopped (#178):
+/// once AWS has refused its node as deregistered at every attempt for the set time, the
+/// agent takes it from the device as `delete` does there, and its name is then what it is
+/// on a machine where it was never registered.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_refuses_for_the_set_time_goes_from_the_device_by_itself() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-home", "home").await;
+    let shown = command(&aws, home, &["show", "broker.example/home"]).await;
+    assert!(
+        shown
+            .stdout
+            .starts_with("broker.example/home  registered on this machine"),
+        "{shown:?}"
+    );
+
+    // Long enough that the agent's backoff after a refusal, 1, 2 and 4 seconds, would pass
+    // it by: the agent tries again when the set time is up.
+    let set = Duration::from_secs(5);
+    let mut agent = agent_removing_after(&aws, home, set);
+    agent
+        .until(
+            "home: AWS no longer knows its node, as after its owner removed it through its \
+             broker. If AWS refuses it so at every attempt for 5 seconds, the agent removes it \
+             from this machine. To remove it now: zae-tunnel delete broker.example/home",
+        )
+        .await;
+    let refused = Instant::now();
+    agent
+        .until(
+            "home: AWS refused its node at every attempt for 5 seconds, as after its owner \
+             removed it through its broker, so its broker could not be told: its keys are gone \
+             from this machine, and it is served no more. If it is still listed, its owner \
+             deletes it where they are signed in: zae-tunnel delete broker.example/home",
+        )
+        .await;
+
+    // Not at the first refusal, and not long after the set time: a second, at most, for
+    // the attempt and the removal.
+    let took = refused.elapsed();
+    assert!(took >= set - Duration::from_millis(500), "{took:?}");
+    assert!(took < set + Duration::from_secs(1), "{took:?}");
+    assert!(!home.join("tunnels/id-of-home").exists());
+    assert!(aws.state().asked("POST deregister").is_empty());
+    let none = "no tunnel named home is registered on this machine, and you are signed in to \
+                no broker\nTo sign in: zae-tunnel auth login BROKER\n";
+    assert_eq!(command(&aws, home, &["show", "home"]).await.stderr, none);
+    let never = tempfile::tempdir().unwrap();
+    for arguments in [
+        &["show", "home"][..],
+        &["show", "broker.example/home"],
+        &["delete", "broker.example/home"],
+        &["list"],
+    ] {
+        let here = command(&aws, home, arguments).await;
+        let there = command(&aws, never.path(), arguments).await;
+        assert_eq!(
+            (here.succeeded, here.stdout, here.stderr),
+            (there.succeeded, there.stdout, there.stderr),
+            "{arguments:?}"
+        );
+    }
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+/// Any other answer to the node's request for credentials between AWS's refusals is no
+/// refusal of a deregistered node, so the set time starts again at the next one.
+#[tokio::test]
+async fn a_fault_between_aws_s_refusals_of_a_node_starts_the_set_time_again() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-home", "home").await;
+    let set = Duration::from_secs(4);
+    let mut agent = agent_removing_after(&aws, home, set);
+    agent
+        .until_start("home: AWS no longer knows its node")
+        .await;
+    // A fault that no recording holds, shaped by hand.
+    let busy = json!({"__type": "InternalServerError", "message": "try again"});
+    aws.refuse("RequestManagedInstanceRoleToken", 503, busy);
+
+    // Past the set time since the refusal, with only faults after it.
+    tokio::time::sleep(set + Duration::from_secs(1)).await;
+    assert!(home.join("tunnels/id-of-home").exists());
+    aws.recover();
+    let recovered = Instant::now();
+    agent
+        .until_start("home: AWS refused its node at every attempt for 4 seconds")
+        .await;
+
+    assert!(recovered.elapsed() >= set, "{:?}", recovered.elapsed());
+    assert!(!home.join("tunnels/id-of-home").exists());
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+/// Only AWS's refusal of a deregistered node, as fact 5 of
+/// `docs/research/2026-12-04-aws-session-behaviour.md` measures it, removes a tunnel by
+/// itself: not another refusal, as of a key that AWS does not take, nor one of the same
+/// type with other words, however long it lasts.
+#[tokio::test]
+async fn a_tunnel_whose_node_aws_refuses_otherwise_for_the_set_time_is_kept() {
+    // The recording of a refusal of the node's key, then one shaped by hand that no
+    // recording holds, of the same type as a deregistered node's with other words.
+    let other_words = json!({"__type": "AccessDeniedException", "Message": "Not allowed"});
+    let cases = [
+        (
+            "key-not-taken",
+            None,
+            "home: offline: AWS refuses: InvalidSignatureException",
+        ),
+        (
+            "key-not-taken",
+            Some(other_words),
+            "home: offline: AWS refuses: AccessDeniedException: Not allowed",
+        ),
+    ];
+    for (recording, shaped, said) in cases {
+        let aws = Aws::replay(&["register", recording]).await;
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        register(&aws, home, "id-of-home", "home").await;
+        if let Some(shaped) = &shaped {
+            aws.refuse("RequestManagedInstanceRoleToken", 400, shaped.clone());
+        }
+        let set = Duration::from_secs(1);
+        let mut agent = agent_removing_after(&aws, home, set);
+        agent.until_start(said).await;
+
+        // Two attempts after the first at least, the last of them past the set time.
+        let asked = |state: &replay::Inner| state.asked("RequestManagedInstanceRoleToken").len();
+        let first = asked(&aws.state());
+        tokio::time::sleep(set * 3).await;
+        aws.until("it tries twice more", |state| asked(state) >= first + 2)
+            .await;
+        agent.program.kill().await.unwrap();
+
+        let mut printed = Vec::new();
+        while let Ok(Some(line)) = agent.printed.next_line().await {
+            printed.push(line);
+        }
+        assert!(
+            home.join("tunnels/id-of-home").exists(),
+            "{said}: {printed:?}"
+        );
+        let removing = ["AWS no longer knows its node", "AWS refused its node"];
+        assert!(
+            (printed.iter()).all(|line| !removing.iter().any(|it| line.contains(it))),
+            "{said}: {printed:?}"
+        );
+        if shaped.is_none() {
+            aws.assert_as_recorded();
+        }
+    }
 }
 
 #[tokio::test]
@@ -758,7 +931,11 @@ async fn how_long_a_sessions_client_may_not_be_heard_is_set_for_a_test() {
     );
     agent.program.kill().await.unwrap();
 
-    let variables = ["ZAE_TUNNEL_UNHEARD", "ZAE_TUNNEL_IDLE"];
+    let variables = [
+        "ZAE_TUNNEL_UNHEARD",
+        "ZAE_TUNNEL_IDLE",
+        "ZAE_TUNNEL_DEREGISTERED",
+    ];
     for (variable, wrong) in variables
         .into_iter()
         .flat_map(|variable| ["0", "twenty", "-1"].map(|wrong| (variable, wrong)))
@@ -1943,6 +2120,11 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let aws_own = "https://abcde12345.execute-api.us-east-1.amazonaws.com";
+    // Each address serves the broker's document, which lists them all.
+    let all = ["https://broker.example", aws_own, "https://tunnel.example"];
+    for address in &all[1..] {
+        aws.document_at(address, &all);
+    }
     let mut code = code(TUNNEL, "desk");
     code.addresses = vec!["https://broker.example".into(), aws_own.into()];
     let input = format!("{}\n", code.secret());
@@ -1950,8 +2132,7 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     assert!(run.succeeded, "{run:?}");
 
     // Under the host it was registered through, whatever it is named by.
-    let shown = "broker.example/desk  registered on this machine, its state unknown\n  \
-                 no services\nTargets its owner may add a service to from elsewhere: none\n";
+    let shown = SHOWN_DESK;
     for name in [
         "desk",
         "broker.example/desk",
@@ -1968,7 +2149,7 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     assert!(!unknown.succeeded, "{unknown:?}");
 
     // One that the broker names since is known once the agent reports to it.
-    aws.broker_addresses(&["https://broker.example", aws_own, "https://tunnel.example"]);
+    aws.broker_addresses(&all);
     let mut agent = Agent::start(&aws, home);
     agent.until("desk: online").await;
     aws.until("it is reported", |state| {
@@ -1996,11 +2177,193 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     aws.assert_as_recorded();
 }
 
-/// Two registrations of one name with one broker, as a stale one leaves, are not told
-/// apart by their name: a service command changes neither, and says which they are.
+/// What `show` says of a tunnel registered here under `broker.example`, whatever it is
+/// named by.
+const SHOWN_DESK: &str = "broker.example/desk  registered on this machine, its state unknown\n  \
+                          no services\nTargets its owner may add a service to from elsewhere: none\n";
+
 #[tokio::test]
-async fn a_service_command_refuses_a_name_that_two_registrations_here_have() {
+async fn a_device_keeps_an_address_its_code_gives_only_where_that_address_lists_its_broker() {
     let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    // An address of the broker, whose own document lists it back; another broker's, whose
+    // document lists that broker alone; and one that serves no document.
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.document_at("https://tunnel.example", &own);
+    aws.document_at("https://other.example", &["https://other.example"]);
+    let mut code = code(TUNNEL, "desk");
+    let named = [&own[..], &["https://other.example", "https://none.example"]].concat();
+    code.addresses = named.iter().map(|it| it.to_string()).collect();
+    let input = format!("{}\n", code.secret());
+
+    let run = with_input(program(&aws, home, &["create"]), &input).await;
+
+    assert!(run.succeeded, "{run:?}");
+    let known = command(&aws, home, &["show", "tunnel.example/desk"]).await;
+    assert!(known.succeeded, "{known:?}");
+    assert_eq!(known.stdout, SHOWN_DESK);
+    // A name under an address whose document does not list the broker is not its tunnel.
+    for claimed in ["other.example/desk", "none.example/desk"] {
+        let run = command(&aws, home, &["show", claimed]).await;
+        assert!(!run.succeeded, "{claimed}: {run:?}");
+        assert!(
+            !run.stdout.contains("broker.example/desk"),
+            "{claimed}: {run:?}"
+        );
+    }
+    aws.assert_as_recorded();
+}
+
+/// Waits until `show` knows a name, as it does once the agent has kept an address.
+async fn until_shown(aws: &Aws, home: &Path, name: &str) -> Run {
+    let shown = timeout(Duration::from_secs(20), async {
+        loop {
+            let run = command(aws, home, &["show", name]).await;
+            if run.succeeded {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    shown.await.expect("the address is never known")
+}
+
+#[tokio::test]
+async fn a_device_keeps_an_address_a_report_is_answered_with_only_where_it_lists_its_broker() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert!(register(&aws, home, TUNNEL, "desk").await.succeeded);
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.document_at("https://tunnel.example", &own);
+    aws.document_at("https://other.example", &["https://other.example"]);
+    let named = [&own[..], &["https://other.example", "https://none.example"]].concat();
+    aws.broker_addresses(&named);
+
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+
+    let known = until_shown(&aws, home, "tunnel.example/desk").await;
+    assert_eq!(known.stdout, SHOWN_DESK);
+    // Kept with it, in one write, were those that are the broker's, and no other.
+    for claimed in ["other.example/desk", "none.example/desk"] {
+        let run = command(&aws, home, &["show", claimed]).await;
+        assert!(!run.succeeded, "{claimed}: {run:?}");
+        assert!(
+            !run.stdout.contains("broker.example/desk"),
+            "{claimed}: {run:?}"
+        );
+    }
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn an_address_whose_document_cannot_be_read_at_one_report_is_checked_again_at_the_next() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert!(register(&aws, home, TUNNEL, "desk").await.succeeded);
+    let own = ["https://broker.example", "https://tunnel.example"];
+    // Its address serves no document yet, as a new custom domain's may not.
+    aws.broker_addresses(&own);
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+    let asked = |state: &replay::Inner| state.asked("GET zae-tunnel at tunnel.example").len();
+    aws.until("its document is asked for", |state| asked(state) == 1)
+        .await;
+    assert!(
+        !command(&aws, home, &["show", "tunnel.example/desk"])
+            .await
+            .succeeded
+    );
+
+    // It serves one since, and the broker names the same addresses: the next report, which
+    // a service added here brings at once, asks again and keeps it.
+    aws.document_at("https://tunnel.example", &own);
+    said(&aws, home, &["add", "desk", "web", "8080"]).await;
+    let known = until_shown(&aws, home, "tunnel.example/desk").await;
+    assert!(
+        known.stdout.starts_with("broker.example/desk  "),
+        "{known:?}"
+    );
+    agent.program.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_address_that_never_answers_holds_up_a_registration_and_a_report_only_briefly() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.document_at("https://tunnel.example", &own);
+    // A retired address that still takes a request, and never answers it.
+    let silent = "https://silent.example";
+    aws.silent_document_at(silent);
+    let mut code = code(TUNNEL, "desk");
+    code.addresses = [&own[..], &[silent]]
+        .concat()
+        .iter()
+        .map(|it| it.to_string())
+        .collect();
+    let input = format!("{}\n", code.secret());
+    let started = Instant::now();
+
+    let run = with_input(program(&aws, home, &["create"]), &input).await;
+
+    // The registration waits once for the silent address, at most CONFIRMING, since the
+    // addresses are read side by side; the rest, the program's start and its calls to the
+    // stand-in on loopback, about 0.4 s: it ran in 3.45 s and 3.34 s. One CONFIRMING more
+    // is the margin.
+    let took = started.elapsed();
+    assert!(run.succeeded, "{run:?}");
+    assert!(took < 2 * CONFIRMING, "{took:?}");
+    assert_eq!(
+        aws.state().asked("GET zae-tunnel at silent.example").len(),
+        1
+    );
+    assert!(
+        command(&aws, home, &["show", "tunnel.example/desk"])
+            .await
+            .succeeded
+    );
+    assert!(
+        !command(&aws, home, &["show", "silent.example/desk"])
+            .await
+            .succeeded
+    );
+
+    // An address that the broker names since is kept after a report, beside the silent one.
+    let later = "https://later.example";
+    aws.document_at(later, &[own[0], later]);
+    aws.broker_addresses(&[own[0], later, silent]);
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+    let reported = |state: &replay::Inner| !state.asked("POST report").is_empty();
+    aws.until("it is reported", reported).await;
+    let started = Instant::now();
+    until_shown(&aws, home, "later.example/desk").await;
+    // As above: one CONFIRMING for the silent address, and the rest is a run of `show`
+    // every 50 ms until one knows the address: this took 3.05 s and 3.09 s. One
+    // CONFIRMING more is the margin.
+    let took = started.elapsed();
+    assert!(took < 2 * CONFIRMING, "{took:?}");
+    assert!(
+        !command(&aws, home, &["show", "silent.example/desk"])
+            .await
+            .succeeded
+    );
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+/// Two registrations of one name with one broker, as a stale one leaves, are told apart by
+/// the start of each one's id (#178): a command of the name alone changes neither, and says
+/// what each is named, and one of that form changes that one alone.
+#[tokio::test]
+async fn two_registrations_of_one_name_here_are_each_named_by_the_start_of_its_id() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     register(&aws, home, "id-of-mine", "home").await;
@@ -2013,10 +2376,34 @@ async fn a_service_command_refuses_a_name_that_two_registrations_here_have() {
     ] {
         assert_eq!(
             refused(&aws, home, arguments).await,
-            "more than one tunnel named broker.example/home is registered on this machine, \
-             by these ids:\n  id-of-mine\n  id-of-yours\n"
+            "more than one tunnel named broker.example/home is registered on this machine: \
+             name it with the start of its id, as one of:\n  broker.example/home@id-of-mi\n  \
+             broker.example/home@id-of-yo\n"
         );
     }
+    let added = said(
+        &aws,
+        home,
+        &["add", "broker.example/home@id-of-mi", "web", "8080"],
+    )
+    .await;
+    assert!(added.contains("broker.example/home@id-of-mi"), "{added}");
+    let services =
+        |id: &str| fs::read_to_string(home.join("tunnels").join(id).join("services.json"));
+    assert!(services("id-of-mine").unwrap().contains("8080"));
+    assert!(!services("id-of-yours").unwrap_or_default().contains("8080"));
+
+    let run = command(&aws, home, &["delete", "broker.example/home@id-of-yo"]).await;
+    assert!(run.succeeded, "{run:?}");
+    assert!(
+        run.stdout
+            .starts_with("Deleted broker.example/home@id-of-yo on this machine."),
+        "{run:?}"
+    );
+    assert!(!home.join("tunnels/id-of-yours").exists());
+    // The one left is named as before.
+    said(&aws, home, &["remove", "broker.example/home", "web"]).await;
+    assert!(!services("id-of-mine").unwrap().contains("8080"));
 }
 
 /// A port of this machine that nothing listens at now.

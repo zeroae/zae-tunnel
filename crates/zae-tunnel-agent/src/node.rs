@@ -23,11 +23,12 @@ use crate::{
     sign::Identity,
 };
 
-/// What AWS calls its refusal of a node's own key, which it answers once it no longer
-/// knows the node: it was deregistered, as when its owner removed its tunnel through its
-/// broker. Measured on 2026-12-04, in `tests/recordings/node-removed.jsonl`, and written
-/// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
-const NODE_UNKNOWN: &str = "AccessDeniedException";
+/// What AWS calls its refusal of a node's own key, and the words it says it in, which it
+/// answers once it no longer knows the node: it was deregistered, as when its owner removed
+/// its tunnel through its broker. The words count too, so that only the answer that was
+/// measured means that. Recorded in `tests/recordings/node-removed.jsonl`, and written down in
+/// `docs/research/2026-12-04-aws-session-behaviour.md`, fact 5.
+const NODE_UNKNOWN: (&str, &str) = ("AccessDeniedException", "Authentication failed");
 
 pub(crate) struct Node {
     remote: Remote,
@@ -55,6 +56,9 @@ pub(crate) struct Node {
     refused: Mutex<Option<Credentials>>,
     /// Whether AWS refused the node's own key the last time it was asked for credentials.
     unknown: AtomicBool,
+    /// When AWS began to refuse it so at every request for credentials, if it has not
+    /// answered any otherwise since.
+    unknown_since: Plain<Option<Moment>>,
 }
 
 /// The node's key, and one that AWS may have taken in its place.
@@ -104,6 +108,7 @@ impl Node {
             credentials: Mutex::new(None),
             refused: Mutex::new(None),
             unknown: AtomicBool::new(false),
+            unknown_since: Plain::default(),
         })
     }
 
@@ -123,6 +128,14 @@ impl Node {
     /// credentials. Nothing the node signs is then taken, by AWS or by the tunnel's broker.
     pub(crate) fn unknown(&self) -> bool {
         self.unknown.load(Ordering::Relaxed)
+    }
+
+    /// For how long AWS has refused the node's own key at every request for credentials,
+    /// as it refuses a deregistered node's. `None` where its last answer was another.
+    pub(crate) fn unknown_for(&self) -> Option<Duration> {
+        let since = self.unknown_since.lock();
+        let since = since.unwrap_or_else(PoisonError::into_inner);
+        since.map(|since| since.elapsed())
     }
 
     pub(crate) fn instance_id(&self) -> &str {
@@ -188,11 +201,15 @@ impl Node {
         reported.await
     }
 
-    /// Keeps the addresses that the tunnel's broker answered a report with, for a name
-    /// to be read with on this machine. Those that cannot be kept are kept at the next
-    /// report.
-    pub(crate) fn keep_addresses(&self, addresses: &[String]) -> std::io::Result<()> {
-        (self.tunnels).keep_addresses(&self.registration.tunnel, addresses)
+    /// Keeps, of the addresses that the tunnel's broker answered a report with, those
+    /// whose own metadata document lists the broker back, for a name to be read with on
+    /// this machine. Whether every one was kept: one left out is asked again at the next
+    /// report, since its document may not be served yet, and none is kept when the file
+    /// cannot be written.
+    pub(crate) async fn keep_addresses(&self, addresses: &[String]) -> std::io::Result<bool> {
+        let kept = self.remote.confirmed(&self.broker, addresses).await;
+        (self.tunnels).keep_addresses(&self.registration.tunnel, &kept)?;
+        Ok(kept.len() == addresses.len())
     }
 
     /// Asks the tunnel's broker to remove it.
@@ -271,19 +288,33 @@ impl Node {
         {
             keys.current = keys.next.take().expect("it is there");
             self.keep_or_settle_later(keys);
-            self.unknown.store(false, Ordering::Relaxed);
+            self.know_unknown(false);
             self.settle(Event::KeyChanged);
             return Ok(credentials);
         }
         let answer = self.role_with(&keys.current).await;
         let unknown = answer
             .as_ref()
-            .is_err_and(|refusal| refusal.is(NODE_UNKNOWN));
-        self.unknown.store(unknown, Ordering::Relaxed);
+            .is_err_and(|refusal| refusal.says(NODE_UNKNOWN.0, NODE_UNKNOWN.1));
+        self.know_unknown(unknown);
         if answer.is_ok() && keys.next.is_some() {
             self.not_taken.store(true, Ordering::Relaxed);
         }
         answer
+    }
+
+    /// Takes in whether AWS refused the node's own key as it refuses a deregistered node's,
+    /// at a request for credentials.
+    fn know_unknown(&self, unknown: bool) {
+        self.unknown.store(unknown, Ordering::Relaxed);
+        let since = self.unknown_since.lock();
+        let mut since = since.unwrap_or_else(PoisonError::into_inner);
+        if unknown {
+            since.get_or_insert_with(Moment::now);
+        } else {
+            // Any other answer, a fault as well, is not that refusal: it starts again.
+            *since = None;
+        }
     }
 
     fn settle(&self, event: Event) {

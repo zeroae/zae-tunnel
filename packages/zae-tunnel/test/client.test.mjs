@@ -21,8 +21,9 @@ test("an owner's tunnels are listed with their services", async (t) => {
   const { deployment, client } = await withClient(t);
   assert.deepEqual(await client.tunnels(), []);
   deployment.tunnels = [
-    { name: "home", code_expires_in: 600, services: [] },
+    { id: "id-of-home", name: "home", code_expires_in: 600, services: [] },
     {
+      id: "id-of-desk",
       name: "desk",
       services: [
         { name: "web", host: "127.0.0.1", port: 8080, more: 1 },

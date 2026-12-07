@@ -164,17 +164,32 @@
 //! {
 //!   "tunnels": [
 //!     {
+//!       "id": "3f2a91c0-5b7e-4d21-9c3a-0e8f6d4b1a27",
 //!       "name": "desk",
+//!       "online": true,
 //!       "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}]
 //!     },
-//!     {"name": "home", "code_expires_in": 540, "services": []}
+//!     {"id": "8d1c0b7e-2f4a-4e39-a6d5-71b9c3e0f8a2", "name": "home", "code_expires_in": 540, "services": []}
 //!   ]
 //! }
 //! ```
 //!
+//! `id` says which registration a tunnel is: the device that registers it keeps the same
+//! one, and a new tunnel of the name, once this one is gone, has another.
+//!
 //! `code_expires_in` is the seconds left to use the tunnel's registration code, while
 //! no device has. A tunnel whose code ran out unused is not listed: no device has it, and
 //! its name is free.
+//!
+//! `online` says, of a tunnel that a device has registered, whether AWS has the device's
+//! managed node online: `PingStatus` `Online` in `DescribeInstanceInformation`, with a
+//! `LastPingDateTime` no older than the agent's heartbeat and a margin, 7 minutes in all
+//! (`HEARD_WITHIN`). AWS goes on listing a node `Online` for about 15 minutes after its
+//! agent's last heartbeat, and its `LastPingDateTime` stays at that heartbeat
+//! (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11), so the broker says a
+//! stopped device is offline at most 7 minutes after it last pinged. A node AWS lists with
+//! no `LastPingDateTime` is online where it is `Online`. A tunnel that no device has
+//! registered has no `online`, and neither has any tunnel when AWS did not answer.
 //!
 //! A service has `"added": "elsewhere"` when it was added from elsewhere, and a tunnel has
 //! `asked` when its owner has asked for a change of its services, as `POST /services` keeps
@@ -528,6 +543,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use sessions::Sessions;
 use tokio::time::timeout;
+pub use tunnels::HEARD_WITHIN;
 use tunnels::Tunnels;
 use zae_tunnel_types::{
     Deregistration, FurtherGrant, GrantRequest, KnownSession, Removal, ServiceRequest,

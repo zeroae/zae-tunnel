@@ -22,6 +22,7 @@ use gateway::event;
 use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
+use zae_tunnel_broker::HEARD_WITHIN;
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -283,11 +284,140 @@ async fn an_owner_is_listed_their_own_tunnels_and_nobody_elses() {
         alices[1],
         json!({
             "name": "home",
+            // Its node is one that AWS does not list.
+            "online": false,
             "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );
     assert_eq!(deployment.list(BOB).await[0]["name"], "bobs");
     assert_eq!(deployment.list("nobody").await, [Value::Null; 0]);
+}
+
+/// Each listed tunnel's `online`, by its name, or `None` where it has none.
+fn online(listed: &[Value]) -> HashMap<String, Option<bool>> {
+    let online = listed.iter().map(|tunnel| {
+        let name = tunnel["name"].as_str().unwrap().to_owned();
+        (name, tunnel.get("online").map(|it| it.as_bool().unwrap()))
+    });
+    online.collect()
+}
+
+#[tokio::test]
+async fn each_registered_tunnel_is_listed_with_whether_aws_has_its_device_online() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment
+        .reported(ALICE, "home", "mi-0000000000000000b")
+        .await;
+    // A node that AWS no longer lists, as one deregistered behind the broker's back.
+    deployment
+        .reported(ALICE, "gone", "mi-0000000000000000c")
+        .await;
+    deployment.code(ALICE, "new").await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+    deployment.faults.list_node("mi-0000000000000000b", None);
+    deployment.faults.lose_node("mi-0000000000000000b");
+
+    let online = online(&deployment.list(ALICE).await);
+    let expected = [
+        ("desk", Some(true)),
+        ("home", Some(false)),
+        ("gone", Some(false)),
+        // No device has it.
+        ("new", None),
+    ];
+    let expected = expected.map(|(name, online)| (name.to_owned(), online));
+    assert_eq!(online, HashMap::from(expected));
+}
+
+/// AWS goes on listing a stopped device's node `Online` for about 15 minutes after its last
+/// heartbeat, and its `LastPingDateTime` stays at that heartbeat
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+#[tokio::test]
+async fn a_device_aws_still_lists_online_is_offline_once_aws_last_heard_from_it_too_long_ago() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+    let last = deployment.clock.now();
+    deployment.faults.ping_node("mi-0000000000000000a", last);
+
+    // Seconds either side, for the time the test itself takes.
+    deployment
+        .clock
+        .advance(HEARD_WITHIN - Duration::from_secs(5));
+    let online_before = online(&deployment.list(ALICE).await);
+    deployment.clock.advance(Duration::from_secs(10));
+    let online_after = online(&deployment.list(ALICE).await);
+
+    assert_eq!(
+        online_before,
+        HashMap::from([("desk".to_owned(), Some(true))])
+    );
+    assert_eq!(
+        online_after,
+        HashMap::from([("desk".to_owned(), Some(false))])
+    );
+}
+
+#[tokio::test]
+async fn a_device_aws_lists_online_with_no_last_ping_is_online() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+
+    deployment.clock.advance(HEARD_WITHIN * 2);
+
+    let online = online(&deployment.list(ALICE).await);
+    assert_eq!(online, HashMap::from([("desk".to_owned(), Some(true))]));
+}
+
+#[tokio::test]
+async fn a_registered_tunnel_is_listed_without_online_when_aws_does_not_say() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+    deployment
+        .faults
+        .set("DescribeInstanceInformation", Fault::Refused);
+
+    let answer = deployment
+        .call(ALICE, "GET", "/tunnels", &Value::Null)
+        .await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert!(!format!("{answer:?}").contains(SECRET), "{answer:?}");
+    let listed = answer.body["tunnels"].as_array().unwrap();
+    assert_eq!(online(listed), HashMap::from([("desk".to_owned(), None)]));
+}
+
+/// AWS's model of `DescribeInstanceInformation` has a filter take at most 100 values.
+#[tokio::test]
+async fn more_registered_tunnels_than_one_filter_takes_are_each_listed_with_online() {
+    let mut deployment = Deployment::new().await;
+    deployment.limit_codes(1000);
+    let mut names = Vec::new();
+    for count in 0..101 {
+        let name = format!("home-{count}");
+        let node = format!("mi-{count:017x}");
+        let code = deployment.code(ALICE, &name).await;
+        deployment.register(&code, ALICE).await;
+        deployment
+            .change(&code, ALICE, "kept", AttributeValue::S(node.clone()))
+            .await;
+        deployment.faults.list_node(&node, None);
+        names.push(name);
+    }
+
+    let online = online(&deployment.list(ALICE).await);
+    let expected = names.into_iter().map(|name| (name, Some(true)));
+    assert_eq!(online, expected.collect());
 }
 
 #[tokio::test]
@@ -302,6 +432,31 @@ async fn a_tunnel_whose_code_ran_out_unused_is_not_listed() {
     deployment.register(&code, ALICE).await;
     assert_eq!(deployment.list(ALICE).await[0]["name"], "home");
     assert_eq!(deployment.ask(ALICE, "home").await.status, 409);
+}
+
+#[tokio::test]
+async fn each_tunnel_is_listed_with_its_id_and_a_new_tunnel_of_a_name_with_a_new_one() {
+    let deployment = Deployment::new().await;
+    let home = deployment.code(ALICE, "home").await;
+    deployment.register(&home, ALICE).await;
+    let first = deployment.code(ALICE, "desk").await;
+
+    let id = |code: &zae_tunnel_types::RegistrationCode| json!(code.tunnel);
+    let ids = [
+        ("desk".to_owned(), id(&first)),
+        ("home".to_owned(), id(&home)),
+    ];
+    assert_eq!(deployment.ids(ALICE).await, ids);
+
+    // A device may still hold the first, and the second is another tunnel.
+    deployment.clock.advance(LIFE);
+    let second = deployment.code(ALICE, "desk").await;
+    assert_ne!(id(&second), id(&first));
+    let ids = [
+        ("desk".to_owned(), id(&second)),
+        ("home".to_owned(), id(&home)),
+    ];
+    assert_eq!(deployment.ids(ALICE).await, ids);
 }
 
 /// Checks that an answer refuses a code for how many its owner was given, and returns

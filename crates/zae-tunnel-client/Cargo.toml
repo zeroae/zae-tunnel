@@ -21,6 +21,7 @@ sign-in = [
   "dep:jsonwebtoken",
   "dep:oauth2",
   "dep:tempfile",
+  "zae-tunnel-native/confirm",
   "zae-tunnel-native/files",
 ]
 

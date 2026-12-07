@@ -612,10 +612,12 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
     let service = |name: &str, port| json!({"name": name, "host": "127.0.0.1", "port": port});
     deployment.state().tunnels.push(json!({
         "name": "desk",
+        "online": true,
         "services": [service("web", 8080), service("ssh", 22)],
     }));
     deployment.state().tunnels.push(json!({
         "name": "odd",
+        "online": true,
         "services": [
             {"name": "six", "host": "::1", "port": 80},
             // What no broker lists neither controls the terminal nor forges a line.
@@ -628,8 +630,8 @@ async fn an_owner_gets_a_code_to_paste_and_sees_the_tunnel_listed() {
         listed.stdout,
         format!(
             "* {url}/home  not registered yet: its code holds for 10 minutes more\n    no services\n\
-             * {url}/desk  registered on another machine\n    ssh  127.0.0.1:22\n    web  127.0.0.1:8080\n\
-             * {url}/odd  registered on another machine\n    six  [::1]:80\n\
+             * {url}/desk  registered on another machine, online\n    ssh  127.0.0.1:22\n    web  127.0.0.1:8080\n\
+             * {url}/odd  registered on another machine, online\n    six  [::1]:80\n\
              \n* the default broker's: named without it, as in home\n"
         ),
     );
@@ -720,10 +722,10 @@ async fn create_given_part_of_a_registration_code_refuses_it_unasked_and_does_no
     assert!(deployment.state().registration_codes.is_empty());
 }
 
-/// A tunnel that a broker lists, with one service.
+/// A tunnel that a broker lists, registered and online, with one service.
 fn listed(name: &str, service: &str, port: u16) -> serde_json::Value {
     let service = json!({"name": service, "host": "127.0.0.1", "port": port});
-    json!({"name": name, "services": [service]})
+    json!({"name": name, "online": true, "services": [service]})
 }
 
 #[tokio::test]
@@ -741,15 +743,17 @@ async fn list_joins_every_broker_and_marks_the_default_one_s() {
     assert_eq!(
         both.stdout,
         format!(
-            "* {work_url}/desk  registered on another machine\n    web  127.0.0.1:8080\n\
-             \x20 {own_url}/nas  registered on another machine\n    files  127.0.0.1:445\n\
+            "* {work_url}/desk  registered on another machine, online\n    web  127.0.0.1:8080\n\
+             \x20 {own_url}/nas  registered on another machine, online\n    files  127.0.0.1:445\n\
              \n* the default broker's: named without it, as in desk\n"
         ),
     );
     let one = run(home.path(), &["list", own_url]).await;
     assert_eq!(
         one.stdout,
-        format!("  {own_url}/nas  registered on another machine\n    files  127.0.0.1:445\n"),
+        format!(
+            "  {own_url}/nas  registered on another machine, online\n    files  127.0.0.1:445\n"
+        ),
     );
 
     // With no default broker, each is named in full.
@@ -759,7 +763,7 @@ async fn list_joins_every_broker_and_marks_the_default_one_s() {
     assert_eq!(
         left.stdout,
         format!(
-            "  {own_url}/nas  registered on another machine\n    files  127.0.0.1:445\n\
+            "  {own_url}/nas  registered on another machine, online\n    files  127.0.0.1:445\n\
              \nThere is no default broker: name each tunnel in full.\n"
         ),
     );
@@ -1055,7 +1059,7 @@ async fn service_set_and_remove_from_elsewhere_ask_the_broker_and_say_what_the_d
     let shown = said(home.path(), &["show", "desk"]).await;
     assert!(
         shown.contains(&format!(
-            "{url}/desk  registered on another machine\n  web  127.0.0.1:8080\n"
+            "{url}/desk  registered on another machine, online\n  web  127.0.0.1:8080\n"
         )),
         "{shown}"
     );
@@ -1132,7 +1136,7 @@ async fn show_gives_each_change_from_elsewhere_with_what_the_device_answered() {
     assert_eq!(
         shown,
         format!(
-            "{url}/desk  registered on another machine\n\
+            "{url}/desk  registered on another machine, online\n\
              \x20 app  127.0.0.1:8000  added from elsewhere\n\
              \x20 ssh  127.0.0.1:22  added from elsewhere\n\
              \x20 web  127.0.0.1:8080\n\
@@ -1272,8 +1276,8 @@ async fn list_joins_the_tunnels_registered_on_this_machine() {
     assert_eq!(
         listed,
         format!(
-            "* {url}/desk  registered on this machine\n    web  127.0.0.1:8080\n\
-             * {url}/home  registered on another machine\n    web  127.0.0.1:80\n\
+            "* {url}/desk  registered on this machine, online\n    web  127.0.0.1:8080\n\
+             * {url}/home  registered on another machine, online\n    web  127.0.0.1:80\n\
              \x20 broker.example/shed  registered on this machine, its state unknown\n    \
              ssh  127.0.0.1:22\n\
              \n* the default broker's: named without it, as in desk\n"
@@ -1292,6 +1296,84 @@ async fn list_joins_the_tunnels_registered_on_this_machine() {
 }
 
 #[tokio::test]
+async fn list_and_show_say_whether_each_tunnel_is_online_as_its_broker_says() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    let online = |name: &str, port, online: Option<bool>| {
+        let mut tunnel = listed(name, "web", port);
+        match online {
+            Some(online) => tunnel["online"] = json!(online),
+            None => drop(tunnel.as_object_mut().unwrap().remove("online")),
+        }
+        tunnel
+    };
+    work.state().tunnels.push(online("desk", 8080, Some(true)));
+    work.state().tunnels.push(online("nas", 445, Some(false)));
+    // A broker that could not ask AWS.
+    work.state().tunnels.push(online("odd", 80, None));
+    said(home.path(), &["create", "home"]).await;
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    said(home.path(), &["service", "add", "desk", "web", "8080"]).await;
+    // Its broker is not asked: nobody is signed in to it.
+    registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
+
+    let listed = said(home.path(), &["list"]).await;
+
+    assert_eq!(
+        listed,
+        format!(
+            "* {url}/desk  registered on this machine, online\n    web  127.0.0.1:8080\n\
+             * {url}/nas  registered on another machine, offline\n    web  127.0.0.1:445\n\
+             * {url}/odd  registered on another machine, and its broker did not say whether \
+             it is online\n    web  127.0.0.1:80\n\
+             * {url}/home  not registered yet: its code holds for 10 minutes more\n    \
+             no services\n\
+             \x20 broker.example/shed  registered on this machine, its state unknown\n    \
+             no services\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+    let listed = json(home.path(), &["list", "--json"]).await;
+    let online: Vec<_> = listed["tunnels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tunnel| (tunnel["name"].as_str().unwrap(), tunnel["online"].clone()))
+        .collect();
+    assert_eq!(
+        online,
+        [
+            ("desk", json!(true)),
+            ("nas", json!(false)),
+            ("odd", json!(null)),
+            // No device has it, so none is online.
+            ("home", json!(false)),
+            ("shed", json!(null)),
+        ],
+    );
+
+    let shown = said(home.path(), &["show", "nas"]).await;
+    assert!(
+        shown.starts_with(&format!(
+            "{url}/nas  registered on another machine, offline\n"
+        )),
+        "{shown}"
+    );
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert!(
+        shown.starts_with(&format!("{url}/desk  registered on this machine, online\n")),
+        "{shown}"
+    );
+    assert_eq!(
+        json(home.path(), &["show", "desk", "--json"]).await["online"],
+        json!(true)
+    );
+    let shed = json(home.path(), &["show", "broker.example/shed", "--json"]).await;
+    assert_eq!(shed["online"], json!(null));
+    assert_eq!(shed["state"], "unknown");
+}
+
+#[tokio::test]
 async fn show_gives_a_tunnel_of_the_default_broker_by_its_bare_name_or_its_full_name() {
     let (work, home) = signed_in().await;
     let url = &*work.url;
@@ -1307,7 +1389,7 @@ async fn show_gives_a_tunnel_of_the_default_broker_by_its_bare_name_or_its_full_
     assert_eq!(
         shown,
         format!(
-            "{url}/desk  registered on another machine\n  db  nas:5432\n  web  127.0.0.1:8080\n\
+            "{url}/desk  registered on another machine, online\n  db  nas:5432\n  web  127.0.0.1:8080\n\
              {AT_THE_DEVICE}\n"
         ),
     );
@@ -1389,17 +1471,19 @@ async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
     let shown = said(home.path(), &["show", "desk"]).await;
     assert_eq!(
         shown,
-        format!("{url}/desk  registered on this machine\n  no services\n{NONE_ALLOWED}"),
+        format!("{url}/desk  registered on this machine, online\n  no services\n{NONE_ALLOWED}"),
     );
     for name in [&format!("{url}/desk"), &format!("{custom}/desk")] {
         assert_eq!(said(home.path(), &["show", name]).await, shown, "{name}");
     }
     let home_shown = said(home.path(), &["show", &format!("{custom}/home")]).await;
-    assert!(home_shown.starts_with(&format!("{url}/home  registered on another machine\n")));
+    assert!(home_shown.starts_with(&format!(
+        "{url}/home  registered on another machine, online\n"
+    )));
     // Listed once, with its services as its broker lists them.
     let all = format!(
-        "* {url}/desk  registered on this machine\n    web  127.0.0.1:8080\n\
-         * {url}/home  registered on another machine\n    web  127.0.0.1:80\n\
+        "* {url}/desk  registered on this machine, online\n    web  127.0.0.1:8080\n\
+         * {url}/home  registered on another machine, online\n    web  127.0.0.1:80\n\
          \n* the default broker's: named without it, as in desk\n"
     );
     assert_eq!(said(home.path(), &["list"]).await, all);
@@ -1469,15 +1553,15 @@ async fn a_broker_that_names_another_brokers_address_is_not_that_broker() {
     let shown = said(home.path(), &["show", &format!("{hostile_url}/desk")]).await;
     assert!(
         shown.starts_with(&format!(
-            "{hostile_url}/desk  registered on another machine\n"
+            "{hostile_url}/desk  registered on another machine, online\n"
         )),
         "{shown}"
     );
     assert_eq!(
         said(home.path(), &["list"]).await,
         format!(
-            "* {work_url}/desk  registered on this machine\n    web  127.0.0.1:8080\n\
-             \x20 {hostile_url}/desk  registered on another machine\n    web  127.0.0.1:9090\n\
+            "* {work_url}/desk  registered on this machine, online\n    web  127.0.0.1:8080\n\
+             \x20 {hostile_url}/desk  registered on another machine, online\n    web  127.0.0.1:9090\n\
              \n* the default broker's: named without it, as in desk\n"
         ),
     );
@@ -1502,15 +1586,15 @@ async fn a_broker_that_names_the_address_of_a_broker_that_lists_none_is_not_that
     let shown = said(home.path(), &["show", &format!("{hostile_url}/desk")]).await;
     assert!(
         shown.starts_with(&format!(
-            "{hostile_url}/desk  registered on another machine\n"
+            "{hostile_url}/desk  registered on another machine, online\n"
         )),
         "{shown}"
     );
     assert_eq!(
         said(home.path(), &["list"]).await,
         format!(
-            "* {work_url}/desk  registered on this machine\n    web  127.0.0.1:8080\n\
-             \x20 {hostile_url}/desk  registered on another machine\n    web  127.0.0.1:9090\n\
+            "* {work_url}/desk  registered on this machine, online\n    web  127.0.0.1:8080\n\
+             \x20 {hostile_url}/desk  registered on another machine, online\n    web  127.0.0.1:9090\n\
              \n* the default broker's: named without it, as in desk\n"
         ),
     );
@@ -1541,6 +1625,230 @@ async fn a_broker_that_names_an_address_whose_document_leaves_it_out_is_not_aske
         ),
     );
     assert_eq!(hostile.state().brought.len(), asked);
+}
+
+#[tokio::test]
+async fn a_record_whose_tunnel_its_broker_no_longer_lists_is_not_a_new_tunnel_of_its_name() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    // The tunnel was deleted from elsewhere, and a new one made under its name, which a
+    // device of its own has registered.
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-the-new-desk");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-desk", "desk", url);
+
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "* {url}/desk  registered on another machine, online\n    web  127.0.0.1:8080\n\
+             * {url}/desk  registered on this machine, its state unknown\n    no services\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+    let listed = json(home.path(), &["list", "--json"]).await;
+    let each = listed["tunnels"].as_array().unwrap().iter();
+    let each: Vec<_> = each.map(|it| (&it["id"], &it["registered_here"])).collect();
+    assert_eq!(
+        each,
+        [
+            (&json!("id-of-the-new-desk"), &json!(false)),
+            (&json!("id-of-desk"), &json!(true)),
+        ],
+    );
+    // The name is still the record's here, which is how it is deleted.
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert_eq!(
+        shown,
+        format!(
+            "{url}/desk  registered on this machine, its state unknown\n  no services\n{NONE_ALLOWED}"
+        ),
+    );
+    assert_eq!(
+        json(home.path(), &["show", "desk", "--json"]).await["id"],
+        "id-of-desk"
+    );
+}
+
+/// Two owners' tunnels of one name at one broker, or one whose record outlived it, on one
+/// device: each is named by its full name, `@` and the shortest start of its id that tells
+/// it from the other, of at least 8 characters.
+#[tokio::test]
+async fn two_tunnels_of_one_full_name_registered_here_are_each_named_by_the_start_of_its_id() {
+    let home = tempfile::tempdir().unwrap();
+    let broker = "https://broker.example";
+    let (mine, yours) = (
+        "3f2a91c0-5b7e-4d21-9c3a-0e8f6d4b1a27",
+        "3f2a91c0-77aa-4e39-a6d5-71b9c3e0f8a2",
+    );
+    registered_here(home.path(), mine, "desk", broker);
+    registered_here(home.path(), yours, "desk", broker);
+    registered_here(home.path(), "id-of-desk", "desk", "https://other.example");
+    registered_here(home.path(), "id-of-shed", "shed", broker);
+    let (mine_named, yours_named) = (
+        "broker.example/desk@3f2a91c0-5",
+        "broker.example/desk@3f2a91c0-7",
+    );
+
+    // The bare name's error, and the full name's, give each in that form.
+    assert_eq!(
+        refused(home.path(), &["show", "desk"]).await,
+        format!(
+            "more than one tunnel named desk is registered on this machine: name it in full, \
+             as one of:\n  {mine_named}\n  {yours_named}\n  other.example/desk\n"
+        ),
+    );
+    let either = format!(
+        "more than one tunnel named broker.example/desk is registered on this machine: name \
+         it with the start of its id, as one of:\n  {mine_named}\n  {yours_named}\n"
+    );
+    assert_eq!(
+        refused(home.path(), &["show", "broker.example/desk"]).await,
+        either
+    );
+    // A start that both have is either's.
+    let both = "broker.example/desk@3f2a91c0";
+    assert_eq!(refused(home.path(), &["show", both]).await, either);
+    assert_eq!(
+        refused(home.path(), &["show", "broker.example/desk@0000"]).await,
+        format!(
+            "no tunnel named broker.example/desk whose id starts with 0000 is registered on \
+             this machine\nRegistered on this machine, by its full name:\n  {mine_named}\n  \
+             {yours_named}\n  other.example/desk\n"
+        ),
+    );
+
+    // Either is shown by that name, the whole id too, and listed by it.
+    assert_eq!(
+        said(home.path(), &["show", yours_named]).await,
+        format!(
+            "{yours_named}  registered on this machine, its state unknown\n  no services\n\
+             {NONE_ALLOWED}"
+        ),
+    );
+    let whole = format!("broker.example/desk@{yours}");
+    assert_eq!(
+        json(home.path(), &["show", &whole, "--json"]).await["id"],
+        yours
+    );
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "  {mine_named}  registered on this machine, its state unknown\n    no services\n\
+             \x20 {yours_named}  registered on this machine, its state unknown\n    no services\n\
+             \x20 broker.example/shed  registered on this machine, its state unknown\n    no \
+             services\n\
+             \x20 other.example/desk  registered on this machine, its state unknown\n    no \
+             services\n"
+        ),
+    );
+    // One that no other here shares a full name with is named as before, and with its id.
+    said(home.path(), &["show", "broker.example/shed@id-of-shed"]).await;
+}
+
+/// A name ending in `@` gives no start of an id, and every id starts with nothing: it is
+/// refused by every command that takes a tunnel, before anything is asked, though one tunnel
+/// of that name is registered here and its broker lists it (#178).
+#[tokio::test]
+async fn a_name_with_nothing_after_its_at_is_refused_unasked_and_asks_for_the_start_of_its_id() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-desk");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let asked = work.state().asked.len();
+
+    for given in ["desk@", &format!("{url}/desk@"), "elsewhere.example/desk@"] {
+        for arguments in [
+            &["show", given][..],
+            &["connect", given],
+            &["disconnect", given],
+            &["service", "add", given, "ssh", "22"],
+            &["service", "set", given, "web", "8081"],
+            &["service", "remove", given, "web"],
+            &["service", "allow", given, "22"],
+            &["service", "disallow", given, "22"],
+            &["delete", given],
+        ] {
+            assert_eq!(
+                refused(home.path(), arguments).await,
+                format!(
+                    "{given} gives nothing after @: give the start of its id, as in \
+                     TUNNEL@ID or BROKER/TUNNEL@ID\n"
+                ),
+                "{arguments:?}"
+            );
+        }
+    }
+    assert_eq!(work.state().asked.len(), asked);
+    // It is still registered here, and named as before.
+    said(home.path(), &["show", "desk@id-of-de"]).await;
+}
+
+#[tokio::test]
+async fn of_two_owners_tunnels_of_one_name_here_the_broker_s_is_the_one_of_its_id() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-mine");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-mine", "desk", url);
+    registered_here(home.path(), "id-of-yours", "desk", url);
+    let (mine, yours) = (
+        format!("{url}/desk@id-of-mi"),
+        format!("{url}/desk@id-of-yo"),
+    );
+
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "* {mine}  registered on this machine, online\n    web  127.0.0.1:8080\n\
+             * {yours}  registered on this machine, its state unknown\n    no services\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+    assert_eq!(
+        refused(home.path(), &["show", "desk"]).await,
+        format!(
+            "more than one tunnel named {url}/desk is registered on this machine: name it with \
+             the start of its id, as one of:\n  {mine}\n  {yours}\n"
+        ),
+    );
+    let shown = said(home.path(), &["show", "desk@id-of-mi"]).await;
+    assert!(
+        shown.starts_with(&format!("{mine}  registered on this machine, online\n")),
+        "{shown}"
+    );
+    let shown = said(home.path(), &["show", &yours]).await;
+    assert!(
+        shown.starts_with(&format!(
+            "{yours}  registered on this machine, its state unknown\n"
+        )),
+        "{shown}"
+    );
+    // What JSON gives as a full name is one that the program takes back.
+    let listed: serde_json::Value =
+        serde_json::from_str(&said(home.path(), &["list", "--json"]).await).unwrap();
+    let full_names: Vec<&str> = (listed["tunnels"].as_array().unwrap().iter())
+        .map(|it| it["full_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(full_names, [mine.as_str(), yours.as_str()]);
+    let shown: serde_json::Value =
+        serde_json::from_str(&said(home.path(), &["show", &yours, "--json"]).await).unwrap();
+    assert_eq!(shown["full_name"], json!(yours));
+
+    // The other owner's is not the broker's tunnel of that name: connect does not lead to
+    // the person's own in its place, and saves nothing.
+    let refusal = refused(home.path(), &["connect", &yours, "web:9999", "--save"]).await;
+    assert!(refusal.contains("has no tunnel of yours"), "{refusal}");
+    assert!(!home.path().join("listeners.json").exists());
+    // One named by its id is connected to by that id, and said with it.
+    let saved = said(home.path(), &["connect", &mine, "web:9999", "--save"]).await;
+    assert!(saved.contains(&mine), "{saved}");
+    // A tunnel that is made has no id yet, and `@` is in no name.
+    let refusal = refused(home.path(), &["create", &yours]).await;
+    assert!(refusal.starts_with("invalid name"), "{refusal}");
 }
 
 #[tokio::test]
@@ -1599,7 +1907,7 @@ async fn a_broker_signed_in_to_through_two_of_its_addresses_lists_each_tunnel_on
     assert_eq!(
         said(home.path(), &["list"]).await,
         format!(
-            "* {url}/desk  registered on another machine\n    web  127.0.0.1:8080\n\
+            "* {url}/desk  registered on another machine, online\n    web  127.0.0.1:8080\n\
              \n* the default broker's: named without it, as in desk\n"
         ),
     );
@@ -1625,7 +1933,7 @@ async fn show_on_the_tunnel_s_device_adds_each_service_s_plain_access() {
     assert_eq!(
         shown,
         format!(
-            "{url}/desk  registered on this machine\n\
+            "{url}/desk  registered on this machine, online\n\
              \x20 echo  127.0.0.1:9000  plain access on\n\
              \x20 web  127.0.0.1:8080  plain access off\n{NONE_ALLOWED}"
         ),
@@ -1672,29 +1980,35 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
         listed,
         json!({"tunnels": [
             {
+                "id": "id-of-desk",
                 "full_name": format!("{url}/desk"),
                 "broker": url,
                 "name": "desk",
                 "default": true,
                 "state": "registered",
+                "online": true,
                 "registered_here": true,
                 "services": [web],
             },
             {
+                "id": "id-of-home",
                 "full_name": format!("{url}/home"),
                 "broker": url,
                 "name": "home",
                 "default": true,
                 "state": "not registered yet",
+                "online": false,
                 "registered_here": false,
                 "services": [],
             },
             {
+                "id": "id-of-shed",
                 "full_name": "broker.example/shed",
                 "broker": "https://broker.example",
                 "name": "shed",
                 "default": false,
                 "state": "unknown",
+                "online": null,
                 "registered_here": true,
                 "services": [
                     {"name": "ssh", "host": "127.0.0.1", "port": 22, "saved_listener": null},
@@ -1705,11 +2019,13 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     assert_eq!(
         json(home.path(), &["show", "desk", "--json"]).await,
         json!({
+            "id": "id-of-desk",
             "full_name": format!("{url}/desk"),
             "broker": url,
             "name": "desk",
             "default": true,
             "state": "registered",
+            "online": true,
             "registered_here": true,
             "services": [
                 {
@@ -1772,7 +2088,7 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
     assert_eq!(
         listed.stdout,
         format!(
-            "  {own_url}/nas  registered on another machine\n    files  127.0.0.1:445\n\
+            "  {own_url}/nas  registered on another machine, online\n    files  127.0.0.1:445\n\
              * {work_url}/desk  registered on this machine, its state unknown\n    no services\n\
              \n* the default broker's: named without it, as in desk\n"
         ),
@@ -2067,7 +2383,7 @@ fn home_with(deployment: &Deployment, services: &[&str]) {
     let services: Vec<_> = (services.iter().enumerate())
         .map(|(at, name)| json!({"name": name, "host": "127.0.0.1", "port": 9000 + at}))
         .collect();
-    let tunnel = json!({"name": "home", "services": services});
+    let tunnel = json!({"name": "home", "online": true, "services": services});
     deployment.state().tunnels.push(tunnel);
 }
 
@@ -2730,7 +3046,7 @@ async fn list_marks_a_service_with_a_saved_listener_here_and_show_gives_its_addr
     assert_eq!(
         listed.stdout,
         format!(
-            "* {url}/home  registered on another machine\n    echo  127.0.0.1:9000\n    \
+            "* {url}/home  registered on another machine, online\n    echo  127.0.0.1:9000\n    \
              http  127.0.0.1:9001  saved listener at 0.0.0.0:{http}\n\
              \n* the default broker's: named without it, as in home\n"
         )
@@ -2739,7 +3055,7 @@ async fn list_marks_a_service_with_a_saved_listener_here_and_show_gives_its_addr
     assert_eq!(
         shown,
         format!(
-            "{url}/home  registered on another machine\n  echo  127.0.0.1:9000\n  \
+            "{url}/home  registered on another machine, online\n  echo  127.0.0.1:9000\n  \
              http  127.0.0.1:9001  saved listener at 0.0.0.0:{http}\n{AT_THE_DEVICE}\n"
         )
     );

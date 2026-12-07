@@ -48,8 +48,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience. The
 # command line's name module chooses whose sign-in a tunnel's name goes to, by the
-# addresses that brokers say are theirs; a sign-in keeps one only where the document at
-# that address lists the broker back.
+# addresses that brokers say are theirs; a sign-in, and the agent of a device, keep one
+# only where the document at that address lists the broker back (the native crate's
+# confirm.rs).
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
@@ -86,6 +87,7 @@ sign-in           crates/zae-tunnel-broker/src/lib.rs
 sign-in           crates/zae-tunnel-broker/src/caller.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts
 sign-in           crates/zae-tunnel/src/name.rs
+sign-in           crates/zae-tunnel-native/src/confirm.rs
 
 plain-access      crates/zae-tunnel-agent/src/services.rs
 plain-access      crates/zae-tunnel-agent/src/asked.rs

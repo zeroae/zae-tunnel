@@ -127,7 +127,7 @@ async fn a_report_of_the_tunnels_node_registers_the_tunnel_with_its_key_and_prot
     deployment.clock.advance(LIFE * 1000);
     assert_eq!(
         deployment.list(ALICE).await,
-        [json!({"name": "home", "services": []})]
+        [json!({"name": "home", "online": true, "services": []})]
     );
     let record = deployment.tunnel_record(ALICE, "home").await;
     assert_eq!(record.id, code.tunnel);
@@ -335,7 +335,7 @@ async fn a_code_that_was_used_in_time_is_good_however_late_the_report() {
     assert_eq!(answer.status, 200, "{answer:?}");
     assert_eq!(
         deployment.list(ALICE).await,
-        [json!({"name": "home", "services": []})]
+        [json!({"name": "home", "online": true, "services": []})]
     );
     let again = deployment.ask(ALICE, "home").await;
     assert_refused(&again, 409, "name_taken", "a tunnel that is registered");

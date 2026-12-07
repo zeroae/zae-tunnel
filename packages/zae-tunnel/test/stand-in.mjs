@@ -74,7 +74,7 @@ export class Deployment {
   startsAt = [];
   /** What the next call of a path is answered in place of what it should be. */
   refusals = new Map();
-  /** The tunnels it lists. */
+  /** The tunnels it lists, each with its id, as a broker gives it. */
   tunnels = [];
   /** How many seconds a grant holds. */
   grantHolds = 3600;

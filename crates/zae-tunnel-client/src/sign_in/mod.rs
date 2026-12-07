@@ -23,9 +23,9 @@ use crate::{
 };
 use callback::{Callback, SignedOut};
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
-pub use server::CONFIRMING;
 use server::{Server, Tokens};
 use store::{Kept, Store, Taken, remove};
+pub use zae_tunnel_native::CONFIRMING;
 
 /// The environment variable that names the folder the command line keeps everything in,
 /// its sign-ins among it, in place of its own.

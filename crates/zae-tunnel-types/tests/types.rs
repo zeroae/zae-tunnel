@@ -97,6 +97,7 @@ fn a_registration_code_is_not_in_what_a_program_prints_to_debug() {
 #[test]
 fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
     let waiting: Tunnel = serde_json::from_value(json!({
+        "id": "id-of-home",
         "name": "home",
         "code_expires_in": 540,
         "services": [],
@@ -107,15 +108,19 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
     assert_eq!(waiting.code_expires_in, Some(540));
 
     let registered = Tunnel {
+        id: TunnelId::new("id-of-desk"),
         name: "desk".parse().unwrap(),
         code_expires_in: None,
+        online: Some(true),
         services: services(&[("web", "8080")]),
         asked: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(&registered).unwrap(),
         json!({
+            "id": "id-of-desk",
             "name": "desk",
+            "online": true,
             "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );
@@ -642,7 +647,7 @@ fn a_copy_of_a_tunnels_services_is_read_without_what_is_no_service() {
     copy.push(json!({"name": "web", "host": "::1", "port": 8080}));
     let good = services(&[("ssh", "nas:22"), ("web", "[::1]:8080")]);
 
-    let listed = json!({"name": "home", "services": copy});
+    let listed = json!({"id": "id-of-home", "name": "home", "services": copy});
     let tunnel: Tunnel = serde_json::from_value(listed).unwrap();
     assert_eq!(tunnel.services, good);
 
@@ -678,6 +683,7 @@ fn a_change_or_an_answer_of_a_later_release_is_skipped_where_changes_are_read() 
     }))
     .unwrap();
     let tunnel: Tunnel = serde_json::from_value(json!({
+        "id": "id-of-home",
         "name": "home",
         "services": [],
         "asked": asked,

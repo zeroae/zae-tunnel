@@ -24,6 +24,12 @@ use crate::{
 /// How long a stopped tunnel may take to say so to AWS's service.
 const GOODBYE: Duration = Duration::from_secs(3);
 
+/// How long AWS refuses a tunnel's node as deregistered, at every attempt, before the agent
+/// removes the tunnel's registration from the device. It is the only answer of AWS that
+/// means the node is gone (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 5),
+/// and it is given many times over this long, so that no one refusal removes anything.
+const DEREGISTERED: Duration = Duration::from_secs(10 * 60);
+
 /// How long the agent waits, and for what. The default is what it is meant to run with.
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -50,6 +56,10 @@ pub struct Settings {
     pub gone: Duration,
     /// How long AWS has to act on each step of a session's close.
     pub settle: Duration,
+    /// How long AWS refuses a tunnel's node as deregistered, at every attempt, before the
+    /// agent removes the tunnel's registration from the device, as `zae-tunnel delete` does
+    /// there where AWS no longer knows the node.
+    pub deregistered: Duration,
     /// What the machine's person sets.
     pub configuration: Configuration,
     /// What the agent serves, which it says after each look where that is another now, and
@@ -82,6 +92,7 @@ impl Default for Settings {
             refused: Duration::from_secs(15 * 60),
             gone: Duration::from_secs(5 * 60),
             settle: Duration::from_secs(1),
+            deregistered: DEREGISTERED,
             configuration: Configuration::default(),
             serving: watch::Sender::new(None),
             new_key: false,
@@ -110,12 +121,18 @@ pub enum Event {
     Removed,
     /// AWS no longer knows its node, as after its owner removed it through its broker
     /// while the agent was stopped, and so its broker cannot be asked. The agent keeps
-    /// trying. It holds the tunnel's full name, for `zae-tunnel delete`, which removes it
-    /// from the device: a bare name may be another broker's tunnel.
-    NodeUnknown(String),
+    /// trying, and removes the tunnel's registration from this machine once AWS has refused
+    /// its node so at every attempt for `within`. `called` is the tunnel's full name, for
+    /// `zae-tunnel delete`, which removes it from the device now: a bare name may be
+    /// another broker's tunnel.
+    NodeUnknown { called: String, within: Duration },
     /// Its owner removed it through its broker, as the broker says once AWS refuses its
     /// node. The agent runs it no more, and removes its registration from this machine.
     RemovedThroughBroker,
+    /// AWS refused its node as deregistered at every attempt for `after`, so its broker
+    /// could not be told. The agent runs it no more, and removes its registration from this
+    /// machine, as `zae-tunnel delete` does there.
+    RemovedNodeUnknown { called: String, after: Duration },
     /// What this machine keeps of it cannot be read, and why.
     Unreadable(String),
     /// The device's list of its services cannot be read, and why. It is served by the last
@@ -171,6 +188,16 @@ pub enum Event {
         /// The lowest version that it accepts.
         lowest: String,
     },
+}
+
+/// Why a tunnel's registration goes from this machine while the agent runs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Removal {
+    /// Its owner removed it through its broker, as the broker says.
+    ThroughBroker,
+    /// AWS refused its node as deregistered at every attempt for the time that the
+    /// settings give.
+    NodeUnknown,
 }
 
 /// What is told of each event, with the tunnel's name, or its id where its name cannot
@@ -240,7 +267,7 @@ struct Agent<'a> {
     unreadable: HashMap<TunnelId, String>,
     /// Likewise of their folder.
     unlisted: Option<String>,
-    /// Those that were removed through their broker, and are still there.
+    /// Those that were removed while they ran, and whose registrations are still there.
     removed: HashSet<TunnelId>,
 }
 
@@ -254,8 +281,8 @@ struct Running {
     unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
     stop: watch::Sender<bool>,
-    /// Whether its owner removed it through its broker.
-    removed: watch::Receiver<bool>,
+    /// Why it is to be removed, once it is.
+    removed: watch::Receiver<Option<Removal>>,
     task: JoinHandle<()>,
 }
 
@@ -366,22 +393,33 @@ impl Agent<'_> {
         }
     }
 
-    /// Stops the tunnels that were removed through their broker, and removes their
+    /// Stops the tunnels that were removed through their broker, or whose node AWS has
+    /// refused as deregistered for the time that the settings give, and removes their
     /// registrations. One whose registration stays is not started again.
     fn forget_removed(&mut self) {
-        let removed = self.running.iter().filter(|(_, it)| *it.removed.borrow());
-        let removed: Vec<_> = removed.map(|(id, _)| id.clone()).collect();
-        for id in removed {
+        let removed = self.running.iter();
+        let removed = removed.filter_map(|(id, it)| Some((id.clone(), (*it.removed.borrow())?)));
+        let removed: Vec<_> = removed.collect();
+        for (id, removal) in removed {
             let Some(running) = self.running.remove(&id) else {
                 continue;
             };
             let name = running.registration.name.as_str();
-            (self.report)(name, &Event::RemovedThroughBroker);
+            if removal == Removal::ThroughBroker {
+                (self.report)(name, &Event::RemovedThroughBroker);
+            }
             if let Err(error) = self.tunnels.remove(&id) {
                 let why = format!("its registration could not be removed: {error}");
                 (self.report)(name, &Event::Unreadable(why.clone()));
                 self.unreadable.insert(id.clone(), why);
                 self.removed.insert(id);
+                continue;
+            }
+            // It says that the tunnel's keys are gone, so only once they are.
+            if removal == Removal::NodeUnknown {
+                let called = full_name(&running.registration);
+                let after = self.settings.deregistered;
+                (self.report)(name, &Event::RemovedNodeUnknown { called, after });
             }
         }
     }
@@ -444,7 +482,7 @@ impl Agent<'_> {
             changed,
         ));
         let (stop, stopped) = watch::channel(false);
-        let (removing, removed) = watch::channel(false);
+        let (removing, removed) = watch::channel(None);
         let mut running = Running {
             registration,
             list,
@@ -481,20 +519,41 @@ fn full_name(registration: &Registration) -> String {
     format!("{broker}/{}", registration.name)
 }
 
+/// A time in words, in whole minutes where it is some.
+fn span(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let (count, unit) = match seconds {
+        60.. if seconds.is_multiple_of(60) => (seconds / 60, "minute"),
+        _ => (seconds, "second"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
+}
+
 impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Event::Online => f.write_str("online"),
             Event::Offline(error) => write!(f, "offline: {error}"),
             Event::Removed => f.write_str("no longer registered on this machine"),
-            Event::NodeUnknown(called) => write!(
+            Event::NodeUnknown { called, within } => write!(
                 f,
                 "AWS no longer knows its node, as after its owner removed it through its \
-                 broker. To remove it from this machine: zae-tunnel delete {called}"
+                 broker. If AWS refuses it so at every attempt for {}, the agent removes it \
+                 from this machine. To remove it now: zae-tunnel delete {called}",
+                span(*within)
             ),
             Event::RemovedThroughBroker => {
                 f.write_str("removed through its broker, and served no more")
             }
+            Event::RemovedNodeUnknown { called, after } => write!(
+                f,
+                "AWS refused its node at every attempt for {}, as after its owner removed it \
+                 through its broker, so its broker could not be told: its keys are gone from \
+                 this machine, and it is served no more. If it is still listed, its owner \
+                 deletes it where they are signed in: zae-tunnel delete {called}",
+                span(*after)
+            ),
             Event::Unreadable(why) => write!(f, "does not run: {why}"),
             Event::ServicesUnreadable(why) => {
                 write!(f, "serves the services it had, if any: {why}")

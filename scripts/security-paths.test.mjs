@@ -54,6 +54,7 @@ const PATHS = [
   ["packages/zae-tunnel/src/sign-in.ts", "sign-in"],
   ["packages/zae-tunnel-cdk/src/broker.ts", "sign-in iam"],
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
+  ["crates/zae-tunnel-native/src/confirm.rs", "sign-in"],
 
   ["crates/zae-tunnel-agent/src/services.rs", "access-decisions plain-access"],
   ["crates/zae-tunnel-agent/src/plain.rs", "plain-access"],

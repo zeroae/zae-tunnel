@@ -1,12 +1,15 @@
 //! What the native client and the agent share of the machine they run on: files that
 //! only their user can read, HTTPS with the system's certificates and proxies, the
-//! broker's URL that they are given, and the driver that carries a core's session over
-//! a WebSocket with the machine's clock and randomness.
+//! broker's URL that they are given and which of its addresses are its own, and the
+//! driver that carries a core's session over a WebSocket with the machine's clock and
+//! randomness.
 
 #[cfg(feature = "broker")]
 mod broker;
 #[cfg(feature = "driver")]
 mod carry;
+#[cfg(feature = "confirm")]
+mod confirm;
 #[cfg(feature = "driver")]
 mod connection;
 #[cfg(feature = "driver")]
@@ -24,6 +27,8 @@ mod websocket;
 pub use broker::{Broker, NotABroker, is_this_machine};
 #[cfg(feature = "driver")]
 pub use carry::carry;
+#[cfg(feature = "confirm")]
+pub use confirm::{CONFIRMING, DOCUMENT, confirmed};
 #[cfg(feature = "driver")]
 pub use connection::{Connection, LastChannel, NotReopened, Reconnects, Reopened};
 #[cfg(feature = "http")]

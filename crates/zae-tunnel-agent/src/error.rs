@@ -19,9 +19,9 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether it is a refusal of this kind.
-    pub(crate) fn is(&self, refused: &str) -> bool {
-        matches!(self, Error::Refused { kind, .. } if kind == refused)
+    /// Whether it is a refusal of this kind, in these words.
+    pub(crate) fn says(&self, refused: &str, words: &str) -> bool {
+        matches!(self, Error::Refused { kind, message } if kind == refused && message == words)
     }
 
     /// It in words, where `who` is what was asked.
