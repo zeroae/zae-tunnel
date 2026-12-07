@@ -55,7 +55,8 @@ pub(crate) struct Node {
     refused: Mutex<Option<Credentials>>,
     /// Whether AWS refused the node's own key the last time it was asked for credentials.
     unknown: AtomicBool,
-    /// When AWS first refused it so in this run.
+    /// When AWS began to refuse it so at every request for credentials, if it has not
+    /// answered any otherwise since.
     unknown_since: Plain<Option<Moment>>,
 }
 
@@ -128,12 +129,9 @@ impl Node {
         self.unknown.load(Ordering::Relaxed)
     }
 
-    /// For how long AWS has not known the node, as it said the last time it was asked
-    /// for credentials. `None` where it knows it.
+    /// For how long AWS has refused the node's own key at every request for credentials,
+    /// as it refuses a deregistered node's. `None` where its last answer was another.
     pub(crate) fn unknown_for(&self) -> Option<Duration> {
-        if !self.unknown() {
-            return None;
-        }
         let since = self.unknown_since.lock();
         let since = since.unwrap_or_else(PoisonError::into_inner);
         since.map(|since| since.elapsed())
@@ -289,7 +287,7 @@ impl Node {
         {
             keys.current = keys.next.take().expect("it is there");
             self.keep_or_settle_later(keys);
-            self.unknown.store(false, Ordering::Relaxed);
+            self.know_unknown(false);
             self.settle(Event::KeyChanged);
             return Ok(credentials);
         }
@@ -297,16 +295,25 @@ impl Node {
         let unknown = answer
             .as_ref()
             .is_err_and(|refusal| refusal.is(NODE_UNKNOWN));
-        self.unknown.store(unknown, Ordering::Relaxed);
-        if unknown {
-            let since = self.unknown_since.lock();
-            let mut since = since.unwrap_or_else(PoisonError::into_inner);
-            since.get_or_insert_with(Moment::now);
-        }
+        self.know_unknown(unknown);
         if answer.is_ok() && keys.next.is_some() {
             self.not_taken.store(true, Ordering::Relaxed);
         }
         answer
+    }
+
+    /// Takes in whether AWS refused the node's own key as it refuses a deregistered node's,
+    /// at a request for credentials.
+    fn know_unknown(&self, unknown: bool) {
+        self.unknown.store(unknown, Ordering::Relaxed);
+        let since = self.unknown_since.lock();
+        let mut since = since.unwrap_or_else(PoisonError::into_inner);
+        if unknown {
+            since.get_or_insert_with(Moment::now);
+        } else {
+            // Any other answer, a fault as well, is not that refusal: it starts again.
+            *since = None;
+        }
     }
 
     fn settle(&self, event: Event) {

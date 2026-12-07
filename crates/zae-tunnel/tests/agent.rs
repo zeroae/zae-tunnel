@@ -655,6 +655,38 @@ async fn a_tunnel_whose_node_aws_refuses_for_the_set_time_goes_from_the_device_b
     aws.assert_as_recorded();
 }
 
+/// Any other answer to the node's request for credentials between AWS's refusals is no
+/// refusal of a deregistered node, so the set time starts again at the next one.
+#[tokio::test]
+async fn a_fault_between_aws_s_refusals_of_a_node_starts_the_set_time_again() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-home", "home").await;
+    let set = Duration::from_secs(4);
+    let mut agent = agent_removing_after(&aws, home, set);
+    agent
+        .until_start("home: AWS no longer knows its node")
+        .await;
+    // A fault that no recording holds, shaped by hand.
+    let busy = json!({"__type": "InternalServerError", "message": "try again"});
+    aws.refuse("RequestManagedInstanceRoleToken", 503, busy);
+
+    // Past the set time since the refusal, with only faults after it.
+    tokio::time::sleep(set + Duration::from_secs(1)).await;
+    assert!(home.join("tunnels/id-of-home").exists());
+    aws.recover();
+    let recovered = Instant::now();
+    agent
+        .until_start("home: AWS refused its node at every attempt for 4 seconds")
+        .await;
+
+    assert!(recovered.elapsed() >= set, "{:?}", recovered.elapsed());
+    assert!(!home.join("tunnels/id-of-home").exists());
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
 #[tokio::test]
 async fn a_tunnel_whose_broker_does_not_remove_it_is_kept_and_what_to_do_is_said() {
     let aws = Aws::replay(&["register", "online"]).await;
