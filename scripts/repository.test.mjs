@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
@@ -821,8 +821,11 @@ test("every pull request builds the handbook strictly and keeps the built site",
   );
   // MkDocs only notes a link into a folder the site leaves out; the hook makes the
   // strict build fail on it, and a hook that mkdocs.yml stops naming does nothing.
+  // MkDocs takes a hook's path from mkdocs.yml's folder, the repository's root.
   assert.ok(
-    parse(read("mkdocs.yml")).hooks?.includes("scripts/handbook_hooks.py"),
+    parse(read("mkdocs.yml")).hooks?.some(
+      (hook) => posix.normalize(hook) === "scripts/handbook_hooks.py",
+    ),
     "mkdocs.yml names no hook scripts/handbook_hooks.py",
   );
 
