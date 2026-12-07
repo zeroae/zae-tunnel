@@ -10,9 +10,10 @@ import {
 } from "../../examples/browser/address.mjs";
 import { deployments } from "../deployments.ts";
 
+const app = new App();
+deployments(app);
+
 function template(name) {
-  const app = new App();
-  deployments(app);
   const stack = app.node.tryFindChild(name);
   assert.ok(stack, `there is no stack ${name}`);
   assert.equal(stack.region, "us-east-1");

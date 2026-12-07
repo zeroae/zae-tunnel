@@ -211,7 +211,12 @@ async fn the_example_shows_what_listening_starts() {
 
 #[tokio::test]
 async fn the_example_holds_a_stream_and_shows_the_grants_that_took() {
-    let ends = Ends::start().await;
+    // The example reports an expired grant. The default grace period is exercised
+    // with a simulated clock in crates/zae-tunnel-core/tests/grants.rs.
+    let mut settings = settings();
+    settings.tunnel.ping_in_use = Duration::from_millis(200);
+    settings.tunnel.grace = Duration::from_millis(500);
+    let ends = Ends::with(settings).await;
     ends.add_app_service("echo").await;
     ends.state().grant_holds = 4;
     let token = || async { Ok(AccessToken::new("the-access-token")) };

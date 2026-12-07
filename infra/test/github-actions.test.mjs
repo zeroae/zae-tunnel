@@ -5,14 +5,12 @@ import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { githubActions } from "../github-actions.ts";
 
-function template() {
-  const app = new App();
-  githubActions(app);
-  const stack = app.node.tryFindChild("zae-tunnel-github-actions");
-  assert.ok(stack, "there is no stack zae-tunnel-github-actions");
-  assert.equal(stack.region, "us-east-1");
-  return Template.fromStack(stack).toJSON();
-}
+const app = new App();
+githubActions(app);
+const stack = app.node.tryFindChild("zae-tunnel-github-actions");
+assert.ok(stack, "there is no stack zae-tunnel-github-actions");
+assert.equal(stack.region, "us-east-1");
+const template = Template.fromStack(stack).toJSON();
 
 const only = (resources, type) => {
   const found = Object.values(resources).filter(({ Type }) => Type === type);
@@ -51,7 +49,7 @@ const operators = {
 /** Whether the role's trust lets in a job whose token holds the claims. */
 function lets(claims) {
   const { Statement } = only(
-    template().Resources,
+    template.Resources,
     "AWS::IAM::Role",
   ).AssumeRolePolicyDocument;
   return Statement.some(({ Effect, Action, Principal, Condition }) => {
@@ -175,7 +173,7 @@ for (const [what, sub, aud = AUDIENCE] of [
 }
 
 test("the deploy role is named as the account requires, with its boundary, and may only deploy a CDK app", () => {
-  const { Resources, Outputs } = template();
+  const { Resources, Outputs } = template;
   const role = only(Resources, "AWS::IAM::Role");
   const policy = only(Resources, "AWS::IAM::ManagedPolicy");
   const [roleId] = Object.keys(Resources).filter(
