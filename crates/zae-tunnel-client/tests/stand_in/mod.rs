@@ -111,6 +111,9 @@ pub struct State {
     pub device_answers: Vec<Value>,
     /// Every change asked of a tunnel's services from elsewhere, in order.
     pub service_requests: Vec<Value>,
+    /// How many of the next listings of the tunnels fail, as a broker that is briefly
+    /// unavailable.
+    pub listings_failing: usize,
     codes: HashMap<String, HashMap<String, String>>,
     /// What the sign-in of each refresh token asked for.
     sign_ins: HashMap<String, HashMap<String, String>>,
@@ -178,6 +181,7 @@ impl Deployment {
             next_codes: Vec::new(),
             device_answers: Vec::new(),
             service_requests: Vec::new(),
+            listings_failing: 0,
             codes: HashMap::new(),
             sign_ins: HashMap::new(),
             made: 0,
@@ -541,6 +545,10 @@ impl State {
             return json_answer(401, &json!({"message": "Unauthorized"}));
         }
         match *method {
+            Method::GET if self.listings_failing > 0 => {
+                self.listings_failing -= 1;
+                json_answer(503, &json!({"message": "Service Unavailable"}))
+            }
             Method::GET => json_answer(200, &json!({"tunnels": self.tunnels, "more": 1})),
             Method::POST => {
                 let kind = headers.get(header::CONTENT_TYPE);

@@ -220,3 +220,28 @@ async fn an_owner_removes_a_tunnel_by_its_name_through_the_broker() {
     assert!(matches!(error, Error::InvalidName(_)), "{error}");
     assert_eq!(deployment.state().asked.len(), asked);
 }
+
+/// Once the broker has kept the change, the device makes it whatever the command hears
+/// after: a listing that fails while it waits is no error, but one more wait.
+#[tokio::test]
+async fn a_change_the_broker_kept_is_waited_for_through_a_listing_that_fails() {
+    let (deployment, client) = client().await;
+    deployment
+        .state()
+        .tunnels
+        .push(json!({"name": "desk", "services": []}));
+    deployment.state().device_answers = vec![json!({"outcome": "taken"})];
+    deployment.state().listings_failing = 1;
+    let patience = Duration::from_secs(3);
+
+    let web = "8080".parse().unwrap();
+    let taken = client.add_service("desk", "web", &web, patience).await;
+
+    assert_eq!(taken.unwrap(), zae_tunnel_client::Outcome::Taken);
+    assert_eq!(deployment.state().listings_failing, 0);
+    // And when every listing fails, the change is still kept: the device takes it up.
+    deployment.state().listings_failing = usize::MAX;
+    let patience = Duration::from_millis(300);
+    let waiting = client.remove_service("desk", "web", patience).await;
+    assert_eq!(waiting.unwrap(), zae_tunnel_client::Outcome::Waiting);
+}

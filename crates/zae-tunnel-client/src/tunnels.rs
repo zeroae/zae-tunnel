@@ -183,7 +183,9 @@ impl Client {
             .await?;
         let until = Instant::now() + patience;
         loop {
-            let tunnels = self.tunnels().await?;
+            // The broker has kept the change, and the device makes it whatever this hears
+            // after: a listing that fails is no answer yet.
+            let tunnels = self.tunnels().await.unwrap_or_default();
             let tunnel = tunnels.iter().find(|it| it.name == asked.tunnel);
             let answer = tunnel
                 .and_then(|tunnel| tunnel.asked.iter().find(|it| it.id == asked.asked.id))
