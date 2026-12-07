@@ -66,3 +66,22 @@ Two pages are for people who work on the repository, and stay beside what they a
 ## Release
 
 No release has been made yet. The release's workflow is its own ticket ([#91](https://github.com/zeroae/zae-tunnel/issues/91)).
+
+### What a tag does for the handbook
+
+A `v*` tag starts a release, and the release's last step, after its own gates have passed, calls the archive's job ([`handbook.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/handbook.yml)) with the release's version. The job builds that release's handbook strictly and adds it to the archive, the `gh-pages` branch, with countersign's versioning script, `scripts/version_handbook.py`. A release `X.Y.Z` is archived under its own name, `X.Y` follows the newest patch of its series, and `latest` the newest stable release. A pre-release, such as `1.1.0-rc.1`, gets its own name and neither of the others. An address with no version opens `latest`. A release that fails archives nothing, and no other job writes to `gh-pages`.
+
+While the repository is private the archive is kept on that branch and served nowhere: the two steps that hand it to GitHub Pages run only when the repository is public. A pull request runs the versioning script through a first release, a patch, a pre-release, a new series and a patch to the older series, on a repository that it throws away, and pushes nothing. To run it yourself:
+
+```sh
+scripts/test-handbook-versions.sh
+```
+
+### Read an archived version
+
+Once a release has been made, fetch the archive into a checkout and serve it from the handbook's environment, which `scripts/build-handbook.sh` makes. Open the address it prints, `http://localhost:8000/`, and pick a release with the version selector:
+
+```sh
+git fetch origin gh-pages:gh-pages
+target/handbook/venv/bin/mike serve
+```
