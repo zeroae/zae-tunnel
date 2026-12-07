@@ -1,6 +1,7 @@
 //! `connect`: ports of this machine that lead to a tunnel's services, every one of them or
 //! those named, all in one session, until stopped (ADR 0006, decision 7; ADR 0004; spec
-//! #151, decision 26).
+//! #151, decision 26). With `--save` it saves them for the agent of the machine to open,
+//! and returns (spec #151, decisions 27 and 28).
 
 use std::{
     fmt,
@@ -17,8 +18,9 @@ use zae_tunnel_agent::Tunnels;
 use zae_tunnel_client::{ListenOptions, Listener};
 
 use crate::{
-    advice, client,
+    advice, agent, client,
     name::{self, Machine},
+    saved::{self, Saved},
     stopped,
 };
 
@@ -53,14 +55,16 @@ impl FromStr for Wanted {
     }
 }
 
-/// Where the ports are, and how much a session sends.
+/// Where the ports are, how much a session sends, and whether they are saved in place of
+/// opened.
 pub struct Options {
     pub address: IpAddr,
     pub rate_cap: Option<NonZeroU64>,
+    pub save: bool,
 }
 
 /// Opens a port for each service named, or for every service of the tunnel, until the
-/// program is to stop.
+/// program is to stop. With `save`, it saves a listener of each service named, and returns.
 pub async fn connect(
     given: &str,
     wanted: Vec<Wanted>,
@@ -68,6 +72,10 @@ pub async fn connect(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
+    if options.save {
+        // Before anything is asked or written.
+        savable(&wanted)?;
+    }
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
     let full = name::full(&named.broker, &named.name);
@@ -116,6 +124,9 @@ pub async fn connect(
             has.iter().cloned().collect::<Vec<_>>().join(", ")
         ));
     }
+    if options.save {
+        return save(&named, &full, &wanted, &options, folder);
+    }
     let broker = named.broker.clone();
     let report = Arc::new(move |error| {
         // The connections that come do not depend on somebody who reads this.
@@ -153,6 +164,93 @@ pub async fn connect(
     farewell()
 }
 
+/// Refuses what is no saved listener: a listener whose port the system picks, which nobody
+/// knows before it is open, and so `--save` with no service named too.
+fn savable(wanted: &[Wanted]) -> Result<(), String> {
+    if wanted.is_empty() {
+        return Err(
+            "--save saves the services named, each as SERVICE:PORT with a port of its \
+                    own: name at least one"
+                .into(),
+        );
+    }
+    let mut none: Vec<String> = Vec::new();
+    for it in wanted.iter().filter(|it| it.port.is_none()) {
+        none.push(crate::plain(&it.service));
+    }
+    if !none.is_empty() {
+        return Err(format!(
+            "--save saves a listener at a port of its own, named as SERVICE:PORT, and {} \
+             {} none",
+            none.join(" and "),
+            if none.len() == 1 { "has" } else { "have" }
+        ));
+    }
+    let mut named: Vec<&str> = Vec::new();
+    for it in wanted {
+        if named.contains(&it.service.as_str()) {
+            return Err(format!(
+                "--save saves one listener of each service, and {} is named twice",
+                crate::plain(&it.service)
+            ));
+        }
+        named.push(&it.service);
+    }
+    Ok(())
+}
+
+/// Saves a listener of each service, in place of one of the same service that was saved
+/// before, and says what it saved.
+fn save(
+    named: &name::Named,
+    full: &str,
+    wanted: &[Wanted],
+    options: &Options,
+    folder: &Path,
+) -> Result<String, String> {
+    let records: Vec<Saved> = wanted
+        .iter()
+        .map(|it| Saved {
+            broker: named.broker.clone(),
+            tunnel: named.name.clone(),
+            service: it.service.clone(),
+            address: options.address,
+            port: it.port.unwrap_or_default(),
+            rate_cap: options.rate_cap,
+        })
+        .collect();
+    saved::change(folder, |all| {
+        for record in &records {
+            match all.iter_mut().find(|it| it.is(record)) {
+                Some(before) => *before = record.clone(),
+                None => all.push(record.clone()),
+            }
+        }
+        Ok(())
+    })?;
+    let mut lines = vec![format!("Saved on this machine the listeners of {full}:")];
+    for record in &records {
+        lines.push(format!(
+            "  {}  {}",
+            record.local_addr(),
+            crate::plain(&record.service)
+        ));
+    }
+    if let Some(cap) = options.rate_cap {
+        lines.push(format!(
+            "They send at most {cap} bytes a second to its device."
+        ));
+    }
+    match agent::runs(folder) {
+        true => lines.push("The agent that runs on this machine opens them within seconds.".into()),
+        false => eprintln!(
+            "No agent runs on this machine, so nothing listens at them yet.\n\
+             To run it: zae-tunnel agent run"
+        ),
+    }
+    Ok(lines.join("\n"))
+}
+
 /// What a person is told of the ports.
 struct Leading<'a>(&'a [Listener], &'a str);
 
@@ -178,4 +276,59 @@ impl fmt::Display for Leading<'_> {
             ),
         }
     }
+}
+
+/// Forgets the saved listeners of the services named, or every one of the tunnel's, which
+/// the agent closes at its next look. Where a service named has none, nothing is forgotten.
+pub async fn disconnect(
+    given: &str,
+    services: Vec<String>,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<String, String> {
+    let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
+    let named = name::resolve(given, &machine)?;
+    let full = name::full(&named.broker, &named.name);
+    let of_it = |it: &Saved| machine.same(&it.broker, &named.broker) && it.tunnel == named.name;
+    let forgotten = saved::change(folder, |all| {
+        let has = all
+            .iter()
+            .filter(|it| of_it(it))
+            .map(|it| it.service.as_str());
+        let has: Vec<&str> = has.collect();
+        if has.is_empty() {
+            return Err(format!("{full} has no saved listener on this machine"));
+        }
+        let mut unknown: Vec<String> = Vec::new();
+        for service in services.iter().filter(|it| !has.contains(&it.as_str())) {
+            unknown.push(crate::plain(service));
+        }
+        if !unknown.is_empty() {
+            let has: Vec<String> = has.iter().map(|it| crate::plain(it)).collect();
+            return Err(format!(
+                "{full} has no saved listener of {} on this machine: it has one of {}",
+                unknown.join(" or "),
+                has.join(", ")
+            ));
+        }
+        let forgets =
+            |it: &Saved| of_it(it) && (services.is_empty() || services.contains(&it.service));
+        let (forgotten, kept) = all.drain(..).partition(forgets);
+        *all = kept;
+        Ok::<Vec<Saved>, String>(forgotten)
+    })?;
+    let mut lines = vec![format!(
+        "Forgot on this machine the saved listeners of {full}:"
+    )];
+    for it in &forgotten {
+        lines.push(format!(
+            "  {}  {}",
+            it.local_addr(),
+            crate::plain(&it.service)
+        ));
+    }
+    if agent::runs(folder) {
+        lines.push("The agent that runs on this machine closes their ports within seconds.".into());
+    }
+    Ok(lines.join("\n"))
 }
