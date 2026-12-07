@@ -58,10 +58,10 @@ const KEPT_LONGER: Duration = Duration::from_hours(24);
 /// number is typed here), and a margin of 2 minutes. The margin covers what makes a running
 /// agent's last ping look older than one heartbeat: the heartbeat's own call and its
 /// credentials, a retry or two after one that failed (the agent's backoff starts at a
-/// second), the broker's clock and AWS's not agreeing to the second, and AWS giving each
-/// ping at a whole minute in the run that fact 11 records, which may put it up to a minute
-/// behind. A stopped device is then said to be offline at most 7 minutes after its last
-/// heartbeat, where AWS's `PingStatus` takes about 15.
+/// second), and the broker's clock and AWS's not agreeing to the second. AWS gives each
+/// ping to the millisecond in the run that fact 11 records, so it adds nothing. A stopped
+/// device is then said to be offline at most 7 minutes after its last heartbeat, where
+/// AWS's `PingStatus` takes about 15.
 pub const HEARD_WITHIN: Duration = Duration::from_secs((5 + 2) * 60);
 
 /// The most bytes of a partition key, past which DynamoDB refuses the call.
