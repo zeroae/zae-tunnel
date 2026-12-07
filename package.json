@@ -9,7 +9,8 @@
     "build": "pnpm -r --if-present run build",
     "format": "biome check --write .",
     "lint": "biome ci .",
-    "test": "pnpm run build && pnpm -r --if-present run test && node --test scripts/*.test.mjs"
+    "test": "pnpm run build && pnpm run test:built",
+    "test:built": "pnpm -r --if-present run test && node --test scripts/*.test.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

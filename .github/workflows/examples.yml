@@ -47,6 +47,9 @@ env:
 jobs:
   # The programs, built as the deploy's are: with no token and no secret.
   build:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
@@ -80,7 +83,25 @@ jobs:
           node-version: 26
       - if: env.LIST != 'full'
         run: pnpm install --frozen-lockfile
-      - if: env.LIST != 'full'
+      - if: env.LIST != 'full' && runner.os == 'Linux' && github.ref == 'refs/heads/main'
+        id: package
+        run: node scripts/ci/find-release-package.mjs release-sdk
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.package.outputs.id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.package.outputs.run }}
+          artifact-ids: ${{ steps.package.outputs.id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/release-package
+      - if: steps.package.outputs.id != ''
+        run: |
+          mkdir -p packages/zae-tunnel/dist
+          cp -R "$RUNNER_TEMP/release-package/." packages/zae-tunnel/dist/
+      - if: env.LIST != 'full' && steps.package.outputs.id == ''
         run: pnpm --filter @zeroae/zae-tunnel build
       - if: env.LIST != 'full'
         run: node examples/node/bundle.mjs target/release

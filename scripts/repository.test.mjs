@@ -538,7 +538,7 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
 test("the examples' run builds with no token, and holds AWS's credentials only for what was built", () => {
   const { build, run } = examplesRun().jobs;
 
-  assert.equal(build.permissions, undefined);
+  assert.deepEqual(build.permissions, { contents: "read", actions: "read" });
   assert.doesNotMatch(
     JSON.stringify(build),
     /\bsecrets\b|configure-aws-credentials|id-token/i,
@@ -611,7 +611,10 @@ test("the deploy holds what signing in to AWS needs and no more, and no stored k
 
   assert.deepEqual(permissions, { contents: "read" });
   // Only the job that signs in may ask for GitHub's token.
-  assert.equal(jobs.build.permissions, undefined);
+  assert.deepEqual(jobs.build.permissions, {
+    contents: "read",
+    actions: "read",
+  });
   assert.deepEqual(jobs.deploy.permissions, {
     contents: "read",
     "id-token": "write",
@@ -704,7 +707,25 @@ test("the run fails when a step fails, and when the live broker does not show th
     ...job.steps,
   ])) {
     assert.equal(step["continue-on-error"], undefined);
-    assert.equal(step.if, undefined);
+    if (jobs.build.steps.includes(step) && step.if !== undefined) {
+      const allowed = new Map([
+        ["actions/download-artifact", "steps.package.outputs.id != ''"],
+        [
+          'cp "$RUNNER_TEMP/release-package/.jsii" packages/zae-tunnel-cdk/.jsii',
+          "steps.package.outputs.id != ''",
+        ],
+        [
+          "pnpm --filter @zeroae/zae-tunnel-cdk build",
+          "steps.package.outputs.id == ''",
+        ],
+      ]);
+      assert.equal(
+        step.if,
+        allowed.get(step.uses?.split("@")[0] ?? step.run.split("\n")[0]),
+      );
+    } else {
+      assert.equal(step.if, undefined);
+    }
     assert.doesNotMatch(step.run ?? "", /\|/, step.run);
   }
   assert.match(
