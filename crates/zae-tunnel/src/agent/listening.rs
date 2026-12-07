@@ -2,7 +2,9 @@
 //! sign-ins of the machine, beside the tunnels registered here (ADR 0006, decision 8; spec
 //! #151, decisions 30 and 31). At each look it reads them again, opens the ports of those
 //! that are new, closes those that were forgotten, and tries again those that it could not
-//! open.
+//! open. A saved listener holds no session while nobody uses it: its session starts at its
+//! first connection and ends once it has carried no stream for the idle limit, while its
+//! port stays open (spec #151, decision 32).
 
 use std::{fmt, num::NonZeroU64, path::Path, sync::Arc, time::Duration};
 
@@ -11,6 +13,11 @@ use tokio::sync::watch;
 use zae_tunnel_client::{Client, ListenOptions, Listener};
 
 use crate::saved::{self, Saved};
+
+/// How long a saved listener's session is kept after its last stream: the idle limit that
+/// spec #51's decision 53 gives the browser client, which spec #151's decision 32 gives a
+/// saved listener.
+pub const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// A saved listener, and whether its port is open, as the agent says it in the status file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +52,8 @@ pub type Report = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Listening<'a> {
     folder: &'a Path,
     report: Report,
+    /// How long a session is kept after its last stream.
+    idle_limit: Duration,
     /// What it serves after each look.
     listened: watch::Sender<Vec<Listened>>,
     open: Vec<(Saved, Listener)>,
@@ -60,11 +69,13 @@ impl<'a> Listening<'a> {
     pub fn new(
         folder: &'a Path,
         listened: watch::Sender<Vec<Listened>>,
+        idle_limit: Duration,
         report: Report,
     ) -> Listening<'a> {
         Listening {
             folder,
             report,
+            idle_limit,
             listened,
             open: Vec::new(),
             clients: Vec::new(),
@@ -147,7 +158,7 @@ impl<'a> Listening<'a> {
         let client = match self.clients.iter().find(|(each, _)| *each == key) {
             Some((_, client)) => client.clone(),
             None => {
-                let client = crate::client(&it.broker)?;
+                let client = crate::client(&it.broker)?.idle_limit(self.idle_limit);
                 client.set_rate_cap(it.rate_cap);
                 self.clients.push((key, client.clone()));
                 client
