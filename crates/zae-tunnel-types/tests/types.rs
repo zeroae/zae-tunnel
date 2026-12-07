@@ -111,6 +111,7 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
         id: TunnelId::new("id-of-desk"),
         name: "desk".parse().unwrap(),
         code_expires_in: None,
+        online: Some(true),
         services: services(&[("web", "8080")]),
         asked: Vec::new(),
     };
@@ -119,6 +120,7 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
         json!({
             "id": "id-of-desk",
             "name": "desk",
+            "online": true,
             "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );

@@ -1,6 +1,6 @@
 //! The tunnels of the table, and their registration codes.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use aws_sdk_dynamodb::{
     operation::{
@@ -17,7 +17,7 @@ use aws_sdk_ssm::{
     primitives::DateTime,
     types::{
         Activation, DescribeActivationsFilter, DescribeActivationsFilterKeys,
-        InstanceInformationStringFilter, Tag,
+        InstanceInformationStringFilter, PingStatus, Tag,
     },
 };
 use aws_smithy_async::time::SharedTimeSource;
@@ -109,9 +109,18 @@ impl Tunnels {
         let records = serde_dynamo::from_items(items.map_err(failed("Query"))?);
         let records: Vec<TunnelRecord> = records.map_err(failed("a record"))?;
         let now = self.now().as_secs();
-        let tunnels = records.into_iter().filter(|record| !record.removed);
-        let tunnels = tunnels.filter_map(|record| {
+        let records: Vec<_> = records
+            .into_iter()
+            .filter(|record| !record.removed)
+            .collect();
+        let nodes: Vec<&str> = records.iter().filter_map(TunnelRecord::node_id).collect();
+        let online = self.online(&nodes).await;
+        let tunnels = records.into_iter().filter_map(|record| {
             Some(Tunnel {
+                online: match record.node_id() {
+                    Some(node) => online.as_ref().map(|online| online.contains(node)),
+                    None => None,
+                },
                 code_expires_in: match record.node_id() {
                     Some(_) => None,
                     None if record.code_expires <= now => return None,
@@ -124,6 +133,37 @@ impl Tunnels {
             })
         });
         Ok(tunnels.collect())
+    }
+
+    /// Those of these managed nodes that AWS has online, or `None` where it did not say,
+    /// which is logged. A node AWS does not list, as one deregistered, is not online, and
+    /// neither is one it lists as `ConnectionLost`, as it does within half an hour of the
+    /// agent stopping (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+    async fn online(&self, nodes: &[&str]) -> Option<HashSet<String>> {
+        let mut online = HashSet::new();
+        // AWS's model of the call has a filter take at most 100 values.
+        for some in nodes.chunks(100) {
+            let these = InstanceInformationStringFilter::builder()
+                .key("InstanceIds")
+                .set_values(Some(some.iter().map(|&node| node.to_owned()).collect()))
+                .build()
+                .map_err(failed("a filter"))
+                .ok()?;
+            let listed: Result<Vec<_>, _> = self
+                .ssm
+                .describe_instance_information()
+                .filters(these)
+                .into_paginator()
+                .items()
+                .send()
+                .collect()
+                .await;
+            let listed = listed.map_err(failed("DescribeInstanceInformation")).ok()?;
+            let listed = listed.into_iter();
+            let listed = listed.filter(|node| node.ping_status() == Some(&PingStatus::Online));
+            online.extend(listed.filter_map(|node| node.instance_id));
+        }
+        Some(online)
     }
 
     /// The owner's tunnel of this name, if a device has registered it. Nothing but what is

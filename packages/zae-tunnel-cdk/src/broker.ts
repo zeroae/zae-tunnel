@@ -397,8 +397,9 @@ export class Broker extends Construct {
           actions: [
             "ssm:DeleteActivation",
             "ssm:DescribeActivations",
-            // With which activation a node was registered, and which node registered
-            // with the code of a tunnel that is removed.
+            // With which activation a node was registered, which node registered
+            // with the code of a tunnel that is removed, and whether a tunnel's node
+            // is online.
             "ssm:DescribeInstanceInformation",
             // Which of an owner's sessions ended, which AWS tells nobody.
             "ssm:DescribeSessions",

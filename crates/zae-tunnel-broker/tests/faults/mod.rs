@@ -1,7 +1,7 @@
 //! What goes wrong between the handler and AWS, and what stands in for a part of AWS.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 
@@ -56,6 +56,7 @@ pub struct Faults {
     reached: Arc<Notify>,
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+    lost: Arc<Mutex<HashSet<String>>>,
     deregistered: Arc<Mutex<Vec<String>>>,
 }
 
@@ -67,6 +68,7 @@ impl Faults {
             reached: Arc::default(),
             released: Arc::default(),
             nodes: Arc::default(),
+            lost: Arc::default(),
             deregistered: Arc::default(),
         }
     }
@@ -85,6 +87,12 @@ impl Faults {
             .lock()
             .unwrap()
             .insert(node.to_owned(), activation);
+    }
+
+    /// Lists a managed node as AWS does once its agent stopped: `ConnectionLost`, as
+    /// `docs/research/2026-12-04-aws-session-behaviour.md` has it (fact 11).
+    pub fn lose_node(&self, node: &str) {
+        self.lost.lock().unwrap().insert(node.to_owned());
     }
 
     /// Waits for a call that gets no answer, is held, or has no fault, to get there.
@@ -130,6 +138,7 @@ impl HttpClient for Faults {
             reached: Arc::clone(&self.reached),
             released: Arc::clone(&self.released),
             nodes: Arc::clone(&self.nodes),
+            lost: Arc::clone(&self.lost),
             deregistered: Arc::clone(&self.deregistered),
         })
     }
@@ -142,6 +151,7 @@ struct Connector {
     reached: Arc<Notify>,
     released: Arc<Notify>,
     nodes: Arc<Mutex<HashMap<String, Option<String>>>>,
+    lost: Arc<Mutex<HashSet<String>>>,
     deregistered: Arc<Mutex<Vec<String>>>,
 }
 
@@ -156,7 +166,10 @@ impl Connector {
         };
         let values = filter["Values"].as_array().unwrap();
         let values: Vec<_> = values.iter().map(|it| it.as_str().unwrap()).collect();
+        // AWS's model of the call: a filter has 1 to 100 values.
+        assert!((1..=100).contains(&values.len()), "{} values", values.len());
         let nodes = self.nodes.lock().unwrap();
+        let lost = self.lost.lock().unwrap();
         let listed = nodes
             .iter()
             .filter(|(id, activation)| match filter["Key"].as_str() {
@@ -167,7 +180,7 @@ impl Connector {
         let listed = listed.map(|(id, activation)| {
             let mut node = json!({
                 "InstanceId": id,
-                "PingStatus": "Online",
+                "PingStatus": if lost.contains(id) { "ConnectionLost" } else { "Online" },
                 "ResourceType": "ManagedInstance",
             });
             if let Some(activation) = activation {

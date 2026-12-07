@@ -28,6 +28,10 @@ pub struct Tunnel {
     /// a device has registered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_expires_in: Option<u64>,
+    /// Whether its device is online, as AWS last heard from it, once a device has
+    /// registered it. `None` before that, and where AWS did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<bool>,
     /// Its services, as the device last reported them.
     #[serde(deserialize_with = "copy")]
     pub services: Services,

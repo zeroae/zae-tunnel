@@ -283,11 +283,95 @@ async fn an_owner_is_listed_their_own_tunnels_and_nobody_elses() {
         alices[1],
         json!({
             "name": "home",
+            // Its node is one that AWS does not list.
+            "online": false,
             "services": [{"name": "web", "host": "127.0.0.1", "port": 8080}],
         }),
     );
     assert_eq!(deployment.list(BOB).await[0]["name"], "bobs");
     assert_eq!(deployment.list("nobody").await, [Value::Null; 0]);
+}
+
+/// Each listed tunnel's `online`, by its name, or `None` where it has none.
+fn online(listed: &[Value]) -> HashMap<String, Option<bool>> {
+    let online = listed.iter().map(|tunnel| {
+        let name = tunnel["name"].as_str().unwrap().to_owned();
+        (name, tunnel.get("online").map(|it| it.as_bool().unwrap()))
+    });
+    online.collect()
+}
+
+#[tokio::test]
+async fn each_registered_tunnel_is_listed_with_whether_aws_has_its_device_online() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment
+        .reported(ALICE, "home", "mi-0000000000000000b")
+        .await;
+    // A node that AWS no longer lists, as one deregistered behind the broker's back.
+    deployment
+        .reported(ALICE, "gone", "mi-0000000000000000c")
+        .await;
+    deployment.code(ALICE, "new").await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+    deployment.faults.list_node("mi-0000000000000000b", None);
+    deployment.faults.lose_node("mi-0000000000000000b");
+
+    let online = online(&deployment.list(ALICE).await);
+    let expected = [
+        ("desk", Some(true)),
+        ("home", Some(false)),
+        ("gone", Some(false)),
+        // No device has it.
+        ("new", None),
+    ];
+    let expected = expected.map(|(name, online)| (name.to_owned(), online));
+    assert_eq!(online, HashMap::from(expected));
+}
+
+#[tokio::test]
+async fn a_registered_tunnel_is_listed_without_online_when_aws_does_not_say() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+    deployment
+        .faults
+        .set("DescribeInstanceInformation", Fault::Refused);
+
+    let answer = deployment
+        .call(ALICE, "GET", "/tunnels", &Value::Null)
+        .await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert!(!format!("{answer:?}").contains(SECRET), "{answer:?}");
+    let listed = answer.body["tunnels"].as_array().unwrap();
+    assert_eq!(online(listed), HashMap::from([("desk".to_owned(), None)]));
+}
+
+/// AWS's model of `DescribeInstanceInformation` has a filter take at most 100 values.
+#[tokio::test]
+async fn more_registered_tunnels_than_one_filter_takes_are_each_listed_with_online() {
+    let mut deployment = Deployment::new().await;
+    deployment.limit_codes(1000);
+    let mut names = Vec::new();
+    for count in 0..101 {
+        let name = format!("home-{count}");
+        let node = format!("mi-{count:017x}");
+        let code = deployment.code(ALICE, &name).await;
+        deployment.register(&code, ALICE).await;
+        deployment
+            .change(&code, ALICE, "kept", AttributeValue::S(node.clone()))
+            .await;
+        deployment.faults.list_node(&node, None);
+        names.push(name);
+    }
+
+    let online = online(&deployment.list(ALICE).await);
+    let expected = names.into_iter().map(|name| (name, Some(true)));
+    assert_eq!(online, expected.collect());
 }
 
 #[tokio::test]

@@ -160,12 +160,14 @@
 //! - `zae-tunnel list [BROKER]` lists the person's tunnels at every broker they are
 //!   signed in to, or at the one named, and the tunnels registered on this machine, each
 //!   by its full name with its services. It marks the default broker's, and says whether
-//!   each is registered on this machine. One that no device has registered yet is listed
-//!   while its code holds. One registered here whose broker nobody is signed in to, or did
+//!   each is registered on this machine, and whether its device is online, as its broker
+//!   says from what AWS last heard of it: AWS says a device is online for up to half an
+//!   hour after it stops (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+//!   One that no device has registered yet is listed while its code holds. One registered here whose broker nobody is signed in to, or did
 //!   not answer, is listed from this machine's record, with its state unknown; a broker
 //!   that did not answer fails the command, after the rest is listed.
-//! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: each service and its
-//!   target. On the tunnel's device it gives the device's own list, with each service's
+//! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: what `list` says of it,
+//!   then each service and its target. On the tunnel's device it gives the device's own list, with each service's
 //!   plain access; elsewhere it says that plain access is known at the device alone. Then
 //!   each change its owner asked from elsewhere, the earliest first, with what the device
 //!   answered: taken, refused and why, or not answered yet.

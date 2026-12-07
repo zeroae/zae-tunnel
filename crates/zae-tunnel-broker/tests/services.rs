@@ -89,7 +89,7 @@ async fn the_owner_asks_for_a_service_and_the_tunnels_agent_is_handed_it_and_ans
     // Its owner sees it asked, and nothing added.
     assert_eq!(
         listed(&deployment, ALICE).await,
-        json!({"name": "home", "services": [], "asked": [web]})
+        json!({"name": "home", "online": true, "services": [], "asked": [web]})
     );
     // The agent is handed it at its next report, and again until it answers.
     for sent in [2, 3] {
@@ -122,7 +122,7 @@ async fn the_owner_asks_for_a_service_and_the_tunnels_agent_is_handed_it_and_ans
     web_taken["answer"] = json!({"outcome": "taken"});
     assert_eq!(
         listed(&deployment, ALICE).await,
-        json!({"name": "home", "services": [added], "asked": [web_taken]})
+        json!({"name": "home", "online": true, "services": [added], "asked": [web_taken]})
     );
 
     // One that the device refuses says why.
