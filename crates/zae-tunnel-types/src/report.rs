@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{Services, TunnelId};
+use crate::{Answered, Asked, Services, TunnelId};
 
 /// What a tunnel's agent reports of it to the broker, signed with the AWS identity of
 /// the tunnel's managed node.
@@ -23,6 +23,10 @@ pub struct TunnelReport {
     /// a tunnel the later has more, so one that comes late does not take the place of a
     /// newer one.
     pub sent: u64,
+    /// The device's answers to what the broker handed it of its owner's, each by its id.
+    /// It answers each again until the broker hands it no more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answered: Vec<Answered>,
 }
 
 const AHEAD_MILLIS: u64 = 15 * 60 * 1000;
@@ -56,4 +60,8 @@ pub struct Reported {
     /// 2). A broker's first releases named none.
     #[serde(default)]
     pub addresses: Vec<String>,
+    /// What the tunnel's owner asked of its services from elsewhere that the device has
+    /// not answered, the earliest first. Each is in every answer until the device answers it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<Asked>,
 }

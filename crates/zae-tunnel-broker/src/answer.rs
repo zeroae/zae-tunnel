@@ -8,7 +8,7 @@ use lambda_http::{
 };
 use serde::Serialize;
 use serde_json::json;
-use zae_tunnel_types::{NotAName, TunnelName};
+use zae_tunnel_types::{Asked, NotAName, TunnelName};
 
 /// Why a call is refused. Nothing of what AWS answered is in it.
 #[derive(Debug)]
@@ -62,6 +62,8 @@ pub(crate) enum Cap {
     Starts(u32),
     /// The sessions that the deployment starts in a day, of all its owners.
     DeploymentStarts(u32),
+    /// What an owner asked of a tunnel's services that its device has not answered.
+    Asked { tunnel: TunnelName },
 }
 
 /// Why a tunnel is offline.
@@ -168,6 +170,12 @@ impl fmt::Display for Refusal {
                         f,
                         "you can start {} a day: ask again in {wait}",
                         count((*limit).into(), "session"),
+                    ),
+                    Cap::Asked { tunnel } => write!(
+                        f,
+                        "your tunnel {tunnel} has {} that its device has not answered: ask \
+                         again once it has, in about {wait}",
+                        count(Asked::MOST as u64, "change"),
                     ),
                     Cap::DeploymentStarts(limit) => write!(
                         f,

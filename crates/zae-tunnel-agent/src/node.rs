@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use zae_tunnel_core::tunnel::PROTOCOLS;
 use zae_tunnel_native::{Broker, WebSocket};
-use zae_tunnel_types::{Deregistration, PublicKey, Reported, Services, TunnelReport};
+use zae_tunnel_types::{Answered, Deregistration, PublicKey, Reported, Services, TunnelReport};
 
 use crate::{
     AGENT_NAME, AGENT_VERSION, Error, Event, NodeKey, NotAKey, Registration, Tunnels,
@@ -172,6 +172,7 @@ impl Node {
         credentials: &Credentials,
         services: Services,
         sent: u64,
+        answered: Vec<Answered>,
     ) -> Result<Reported, Error> {
         let report = TunnelReport {
             tunnel: self.registration.tunnel.clone(),
@@ -179,6 +180,7 @@ impl Node {
             protocols: PROTOCOLS.to_vec(),
             services,
             sent,
+            answered,
         };
         let region = &self.registration.region;
         let identity = credentials.identity();

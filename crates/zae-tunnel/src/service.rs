@@ -1,25 +1,43 @@
 //! `service add`, `service set` and `service remove`: the services of a tunnel, changed on
 //! the device it is registered on, at once and with no sign-in (ADR 0006, decisions 4 and 6;
 //! spec #151, decisions 5 and 18). Each names the tunnel `[BROKER/]TUNNEL`, as [`name`]
-//! resolves it, and says that it changed this machine. Anywhere else, each says that the
-//! tunnel is not registered here.
+//! resolves it, and says that it changed this machine.
+//!
+//! Anywhere else, `service add` asks the tunnel's broker as the person signed in, and the
+//! device decides: it takes a target that someone at it allowed with `service allow`, and
+//! refuses any other (ADR 0002, decision 10; spec #151, decisions 19 to 23). The command
+//! waits a short time for the device's answer, and says that it took it, that it refused it
+//! and why, or that it takes it up when it is next online. Plain access is refused before
+//! the broker is asked. `set` and `remove` say that the tunnel is not registered here.
 
-use std::{collections::BTreeSet, fmt, path::Path};
+use std::{collections::BTreeSet, env, fmt, path::Path, time::Duration};
 
 use clap::{Subcommand, ValueEnum};
 use zae_tunnel_agent::{OwnListError, Tunnels};
+use zae_tunnel_client::{Error, Outcome, Refused};
 use zae_tunnel_types::{LocalTarget, Service, ServiceName, Services, ServicesError, TunnelId};
 
-use crate::name::{self, Machine};
+use crate::{
+    advice, auth, client,
+    name::{self, Machine},
+};
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Add a service to a tunnel of this machine
+    /// Add a service to a tunnel: at once on the machine it is registered on, or through its
+    /// broker from elsewhere
+    ///
+    /// From elsewhere, the tunnel's device decides: it adds a service only to a target that
+    /// someone at it allowed with `zae-tunnel service allow`, and of a name that the tunnel
+    /// has not. Plain access is turned on with `zae-tunnel service set`, at the device alone.
     Add {
         #[command(flatten)]
         service: Named,
         #[arg(help = TARGET)]
         target: LocalTarget,
+        /// Refused, with the reason: plain access is set with `service set`, at the device
+        #[arg(long, value_name = "on|off", hide = true)]
+        plain_access: Option<Switch>,
     },
     /// Change a service of a tunnel of this machine: its target, its plain access, or both
     ///
@@ -48,10 +66,42 @@ pub enum Commands {
         #[command(flatten)]
         service: Named,
     },
+    /// Let the owner of a tunnel of this machine add a service to a target from elsewhere
+    ///
+    /// The owner, signed in on another machine, may then add a service of this target to
+    /// the tunnel through its broker. Nothing else can be added from elsewhere: there is no
+    /// target to add to until one is allowed here.
+    Allow {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
+        #[arg(help = TARGET)]
+        target: LocalTarget,
+    },
+    /// Let the owner of a tunnel of this machine add no service to a target from elsewhere
+    Disallow {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
+        #[arg(help = TARGET)]
+        target: LocalTarget,
+    },
 }
 
 const TARGET: &str = "Where it leads: a port of this machine, or a host and a port, as in 8080, \
                       localhost:3000, 192.168.1.10:22 or [::1]:8080";
+
+/// Why a service is not set or removed from elsewhere, for now.
+const ON_ITS_DEVICE: &str = "its services are set and removed on the device it is registered on";
+
+/// How long a command from elsewhere waits for the device's answer: longer than a running
+/// agent goes without asking its broker, 20 seconds (`ask` of `zae_tunnel_agent::Settings`).
+const PATIENCE: Duration = Duration::from_secs(25);
+
+/// What a test sets in place of it, in seconds.
+const PATIENCE_VARIABLE: &str = "ZAE_TUNNEL_PATIENCE";
+
+/// Why the list of what may be added from elsewhere is changed nowhere else.
+const ALLOWED_ON_ITS_DEVICE: &str = "the targets that its owner may add a service to from \
+                                     elsewhere are allowed at its device alone";
 
 /// Why `set` with nothing to change is refused.
 const NOTHING: &str = "nothing to change: give the service another TARGET, \
@@ -94,10 +144,29 @@ pub async fn run(
         false => "To serve it: zae-tunnel agent run",
     };
     match command {
-        Commands::Add { service, target } => {
+        Commands::Add {
+            service,
+            target,
+            plain_access,
+        } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels).await?;
-            let added = change(tunnels, &id, &full, |all| all.add(with(&name, &target)));
+            let (broker, _) = name::split(&tunnel)?;
+            let machine = Machine::read(broker.as_deref(), folder, tunnels).await?;
+            let named = name::resolve(&tunnel, &machine)?;
+            let full = name::full(&named.broker, &named.name);
+            let Some(here) = &named.here else {
+                return elsewhere(&machine, &named, &full, &name, &target, plain_access).await;
+            };
+            if let Some(switch) = plain_access {
+                let word = switch.word();
+                return Err(format!(
+                    "service add sets no plain access, and nothing is changed: add the service, \
+                     then zae-tunnel service set {full} {name} --plain-access {word}"
+                ));
+            }
+            let added = change(tunnels, &here.id, &full, |all| {
+                all.add(with(&name, &target))
+            });
             added.map_err(|failed| match failed {
                 Failed::Taken(why) => {
                     format!("{why}\nTo change it: zae-tunnel service set {full} {name} {target}")
@@ -121,7 +190,7 @@ pub async fn run(
             plain_access,
         } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels).await?;
+            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
             let missing = |failed| match failed {
                 Failed::Missing(why) => {
                     let target = target.as_ref().map_or("TARGET".into(), ToString::to_string);
@@ -185,7 +254,7 @@ pub async fn run(
         }
         Commands::Remove { service } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels).await?;
+            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
             let removed = change(tunnels, &id, &full, |all| all.remove(&name));
             let before = removed.map_err(|failed| failed.to_string())?;
             let next = match runs() {
@@ -196,28 +265,101 @@ pub async fn run(
                 "Removed {name} from {full} on this machine, which led to {before}.\n{next}"
             ))
         }
+        Commands::Allow { tunnel, target } => {
+            let (full, id) = here(&tunnel, folder, tunnels, ALLOWED_ON_ITS_DEVICE).await?;
+            let allowed = tunnels.services(&id).allow(&target);
+            match allowed.map_err(|error| failed(&full, error).to_string())? {
+                true => Ok(format!(
+                    "Allowed {target} for {full} on this machine: its owner may add a service \
+                     to it from elsewhere."
+                )),
+                false => Ok(format!("{target} is allowed for {full} already.")),
+            }
+        }
+        Commands::Disallow { tunnel, target } => {
+            let (full, id) = here(&tunnel, folder, tunnels, ALLOWED_ON_ITS_DEVICE).await?;
+            let disallowed = tunnels.services(&id).disallow(&target);
+            match disallowed.map_err(|error| failed(&full, error).to_string())? {
+                true => Ok(format!(
+                    "Disallowed {target} for {full} on this machine: its owner may add no \
+                     service to it from elsewhere."
+                )),
+                false => Err(format!(
+                    "{target} is not allowed for {full}: nothing is changed"
+                )),
+            }
+        }
+    }
+}
+
+/// Adds a service to a tunnel that is registered on another machine, through its broker, as
+/// the person signed in, and says what its device did.
+async fn elsewhere(
+    machine: &Machine,
+    named: &name::Named,
+    full: &str,
+    name: &ServiceName,
+    target: &LocalTarget,
+    plain_access: Option<Switch>,
+) -> Result<String, String> {
+    if let Some(switch) = plain_access {
+        let word = switch.word();
+        return Err(format!(
+            "{full} is not registered on this machine: plain access is set at the device it is \
+             registered on alone, and nothing was asked of its broker\n\
+             At the device, once it has the service: zae-tunnel service set {full} {name} \
+             --plain-access {word}"
+        ));
+    }
+    let broker = auth::shown(&named.broker);
+    let patience = env::var(PATIENCE_VARIABLE).ok();
+    let patience = patience.and_then(|seconds| seconds.parse().ok());
+    let patience = patience.map_or(PATIENCE, Duration::from_secs);
+    let client = client(&named.broker)?;
+    let added = client.add_service(&named.name, name.as_str(), target, patience);
+    let outcome = added.await.map_err(|error| match error {
+        Error::NoSuchService(_) => named.missing(machine),
+        _ => advice(&error, &named.broker),
+    })?;
+    let asked = format!("Asked {broker} to add {name} to {full}, to {target}");
+    match outcome {
+        Outcome::Taken => Ok(format!("{asked}, and its device took it.")),
+        Outcome::Refused { refusal, reason } => {
+            let reason = crate::plain(&reason);
+            let mut said = format!("{asked}, and its device refused it: {reason}");
+            if refusal == Refused::NotAllowed {
+                said.push_str(&format!(
+                    "\nTo allow it, at the device: zae-tunnel service allow {full} {target}"
+                ));
+            }
+            Err(said)
+        }
+        Outcome::Waiting => Ok(format!(
+            "{asked}. Its device has not answered: it takes it up when it is next online, and \
+             zae-tunnel show {full} says what it answered."
+        )),
     }
 }
 
 fn with(name: &ServiceName, target: &LocalTarget) -> Service {
-    Service {
-        name: name.clone(),
-        target: target.clone(),
-    }
+    Service::new(name.clone(), target.clone())
 }
 
 /// The full name and the id of the tunnel registered here that a person names
-/// `[BROKER/]TUNNEL`, by the one rule of [`name`].
-async fn here(given: &str, folder: &Path, tunnels: &Tunnels) -> Result<(String, TunnelId), String> {
+/// `[BROKER/]TUNNEL`, by the one rule of [`name`]. Of a tunnel registered elsewhere, `why`
+/// says why that is refused.
+async fn here(
+    given: &str,
+    folder: &Path,
+    tunnels: &Tunnels,
+    why: &str,
+) -> Result<(String, TunnelId), String> {
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
     let full = name::full(&named.broker, &named.name);
     match named.here {
         Some(here) => Ok((full, here.id)),
-        None => Err(format!(
-            "{full} is not registered on this machine: its services are added, set and \
-             removed on the device it is registered on"
-        )),
+        None => Err(format!("{full} is not registered on this machine: {why}")),
     }
 }
 
@@ -249,7 +391,7 @@ fn plain(tunnels: &Tunnels, id: &TunnelId) -> Result<BTreeSet<ServiceName>, Stri
 
 fn failed(full: &str, error: OwnListError) -> Failed {
     match error {
-        OwnListError::Refused(ServicesError::Taken(Service { name, target })) => {
+        OwnListError::Refused(ServicesError::Taken(Service { name, target, .. })) => {
             Failed::Taken(format!("{full} has a service {name} already, to {target}"))
         }
         OwnListError::Refused(ServicesError::Missing(name)) => {

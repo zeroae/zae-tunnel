@@ -40,10 +40,7 @@ pub fn impatient() -> Settings {
 }
 
 pub fn service_at(name: &str, target: &str) -> Service {
-    Service {
-        name: name.parse().unwrap(),
-        target: target.parse().unwrap(),
-    }
+    Service::new(name.parse().unwrap(), target.parse().unwrap())
 }
 
 /// A device, and the agent that runs on it.

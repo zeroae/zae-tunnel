@@ -9,8 +9,9 @@
 //! of bytes to the app on the device. It [listens](Client::listen) on a port of the machine
 //! that leads to a service, for software that knows nothing of any tunnel. It
 //! [lists](Client::tunnels) its person's tunnels with their services, gets a
-//! [registration code](Client::registration_code) for a new one, and
-//! [removes](Client::remove) one. The calls are made
+//! [registration code](Client::registration_code) for a new one,
+//! [adds a service](Client::add_service) to one from elsewhere, which its device decides
+//! on, and [removes](Client::remove) one. The calls are made
 //! within a Tokio runtime with its I/O and time enabled. Each of the broker's ends within
 //! 30 seconds of getting the token.
 
@@ -48,10 +49,13 @@ use rate::RateCap;
 #[cfg(feature = "sign-in")]
 pub use sign_in::{BROWSER_PATIENCE, CONFIG_DIR, CONFIRMING, SignIn, configuration_folder};
 use tokio::sync::watch;
-pub use tunnels::RegistrationCode;
+pub use tunnels::{Outcome, RegistrationCode};
 pub use zae_tunnel_core::grant::Refusal;
 use zae_tunnel_types::SessionId;
-pub use zae_tunnel_types::{Host, LocalTarget, Service, ServiceName, Services, Tunnel, TunnelName};
+pub use zae_tunnel_types::{
+    Added, Answer, Asked, Change, Host, LocalTarget, Refused, Service, ServiceName, Services,
+    Tunnel, TunnelName,
+};
 
 /// An access token for the broker. It is a secret, and is not in what `Debug` prints.
 #[derive(Clone, PartialEq, Eq)]

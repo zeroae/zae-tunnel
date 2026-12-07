@@ -5,7 +5,11 @@ use std::{fmt, time::Duration};
 use ::http::Method;
 use serde::Deserialize;
 use serde_json::json;
-use zae_tunnel_types::{Removal, ServiceName, Target, Tunnel, TunnelName};
+use tokio::time::{Instant, sleep_until};
+use zae_tunnel_types::{
+    Answer, AskedOf, Change, LocalTarget, Refused, Removal, ServiceName, ServiceRequest, Target,
+    Tunnel, TunnelName,
+};
 
 use crate::{Client, Error};
 
@@ -34,6 +38,21 @@ impl fmt::Debug for RegistrationCode {
         f.write_str("RegistrationCode(..)")
     }
 }
+
+/// What a tunnel's device did with a change that its owner asked of it from elsewhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The device made the change.
+    Taken,
+    /// The device refused it, for this reason, in words for a person.
+    Refused { refusal: Refused, reason: String },
+    /// The device has not answered yet, as when it is offline. It takes the change up when
+    /// it is next online, and the tunnel's listing says then what it answered.
+    Waiting,
+}
+
+/// How often a client asks whether the device has answered.
+const ASKS_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 struct Listed {
@@ -86,6 +105,55 @@ impl Client {
             .call(Method::POST, "/remove", Some(body))
             .await?;
         Ok(())
+    }
+
+    /// Asks the tunnel's broker to add a service to a tunnel of the person's, from
+    /// elsewhere, and waits for as long as `patience` for the tunnel's device to answer. The
+    /// device decides (ADR 0002, decision 10): it adds one only to a target that a person
+    /// at it allowed, and of a name that the tunnel has not. A tunnel that the person does
+    /// not have is [`Error::NoSuchService`], and one that no device has registered
+    /// [`Error::TunnelOffline`].
+    pub async fn add_service(
+        &self,
+        tunnel: &str,
+        name: &str,
+        target: &LocalTarget,
+        patience: Duration,
+    ) -> Result<Outcome, Error> {
+        let Target {
+            tunnel,
+            service: name,
+        } = self::target(tunnel, name)?;
+        let change = Change::Add {
+            name,
+            target: target.clone(),
+        };
+        let request = ServiceRequest {
+            tunnel,
+            change,
+            plain_access: None,
+        };
+        let asked: AskedOf = self
+            .0
+            .caller
+            .call(Method::POST, "/services", Some(json!(request)))
+            .await?;
+        let until = Instant::now() + patience;
+        loop {
+            let tunnels = self.tunnels().await?;
+            let tunnel = tunnels.iter().find(|it| it.name == asked.tunnel);
+            let answer = tunnel
+                .and_then(|tunnel| tunnel.asked.iter().find(|it| it.id == asked.asked.id))
+                .and_then(|it| it.answer.clone());
+            match answer {
+                Some(Answer::Taken) => return Ok(Outcome::Taken),
+                Some(Answer::Refused { refusal, reason }) => {
+                    return Ok(Outcome::Refused { refusal, reason });
+                }
+                None if Instant::now() >= until => return Ok(Outcome::Waiting),
+                None => sleep_until(until.min(Instant::now() + ASKS_EVERY)).await,
+            }
+        }
     }
 
     /// Asks whether the person has a service, which starts no session.

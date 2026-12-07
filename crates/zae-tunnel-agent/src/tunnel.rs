@@ -18,10 +18,10 @@ use zae_tunnel_native::{
     Incoming, WebSocket,
     driver::{now, random},
 };
-use zae_tunnel_types::{Services, TunnelName, TunnelReport};
+use zae_tunnel_types::{Answered, Asked, Services, TunnelName, TunnelReport};
 
 use crate::{
-    AGENT_VERSION, Error, Event, Report, Settings,
+    AGENT_VERSION, Error, Event, Report, Settings, asked,
     clock::{Backoff, Moment, wait},
     error::words,
     node::{Node, platform},
@@ -175,14 +175,17 @@ impl Tunnel {
         let Ok(credentials) = self.node.credentials_for_broker().await else {
             return false;
         };
-        let asked = self.node.report(&credentials, services, sent).await;
+        let asked = self.node.report(&credentials, services, sent, Vec::new());
+        let asked = asked.await;
         matches!(asked, Err(Error::Refused { kind, .. }) if kind == "not_your_tunnel")
     }
 
     /// Tells the broker what the tunnel has, once AWS knows its node, as the broker asks
-    /// AWS about it, and then whenever that changes. It makes one report at a time, each
-    /// dated after the one before it. Nothing the broker does ends it, or is taken over
-    /// from it.
+    /// AWS about it, and then whenever that changes, or at least every `ask` of its
+    /// settings, so that it learns of what the tunnel's owner asked of its services from
+    /// elsewhere. It makes one report at a time, each dated after the one before it.
+    /// Nothing the broker does ends it, or is taken over from it, but for what the device
+    /// takes of what the owner asked.
     async fn tell(&self) {
         let mut beaten = self.beaten.subscribe();
         // Its other end is this tunnel's, and stays.
@@ -195,17 +198,27 @@ impl Tunnel {
         let mut sent = None;
         // The broker's addresses as they were last kept.
         let mut addresses = None;
+        // The device's answers to what the owner asked, which are in each report until the
+        // broker hands those no more, and the list as the device's last answer left it.
+        let mut answered: Vec<Answered> = Vec::new();
+        let mut fresh = None;
         loop {
             // Who says what they are is gone, and the tunnel is about to stop.
             let current = services.wait_for(Option::is_some).await;
             let Ok(current) = current.map(|current| current.clone().unwrap_or_default()) else {
                 return std::future::pending().await;
             };
+            // What the device took is reported with its answer, before the next look.
+            let current = fresh.take().unwrap_or(current);
             let reported = match self.node.credentials().await {
                 Ok(credentials) => {
                     let date = TunnelReport::date(sent, now().get());
                     sent = Some(date);
-                    let reported = self.node.report(&credentials, current.clone(), date).await;
+                    let answers = answered.clone();
+                    let reported = self
+                        .node
+                        .report(&credentials, current.clone(), date, answers);
+                    let reported = reported.await;
                     if reported.is_ok() {
                         let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
                         *taken = Some((current, date));
@@ -243,7 +256,14 @@ impl Tunnel {
                     {
                         addresses = Some(answer.addresses);
                     }
-                    services.changed().await
+                    if self.take(&answer.asked, &mut answered) {
+                        fresh = self.server.list.read().ok();
+                        continue;
+                    }
+                    tokio::select! {
+                        changed = services.changed() => changed,
+                        () = wait(self.settings.ask) => Ok(()),
+                    }
                 }
                 Err(error) => tokio::select! {
                     () = wait(backoff.next(self.settings.longest(&error))) => Ok(()),
@@ -255,6 +275,24 @@ impl Tunnel {
                 return std::future::pending().await;
             }
         }
+    }
+
+    /// Answers what the tunnel's owner asked that its broker handed, and keeps the answers
+    /// to what it still hands. Says whether there is any new answer to report.
+    fn take(&self, asked: &[Asked], answered: &mut Vec<Answered>) -> bool {
+        answered.retain(|it| asked.iter().any(|asked| asked.id == it.id));
+        let mut new = false;
+        for asked in asked {
+            if answered.iter().any(|it| it.id == asked.id) {
+                continue;
+            }
+            if let Some(answer) = asked::answer(&self.server.list, asked) {
+                let id = asked.id.clone();
+                answered.push(Answered { id, answer });
+                new = true;
+            }
+        }
+        new
     }
 
     /// Keeps the control channel open, until `stop` says so.

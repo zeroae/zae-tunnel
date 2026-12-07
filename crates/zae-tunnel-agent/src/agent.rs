@@ -31,6 +31,9 @@ pub struct Settings {
     pub look: Duration,
     /// Between two heartbeats.
     pub heartbeat: Duration,
+    /// How long a tunnel goes at most without a report, so that it learns of what its owner
+    /// asked of its services from elsewhere, which its broker hands it in the answer to one.
+    pub ask: Duration,
     /// How long a control channel may be silent before it is asked whether it is there,
     /// and then before it is taken as lost.
     pub quiet: Duration,
@@ -68,6 +71,9 @@ impl Default for Settings {
             look: Duration::from_secs(2),
             // As AWS's agent does. A node without one for longer is offline.
             heartbeat: Duration::from_secs(5 * 60),
+            // Each costs a call of the broker, and its owner waits for no longer than this
+            // and a little more to hear what the device answered.
+            ask: Duration::from_secs(20),
             // AWS closes a channel that is silent for longer.
             quiet: Duration::from_secs(54),
             patience: Duration::from_secs(10),

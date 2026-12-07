@@ -998,7 +998,16 @@ async fn refused(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
 /// What `show` says of a tunnel of broker.example registered on a device with no
 /// sign-in, with its services' lines.
 fn shown(name: &str, services: &str) -> String {
-    format!("broker.example/{name}  registered on this machine, its state unknown\n{services}")
+    allowing(name, services, "none")
+}
+
+/// The same, where these are the targets that its owner may add a service to from
+/// elsewhere.
+fn allowing(name: &str, services: &str, allowed: &str) -> String {
+    format!(
+        "broker.example/{name}  registered on this machine, its state unknown\n{services}\
+         Targets its owner may add a service to from elsewhere: {allowed}\n"
+    )
 }
 
 #[tokio::test]
@@ -1164,10 +1173,19 @@ async fn service_set_refuses_a_name_the_tunnel_has_not_and_a_call_that_changes_n
     for arguments in [
         &["set", "home", "web", "--plain-access"][..],
         &["set", "home", "web", "--plain-access", "yes"],
-        &["add", "home", "db", "5432", "--plain-access", "on"],
     ] {
         refused(&aws, home, arguments).await;
     }
+    assert_eq!(
+        refused(
+            &aws,
+            home,
+            &["add", "home", "db", "5432", "--plain-access", "on"]
+        )
+        .await,
+        "service add sets no plain access, and nothing is changed: add the service, then \
+         zae-tunnel service set broker.example/home db --plain-access on\n"
+    );
 
     assert_eq!(show(&aws, home, "home").await, web);
 }
@@ -1196,6 +1214,71 @@ async fn service_remove_removes_a_service_on_this_machine() {
         "broker.example/home has no service web\n"
     );
     assert_eq!(show(&aws, home, "home").await, six);
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn service_allow_and_disallow_keep_the_targets_that_may_be_added_from_elsewhere() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    let asked = aws.state().asked.len();
+    // None at first.
+    assert_eq!(
+        show(&aws, home, "home").await,
+        shown("home", "  no services\n")
+    );
+
+    let allowed = said(&aws, home, &["allow", "home", "8080"]).await;
+
+    assert_eq!(
+        allowed,
+        "Allowed 127.0.0.1:8080 for broker.example/home on this machine: its owner may add a \
+         service to it from elsewhere.\n"
+    );
+    said(&aws, home, &["allow", "broker.example/home", "NAS:9090"]).await;
+    assert_eq!(
+        said(&aws, home, &["allow", "home", "127.0.0.1:8080"]).await,
+        "127.0.0.1:8080 is allowed for broker.example/home already.\n"
+    );
+    assert_eq!(
+        show(&aws, home, "home").await,
+        allowing("home", "  no services\n", "127.0.0.1:8080, nas:9090")
+    );
+
+    let disallowed = said(&aws, home, &["disallow", "home", "8080"]).await;
+
+    assert_eq!(
+        disallowed,
+        "Disallowed 127.0.0.1:8080 for broker.example/home on this machine: its owner may add no \
+         service to it from elsewhere.\n"
+    );
+    assert_eq!(
+        refused(&aws, home, &["disallow", "home", "8080"]).await,
+        "127.0.0.1:8080 is not allowed for broker.example/home: nothing is changed\n"
+    );
+    assert_eq!(
+        show(&aws, home, "home").await,
+        allowing("home", "  no services\n", "nas:9090")
+    );
+    // Somewhere else, which is no device of it, each is refused.
+    for arguments in [
+        &["allow", "third.example/home", "8080"][..],
+        &["disallow", "third.example/home", "8080"],
+    ] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "third.example/home is not registered on this machine: the targets that its owner \
+             may add a service to from elsewhere are allowed at its device alone\n",
+            "{arguments:?}"
+        );
+    }
+    for target in ["0", "http://localhost:8080"] {
+        let why = refused(&aws, home, &["allow", "home", target]).await;
+        assert!(why.contains("as in 8080, localhost:3000"), "{why}");
+    }
+    // Nothing of it is asked of anybody.
     assert_eq!(aws.state().asked.len(), asked);
 }
 
@@ -1253,7 +1336,8 @@ async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_
     assert_eq!(
         show(&aws, home, "other.example/home").await,
         "other.example/home  registered on this machine, its state unknown\n  \
-         ssh  127.0.0.1:2222  plain access off\n"
+         ssh  127.0.0.1:2222  plain access off\n\
+         Targets its owner may add a service to from elsewhere: none\n"
     );
     assert_eq!(
         show(&aws, home, "broker.example/home").await,
@@ -1263,17 +1347,26 @@ async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_
     let none = "no tunnel named shed is registered on this machine, and you are signed in to \
                 no broker\nTo sign in: zae-tunnel auth login BROKER\n";
     let elsewhere = "third.example/home is not registered on this machine: its services are \
-                     added, set and removed on the device it is registered on\n";
+                     set and removed on the device it is registered on\n";
     for (tunnel, why) in [("shed", none), ("third.example/home", elsewhere)] {
         for arguments in [
-            &["add", tunnel, "web", "8080"][..],
-            &["set", tunnel, "web", "8080"],
+            &["set", tunnel, "web", "8080"][..],
             &["set", tunnel, "web", "--plain-access", "on"],
             &["remove", tunnel, "web"],
         ] {
             assert_eq!(refused(&aws, home, arguments).await, why, "{arguments:?}");
         }
     }
+    assert_eq!(
+        refused(&aws, home, &["add", "shed", "web", "8080"]).await,
+        none
+    );
+    // One registered elsewhere is asked of its broker, as the person signed in there.
+    assert_eq!(
+        refused(&aws, home, &["add", "third.example/home", "web", "8080"]).await,
+        "sign-in needed: not signed in to https://third.example\n\
+         To sign in: zae-tunnel auth login third.example\n"
+    );
     // A device asks nobody for any of it.
     assert_eq!(aws.state().asked.len(), asked);
 }
@@ -1320,7 +1413,8 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     );
     // None of those at the same time was lost.
     let shown = show(&aws, home, "home").await;
-    assert_eq!(shown.lines().count(), 65, "{shown}");
+    // Its name, its services, and the targets that may be added from elsewhere.
+    assert_eq!(shown.lines().count(), 1 + 64 + 1, "{shown}");
 }
 
 #[tokio::test]
@@ -1396,7 +1490,10 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
     let run = command(&aws, home, &["show", "home"]).await;
     assert!(run.succeeded, "{run:?}");
     assert!(
-        run.stdout.starts_with(&shown("home", "  not readable: ")),
+        run.stdout.starts_with(
+            "broker.example/home  registered on this machine, its state unknown\n  \
+             not readable: "
+        ),
         "{run:?}"
     );
 }
@@ -1707,7 +1804,8 @@ async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_regist
     assert_eq!(
         shown.stdout,
         "broker.example/desk  registered on this machine, its state unknown\n  \
-         web  127.0.0.1:8080  plain access on\n"
+         web  127.0.0.1:8080  plain access on\n\
+         Targets its owner may add a service to from elsewhere: none\n"
     );
     let full = command(&aws, home, &["show", "broker.example/desk"]).await;
     assert_eq!(full.stdout, shown.stdout);
@@ -1722,7 +1820,8 @@ async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_regist
     let other = command(&aws, home, &["show", "https://other.example/home"]).await;
     assert_eq!(
         other.stdout,
-        "other.example/home  registered on this machine, its state unknown\n  no services\n"
+        "other.example/home  registered on this machine, its state unknown\n  no services\n\
+         Targets its owner may add a service to from elsewhere: none\n"
     );
     let barn = command(&aws, home, &["show", "barn"]).await;
     assert_eq!(barn.stderr, none.replace("home", "barn"));
@@ -1755,7 +1854,7 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
 
     // Under the host it was registered through, whatever it is named by.
     let shown = "broker.example/desk  registered on this machine, its state unknown\n  \
-                 no services\n";
+                 no services\nTargets its owner may add a service to from elsewhere: none\n";
     for name in [
         "desk",
         "broker.example/desk",
