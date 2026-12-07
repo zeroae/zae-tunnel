@@ -342,6 +342,8 @@ A tunnel is named [BROKER/]TUNNEL, as in tunnel.example.com/desk. A broker is na
 
 A bare name, as desk, is the default broker's. On a machine that nobody is signed in on, it is the one tunnel of that name registered there. Where that is not one tunnel, the error gives the full names to choose from.
 
+Where two tunnels of one full name are registered on a machine, as two people's, or one deleted elsewhere beside a new one of its name, each is named with the start of its id after it, as in tunnel.example.com/desk@3f2a91c0: the fewest characters that tell the two apart, and at least 8. `list` and the error for the name alone give each in that form.
+
 ## Environment
 
 - `ZAE_TUNNEL_CONFIG_DIR`: The folder that sign-ins and tunnels are kept in, in place of the user's own configuration folder
