@@ -24,19 +24,23 @@ class _Targets(HTMLParser):
 
 
 def on_page_content(html, page, config, files):
-    # MkDocs has already turned a link to a file it knows into that file's URL,
-    # relative to the page, excluded files included: resolve each target back.
-    left_out = {file.url: file.src_uri for file in files if file.inclusion.is_excluded()}
-    if not left_out:
+    # MkDocs has already turned a Markdown link to a file it knows into that file's URL,
+    # relative to the page, excluded files included; a link in raw HTML it leaves as
+    # written, relative to the page's file. Resolve each target both ways.
+    excluded = [file for file in files if file.inclusion.is_excluded()]
+    if not excluded:
         return html
+    by_url = {file.url: file.src_uri for file in excluded}
+    by_src = {file.src_uri: file.src_uri for file in excluded}
     parser = _Targets()
     parser.feed(html)
-    base = "http://handbook/" + page.url
+    bases = (("http://handbook/" + page.url, by_url), ("http://handbook/" + page.file.src_uri, by_src))
     for target in parser.targets:
-        parts = urlsplit(urljoin(base, target))
-        if parts.netloc != "handbook":
-            continue
-        src_uri = left_out.get(parts.path.removeprefix("/"))
+        src_uri = None
+        for base, left_out in bases:
+            parts = urlsplit(urljoin(base, target))
+            if parts.netloc == "handbook":
+                src_uri = src_uri or left_out.get(parts.path.removeprefix("/"))
         if src_uri is not None:
             log.warning(
                 f"Doc file '{page.file.src_uri}' links to '{src_uri}', which the site "
