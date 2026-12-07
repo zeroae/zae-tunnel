@@ -34,8 +34,9 @@ struct Entry {
 enum State {
     /// No device has registered it, and its code holds for so many seconds.
     Waiting(u64),
-    /// Its broker says that a device has registered it.
-    Registered,
+    /// Its broker says that a device has registered it, and whether AWS has the device
+    /// online, where it said.
+    Registered(Option<bool>),
     /// Its broker was not asked, or did not answer: it is known from the device's record
     /// alone.
     Unknown,
@@ -98,7 +99,7 @@ pub async fn list(
                 broker: url.clone(),
                 name,
                 default,
-                state: State::of(tunnel.code_expires_in),
+                state: State::of(tunnel.code_expires_in, tunnel.online),
                 services: Ok(tunnel.services),
             }
         }));
@@ -197,7 +198,7 @@ pub async fn show(
                 let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
                 match tunnel {
                     Some(tunnel) => (
-                        State::of(tunnel.code_expires_in),
+                        State::of(tunnel.code_expires_in, tunnel.online),
                         tunnel.services,
                         Some(tunnel.asked),
                     ),
@@ -330,10 +331,20 @@ fn document(value: &Value) -> String {
 }
 
 impl State {
-    fn of(code_expires_in: Option<u64>) -> State {
+    fn of(code_expires_in: Option<u64>, online: Option<bool>) -> State {
         match code_expires_in {
             Some(seconds) => State::Waiting(seconds),
-            None => State::Registered,
+            None => State::Registered(online),
+        }
+    }
+
+    /// Whether its device is online: none is where no device has registered it, and it is
+    /// not known where its broker did not say.
+    fn online(&self) -> Option<bool> {
+        match self {
+            State::Waiting(_) => Some(false),
+            State::Registered(online) => *online,
+            State::Unknown => None,
         }
     }
 }
@@ -350,8 +361,18 @@ impl Entry {
                 "not registered yet: its code holds for {} more",
                 minutes(*seconds)
             ),
-            (State::Registered, true) => "registered on this machine".into(),
-            (State::Registered, false) => "registered on another machine".into(),
+            (State::Registered(online), here) => {
+                let at = match here {
+                    true => "this machine",
+                    false => "another machine",
+                };
+                let online = match online {
+                    Some(true) => ", online",
+                    Some(false) => ", offline",
+                    None => ", and its broker did not say whether it is online",
+                };
+                format!("registered on {at}{online}")
+            }
             (State::Unknown, _) => "registered on this machine, its state unknown".into(),
         }
     }
@@ -390,7 +411,7 @@ impl Entry {
     fn json(&self) -> Value {
         let state = match self.state {
             State::Waiting(_) => "not registered yet",
-            State::Registered => "registered",
+            State::Registered(_) => "registered",
             State::Unknown => "unknown",
         };
         let mut entry = json!({
@@ -399,6 +420,7 @@ impl Entry {
             "name": self.name,
             "default": self.default,
             "state": state,
+            "online": self.state.online(),
             "registered_here": self.here.is_some(),
             "services": self.services.as_ref().ok(),
         });
