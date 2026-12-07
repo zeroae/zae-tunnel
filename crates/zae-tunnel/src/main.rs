@@ -268,6 +268,8 @@ mod list;
 mod name;
 mod saved;
 mod service;
+#[cfg(test)]
+mod tree;
 mod tunnel;
 
 use std::{
