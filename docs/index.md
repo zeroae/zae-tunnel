@@ -14,6 +14,8 @@ The dashed lines carry sign-in and grants. The client signs a person in with the
 
 ## Where to start
 
-| Your task          | Guide                             |
-| ------------------ | --------------------------------- |
-| Work on zae-tunnel | [Develop and release](develop.md) |
+| Your task                          | Guide                                          |
+| ---------------------------------- | ---------------------------------------------- |
+| Look up a setting of the construct | [Reference: construct](reference/construct.md) |
+| Look up an error by its name       | [Reference: errors](reference/errors.md)       |
+| Work on zae-tunnel                 | [Develop and release](develop.md)              |
