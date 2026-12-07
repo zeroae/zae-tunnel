@@ -1544,6 +1544,49 @@ async fn a_broker_that_names_an_address_whose_document_leaves_it_out_is_not_aske
 }
 
 #[tokio::test]
+async fn a_record_whose_tunnel_its_broker_no_longer_lists_is_not_a_new_tunnel_of_its_name() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    // The tunnel was deleted from elsewhere, and a new one made under its name, which a
+    // device of its own has registered.
+    let mut desk = listed("desk", "web", 8080);
+    desk["id"] = json!("id-of-the-new-desk");
+    work.state().tunnels.push(desk);
+    registered_here(home.path(), "id-of-desk", "desk", url);
+
+    assert_eq!(
+        said(home.path(), &["list"]).await,
+        format!(
+            "* {url}/desk  registered on another machine\n    web  127.0.0.1:8080\n\
+             * {url}/desk  registered on this machine, its state unknown\n    no services\n\
+             \n* the default broker's: named without it, as in desk\n"
+        ),
+    );
+    let listed = json(home.path(), &["list", "--json"]).await;
+    let each = listed["tunnels"].as_array().unwrap().iter();
+    let each: Vec<_> = each.map(|it| (&it["id"], &it["registered_here"])).collect();
+    assert_eq!(
+        each,
+        [
+            (&json!("id-of-the-new-desk"), &json!(false)),
+            (&json!("id-of-desk"), &json!(true)),
+        ],
+    );
+    // The name is still the record's here, which is how it is deleted.
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert_eq!(
+        shown,
+        format!(
+            "{url}/desk  registered on this machine, its state unknown\n  no services\n{NONE_ALLOWED}"
+        ),
+    );
+    assert_eq!(
+        json(home.path(), &["show", "desk", "--json"]).await["id"],
+        "id-of-desk"
+    );
+}
+
+#[tokio::test]
 async fn an_address_that_two_brokers_name_is_neither_s() {
     // On a device nobody is signed in on: two brokers each say that one address is theirs.
     let home = tempfile::tempdir().unwrap();
@@ -1672,6 +1715,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
         listed,
         json!({"tunnels": [
             {
+                "id": "id-of-desk",
                 "full_name": format!("{url}/desk"),
                 "broker": url,
                 "name": "desk",
@@ -1681,6 +1725,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 "services": [web],
             },
             {
+                "id": "id-of-home",
                 "full_name": format!("{url}/home"),
                 "broker": url,
                 "name": "home",
@@ -1690,6 +1735,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 "services": [],
             },
             {
+                "id": "id-of-shed",
                 "full_name": "broker.example/shed",
                 "broker": "https://broker.example",
                 "name": "shed",
@@ -1705,6 +1751,7 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
     assert_eq!(
         json(home.path(), &["show", "desk", "--json"]).await,
         json!({
+            "id": "id-of-desk",
             "full_name": format!("{url}/desk"),
             "broker": url,
             "name": "desk",

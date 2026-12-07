@@ -168,6 +168,12 @@ impl Machine {
             .collect()
     }
 
+    /// The tunnel of this id and broker registered here, if there is one.
+    pub fn registration(&self, broker: &str, id: &TunnelId) -> Option<&Here> {
+        let mut here = self.here.iter();
+        here.find(|it| self.same(&it.broker, broker) && it.id == *id)
+    }
+
     /// The tunnel of this name and broker registered here, if there is one.
     pub fn registered(&self, broker: &str, name: &str) -> Option<&Here> {
         let mut here = self.here.iter();
