@@ -5,13 +5,16 @@ import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { githubActions } from "../github-actions.ts";
 
+let cachedTemplate;
 function template() {
+  if (cachedTemplate) return cachedTemplate;
   const app = new App();
   githubActions(app);
   const stack = app.node.tryFindChild("zae-tunnel-github-actions");
   assert.ok(stack, "there is no stack zae-tunnel-github-actions");
   assert.equal(stack.region, "us-east-1");
-  return Template.fromStack(stack).toJSON();
+  cachedTemplate = Template.fromStack(stack).toJSON();
+  return cachedTemplate;
 }
 
 const only = (resources, type) => {

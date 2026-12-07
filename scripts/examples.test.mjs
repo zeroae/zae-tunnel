@@ -391,16 +391,20 @@ test("a program's last line is read before its exit is", async () => {
   }
 });
 
-test("a program that runs to its end is stopped with the rest too, and its output is in its failure", async () => {
+test("a program that runs to its end is stopped with the rest too, and its output is in its failure", async (t) => {
   const slow = ["-e", "console.log('a report'); setInterval(() => {}, 1000)"];
   const running = run(process.execPath, slow, { timeout: 20_000 });
   await new Promise((resolve) => setTimeout(resolve, 500));
 
   await stopAll();
 
-  const late = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error("it was not stopped")), 5_000),
-  );
+  const late = new Promise((_, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("it was not stopped")),
+      5_000,
+    );
+    t.after(() => clearTimeout(timer));
+  });
   await assert.rejects(
     Promise.race([running, late]),
     /was stopped by SIGTERM: \na report$/,

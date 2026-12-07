@@ -22,6 +22,8 @@ aead.opt-level = 3
 chacha20.opt-level = 3
 chacha20poly1305.opt-level = 3
 cipher.opt-level = 3
+# Registration tests generate real RSA keys (crates/zae-tunnel-agent/src/key.rs).
+crypto-bigint.opt-level = 3
 hybrid-array.opt-level = 3
 poly1305.opt-level = 3
 snow.opt-level = 3
