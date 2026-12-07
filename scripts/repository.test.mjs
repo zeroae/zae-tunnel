@@ -873,10 +873,9 @@ test("a release and nothing else archives a handbook, and only its job writes to
     assert.deepEqual(parse(caller).on, { push: { tags: ["v*"] } }, caller);
   }
   assert.deepEqual(permissions, { contents: "read" });
-  assert.deepEqual(concurrency, {
-    group: "handbook-archive",
-    "cancel-in-progress": false,
-  });
+  // No concurrency group: GitHub cancels a pending run of a group when another queues,
+  // and the release between two others would lose its handbook unseen.
+  assert.equal(concurrency, undefined);
 
   const writers = Object.entries(jobs).filter(
     ([, job]) => job.permissions?.contents === "write",
@@ -892,17 +891,30 @@ test("a release and nothing else archives a handbook, and only its job writes to
       "git config user.name 'github-actions[bot]'",
       "git config user.email '41898282+github-actions[bot]@users.noreply.github.com'",
       'PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"',
-      "git push origin gh-pages",
       "",
     ].join("\n"),
+    `git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin gh-pages`,
   ]);
   const added = jobs.archive.steps.find(({ run }) => run === runs[2]);
   assert.deepEqual(added.env, { VERSION: "${{ inputs.version }}" });
+  // The token that may write reaches the push alone: no step before it, which runs
+  // the packages the build installs, can read it.
+  const withToken = jobs.archive.steps.filter((step) =>
+    JSON.stringify(step).includes("github.token"),
+  );
+  assert.deepEqual(
+    withToken.map(({ run }) => run),
+    [runs[3]],
+  );
+  assert.deepEqual(withToken[0].env, { GH_TOKEN: "${{ github.token }}" });
   // On a checkout of the release, with every branch, as the throwaway test's clones
-  // are (scripts/test_version_handbook.py).
+  // are (scripts/test_version_handbook.py), that keeps no credential.
   const [checkout] = jobs.archive.steps;
   assert.match(checkout.uses, /^actions\/checkout@/);
-  assert.deepEqual(checkout.with, { "fetch-depth": 0 });
+  assert.deepEqual(checkout.with, {
+    "fetch-depth": 0,
+    "persist-credentials": false,
+  });
 
   // No other workflow runs the script or names the branch.
   for (const name of workflows.filter((name) => name !== "handbook.yml")) {

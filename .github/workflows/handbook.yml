@@ -16,10 +16,10 @@ on:
 permissions:
   contents: read
 
-# Two releases at once would each push a gh-pages that lacks the other's handbook.
-concurrency:
-  group: handbook-archive
-  cancel-in-progress: false
+# No concurrency group: GitHub cancels a pending run of a group when another queues, so
+# the release between two others would lose its handbook unseen. Two releases at once
+# each push without force instead, and gh-pages refuses the second: its job fails, and
+# run again it adds to the archive the first one pushed.
 
 jobs:
   archive:
@@ -29,9 +29,12 @@ jobs:
       contents: write
     steps:
       # Every branch, so that the script adds to the archive that gh-pages holds.
+      # It keeps no credential: the token that may write reaches the push alone, and no
+      # package the build installs can read it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - run: scripts/check-toolset.sh git python3 tar
       # The release's handbook builds strictly, and the build leaves the pins installed
       # for the script.
@@ -43,7 +46,11 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"
-          git push origin gh-pages
+      - name: Push the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin gh-pages
       # A site that is served is served to everyone on this plan, so nothing is handed
       # to GitHub Pages while the repository is private (ADR 0008, decision 5; #190,
       # decision 26).
