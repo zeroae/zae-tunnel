@@ -1,123 +1,97 @@
-"""Run independent Rust test executables concurrently on the Linux CI runner."""
+"""Pack Cargo's canonical Linux test executables and run one shard on a fresh runner."""
 
-from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 
-CARGO = ["cargo", "test", "--workspace", "--locked"]
+ROOT = Path.cwd()
+OUTPUT = Path("target/ci-shards")
+GROUPS = ("broker", "cli", "protocol", "other")
 
 
-def test_groups():
-    metadata = subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"]
+def group_for(package):
+    return {
+        "crates/zae-tunnel-broker": "broker",
+        "crates/zae-tunnel": "cli",
+        "crates/zae-tunnel-core": "protocol",
+    }.get(package, "other")
+
+
+def digest(path):
+    with path.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def pack():
+    result = subprocess.run(
+        ["cargo", "test", "--workspace", "--locked", "--no-run", "--message-format=json-render-diagnostics"],
+        check=True, stdout=subprocess.PIPE, text=True,
     )
-    owners = defaultdict(set)
-    unit_args = ["--lib", "--bins"]
-    for package in json.loads(metadata)["packages"]:
-        # An explicit --lib also builds libraries that opt out of Rust tests,
-        # including the Python extension. Respect those manifest settings.
-        unit_targets = [
-            t for t in package["targets"]
-            if t["kind"][0] in {"lib", "bin", "cdylib", "proc-macro", "rlib", "staticlib", "dylib"}
-        ]
-        if unit_targets and any(not t["test"] for t in unit_targets):
-            if any(t["test"] for t in unit_targets):
-                return None
-            unit_args.extend(["--exclude", package["name"]])
-        for target in package["targets"]:
-            if target["test"] and target["kind"] == ["test"]:
-                owners[target["name"]].add(package["name"])
-            elif target["test"] and target["kind"] in (["example"], ["bench"]):
-                # Cargo can opt these targets into its default test run.
-                return None
-
-    groups = {"broker": [], "protocol": [], "clients": []}
-    for name, packages in sorted(owners.items()):
-        # A workspace-wide --test runs all targets with the given name.
-        if name == "program":
-            # This shared target also pulls in the native drivers. It keeps the
-            # protocol tests on the feature graph used by the whole workspace.
-            group = "protocol"
-        elif "zae-tunnel-broker" in packages:
-            group = "broker"
-        elif "zae-tunnel-core" in packages:
-            group = "protocol"
-        else:
-            group = "clients"
-        groups[group].extend(["--test", name])
-    groups["libraries and binaries"] = unit_args
-    return groups
-
-
-def executables(args):
-    build = subprocess.run(
-        [*CARGO, *args, "--no-run", "--message-format=json-render-diagnostics"],
-        stdout=subprocess.PIPE,
-        text=True,
-        check=True,
-    )
-    paths = set()
-    for line in build.stdout.splitlines():
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    tests = {group: [] for group in GROUPS}
+    files = {group: set() for group in GROUPS}
+    for line in result.stdout.splitlines():
         item = json.loads(line)
-        if item.get("executable") and item.get("profile", {}).get("test"):
-            paths.add(item["executable"])
-    return paths
+        if item.get("reason") != "compiler-artifact" or not item.get("executable"):
+            continue
+        package = str(Path(item["manifest_path"]).parent.relative_to(ROOT))
+        group = group_for(package)
+        path = str(Path(item["executable"]).relative_to(ROOT))
+        # Cargo also emits the ordinary programs invoked by integration tests.
+        files[group].add(path)
+        if item["profile"]["test"]:
+            tests[group].append({"package": package, "executable": path})
+
+    def archive(group):
+        cases = tests[group]
+        if not cases:
+            raise ValueError(f"Empty test shard: {group}")
+        plan = OUTPUT / f"{group}.json"
+        plan.write_text(json.dumps({"root": str(ROOT), "tests": cases}))
+        paths = sorted(files[group] | {str(plan)})
+        bundle = OUTPUT / f"{group}.tar.zst"
+        subprocess.run(
+            ["tar", "-I", "zstd -1 -T1", "-cf", bundle, "--null", "-T", "-"],
+            input=b"\0".join(os.fsencode(path) for path in paths) + b"\0", check=True,
+        )
+        checksum = digest(bundle)
+        print(f"{group}: {len(cases)} test executables, {bundle.stat().st_size} bytes, SHA256 {checksum}", flush=True)
+        return group, checksum
+
+    with ThreadPoolExecutor(max_workers=len(GROUPS)) as pool:
+        hashes = dict(pool.map(archive, GROUPS))
+    if "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("hashes=" + json.dumps(hashes), file=output)
 
 
-def main():
-    groups = test_groups()
-    if groups is None:
-        return subprocess.run(CARGO).returncode
-    # Build the complete workspace first, including its examples. Cargo keys
-    # each test executable by the features and dependencies it was built with.
-    # A manifest change can alter that build even when every test name matches.
-    canonical = executables([])
-    active = [(label, args) for label, args in groups.items() if args]
-    seen = set()
-    try:
-        for _, args in active:
-            paths = executables(args)
-            if seen & paths or paths - canonical:
-                break
-            seen.update(paths)
-        else:
-            if seen == canonical:
-                return run_groups(active)
-    except subprocess.CalledProcessError:
-        pass
-    print("Test groups differ from the workspace build. Running the full Cargo suite.", flush=True)
-    return subprocess.run(CARGO).returncode
-
-
-def run_groups(active):
-    with TemporaryDirectory() as directory:
-        def run(item):
-            label, args = item
-            path = Path(directory, label)
-            with path.open("w") as output:
-                status = subprocess.run(
-                    [*CARGO, *args],
-                    stdout=output,
-                    stderr=subprocess.STDOUT,
-                    env={**os.environ, "RUST_TEST_THREADS": "8"},
-                ).returncode
-            return label, status, path
-
-        with ThreadPoolExecutor(max_workers=len(active)) as pool:
-            results = list(pool.map(run, active))
-        for label, status, path in results:
-            print(f"::group::{label} (exit {status})", flush=True)
-            sys.stdout.buffer.write(path.read_bytes())
-            print("::endgroup::", flush=True)
-    if any(status for _, status, _ in results):
-        return 1
-    return subprocess.run([*CARGO, "--doc"]).returncode
+def run():
+    group = os.environ["TEST_GROUP"]
+    if group not in GROUPS:
+        raise ValueError(f"Unknown test shard: {group}")
+    bundle = OUTPUT / f"{group}.tar.zst"
+    if digest(bundle) != os.environ["EXPECTED_SHA256"]:
+        raise ValueError("Downloaded archive differs from the producer")
+    subprocess.run(["tar", "-xf", bundle], check=True)
+    plan = json.loads((OUTPUT / f"{group}.json").read_text())
+    # Cargo embeds paths to the source, child binaries and temp directory.
+    if plan["root"] != str(ROOT):
+        raise ValueError(f"Checkout must be at the producer path {plan['root']}")
+    Path("target/tmp").mkdir(exist_ok=True)
+    for case in plan["tests"]:
+        executable = case["executable"]
+        print(f"Running {case['package']} ({executable})", flush=True)
+        subprocess.run([ROOT / executable], cwd=case["package"], check=True)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:] == ["pack"]:
+        pack()
+    elif sys.argv[1:] == ["run"]:
+        run()
+    else:
+        sys.exit("Expected pack or run")
