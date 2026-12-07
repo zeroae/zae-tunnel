@@ -39,6 +39,8 @@ theme:
 nav:
   - zae-tunnel: index.md
   - Develop and release: develop.md
+  - Reference:
+      - Commands: reference/cli.md
 
 plugins:
   - search

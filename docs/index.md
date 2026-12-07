@@ -6,6 +6,7 @@ Every session is encrypted between the client and the device's agent, so AWS's s
 
 ## Where to start
 
-| Your task          | Guide                             |
-| ------------------ | --------------------------------- |
-| Work on zae-tunnel | [Develop and release](develop.md) |
+| Your task                      | Guide                                   |
+| ------------------------------ | --------------------------------------- |
+| Look up a command or an option | [Reference: commands](reference/cli.md) |
+| Work on zae-tunnel             | [Develop and release](develop.md)       |
