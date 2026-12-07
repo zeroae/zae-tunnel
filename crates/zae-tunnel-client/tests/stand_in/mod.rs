@@ -627,7 +627,13 @@ impl State {
                 }
                 service["added"] = json!("elsewhere");
                 let services = tunnel["services"].as_array_mut().unwrap();
-                services.push(service);
+                // Another target, or none, takes the place of the one it had.
+                if asked["change"] != "add" {
+                    services.retain(|it| it["name"] != asked["name"]);
+                }
+                if asked["change"] != "remove" {
+                    services.push(service);
+                }
                 services.sort_by_key(|it| it["name"].as_str().unwrap().to_owned());
             }
             asked["answer"] = answered;

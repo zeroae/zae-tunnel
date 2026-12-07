@@ -33,8 +33,9 @@
 //!   `zae-tunnel show` gives a tunnel's services.
 //! - `zae-tunnel service allow [BROKER/]TUNNEL TARGET` lets the tunnel's owner add a service
 //!   to that target from elsewhere, through the tunnel's broker, and `service disallow`
-//!   lets them no more. The list is empty until a person at the device allows a target, and
-//!   is changed on the device alone. `show` gives it.
+//!   lets them no more, and removes the services from elsewhere that lead to it, which the
+//!   agent stops serving at its next look. The list is empty until a person at the device
+//!   allows a target, and is changed on the device alone. `show` gives it.
 //! - `zae-tunnel service set [BROKER/]TUNNEL NAME --plain-access <on|off>` turns plain
 //!   access to a service on or off, with a target too or alone. **Plain access skips the
 //!   encryption and the grant**, as below.
@@ -162,6 +163,14 @@
 //!   plain access; elsewhere it says that plain access is known at the device alone.
 //! - `--json` makes `list`, `show` and `auth whoami` print one JSON document on their
 //!   standard output, and nothing else there. No other command takes it.
+//! - `zae-tunnel service add [BROKER/]TUNNEL NAME TARGET`, `service set [BROKER/]TUNNEL NAME
+//!   TARGET` and `service remove [BROKER/]TUNNEL NAME`, on any machine but the tunnel's
+//!   device, ask its broker for the change as the person signed in, and the device decides:
+//!   it adds a service only to a target that a person at it allowed, changes one only to
+//!   such a target, and changes or removes only a service that was added from elsewhere.
+//!   Each waits up to 25 seconds for the device's answer, and says that the device took it,
+//!   that it refused it and why, or that it takes it up when it is next online. Plain access
+//!   is refused before the broker is asked: it is set at the device alone.
 //! - `zae-tunnel delete [BROKER/]TUNNEL`, on any machine but the tunnel's device, asks its
 //!   broker to remove a tunnel of the person's. Its sessions end at once, its device can
 //!   serve it no more and stops, and its name is free. A tunnel whose code no device has
@@ -216,7 +225,7 @@
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
 //!
-//! And one for tests of `service add` from elsewhere:
+//! And one for tests of the `service` commands from elsewhere:
 //!
 //! - `ZAE_TUNNEL_PATIENCE` is for how many seconds it waits for the device's answer, in
 //!   place of 25.

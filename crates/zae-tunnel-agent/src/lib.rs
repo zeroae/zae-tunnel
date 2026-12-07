@@ -44,7 +44,7 @@ pub use key::{NodeKey, NotAKey};
 pub use register::{RegisterError, register};
 pub use remote::{NotThisMachine, Remote};
 pub use server::{Server, Started};
-pub use services::{OwnList, OwnListError};
+pub use services::{Disallowed, OwnList, OwnListError};
 pub use serving::{Served, Serving};
 pub use tunnels::{FindError, Kept, Registration, Tunnels};
 pub use unregister::{UnregisterError, Unregistered, unregister};
