@@ -781,6 +781,32 @@ test("every pull request builds the handbook strictly and keeps the built site",
   });
 });
 
+test("every pull request runs the versioning script on a branch it throws away, and pushes nothing", () => {
+  const { handbook } = parse(read(".github/workflows/checks.yml")).jobs;
+  const steps = handbook.steps;
+  const build = steps.findIndex(
+    ({ run }) => run === "scripts/build-handbook.sh",
+  );
+  const versions = steps.findIndex(
+    ({ run }) => run === "scripts/test-handbook-versions.sh",
+  );
+  assert.ok(versions > build, "the job does not run the versioning's test");
+  // The test pushes only to a repository of its own (#190, decision 28).
+  assert.match(
+    read("scripts/test-handbook-versions.sh"),
+    /"\$venv\/bin\/python" "\$root\/scripts\/test_version_handbook\.py"\n$/,
+  );
+  // With no credential kept, the job cannot push to the repository.
+  const checkout = steps.find(({ uses }) =>
+    uses?.startsWith("actions/checkout@"),
+  );
+  assert.equal(checkout.with["persist-credentials"], false);
+  assert.ok(
+    !JSON.stringify(steps).includes("gh-pages"),
+    "a step names gh-pages",
+  );
+});
+
 test("the examples' run has the Python package that the build made, and runs its example", () => {
   const { build } = examplesRun().jobs;
   const built = steps(build);
