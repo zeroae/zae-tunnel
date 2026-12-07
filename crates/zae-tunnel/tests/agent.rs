@@ -1778,7 +1778,6 @@ async fn agent_status_with_no_agent_running_lists_what_is_registered_here_by_ful
     assert_eq!(aws.state().asked.len(), asked);
 }
 
-/// Waits until `agent status` says this, which it does after the agent's next look.
 /// What `agent status` says once it says what is looked for.
 async fn status_when(aws: &Aws, home: &Path, looked_for: impl Fn(&str) -> bool) -> String {
     let mut said = status(aws, home).await;
@@ -1792,6 +1791,7 @@ async fn status_when(aws: &Aws, home: &Path, looked_for: impl Fn(&str) -> bool) 
     said
 }
 
+/// Waits until `agent status` says this, which it does after the agent's next look.
 async fn status_until(aws: &Aws, home: &Path, expected: &str) {
     let mut said = String::new();
     let found = timeout(Duration::from_secs(20), async {
