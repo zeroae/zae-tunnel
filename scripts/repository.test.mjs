@@ -822,10 +822,14 @@ test("every pull request builds the handbook strictly and keeps the built site",
   // MkDocs only notes a link into a folder the site leaves out; the hook makes the
   // strict build fail on it, and a hook that mkdocs.yml stops naming does nothing.
   // MkDocs takes a hook's path from mkdocs.yml's folder, the repository's root.
+  const { hooks } = parse(read("mkdocs.yml"));
   assert.ok(
-    parse(read("mkdocs.yml")).hooks?.some(
-      (hook) => resolve(root, hook) === join(root, "scripts/handbook_hooks.py"),
-    ),
+    Array.isArray(hooks) &&
+      hooks.some(
+        (hook) =>
+          typeof hook === "string" &&
+          resolve(root, hook) === join(root, "scripts/handbook_hooks.py"),
+      ),
     "mkdocs.yml names no hook scripts/handbook_hooks.py",
   );
 
