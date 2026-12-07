@@ -7,7 +7,7 @@ use std::{net::IpAddr, time::SystemTime};
 use http::{Request, Response, StatusCode, header};
 use serde_json::{Value, json};
 use zae_tunnel_core::{grant::Keys, session::Frame};
-use zae_tunnel_native::{Broker, Http, Watch, WebSocket, ask_for_websocket};
+use zae_tunnel_native::{Broker, DOCUMENT, Http, Watch, WebSocket, ask_for_websocket, confirmed};
 use zae_tunnel_types::{Deregistration, Reported, TunnelReport};
 
 use crate::{
@@ -160,6 +160,26 @@ impl Remote {
             return Err(refusal(&answer));
         }
         Ok(answer)
+    }
+
+    /// Those of `addresses`, as `broker` gives them, that are its own: each whose metadata
+    /// document lists it back, as [`confirmed`] checks it.
+    pub(crate) async fn confirmed(&self, broker: &Broker, addresses: &[String]) -> Vec<String> {
+        confirmed(broker.as_str(), addresses, |at| self.document(at)).await
+    }
+
+    /// The metadata document served at a broker's address. A stand-in, in place of every
+    /// address, is told which one by the host asked for.
+    async fn document(&self, at: Broker) -> Option<Vec<u8>> {
+        let request = match &self.address {
+            Some(address) => {
+                let host = at.as_str().split_once("://").map(|(_, host)| host)?;
+                Request::get(format!("{address}{DOCUMENT}")).header(header::HOST, host)
+            }
+            None => Request::get(at.join(DOCUMENT)),
+        };
+        let answer = self.exchange(whole(request, Vec::new()).ok()?).await.ok()?;
+        (answer.status() == StatusCode::OK).then(|| answer.into_body())
     }
 
     /// The keys that a broker signs grants with now, which are no secret.
