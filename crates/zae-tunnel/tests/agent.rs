@@ -2213,10 +2213,8 @@ async fn a_saved_listener_whose_port_is_taken_is_tried_again_and_sends_at_its_ca
     let began = tokio::time::Instant::now();
     let report = sunk(sink, 300_000).await;
     assert!(report.starts_with("300000 "), "{report}");
-    // As 300,000 bytes take at 200,000 a second, but for those that go at once, as
-    // `connect --rate-cap` is held in the program's tests.
     let took = began.elapsed();
-    assert!(took > Duration::from_millis(1350), "{took:?}");
+    assert!(took > ends::least_at_the_cap(300_000, 200_000), "{took:?}");
     assert_eq!(ends.state().asked.len(), 1);
 }
 

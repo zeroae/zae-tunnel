@@ -2356,10 +2356,9 @@ async fn connect_sends_at_the_cap_it_is_told_over_all_its_ports() {
     for report in [sink, drain] {
         assert!(report.starts_with("150000 "), "{report}");
     }
-    // As 300,000 bytes take at 200,000 a second, but for those that go at once: the cap
-    // is the session's, which both ports share.
+    // The cap is the session's, which both ports share.
     let took = began.elapsed();
-    assert!(took > Duration::from_millis(1350), "{took:?}");
+    assert!(took > ends::least_at_the_cap(300_000, 200_000), "{took:?}");
     assert_eq!(ends.state().asked.len(), 1);
 }
 
