@@ -133,6 +133,10 @@ pub struct Inner {
     asks: Vec<Value>,
     /// The agent's answers to them, as it reported them, in order.
     pub answers: Vec<Value>,
+    /// The metadata document served at each address of a broker, by the address's host:
+    /// the addresses it lists, or none where it never answers. At a host not here, there
+    /// is none, and the stand-in answers 404.
+    documents: HashMap<String, Option<Vec<String>>>,
     replayed: HashSet<usize>,
     /// The public key and the fingerprint of each node.
     nodes: HashMap<String, (String, String)>,
@@ -238,6 +242,20 @@ impl Aws {
         self.state().addresses = Some(addresses.iter().map(|it| it.to_string()).collect());
     }
 
+    /// Serves at `address`, as a broker's metadata document, one that lists `addresses`
+    /// as the broker's.
+    pub fn document_at(&self, address: &str, addresses: &[&str]) {
+        let addresses = addresses.iter().map(|it| it.to_string()).collect();
+        self.state()
+            .documents
+            .insert(host(address), Some(addresses));
+    }
+
+    /// Never answers a request for the metadata document at `address`.
+    pub fn silent_document_at(&self, address: &str) {
+        self.state().documents.insert(host(address), None);
+    }
+
     /// Hands the agent this, as the tunnel's owner asked it, in the answer to each report
     /// until the agent answers it.
     pub fn ask(&self, asked: Value) {
@@ -330,8 +348,42 @@ fn read(name: &str) -> Vec<Recorded> {
     recorded.into_iter().map(|(_, exchange)| exchange).collect()
 }
 
+/// The host of an address, as a request to it names it.
+fn host(address: &str) -> String {
+    let host = address.split_once("://").map_or(address, |(_, host)| host);
+    host.trim_end_matches('/').to_owned()
+}
+
+/// A broker's metadata document, as the address of the request's host serves it. It is
+/// the broker's own, so nothing of it is recorded from AWS.
+async fn document(shared: &Shared, parts: &Parts) -> Response {
+    let host = parts.headers.get("host").and_then(|it| it.to_str().ok());
+    let host = host.unwrap_or_default().to_owned();
+    let served = {
+        let mut state = shared.state.lock().unwrap();
+        state.asked.push(Asked {
+            what: format!("GET zae-tunnel at {host}"),
+            node: String::new(),
+            headers: parts.headers.clone(),
+            body: Value::Null,
+        });
+        state.documents.get(&host).cloned()
+    };
+    match served {
+        Some(Some(addresses)) => {
+            let document = json!({"addresses": addresses}).to_string();
+            ([("content-type", "application/json")], document).into_response()
+        }
+        Some(None) => std::future::pending().await,
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let (mut parts, body) = request.into_parts();
+    if parts.uri.path() == "/.well-known/zae-tunnel" {
+        return document(&shared, &parts).await;
+    }
     let body = body.collect().await.unwrap().to_bytes().to_vec();
     let target = parts.headers.get("x-amz-target");
     let what = match target.and_then(|it| it.to_str().ok()?.split_once('.')) {

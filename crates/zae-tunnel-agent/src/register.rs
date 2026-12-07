@@ -45,10 +45,10 @@ pub async fn register(
         return Err(RegisterError::Malformed);
     }
     // What the agent will call is never reached without TLS.
-    match Broker::parse(&code.broker) {
-        Ok(broker) if !broker.is_this_machine() => {}
+    let broker = match Broker::parse(&code.broker) {
+        Ok(broker) if !broker.is_this_machine() => broker,
         _ => return Err(RegisterError::Malformed),
-    }
+    };
     match tunnels.read(&code.tunnel) {
         Ok(None) => {}
         Ok(Some(_)) => return Err(RegisterError::Already),
@@ -100,9 +100,11 @@ pub async fn register(
         }
     }
     place.keep(&registration).map_err(RegisterError::Lost)?;
-    // Those that cannot be kept come with the agent's first report.
-    if !code.addresses.is_empty() {
-        let _ = tunnels.keep_addresses(&registration.tunnel, &code.addresses);
+    // Those that cannot be kept come with the agent's first report. Only those whose own
+    // document lists the broker back are its own.
+    let addresses = remote.confirmed(&broker, &code.addresses).await;
+    if !addresses.is_empty() {
+        let _ = tunnels.keep_addresses(&registration.tunnel, &addresses);
     }
     Ok(registration)
 }

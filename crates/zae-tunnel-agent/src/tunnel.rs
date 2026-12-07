@@ -252,7 +252,7 @@ impl Tunnel {
                     // A broker of an earlier release names none.
                     if !answer.addresses.is_empty()
                         && addresses.as_ref() != Some(&answer.addresses)
-                        && self.node.keep_addresses(&answer.addresses).is_ok()
+                        && self.node.keep_addresses(&answer.addresses).await.is_ok()
                     {
                         addresses = Some(answer.addresses);
                     }

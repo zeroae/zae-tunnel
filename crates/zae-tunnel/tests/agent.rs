@@ -17,7 +17,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use ends::Ends;
@@ -31,6 +31,7 @@ use tokio::{
     time::timeout,
 };
 use zae_tunnel_agent::Lock;
+use zae_tunnel_native::CONFIRMING;
 
 const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
 
@@ -1943,6 +1944,11 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let aws_own = "https://abcde12345.execute-api.us-east-1.amazonaws.com";
+    // Each address serves the broker's document, which lists them all.
+    let all = ["https://broker.example", aws_own, "https://tunnel.example"];
+    for address in &all[1..] {
+        aws.document_at(address, &all);
+    }
     let mut code = code(TUNNEL, "desk");
     code.addresses = vec!["https://broker.example".into(), aws_own.into()];
     let input = format!("{}\n", code.secret());
@@ -1950,8 +1956,7 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     assert!(run.succeeded, "{run:?}");
 
     // Under the host it was registered through, whatever it is named by.
-    let shown = "broker.example/desk  registered on this machine, its state unknown\n  \
-                 no services\nTargets its owner may add a service to from elsewhere: none\n";
+    let shown = SHOWN_DESK;
     for name in [
         "desk",
         "broker.example/desk",
@@ -1968,7 +1973,7 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     assert!(!unknown.succeeded, "{unknown:?}");
 
     // One that the broker names since is known once the agent reports to it.
-    aws.broker_addresses(&["https://broker.example", aws_own, "https://tunnel.example"]);
+    aws.broker_addresses(&all);
     let mut agent = Agent::start(&aws, home);
     agent.until("desk: online").await;
     aws.until("it is reported", |state| {
@@ -1991,6 +1996,155 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     assert_eq!(
         listed.stdout,
         "  broker.example/desk  registered on this machine, its state unknown\n    no services\n"
+    );
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+/// What `show` says of a tunnel registered here under `broker.example`, whatever it is
+/// named by.
+const SHOWN_DESK: &str = "broker.example/desk  registered on this machine, its state unknown\n  \
+                          no services\nTargets its owner may add a service to from elsewhere: none\n";
+
+#[tokio::test]
+async fn a_device_keeps_an_address_its_code_gives_only_where_that_address_lists_its_broker() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    // An address of the broker, whose own document lists it back; another broker's, whose
+    // document lists that broker alone; and one that serves no document.
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.document_at("https://tunnel.example", &own);
+    aws.document_at("https://other.example", &["https://other.example"]);
+    let mut code = code(TUNNEL, "desk");
+    let named = [&own[..], &["https://other.example", "https://none.example"]].concat();
+    code.addresses = named.iter().map(|it| it.to_string()).collect();
+    let input = format!("{}\n", code.secret());
+
+    let run = with_input(program(&aws, home, &["create"]), &input).await;
+
+    assert!(run.succeeded, "{run:?}");
+    let known = command(&aws, home, &["show", "tunnel.example/desk"]).await;
+    assert!(known.succeeded, "{known:?}");
+    assert_eq!(known.stdout, SHOWN_DESK);
+    // A name under an address whose document does not list the broker is not its tunnel.
+    for claimed in ["other.example/desk", "none.example/desk"] {
+        let run = command(&aws, home, &["show", claimed]).await;
+        assert!(!run.succeeded, "{claimed}: {run:?}");
+        assert!(
+            !run.stdout.contains("broker.example/desk"),
+            "{claimed}: {run:?}"
+        );
+    }
+    aws.assert_as_recorded();
+}
+
+/// Waits until `show` knows a name, as it does once the agent has kept an address.
+async fn until_shown(aws: &Aws, home: &Path, name: &str) -> Run {
+    let shown = timeout(Duration::from_secs(20), async {
+        loop {
+            let run = command(aws, home, &["show", name]).await;
+            if run.succeeded {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    shown.await.expect("the address is never known")
+}
+
+#[tokio::test]
+async fn a_device_keeps_an_address_a_report_is_answered_with_only_where_it_lists_its_broker() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert!(register(&aws, home, TUNNEL, "desk").await.succeeded);
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.document_at("https://tunnel.example", &own);
+    aws.document_at("https://other.example", &["https://other.example"]);
+    let named = [&own[..], &["https://other.example", "https://none.example"]].concat();
+    aws.broker_addresses(&named);
+
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+
+    let known = until_shown(&aws, home, "tunnel.example/desk").await;
+    assert_eq!(known.stdout, SHOWN_DESK);
+    // Kept with it, in one write, were those that are the broker's, and no other.
+    for claimed in ["other.example/desk", "none.example/desk"] {
+        let run = command(&aws, home, &["show", claimed]).await;
+        assert!(!run.succeeded, "{claimed}: {run:?}");
+        assert!(
+            !run.stdout.contains("broker.example/desk"),
+            "{claimed}: {run:?}"
+        );
+    }
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn an_address_that_never_answers_holds_up_a_registration_and_a_report_only_briefly() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.document_at("https://tunnel.example", &own);
+    // A retired address that still takes a request, and never answers it.
+    let silent = "https://silent.example";
+    aws.silent_document_at(silent);
+    let mut code = code(TUNNEL, "desk");
+    code.addresses = [&own[..], &[silent]]
+        .concat()
+        .iter()
+        .map(|it| it.to_string())
+        .collect();
+    let input = format!("{}\n", code.secret());
+    let started = Instant::now();
+
+    let run = with_input(program(&aws, home, &["create"]), &input).await;
+
+    // The registration waits once for the silent address, at most CONFIRMING, since the
+    // addresses are read side by side; the rest, the program's start and its calls to the
+    // stand-in on loopback, about 0.4 s: it ran in 3.45 s and 3.34 s. One CONFIRMING more
+    // is the margin.
+    let took = started.elapsed();
+    assert!(run.succeeded, "{run:?}");
+    assert!(took < 2 * CONFIRMING, "{took:?}");
+    assert_eq!(
+        aws.state().asked("GET zae-tunnel at silent.example").len(),
+        1
+    );
+    assert!(
+        command(&aws, home, &["show", "tunnel.example/desk"])
+            .await
+            .succeeded
+    );
+    assert!(
+        !command(&aws, home, &["show", "silent.example/desk"])
+            .await
+            .succeeded
+    );
+
+    // An address that the broker names since is kept after a report, beside the silent one.
+    let later = "https://later.example";
+    aws.document_at(later, &[own[0], later]);
+    aws.broker_addresses(&[own[0], later, silent]);
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+    let reported = |state: &replay::Inner| !state.asked("POST report").is_empty();
+    aws.until("it is reported", reported).await;
+    let started = Instant::now();
+    until_shown(&aws, home, "later.example/desk").await;
+    // As above: one CONFIRMING for the silent address, and the rest is a run of `show`
+    // every 50 ms until one knows the address: this took 3.05 s and 3.09 s. One
+    // CONFIRMING more is the margin.
+    let took = started.elapsed();
+    assert!(took < 2 * CONFIRMING, "{took:?}");
+    assert!(
+        !command(&aws, home, &["show", "silent.example/desk"])
+            .await
+            .succeeded
     );
     agent.program.kill().await.unwrap();
     aws.assert_as_recorded();
