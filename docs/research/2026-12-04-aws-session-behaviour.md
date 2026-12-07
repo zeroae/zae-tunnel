@@ -52,7 +52,7 @@ And the session's client keeps working.
 
 **Beyond AWS's documentation.** `RequestManagedInstanceRoleToken` is the agent's own call, and AWS's [list of actions](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_Operations.html) does not have it: what it answers is known only from AWS's agent and from measuring.
 
-**Relied on by** the agent's `NODE_UNKNOWN` (`crates/zae-tunnel-agent/src/node.rs`): that answer means AWS no longer knows the node, so `unregister` removes the box's keys and `run` names `zae-tunnel unregister`.
+**Relied on by** the agent's `NODE_UNKNOWN` (`crates/zae-tunnel-agent/src/node.rs`): that answer means AWS no longer knows the node, so `unregister` removes the box's keys and `run` names `zae-tunnel unregister`. Since 2026-12-07 (#178), `run` also removes the box's keys once AWS has given that answer at every attempt for `DEREGISTERED` (`crates/zae-tunnel-agent/src/agent.rs`), and for no other answer (`crates/zae-tunnel-agent/src/tunnel.rs`).
 
 ## 6. AWS can ask a node for another key, and no source says when, or what becomes of a node that does not answer
 

@@ -21,7 +21,9 @@ use zae_tunnel_native::{
 use zae_tunnel_types::{Answered, Asked, Services, TunnelName, TunnelReport};
 
 use crate::{
-    AGENT_VERSION, Error, Event, Report, Settings, asked,
+    AGENT_VERSION, Error, Event, Report, Settings,
+    agent::Removal,
+    asked,
     clock::{Backoff, Moment, wait},
     error::words,
     node::{Node, platform},
@@ -104,17 +106,18 @@ impl Tunnel {
         }
     }
 
-    /// Runs it until `stop` says so, or its other end is gone. `removed` says that its
-    /// owner removed it through its broker, and it runs on until it is stopped.
+    /// Runs it until `stop` says so, or its other end is gone. `removed` says why its
+    /// registration is to go from this machine, once it is, and it runs on until it is
+    /// stopped.
     pub(crate) async fn run(
         self: Arc<Tunnel>,
         mut stop: watch::Receiver<bool>,
-        removed: watch::Sender<bool>,
+        removed: watch::Sender<Option<Removal>>,
     ) {
         let mut sessions = Sessions::default();
         let beat = async {
-            self.beat().await;
-            removed.send_replace(true);
+            let removal = self.beat().await;
+            removed.send_replace(Some(removal));
             std::future::pending().await
         };
         tokio::select! {
@@ -125,8 +128,9 @@ impl Tunnel {
     }
 
     /// Says from time to time that the device is there, until its broker says that the
-    /// tunnel was removed.
-    async fn beat(&self) {
+    /// tunnel was removed, or AWS has refused its node as deregistered at every attempt for
+    /// the time that the settings give, and says which.
+    async fn beat(&self) -> Removal {
         let mut backoff = Backoff::new(self.settings.retry);
         let mut unknown = false;
         loop {
@@ -139,12 +143,21 @@ impl Tunnel {
                     self.beaten.send_replace(true);
                     self.settings.heartbeat
                 }
-                Err(error) if self.removed(error).await => return,
+                Err(error) if self.removed(error).await => return Removal::ThroughBroker,
                 Err(error) => backoff.next(self.settings.longest(error)),
             };
             self.know(|state| state.heartbeat = Some(beat));
             if unknown && !was_unknown {
-                self.say(Event::NodeUnknown(self.called.clone()));
+                self.say(Event::NodeUnknown {
+                    called: self.called.clone(),
+                    within: self.settings.deregistered,
+                });
+            }
+            // Only for AWS's refusal of a deregistered node, which leaves the device no way to
+            // ask its broker (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 5).
+            let unknown_for = self.node.unknown_for().filter(|_| unknown);
+            if unknown_for.is_some_and(|time| time >= self.settings.deregistered) {
+                return Removal::NodeUnknown;
             }
             for settled in self.node.settled() {
                 self.say(settled);

@@ -17,7 +17,9 @@
 //!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
 //!   says so, and removes its keys. A node that AWS no longer knows at all, as after its
 //!   owner removed the tunnel while the agent was stopped, cannot ask the broker: the
-//!   agent says so and names `zae-tunnel delete` for it, and keeps trying.
+//!   agent says so and names `zae-tunnel delete` for it, and keeps trying. Once AWS has
+//!   refused the node so at every attempt for 10 minutes, the agent removes its keys, as
+//!   `delete` does there, and says so; one refusal alone removes nothing.
 //! - `zae-tunnel delete [BROKER/]TUNNEL`, on the device that the tunnel is registered on,
 //!   tells its broker with the device's own key, which ends its sessions and frees its
 //!   name, and then removes its keys. The agent that runs it stops serving it within
@@ -248,7 +250,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Five more are for tests of the agent, with `create` and `agent run`:
+//! Six more are for tests of the agent, with `create` and `agent run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -258,6 +260,9 @@
 //!   heard before the agent ends the session, in place of 22 minutes.
 //! - `ZAE_TUNNEL_IDLE` is for how many seconds a saved listener's session is kept after its
 //!   last stream, in place of 30 minutes.
+//! - `ZAE_TUNNEL_DEREGISTERED` is for how many seconds AWS refuses a tunnel's node as
+//!   deregistered, at every attempt, before the agent removes the tunnel's keys, in place
+//!   of 10 minutes.
 //! - `ZAE_TUNNEL_NEW_KEY`, set to `1`, makes each tunnel's node change its key once as
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
@@ -302,6 +307,7 @@ const RECORD: &str = "ZAE_TUNNEL_RECORD";
 const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
 const IDLE: &str = "ZAE_TUNNEL_IDLE";
 const NEW_KEY: &str = "ZAE_TUNNEL_NEW_KEY";
+const DEREGISTERED: &str = "ZAE_TUNNEL_DEREGISTERED";
 
 /// The machine's configuration, in the configuration folder.
 const CONFIGURATION: &str = "agent.json";
@@ -564,6 +570,7 @@ async fn run_tunnels(
     let remote = remote()?;
     let unheard = seconds(UNHEARD)?;
     let idle_limit = seconds(IDLE)?.unwrap_or(agent::listening::IDLE_LIMIT);
+    let deregistered = seconds(DEREGISTERED)?;
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
@@ -573,6 +580,7 @@ async fn run_tunnels(
         ..Settings::default()
     };
     settings.tunnel.away = unheard.unwrap_or(settings.tunnel.away);
+    settings.deregistered = deregistered.unwrap_or(settings.deregistered);
     settings.new_key = variable(NEW_KEY).is_some_and(|value| value == "1");
     agent::status::forget(folder);
     let serving = settings.serving.subscribe();
