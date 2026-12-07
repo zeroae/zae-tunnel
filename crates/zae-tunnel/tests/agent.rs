@@ -1173,10 +1173,19 @@ async fn service_set_refuses_a_name_the_tunnel_has_not_and_a_call_that_changes_n
     for arguments in [
         &["set", "home", "web", "--plain-access"][..],
         &["set", "home", "web", "--plain-access", "yes"],
-        &["add", "home", "db", "5432", "--plain-access", "on"],
     ] {
         refused(&aws, home, arguments).await;
     }
+    assert_eq!(
+        refused(
+            &aws,
+            home,
+            &["add", "home", "db", "5432", "--plain-access", "on"]
+        )
+        .await,
+        "service add sets no plain access, and nothing is changed: add the service, then \
+         zae-tunnel service set broker.example/home db --plain-access on\n"
+    );
 
     assert_eq!(show(&aws, home, "home").await, web);
 }
@@ -1338,17 +1347,26 @@ async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_
     let none = "no tunnel named shed is registered on this machine, and you are signed in to \
                 no broker\nTo sign in: zae-tunnel auth login BROKER\n";
     let elsewhere = "third.example/home is not registered on this machine: its services are \
-                     added, set and removed on the device it is registered on\n";
+                     set and removed on the device it is registered on\n";
     for (tunnel, why) in [("shed", none), ("third.example/home", elsewhere)] {
         for arguments in [
-            &["add", tunnel, "web", "8080"][..],
-            &["set", tunnel, "web", "8080"],
+            &["set", tunnel, "web", "8080"][..],
             &["set", tunnel, "web", "--plain-access", "on"],
             &["remove", tunnel, "web"],
         ] {
             assert_eq!(refused(&aws, home, arguments).await, why, "{arguments:?}");
         }
     }
+    assert_eq!(
+        refused(&aws, home, &["add", "shed", "web", "8080"]).await,
+        none
+    );
+    // One registered elsewhere is asked of its broker, as the person signed in there.
+    assert_eq!(
+        refused(&aws, home, &["add", "third.example/home", "web", "8080"]).await,
+        "sign-in needed: not signed in to https://third.example\n\
+         To sign in: zae-tunnel auth login third.example\n"
+    );
     // A device asks nobody for any of it.
     assert_eq!(aws.state().asked.len(), asked);
 }

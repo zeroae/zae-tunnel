@@ -215,6 +215,11 @@
 //! - `ZAE_TUNNEL_NEW_KEY`, set to `1`, makes each tunnel's node change its key once as
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
+//!
+//! And one for tests of `service add` from elsewhere:
+//!
+//! - `ZAE_TUNNEL_PATIENCE` is for how many seconds it waits for the device's answer, in
+//!   place of 25.
 
 mod agent;
 mod auth;

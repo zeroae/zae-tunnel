@@ -789,22 +789,21 @@ async fn a_service_command_where_the_tunnel_is_not_registered_says_so_and_asks_n
 
     // The default broker's desk, which is registered on another machine.
     for arguments in [
-        &["service", "add", "desk", "ssh", "22"][..],
-        &["service", "set", "desk", "web", "8081"],
+        &["service", "set", "desk", "web", "8081"][..],
         &["service", "set", "desk", "web", "--plain-access", "on"],
         &["service", "remove", "desk", "web"],
     ] {
         assert_eq!(
             refused(home.path(), arguments).await,
             format!(
-                "{url}/desk is not registered on this machine: its services are added, set and \
+                "{url}/desk is not registered on this machine: its services are set and \
                  removed on the device it is registered on\n"
             ),
             "{arguments:?}"
         );
     }
     // A bare name is the default broker's, though a tunnel of that name is registered here.
-    let bare = refused(home.path(), &["service", "add", "shed", "ssh", "22"]).await;
+    let bare = refused(home.path(), &["service", "set", "shed", "ssh", "22"]).await;
     assert!(
         bare.starts_with(&format!("{url}/shed is not registered on this machine")),
         "{bare}"
@@ -819,6 +818,127 @@ async fn a_service_command_where_the_tunnel_is_not_registered_says_so_and_asks_n
         full,
         "Added ssh to broker.example/shed on this machine, to 127.0.0.1:22.\n\
          To serve it: zae-tunnel agent run\n"
+    );
+    assert_eq!(work.state().asked.len(), asked);
+}
+
+/// What the device answers, as the broker lists it.
+fn refusal(refusal: &str, reason: &str) -> serde_json::Value {
+    json!({"outcome": "refused", "refusal": refusal, "reason": reason})
+}
+
+#[tokio::test]
+async fn service_add_from_elsewhere_asks_the_broker_and_says_what_the_device_did() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    work.state().device_answers = vec![
+        json!({"outcome": "taken"}),
+        refusal(
+            "not_allowed",
+            "127.0.0.1:5432 is not a target that the device allows to be added from elsewhere",
+        ),
+        refusal(
+            "name_taken",
+            "the tunnel has a service web already, set on the device",
+        ),
+    ];
+
+    let taken = run(home.path(), &["service", "add", "desk", "ssh", "22"]).await;
+    let not_allowed = run(home.path(), &["service", "add", "desk", "db", "5432"]).await;
+    let name_taken = run(home.path(), &["service", "add", "desk", "web", "8081"]).await;
+
+    assert!(taken.succeeded, "{taken:?}");
+    assert_eq!(
+        taken.stdout,
+        format!("Asked {url} to add ssh to {url}/desk, to 127.0.0.1:22, and its device took it.\n")
+    );
+    assert!(!not_allowed.succeeded, "{not_allowed:?}");
+    assert_eq!(
+        not_allowed.stderr,
+        format!(
+            "Asked {url} to add db to {url}/desk, to 127.0.0.1:5432, and its device refused it: \
+             127.0.0.1:5432 is not a target that the device allows to be added from elsewhere\n\
+             To allow it, at the device: zae-tunnel service allow {url}/desk 127.0.0.1:5432\n"
+        )
+    );
+    assert!(!name_taken.succeeded, "{name_taken:?}");
+    assert_eq!(
+        name_taken.stderr,
+        format!(
+            "Asked {url} to add web to {url}/desk, to 127.0.0.1:8081, and its device refused it: \
+             the tunnel has a service web already, set on the device\n"
+        )
+    );
+    let asked = work.state().service_requests.clone();
+    assert_eq!(
+        asked,
+        [
+            json!({"tunnel": "desk", "change": "add", "name": "ssh", "host": "127.0.0.1", "port": 22}),
+            json!({"tunnel": "desk", "change": "add", "name": "db", "host": "127.0.0.1", "port": 5432}),
+            json!({"tunnel": "desk", "change": "add", "name": "web", "host": "127.0.0.1", "port": 8081}),
+        ]
+    );
+    // `show` says where each was added.
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert!(
+        shown.contains("\n  ssh  127.0.0.1:22  added from elsewhere\n  web  127.0.0.1:8080\n"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn service_add_from_elsewhere_says_a_device_that_does_not_answer_takes_it_up_later() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    let mut program = program(home.path(), &["service", "add", "desk", "ssh", "22"]);
+    program.env("ZAE_TUNNEL_PATIENCE", "1");
+
+    let output = timeout(Duration::from_secs(20), program.output()).await;
+
+    let output = output.unwrap().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Asked {url} to add ssh to {url}/desk, to 127.0.0.1:22. Its device has not \
+             answered: it takes it up when it is next online, and zae-tunnel show {url}/desk \
+             says what it answered.\n"
+        )
+    );
+    assert_eq!(work.state().service_requests.len(), 1);
+}
+
+#[tokio::test]
+async fn service_add_with_plain_access_from_elsewhere_is_refused_before_the_broker_is_asked() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    let asked = work.state().asked.len();
+
+    let plain = refused(
+        home.path(),
+        &[
+            "service",
+            "add",
+            "desk",
+            "ssh",
+            "22",
+            "--plain-access",
+            "on",
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        plain,
+        format!(
+            "{url}/desk is not registered on this machine: plain access is set at the device it \
+             is registered on alone, and nothing was asked of its broker\n\
+             At the device, once it has the service: zae-tunnel service set {url}/desk ssh \
+             --plain-access on\n"
+        )
     );
     assert_eq!(work.state().asked.len(), asked);
 }
