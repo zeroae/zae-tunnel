@@ -56,6 +56,22 @@ A pull request's run keeps the built site as its artifact, `zae-tunnel-handbook`
 
 A new page gets an entry in the navigation, `nav` in `mkdocs.yml`, and a row in the home page's table. The ADRs, the notes for agents and the research notes stay off the site, so a page that rests on one of them links to it at the repository. A relative link to one would lead nowhere on the site, and the build does not catch it: MkDocs 1.6.1 notes such a link without a warning, so even the strict build passes.
 
+### Render a diagram
+
+A diagram is a Mermaid source in `docs/assets/diagrams/`, `<name>.mmd`, rendered in a light theme, `<name>.svg`, and a dark one, `<name>-dark.svg`. Every colour comes from the diagrams' palette, `palette.json`: a source and the diagrams' theme, `theme.json`, name a colour as `{token}`, as in `classDef zone fill:{zone-fill},stroke:{zone-stroke}` or `rect {band-request}`, and the script stops on any other colour. AWS's icons, named as `logos:aws-lambda`, keep their own colours in both themes. After you edit a source, render both themes again from the checkout's root:
+
+```sh
+python3 scripts/render-diagrams.py
+```
+
+Rendering takes Node, a Chromium that Puppeteer can launch, and the network: `npx` fetches Mermaid's command line, at the version the script pins, and Mermaid fetches the pack of icons, by a URL with its version, and draws each icon into the rendering. Set `PUPPETEER_EXECUTABLE_PATH` to use a Chromium you have, such as Playwright's.
+
+No check renders a diagram, since two renderings of one source differ in a few of their numbers. Each rendering holds the hash of the source it was rendered from, and a test of the scripts, `scripts/diagrams.test.mjs`, fails when a source's hash is not the one its renderings hold, when a source lacks either theme's rendering, when a rendering refers to an address outside itself, and when a page shows one theme of a diagram without the other. A page shows both, each with the suffix that hides it in the other theme:
+
+```markdown
+![What it shows, in words.](assets/diagrams/architecture.svg#gh-light-mode-only)![What it shows, in words.](assets/diagrams/architecture-dark.svg#gh-dark-mode-only)
+```
+
 ## Beside the code
 
 Two pages are for people who work on the repository, and stay beside what they are about:
