@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds the handbook strictly (ADR 0008), into target/handbook/site: a page left out
-# of the navigation, a link to a page that is not there and an anchor that is not
-# there each fail it, as mkdocs.yml asks. The pins of requirements-docs.txt go in a
-# virtual environment of its own, target/handbook/venv, made with the Python given,
-# by default `python3`.
+# of the navigation, a link to a page that is not there, an anchor that is not there
+# and a link into a folder the site leaves out each fail it, as mkdocs.yml asks. The
+# pins of requirements-docs.txt go in a virtual environment of its own,
+# target/handbook/venv, made with the Python given, by default `python3`.
 #
 #   scripts/build-handbook.sh [python]
 set -euo pipefail

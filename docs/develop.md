@@ -46,7 +46,7 @@ The handbook is the Markdown under `docs/`, built by MkDocs with the Material th
 scripts/build-handbook.sh
 ```
 
-The script installs the pins in a virtual environment of its own, `target/handbook/venv`, and writes the site to `target/handbook/site`. The build fails on a page that is missing from the navigation, a link to a page that is not there and an anchor that is not there. To read the pages as you edit them, serve them from that environment and open the address it prints:
+The script installs the pins in a virtual environment of its own, `target/handbook/venv`, and writes the site to `target/handbook/site`. The build fails on a page that is missing from the navigation, a link to a page that is not there, an anchor that is not there and a link into a folder the site leaves out. To read the pages as you edit them, serve them from that environment and open the address it prints:
 
 ```sh
 target/handbook/venv/bin/python -m mkdocs serve
@@ -66,7 +66,7 @@ A pull request shows the page as it now reads beside the change to the help.
 
 ### A new page
 
-A new page gets an entry in the navigation, `nav` in `mkdocs.yml`, and a row in the home page's table. The ADRs, the notes for agents and the research notes stay off the site, so a page that rests on one of them links to it at the repository. A relative link to one would lead nowhere on the site, and the build does not catch it: MkDocs 1.6.1 notes such a link without a warning, so even the strict build passes.
+A new page gets an entry in the navigation, `nav` in `mkdocs.yml`, and a row in the home page's table. The ADRs, the notes for agents and the research notes stay off the site, so a page that rests on one of them links to it at the repository. A relative link to one would lead nowhere on the site, so it fails the build: MkDocs 1.6.1 only notes such a link, and the handbook's hook, `scripts/handbook_hooks.py`, warns of it.
 
 ## Beside the code
 
