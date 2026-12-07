@@ -110,6 +110,7 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
         name: "desk".parse().unwrap(),
         code_expires_in: None,
         services: services(&[("web", "8080")]),
+        asked: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(&registered).unwrap(),
@@ -176,6 +177,8 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         reported: None,
         protocols: Vec::new(),
         removed: false,
+        asked: Vec::new(),
+        asked_version: 0,
     };
     let item = json!({
         "pk": "owner#user:11111111-2222-3333-4444-555555555555",
@@ -394,10 +397,7 @@ fn what_opens_a_resumed_session_is_in_no_debug_print() {
 }
 
 fn service(name: &str, target: &str) -> Service {
-    Service {
-        name: name.parse().unwrap(),
-        target: target.parse().unwrap(),
-    }
+    Service::new(name.parse().unwrap(), target.parse().unwrap())
 }
 
 fn services(all: &[(&str, &str)]) -> Services {

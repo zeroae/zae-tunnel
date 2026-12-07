@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{ServiceName, Services, SessionId, TunnelId, TunnelName, service::copy};
+use crate::{Asked, ServiceName, Services, SessionId, TunnelId, TunnelName, service::copy};
 
 /// Who owns a tunnel. A person is the only kind so far, and its kind is in what is
 /// written of it, so another can come beside it.
@@ -92,6 +92,17 @@ pub struct TunnelRecord {
     /// reported for it, and the item holds its name until the removal is done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
+    /// What its owner asked of its services from elsewhere, the earliest first, and the
+    /// device's answers, at most [`Asked::MOST`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<Asked>,
+    /// How many times `asked` was written, so that two writes of it at once do not lose one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub asked_version: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl TunnelRecord {

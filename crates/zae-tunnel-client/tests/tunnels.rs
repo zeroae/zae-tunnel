@@ -56,10 +56,7 @@ async fn an_owners_tunnels_are_listed_with_their_services() {
     assert!(tunnels[0].services.is_empty());
     assert_eq!(tunnels[1].name.as_str(), "desk");
     assert_eq!(tunnels[1].code_expires_in, None);
-    let web = Service {
-        name: "web".parse().unwrap(),
-        target: "127.0.0.1:8080".parse().unwrap(),
-    };
+    let web = Service::new("web".parse().unwrap(), "127.0.0.1:8080".parse().unwrap());
     let services: Vec<_> = tunnels[1].services.iter().collect();
     assert_eq!(services, [web]);
 }

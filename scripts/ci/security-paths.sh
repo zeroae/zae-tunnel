@@ -37,7 +37,9 @@ usage="usage: security-paths.sh list | controls | dead"
 
 CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 
-# Access decisions: who may register, start, resume, end or remove, and whose a tunnel is.
+# Access decisions: who may register, start, resume, end or remove, and whose a tunnel is;
+# who may ask a device for a service from elsewhere (the broker's asked.rs), and what the
+# device takes of it (the agent's asked.rs).
 # Grants: the broker mints them (sessions.rs) with keys in KMS. The agent's core checks
 # each grant, checks that the client holds the grant's key, and checks the service each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
@@ -59,6 +61,8 @@ access-decisions  crates/zae-tunnel-broker/src/sessions.rs
 access-decisions  crates/zae-tunnel-broker/src/tunnels.rs
 access-decisions  crates/zae-tunnel-broker/src/reports.rs
 access-decisions  crates/zae-tunnel-types/src/record.rs
+access-decisions  crates/zae-tunnel-broker/src/asked.rs
+access-decisions  crates/zae-tunnel-types/src/asked.rs
 
 grants            crates/zae-tunnel-grant/*
 grants            crates/zae-tunnel-broker/src/grant_keys.rs

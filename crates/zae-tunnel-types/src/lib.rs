@@ -2,6 +2,7 @@
 //! form that every side reads. There is no I/O here, and nothing of AWS's SDK, so
 //! the core, the agent, the client and the broker can all hold it.
 
+mod asked;
 mod code;
 mod name;
 mod record;
@@ -10,6 +11,7 @@ mod service;
 mod session;
 mod tunnel;
 
+pub use asked::{Answer, Answered, Asked, AskedOf, Change, Refused, ServiceRequest};
 pub use code::{NotACode, RegistrationCode};
 pub use name::{NotAName, TunnelName};
 pub use record::{
@@ -17,8 +19,8 @@ pub use record::{
 };
 pub use report::{Reported, TunnelReport};
 pub use service::{
-    Host, LocalTarget, NotAHost, NotAServiceName, NotATarget, Service, ServiceName, Services,
-    ServicesError,
+    Added, Host, LocalTarget, NotAHost, NotAServiceName, NotATarget, Service, ServiceName,
+    Services, ServicesError,
 };
 pub use session::{
     FurtherGrant, GrantRequest, KnownSession, ResumedSession, SessionId, SessionRequest,

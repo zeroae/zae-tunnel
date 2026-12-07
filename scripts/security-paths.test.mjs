@@ -34,6 +34,8 @@ const PATHS = [
   ["crates/zae-tunnel-broker/src/tunnels.rs", "access-decisions"],
   ["crates/zae-tunnel-broker/src/reports.rs", "access-decisions"],
   ["crates/zae-tunnel-types/src/record.rs", "access-decisions"],
+  ["crates/zae-tunnel-broker/src/asked.rs", "access-decisions"],
+  ["crates/zae-tunnel-types/src/asked.rs", "access-decisions"],
 
   ["crates/zae-tunnel-grant/src/lib.rs", "grants"],
   ["crates/zae-tunnel-grant/Cargo.toml", "grants"],

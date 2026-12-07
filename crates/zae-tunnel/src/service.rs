@@ -250,10 +250,7 @@ pub async fn run(
 }
 
 fn with(name: &ServiceName, target: &LocalTarget) -> Service {
-    Service {
-        name: name.clone(),
-        target: target.clone(),
-    }
+    Service::new(name.clone(), target.clone())
 }
 
 /// The full name and the id of the tunnel registered here that a person names
@@ -302,7 +299,7 @@ fn plain(tunnels: &Tunnels, id: &TunnelId) -> Result<BTreeSet<ServiceName>, Stri
 
 fn failed(full: &str, error: OwnListError) -> Failed {
     match error {
-        OwnListError::Refused(ServicesError::Taken(Service { name, target })) => {
+        OwnListError::Refused(ServicesError::Taken(Service { name, target, .. })) => {
             Failed::Taken(format!("{full} has a service {name} already, to {target}"))
         }
         OwnListError::Refused(ServicesError::Missing(name)) => {

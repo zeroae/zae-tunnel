@@ -293,10 +293,7 @@ impl Ends {
 
     /// Adds a service, as a command at the device does.
     pub fn add_service(&self, name: &str, target: &str) {
-        let service = Service {
-            name: name.parse().unwrap(),
-            target: target.parse().unwrap(),
-        };
+        let service = Service::new(name.parse().unwrap(), target.parse().unwrap());
         self.list.change(|all| all.add(service)).unwrap();
         self.tell();
     }

@@ -179,6 +179,7 @@ impl Node {
             protocols: PROTOCOLS.to_vec(),
             services,
             sent,
+            answered: Vec::new(),
         };
         let region = &self.registration.region;
         let identity = credentials.identity();

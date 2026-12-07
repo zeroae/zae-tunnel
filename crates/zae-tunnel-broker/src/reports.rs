@@ -91,6 +91,8 @@ impl Reports {
                     lowest_agent_version: self.settings.lowest_agent_version.clone(),
                     // The broker's own, which the handler knows.
                     addresses: Vec::new(),
+                    // What the owner asked, which the handler hands on.
+                    asked: Vec::new(),
                 });
             }
             Err(error) => error,

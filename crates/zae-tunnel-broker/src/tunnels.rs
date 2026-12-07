@@ -119,6 +119,7 @@ impl Tunnels {
                 },
                 name: record.name,
                 services: record.services,
+                asked: record.asked,
             })
         });
         Ok(tunnels.collect())
@@ -274,7 +275,8 @@ impl Tunnels {
         Ok(record.filter(|record| record.id == *id))
     }
 
-    async fn read(&self, key: Key) -> Result<Option<TunnelRecord>, Refusal> {
+    /// The tunnel whose item has this key, read so that what was just written is seen.
+    pub(crate) async fn read(&self, key: Key) -> Result<Option<TunnelRecord>, Refusal> {
         let read = self
             .dynamodb
             .query()
@@ -314,6 +316,8 @@ impl Tunnels {
             protocols: Vec::new(),
             reported: None,
             removed: false,
+            asked: Vec::new(),
+            asked_version: 0,
         };
         if let Err(refusal) = self.count(owner, &record).await {
             // It may have been counted all the same, and its answer lost.
