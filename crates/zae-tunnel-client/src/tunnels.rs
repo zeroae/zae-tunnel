@@ -120,14 +120,57 @@ impl Client {
         target: &LocalTarget,
         patience: Duration,
     ) -> Result<Outcome, Error> {
-        let Target {
-            tunnel,
-            service: name,
-        } = self::target(tunnel, name)?;
+        let Target { tunnel, service } = self::target(tunnel, name)?;
+        let target = target.clone();
         let change = Change::Add {
-            name,
-            target: target.clone(),
+            name: service,
+            target,
         };
+        self.ask(tunnel, change, patience).await
+    }
+
+    /// Asks the tunnel's broker to give a service that was added from elsewhere another
+    /// target, and waits for the device's answer, as [`add_service`](Client::add_service)
+    /// does. The device takes only a target that a person at it allowed, and changes no
+    /// service that was set on it.
+    pub async fn set_service(
+        &self,
+        tunnel: &str,
+        name: &str,
+        target: &LocalTarget,
+        patience: Duration,
+    ) -> Result<Outcome, Error> {
+        let Target { tunnel, service } = self::target(tunnel, name)?;
+        let target = target.clone();
+        let change = Change::Set {
+            name: service,
+            target,
+        };
+        self.ask(tunnel, change, patience).await
+    }
+
+    /// Asks the tunnel's broker to remove a service that was added from elsewhere, and
+    /// waits for the device's answer, as [`add_service`](Client::add_service) does. The
+    /// device removes no service that was set on it.
+    pub async fn remove_service(
+        &self,
+        tunnel: &str,
+        name: &str,
+        patience: Duration,
+    ) -> Result<Outcome, Error> {
+        let Target { tunnel, service } = self::target(tunnel, name)?;
+        let change = Change::Remove { name: service };
+        self.ask(tunnel, change, patience).await
+    }
+
+    /// Asks the broker for a change of a tunnel's services, and waits for as long as
+    /// `patience` for its device to answer.
+    async fn ask(
+        &self,
+        tunnel: TunnelName,
+        change: Change,
+        patience: Duration,
+    ) -> Result<Outcome, Error> {
         let request = ServiceRequest {
             tunnel,
             change,

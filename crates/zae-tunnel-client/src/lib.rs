@@ -10,8 +10,9 @@
 //! that leads to a service, for software that knows nothing of any tunnel. It
 //! [lists](Client::tunnels) its person's tunnels with their services, gets a
 //! [registration code](Client::registration_code) for a new one,
-//! [adds a service](Client::add_service) to one from elsewhere, which its device decides
-//! on, and [removes](Client::remove) one. The calls are made
+//! [adds](Client::add_service), [changes](Client::set_service) and
+//! [removes](Client::remove_service) a service of one from elsewhere, which its device
+//! decides on, and [removes](Client::remove) one. The calls are made
 //! within a Tokio runtime with its I/O and time enabled. Each of the broker's ends within
 //! 30 seconds of getting the token.
 

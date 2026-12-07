@@ -92,6 +92,24 @@ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service remove home web
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, no services
 ```
 
+The owner changes a device's services from elsewhere, as far as the device allows, while its agent runs. Each command waits for the device's answer and says it:
+
+```bash
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service allow home 8080
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service allow home 3000
+
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service add "$URL/home" web 8080    # its device took it
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service set "$URL/home" web 3000    # its device took it
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service set "$URL/home" web 22      # refused: not allowed
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service remove "$URL/home" web      # its device took it
+
+# What the device set is its alone, and a target it disallows takes its services from elsewhere.
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home db 8080
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service remove "$URL/home" db       # refused: set on the device
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service add "$URL/home" api 3000
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service disallow home 3000      # removed api
+```
+
 To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:
 
 ```bash

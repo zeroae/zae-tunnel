@@ -334,19 +334,27 @@
 //! {"tunnel": "home", "change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}
 //! ```
 //!
-//! `add` is the one change so far: a service of this name, to this target, added from
-//! elsewhere. It is answered with status 202 and the change, by the id the broker gave it:
+//! `add` is a service of this name, to this target, added from elsewhere. `set`, with a
+//! name and a target too, gives a service that was added from elsewhere another target, and
+//! `remove` removes one:
+//!
+//! ```json
+//! {"tunnel": "home", "change": "remove", "name": "web"}
+//! ```
+//!
+//! Each is answered with status 202 and the change, by the id the broker gave it:
 //!
 //! ```json
 //! {"id": "0d6f0c5e-…", "tunnel": "home", "change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}
 //! ```
 //!
 //! The broker keeps it with the tunnel and hands it to the tunnel's agent in the answer to
-//! each of its reports, until the agent answers it. It decides nothing of the target: the
-//! device takes one that it allows to be added from elsewhere and refuses any other, and
-//! the owner reads what it answered in `GET /tunnels`. Any setting of plain access is
-//! `invalid_request`: that is made at the device alone. A tunnel that the caller does not
-//! have is `no_such_tunnel`, and one that no device has registered is `tunnel_offline`.
+//! each of its reports, until the agent answers it. It decides nothing of it: the device
+//! takes a target that it allows to be added from elsewhere and refuses any other, refuses
+//! to change or remove a service that was set on it, and the owner reads what it answered
+//! in `GET /tunnels`. Any setting of plain access is `invalid_request`: that is made at the
+//! device alone. A tunnel that the caller does not have is `no_such_tunnel`, and one that
+//! no device has registered is `tunnel_offline`.
 //!
 //! A tunnel keeps 16 changes, answered or not. One that its device has answered makes room
 //! for another, the earliest first. Past 16 that it has not, the call is `cap_reached`, with

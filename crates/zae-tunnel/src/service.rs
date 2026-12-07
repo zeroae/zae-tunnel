@@ -3,17 +3,20 @@
 //! spec #151, decisions 5 and 18). Each names the tunnel `[BROKER/]TUNNEL`, as [`name`]
 //! resolves it, and says that it changed this machine.
 //!
-//! Anywhere else, `service add` asks the tunnel's broker as the person signed in, and the
-//! device decides: it takes a target that someone at it allowed with `service allow`, and
-//! refuses any other (ADR 0002, decision 10; spec #151, decisions 19 to 23). The command
-//! waits a short time for the device's answer, and says that it took it, that it refused it
-//! and why, or that it takes it up when it is next online. Plain access is refused before
-//! the broker is asked. `set` and `remove` say that the tunnel is not registered here.
+//! Anywhere else, `service add`, `service set` and `service remove` ask the tunnel's broker
+//! as the person signed in, and the device decides: it takes a target that someone at it
+//! allowed with `service allow`, and refuses any other, and it changes or removes a service
+//! that was added from elsewhere and no other (ADR 0002, decision 10; spec #151, decisions
+//! 19 to 23). The command waits a short time for the device's answer, and says that it took
+//! it, that it refused it and why, or that it takes it up when it is next online. Plain
+//! access is refused before the broker is asked. `service disallow` removes the services
+//! from elsewhere that lead to the target, which the agent stops serving at its next look
+//! (decision 24).
 
 use std::{collections::BTreeSet, env, fmt, path::Path, time::Duration};
 
 use clap::{Subcommand, ValueEnum};
-use zae_tunnel_agent::{OwnListError, Tunnels};
+use zae_tunnel_agent::{Disallowed, OwnListError, Tunnels};
 use zae_tunnel_client::{Error, Outcome, Refused};
 use zae_tunnel_types::{LocalTarget, Service, ServiceName, Services, ServicesError, TunnelId};
 
@@ -39,7 +42,13 @@ pub enum Commands {
         #[arg(long, value_name = "on|off", hide = true)]
         plain_access: Option<Switch>,
     },
-    /// Change a service of a tunnel of this machine: its target, its plain access, or both
+    /// Change a service of a tunnel: at once on the machine it is registered on, or through
+    /// its broker from elsewhere
+    ///
+    /// On this machine it changes the service's target, its plain access, or both. From
+    /// elsewhere, the tunnel's device decides: it changes only a service that was added from
+    /// elsewhere, to a target that someone at it allowed with `zae-tunnel service allow`, and
+    /// plain access is set at the device alone.
     ///
     /// Plain access skips the encryption and the grant. A plain session is what AWS's own
     /// client opens, as with `aws ssm start-session`. While plain access to a service is
@@ -61,7 +70,11 @@ pub enum Commands {
         #[arg(long, value_name = "on|off")]
         plain_access: Option<Switch>,
     },
-    /// Remove a service from a tunnel of this machine
+    /// Remove a service from a tunnel: at once on the machine it is registered on, or through
+    /// its broker from elsewhere
+    ///
+    /// From elsewhere, the tunnel's device decides: it removes only a service that was added
+    /// from elsewhere. What was set on the device is removed there alone.
     Remove {
         #[command(flatten)]
         service: Named,
@@ -78,6 +91,9 @@ pub enum Commands {
         target: LocalTarget,
     },
     /// Let the owner of a tunnel of this machine add no service to a target from elsewhere
+    ///
+    /// The services that were added from elsewhere and lead to it are removed, and the agent
+    /// stops serving them at its next look. One that was set on this machine stays.
     Disallow {
         /// The tunnel, as [BROKER/]TUNNEL
         tunnel: String,
@@ -88,9 +104,6 @@ pub enum Commands {
 
 const TARGET: &str = "Where it leads: a port of this machine, or a host and a port, as in 8080, \
                       localhost:3000, 192.168.1.10:22 or [::1]:8080";
-
-/// Why a service is not set or removed from elsewhere, for now.
-const ON_ITS_DEVICE: &str = "its services are set and removed on the device it is registered on";
 
 /// How long a command from elsewhere waits for the device's answer: longer than a running
 /// agent goes without asking its broker, 20 seconds (`ask` of `zae_tunnel_agent::Settings`).
@@ -150,12 +163,18 @@ pub async fn run(
             plain_access,
         } => {
             let Named { tunnel, name } = service;
-            let (broker, _) = name::split(&tunnel)?;
-            let machine = Machine::read(broker.as_deref(), folder, tunnels).await?;
-            let named = name::resolve(&tunnel, &machine)?;
-            let full = name::full(&named.broker, &named.name);
+            let (machine, named, full) = resolved(&tunnel, folder, tunnels).await?;
             let Some(here) = &named.here else {
-                return elsewhere(&machine, &named, &full, &name, &target, plain_access).await;
+                if let Some(switch) = plain_access {
+                    return Err(plain_elsewhere(
+                        &full,
+                        &name,
+                        switch,
+                        "At the device, once it has the service",
+                    ));
+                }
+                let asked = Asking::Add(&target);
+                return elsewhere(&machine, &named, &full, &name, asked).await;
             };
             if let Some(switch) = plain_access {
                 let word = switch.word();
@@ -190,7 +209,18 @@ pub async fn run(
             plain_access,
         } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
+            let (machine, named, full) = resolved(&tunnel, folder, tunnels).await?;
+            let id = match (&named.here, &target, plain_access) {
+                (Some(here), _, _) => here.id.clone(),
+                (None, _, Some(switch)) => {
+                    return Err(plain_elsewhere(&full, &name, switch, "At the device"));
+                }
+                (None, Some(target), None) => {
+                    let asked = Asking::Set(target);
+                    return elsewhere(&machine, &named, &full, &name, asked).await;
+                }
+                (None, None, None) => return Err(NOTHING.into()),
+            };
             let missing = |failed| match failed {
                 Failed::Missing(why) => {
                     let target = target.as_ref().map_or("TARGET".into(), ToString::to_string);
@@ -254,8 +284,11 @@ pub async fn run(
         }
         Commands::Remove { service } => {
             let Named { tunnel, name } = service;
-            let (full, id) = here(&tunnel, folder, tunnels, ON_ITS_DEVICE).await?;
-            let removed = change(tunnels, &id, &full, |all| all.remove(&name));
+            let (machine, named, full) = resolved(&tunnel, folder, tunnels).await?;
+            let Some(here) = &named.here else {
+                return elsewhere(&machine, &named, &full, &name, Asking::Remove).await;
+            };
+            let removed = change(tunnels, &here.id, &full, |all| all.remove(&name));
             let before = removed.map_err(|failed| failed.to_string())?;
             let next = match runs() {
                 true => "The agent that runs on this machine stops serving it within seconds.",
@@ -279,58 +312,116 @@ pub async fn run(
         Commands::Disallow { tunnel, target } => {
             let (full, id) = here(&tunnel, folder, tunnels, ALLOWED_ON_ITS_DEVICE).await?;
             let disallowed = tunnels.services(&id).disallow(&target);
-            match disallowed.map_err(|error| failed(&full, error).to_string())? {
-                true => Ok(format!(
+            let Disallowed {
+                was_allowed,
+                removed,
+            } = disallowed.map_err(|error| failed(&full, error).to_string())?;
+            let mut said = match was_allowed {
+                true => format!(
                     "Disallowed {target} for {full} on this machine: its owner may add no \
                      service to it from elsewhere."
-                )),
-                false => Err(format!(
-                    "{target} is not allowed for {full}: nothing is changed"
-                )),
+                ),
+                false if removed.is_empty() => {
+                    return Err(format!(
+                        "{target} is not allowed for {full}: nothing is changed"
+                    ));
+                }
+                false => format!("{target} is not allowed for {full}."),
+            };
+            if !removed.is_empty() {
+                let (were, them) = match removed.len() {
+                    1 => ("was", "it"),
+                    _ => ("were", "them"),
+                };
+                let next = match runs() {
+                    true => format!(
+                        "The agent that runs on this machine stops serving {them} within seconds."
+                    ),
+                    false => "No agent runs on this machine.".into(),
+                };
+                said.push_str(&format!(
+                    "\nRemoved {}, which {were} added from elsewhere and led to it.\n{next}",
+                    and(&removed)
+                ));
             }
+            Ok(said)
         }
     }
 }
 
-/// Adds a service to a tunnel that is registered on another machine, through its broker, as
-/// the person signed in, and says what its device did.
+/// What is asked of a tunnel's broker from elsewhere.
+#[derive(Clone, Copy)]
+enum Asking<'a> {
+    Add(&'a LocalTarget),
+    Set(&'a LocalTarget),
+    Remove,
+}
+
+/// Why plain access is not set from elsewhere, and what sets it at the device.
+fn plain_elsewhere(full: &str, name: &ServiceName, switch: Switch, there: &str) -> String {
+    let word = switch.word();
+    format!(
+        "{full} is not registered on this machine: plain access is set at the device it is \
+         registered on alone, and nothing was asked of its broker\n\
+         {there}: zae-tunnel service set {full} {name} --plain-access {word}"
+    )
+}
+
+/// Asks the broker of a tunnel that is registered on another machine for a change of its
+/// services, as the person signed in, and says what its device did.
 async fn elsewhere(
     machine: &Machine,
     named: &name::Named,
     full: &str,
     name: &ServiceName,
-    target: &LocalTarget,
-    plain_access: Option<Switch>,
+    asking: Asking<'_>,
 ) -> Result<String, String> {
-    if let Some(switch) = plain_access {
-        let word = switch.word();
-        return Err(format!(
-            "{full} is not registered on this machine: plain access is set at the device it is \
-             registered on alone, and nothing was asked of its broker\n\
-             At the device, once it has the service: zae-tunnel service set {full} {name} \
-             --plain-access {word}"
-        ));
-    }
     let broker = auth::shown(&named.broker);
     let patience = env::var(PATIENCE_VARIABLE).ok();
     let patience = patience.and_then(|seconds| seconds.parse().ok());
     let patience = patience.map_or(PATIENCE, Duration::from_secs);
     let client = client(&named.broker)?;
-    let added = client.add_service(&named.name, name.as_str(), target, patience);
-    let outcome = added.await.map_err(|error| match error {
+    let (tunnel, service) = (&named.name, name.as_str());
+    let (outcome, asked) = match asking {
+        Asking::Add(target) => (
+            client.add_service(tunnel, service, target, patience).await,
+            format!("Asked {broker} to add {name} to {full}, to {target}"),
+        ),
+        Asking::Set(target) => (
+            client.set_service(tunnel, service, target, patience).await,
+            format!("Asked {broker} to change {name} of {full} to {target}"),
+        ),
+        Asking::Remove => (
+            client.remove_service(tunnel, service, patience).await,
+            format!("Asked {broker} to remove {name} from {full}"),
+        ),
+    };
+    let outcome = outcome.map_err(|error| match error {
         Error::NoSuchService(_) => named.missing(machine),
         _ => advice(&error, &named.broker),
     })?;
-    let asked = format!("Asked {broker} to add {name} to {full}, to {target}");
     match outcome {
         Outcome::Taken => Ok(format!("{asked}, and its device took it.")),
         Outcome::Refused { refusal, reason } => {
             let reason = crate::plain(&reason);
             let mut said = format!("{asked}, and its device refused it: {reason}");
-            if refusal == Refused::NotAllowed {
-                said.push_str(&format!(
-                    "\nTo allow it, at the device: zae-tunnel service allow {full} {target}"
-                ));
+            let next = match (refusal, asking) {
+                (Refused::NotAllowed, Asking::Add(target) | Asking::Set(target)) => Some(format!(
+                    "To allow it, at the device: zae-tunnel service allow {full} {target}"
+                )),
+                (Refused::SetOnDevice, Asking::Set(target)) => Some(format!(
+                    "At the device: zae-tunnel service set {full} {name} {target}"
+                )),
+                (Refused::SetOnDevice, Asking::Remove) => Some(format!(
+                    "At the device: zae-tunnel service remove {full} {name}"
+                )),
+                (Refused::NoSuchService, Asking::Set(target)) => Some(format!(
+                    "To add it: zae-tunnel service add {full} {name} {target}"
+                )),
+                _ => None,
+            };
+            if let Some(next) = next {
+                said.push_str(&format!("\n{next}"));
             }
             Err(said)
         }
@@ -345,6 +436,19 @@ fn with(name: &ServiceName, target: &LocalTarget) -> Service {
     Service::new(name.clone(), target.clone())
 }
 
+/// What this machine holds, the tunnel that a person names `[BROKER/]TUNNEL` by the one rule
+/// of [`name`], and its full name.
+async fn resolved(
+    given: &str,
+    folder: &Path,
+    tunnels: &Tunnels,
+) -> Result<(Machine, name::Named, String), String> {
+    let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
+    let named = name::resolve(given, &machine)?;
+    let full = name::full(&named.broker, &named.name);
+    Ok((machine, named, full))
+}
+
 /// The full name and the id of the tunnel registered here that a person names
 /// `[BROKER/]TUNNEL`, by the one rule of [`name`]. Of a tunnel registered elsewhere, `why`
 /// says why that is refused.
@@ -354,9 +458,7 @@ async fn here(
     tunnels: &Tunnels,
     why: &str,
 ) -> Result<(String, TunnelId), String> {
-    let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
-    let named = name::resolve(given, &machine)?;
-    let full = name::full(&named.broker, &named.name);
+    let (_, named, full) = resolved(given, folder, tunnels).await?;
     match named.here {
         Some(here) => Ok((full, here.id)),
         None => Err(format!("{full} is not registered on this machine: {why}")),
@@ -409,6 +511,18 @@ impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (Failed::Taken(why) | Failed::Missing(why) | Failed::Other(why)) = self;
         f.write_str(why)
+    }
+}
+
+/// Names, as "a", "a and b", or "a, b and c".
+fn and(names: &[ServiceName]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => {
+            let rest: Vec<_> = rest.iter().map(ToString::to_string).collect();
+            format!("{} and {last}", rest.join(", "))
+        }
     }
 }
 

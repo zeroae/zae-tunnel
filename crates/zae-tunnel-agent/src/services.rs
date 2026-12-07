@@ -12,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
-use zae_tunnel_types::{Host, LocalTarget, ServiceName, Services, ServicesError};
+use zae_tunnel_types::{Added, Host, LocalTarget, ServiceName, Services, ServicesError};
 
 use crate::error::words;
 
@@ -97,6 +97,15 @@ impl Kept {
     }
 }
 
+/// What [`OwnList::disallow`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disallowed {
+    /// Whether the target was allowed.
+    pub was_allowed: bool,
+    /// The services that were added from elsewhere and led to it, which are removed.
+    pub removed: Vec<ServiceName>,
+}
+
 /// Why a list is not read, or not changed.
 #[derive(Debug)]
 pub enum OwnListError {
@@ -140,10 +149,26 @@ impl OwnList {
         self.change_kept(|kept| Ok(kept.allowed.insert(target.clone())))
     }
 
-    /// Lets the owner add a service to a target from elsewhere no more, and says whether
-    /// it was allowed.
-    pub fn disallow(&self, target: &LocalTarget) -> Result<bool, OwnListError> {
-        self.change_kept(|kept| Ok(kept.allowed.remove(target)))
+    /// Lets the owner add a service to a target from elsewhere no more, and removes the
+    /// services that were added from elsewhere and lead to it (spec #151, decision 24): the
+    /// agent stops serving them at its next look. One that was set on the device stays.
+    pub fn disallow(&self, target: &LocalTarget) -> Result<Disallowed, OwnListError> {
+        self.change_kept(|kept| {
+            let was_allowed = kept.allowed.remove(target);
+            let removed: Vec<_> = kept
+                .services
+                .iter()
+                .filter(|it| it.added == Added::Elsewhere && it.target == *target)
+                .map(|it| it.name)
+                .collect();
+            for name in &removed {
+                kept.services.remove(name)?;
+            }
+            Ok(Disallowed {
+                was_allowed,
+                removed,
+            })
+        })
     }
 
     /// Turns plain access to a service on or off, and returns the service's target.
@@ -169,12 +194,17 @@ impl OwnList {
     }
 
     /// Changes the list by the targets that the tunnel's owner may add a service to from
-    /// elsewhere, as [`change`](OwnList::change) does.
+    /// elsewhere, and the services that have plain access, as [`change`](OwnList::change)
+    /// does.
     pub(crate) fn change_allowed<T>(
         &self,
-        change: impl FnOnce(&mut Services, &BTreeSet<LocalTarget>) -> Result<T, ServicesError>,
+        change: impl FnOnce(
+            &mut Services,
+            &BTreeSet<LocalTarget>,
+            &BTreeSet<ServiceName>,
+        ) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
-        self.change_kept(|kept| change(&mut kept.services, &kept.allowed))
+        self.change_kept(|kept| change(&mut kept.services, &kept.allowed, &kept.plain))
     }
 
     fn change_kept<T>(

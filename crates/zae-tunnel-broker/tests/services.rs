@@ -261,3 +261,97 @@ async fn a_tunnel_keeps_so_many_requests_and_lets_answered_ones_go_first() {
     assert_eq!(asked[0], "s2");
     assert_eq!(asked[15], "one-more");
 }
+
+#[tokio::test]
+async fn the_owner_asks_for_another_target_and_a_removal_and_the_agent_is_handed_both() {
+    let deployment = Deployment::new().await;
+    let code = registered(&deployment, ALICE, "home").await;
+    let set = json!({"tunnel": "home", "change": "set", "name": "web", "host": "127.0.0.1", "port": 3000});
+    let remove = json!({"tunnel": "home", "change": "remove", "name": "web"});
+
+    let set = ask(&deployment, ALICE, &set).await;
+    let remove = ask(&deployment, ALICE, &remove).await;
+
+    assert_eq!(set.status, 202, "{set:?}");
+    assert_eq!(remove.status, 202, "{remove:?}");
+    let set_id = set.body["id"].as_str().unwrap().to_owned();
+    let remove_id = remove.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        remove.body,
+        json!({"id": remove_id, "tunnel": "home", "change": "remove", "name": "web"})
+    );
+    let handed = json!([
+        {"id": set_id, "change": "set", "name": "web", "host": "127.0.0.1", "port": 3000},
+        {"id": remove_id, "change": "remove", "name": "web"},
+    ]);
+    // The broker decides nothing of them: the device has no service web, and it is handed
+    // both, in the order they were asked.
+    let answer = deployment.report(NODE, &report(&code, &[], &[], 2)).await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(answer.body["asked"], handed);
+    assert_eq!(listed(&deployment, ALICE).await["asked"], handed);
+
+    let refused = json!({
+        "id": set_id,
+        "outcome": "refused",
+        "refusal": "no_such_service",
+        "reason": "the tunnel has no service web",
+    });
+    let answer = deployment
+        .report(NODE, &report(&code, &[], &[refused], 3))
+        .await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(answer.body["asked"], json!([handed[1]]));
+    let asked = &listed(&deployment, ALICE).await["asked"];
+    assert_eq!(
+        asked[0]["answer"],
+        json!({
+            "outcome": "refused",
+            "refusal": "no_such_service",
+            "reason": "the tunnel has no service web",
+        })
+    );
+}
+
+#[tokio::test]
+async fn only_the_tunnels_owner_asks_for_another_target_or_a_removal() {
+    let deployment = Deployment::new().await;
+    let code = registered(&deployment, ALICE, "home").await;
+    let set = |tunnel: &str| json!({"tunnel": tunnel, "change": "set", "name": "web", "host": "127.0.0.1", "port": 3000});
+    let remove = |tunnel: &str| json!({"tunnel": tunnel, "change": "remove", "name": "web"});
+
+    for body in [set("home"), remove("home")] {
+        // Bob has no tunnel home.
+        let bobs = ask(&deployment, BOB, &body).await;
+        assert_eq!(bobs.status, 404, "{body}: {bobs:?}");
+        assert_eq!(bobs.body["error"], "no_such_tunnel");
+        // Nor does the node of its device, which signs with AWS.
+        let node = format!("{}{NODE}", node_identity(&deployment.node_role));
+        let node = deployment.signed(&node, "/services", &body).await;
+        assert_eq!(node.status, 401, "{body}: {node:?}");
+        let mut nobody = event("nobody", "POST", "/services", &body.to_string());
+        nobody["requestContext"]
+            .as_object_mut()
+            .unwrap()
+            .remove("authorizer");
+        let nobody = deployment.event(&nobody).await;
+        assert_eq!(nobody.status, 401, "{body}: {nobody:?}");
+    }
+    // Plain access is refused with another target as with an add, and a removal carries no
+    // target.
+    let mut plain = set("home");
+    plain["plain_access"] = json!(false);
+    let plain = ask(&deployment, ALICE, &plain).await;
+    assert_eq!(plain.status, 400, "{plain:?}");
+    assert_eq!(plain.body["error"], "invalid_request");
+    let mut plain = remove("home");
+    plain["plain_access"] = json!(false);
+    let plain = ask(&deployment, ALICE, &plain).await;
+    assert_eq!(plain.status, 400, "{plain:?}");
+    let no_target = json!({"tunnel": "home", "change": "set", "name": "web"});
+    let no_target = ask(&deployment, ALICE, &no_target).await;
+    assert_eq!(no_target.status, 400, "{no_target:?}");
+    assert_eq!(listed(&deployment, ALICE).await.get("asked"), None);
+    let answer = deployment.report(NODE, &report(&code, &[], &[], 2)).await;
+    assert_eq!(answer.body.get("asked"), None, "{answer:?}");
+}

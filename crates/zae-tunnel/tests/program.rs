@@ -780,35 +780,32 @@ async fn said(home: &Path, arguments: &[&str]) -> String {
 }
 
 #[tokio::test]
-async fn a_service_command_where_the_tunnel_is_not_registered_says_so_and_asks_nobody() {
+async fn a_service_command_of_a_bare_name_asks_the_default_broker_though_one_is_registered_here() {
     let (work, home) = signed_in().await;
     let url = &*work.url;
     work.state().tunnels.push(listed("desk", "web", 8080));
     registered_here(home.path(), "id-of-shed", "shed", "https://broker.example");
-    let asked = work.state().asked.len();
 
-    // The default broker's desk, which is registered on another machine.
+    // A bare name is the default broker's, though a tunnel of that name is registered here:
+    // the broker is asked, and has none.
     for arguments in [
-        &["service", "set", "desk", "web", "8081"][..],
-        &["service", "set", "desk", "web", "--plain-access", "on"],
-        &["service", "remove", "desk", "web"],
+        &["service", "add", "shed", "ssh", "22"][..],
+        &["service", "set", "shed", "ssh", "22"],
+        &["service", "remove", "shed", "ssh"],
     ] {
+        let bare = refused(home.path(), arguments).await;
         assert_eq!(
-            refused(home.path(), arguments).await,
+            bare,
             format!(
-                "{url}/desk is not registered on this machine: its services are set and \
-                 removed on the device it is registered on\n"
+                "the default broker, {url}, has no tunnel of yours named shed\n\
+                 Registered on this machine, by its full name:\n  broker.example/shed\n"
             ),
             "{arguments:?}"
         );
     }
-    // A bare name is the default broker's, though a tunnel of that name is registered here.
-    let bare = refused(home.path(), &["service", "set", "shed", "ssh", "22"]).await;
-    assert!(
-        bare.starts_with(&format!("{url}/shed is not registered on this machine")),
-        "{bare}"
-    );
-    // In full, it is the one here.
+    assert_eq!(work.state().service_requests.len(), 3);
+    let asked = work.state().asked.len();
+    // In full, it is the one here, and nobody is asked.
     let full = said(
         home.path(),
         &["service", "add", "broker.example/shed", "ssh", "22"],
@@ -941,6 +938,181 @@ async fn service_add_with_plain_access_from_elsewhere_is_refused_before_the_brok
         )
     );
     assert_eq!(work.state().asked.len(), asked);
+}
+
+/// Desk, as its broker lists it: web, set on its device, and app, added from elsewhere.
+fn desk_with_one_from_elsewhere() -> serde_json::Value {
+    let mut desk = listed("desk", "web", 8080);
+    let app = json!({"name": "app", "host": "127.0.0.1", "port": 8000, "added": "elsewhere"});
+    desk["services"].as_array_mut().unwrap().insert(0, app);
+    desk
+}
+
+#[tokio::test]
+async fn service_set_and_remove_from_elsewhere_ask_the_broker_and_say_what_the_device_did() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(desk_with_one_from_elsewhere());
+    work.state().device_answers = vec![
+        json!({"outcome": "taken"}),
+        refusal(
+            "not_allowed",
+            "127.0.0.1:5432 is not a target that the device allows to be added from elsewhere",
+        ),
+        refusal(
+            "set_on_device",
+            "web was set on the device, which alone changes it",
+        ),
+        refusal(
+            "set_on_device",
+            "web was set on the device, which alone removes it",
+        ),
+        json!({"outcome": "taken"}),
+    ];
+
+    let set = run(home.path(), &["service", "set", "desk", "app", "3000"]).await;
+    let not_allowed = run(home.path(), &["service", "set", "desk", "app", "5432"]).await;
+    let set_web = run(home.path(), &["service", "set", "desk", "web", "8081"]).await;
+    let remove_web = run(home.path(), &["service", "remove", "desk", "web"]).await;
+    let shown = said(home.path(), &["show", "desk"]).await;
+    let removed = run(home.path(), &["service", "remove", "desk", "app"]).await;
+
+    assert!(set.succeeded, "{set:?}");
+    assert_eq!(
+        set.stdout,
+        format!(
+            "Asked {url} to change app of {url}/desk to 127.0.0.1:3000, and its device took it.\n"
+        )
+    );
+    assert!(
+        shown.contains("\n  app  127.0.0.1:3000  added from elsewhere\n  web  127.0.0.1:8080\n"),
+        "{shown}"
+    );
+    assert!(!not_allowed.succeeded, "{not_allowed:?}");
+    assert_eq!(
+        not_allowed.stderr,
+        format!(
+            "Asked {url} to change app of {url}/desk to 127.0.0.1:5432, and its device refused \
+             it: 127.0.0.1:5432 is not a target that the device allows to be added from \
+             elsewhere\n\
+             To allow it, at the device: zae-tunnel service allow {url}/desk 127.0.0.1:5432\n"
+        )
+    );
+    assert!(!set_web.succeeded, "{set_web:?}");
+    assert_eq!(
+        set_web.stderr,
+        format!(
+            "Asked {url} to change web of {url}/desk to 127.0.0.1:8081, and its device refused \
+             it: web was set on the device, which alone changes it\n\
+             At the device: zae-tunnel service set {url}/desk web 127.0.0.1:8081\n"
+        )
+    );
+    assert!(!remove_web.succeeded, "{remove_web:?}");
+    assert_eq!(
+        remove_web.stderr,
+        format!(
+            "Asked {url} to remove web from {url}/desk, and its device refused it: web was set \
+             on the device, which alone removes it\n\
+             At the device: zae-tunnel service remove {url}/desk web\n"
+        )
+    );
+    assert!(removed.succeeded, "{removed:?}");
+    assert_eq!(
+        removed.stdout,
+        format!("Asked {url} to remove app from {url}/desk, and its device took it.\n")
+    );
+    let asked = work.state().service_requests.clone();
+    assert_eq!(
+        asked,
+        [
+            json!({"tunnel": "desk", "change": "set", "name": "app", "host": "127.0.0.1", "port": 3000}),
+            json!({"tunnel": "desk", "change": "set", "name": "app", "host": "127.0.0.1", "port": 5432}),
+            json!({"tunnel": "desk", "change": "set", "name": "web", "host": "127.0.0.1", "port": 8081}),
+            json!({"tunnel": "desk", "change": "remove", "name": "web"}),
+            json!({"tunnel": "desk", "change": "remove", "name": "app"}),
+        ]
+    );
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert!(
+        shown.contains(&format!(
+            "{url}/desk  registered on another machine\n  web  127.0.0.1:8080\n"
+        )),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn service_set_and_remove_from_elsewhere_say_a_device_that_does_not_answer_takes_it_up_later()
+{
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(desk_with_one_from_elsewhere());
+    let waits = |arguments: &[&str]| {
+        let mut program = program(home.path(), arguments);
+        program.env("ZAE_TUNNEL_PATIENCE", "1");
+        async move {
+            let output = timeout(Duration::from_secs(20), program.output()).await;
+            let output = output.unwrap().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        }
+    };
+
+    let set = waits(&["service", "set", "desk", "app", "3000"]).await;
+    let removed = waits(&["service", "remove", "desk", "app"]).await;
+
+    let later = format!(
+        "Its device has not answered: it takes it up when it is next online, and zae-tunnel \
+         show {url}/desk says what it answered.\n"
+    );
+    assert_eq!(
+        set,
+        format!("Asked {url} to change app of {url}/desk to 127.0.0.1:3000. {later}")
+    );
+    assert_eq!(
+        removed,
+        format!("Asked {url} to remove app from {url}/desk. {later}")
+    );
+    assert_eq!(work.state().service_requests.len(), 2);
+}
+
+#[tokio::test]
+async fn service_set_with_plain_access_from_elsewhere_is_refused_before_the_broker_is_asked() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(desk_with_one_from_elsewhere());
+    let asked = work.state().asked.len();
+
+    for (arguments, word) in [
+        (
+            &["service", "set", "desk", "app", "--plain-access", "on"][..],
+            "on",
+        ),
+        (
+            &[
+                "service",
+                "set",
+                "desk",
+                "app",
+                "3000",
+                "--plain-access",
+                "off",
+            ],
+            "off",
+        ),
+    ] {
+        assert_eq!(
+            refused(home.path(), arguments).await,
+            format!(
+                "{url}/desk is not registered on this machine: plain access is set at the device \
+                 it is registered on alone, and nothing was asked of its broker\n\
+                 At the device: zae-tunnel service set {url}/desk app --plain-access {word}\n"
+            ),
+            "{arguments:?}"
+        );
+    }
+    assert_eq!(work.state().asked.len(), asked);
+    assert!(work.state().service_requests.is_empty());
 }
 
 #[tokio::test]

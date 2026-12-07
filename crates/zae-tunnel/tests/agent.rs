@@ -1283,6 +1283,72 @@ async fn service_allow_and_disallow_keep_the_targets_that_may_be_added_from_else
 }
 
 #[tokio::test]
+async fn service_disallow_removes_the_services_from_elsewhere_that_lead_to_it_and_says_so() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["allow", "home", "8080"]).await;
+    said(&aws, home, &["allow", "home", "3000"]).await;
+    // One set on the device leads there too, and stays.
+    said(&aws, home, &["add", "home", "db", "8080"]).await;
+    for (id, name, port) in [
+        ("asked-1", "web", 8080),
+        ("asked-2", "api", 8080),
+        ("asked-3", "ui", 3000),
+    ] {
+        aws.ask(
+            json!({"id": id, "change": "add", "name": name, "host": "127.0.0.1", "port": port}),
+        );
+    }
+    let mut agent = Agent::start(&aws, home);
+    let reported = |names: &'static [&'static str]| {
+        move |state: &replay::Inner| {
+            let reports = state.asked("POST report");
+            reports.last().is_some_and(|it| {
+                let services = it.body["services"].as_array().unwrap();
+                let all: Vec<_> = services
+                    .iter()
+                    .map(|it| it["name"].as_str().unwrap())
+                    .collect();
+                all == names
+            })
+        }
+    };
+    aws.until(
+        "it reports what was added from elsewhere",
+        reported(&["api", "db", "ui", "web"]),
+    )
+    .await;
+
+    let disallowed = said(&aws, home, &["disallow", "home", "8080"]).await;
+
+    assert_eq!(
+        disallowed,
+        "Disallowed 127.0.0.1:8080 for broker.example/home on this machine: its owner may add no \
+         service to it from elsewhere.\n\
+         Removed api and web, which were added from elsewhere and led to it.\n\
+         The agent that runs on this machine stops serving them within seconds.\n"
+    );
+    aws.until(
+        "it reports them gone at its next look",
+        reported(&["db", "ui"]),
+    )
+    .await;
+    assert_eq!(
+        show(&aws, home, "home").await,
+        allowing(
+            "home",
+            "  db  127.0.0.1:8080  plain access off\n  \
+             ui  127.0.0.1:3000  added from elsewhere  plain access off\n",
+            "127.0.0.1:3000"
+        )
+    );
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
 async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_the_one_here() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
@@ -1346,27 +1412,27 @@ async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_
     // None of that name here, and one of a broker that registered none here.
     let none = "no tunnel named shed is registered on this machine, and you are signed in to \
                 no broker\nTo sign in: zae-tunnel auth login BROKER\n";
-    let elsewhere = "third.example/home is not registered on this machine: its services are \
-                     set and removed on the device it is registered on\n";
-    for (tunnel, why) in [("shed", none), ("third.example/home", elsewhere)] {
-        for arguments in [
-            &["set", tunnel, "web", "8080"][..],
-            &["set", tunnel, "web", "--plain-access", "on"],
-            &["remove", tunnel, "web"],
-        ] {
-            assert_eq!(refused(&aws, home, arguments).await, why, "{arguments:?}");
-        }
+    for arguments in [
+        &["add", "shed", "web", "8080"][..],
+        &["set", "shed", "web", "8080"],
+        &["set", "shed", "web", "--plain-access", "on"],
+        &["remove", "shed", "web"],
+    ] {
+        assert_eq!(refused(&aws, home, arguments).await, none, "{arguments:?}");
     }
-    assert_eq!(
-        refused(&aws, home, &["add", "shed", "web", "8080"]).await,
-        none
-    );
     // One registered elsewhere is asked of its broker, as the person signed in there.
-    assert_eq!(
-        refused(&aws, home, &["add", "third.example/home", "web", "8080"]).await,
-        "sign-in needed: not signed in to https://third.example\n\
-         To sign in: zae-tunnel auth login third.example\n"
-    );
+    for arguments in [
+        &["add", "third.example/home", "web", "8080"][..],
+        &["set", "third.example/home", "web", "8080"],
+        &["remove", "third.example/home", "web"],
+    ] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "sign-in needed: not signed in to https://third.example\n\
+             To sign in: zae-tunnel auth login third.example\n",
+            "{arguments:?}"
+        );
+    }
     // A device asks nobody for any of it.
     assert_eq!(aws.state().asked.len(), asked);
 }

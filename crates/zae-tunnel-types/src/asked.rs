@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::{LocalTarget, ServiceName, TunnelName};
 
 /// A change to a tunnel's services, as its owner asks for it from elsewhere. It is
-/// `{"change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}` in JSON.
+/// `{"change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}` in JSON, `"set"`
+/// with a target too, and `{"change": "remove", "name": "web"}`.
 ///
-/// No change sets plain access: that is set at the tunnel's device alone.
+/// No change sets plain access: that is set at the tunnel's device alone. Nor does any change
+/// or remove a service that was set on the device: that is the device's alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "change", rename_all = "snake_case")]
 pub enum Change {
@@ -22,13 +24,21 @@ pub enum Change {
         #[serde(flatten)]
         target: LocalTarget,
     },
+    /// Gives a service that was added from elsewhere another target that its device allows.
+    Set {
+        name: ServiceName,
+        #[serde(flatten)]
+        target: LocalTarget,
+    },
+    /// Removes a service that was added from elsewhere.
+    Remove { name: ServiceName },
 }
 
 impl Change {
     /// The name of the service that it changes.
     pub fn name(&self) -> &ServiceName {
         match self {
-            Change::Add { name, .. } => name,
+            Change::Add { name, .. } | Change::Set { name, .. } | Change::Remove { name } => name,
         }
     }
 }
@@ -91,6 +101,10 @@ pub enum Refused {
     NotAllowed,
     /// A service of the tunnel has its name.
     NameTaken,
+    /// The tunnel has no service of its name.
+    NoSuchService,
+    /// The service was set on the device, which alone changes or removes it.
+    SetOnDevice,
     /// It sets plain access.
     PlainAccess,
     /// The tunnel has as many services as it may.
@@ -112,6 +126,8 @@ impl fmt::Display for Change {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Change::Add { name, target } => write!(f, "add {name} to {target}"),
+            Change::Set { name, target } => write!(f, "set {name} to {target}"),
+            Change::Remove { name } => write!(f, "remove {name}"),
         }
     }
 }
