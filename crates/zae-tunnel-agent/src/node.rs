@@ -55,6 +55,8 @@ pub(crate) struct Node {
     refused: Mutex<Option<Credentials>>,
     /// Whether AWS refused the node's own key the last time it was asked for credentials.
     unknown: AtomicBool,
+    /// When AWS first refused it so in this run.
+    unknown_since: Plain<Option<Moment>>,
 }
 
 /// The node's key, and one that AWS may have taken in its place.
@@ -104,6 +106,7 @@ impl Node {
             credentials: Mutex::new(None),
             refused: Mutex::new(None),
             unknown: AtomicBool::new(false),
+            unknown_since: Plain::default(),
         })
     }
 
@@ -123,6 +126,17 @@ impl Node {
     /// credentials. Nothing the node signs is then taken, by AWS or by the tunnel's broker.
     pub(crate) fn unknown(&self) -> bool {
         self.unknown.load(Ordering::Relaxed)
+    }
+
+    /// For how long AWS has not known the node, as it said the last time it was asked
+    /// for credentials. `None` where it knows it.
+    pub(crate) fn unknown_for(&self) -> Option<Duration> {
+        if !self.unknown() {
+            return None;
+        }
+        let since = self.unknown_since.lock();
+        let since = since.unwrap_or_else(PoisonError::into_inner);
+        since.map(|since| since.elapsed())
     }
 
     pub(crate) fn instance_id(&self) -> &str {
@@ -284,6 +298,11 @@ impl Node {
             .as_ref()
             .is_err_and(|refusal| refusal.is(NODE_UNKNOWN));
         self.unknown.store(unknown, Ordering::Relaxed);
+        if unknown {
+            let since = self.unknown_since.lock();
+            let mut since = since.unwrap_or_else(PoisonError::into_inner);
+            since.get_or_insert_with(Moment::now);
+        }
         if answer.is_ok() && keys.next.is_some() {
             self.not_taken.store(true, Ordering::Relaxed);
         }
