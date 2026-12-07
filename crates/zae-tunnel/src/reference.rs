@@ -248,9 +248,10 @@ fn the_command_reference_is_the_one_the_commands_render() {
 
 #[test]
 fn a_hidden_command_and_a_hidden_option_are_left_out() {
-    // As the agent's commands that Windows alone has, which are hidden.
+    // As the agent's commands that Windows alone has, which are hidden: by a name no
+    // platform's agent has, since a second `start` beside Windows' own fails to build.
     let with = |hidden: bool| {
-        let start = clap::Command::new("start").about("Start the agent that is installed");
+        let start = clap::Command::new("stand-in").about("Start the agent that is installed");
         let now = clap::Arg::new("now").long("now").help("At once");
         let program = Arguments::command().mut_subcommand("agent", |agent| {
             agent
@@ -261,9 +262,9 @@ fn a_hidden_command_and_a_hidden_option_are_left_out() {
     };
     let (hidden, shown) = (with(true), with(false));
     assert!(
-        shown.contains("`zae-tunnel agent start`") && shown.contains("--now"),
+        shown.contains("agent stand-in`") && shown.contains("--now"),
         "{shown}"
     );
-    assert!(!hidden.contains("agent start"), "{hidden}");
+    assert!(!hidden.contains("agent stand-in"), "{hidden}");
     assert!(!hidden.contains("--now"), "{hidden}");
 }
