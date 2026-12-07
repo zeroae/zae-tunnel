@@ -921,15 +921,15 @@ async fn a_session_that_is_over_is_ended_once_at_its_clients_next_call() {
 }
 
 /// The least time that so many bytes take under a cap of so many a second. What goes out
-/// at once is the cap's allowance of 100 ms (`ALLOWANCE`) and the one message, of a
-/// twentieth of the cap (`TURNS`), that a session sends before it waits, as
-/// `crates/zae-tunnel-core/src/session/pace.rs` sets them: of 300,000 bytes at 200,000 a
-/// second, 30,000 go at once and the rest take 1.35 s.
+/// at once is the cap's allowance and the one message, of `1 / TURNS` of the cap, that a
+/// session sends before it waits (`crates/zae-tunnel-core/src/session/pace.rs`): of
+/// 300,000 bytes at 200,000 a second, 30,000 go at once and the rest take 1.35 s.
 #[allow(
     dead_code,
     reason = "the program's and the agent's tests use it, not the joined ones"
 )]
 pub fn least_at_the_cap(bytes: u64, cap: u64) -> Duration {
-    let at_once = cap / 10 + cap / 20;
+    use zae_tunnel_core::session::{ALLOWANCE, TURNS};
+    let at_once = cap * ALLOWANCE / 1000 + cap / TURNS;
     Duration::from_millis((bytes - at_once) * 1000 / cap)
 }

@@ -5,11 +5,11 @@ use std::num::NonZeroU64;
 
 /// How much of the time in which nothing was sent may be made up for at once, in
 /// milliseconds. A driver calls some milliseconds late.
-const ALLOWANCE: u64 = 100;
+pub const ALLOWANCE: u64 = 100;
 
 /// How many times a second an end sends at its cap, at least, where messages that small
 /// carry any bytes to speak of. It is what another stream's bytes wait for.
-const TURNS: u64 = 20;
+pub const TURNS: u64 = 20;
 
 /// The payload of the smallest messages that are cut so.
 const SMALL: u64 = 1024;
