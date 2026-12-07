@@ -30,10 +30,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [linux]
+        group: [build, broker, protocol, clients]
     defaults:
       run:
         shell: bash
-    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-8","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,20 +47,26 @@ jobs:
       # A pull request reads main's and saves none, so the caches stay few.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: rust-${{ matrix.group }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The broker's tests run it, on Linux only, and fail without it.
-      - if: matrix.os == 'linux'
+      - if: matrix.group == 'broker' && matrix.os == 'linux'
         run: scripts/install-aws-emulator.sh
-      - run: cargo build --workspace --locked
-      # The npm package runs these crates as WebAssembly.
-      - if: matrix.os == 'linux'
+      - if: matrix.group == 'build'
+        run: cargo build --workspace --locked
+      - if: matrix.group == 'build' && matrix.os == 'linux'
         run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
-      - run: cargo test --workspace --locked
-      # An app whose people are signed in already leaves our sign-in out.
-      - if: matrix.os == 'linux'
+      - if: matrix.group == 'build'
+        run: cargo build --workspace --examples --locked
+      - if: matrix.group == 'build'
+        run: cargo test --workspace --locked --lib --bins
+      - if: matrix.group == 'build'
+        run: cargo test --workspace --locked --doc
+      - if: matrix.group == 'build' && matrix.os == 'linux'
         run: cargo test -p zae-tunnel-client --no-default-features --locked
+      - if: matrix.group != 'build'
+        run: python3 scripts/ci/rust-test-group.py "${{ matrix.group }}"
       # It installs the agent for the runner's user. Linux has a job of its own.
-      - if: matrix.os != 'linux'
+      - if: matrix.group == 'build' && matrix.os != 'linux'
         run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
         env:
           ZAE_TUNNEL_TEST_INSTALL: 1
