@@ -1964,3 +1964,26 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
     agent.program.kill().await.unwrap();
     aws.assert_as_recorded();
 }
+
+/// Two registrations of one name with one broker, as a stale one leaves, are not told
+/// apart by their name: a service command changes neither, and says which they are.
+#[tokio::test]
+async fn a_service_command_refuses_a_name_that_two_registrations_here_have() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, "id-of-mine", "home").await;
+    register(&aws, home, "id-of-yours", "home").await;
+
+    for arguments in [
+        &["add", "broker.example/home", "web", "8080"][..],
+        &["set", "broker.example/home", "web", "8081"],
+        &["remove", "broker.example/home", "web"],
+    ] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            "more than one tunnel named broker.example/home is registered on this machine, \
+             by these ids:\n  id-of-mine\n  id-of-yours\n"
+        );
+    }
+}
