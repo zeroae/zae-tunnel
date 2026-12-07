@@ -116,16 +116,16 @@ impl Tunnels {
         let nodes: Vec<&str> = records.iter().filter_map(TunnelRecord::node_id).collect();
         let online = self.online(&nodes).await;
         let tunnels = records.into_iter().filter_map(|record| {
+            // A registered tunnel says whether its device is online, where AWS said; one
+            // not registered yet is listed while its code holds.
+            let (online, code_expires_in) = match record.node_id() {
+                Some(node) => (online.as_ref().map(|all| all.contains(node)), None),
+                None if record.code_expires <= now => return None,
+                None => (None, Some(record.code_expires - now)),
+            };
             Some(Tunnel {
-                online: match record.node_id() {
-                    Some(node) => online.as_ref().map(|online| online.contains(node)),
-                    None => None,
-                },
-                code_expires_in: match record.node_id() {
-                    Some(_) => None,
-                    None if record.code_expires <= now => return None,
-                    None => Some(record.code_expires - now),
-                },
+                online,
+                code_expires_in,
                 id: record.id,
                 name: record.name,
                 services: record.services,
