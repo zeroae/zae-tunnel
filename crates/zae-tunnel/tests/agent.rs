@@ -2359,11 +2359,14 @@ async fn a_saved_listener_whose_sign_in_stops_holding_is_closed_until_auth_login
     );
     assert!(read.await.unwrap().is_err() || nothing.is_empty());
 
-    agent
+    let said = agent
         .until(&format!(
             "{url}/home echo: sign-in needed: invalid_grant; to sign in: zae-tunnel auth login {url}"
         ))
         .await;
+    // Once, with the command.
+    let needed = said.iter().filter(|it| it.contains("sign-in needed"));
+    assert_eq!(needed.count(), 1, "{said:?}");
     TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
     let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
     let serves = "It sends with no rate cap.\nIt serves no tunnel.\n";

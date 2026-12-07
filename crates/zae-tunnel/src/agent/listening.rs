@@ -213,12 +213,13 @@ impl<'a> Listening<'a> {
             .address(it.address)
             .port(it.port)
             // The connections that come do not depend on somebody who reads this.
-            .on_error(move |error| {
-                report(&format!("{label}: {error}"));
-                if let Error::SignInNeeded(_) = error {
+            .on_error(move |error| match error {
+                // Said at the next look, with the command that signs in.
+                Error::SignInNeeded(_) => {
                     let mut lapsed = lapsed.lock().unwrap_or_else(PoisonError::into_inner);
                     lapsed.push(saved.clone());
                 }
+                error => report(&format!("{label}: {error}")),
             });
         let listened = client.listen(&it.tunnel, &it.service, options).await;
         listened.map_err(|error| match error {
