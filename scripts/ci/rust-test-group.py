@@ -39,7 +39,11 @@ def test_groups():
     groups = {"broker": [], "protocol": [], "clients": []}
     for name, packages in sorted(owners.items()):
         # A workspace-wide --test runs all targets with the given name.
-        if "zae-tunnel-broker" in packages:
+        if name == "program":
+            # This shared target also pulls in the native drivers. It keeps the
+            # protocol tests on the feature graph used by the whole workspace.
+            group = "protocol"
+        elif "zae-tunnel-broker" in packages:
             group = "broker"
         elif "zae-tunnel-core" in packages:
             group = "protocol"
@@ -50,12 +54,47 @@ def test_groups():
     return groups
 
 
+def executables(args):
+    build = subprocess.run(
+        [*CARGO, *args, "--no-run", "--message-format=json-render-diagnostics"],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    paths = set()
+    for line in build.stdout.splitlines():
+        item = json.loads(line)
+        if item.get("executable") and item.get("profile", {}).get("test"):
+            paths.add(item["executable"])
+    return paths
+
+
 def main():
     groups = test_groups()
     if groups is None:
         return subprocess.run(CARGO).returncode
-    # Build once with the normal workspace graph, including the examples.
-    subprocess.run([*CARGO, "--no-run"], check=True)
+    # Build the complete workspace first, including its examples. Cargo keys
+    # each test executable by the features and dependencies it was built with.
+    # A manifest change can alter that build even when every test name matches.
+    canonical = executables([])
+    active = [(label, args) for label, args in groups.items() if args]
+    seen = set()
+    try:
+        for _, args in active:
+            paths = executables(args)
+            if seen & paths or paths - canonical:
+                break
+            seen.update(paths)
+        else:
+            if seen == canonical:
+                return run_groups(active)
+    except subprocess.CalledProcessError:
+        pass
+    print("Test groups differ from the workspace build. Running the full Cargo suite.", flush=True)
+    return subprocess.run(CARGO).returncode
+
+
+def run_groups(active):
     with TemporaryDirectory() as directory:
         def run(item):
             label, args = item
@@ -69,7 +108,6 @@ def main():
                 ).returncode
             return label, status, path
 
-        active = [(label, args) for label, args in groups.items() if args]
         with ThreadPoolExecutor(max_workers=len(active)) as pool:
             results = list(pool.map(run, active))
         for label, status, path in results:
