@@ -47,7 +47,9 @@ pub enum Commands {
     /// stopped
     ///
     /// With nothing to serve, it waits, and runs each tunnel that is registered meanwhile,
-    /// and opens each listener that is saved.
+    /// and opens each listener that is saved. A saved listener's session starts at its
+    /// first connection and ends after 30 minutes with no stream. One whose sign-in no
+    /// longer holds waits, closed, for `zae-tunnel auth login`.
     Run,
     /// Start the agent now, and whenever you log in
     ///

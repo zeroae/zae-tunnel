@@ -203,8 +203,14 @@
 //!   agent of this machine opens the saved listeners whenever it runs, as whoever is signed
 //!   in to the tunnel's broker here, within seconds of their saving: it says so when no
 //!   agent runs. At each look it tries again those whose port it could not open, and
-//!   prints a line for each that listens, does not, or is closed. `list` marks each
-//!   service with a saved listener here, and `show` gives the listener's address.
+//!   prints a line for each that listens, does not, or is closed. A saved listener's
+//!   session starts at its first connection, and ends once it has carried no stream for 30
+//!   minutes, while its port stays open for the next connection. One whose broker has no
+//!   working sign-in here, or whose connection found none, has its port closed, and the
+//!   agent and `agent status` say "sign-in needed" for it, with the command that signs in
+//!   again; it opens at the agent's first look after a sign-in, with no restart, and the
+//!   tunnels registered here are served throughout. `list` marks each service with a saved
+//!   listener here, and `show` gives the listener's address.
 //! - `zae-tunnel disconnect [BROKER/]TUNNEL [SERVICE]...` forgets the saved listeners of
 //!   the services named, or every one of the tunnel's, and the agent closes their ports
 //!   within seconds. A service named with no saved listener forgets nothing.
@@ -234,7 +240,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Four more are for tests of the agent, with `create` and `agent run`:
+//! Five more are for tests of the agent, with `create` and `agent run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -242,6 +248,8 @@
 //!   broker is recorded without its secrets, as `zae_tunnel_agent::recording` says.
 //! - `ZAE_TUNNEL_UNHEARD` is for how many seconds the client of a session may not be
 //!   heard before the agent ends the session, in place of 22 minutes.
+//! - `ZAE_TUNNEL_IDLE` is for how many seconds a saved listener's session is kept after its
+//!   last stream, in place of 30 minutes.
 //! - `ZAE_TUNNEL_NEW_KEY`, set to `1`, makes each tunnel's node change its key once as
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
@@ -282,6 +290,7 @@ const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
 const RECORD: &str = "ZAE_TUNNEL_RECORD";
 const UNHEARD: &str = "ZAE_TUNNEL_UNHEARD";
+const IDLE: &str = "ZAE_TUNNEL_IDLE";
 const NEW_KEY: &str = "ZAE_TUNNEL_NEW_KEY";
 
 /// The machine's configuration, in the configuration folder.
@@ -538,7 +547,8 @@ async fn run_tunnels(
     stop: impl Future<Output = ()>,
 ) -> Result<String, String> {
     let remote = remote()?;
-    let unheard = unheard()?;
+    let unheard = seconds(UNHEARD)?;
+    let idle_limit = seconds(IDLE)?.unwrap_or(agent::listening::IDLE_LIMIT);
     let report = |tunnel: &str, event: &Event| {
         // The tunnels run on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{}: {event}", plain(tunnel));
@@ -559,7 +569,8 @@ async fn run_tunnels(
         // The listeners listen on without somebody who reads this.
         let _ = writeln!(io::stdout(), "{line}");
     });
-    let mut listening = agent::listening::Listening::new(folder, listened.clone(), said);
+    let mut listening =
+        agent::listening::Listening::new(folder, listened.clone(), idle_limit, said);
     eprintln!("Running the tunnels and saved listeners of this machine. To stop: Ctrl+C");
     let tunnels = tunnels(folder);
     let run = zae_tunnel_agent::run(&tunnels, &remote, &settings, Arc::new(report), stop);
@@ -618,17 +629,15 @@ fn remote() -> Result<Remote, String> {
     Ok(remote)
 }
 
-/// How long a session's client may not be heard, where a test says.
-fn unheard() -> Result<Option<Duration>, String> {
-    let Some(seconds) = variable(UNHEARD) else {
+/// A time that a variable for tests says, in seconds.
+fn seconds(name: &str) -> Result<Option<Duration>, String> {
+    let Some(seconds) = variable(name) else {
         return Ok(None);
     };
     let seconds = seconds.to_str().and_then(|seconds| seconds.parse().ok());
     match seconds {
         Some(seconds) if seconds > 0 => Ok(Some(Duration::from_secs(seconds))),
-        _ => Err(format!(
-            "{UNHEARD} is no whole number of seconds above zero"
-        )),
+        _ => Err(format!("{name} is no whole number of seconds above zero")),
     }
 }
 
@@ -680,13 +689,15 @@ fn client(broker: &str) -> Result<Client, String> {
 /// The error, and what to do about it where that is known.
 fn advice(error: &Error, broker: &str) -> String {
     match error {
-        Error::SignInNeeded(_) => {
-            let broker = auth::url(broker);
-            let broker = auth::shown(&broker);
-            format!("{error}\nTo sign in: zae-tunnel auth login {broker}")
-        }
+        Error::SignInNeeded(_) => format!("{error}\nTo sign in: {}", sign_in_command(broker)),
         _ => error.to_string(),
     }
+}
+
+/// The command that signs in to a broker again.
+fn sign_in_command(broker: &str) -> String {
+    let broker = auth::url(broker);
+    format!("zae-tunnel auth login {}", auth::shown(&broker))
 }
 
 /// The folder that everything is kept in.

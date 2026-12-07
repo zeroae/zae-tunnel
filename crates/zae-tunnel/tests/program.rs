@@ -2601,6 +2601,31 @@ async fn disconnect_forgets_the_saved_listeners_named_or_all_of_the_tunnel_s() {
 }
 
 #[tokio::test]
+async fn show_says_that_a_sign_in_is_needed_with_the_command_for_a_tunnel_with_a_saved_listener() {
+    let (deployment, home) = signed_in().await;
+    home_with(&deployment, &["http"]);
+    let url = &*deployment.url;
+    let at = format!("http:{}", free_port());
+    let saved = run(home.path(), &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    // The sign-in no longer holds, as one that ran out, which the agent's saved listener
+    // says too.
+    deployment.state().refresh_tokens.clear();
+
+    let shown = run(home.path(), &["show", "home"]).await;
+
+    assert!(!shown.succeeded, "{shown:?}");
+    assert_eq!(shown.stdout, "");
+    assert!(
+        shown.stderr.starts_with("sign-in needed: ")
+            && shown
+                .stderr
+                .ends_with(&format!("\nTo sign in: zae-tunnel auth login {url}\n")),
+        "{shown:?}"
+    );
+}
+
+#[tokio::test]
 async fn list_marks_a_service_with_a_saved_listener_here_and_show_gives_its_address() {
     let (deployment, home) = signed_in().await;
     home_with(&deployment, &["echo", "http"]);
