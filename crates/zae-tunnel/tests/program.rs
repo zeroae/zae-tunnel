@@ -765,8 +765,8 @@ async fn list_joins_every_broker_and_marks_the_default_one_s() {
     );
 }
 
-/// Registers a tunnel of a broker on the machine of `home`, as `register` leaves it, which
-/// the device's own tests prove. `register` takes no broker on this machine, as the
+/// Registers a tunnel of a broker on the machine of `home`, as `create` with no name leaves
+/// it, which the device's own tests prove. `create` takes no broker on this machine, as the
 /// stand-in is, so the test writes what it would.
 fn registered_here(home: &Path, id: &str, name: &str, broker: &str) {
     let folder = home.join("tunnels").join(id);
