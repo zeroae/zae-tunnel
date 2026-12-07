@@ -46,6 +46,13 @@ pub struct Here {
     pub addresses: Vec<String>,
 }
 
+impl Here {
+    /// Whether its id starts as given, as every id does where no start is given.
+    fn starts_as(&self, start: Option<&str>) -> bool {
+        start.is_none_or(|start| self.id.as_str().starts_with(start))
+    }
+}
+
 impl Machine {
     /// The machine as its files say it now.
     fn kept(folder: &Path, tunnels: &Tunnels) -> Result<Machine, String> {
@@ -230,8 +237,7 @@ impl Machine {
     ) -> Result<Option<Here>, String> {
         let all = self.registrations(broker, name);
         let full = full(broker, name);
-        let starts = |it: &&&Here| start.is_none_or(|start| it.id.as_str().starts_with(start));
-        let these: Vec<_> = all.iter().filter(starts).collect();
+        let these: Vec<_> = all.iter().filter(|it| it.starts_as(start)).collect();
         match (&these[..], start) {
             ([], None) => Ok(None),
             ([], Some(start)) => Err(format!(
@@ -287,12 +293,22 @@ pub struct Named {
     pub here: Option<Here>,
     /// What a person names it by: its full name, with the start of its id where it needs it.
     full: String,
+    /// Whether it was named by the start of its id.
+    by_id: bool,
 }
 
 impl Named {
     /// What a person names it by, as [`Machine::named`] says for one registered here.
     pub fn full(&self) -> &str {
         &self.full
+    }
+
+    /// The id of the tunnel registered here that the person named by the start of its id,
+    /// which is then the broker's tunnel of that id, and of no other. Named by its name
+    /// alone, the broker's tunnel is the one of its name.
+    pub fn id(&self) -> Option<&TunnelId> {
+        let here = self.here.as_ref().filter(|_| self.by_id);
+        here.map(|it| &it.id)
     }
 
     /// Why a command fails when the broker has no tunnel of this name, with the full name
@@ -328,6 +344,7 @@ pub fn resolve(given: &str, machine: &Machine) -> Result<Named, String> {
             broker,
             name: name.clone(),
             bare,
+            by_id: start.is_some(),
         })
     };
     match (broker, &machine.brokers.default) {
@@ -343,8 +360,7 @@ pub fn resolve(given: &str, machine: &Machine) -> Result<Named, String> {
         // Nobody is signed in: the one of that name registered here.
         (None, None) => {
             let of_that_name = || machine.here.iter().filter(|it| it.name == name);
-            let starts = |it: &&Here| start.is_none_or(|start| it.id.as_str().starts_with(start));
-            let mut here = of_that_name().filter(starts);
+            let mut here = of_that_name().filter(|it| it.starts_as(start));
             match (here.next(), here.next(), start) {
                 (Some(one), None, _) => named(one.broker.clone(), true),
                 (None, _, None) => Err(format!(

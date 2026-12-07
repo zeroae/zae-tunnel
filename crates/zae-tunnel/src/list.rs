@@ -378,6 +378,18 @@ impl Entry {
         &self.named
     }
 
+    /// Its full name as a script takes it back: as [`Entry::full_name`], with the start of
+    /// its id where it needs it, but not made plain for a terminal. `@` is in no name, so
+    /// what follows it is the start of the id.
+    fn full_name_unplain(&self) -> String {
+        let full = format!("{}/{}", auth::shown(&self.broker), self.name);
+        let tail = self.named.rsplit_once('/').map(|(_, tail)| tail);
+        match tail.and_then(|tail| tail.split_once('@')) {
+            Some((_, start)) => format!("{full}@{start}"),
+            None => full,
+        }
+    }
+
     /// What is known of where it is registered.
     fn said(&self) -> String {
         match (&self.state, self.here.is_some()) {
@@ -440,7 +452,7 @@ impl Entry {
         };
         let mut entry = json!({
             "id": self.id,
-            "full_name": format!("{}/{}", auth::shown(&self.broker), self.name),
+            "full_name": self.full_name_unplain(),
             "broker": self.broker,
             "name": self.name,
             "default": self.default,

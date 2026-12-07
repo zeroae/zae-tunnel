@@ -1787,6 +1787,28 @@ async fn of_two_owners_tunnels_of_one_name_here_the_broker_s_is_the_one_of_its_i
         )),
         "{shown}"
     );
+    // What JSON gives as a full name is one that the program takes back.
+    let listed: serde_json::Value =
+        serde_json::from_str(&said(home.path(), &["list", "--json"]).await).unwrap();
+    let full_names: Vec<&str> = (listed["tunnels"].as_array().unwrap().iter())
+        .map(|it| it["full_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(full_names, [mine.as_str(), yours.as_str()]);
+    let shown: serde_json::Value =
+        serde_json::from_str(&said(home.path(), &["show", &yours, "--json"]).await).unwrap();
+    assert_eq!(shown["full_name"], json!(yours));
+
+    // The other owner's is not the broker's tunnel of that name: connect does not lead to
+    // the person's own in its place, and saves nothing.
+    let refusal = refused(home.path(), &["connect", &yours, "web:9999", "--save"]).await;
+    assert!(refusal.contains("has no tunnel of yours"), "{refusal}");
+    assert!(!home.path().join("listeners.json").exists());
+    // One named by its id is connected to by that id, and said with it.
+    let saved = said(home.path(), &["connect", &mine, "web:9999", "--save"]).await;
+    assert!(saved.contains(&mine), "{saved}");
+    // A tunnel that is made has no id yet, and `@` is in no name.
+    let refusal = refused(home.path(), &["create", &yours]).await;
+    assert!(refusal.starts_with("invalid name"), "{refusal}");
 }
 
 #[tokio::test]

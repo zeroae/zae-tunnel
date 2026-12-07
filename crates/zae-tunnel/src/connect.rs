@@ -78,7 +78,7 @@ pub async fn connect(
     }
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
-    let full = name::full(&named.broker, &named.name);
+    let full = named.full().to_owned();
     let client = client(&named.broker)?;
     client.set_rate_cap(options.rate_cap);
     let farewell = || Ok("Stopped.".into());
@@ -90,7 +90,10 @@ pub async fn connect(
         listed = client.tunnels() => listed,
     };
     let listed = listed.map_err(|error| advice(&error, &named.broker))?;
-    let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
+    let tunnel = listed.into_iter().find(|it| match named.id() {
+        Some(id) => it.id == *id,
+        None => it.name.as_str() == named.name,
+    });
     let has = tunnel
         .ok_or_else(|| named.missing(&machine))?
         .services
@@ -324,7 +327,7 @@ pub async fn disconnect(
 ) -> Result<String, String> {
     let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
-    let full = name::full(&named.broker, &named.name);
+    let full = named.full().to_owned();
     let of_it = |it: &Saved| machine.same(&it.broker, &named.broker) && it.tunnel == named.name;
     let forgotten = saved::change(folder, |all| {
         let has = all
