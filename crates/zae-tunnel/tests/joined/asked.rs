@@ -119,3 +119,115 @@ async fn a_tunnel_the_person_does_not_have_is_no_such_service() {
         "{outcome:?}"
     );
 }
+
+#[tokio::test]
+async fn a_service_from_elsewhere_is_given_another_target_and_removed_from_elsewhere() {
+    let ends = Ends::start().await;
+    ends.allow(&ends.app.sink.to_string());
+    ends.allow(&ends.app.echo.to_string());
+    let added = ends
+        .client
+        .add_service("home", "app", &at(ends.app.sink), PATIENCE)
+        .await;
+    assert_eq!(added, Ok(Outcome::Taken));
+
+    let set = ends
+        .client
+        .set_service("home", "app", &at(ends.app.echo), PATIENCE)
+        .await;
+
+    assert_eq!(set, Ok(Outcome::Taken));
+    let tunnels = ends.client.tunnels().await.unwrap();
+    let app = tunnels[0].services.get("app").unwrap();
+    assert_eq!(
+        (app.target.clone(), app.added),
+        (at(ends.app.echo), Added::Elsewhere)
+    );
+    // A client reaches it where it leads now.
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let mut answer = [0; 5];
+    stream.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"hello");
+
+    let removed = ends.client.remove_service("home", "app", PATIENCE).await;
+
+    assert_eq!(removed, Ok(Outcome::Taken));
+    let tunnels = ends.client.tunnels().await.unwrap();
+    assert!(tunnels[0].services.is_empty());
+    // The device refuses a stream to it.
+    let mut stream = ends.client.connect("home", "app").await.unwrap();
+    let _ = stream.write_all(b"hello").await;
+    let refused = stream.read(&mut answer).await;
+    assert!(matches!(refused, Err(_) | Ok(0)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn what_was_set_on_the_device_is_its_alone_and_another_target_has_to_be_allowed() {
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+    ends.allow(&ends.app.sink.to_string());
+    ends.allow(&ends.app.http.to_string());
+    let added = ends
+        .client
+        .add_service("home", "web", &at(ends.app.http), PATIENCE)
+        .await;
+    assert_eq!(added, Ok(Outcome::Taken));
+
+    let set_echo = ends
+        .client
+        .set_service("home", "echo", &at(ends.app.sink), PATIENCE)
+        .await;
+    let remove_echo = ends.client.remove_service("home", "echo", PATIENCE).await;
+    let set_web = ends
+        .client
+        .set_service("home", "web", &at(ends.app.echo), PATIENCE)
+        .await;
+    let remove_none = ends.client.remove_service("home", "nas", PATIENCE).await;
+
+    let refused = |refusal, reason: String| Ok(Outcome::Refused { refusal, reason });
+    assert_eq!(
+        set_echo,
+        refused(
+            Refused::SetOnDevice,
+            "echo was set on the device, which alone changes it".into()
+        )
+    );
+    assert_eq!(
+        remove_echo,
+        refused(
+            Refused::SetOnDevice,
+            "echo was set on the device, which alone removes it".into()
+        )
+    );
+    let echo = ends.app.echo;
+    assert_eq!(
+        set_web,
+        refused(
+            Refused::NotAllowed,
+            format!("{echo} is not a target that the device allows to be added from elsewhere")
+        )
+    );
+    assert_eq!(
+        remove_none,
+        refused(
+            Refused::NoSuchService,
+            "the tunnel has no service nas".into()
+        )
+    );
+    // Nothing is changed.
+    let tunnels = ends.client.tunnels().await.unwrap();
+    let names: Vec<_> = tunnels[0]
+        .services
+        .iter()
+        .map(|it| it.to_string())
+        .collect();
+    let http = ends.app.http;
+    assert_eq!(
+        names,
+        [
+            format!("echo  {echo}"),
+            format!("web  {http}  added from elsewhere")
+        ]
+    );
+}
