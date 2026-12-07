@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::IgnoredAny};
 
 use crate::{LocalTarget, ServiceName, TunnelName};
 
@@ -120,6 +120,27 @@ pub struct Answered {
     pub id: String,
     #[serde(flatten)]
     pub answer: Answer,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Read {
+    Asked(Box<Asked>),
+    Other(IgnoredAny),
+}
+
+/// Reads the changes an owner asked as far as each is one: a change or an answer of a
+/// later release is none to this one, and stops nobody from reading the rest, as
+/// `service::copy` reads a tunnel's services.
+pub(crate) fn readable<'de, D: Deserializer<'de>>(asked: D) -> Result<Vec<Asked>, D::Error> {
+    let asked = Vec::<Read>::deserialize(asked)?;
+    Ok(asked
+        .into_iter()
+        .filter_map(|read| match read {
+            Read::Asked(asked) => Some(*asked),
+            Read::Other(_) => None,
+        })
+        .collect())
 }
 
 impl fmt::Display for Change {

@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use zae_tunnel_grant::{Protocol, PublicKey};
 
-use crate::{Answered, Asked, Services, TunnelId};
+use crate::{Answered, Asked, Services, TunnelId, asked::readable};
 
 /// What a tunnel's agent reports of it to the broker, signed with the AWS identity of
 /// the tunnel's managed node.
@@ -62,6 +62,10 @@ pub struct Reported {
     pub addresses: Vec<String>,
     /// What the tunnel's owner asked of its services from elsewhere that the device has
     /// not answered, the earliest first. Each is in every answer until the device answers it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "readable"
+    )]
     pub asked: Vec<Asked>,
 }
