@@ -8,6 +8,7 @@ Every session is encrypted between the client and the device's agent, so AWS's s
 
 | Your task                          | Guide                                          |
 | ---------------------------------- | ---------------------------------------------- |
+| Look up a command or an option     | [Reference: commands](reference/cli.md)        |
 | Look up a setting of the construct | [Reference: construct](reference/construct.md) |
 | Look up an error by its name       | [Reference: errors](reference/errors.md)       |
 | Work on zae-tunnel                 | [Develop and release](develop.md)              |

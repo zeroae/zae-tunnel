@@ -278,6 +278,8 @@ mod auth;
 mod connect;
 mod list;
 mod name;
+#[cfg(test)]
+mod reference;
 mod saved;
 mod service;
 #[cfg(test)]
@@ -756,7 +758,7 @@ mod tests {
     }
 
     /// The text with no escape that styles it.
-    fn strip(text: &str) -> String {
+    pub(super) fn strip(text: &str) -> String {
         let mut plain = String::new();
         let mut rest = text;
         while let Some((before, after)) = rest.split_once('\x1b') {
@@ -766,7 +768,7 @@ mod tests {
         plain + rest
     }
 
-    fn shown(command: &clap::Command) -> impl Iterator<Item = &clap::Command> {
+    pub(super) fn shown(command: &clap::Command) -> impl Iterator<Item = &clap::Command> {
         let shown = command.get_subcommands();
         shown.filter(|it| !it.is_hide_set() && it.get_name() != "help")
     }

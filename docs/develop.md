@@ -54,6 +54,18 @@ target/handbook/venv/bin/python -m mkdocs serve
 
 A pull request's run keeps the built site as its artifact, `zae-tunnel-handbook`. To read a downloaded one, extract it and run `python3 -m http.server --bind 127.0.0.1` from the folder that holds `index.html`.
 
+### The command reference
+
+[Reference: commands](reference/cli.md) is the program's help, rendered by a test in the program's crate, `crates/zae-tunnel/src/reference.rs`, which fails when the committed page differs from what the commands render. Change a command's help in the code, never the page, and write the page again with:
+
+```sh
+WRITE_REFERENCE=1 cargo test -p zae-tunnel reference
+```
+
+A pull request shows the page as it now reads beside the change to the help.
+
+### A new page
+
 A new page gets an entry in the navigation, `nav` in `mkdocs.yml`, and a row in the home page's table. The ADRs, the notes for agents and the research notes stay off the site, so a page that rests on one of them links to it at the repository. A relative link to one would lead nowhere on the site, so it fails the build: MkDocs 1.6.1 only notes such a link, and the handbook's hook, `scripts/handbook_hooks.py`, warns of it.
 
 ## Beside the code
