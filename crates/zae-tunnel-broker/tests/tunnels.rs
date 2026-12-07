@@ -22,6 +22,7 @@ use gateway::event;
 use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
+use zae_tunnel_broker::HEARD_WITHIN;
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -329,6 +330,51 @@ async fn each_registered_tunnel_is_listed_with_whether_aws_has_its_device_online
     ];
     let expected = expected.map(|(name, online)| (name.to_owned(), online));
     assert_eq!(online, HashMap::from(expected));
+}
+
+/// AWS goes on listing a stopped device's node `Online` for about 15 minutes after its last
+/// heartbeat, and its `LastPingDateTime` stays at that heartbeat
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+#[tokio::test]
+async fn a_device_aws_still_lists_online_is_offline_once_aws_last_heard_from_it_too_long_ago() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+    let last = deployment.clock.now();
+    deployment.faults.ping_node("mi-0000000000000000a", last);
+
+    // Seconds either side, for the time the test itself takes.
+    deployment
+        .clock
+        .advance(HEARD_WITHIN - Duration::from_secs(5));
+    let online_before = online(&deployment.list(ALICE).await);
+    deployment.clock.advance(Duration::from_secs(10));
+    let online_after = online(&deployment.list(ALICE).await);
+
+    assert_eq!(
+        online_before,
+        HashMap::from([("desk".to_owned(), Some(true))])
+    );
+    assert_eq!(
+        online_after,
+        HashMap::from([("desk".to_owned(), Some(false))])
+    );
+}
+
+#[tokio::test]
+async fn a_device_aws_lists_online_with_no_last_ping_is_online() {
+    let deployment = Deployment::new().await;
+    deployment
+        .reported(ALICE, "desk", "mi-0000000000000000a")
+        .await;
+    deployment.faults.list_node("mi-0000000000000000a", None);
+
+    deployment.clock.advance(HEARD_WITHIN * 2);
+
+    let online = online(&deployment.list(ALICE).await);
+    assert_eq!(online, HashMap::from([("desk".to_owned(), Some(true))]));
 }
 
 #[tokio::test]

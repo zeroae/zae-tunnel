@@ -163,8 +163,9 @@
 //!   signed in to, or at the one named, and the tunnels registered on this machine, each
 //!   by its full name with its services. It marks the default broker's, and says whether
 //!   each is registered on this machine, and whether its device is online, as its broker
-//!   says from what AWS last heard of it: AWS says a device is online for up to half an
-//!   hour after it stops (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+//!   says from what AWS last heard of it: a device that stops is said to be online for up
+//!   to 7 minutes after it last pinged, its heartbeat and a margin
+//!   (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
 //!   One that no device has registered yet is listed while its code holds. One registered
 //!   here whose broker nobody is signed in to, or did not answer, is listed from this
 //!   machine's record, with its state unknown; a broker that did not answer fails the

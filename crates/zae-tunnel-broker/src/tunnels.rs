@@ -47,6 +47,23 @@ const TUNNEL_TAG: &str = "zae-tunnel-tunnel";
 /// code in time and whose report comes late.
 const KEPT_LONGER: Duration = Duration::from_hours(24);
 
+/// How recently AWS must have heard from a device's agent, by its node's
+/// `LastPingDateTime`, for the broker to say the device is online. AWS moves that time to
+/// each of the agent's heartbeats and leaves it at the last once the agent stops, while it
+/// goes on listing the node `Online` for about 15 minutes more
+/// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+///
+/// It is the agent's heartbeat, 5 minutes (`Settings::heartbeat` in
+/// `crates/zae-tunnel-agent/src/agent.rs`, a crate this one does not depend on, so the
+/// number is typed here), and a margin of 2 minutes. The margin covers what makes a running
+/// agent's last ping look older than one heartbeat: the heartbeat's own call and its
+/// credentials, a retry or two after one that failed (the agent's backoff starts at a
+/// second), the broker's clock and AWS's not agreeing to the second, and AWS giving each
+/// ping at a whole minute in the run that fact 11 records, which may put it up to a minute
+/// behind. A stopped device is then said to be offline at most 7 minutes after its last
+/// heartbeat, where AWS's `PingStatus` takes about 15.
+pub const HEARD_WITHIN: Duration = Duration::from_secs((5 + 2) * 60);
+
 /// The most bytes of a partition key, past which DynamoDB refuses the call.
 const LONGEST_PARTITION: usize = 2048;
 
@@ -137,9 +154,18 @@ impl Tunnels {
 
     /// Those of these managed nodes that AWS has online, or `None` where it did not say,
     /// which is logged. A node AWS does not list, as one deregistered, is not online, and
-    /// neither is one it lists as `ConnectionLost`, as it does within half an hour of the
-    /// agent stopping (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11).
+    /// neither is one it lists as `ConnectionLost`, nor one it lists `Online` whose last
+    /// ping is older than `HEARD_WITHIN`, as AWS lists a stopped agent's node for about 15
+    /// minutes after its last heartbeat
+    /// (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 11). A node listed with no
+    /// last ping is online where AWS lists it `Online`.
     async fn online(&self, nodes: &[&str]) -> Option<HashSet<String>> {
+        let now = self.now();
+        let heard = |at: &DateTime| {
+            // A time before 1970 is as long ago as any.
+            let at = Duration::from_secs(u64::try_from(at.secs()).unwrap_or_default());
+            now.saturating_sub(at) <= HEARD_WITHIN
+        };
         let mut online = HashSet::new();
         // AWS's model of the call has a filter take at most 100 values.
         for some in nodes.chunks(100) {
@@ -160,7 +186,10 @@ impl Tunnels {
                 .await;
             let listed = listed.map_err(failed("DescribeInstanceInformation")).ok()?;
             let listed = listed.into_iter();
-            let listed = listed.filter(|node| node.ping_status() == Some(&PingStatus::Online));
+            let listed = listed.filter(|node| {
+                node.ping_status() == Some(&PingStatus::Online)
+                    && node.last_ping_date_time().is_none_or(heard)
+            });
             online.extend(listed.filter_map(|node| node.instance_id));
         }
         Some(online)
