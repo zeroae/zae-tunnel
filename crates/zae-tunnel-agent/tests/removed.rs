@@ -118,7 +118,11 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_tried_on_and_the_way_out_is_
     a_device.register(&aws, "home").await;
     a_device.start(&aws);
 
-    let said = |event: &Event| event.to_string().contains("zae-tunnel unregister home");
+    let said = |event: &Event| {
+        event
+            .to_string()
+            .contains("zae-tunnel delete broker.example/home")
+    };
     a_device.until(&aws, "home", said).await;
     let asked = |state: &replay::Inner| state.asked("RequestManagedInstanceRoleToken").len();
     let before = asked(&aws.state());

@@ -84,8 +84,14 @@ async fn the_code_holds_what_the_device_needs_and_nothing_of_the_owner() {
 
     let code = deployment.code(ALICE, "home").await;
 
-    // Where the owner called.
+    // Where the owner called, and every address of the broker, so that the device knows
+    // the tunnel under each.
     assert_eq!(code.broker, "https://broker.example");
+    let addresses = [
+        "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+        "https://broker.example",
+    ];
+    assert_eq!(code.addresses, addresses);
     assert_eq!(code.region, "us-east-1");
     assert_eq!(code.name.as_str(), "home");
     let activations = deployment.activations().await;

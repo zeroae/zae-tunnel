@@ -63,6 +63,12 @@ async fn listed(deployment: &Deployment, person: &str) -> Value {
     tunnel["services"].clone()
 }
 
+/// The broker's addresses, as the deployment is set.
+const ADDRESSES: [&str; 2] = [
+    "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+    "https://broker.example",
+];
+
 #[tokio::test]
 async fn a_report_puts_the_devices_services_in_place_of_those_the_owner_is_listed() {
     let deployment = Deployment::new().await;
@@ -86,8 +92,12 @@ async fn a_report_puts_the_devices_services_in_place_of_those_the_owner_is_liste
         let answer = deployment.report(NODE, &report).await;
 
         assert_eq!(answer.status, 200, "{answer:?}");
-        // Nothing of it is for the agent to take over.
-        assert_eq!(answer.body, json!({"lowest_agent_version": "0.1.0"}));
+        // Nothing of it is for the agent to take over, and the device learns each address
+        // of the broker, one added since it registered too.
+        assert_eq!(
+            answer.body,
+            json!({"lowest_agent_version": "0.1.0", "addresses": ADDRESSES})
+        );
         assert_eq!(listed(&deployment, ALICE).await, json!(services));
     }
 }
@@ -109,7 +119,10 @@ async fn a_report_of_the_tunnels_node_registers_the_tunnel_with_its_key_and_prot
     let answer = deployment.report(NODE, &report(&code)).await;
 
     assert_eq!(answer.status, 200, "{answer:?}");
-    assert_eq!(answer.body, json!({"lowest_agent_version": "0.1.0"}));
+    assert_eq!(
+        answer.body,
+        json!({"lowest_agent_version": "0.1.0", "addresses": ADDRESSES})
+    );
     // Nothing is left to wait for, however late it is.
     deployment.clock.advance(LIFE * 1000);
     assert_eq!(

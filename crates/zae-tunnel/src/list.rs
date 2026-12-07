@@ -45,19 +45,33 @@ pub async fn list(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
-    let machine = Machine::read(folder, tunnels)?;
     let only = only.map(|broker| auth::url(&broker));
+    let machine = Machine::read(only.as_deref(), folder, tunnels).await?;
+    // By any address of the broker, as it is known here.
+    let only = only.map(|broker| machine.broker(&broker)).transpose()?;
     // Only where every tunnel is listed is it said that none is named without its broker.
     let no_default = only.is_none()
         && machine.brokers.default.is_none()
         && !machine.brokers.signed_in.is_empty();
-    let holds = |url: &String| machine.here.iter().any(|it| it.broker == *url);
+    let holds = |url: &String| machine.here.iter().any(|it| machine.same(&it.broker, url));
     let asked: Vec<String> = match &only {
         // One that nobody is signed in to is asked all the same where this machine holds
         // none of its tunnels, so that the person is told to sign in.
         Some(url) if machine.is_signed_in(url) || !holds(url) => vec![url.clone()],
         Some(_) => Vec::new(),
-        None => machine.brokers.signed_in.clone(),
+        // A broker signed in to through several of its addresses is asked once, through the
+        // default one where it is the default.
+        None => {
+            let mut signed_in: Vec<&String> = machine.brokers.signed_in.iter().collect();
+            signed_in.sort_by_key(|url| Some(*url) != machine.brokers.default.as_ref());
+            let mut asked: Vec<String> = Vec::new();
+            for url in signed_in {
+                if !asked.iter().any(|it| machine.same(it, url)) {
+                    asked.push(url.clone());
+                }
+            }
+            asked
+        }
     };
     let mut entries = Vec::new();
     let mut failures = Vec::new();
@@ -86,10 +100,14 @@ pub async fn list(
     let mut known: Vec<_> = machine
         .here
         .iter()
-        .filter(|here| only.as_ref().is_none_or(|url| here.broker == *url))
+        .filter(|here| {
+            only.as_ref()
+                .is_none_or(|url| machine.same(&here.broker, url))
+        })
+        // Once, under the host that the person signed in through.
         .filter(|here| {
             let mut listed = entries.iter();
-            !listed.any(|it| it.broker == here.broker && it.name == here.name)
+            !listed.any(|it| machine.same(&it.broker, &here.broker) && it.name == here.name)
         })
         .map(|here| Entry {
             broker: here.broker.clone(),
@@ -157,7 +175,7 @@ pub async fn show(
     folder: &Path,
     tunnels: &Tunnels,
 ) -> Result<String, String> {
-    let machine = Machine::read(folder, tunnels)?;
+    let machine = Machine::read(name::split(given)?.0.as_deref(), folder, tunnels).await?;
     let named = name::resolve(given, &machine)?;
     let url = &named.broker;
     let mut failed = None;

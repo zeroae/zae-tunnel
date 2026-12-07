@@ -274,7 +274,7 @@ test("a run that has waited as long as it may gives up, and names the tunnel tha
     makeRoom(room),
     new RegExp(
       `^Error: ${live}, another run's, is still there after 15 minutes: ` +
-        `once that run is over, or if none is, \\\`zae-tunnel remove ${live}\\\` frees the user$`,
+        `once that run is over, or if none is, \\\`zae-tunnel delete ${live}\\\` frees the user$`,
     ),
   );
   assert.equal(seen.waited, 15 * 60_000);

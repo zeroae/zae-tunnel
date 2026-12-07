@@ -53,6 +53,8 @@ const NOT_SERVED: &str = "This tunnel does not take this session.";
 /// What runs a tunnel.
 pub(crate) struct Tunnel {
     name: TunnelName,
+    /// Its full name, as the command line takes it.
+    called: String,
     node: Node,
     server: Server,
     settings: Settings,
@@ -79,6 +81,7 @@ struct State {
 impl Tunnel {
     pub(crate) fn new(
         name: TunnelName,
+        called: String,
         node: Node,
         server: Server,
         settings: Settings,
@@ -87,6 +90,7 @@ impl Tunnel {
     ) -> Tunnel {
         Tunnel {
             name,
+            called,
             node,
             server,
             settings,
@@ -140,7 +144,7 @@ impl Tunnel {
             };
             self.know(|state| state.heartbeat = Some(beat));
             if unknown && !was_unknown {
-                self.say(Event::NodeUnknown(self.name.to_string()));
+                self.say(Event::NodeUnknown(self.called.clone()));
             }
             for settled in self.node.settled() {
                 self.say(settled);
@@ -189,6 +193,8 @@ impl Tunnel {
         let mut told = None;
         let mut lowest = None;
         let mut sent = None;
+        // The broker's addresses as they were last kept.
+        let mut addresses = None;
         loop {
             // Who says what they are is gone, and the tunnel is about to stop.
             let current = services.wait_for(Option::is_some).await;
@@ -229,6 +235,13 @@ impl Tunnel {
                     {
                         lowest = Some(needed.clone());
                         self.say(Event::UpdateNeeded { lowest: needed });
+                    }
+                    // A broker of an earlier release names none.
+                    if !answer.addresses.is_empty()
+                        && addresses.as_ref() != Some(&answer.addresses)
+                        && self.node.keep_addresses(&answer.addresses).is_ok()
+                    {
+                        addresses = Some(answer.addresses);
                     }
                     services.changed().await
                 }

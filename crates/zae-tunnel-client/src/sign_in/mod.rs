@@ -23,6 +23,7 @@ use crate::{
 };
 use callback::{Callback, SignedOut};
 use oauth2::{AsyncHttpClient, HttpRequest, HttpResponse};
+pub use server::CONFIRMING;
 use server::{Server, Tokens};
 use store::{Kept, Store, Taken, remove};
 
@@ -72,7 +73,8 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is kept
 ///
-/// Only the refresh token is, with where it came from, in one file for each broker.
+/// Only the refresh token is, with where it came from and the broker's
+/// [addresses](SignIn::addresses), in one file for each broker.
 /// On Unix the file and its folder are their user's alone from their creation; on
 /// Windows they have the permissions of the folder they are in, so give one in the
 /// local profile folder. A renewal and a sign-out send the refresh token only where
@@ -150,14 +152,17 @@ impl SignIn {
     /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let server = Server::read(&inner.http, &inner.broker).await?;
+        let mut server = Server::read(&inner.http, &inner.broker).await?;
         let callback = Callback::listen()
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;
         let redirect = callback.redirect().clone();
         let (address, state, verifier) = server.authorize(&redirect);
         open(address.as_str());
-        let code = callback.answer(state.secret()).await?;
+        // While the person signs in.
+        let confirmed = server.confirm(&inner.http);
+        let (code, ()) = tokio::join!(callback.answer(state.secret()), confirmed);
+        let code = code?;
         let tokens = server
             .exchange(&inner.http, code, &redirect, verifier)
             .await?;
@@ -179,13 +184,24 @@ impl SignIn {
             }
         };
         if let Some(old) = old
-            && old != kept
-            && server.kept(old.refresh_token.clone()) == old
+            && old.refresh_token != kept.refresh_token
+            && server.gave(&old)
         {
             let _ = server.revoke(&inner.http, &old.refresh_token).await;
         }
         inner.clear().await;
         Ok(())
+    }
+
+    /// Every address of the broker, as its metadata document said them when the sign-in
+    /// last read it, the one it was made through among them: the broker is the same one
+    /// under each (ADR 0006, decision 2). Only an address whose own metadata document
+    /// lists the one the sign-in was made through is kept: any broker can say that any
+    /// address is its own. None while nobody is signed in, and none where the broker
+    /// named none.
+    pub fn addresses(&self) -> Result<Vec<String>, Error> {
+        let kept = self.0.store.read()?;
+        Ok(kept.map(|kept| kept.addresses).unwrap_or_default())
     }
 
     /// A current access token: the one held, or a renewed one when that is about to
@@ -390,7 +406,8 @@ impl Inner {
                 self.clear().await;
                 return Err(Error::SignInNeeded(format!("not signed in to {broker}")));
             };
-            let server = self.server(&kept).await?;
+            let mut server = self.server(&kept).await?;
+            server.confirm(&self.http).await;
             let mut renewing = self.renewing.lock().await;
             if self.store.read()?.as_ref() != Some(&kept) {
                 continue;
@@ -453,7 +470,7 @@ impl Inner {
 /// The authorization server that was read, when it is the one the sign-in came from.
 fn came_from<'a>(server: &'a Result<Server, Error>, kept: &Kept) -> Result<&'a Server, Error> {
     let server = server.as_ref().map_err(Clone::clone)?;
-    if server.kept(kept.refresh_token.clone()) != *kept {
+    if !server.gave(kept) {
         return Err(Error::SignInNeeded(
             "the broker's sign-in is another one now".into(),
         ));

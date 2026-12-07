@@ -19,13 +19,17 @@ const PREFIX: &str = "zt1_";
 ///   "tunnel": "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11",
 ///   "name": "home",
 ///   "activation_id": "9bb6b5c9-afcd-4bad-8683-51f7e536cc72",
-///   "activation_code": "AAAAAAAAAAAAAAAAAAAA"
+///   "activation_code": "AAAAAAAAAAAAAAAAAAAA",
+///   "addresses": ["https://broker.example", "https://abcde12345.execute-api.us-east-1.amazonaws.com"]
 /// }
 /// ```
 ///
 /// The device registers with the activation, in its region. It then reports to the
 /// broker which tunnel it is, and calls it by its name to the person at the device. A
 /// reader ignores a member it does not know.
+///
+/// `addresses` are all of the broker's own URLs, so that the device knows the tunnel
+/// under any of them (ADR 0006, decision 2). A broker's first releases named none.
 ///
 /// It is a secret while it holds: whoever has it can register the tunnel. So it is
 /// in neither `Display` nor what `Debug` prints.
@@ -39,6 +43,9 @@ pub struct RegistrationCode {
     pub name: TunnelName,
     pub activation_id: String,
     pub activation_code: String,
+    /// Every URL of the broker, `broker` among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
 }
 
 /// Why a text is not a registration code. It holds nothing of the text.

@@ -13,7 +13,7 @@ use tokio::{
     time::timeout,
 };
 use url::Url;
-use zae_tunnel_client::{AccessToken, BROWSER_PATIENCE, Client, Error, SignIn};
+use zae_tunnel_client::{AccessToken, BROWSER_PATIENCE, CONFIRMING, Client, Error, SignIn};
 
 /// A sign-out with a browser that does as it should at the sign-out page.
 trait SignsOutInBrowser {
@@ -400,6 +400,13 @@ async fn a_document_that_does_not_say_how_to_sign_in_is_a_broker_unreachable() {
             json!({"post_logout_redirect_uris": ["http://127.0.0.1:21894/signed-out?a=query"]}),
             "post_logout_redirect_uris",
         ),
+        // An address of the broker is a URL that a client writes as it, with TLS.
+        (json!({"addresses": ["http://broker.example"]}), "addresses"),
+        (
+            json!({"addresses": ["https://broker.example/a-path"]}),
+            "addresses",
+        ),
+        (json!({"addresses": ["not a URL"]}), "addresses"),
     ] {
         let deployment = Deployment::start().await;
         let machine = Machine::new(&deployment);
@@ -799,6 +806,107 @@ async fn a_later_run_renews_the_access_token_without_asking() {
     let request = deployment.state().token_requests[1].clone();
     assert_eq!(request["grant_type"], "refresh_token");
     assert_eq!(machine.kept().matches(&request["refresh_token"]).count(), 1);
+}
+
+#[tokio::test]
+async fn the_brokers_addresses_are_kept_with_the_sign_in_and_renewed_with_its_document() {
+    let deployment = Deployment::start().await;
+    let url = &*deployment.url;
+    // Other addresses of the broker, each serving a document that lists it back.
+    let (custom, added) = (Deployment::start().await, Deployment::start().await);
+    for it in [&custom, &added] {
+        it.state().addresses.push(url.into());
+    }
+    let (custom, added) = (&*custom.url, &*added.url);
+    deployment.state().addresses.push(custom.into());
+    let machine = Machine::new(&deployment);
+    assert!(machine.sign_in.addresses().unwrap().is_empty());
+
+    machine.sign_in().await.unwrap();
+
+    let later = machine.another_run(&deployment);
+    assert_eq!(later.addresses().unwrap(), [url, custom]);
+    // One added since is known once the document is read again, as a renewal does, and
+    // the sign-in is the same.
+    deployment.state().addresses.push(added.into());
+    later.access_token().await.unwrap();
+    assert_eq!(later.addresses().unwrap(), [url, custom, added]);
+    assert_eq!(
+        machine.another_run(&deployment).addresses().unwrap(),
+        [url, custom, added]
+    );
+    machine
+        .another_run(&deployment)
+        .access_token()
+        .await
+        .unwrap();
+    // Gone with the sign-in.
+    later.sign_out_in_browser().await.unwrap();
+    assert!(later.addresses().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_address_is_kept_only_where_its_own_document_lists_the_broker_back() {
+    let deployment = Deployment::start().await;
+    let url = &*deployment.url;
+    // Another address of the broker: its document lists the one signed in through.
+    let custom = Deployment::start().await;
+    custom.state().addresses.push(url.into());
+    // Another broker's, which lists only its own.
+    let another = Deployment::start().await;
+    // One whose document cannot be read, one whose document is no JSON, and one that
+    // sends the request back to the broker's own document.
+    let gone = Deployment::start().await;
+    gone.stop();
+    let garbled = Deployment::start().await;
+    let no_json = (200, "application/json", "{\"addresses\": [".to_owned());
+    garbled.state().answers.insert(DOCUMENT, no_json);
+    let sent_back = Deployment::start().await;
+    let back = (302, "", format!("{url}{DOCUMENT}"));
+    sent_back.state().answers.insert(DOCUMENT, back);
+    for it in [&custom, &another, &gone, &garbled, &sent_back] {
+        deployment.state().addresses.push(it.url.clone());
+    }
+    let machine = Machine::new(&deployment);
+
+    machine.sign_in().await.unwrap();
+
+    let later = machine.another_run(&deployment);
+    assert_eq!(later.addresses().unwrap(), [url, &*custom.url]);
+    // Checked again whenever the document is read: one that no longer lists the broker
+    // back is no longer kept, and the sign-in holds.
+    custom.state().addresses = vec![custom.url.clone()];
+    later.access_token().await.unwrap();
+    assert_eq!(later.addresses().unwrap(), [url]);
+}
+
+#[tokio::test]
+async fn an_address_that_never_answers_holds_a_sign_in_up_only_briefly() {
+    let deployment = Deployment::start().await;
+    // A retired address that still takes a connection, and never answers.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let silent_url = format!("http://{}", silent.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = silent.accept().await {
+            held.push(socket);
+        }
+    });
+    deployment.state().addresses.push(silent_url);
+    let machine = Machine::new(&deployment);
+    let started = std::time::Instant::now();
+
+    machine.sign_in().await.unwrap();
+    let later = machine.another_run(&deployment);
+    later.access_token().await.unwrap();
+
+    // The sign-in and the renewal each wait once for the silent address, at most
+    // CONFIRMING, since the addresses are read side by side; the rest, against the stand-in
+    // on loopback, about 0.1 s: the test ran in 6.1 s, twice. One CONFIRMING more is the
+    // margin.
+    let took = started.elapsed();
+    assert!(took < 3 * CONFIRMING, "{took:?}");
+    assert_eq!(later.addresses().unwrap(), [&*deployment.url]);
 }
 
 #[tokio::test]

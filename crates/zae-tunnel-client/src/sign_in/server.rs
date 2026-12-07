@@ -1,7 +1,11 @@
 //! The authorization server, as the broker's metadata document describes it.
 
-use std::{net::Ipv4Addr, time::SystemTime};
+use std::{
+    net::Ipv4Addr,
+    time::{Duration, SystemTime},
+};
 
+use futures_util::future::join_all;
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
@@ -36,6 +40,9 @@ struct Document {
     /// session in it. A broker's first releases named none.
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
+    /// Every URL of the broker. A broker's first releases named none.
+    #[serde(default)]
+    addresses: Vec<String>,
     authorization_server: Metadata,
 }
 
@@ -76,6 +83,8 @@ pub(super) struct Server {
     /// Where the browser may come back to from there, each on `127.0.0.1`.
     signed_out: Vec<Url>,
     jwks_uri: Url,
+    /// Every URL of the broker, each an origin as a client writes it.
+    addresses: Vec<String>,
 }
 
 /// What the token endpoint gives.
@@ -102,6 +111,7 @@ impl Server {
     /// - Where the browser comes back to from a sign-out is on `127.0.0.1`, which is
     ///   where the program listens.
     /// - It takes the code grant of a public client with the S256 challenge.
+    /// - Each address of the broker is an origin and nothing else, `https` as above.
     pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
         let url = broker.join("/.well-known/zae-tunnel");
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
@@ -110,6 +120,7 @@ impl Server {
             client_id,
             scope,
             post_logout_redirect_uris,
+            addresses,
             authorization_server: metadata,
         } = serde_json::from_slice(&document)
             .map_err(|error| wrong(words(&error.to_string(), None)))?;
@@ -191,6 +202,14 @@ impl Server {
                 )),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let addresses = addresses
+            .iter()
+            .map(|text| {
+                address("addresses", text)?;
+                origin(text)
+                    .ok_or_else(|| wrong("addresses has one that is more than an origin".into()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
         // Below the issuer's own path: at Cognito every pool has the same origin.
         let pool = format!("{}/", issuer.path().trim_end_matches('/'));
@@ -228,8 +247,22 @@ impl Server {
             logout_endpoint,
             signed_out,
             jwks_uri,
+            addresses,
             issuer: metadata.issuer,
         })
+    }
+
+    /// Keeps, of the broker's addresses, the one it was read at and those whose own
+    /// metadata document lists that one among its addresses. Any broker can say that any
+    /// address is its own, so an address is the broker's only where the address says so
+    /// too (spec #151, decision 11, as #160 narrows it). One whose document cannot be
+    /// read, or does not list it, is not kept, and nothing fails.
+    pub(super) async fn confirm(&mut self, http: &Http) {
+        let own = &self.broker;
+        let each = (self.addresses.iter())
+            .map(|address| async move { address == own || lists(http, address, own).await });
+        let mut confirmed = join_all(each).await.into_iter();
+        self.addresses.retain(|_| confirmed.next() == Some(true));
     }
 
     fn client(&self) -> Client {
@@ -333,13 +366,27 @@ impl Server {
         Ok(address)
     }
 
-    /// A refresh token of this server's as it is kept.
+    /// A refresh token of this server's as it is kept, with the broker's addresses as
+    /// this server's document says them.
     pub(super) fn kept(&self, refresh_token: String) -> Kept {
         Kept {
             issuer: self.issuer.clone(),
             token_endpoint: self.token_endpoint.to_string(),
             client_id: self.client_id.clone(),
             refresh_token,
+            addresses: self.addresses.clone(),
+        }
+    }
+
+    /// Whether what is kept came from this server, whatever the broker's addresses were
+    /// then.
+    pub(super) fn gave(&self, kept: &Kept) -> bool {
+        Kept {
+            addresses: Vec::new(),
+            ..self.kept(kept.refresh_token.clone())
+        } == Kept {
+            addresses: Vec::new(),
+            ..kept.clone()
         }
     }
 
@@ -434,6 +481,42 @@ impl Server {
         let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
         Ok(token.claims)
     }
+}
+
+/// How long a sign-in waits for the document of each address its broker names. Each is
+/// read at every renewal, which a command makes before it asks the broker anything, so an
+/// address that takes a connection and never answers holds up every command by this much,
+/// and not by the time any other request may take.
+pub const CONFIRMING: Duration = Duration::from_secs(3);
+
+/// Whether the metadata document served at `address` lists `broker` among its own
+/// addresses. A redirect is not followed, so the document is the address's own. One that
+/// does not answer within [`CONFIRMING`] does not list it.
+async fn lists(http: &Http, address: &str, broker: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Listed {
+        addresses: Vec<String>,
+    }
+    let Ok(address) = Broker::parse(address) else {
+        return false;
+    };
+    let document = address.join("/.well-known/zae-tunnel");
+    let Ok(document) = tokio::time::timeout(CONFIRMING, http.get(&document)).await else {
+        return false;
+    };
+    let listed = document.map(|it| serde_json::from_slice::<Listed>(&it));
+    let Ok(Ok(Listed { addresses })) = listed else {
+        return false;
+    };
+    (addresses.iter()).any(|it| origin(it).as_deref() == Some(broker))
+}
+
+/// The origin that a text is, as a broker's URL is written, where it is an origin and
+/// nothing else.
+fn origin(text: &str) -> Option<String> {
+    let url = Url::parse(text).ok()?;
+    let origin = url.origin().ascii_serialization();
+    (format!("{origin}/") == url.as_str()).then_some(origin)
 }
 
 /// What the revocation endpoint answers a request it refuses.

@@ -11,13 +11,17 @@ use zae_tunnel_native::files::Draft;
 
 use crate::{Error, broker::Broker};
 
-/// A sign-in as it is kept: the refresh token, and where it came from.
+/// A sign-in as it is kept: the refresh token, where it came from, and the broker's
+/// addresses as its metadata document said them last.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Kept {
     pub(super) issuer: String,
     pub(super) token_endpoint: String,
     pub(super) client_id: String,
     pub(super) refresh_token: String,
+    /// A sign-in of an earlier release has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) addresses: Vec<String>,
 }
 
 /// The one file of one broker.

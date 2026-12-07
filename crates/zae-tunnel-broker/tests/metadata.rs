@@ -36,6 +36,11 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
             "build": "the-build",
             "client_id": "the-client",
             "scope": "https://broker.example/broker",
+            // Every address of the broker, as a client writes it, whichever it was asked at.
+            "addresses": [
+                "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+                "https://broker.example",
+            ],
             "post_logout_redirect_uris": [
                 "http://127.0.0.1:21894/signed-out",
                 "http://127.0.0.1:26631/signed-out",
@@ -83,6 +88,12 @@ async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
         assert_eq!(document["scope"], scope);
         let server = &document["authorization_server"];
         assert_eq!(server["scopes_supported"], json!([scope]));
+        // The broker's addresses are the same at each of them.
+        let addresses = [
+            "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+            "https://broker.example",
+        ];
+        assert_eq!(document["addresses"], json!(addresses));
     }
 }
 

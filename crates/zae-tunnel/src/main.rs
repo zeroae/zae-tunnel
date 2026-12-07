@@ -2,10 +2,11 @@
 //!
 //! These commands are for a device. They need no sign-in, and no AWS credentials:
 //!
-//! - `zae-tunnel register` registers a tunnel on this machine. It asks for a registration
-//!   code and does not show it, or reads it as a line of its standard input where that
-//!   is no terminal. It takes the code as no argument, since a process's arguments are
-//!   shown to every other user of this machine.
+//! - `zae-tunnel create`, with no name, registers a tunnel on this machine. It asks for a
+//!   registration code and does not show it, or reads it as a line of its standard input
+//!   where that is no terminal. It takes the code as no argument, since a process's
+//!   arguments are shown to every other user of this machine. The code names the tunnel
+//!   and its broker.
 //! - `zae-tunnel agent run` is the agent. It runs every tunnel that is registered on this
 //!   device, and each that is registered meanwhile, in the foreground until it is
 //!   stopped. With none registered, it waits for one. It reports each to its broker, and prints a line for what happens to
@@ -15,13 +16,15 @@
 //!   asks the broker whether the tunnel's owner removed it; if so, it stops the tunnel,
 //!   says so, and removes its keys. A node that AWS no longer knows at all, as after its
 //!   owner removed the tunnel while the agent was stopped, cannot ask the broker: the
-//!   agent says so and names `zae-tunnel unregister` for it, and keeps trying.
-//! - `zae-tunnel unregister <TUNNEL>` removes a tunnel of this machine through its broker,
-//!   which ends its sessions and frees its name, and then removes its keys. The agent
-//!   that runs it stops serving it within seconds. Where the broker does not answer, the
-//!   tunnel is kept, and a second run, or `remove` where its owner is signed in, finishes.
-//!   Where AWS no longer knows the tunnel's node, the broker cannot be told, and only its
-//!   keys are removed; if the tunnel is still listed, its owner runs `remove`.
+//!   agent says so and names `zae-tunnel delete` for it, and keeps trying.
+//! - `zae-tunnel delete [BROKER/]TUNNEL`, on the device that the tunnel is registered on,
+//!   tells its broker with the device's own key, which ends its sessions and frees its
+//!   name, and then removes its keys. The agent that runs it stops serving it within
+//!   seconds. Where the broker does not answer, the tunnel is kept, and a second run, or
+//!   `delete` on another machine where its owner is signed in, finishes. Where AWS no
+//!   longer knows the tunnel's node, the broker cannot be told, and only its keys are
+//!   removed; if the tunnel is still listed, its owner runs `delete` where they are signed
+//!   in. It says that it acted on this machine.
 //! - `zae-tunnel service add <TUNNEL> <NAME> <TARGET>` adds a service to a tunnel of this
 //!   device, `zae-tunnel service change <TUNNEL> <NAME> <TARGET>` gives it another target, and
 //!   `zae-tunnel service remove <TUNNEL> <NAME>` removes it. `zae-tunnel service list`
@@ -131,9 +134,15 @@
 //!   while somebody is signed in to another, `auth login` and `auth logout` with no
 //!   broker then fail and name the brokers left, until `auth switch` or the next sign-in
 //!   sets one.
-//! - `zae-tunnel registration-code <BROKER> <NAME>` gets a one-use code that registers
-//!   a tunnel of that name on a device. It prints the code alone on its standard output,
-//!   and how long it holds on its standard error. The code is a secret while it holds.
+//! - `zae-tunnel create [BROKER/]TUNNEL` makes a tunnel at its broker and gets the one-use
+//!   code that registers it on a device, with `create` there. It prints the code alone on
+//!   its standard output, and on its standard error the tunnel's full name and how long the
+//!   code holds. The code is a secret while it holds. With nobody signed in, it says how to
+//!   sign in, or to run `create` alone with a code.
+//! - `zae-tunnel create [BROKER/]TUNNEL --here`, on the device, makes the tunnel at its
+//!   broker and registers it on this machine in the same run. Its code is never printed.
+//!   Where registering fails after the tunnel was made, it says so and gives the `delete`
+//!   that removes the tunnel. `--here` with no tunnel is refused.
 //! - `zae-tunnel list [BROKER]` lists the person's tunnels at every broker they are
 //!   signed in to, or at the one named, and the tunnels registered on this machine, each
 //!   by its full name with its services. It marks the default broker's, and says whether
@@ -146,9 +155,11 @@
 //!   plain access; elsewhere it says that plain access is known at the device alone.
 //! - `--json` makes `list`, `show` and `auth whoami` print one JSON document on their
 //!   standard output, and nothing else there. No other command takes it.
-//! - `zae-tunnel remove <BROKER> <TUNNEL>` removes a tunnel of the person's. Its sessions
-//!   end at once, its device can serve it no more and stops, and its name is free. A tunnel
-//!   whose code no device has used is removed with its code.
+//! - `zae-tunnel delete [BROKER/]TUNNEL`, on any machine but the tunnel's device, asks its
+//!   broker to remove a tunnel of the person's. Its sessions end at once, its device can
+//!   serve it no more and stops, and its name is free. A tunnel whose code no device has
+//!   used is removed with its code. It prints the tunnel's full name, and that it asked
+//!   the broker.
 //! - `zae-tunnel connect <BROKER> <TUNNEL> <SERVICE>` opens a port of this machine that
 //!   leads to a service, until it is stopped. The first line of its standard output is
 //!   where it listens, as in `127.0.0.1:40123`. It prints what ends a connection on its
@@ -186,7 +197,7 @@
 //! - `ZAE_TUNNEL_BROWSER` is a program to run in place of the default browser, with
 //!   the address as its one argument.
 //!
-//! Four more are for tests of the agent, with `register` and `agent run`:
+//! Four more are for tests of the agent, with `create` and `agent run`:
 //!
 //! - `ZAE_TUNNEL_ENDPOINT` is the address on this machine of what stands in for AWS's
 //!   services and the broker, as in `http://127.0.0.1:8080`.
@@ -203,11 +214,12 @@ mod auth;
 mod list;
 mod name;
 mod service;
+mod tunnel;
 
 use std::{
     env,
     ffi::OsString,
-    io::{self, BufRead, IsTerminal, Read, Write},
+    io::{self, Write},
     net::IpAddr,
     num::NonZeroU64,
     path::{Path, PathBuf},
@@ -219,11 +231,9 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use zae_tunnel_agent::{
-    Configuration, Error as NodeError, Event, Lock, RegisterError, Remote, Settings, Tunnels,
-    UnregisterError, Unregistered, recording::Recorder,
+    Configuration, Event, Lock, Remote, Settings, Tunnels, recording::Recorder,
 };
 use zae_tunnel_client::{CONFIG_DIR, Client, Error, ListenOptions, configuration_folder};
-use zae_tunnel_types::RegistrationCode;
 
 const BROWSER: &str = "ZAE_TUNNEL_BROWSER";
 const ENDPOINT: &str = "ZAE_TUNNEL_ENDPOINT";
@@ -238,9 +248,6 @@ const CONFIGURATION: &str = "agent.json";
 const PATIENCE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// More than any registration code.
-const LONGEST_CODE: u64 = 64 * 1024;
-
 /// The top help, by hand, since `clap` has no headings for commands (ADR 0006). A test
 /// keeps it the same as the commands.
 const HELP: &str = "\
@@ -249,18 +256,16 @@ const HELP: &str = "\
 {usage-heading} {usage}
 
 \x1b[1;4mTunnels:\x1b[0m
-  \x1b[1mlist\x1b[0m               List your tunnels at every broker, and those registered on this machine
-  \x1b[1mshow\x1b[0m               Show one tunnel in full: its services and their targets
-  \x1b[1mregistration-code\x1b[0m  Get a one-use code that registers a tunnel on a device
-  \x1b[1mregister\x1b[0m           Register a tunnel on this machine with a one-use code, which it asks for
-  \x1b[1mconnect\x1b[0m            Open a port of this machine that leads to a service, until stopped
-  \x1b[1mremove\x1b[0m             Remove a tunnel of yours: its sessions end, and its device serves it no more
-  \x1b[1munregister\x1b[0m         Remove a tunnel of this machine through its broker, and then its keys
+  \x1b[1mlist\x1b[0m      List your tunnels at every broker, and those registered on this machine
+  \x1b[1mshow\x1b[0m      Show one tunnel in full: its services and their targets
+  \x1b[1mcreate\x1b[0m    Make a tunnel, and register it on a device with a one-use code, or here at once
+  \x1b[1mdelete\x1b[0m    Remove a tunnel: on its device, or through its broker anywhere else
+  \x1b[1mconnect\x1b[0m   Open a port of this machine that leads to a service, until stopped
 
 \x1b[1;4mCommand groups:\x1b[0m
-  \x1b[1mservice\x1b[0m            What the tunnels of this machine lead to: add, change, remove, plain-access, list
-  \x1b[1mauth\x1b[0m               Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
-  \x1b[1magent\x1b[0m              The agent of this machine, which runs its tunnels: run, install, uninstall, status, set
+  \x1b[1mservice\x1b[0m   What the tunnels of this machine lead to: add, change, remove, plain-access, list
+  \x1b[1mauth\x1b[0m      Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
+  \x1b[1magent\x1b[0m     The agent of this machine, which runs its tunnels: run, install, uninstall, status, set
 
 \x1b[1;4mOptions:\x1b[0m
 {options}{after-help}";
@@ -293,24 +298,6 @@ struct Arguments {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Register a tunnel on this machine with a one-use code, which it asks for
-    ///
-    /// The code is not shown as it is pasted. Where the standard input is no terminal,
-    /// its first line is the code.
-    Register {
-        /// Taken only to say that the code is no argument.
-        #[arg(hide = true)]
-        not_the_code: Vec<OsString>,
-    },
-    /// Remove a tunnel of this machine through its broker, which ends its sessions, and
-    /// then its keys
-    ///
-    /// Where AWS no longer knows the tunnel's node, as after its owner removed it, its
-    /// broker cannot be told, and only its keys are removed.
-    Unregister {
-        /// The tunnel's name, or its id
-        tunnel: String,
-    },
     /// Decide what the tunnels of this machine lead to
     #[command(subcommand)]
     Service(service::Commands),
@@ -320,13 +307,30 @@ enum Commands {
     /// Sign in to brokers and out of them, and choose the default
     #[command(subcommand)]
     Auth(auth::Commands),
-    /// Get a one-use code that registers a tunnel on a device
-    RegistrationCode {
-        #[command(flatten)]
-        deployment: Deployment,
-        /// The tunnel's name: up to 63 lower case letters and digits, with single
-        /// hyphens between them
-        name: String,
+    /// Make a tunnel, and register it on a device with a one-use code, or here at once
+    ///
+    /// With a name, it makes the tunnel at its broker, as you, and prints its code. With
+    /// --here too, it registers the tunnel on this machine in the same run, and the code is
+    /// never shown. With no name, it asks for a code and registers its tunnel on this
+    /// machine, which needs no sign-in. The code is not shown as it is pasted. Where the
+    /// standard input is no terminal, its first line is the code.
+    Create {
+        /// The tunnel to make, as [BROKER/]TUNNEL: its name is up to 63 lower case letters
+        /// and digits, with single hyphens between them. None registers one here
+        tunnel: Option<String>,
+        /// Register it on this machine too, in the same run, with a code that nobody sees
+        #[arg(long, requires = "tunnel")]
+        here: bool,
+    },
+    /// Remove a tunnel: on its device, or through its broker anywhere else
+    ///
+    /// On the device it is registered on, it tells the tunnel's broker with the device's own
+    /// key, which needs no sign-in, and removes the tunnel's keys. Anywhere else it asks the
+    /// tunnel's broker, as you. Either way the broker ends the tunnel's sessions and frees
+    /// its name.
+    Delete {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
     },
     /// Show one tunnel in full: its services and their targets
     Show {
@@ -343,13 +347,6 @@ enum Commands {
         /// Print them as one JSON document
         #[arg(long)]
         json: bool,
-    },
-    /// Remove a tunnel of yours: its sessions end, and its device serves it no more
-    Remove {
-        #[command(flatten)]
-        deployment: Deployment,
-        /// The tunnel's name
-        tunnel: String,
     },
     /// Open a port of this machine that leads to a service, until stopped
     ///
@@ -408,17 +405,6 @@ fn main() -> ExitCode {
 /// Runs a command, and returns what it says or the error to print.
 async fn run(command: Commands) -> Result<String, String> {
     match command {
-        Commands::Register { not_the_code } => {
-            if !not_the_code.is_empty() {
-                return Err(
-                    "a registration code is no argument: other users of this machine \
-                            could see it\nTo register a tunnel: zae-tunnel register"
-                        .into(),
-                );
-            }
-            register().await
-        }
-        Commands::Unregister { tunnel } => unregister(&tunnel).await,
         Commands::Service(command) => {
             let folder = folder()?;
             let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
@@ -426,15 +412,21 @@ async fn run(command: Commands) -> Result<String, String> {
         }
         Commands::Agent(command) => agent::run(&command).await,
         Commands::Auth(command) => auth::run(command, &folder()?).await,
-        Commands::RegistrationCode { deployment, name } => {
-            let broker = deployment.broker;
-            let code = client(&broker)?.registration_code(&name).await;
-            let code = code.map_err(|error| advice(&error, &broker))?;
-            eprintln!(
-                "Paste this code on {name}'s device within {} to register it. It works once:",
-                minutes(code.expires_in().as_secs()),
-            );
-            Ok(code.secret().to_owned())
+        Commands::Create { tunnel: None, .. } => tunnel::register_with_a_code().await,
+        Commands::Create {
+            tunnel: Some(tunnel),
+            here,
+        } => {
+            let folder = folder()?;
+            let tunnels = tunnels(&folder);
+            match here {
+                true => tunnel::create_and_register(&tunnel, &folder, &tunnels).await,
+                false => tunnel::create_at_broker(&tunnel, &folder, &tunnels).await,
+            }
+        }
+        Commands::Delete { tunnel } => {
+            let folder = folder()?;
+            tunnel::delete(&tunnel, &folder, &tunnels(&folder)).await
         }
         Commands::Show { tunnel, json } => {
             let folder = folder()?;
@@ -443,12 +435,6 @@ async fn run(command: Commands) -> Result<String, String> {
         Commands::List { broker, json } => {
             let folder = folder()?;
             list::list(broker, json, &folder, &tunnels(&folder)).await
-        }
-        Commands::Remove { deployment, tunnel } => {
-            let broker = deployment.broker;
-            let removed = client(&broker)?.remove(&tunnel).await;
-            removed.map_err(|error| advice(&error, &broker))?;
-            Ok(format!("Removed {tunnel}. Its sessions have ended."))
         }
         Commands::Connect {
             deployment,
@@ -504,85 +490,6 @@ async fn connect(
     drop(listener);
     client.close().await;
     farewell()
-}
-
-async fn register() -> Result<String, String> {
-    let folder = folder()?;
-    let remote = remote()?;
-    let code = read_code().map_err(|error| format!("no code can be read: {error}"))?;
-    let code: RegistrationCode = code.parse().map_err(|error| format!("{error}"))?;
-    let tunnels = tunnels(&folder);
-    let registered = zae_tunnel_agent::register(&code, &tunnels, &remote).await;
-    let registration = registered.map_err(|error| {
-        let another = format!(
-            "where you are signed in: zae-tunnel registration-code {} {}",
-            plain(&code.broker),
-            code.name
-        );
-        match error {
-            RegisterError::Used | RegisterError::Expired | RegisterError::Unknown => {
-                format!("{error}\nTo get another, {another}")
-            }
-            // AWS may have registered the device all the same.
-            RegisterError::Remote(NodeError::Unreachable(_) | NodeError::Unexpected(_)) => {
-                format!(
-                    "{error}\nThe registration code may be used now. If it is, get \
-                     another, {another}"
-                )
-            }
-            _ => error.to_string(),
-        }
-    })?;
-    let next = match Lock::take(&lock(&folder)) {
-        Ok(None) => "The agent that runs on this machine brings it online.",
-        _ => "To bring it online: zae-tunnel agent run",
-    };
-    Ok(format!("Registered {}.\n{next}", registration.name))
-}
-
-async fn unregister(called: &str) -> Result<String, String> {
-    let tunnels = tunnels(&folder()?);
-    let removed = zae_tunnel_agent::unregister(called, &tunnels, &remote()?).await;
-    let removed = removed.map_err(|error| match &error {
-        UnregisterError::Broker(_) => {
-            // The name, in case another owner's tunnel on this machine has its id.
-            let name = tunnels.find(called).map(|(_, it)| it);
-            let (broker, name) = match &name {
-                Ok(it) => (plain(&it.broker), it.name.as_str()),
-                Err(_) => ("<BROKER>".into(), called),
-            };
-            format!(
-                "{error}\nTry again, or remove it where you are signed in: zae-tunnel \
-                 remove {broker} {name}"
-            )
-        }
-        _ => error.to_string(),
-    })?;
-    Ok(match removed {
-        Unregistered::ThroughBroker(registration) => format!(
-            "Removed {}. Its broker ended its sessions, and its keys are gone from this machine.",
-            registration.name
-        ),
-        Unregistered::NodeUnknown(registration) => format!(
-            "Removed {name} from this machine. AWS no longer knows its node, as after its owner \
-             removed it through its broker, so its broker could not be told, and its keys \
-             are gone from this machine.\nIf it is still listed, its owner removes it where they \
-             are signed in: zae-tunnel remove {broker} {name}",
-            name = registration.name,
-            broker = plain(&registration.broker),
-        ),
-    })
-}
-
-/// The registration code that a person pastes, or another program writes.
-fn read_code() -> io::Result<String> {
-    let stdin = io::stdin();
-    if stdin.is_terminal() {
-        return rpassword::prompt_password("Paste the registration code (it is not shown): ");
-    }
-    let mut code = String::new();
-    stdin.lock().take(LONGEST_CODE).read_line(&mut code)?;
-    Ok(code)
 }
 
 pub(crate) async fn run_in_foreground() -> Result<String, String> {
