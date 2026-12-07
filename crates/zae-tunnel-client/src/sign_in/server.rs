@@ -1,11 +1,7 @@
 //! The authorization server, as the broker's metadata document describes it.
 
-use std::{
-    net::Ipv4Addr,
-    time::{Duration, SystemTime},
-};
+use std::{net::Ipv4Addr, time::SystemTime};
 
-use futures_util::future::join_all;
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
@@ -29,6 +25,7 @@ use crate::{
     error::words,
     http::{Http, Unreachable},
 };
+use zae_tunnel_native::{DOCUMENT, confirmed};
 
 /// What the metadata document says of signing in. A member not named here is
 /// ignored.
@@ -258,11 +255,9 @@ impl Server {
     /// too (spec #151, decision 11, as #160 narrows it). One whose document cannot be
     /// read, or does not list it, is not kept, and nothing fails.
     pub(super) async fn confirm(&mut self, http: &Http) {
-        let own = &self.broker;
-        let each = (self.addresses.iter())
-            .map(|address| async move { address == own || lists(http, address, own).await });
-        let mut confirmed = join_all(each).await.into_iter();
-        self.addresses.retain(|_| confirmed.next() == Some(true));
+        // A redirect is not followed, so the document is the address's own.
+        let read = |at: Broker| async move { http.get(&at.join(DOCUMENT)).await.ok() };
+        self.addresses = confirmed(&self.broker, &self.addresses, read).await;
     }
 
     fn client(&self) -> Client {
@@ -481,34 +476,6 @@ impl Server {
         let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
         Ok(token.claims)
     }
-}
-
-/// How long a sign-in waits for the document of each address its broker names. Each is
-/// read at every renewal, which a command makes before it asks the broker anything, so an
-/// address that takes a connection and never answers holds up every command by this much,
-/// and not by the time any other request may take.
-pub const CONFIRMING: Duration = Duration::from_secs(3);
-
-/// Whether the metadata document served at `address` lists `broker` among its own
-/// addresses. A redirect is not followed, so the document is the address's own. One that
-/// does not answer within [`CONFIRMING`] does not list it.
-async fn lists(http: &Http, address: &str, broker: &str) -> bool {
-    #[derive(Deserialize)]
-    struct Listed {
-        addresses: Vec<String>,
-    }
-    let Ok(address) = Broker::parse(address) else {
-        return false;
-    };
-    let document = address.join("/.well-known/zae-tunnel");
-    let Ok(document) = tokio::time::timeout(CONFIRMING, http.get(&document)).await else {
-        return false;
-    };
-    let listed = document.map(|it| serde_json::from_slice::<Listed>(&it));
-    let Ok(Ok(Listed { addresses })) = listed else {
-        return false;
-    };
-    (addresses.iter()).any(|it| origin(it).as_deref() == Some(broker))
 }
 
 /// The origin that a text is, as a broker's URL is written, where it is an origin and

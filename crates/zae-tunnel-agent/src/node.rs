@@ -188,11 +188,12 @@ impl Node {
         reported.await
     }
 
-    /// Keeps the addresses that the tunnel's broker answered a report with, for a name
-    /// to be read with on this machine. Those that cannot be kept are kept at the next
-    /// report.
-    pub(crate) fn keep_addresses(&self, addresses: &[String]) -> std::io::Result<()> {
-        (self.tunnels).keep_addresses(&self.registration.tunnel, addresses)
+    /// Keeps, of the addresses that the tunnel's broker answered a report with, those
+    /// whose own metadata document lists the broker back, for a name to be read with on
+    /// this machine. Those that cannot be kept are kept at the next report.
+    pub(crate) async fn keep_addresses(&self, addresses: &[String]) -> std::io::Result<()> {
+        let addresses = self.remote.confirmed(&self.broker, addresses).await;
+        (self.tunnels).keep_addresses(&self.registration.tunnel, &addresses)
     }
 
     /// Asks the tunnel's broker to remove it.
