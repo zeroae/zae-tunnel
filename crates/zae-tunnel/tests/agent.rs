@@ -23,7 +23,7 @@ use std::{
 use ends::Ends;
 use replay::{Aws, code, code_at};
 use serde_json::json;
-use stand_in::{Deployment, get, sign_in_at};
+use stand_in::{Deployment, get, sign_in_at, sign_out_at};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     net::TcpStream,
@@ -2439,4 +2439,159 @@ async fn a_saved_listener_whose_sign_in_stops_holding_is_closed_until_auth_login
 
     agent.until(&listening).await;
     assert_eq!(echoed(echo, "back\n").await, "back\n");
+}
+
+/// Signs out with `auth logout` and these arguments, going to each sign-out page it
+/// prints, as a browser does, and gives what it printed.
+async fn sign_out(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
+    let mut program = program(aws, home, &[&["auth", "logout"], arguments].concat());
+    program.env("ZAE_TUNNEL_BROWSER", home.join("no-such-browser"));
+    let signed_out = async {
+        let mut program = program.spawn().unwrap();
+        let mut lines = BufReader::new(program.stderr.take().unwrap()).lines();
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line.starts_with("http") {
+                assert_eq!(sign_out_at(&line).await.status, 200);
+            }
+        }
+        program.wait_with_output().await.unwrap()
+    };
+    let output = timeout(Duration::from_secs(20), signed_out)
+        .await
+        .expect("the program does not end");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[tokio::test]
+async fn a_saved_listener_that_is_open_is_closed_at_auth_logout_of_its_broker_until_auth_login() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (work, _ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let (own, _own_ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let (url, own_url) = (&*work.url, &*own.url);
+    let (echo, kept) = (free_port(), free_port());
+    let at = format!("echo:{echo}");
+    let saved = command(&aws, home, &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let (of_own, at) = (format!("{own_url}/home"), format!("echo:{kept}"));
+    let saved = command(&aws, home, &["connect", &of_own, &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let mut agent = Agent::start(&aws, home);
+    let listening = format!("{url}/home echo: listening at 127.0.0.1:{echo}");
+    let mut lines = vec![
+        listening.clone(),
+        format!("{own_url}/home echo: listening at 127.0.0.1:{kept}"),
+    ];
+    while !lines.is_empty() {
+        let line = timeout(Duration::from_secs(20), agent.printed.next_line()).await;
+        let line = line.expect("it says no more").unwrap().expect("it is gone");
+        lines.retain(|it| *it != line);
+    }
+    assert_eq!(echoed(echo, "open\n").await, "open\n");
+
+    let signed_out = sign_out(&aws, home, &[url]).await;
+    assert!(
+        signed_out.starts_with(&format!("Signed out of {url}.")),
+        "{signed_out}"
+    );
+
+    let needed = format!(
+        "{url}/home echo: sign-in needed: signed out of {url} on this machine; to sign in: \
+         zae-tunnel auth login {url}"
+    );
+    let said = agent.until(&needed).await;
+    assert!(!said.iter().any(|it| it.contains(own_url)), "{said:?}");
+    TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
+    let listed = format!(
+        "  127.0.0.1:{echo}  echo of {url}/home  sign-in needed: signed out of {url} on this \
+         machine\n    To sign in: zae-tunnel auth login {url}\n"
+    );
+    let said = status_when(&aws, home, |said| said.contains(&listed)).await;
+    assert!(
+        said.contains(&format!(
+            "  127.0.0.1:{kept}  echo of {own_url}/home  listening\n"
+        )),
+        "{said}"
+    );
+    // The other broker's listener is open throughout.
+    assert_eq!(echoed(kept, "kept\n").await, "kept\n");
+    // It asks nobody again at each look, while the sign-ins are as they were.
+    let asked = work.state().token_requests.len();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(work.state().token_requests.len(), asked);
+
+    sign_in(&aws, home, url).await;
+
+    agent.until(&listening).await;
+    assert_eq!(echoed(echo, "back\n").await, "back\n");
+}
+
+#[tokio::test]
+async fn the_saved_listeners_that_are_open_are_closed_at_auth_logout_all() {
+    let aws = Aws::replay(&[]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (work, _ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let (own, _own_ends) = signed_in_with_an_agent(&aws, home, &["echo"]).await;
+    let (url, own_url) = (&*work.url, &*own.url);
+    let (echo, other) = (free_port(), free_port());
+    let at = format!("echo:{echo}");
+    let saved = command(&aws, home, &["connect", "home", &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let (of_own, at) = (format!("{own_url}/home"), format!("echo:{other}"));
+    let saved = command(&aws, home, &["connect", &of_own, &at, "--save"]).await;
+    assert!(saved.succeeded, "{saved:?}");
+    let mut agent = Agent::start(&aws, home);
+    let listening = [
+        format!("{url}/home echo: listening at 127.0.0.1:{echo}"),
+        format!("{own_url}/home echo: listening at 127.0.0.1:{other}"),
+    ];
+    let mut lines = listening.to_vec();
+    while !lines.is_empty() {
+        let line = timeout(Duration::from_secs(20), agent.printed.next_line()).await;
+        let line = line.expect("it says no more").unwrap().expect("it is gone");
+        lines.retain(|it| *it != line);
+    }
+
+    let signed_out = sign_out(&aws, home, &["--all"]).await;
+    assert_eq!(
+        signed_out,
+        format!("Signed out of {url}.\nSigned out of {own_url}.\n")
+    );
+
+    let needed = |url: &str| {
+        format!(
+            "{url}/home echo: sign-in needed: signed out of {url} on this machine; to sign \
+             in: zae-tunnel auth login {url}"
+        )
+    };
+    let mut lines = vec![needed(url), needed(own_url)];
+    while !lines.is_empty() {
+        let line = timeout(Duration::from_secs(20), agent.printed.next_line()).await;
+        let line = line.expect("it says no more").unwrap().expect("it is gone");
+        lines.retain(|it| *it != line);
+    }
+    for port in [echo, other] {
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap_err();
+    }
+    let listed = |port: u16, url: &str| {
+        format!(
+            "  127.0.0.1:{port}  echo of {url}/home  sign-in needed: signed out of {url} on \
+             this machine\n    To sign in: zae-tunnel auth login {url}\n"
+        )
+    };
+    let (work_listed, own_listed) = (listed(echo, url), listed(other, own_url));
+    let said = status_when(&aws, home, |said| {
+        said.contains(&work_listed) && said.contains(&own_listed)
+    })
+    .await;
+    assert!(said.contains("Saved on this machine:\n"), "{said}");
+
+    sign_in(&aws, home, own_url).await;
+
+    agent.until(&listening[1]).await;
+    assert_eq!(echoed(other, "back\n").await, "back\n");
+    TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
 }

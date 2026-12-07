@@ -6,8 +6,8 @@
 //! first connection and ends once it has carried no stream for the idle limit, while its
 //! port stays open (spec #151, decision 32). One whose broker has no working sign-in here
 //! keeps its port closed and is said to need a sign-in, as is one whose connection finds
-//! that, and it is tried again at the first look after the machine's sign-ins change, as
-//! `auth login` changes them (decision 33).
+//! that and one whose broker was signed out of here, and it is tried again at the first
+//! look after the machine's sign-ins change, as `auth login` changes them (decision 33).
 
 use std::{
     fmt, fs,
@@ -155,6 +155,7 @@ impl<'a> Listening<'a> {
         self.signing_in.retain(|(it, _, _)| saved.contains(it));
         // Before they are tried, so that a sign-in meanwhile is tried at the next look.
         let sign_ins = sign_ins(self.folder);
+        self.close_signed_out(sign_ins);
         let mut listened = Vec::new();
         for it in &saved {
             let waits = self.signing_in.iter().find(|(each, _, _)| each == it);
@@ -191,6 +192,27 @@ impl<'a> Listening<'a> {
             *before = listened;
             changed
         });
+    }
+
+    /// Closes those whose broker was signed out of on this machine, as `auth logout` does,
+    /// and keeps them closed until the sign-ins of the machine change: the access token
+    /// that a session holds would otherwise keep it until the token runs out. A listener
+    /// signs in with the sign-in kept under its broker's URL alone, so a sign-in under
+    /// another address of the broker keeps none open. While the list of brokers cannot be
+    /// read, those that are open stay so.
+    fn close_signed_out(&mut self, sign_ins: u64) {
+        let Ok(brokers) = auth::Brokers::read(self.folder) else {
+            return;
+        };
+        let (kept, out): (Vec<_>, Vec<_>) = (self.open.drain(..))
+            .partition(|(it, _)| brokers.signed_in.contains(&auth::url(&it.broker)));
+        self.open = kept;
+        for (it, listener) in out {
+            drop(listener);
+            let url = auth::url(&it.broker);
+            let why = format!("signed out of {} on this machine", auth::shown(&url));
+            self.signing_in.push((it, sign_ins, why));
+        }
     }
 
     /// Opens a saved listener's port, which the broker is asked first whether the person
