@@ -819,6 +819,12 @@ test("every pull request builds the handbook strictly and keeps the built site",
     read("scripts/build-handbook.sh"),
     /-m mkdocs build --strict\b.*\n.*--site-dir "\$root\/target\/handbook\/site"/,
   );
+  // MkDocs only notes a link into a folder the site leaves out; the hook makes the
+  // strict build fail on it, and a hook that mkdocs.yml stops naming does nothing.
+  assert.ok(
+    parse(read("mkdocs.yml")).hooks?.includes("scripts/handbook_hooks.py"),
+    "mkdocs.yml names no hook scripts/handbook_hooks.py",
+  );
 
   const kept = steps.findIndex(({ uses }) =>
     uses?.startsWith("actions/upload-artifact@"),
