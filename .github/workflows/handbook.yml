@@ -25,12 +25,8 @@ jobs:
   archive:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-archive-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 15
-    permissions:
-      contents: write
     steps:
       # Every branch, so that the script adds to the archive that gh-pages holds.
-      # It keeps no credential: the token that may write reaches the push alone, and no
-      # package the build installs can read it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -46,11 +42,12 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"
-      - name: Push the archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin gh-pages
+          git bundle create "$RUNNER_TEMP/gh-pages.bundle" gh-pages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: handbook-gh-pages
+          path: ${{ runner.temp }}/gh-pages.bundle
+          if-no-files-found: error
       # A site that is served is served to everyone on this plan, so nothing is handed
       # to GitHub Pages while the repository is private (ADR 0008, decision 5; #190,
       # decision 26).
@@ -59,9 +56,38 @@ jobs:
         with:
           path: ${{ runner.temp }}/handbook
 
+  # The token that may write is in a job of its own, which runs none of the release's
+  # code and none of the packages the build installs, so none of them can read it or
+  # turn the push elsewhere. It takes the new gh-pages as a bundle, into a repository
+  # it makes, and pushes it without force.
+  push:
+    needs: archive
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-push-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: handbook-gh-pages
+          path: ${{ runner.temp }}/bundle
+      # The header reaches git through its environment, not its command line.
+      - name: Push the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git init --quiet "$RUNNER_TEMP/push"
+          cd "$RUNNER_TEMP/push"
+          git fetch --quiet "$RUNNER_TEMP/bundle/gh-pages.bundle" gh-pages:gh-pages
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git push "https://github.com/$REPOSITORY" gh-pages
+
   pages:
     if: github.event.repository.visibility == 'public'
-    needs: archive
+    needs: [archive, push]
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:

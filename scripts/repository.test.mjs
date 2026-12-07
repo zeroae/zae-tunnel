@@ -882,8 +882,9 @@ test("a release and nothing else archives a handbook, and only its job writes to
   );
   assert.deepEqual(
     writers.map(([name]) => name),
-    ["archive"],
+    ["push"],
   );
+  assert.equal(jobs.archive.permissions, undefined);
   const runs = jobs.archive.steps.flatMap(({ run }) => run ?? []);
   assert.deepEqual(runs.slice(1), [
     "scripts/build-handbook.sh",
@@ -891,30 +892,63 @@ test("a release and nothing else archives a handbook, and only its job writes to
       "git config user.name 'github-actions[bot]'",
       "git config user.email '41898282+github-actions[bot]@users.noreply.github.com'",
       'PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"',
+      'git bundle create "$RUNNER_TEMP/gh-pages.bundle" gh-pages',
       "",
     ].join("\n"),
-    `git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin gh-pages`,
   ]);
   const added = jobs.archive.steps.find(({ run }) => run === runs[2]);
   assert.deepEqual(added.env, { VERSION: "${{ inputs.version }}" });
-  // The token that may write reaches the push alone: no step before it, which runs
-  // the packages the build installs, can read it.
-  const withToken = jobs.archive.steps.filter((step) =>
-    JSON.stringify(step).includes("github.token"),
-  );
-  assert.deepEqual(
-    withToken.map(({ run }) => run),
-    [runs[3]],
-  );
-  assert.deepEqual(withToken[0].env, { GH_TOKEN: "${{ github.token }}" });
   // On a checkout of the release, with every branch, as the throwaway test's clones
-  // are (scripts/test_version_handbook.py), that keeps no credential.
+  // are (scripts/test_version_handbook.py).
   const [checkout] = jobs.archive.steps;
   assert.match(checkout.uses, /^actions\/checkout@/);
   assert.deepEqual(checkout.with, {
     "fetch-depth": 0,
     "persist-credentials": false,
   });
+  const bundle = jobs.archive.steps.find(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.deepEqual(bundle.with, {
+    name: "handbook-gh-pages",
+    path: "${{ runner.temp }}/gh-pages.bundle",
+    "if-no-files-found": "error",
+  });
+
+  // The token that may write is in a job of its own, which runs none of the
+  // release's code and none of the packages the build installs: it takes the new
+  // gh-pages from the archive's job as a bundle, into a repository it makes.
+  const { push } = jobs;
+  assert.equal(push.needs, "archive");
+  assert.deepEqual(
+    push.steps.map(({ uses }) => uses?.split("@")[0]),
+    ["actions/download-artifact", undefined],
+  );
+  assert.deepEqual(push.steps[0].with, {
+    name: "handbook-gh-pages",
+    path: "${{ runner.temp }}/bundle",
+  });
+  assert.deepEqual(push.steps[1].env, {
+    GH_TOKEN: "${{ github.token }}",
+    REPOSITORY: "${{ github.repository }}",
+  });
+  assert.equal(
+    push.steps[1].run,
+    [
+      'git init --quiet "$RUNNER_TEMP/push"',
+      'cd "$RUNNER_TEMP/push"',
+      'git fetch --quiet "$RUNNER_TEMP/bundle/gh-pages.bundle" gh-pages:gh-pages',
+      "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader",
+      `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"`,
+      "export GIT_CONFIG_VALUE_0",
+      'git push "https://github.com/$REPOSITORY" gh-pages',
+      "",
+    ].join("\n"),
+  );
+  const withToken = Object.values(jobs)
+    .flatMap(({ steps }) => steps ?? [])
+    .filter((step) => JSON.stringify(step).includes("github.token"));
+  assert.deepEqual(withToken, [push.steps[1]]);
 
   // No other workflow runs the script or names the branch.
   for (const name of workflows.filter((name) => name !== "handbook.yml")) {
@@ -962,7 +996,7 @@ test("the steps that hand the archive to GitHub Pages run only when the reposito
     archiveJob.steps.findIndex(({ uses }) => uses === pages[0][2].uses),
     archiveJob.steps.length - 1,
   );
-  assert.equal(pagesJob.needs, "archive");
+  assert.deepEqual(pagesJob.needs, ["archive", "push"]);
   assert.deepEqual(pagesJob.permissions, {
     pages: "write",
     "id-token": "write",
