@@ -63,6 +63,7 @@ access-decisions  crates/zae-tunnel-broker/src/reports.rs
 access-decisions  crates/zae-tunnel-types/src/record.rs
 access-decisions  crates/zae-tunnel-broker/src/asked.rs
 access-decisions  crates/zae-tunnel-types/src/asked.rs
+access-decisions  crates/zae-tunnel-agent/src/asked.rs
 
 grants            crates/zae-tunnel-grant/*
 grants            crates/zae-tunnel-broker/src/grant_keys.rs
@@ -84,6 +85,7 @@ sign-in           packages/zae-tunnel-cdk/src/broker.ts
 sign-in           crates/zae-tunnel/src/name.rs
 
 plain-access      crates/zae-tunnel-agent/src/services.rs
+plain-access      crates/zae-tunnel-agent/src/asked.rs
 plain-access      crates/zae-tunnel-agent/src/plain.rs
 plain-access      crates/zae-tunnel-agent/src/server.rs
 plain-access      crates/zae-tunnel/src/service.rs

@@ -127,6 +127,12 @@ pub struct Inner {
     /// The broker's addresses, which a broker of this release answers a report with, and
     /// the recordings are from before.
     addresses: Option<Vec<String>>,
+    /// What the tunnel's owner asked of its services that the agent has not answered, which
+    /// a broker of this release hands it in each answer to a report, as the recordings are
+    /// from before.
+    asks: Vec<Value>,
+    /// The agent's answers to them, as it reported them, in order.
+    pub answers: Vec<Value>,
     replayed: HashSet<usize>,
     /// The public key and the fingerprint of each node.
     nodes: HashMap<String, (String, String)>,
@@ -230,6 +236,12 @@ impl Aws {
     /// Answers a report with these addresses of the broker.
     pub fn broker_addresses(&self, addresses: &[&str]) {
         self.state().addresses = Some(addresses.iter().map(|it| it.to_string()).collect());
+    }
+
+    /// Hands the agent this, as the tunnel's owner asked it, in the answer to each report
+    /// until the agent answers it.
+    pub fn ask(&self, asked: Value) {
+        self.state().asks.push(asked);
     }
 
     /// Breaks every WebSocket.
@@ -415,6 +427,9 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
             if let Some(addresses) = names.get("addresses") {
                 body["addresses"] = addresses.clone();
             }
+            if let Some(asked) = names.get("asked") {
+                body["asked"] = asked.clone();
+            }
             body.to_string()
         }
     };
@@ -546,6 +561,10 @@ impl Shared {
 fn same(recorded: &Value, request: &Value) -> bool {
     let without_services = |request: &Value| {
         let mut request = request.clone();
+        // What a report of this release says that the recordings are from before.
+        if let Some(Value::Object(body)) = request.get_mut("body") {
+            body.remove("answered");
+        }
         let mut services = match request.pointer_mut("/body/services") {
             Some(Value::Array(services)) => mem::take(services),
             _ => Vec::new(),
@@ -553,6 +572,9 @@ fn same(recorded: &Value, request: &Value) -> bool {
         for service in &mut services {
             if service["port"].is_u64() {
                 service["port"] = json!("<port>");
+            }
+            if let Value::Object(service) = service {
+                service.remove("added");
             }
         }
         (request, services)
@@ -716,6 +738,17 @@ impl Inner {
                 names.insert("lowest_agent_version", json!(lowest));
                 if let Some(addresses) = &self.addresses {
                     names.insert("addresses", json!(addresses));
+                }
+                let answered = body["answered"].as_array().cloned().unwrap_or_default();
+                for answer in answered {
+                    let id = &answer["id"];
+                    if self.asks.iter().any(|it| it["id"] == *id) {
+                        self.asks.retain(|it| it["id"] != *id);
+                        self.answers.push(answer);
+                    }
+                }
+                if !self.asks.is_empty() {
+                    names.insert("asked", json!(self.asks));
                 }
             }
             "POST control-channel" | "POST data-channel" => {
