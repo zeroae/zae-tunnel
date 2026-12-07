@@ -423,6 +423,35 @@ const examplesRun = () => parse(read(".github/workflows/examples.yml"));
 const steps = (job) =>
   job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
 
+test("Deploy builds infra and the CDK package it synthesizes", () => {
+  const builds = steps(deployTest().jobs.build).filter((step) =>
+    /^pnpm .*\bbuild$/.test(step),
+  );
+  assert.ok(builds.length > 0);
+  const filters = builds.flatMap((command) => {
+    const match = /^pnpm --filter '?([^' ]+)'? (?:run )?build$/.exec(command);
+    assert.ok(match, command);
+    return ["--filter", match[1]];
+  });
+  const selected = JSON.parse(
+    run("pnpm", ...filters, "list", "--json", "--depth", "-1"),
+  );
+  assert.deepEqual(selected.map(({ name }) => name).sort(), [
+    "@zeroae/zae-tunnel-cdk",
+    "@zeroae/zae-tunnel-infra",
+  ]);
+});
+
+test("the Rust check keeps line tables and only the subset seeds the Examples cache", () => {
+  const { rust } = parse(read(".github/workflows/checks.yml")).jobs;
+  assert.equal(rust.env.CARGO_PROFILE_DEV_DEBUG, "line-tables-only");
+  const cache = examplesRun().jobs.build.steps.find(({ uses }) =>
+    uses?.startsWith("Swatinem/rust-cache@"),
+  );
+  assert.equal(cache.with.key, "examples-native");
+  assert.equal(cache.with["save-if"], "${{ env.LIST == 'subset' }}");
+});
+
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
   const { examples } = deployTest().jobs;
 
@@ -437,7 +466,7 @@ test("after each deploy, the deploy starts the examples' own workflow, and holds
 });
 
 test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, or every week, one at a time", () => {
-  const { on, permissions, concurrency, defaults, jobs } = examplesRun();
+  const { on, permissions, concurrency, defaults, env, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
   // another workflow. And the full list's, every week.
@@ -452,7 +481,7 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
   // A scheduled run has no inputs: it runs the full list, on Linux.
   assert.equal(
-    jobs.run.env.LIST,
+    env.LIST,
     "${{ github.event_name == 'schedule' && 'full' || inputs.list }}",
   );
   for (const job of [jobs.build, jobs.run]) {
@@ -497,7 +526,8 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   assert.deepEqual(permissions, { contents: "read" });
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {
-    group: "examples",
+    group:
+      "${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}",
     "cancel-in-progress": false,
   });
   assert.equal(defaults.run.shell, "bash");
@@ -514,6 +544,7 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
     /\bsecrets\b|configure-aws-credentials|id-token/i,
   );
   assert.equal(run.needs, "build");
+  assert.equal(run.if, "github.ref == 'refs/heads/main'");
   assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
   // With an environment its token's subject is not the one the role lets in.
   assert.equal(run.environment, undefined);
@@ -721,7 +752,11 @@ test("the examples' run has the Python package that the build made, and runs its
 
   assert.notEqual(python, -1);
   assert.ok(python < tar);
-  assert.match(built[tar], /\btar -cf examples\.tar .* python$/m);
+  // Every step from the wheel to the last bundle is optional for the full list.
+  for (const step of build.steps.slice(python, tar)) {
+    assert.ok(step.if, step.run ?? step.uses);
+  }
+  assert.equal(build.steps[python].if, "env.LIST != 'full'");
   const script = read("scripts/examples/run.mjs");
   assert.match(script, /"\.\.\/\.\.\/examples\/python\/example\.py"/);
   assert.match(script, /PYTHONPATH: join\(folder, "python"\)/);
@@ -735,5 +770,53 @@ test("the Python package takes its version, licence, author, description and lin
   for (const key of ["version", "description", "license", "authors", "urls"]) {
     assert.doesNotMatch(table, new RegExp(`^${key} =`, "m"), key);
     assert.match(dynamic, new RegExp(`"${key}"`), key);
+  }
+});
+
+test("the examples archive contains the programs each list runs", (t) => {
+  const archive = steps(examplesRun().jobs.build).find((step) =>
+    step.includes("tar -cf examples.tar"),
+  );
+  const work = mkdtempSync(join(tmpdir(), "zae-examples-archive-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const native = [
+    "zae-tunnel",
+    "zae-tunnel-test-app",
+    "zae-tunnel-rust-example",
+  ];
+  const packages = ["node-example", "browser-example", "python"];
+
+  for (const [list, system] of [
+    ["full", "Linux"],
+    ["subset", "Linux"],
+    ["subset", "Windows"],
+    ["subset", "macOS"],
+  ]) {
+    const cwd = join(work, list, system);
+    const release = join(cwd, "target", "release");
+    mkdirSync(release, { recursive: true });
+    const files = native.map((name) =>
+      system === "Windows" ? `${name}.exe` : name,
+    );
+    for (const name of files) writeFileSync(join(release, name), "");
+    if (list === "subset") {
+      for (const name of packages) mkdirSync(join(release, name));
+    }
+    execFileSync("bash", ["-eo", "pipefail", "-c", archive], {
+      cwd,
+      env: { ...process.env, LIST: list, RUNNER_OS: system },
+    });
+    const members = execFileSync("tar", ["-tf", "examples.tar"], {
+      cwd: release,
+      encoding: "utf8",
+    })
+      .trim()
+      .split(/\r?\n/);
+    assert.deepEqual(
+      members,
+      list === "full"
+        ? files
+        : [...files, ...packages.map((name) => `${name}/`)],
+    );
   }
 });
