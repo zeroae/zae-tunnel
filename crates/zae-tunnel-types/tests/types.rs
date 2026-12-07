@@ -660,3 +660,33 @@ fn a_copy_of_a_tunnels_services_is_read_without_what_is_no_service() {
     assert!(record.has(&"web".parse().unwrap()));
     assert!(!record.has(&"nobody".parse().unwrap()));
 }
+
+/// A change or an answer of a later release is none to this one, and stops nobody from
+/// reading the rest: neither the agent's report nor the owner's listing.
+#[test]
+fn a_change_or_an_answer_of_a_later_release_is_skipped_where_changes_are_read() {
+    let asked = json!([
+        {"id": "a", "change": "rename", "name": "web", "to": "www"},
+        {"id": "b", "change": "add", "name": "api", "host": "127.0.0.1", "port": 3000,
+         "answer": {"outcome": "deferred"}},
+        {"id": "c", "change": "remove", "name": "web"},
+    ]);
+
+    let answer: Reported = serde_json::from_value(json!({
+        "lowest_agent_version": "0.1.0",
+        "asked": asked,
+    }))
+    .unwrap();
+    let tunnel: Tunnel = serde_json::from_value(json!({
+        "name": "home",
+        "services": [],
+        "asked": asked,
+    }))
+    .unwrap();
+
+    let ids = |asked: &[zae_tunnel_types::Asked]| {
+        asked.iter().map(|it| it.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&answer.asked), ["c"]);
+    assert_eq!(ids(&tunnel.asked), ["c"]);
+}

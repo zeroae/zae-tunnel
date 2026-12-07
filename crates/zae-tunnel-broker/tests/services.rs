@@ -13,7 +13,7 @@ use std::time::Duration;
 use emulator::{Answer, Deployment, NOISE, TUNNEL_X, jwk};
 use gateway::{event, node_identity};
 use serde_json::{Value, json};
-use zae_tunnel_types::RegistrationCode;
+use zae_tunnel_types::{Asked, RegistrationCode};
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -229,14 +229,15 @@ async fn plain_access_and_what_is_no_service_are_refused_before_anything_is_aske
 async fn a_tunnel_keeps_so_many_requests_and_lets_answered_ones_go_first() {
     let deployment = Deployment::new().await;
     let code = registered(&deployment, ALICE, "home").await;
+    const MOST: u16 = Asked::MOST as u16;
     let mut ids = Vec::new();
-    for port in 1..=16 {
+    for port in 1..=MOST {
         let asked = ask(&deployment, ALICE, &add("home", &format!("s{port}"), port)).await;
         assert_eq!(asked.status, 202, "{asked:?}");
         ids.push(asked.body["id"].as_str().unwrap().to_owned());
     }
 
-    let past = ask(&deployment, ALICE, &add("home", "one-more", 17)).await;
+    let past = ask(&deployment, ALICE, &add("home", "one-more", MOST + 1)).await;
 
     assert_eq!(past.status, 429, "{past:?}");
     assert_eq!(past.body["error"], "cap_reached");
@@ -247,8 +248,9 @@ async fn a_tunnel_keeps_so_many_requests_and_lets_answered_ones_go_first() {
         .report(NODE, &report(&code, &[], &[taken], 2))
         .await;
     assert_eq!(answer.status, 200, "{answer:?}");
-    assert_eq!(answer.body["asked"].as_array().unwrap().len(), 15);
-    let room = ask(&deployment, ALICE, &add("home", "one-more", 17)).await;
+    let left = answer.body["asked"].as_array().unwrap().len();
+    assert_eq!(left, Asked::MOST - 1);
+    let room = ask(&deployment, ALICE, &add("home", "one-more", MOST + 1)).await;
     assert_eq!(room.status, 202, "{room:?}");
     let asked = listed(&deployment, ALICE).await["asked"].clone();
     let asked: Vec<_> = asked
@@ -257,9 +259,9 @@ async fn a_tunnel_keeps_so_many_requests_and_lets_answered_ones_go_first() {
         .iter()
         .map(|it| it["name"].clone())
         .collect();
-    assert_eq!(asked.len(), 16);
+    assert_eq!(asked.len(), Asked::MOST);
     assert_eq!(asked[0], "s2");
-    assert_eq!(asked[15], "one-more");
+    assert_eq!(asked[Asked::MOST - 1], "one-more");
 }
 
 #[tokio::test]
