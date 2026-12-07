@@ -9,3 +9,5 @@ cdk.out
 # What Python, and `maturin develop`, write beside the sources.
 __pycache__
 /crates/zae-tunnel-python/python/zae_tunnel/_native.*
+# What MkDocs writes when it is run with no --site-dir (scripts/build-handbook.sh writes to target/).
+/site

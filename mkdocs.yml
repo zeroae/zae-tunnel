@@ -1,0 +1,69 @@
+# The handbook (ADR 0008). Its settings are countersign's, as its main at 5988288 has
+# them: each warning below fails the strict build that a pull request runs
+# (scripts/build-handbook.sh). zae-tunnel's mark, favicon and wordmark come with
+# their own ticket (#190, decision 32), so the header has the theme's.
+site_url: https://zeroae.github.io/zae-tunnel/
+site_name: zae-tunnel
+site_description: A tunnel in your own AWS account, from a client to a local port on a device behind NAT.
+repo_name: zeroae/zae-tunnel
+repo_url: https://github.com/zeroae/zae-tunnel
+
+theme:
+  name: material
+  font: false
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+# A new page gets an entry here and a row in the home page's table.
+nav:
+  - zae-tunnel: index.md
+  - Develop and release: develop.md
+
+plugins:
+  - search
+extra:
+  version:
+    provider: mike
+extra_css:
+  - stylesheets/handbook.css
+markdown_extensions:
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+# The ADRs, the notes for agents and the research notes stay off the site (ADR 0008,
+# decision 7): a page links to them at the repository.
+exclude_docs: |
+  /adr/
+  /agents/
+  /research/
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
