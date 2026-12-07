@@ -2,6 +2,7 @@
 //! stands in for a deployment's, and the WebSocket that it opens is the agent's own:
 //! there is no AWS, and nothing that acts as its session service.
 
+mod asked;
 mod ends;
 mod plain;
 mod recovery;

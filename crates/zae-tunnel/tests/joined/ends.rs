@@ -44,7 +44,7 @@ use zae_tunnel_native::{
     driver::{self, Driver, Link},
 };
 use zae_tunnel_test_app::{Ports, TestApp};
-use zae_tunnel_types::{Service, Services, TunnelId};
+use zae_tunnel_types::{Asked, AskedOf, Service, ServiceRequest, Services, TunnelId};
 
 /// The tunnel's encryption key.
 const KEY: [u8; 32] = [9; 32];
@@ -110,6 +110,14 @@ pub struct Inner {
     properties: BTreeMap<String, String>,
     /// What is told of the agent.
     pub events: Vec<Event>,
+    /// The device answers nothing that its owner asks from elsewhere.
+    pub offline: bool,
+    /// What the owner asked of the tunnel's services from elsewhere, with the device's
+    /// answers, which it lists.
+    owner_asked: Vec<Asked>,
+    /// The device's list, and what its agent is told of it, which the owner's changes
+    /// from elsewhere reach.
+    device: Option<(Arc<OwnList>, watch::Sender<Option<Services>>)>,
     crossed: Crossed,
     /// The sessions that an agent serves, and those that are over.
     served: HashMap<String, Served>,
@@ -211,6 +219,9 @@ impl Ends {
             streams: None,
             properties: BTreeMap::new(),
             events: Vec::new(),
+            offline: false,
+            owner_asked: Vec::new(),
+            device: None,
             crossed: Crossed::default(),
             served: HashMap::new(),
             over: HashSet::new(),
@@ -235,6 +246,7 @@ impl Ends {
             encryption_key: BASE64_STANDARD.encode(KEY),
         };
         let (services, changes) = watch::channel(None);
+        broker.state().device = Some((list.clone(), services.clone()));
         let told = broker.clone();
         let report = Arc::new(move |_: &str, event: &Event| {
             told.state().events.push(event.clone());
@@ -296,6 +308,12 @@ impl Ends {
         let service = Service::new(name.parse().unwrap(), target.parse().unwrap());
         self.list.change(|all| all.add(service)).unwrap();
         self.tell();
+    }
+
+    /// Lets the tunnel's owner add a service to a target from elsewhere, as a command at the
+    /// device does.
+    pub fn allow(&self, target: &str) {
+        self.list.allow(&target.parse().unwrap()).unwrap();
     }
 
     /// Removes a service, and tells nobody.
@@ -507,6 +525,7 @@ impl Broker {
             .route("/grants", post(further))
             .route("/resume", post(resume))
             .route("/terminate", post(terminate))
+            .route("/services", post(ask))
             .route("/.well-known/jwks.json", get(keys))
             .with_state(self.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -662,8 +681,9 @@ async fn tunnels(State(broker): State<Broker>, headers: HeaderMap) -> Response {
     if person(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let services = broker.state().listed.clone();
-    json!({"tunnels": [{"name": "home", "services": services}]})
+    let state = broker.state();
+    let (services, asked) = (state.listed.clone(), json!(state.owner_asked));
+    json!({"tunnels": [{"name": "home", "services": services, "asked": asked}]})
         .to_string()
         .into_response()
 }
@@ -694,6 +714,39 @@ fn asked(
             Err((status, refusal.to_string()).into_response())
         }
     }
+}
+
+/// A change that the owner asks of the tunnel's services, which the stand-in hands to the
+/// device's agent at once, as a broker does in the answer to the agent's next report.
+async fn ask(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
+    if person(&headers).is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let request: ServiceRequest = serde_json::from_slice(&body).unwrap();
+    if request.tunnel.as_str() != "home" {
+        let refusal = json!({"error": "no_such_tunnel", "message": "you have no such tunnel"});
+        return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
+    }
+    let mut state = broker.state();
+    let mut asked = Asked {
+        id: format!("asked-{}", state.owner_asked.len() + 1),
+        change: request.change,
+        plain_access: request.plain_access,
+        answer: None,
+    };
+    let answer = json!(AskedOf {
+        tunnel: request.tunnel,
+        asked: asked.clone(),
+    });
+    if !state.offline {
+        let (list, services) = state.device.clone().unwrap();
+        asked.answer = zae_tunnel_agent::answer(&list, &asked);
+        let now = list.read().unwrap();
+        state.listed = json!(now);
+        services.send_replace(Some(now));
+    }
+    state.owner_asked.push(asked);
+    (StatusCode::ACCEPTED, answer.to_string()).into_response()
 }
 
 async fn check(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) -> Response {
