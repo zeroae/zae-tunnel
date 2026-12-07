@@ -2150,11 +2150,12 @@ async fn an_address_that_never_answers_holds_up_a_registration_and_a_report_only
     aws.assert_as_recorded();
 }
 
-/// Two registrations of one name with one broker, as a stale one leaves, are not told
-/// apart by their name: a service command changes neither, and says which they are.
+/// Two registrations of one name with one broker, as a stale one leaves, are told apart by
+/// the start of each one's id (#178): a command of the name alone changes neither, and says
+/// what each is named, and one of that form changes that one alone.
 #[tokio::test]
-async fn a_service_command_refuses_a_name_that_two_registrations_here_have() {
-    let aws = Aws::replay(&["register"]).await;
+async fn two_registrations_of_one_name_here_are_each_named_by_the_start_of_its_id() {
+    let aws = Aws::replay(&["register", "node-removed"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     register(&aws, home, "id-of-mine", "home").await;
@@ -2167,10 +2168,34 @@ async fn a_service_command_refuses_a_name_that_two_registrations_here_have() {
     ] {
         assert_eq!(
             refused(&aws, home, arguments).await,
-            "more than one tunnel named broker.example/home is registered on this machine, \
-             by these ids:\n  id-of-mine\n  id-of-yours\n"
+            "more than one tunnel named broker.example/home is registered on this machine: \
+             name it with the start of its id, as one of:\n  broker.example/home@id-of-mi\n  \
+             broker.example/home@id-of-yo\n"
         );
     }
+    let added = said(
+        &aws,
+        home,
+        &["add", "broker.example/home@id-of-mi", "web", "8080"],
+    )
+    .await;
+    assert!(added.contains("broker.example/home@id-of-mi"), "{added}");
+    let services =
+        |id: &str| fs::read_to_string(home.join("tunnels").join(id).join("services.json"));
+    assert!(services("id-of-mine").unwrap().contains("8080"));
+    assert!(!services("id-of-yours").unwrap_or_default().contains("8080"));
+
+    let run = command(&aws, home, &["delete", "broker.example/home@id-of-yo"]).await;
+    assert!(run.succeeded, "{run:?}");
+    assert!(
+        run.stdout
+            .starts_with("Deleted broker.example/home@id-of-yo on this machine."),
+        "{run:?}"
+    );
+    assert!(!home.join("tunnels/id-of-yours").exists());
+    // The one left is named as before.
+    said(&aws, home, &["remove", "broker.example/home", "web"]).await;
+    assert!(!services("id-of-mine").unwrap().contains("8080"));
 }
 
 /// A port of this machine that nothing listens at now.

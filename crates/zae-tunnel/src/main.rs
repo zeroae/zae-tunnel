@@ -57,7 +57,8 @@
 //! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
 //! takes up a change within seconds and reports it to the broker, or does when it starts.
 //! Where two tunnels of one name are registered here, each is named in full, as
-//! `BROKER/TUNNEL`. A list that cannot be read, as after an edit by hand, is not written
+//! `BROKER/TUNNEL`, and two of one full name each with the start of its id, as
+//! `BROKER/TUNNEL@ID`. A list that cannot be read, as after an edit by hand, is not written
 //! over; the agent says so, and serves the last one it could read.
 //!
 //! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
@@ -122,6 +123,8 @@
 //! its broker. A tunnel is named `[BROKER/]TUNNEL`, as in `tunnel.example.com/desk`, its
 //! full name. A bare name is the default broker's, or, on a machine that nobody is signed
 //! in on, the one tunnel of that name registered there; the module `name` holds the rule.
+//! Two tunnels of one full name registered on a machine are each named with the start of
+//! its id after it, as `tunnel.example.com/desk@3f2a91c0`.
 //!
 //! - `zae-tunnel auth login [BROKER]` signs a person in through their browser. It prints
 //!   the address it opens, so a browser that does not open can be given it by hand. The
@@ -338,6 +341,11 @@ is the default broker, until `auth switch` chooses another, and `auth login` and
 A bare name, as desk, is the default broker's. On a machine that nobody is signed in on, it
 is the one tunnel of that name registered there. Where that is not one tunnel, the error
 gives the full names to choose from.
+
+Where two tunnels of one full name are registered on a machine, as two people's, or one
+deleted elsewhere beside a new one of its name, each is named with the start of its id
+after it, as in tunnel.example.com/desk@3f2a91c0: the fewest characters that tell the two
+apart, and at least 8. `list` and the error for the name alone give each in that form.
 
 Environment:
   ZAE_TUNNEL_CONFIG_DIR  The folder that sign-ins and tunnels are kept in, in place of

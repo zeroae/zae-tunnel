@@ -22,6 +22,8 @@ struct Entry {
     /// Its broker's URL.
     broker: String,
     name: String,
+    /// What a person names it by.
+    named: String,
     default: bool,
     state: State,
     /// Where it is registered here, its record.
@@ -94,8 +96,13 @@ pub async fn list(
         let default = machine.is_default(url);
         entries.extend(listed.into_iter().map(|tunnel| {
             let name = tunnel.name.to_string();
+            let here = machine.registration(url, &tunnel.id).cloned();
             Entry {
-                here: machine.registration(url, &tunnel.id).cloned(),
+                named: match &here {
+                    Some(here) => machine.named(url, here),
+                    None => name::full(url, &name),
+                },
+                here,
                 listeners: listeners(&saved, &machine, url, &name),
                 id: tunnel.id,
                 broker: url.clone(),
@@ -122,6 +129,7 @@ pub async fn list(
         .map(|here| Entry {
             listeners: listeners(&saved, &machine, &here.broker, &here.name),
             id: here.id.clone(),
+            named: machine.named(&here.broker, here),
             broker: here.broker.clone(),
             name: here.name.clone(),
             default: machine.is_default(&here.broker),
@@ -247,6 +255,7 @@ pub async fn show(
     let saved = saved::read(folder).unwrap_or_default();
     let entry = Entry {
         id,
+        named: named.full().to_owned(),
         listeners: listeners(&saved, &machine, url, &named.name),
         default: machine.is_default(url),
         state,
@@ -354,8 +363,8 @@ impl State {
 }
 
 impl Entry {
-    fn full_name(&self) -> String {
-        name::full(&self.broker, &self.name)
+    fn full_name(&self) -> &str {
+        &self.named
     }
 
     /// What is known of where it is registered.

@@ -8,6 +8,12 @@
 //! address the person signed in through (#160), and those that a tunnel registered here
 //! keeps, say which are one. A broker is then named by the host the person signed in
 //! through, or else the one the device registered through.
+//!
+//! Two tunnels of one full name may be registered on one device: two owners' at one broker,
+//! or one whose record outlived it beside a new one of its name. Each is then named
+//! `BROKER/TUNNEL@ID`, its full name, `@` and the shortest start of its id that tells it
+//! from the other, of at least 8 characters, as the owner decided on 2026-12-07 (#178). `@`
+//! is in no tunnel's name, so the form is no other tunnel's.
 
 use std::path::Path;
 
@@ -15,6 +21,10 @@ use zae_tunnel_agent::Tunnels;
 use zae_tunnel_types::TunnelId;
 
 use crate::auth::{self, Brokers};
+
+/// The fewest characters of an id that a name gives after `@`, so that the name a person
+/// reads stays the same as other tunnels of its full name come and go (#178).
+const FEWEST: usize = 8;
 
 /// What the rule reads of a machine: who is signed in to which brokers, the default one,
 /// and the tunnels registered here.
@@ -174,12 +184,6 @@ impl Machine {
         here.find(|it| self.same(&it.broker, broker) && it.id == *id)
     }
 
-    /// The tunnel of this name and broker registered here, if there is one.
-    pub fn registered(&self, broker: &str, name: &str) -> Option<&Here> {
-        let mut here = self.here.iter();
-        here.find(|it| self.same(&it.broker, broker) && it.name == name)
-    }
-
     /// The full names of the tunnels of this name registered here, to add to an error, or
     /// nothing where there is none.
     fn of_that_name(&self, name: &str) -> String {
@@ -188,9 +192,67 @@ impl Machine {
             if said.is_empty() {
                 said.push_str("\nRegistered on this machine, by its full name:");
             }
-            said.push_str(&format!("\n  {}", full(&here.broker, &here.name)));
+            said.push_str(&format!("\n  {}", self.named(&here.broker, here)));
         }
         said
+    }
+
+    /// What a person names a tunnel registered here by: its full name, under `broker`, any
+    /// address of its broker, and, where another registered here has that full name too,
+    /// `@` and the shortest start of its id that tells it from each, of at least [`FEWEST`]
+    /// characters.
+    pub fn named(&self, broker: &str, here: &Here) -> String {
+        let full = full(broker, &here.name);
+        let id = here.id.as_str();
+        let shared = |other: &&Here| {
+            let both = id.chars().zip(other.id.as_str().chars());
+            both.take_while(|(one, other)| one == other).count()
+        };
+        let others = self.registrations(&here.broker, &here.name).into_iter();
+        let others = others.filter(|it| it.id != here.id);
+        match others.map(|other| shared(&other)).max() {
+            None => full,
+            Some(shared) => {
+                let start: String = id.chars().take((shared + 1).max(FEWEST)).collect();
+                format!("{full}@{}", crate::plain(&start))
+            }
+        }
+    }
+
+    /// The tunnel of this name and broker registered here whose id starts as given, or, with
+    /// no start given, the one of that name and broker. Where more than one is, it fails and
+    /// says what each is named.
+    fn registered_as(
+        &self,
+        broker: &str,
+        name: &str,
+        start: Option<&str>,
+    ) -> Result<Option<Here>, String> {
+        let all = self.registrations(broker, name);
+        let full = full(broker, name);
+        let starts = |it: &&&Here| start.is_none_or(|start| it.id.as_str().starts_with(start));
+        let these: Vec<_> = all.iter().filter(starts).collect();
+        match (&these[..], start) {
+            ([], None) => Ok(None),
+            ([], Some(start)) => Err(format!(
+                "no tunnel named {full} whose id starts with {} is registered on this machine{}",
+                crate::plain(start),
+                self.of_that_name(name)
+            )),
+            ([one], _) => Ok(Some((**one).clone())),
+            _ => Err(format!(
+                "more than one tunnel named {full} is registered on this machine: name it with \
+                 the start of its id, as one of:{}",
+                self.each(all)
+            )),
+        }
+    }
+
+    /// What each of these is named, each on a line.
+    fn each<'a>(&self, these: impl IntoIterator<Item = &'a Here>) -> String {
+        let each = these.into_iter();
+        each.map(|it| format!("\n  {}", self.named(&it.broker, it)))
+            .collect()
     }
 
     pub fn is_signed_in(&self, broker: &str) -> bool {
@@ -223,9 +285,16 @@ pub struct Named {
     pub bare: bool,
     /// Its record, where it is registered here.
     pub here: Option<Here>,
+    /// What a person names it by: its full name, with the start of its id where it needs it.
+    full: String,
 }
 
 impl Named {
+    /// What a person names it by, as [`Machine::named`] says for one registered here.
+    pub fn full(&self) -> &str {
+        &self.full
+    }
+
     /// Why a command fails when the broker has no tunnel of this name, with the full name
     /// of any tunnel of that name registered here.
     pub fn missing(&self, machine: &Machine) -> String {
@@ -243,15 +312,27 @@ impl Named {
 /// The tunnel that a person names `[BROKER/]TUNNEL` on this machine, by the one rule.
 pub fn resolve(given: &str, machine: &Machine) -> Result<Named, String> {
     let (broker, name) = split(given)?;
-    let named = |broker: String, bare| Named {
-        here: machine.registered(&broker, &name).cloned(),
-        broker,
-        name: name.clone(),
-        bare,
+    // The start of the id of one of two tunnels of one full name registered here.
+    let (name, start) = match name.split_once('@') {
+        Some((name, start)) => (name.to_owned(), Some(start)),
+        None => (name.clone(), None),
+    };
+    let named = |broker: String, bare| {
+        let here = machine.registered_as(&broker, &name, start)?;
+        Ok(Named {
+            full: match &here {
+                Some(here) => machine.named(&broker, here),
+                None => full(&broker, &name),
+            },
+            here,
+            broker,
+            name: name.clone(),
+            bare,
+        })
     };
     match (broker, &machine.brokers.default) {
-        (Some(broker), _) => Ok(named(machine.broker(&broker)?, false)),
-        (None, Some(default)) => Ok(named(default.clone(), true)),
+        (Some(broker), _) => named(machine.broker(&broker)?, false),
+        (None, Some(default)) => named(default.clone(), true),
         // With nobody signed in, the next row.
         (None, None) if !machine.brokers.signed_in.is_empty() => Err(format!(
             "{} names no broker, and {}{}",
@@ -261,24 +342,28 @@ pub fn resolve(given: &str, machine: &Machine) -> Result<Named, String> {
         )),
         // Nobody is signed in: the one of that name registered here.
         (None, None) => {
-            let mut here = machine.here.iter().filter(|it| it.name == name);
-            match (here.next(), here.next()) {
-                (Some(one), None) => Ok(named(one.broker.clone(), true)),
-                (None, _) => Err(format!(
+            let of_that_name = || machine.here.iter().filter(|it| it.name == name);
+            let starts = |it: &&Here| start.is_none_or(|start| it.id.as_str().starts_with(start));
+            let mut here = of_that_name().filter(starts);
+            match (here.next(), here.next(), start) {
+                (Some(one), None, _) => named(one.broker.clone(), true),
+                (None, _, None) => Err(format!(
                     "no tunnel named {} is registered on this machine, and you are signed in \
                      to no broker\nTo sign in: zae-tunnel auth login BROKER",
                     crate::plain(&name)
                 )),
-                (Some(_), Some(_)) => {
-                    let each = machine.here.iter().filter(|it| it.name == name);
-                    let each = each.map(|it| format!("\n  {}", full(&it.broker, &it.name)));
-                    Err(format!(
-                        "more than one tunnel named {} is registered on this machine: name it \
-                         in full, as one of:{}",
-                        crate::plain(&name),
-                        each.collect::<String>()
-                    ))
-                }
+                (None, _, Some(start)) => Err(format!(
+                    "no tunnel named {} whose id starts with {} is registered on this machine{}",
+                    crate::plain(&name),
+                    crate::plain(start),
+                    machine.of_that_name(&name)
+                )),
+                (Some(_), Some(_), _) => Err(format!(
+                    "more than one tunnel named {} is registered on this machine: name it in \
+                     full, as one of:{}",
+                    crate::plain(&name),
+                    machine.each(of_that_name())
+                )),
             }
         }
     }
