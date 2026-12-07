@@ -81,11 +81,11 @@ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent run  # in another terminal, until
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  127.0.0.1:8080
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service change home web localhost:3000
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service set home web localhost:3000
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  localhost:3000
 
 # Stop the agent (Ctrl+C) and start it again: the same.
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service list
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel show home
 ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service remove home web
@@ -224,13 +224,13 @@ plain() (
 )
 
 plain --document-name zae-tunnel-test-port           # nothing: the agent closes it after 15 s
-zae-tunnel service plain-access home echo on
+zae-tunnel service set home echo --plain-access on
 plain --document-name zae-tunnel-test-port           # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<the port of the test app's echo>,localPortNumber=0   # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<another port of the device>,localPortNumber=0           # nothing
-zae-tunnel service plain-access home echo off
+zae-tunnel service set home echo --plain-access off
 plain --document-name zae-tunnel-test-port           # nothing
 ```
 

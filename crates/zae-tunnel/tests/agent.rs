@@ -995,85 +995,64 @@ async fn refused(aws: &Aws, home: &Path, arguments: &[&str]) -> String {
     run.stderr
 }
 
+/// What `show` says of a tunnel of broker.example registered on a device with no
+/// sign-in, with its services' lines.
+fn shown(name: &str, services: &str) -> String {
+    format!("broker.example/{name}  registered on this machine, its state unknown\n{services}")
+}
+
 #[tokio::test]
-async fn a_person_at_the_device_adds_changes_lists_and_removes_services() {
+async fn service_add_adds_a_service_on_this_machine_and_refuses_a_name_the_tunnel_has() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    assert_eq!(
-        said(&aws, home, &["list"]).await,
-        "No tunnel is registered on this machine.\n"
-    );
     register(&aws, home, TUNNEL, "home").await;
-    register(&aws, home, "id-of-desk", "desk").await;
     let asked = aws.state().asked.len();
 
-    let next = "To serve it: zae-tunnel agent run\n";
-    assert_eq!(
-        said(&aws, home, &["add", "home", "web", "8080"]).await,
-        format!("Added web to home, to 127.0.0.1:8080.\n{next}")
-    );
-    assert_eq!(
-        said(&aws, home, &["add", "home", "six", "[::1]:80"]).await,
-        format!("Added six to home, to [::1]:80.\n{next}")
-    );
-    assert_eq!(
-        said(&aws, home, &["change", "home", "web", "NAS:9090"]).await,
-        format!("Changed web of home from 127.0.0.1:8080 to nas:9090.\n{next}")
-    );
-    assert_eq!(
-        said(&aws, home, &["list"]).await,
-        "desk\n  no services\nhome\n  six  [::1]:80\n  web  nas:9090\n"
-    );
-    assert_eq!(
-        said(&aws, home, &["list", "home"]).await,
-        "home\n  six  [::1]:80\n  web  nas:9090\n"
-    );
-    assert_eq!(
-        said(&aws, home, &["remove", "home", "web"]).await,
-        "Removed web from home, which led to nas:9090.\n"
-    );
-    assert_eq!(
-        said(&aws, home, &["list", "home"]).await,
-        "home\n  six  [::1]:80\n"
-    );
+    let added = said(&aws, home, &["add", "home", "web", "8080"]).await;
 
-    // What cannot be done changes nothing, and says what can.
     assert_eq!(
-        refused(&aws, home, &["add", "home", "six", "81"]).await,
-        "home has a service six already, to [::1]:80\n\
-         To change it: zae-tunnel service change home six 127.0.0.1:81\n"
+        added,
+        "Added web to broker.example/home on this machine, to 127.0.0.1:8080.\n\
+         To serve it: zae-tunnel agent run\n"
     );
+    let web = "  web  127.0.0.1:8080  plain access off\n";
+    assert_eq!(show(&aws, home, "home").await, shown("home", web));
     assert_eq!(
-        refused(&aws, home, &["change", "home", "web", "81"]).await,
-        "home has no service web\nTo add it: zae-tunnel service add home web 127.0.0.1:81\n"
+        refused(&aws, home, &["add", "broker.example/home", "web", "81"]).await,
+        "broker.example/home has a service web already, to 127.0.0.1:8080\n\
+         To change it: zae-tunnel service set broker.example/home web 127.0.0.1:81\n"
     );
-    assert_eq!(
-        refused(&aws, home, &["remove", "home", "web"]).await,
-        "home has no service web\n"
-    );
-    for arguments in [
-        &["add", "shed", "web", "8080"][..],
-        &["change", "shed", "web", "8080"],
-        &["remove", "shed", "web"],
-        &["list", "shed"],
-    ] {
-        assert_eq!(
-            refused(&aws, home, arguments).await,
-            "no tunnel named shed is registered on this machine\n\
-             To see those that are: zae-tunnel service list\n"
-        );
-    }
-    assert_eq!(
-        said(&aws, home, &["list"]).await,
-        "desk\n  no services\nhome\n  six  [::1]:80\n"
-    );
+    assert_eq!(show(&aws, home, "home").await, shown("home", web));
     // Nothing of it is asked of anybody.
     assert_eq!(aws.state().asked.len(), asked);
 }
 
 #[tokio::test]
-async fn a_person_at_the_device_turns_plain_access_to_one_service_on_and_off() {
+async fn service_set_gives_a_service_another_target_on_this_machine() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    let asked = aws.state().asked.len();
+
+    let set = said(&aws, home, &["set", "home", "web", "NAS:9090"]).await;
+
+    assert_eq!(
+        set,
+        "Changed web of broker.example/home on this machine from 127.0.0.1:8080 to \
+         nas:9090.\nTo serve it: zae-tunnel agent run\n"
+    );
+    assert_eq!(
+        show(&aws, home, "home").await,
+        shown("home", "  web  nas:9090  plain access off\n")
+    );
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn service_set_turns_plain_access_on_and_off_on_this_machine_with_or_without_a_target() {
     let aws = Aws::replay(&["register"]).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
@@ -1081,71 +1060,229 @@ async fn a_person_at_the_device_turns_plain_access_to_one_service_on_and_off() {
     said(&aws, home, &["add", "home", "echo", "9000"]).await;
     said(&aws, home, &["add", "home", "web", "8080"]).await;
     let asked = aws.state().asked.len();
-    let off = "home\n  echo  127.0.0.1:9000\n  web  127.0.0.1:8080\n";
-    assert_eq!(said(&aws, home, &["list"]).await, off);
-
     let next = "To serve it: zae-tunnel agent run\n";
-    assert_eq!(
-        said(&aws, home, &["plain-access", "home", "echo", "on"]).await,
+    let warning = |target: &str| {
         format!(
-            "Plain access to echo of home is on. It skips the encryption and the grant: AWS \
-             can read and alter what a plain session carries, and whoever your AWS account \
-             lets start a session to this machine reaches 127.0.0.1:9000.\n\
-             To turn it off: zae-tunnel service plain-access home echo off\n{next}"
+            "It skips the encryption and the grant: AWS can read and alter what a plain session \
+             carries, and whoever your AWS account lets start a session to this machine reaches \
+             {target}."
+        )
+    };
+    let off = "To turn it off: zae-tunnel service set broker.example/home echo --plain-access off";
+
+    let on = said(&aws, home, &["set", "home", "echo", "--plain-access", "on"]).await;
+
+    assert_eq!(
+        on,
+        format!(
+            "Turned on plain access to echo of broker.example/home on this machine. {}\n\
+             {off}\n{next}",
+            warning("127.0.0.1:9000")
         )
     );
-    let on = "home\n  echo  127.0.0.1:9000  plain access\n  web  127.0.0.1:8080\n";
-    assert_eq!(said(&aws, home, &["list"]).await, on);
-    assert_eq!(said(&aws, home, &["list", "home"]).await, on);
+    let services = "  echo  127.0.0.1:9000  plain access on\n  \
+                    web  127.0.0.1:8080  plain access off\n";
+    assert_eq!(show(&aws, home, "home").await, shown("home", services));
+    // A change of the target leaves it on, and says so.
     assert_eq!(
-        said(&aws, home, &["change", "home", "echo", "9001"]).await,
+        said(&aws, home, &["set", "home", "echo", "9001"]).await,
         format!(
-            "Changed echo of home from 127.0.0.1:9000 to 127.0.0.1:9001. Plain access to it \
-             is on.\n{next}"
+            "Changed echo of broker.example/home on this machine from 127.0.0.1:9000 to \
+             127.0.0.1:9001. Plain access to it is on.\n{next}"
         )
     );
+    // Both at once.
+    let both = ["set", "home", "echo", "9002", "--plain-access", "off"];
     assert_eq!(
-        said(&aws, home, &["list"]).await,
-        on.replace("9000", "9001")
+        said(&aws, home, &both).await,
+        format!(
+            "Changed echo of broker.example/home on this machine from 127.0.0.1:9001 to \
+             127.0.0.1:9002, and turned off plain access to it.\n{next}"
+        )
+    );
+    let both = ["set", "home", "echo", "--plain-access", "on", "9003"];
+    assert_eq!(
+        said(&aws, home, &both).await,
+        format!(
+            "Changed echo of broker.example/home on this machine from 127.0.0.1:9002 to \
+             127.0.0.1:9003, and turned on plain access to it. {}\n{off}\n{next}",
+            warning("127.0.0.1:9003")
+        )
     );
     // Then the deployment's own document names neither.
-    let two = said(&aws, home, &["plain-access", "home", "web", "on"]).await;
-    let says = "2 services of home have plain access: a plain session has to name one by the \
-                port of its target.\n";
+    let two = said(&aws, home, &["set", "home", "web", "--plain-access", "on"]).await;
+    let says = "2 services of broker.example/home have plain access: a plain session has to \
+                name one by the port of its target.\n";
     assert!(two.contains(says), "{two}");
-    said(&aws, home, &["plain-access", "home", "web", "off"]).await;
+    said(&aws, home, &["set", "home", "web", "--plain-access", "off"]).await;
     assert_eq!(
-        said(&aws, home, &["plain-access", "home", "echo", "off"]).await,
-        "Plain access to echo of home is off.\n"
+        said(
+            &aws,
+            home,
+            &["set", "home", "echo", "--plain-access", "off"]
+        )
+        .await,
+        format!("Turned off plain access to echo of broker.example/home on this machine.\n{next}")
     );
-    assert_eq!(
-        said(&aws, home, &["list"]).await,
-        off.replace("9000", "9001")
-    );
-
-    assert_eq!(
-        refused(&aws, home, &["plain-access", "home", "ssh", "on"]).await,
-        "home has no service ssh\n"
-    );
-    for arguments in [
-        &["plain-access", "home", "web"][..],
-        &["plain-access", "home", "web", "yes"],
-        &["add", "home", "db", "5432", "--plain-access"],
-    ] {
-        refused(&aws, home, arguments).await;
-    }
-    assert_eq!(
-        said(&aws, home, &["list"]).await,
-        off.replace("9000", "9001")
-    );
+    let services = "  echo  127.0.0.1:9003  plain access off\n  \
+                    web  127.0.0.1:8080  plain access off\n";
+    assert_eq!(show(&aws, home, "home").await, shown("home", services));
     // The switch says what it gives up, where a person looks it up.
-    let help = said(&aws, home, &["plain-access", "--help"]).await;
+    let help = said(&aws, home, &["set", "--help"]).await;
     let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
     for part in ["skips the encryption and the grant", "off until"] {
         assert!(help.contains(part), "{help}");
     }
     // Nothing of it is asked of anybody.
     assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn service_set_refuses_a_name_the_tunnel_has_not_and_a_call_that_changes_nothing() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    let web = shown("home", "  web  127.0.0.1:8080  plain access off\n");
+
+    assert_eq!(
+        refused(&aws, home, &["set", "home", "ssh", "22"]).await,
+        "broker.example/home has no service ssh\n\
+         To add it: zae-tunnel service add broker.example/home ssh 127.0.0.1:22\n"
+    );
+    let plain = ["set", "home", "ssh", "--plain-access", "on"];
+    assert_eq!(
+        refused(&aws, home, &plain).await,
+        "broker.example/home has no service ssh\n\
+         To add it: zae-tunnel service add broker.example/home ssh TARGET\n"
+    );
+    assert_eq!(
+        refused(&aws, home, &["set", "home", "web"]).await,
+        "nothing to change: give the service another TARGET, --plain-access on|off, or both\n"
+    );
+    for arguments in [
+        &["set", "home", "web", "--plain-access"][..],
+        &["set", "home", "web", "--plain-access", "yes"],
+        &["add", "home", "db", "5432", "--plain-access", "on"],
+    ] {
+        refused(&aws, home, arguments).await;
+    }
+
+    assert_eq!(show(&aws, home, "home").await, web);
+}
+
+#[tokio::test]
+async fn service_remove_removes_a_service_on_this_machine() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    said(&aws, home, &["add", "home", "web", "8080"]).await;
+    said(&aws, home, &["add", "home", "six", "[::1]:80"]).await;
+    let asked = aws.state().asked.len();
+
+    let removed = said(&aws, home, &["remove", "home", "web"]).await;
+
+    assert_eq!(
+        removed,
+        "Removed web from broker.example/home on this machine, which led to 127.0.0.1:8080.\n\
+         No agent runs on this machine.\n"
+    );
+    let six = shown("home", "  six  [::1]:80  plain access off\n");
+    assert_eq!(show(&aws, home, "home").await, six);
+    assert_eq!(
+        refused(&aws, home, &["remove", "home", "web"]).await,
+        "broker.example/home has no service web\n"
+    );
+    assert_eq!(show(&aws, home, "home").await, six);
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+#[tokio::test]
+async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_the_one_here() {
+    let aws = Aws::replay(&["register"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    for (broker, id, name) in [
+        ("https://broker.example", TUNNEL, "home"),
+        ("https://other.example", "id-of-other-home", "home"),
+        ("https://broker.example", "id-of-desk", "desk"),
+    ] {
+        let run = register_at(&aws, home, broker, id, name).await;
+        assert!(run.succeeded, "{run:?}");
+    }
+    let asked = aws.state().asked.len();
+
+    // With nobody signed in, a bare name is the one tunnel of that name registered here.
+    let added = said(&aws, home, &["add", "desk", "web", "8080"]).await;
+
+    assert!(
+        added.starts_with("Added web to broker.example/desk on this machine"),
+        "{added}"
+    );
+    // Two of one name, from two brokers, are each named in full.
+    let several = "more than one tunnel named home is registered on this machine: name it in \
+                   full, as one of:\n  broker.example/home\n  other.example/home\n";
+    for arguments in [
+        &["add", "home", "web", "8080"][..],
+        &["set", "home", "web", "8081"],
+        &["remove", "home", "web"],
+    ] {
+        assert_eq!(
+            refused(&aws, home, arguments).await,
+            several,
+            "{arguments:?}"
+        );
+    }
+    let other = said(&aws, home, &["add", "other.example/home", "ssh", "22"]).await;
+    assert!(
+        other.starts_with("Added ssh to other.example/home on this machine"),
+        "{other}"
+    );
+    let url = said(
+        &aws,
+        home,
+        &["set", "https://other.example/home", "ssh", "2222"],
+    )
+    .await;
+    assert!(
+        url.starts_with("Changed ssh of other.example/home on this machine"),
+        "{url}"
+    );
+    assert_eq!(
+        show(&aws, home, "other.example/home").await,
+        "other.example/home  registered on this machine, its state unknown\n  \
+         ssh  127.0.0.1:2222  plain access off\n"
+    );
+    assert_eq!(
+        show(&aws, home, "broker.example/home").await,
+        shown("home", "  no services\n")
+    );
+    // None of that name here, and one of a broker that registered none here.
+    let none = "no tunnel named shed is registered on this machine, and you are signed in to \
+                no broker\nTo sign in: zae-tunnel auth login BROKER\n";
+    let elsewhere = "third.example/home is not registered on this machine: its services are \
+                     added, set and removed on the device it is registered on\n";
+    for (tunnel, why) in [("shed", none), ("third.example/home", elsewhere)] {
+        for arguments in [
+            &["add", tunnel, "web", "8080"][..],
+            &["set", tunnel, "web", "8080"],
+            &["set", tunnel, "web", "--plain-access", "on"],
+            &["remove", tunnel, "web"],
+        ] {
+            assert_eq!(refused(&aws, home, arguments).await, why, "{arguments:?}");
+        }
+    }
+    // A device asks nobody for any of it.
+    assert_eq!(aws.state().asked.len(), asked);
+}
+
+/// What `show` says of a tunnel.
+async fn show(aws: &Aws, home: &Path, tunnel: &str) -> String {
+    let run = command(aws, home, &["show", tunnel]).await;
+    assert!(run.succeeded && run.stderr.is_empty(), "{run:?}");
+    run.stdout
 }
 
 #[tokio::test]
@@ -1162,7 +1299,7 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     for target in ["0", "nas", "http://localhost:8080", "::1:80", "127.1:80"] {
         let why = refused(&aws, home, &["add", "home", "web", target]).await;
         assert!(why.contains("as in 8080, localhost:3000"), "{why}");
-        let why = refused(&aws, home, &["change", "home", "web", target]).await;
+        let why = refused(&aws, home, &["set", "home", "web", target]).await;
         assert!(why.contains("as in 8080, localhost:3000"), "{why}");
     }
     // Many at once, as from as many terminals.
@@ -1182,40 +1319,12 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
         "a tunnel has at most 64 services\n"
     );
     // None of those at the same time was lost.
-    let listed = said(&aws, home, &["list"]).await;
-    assert_eq!(listed.lines().count(), 65, "{listed}");
+    let shown = show(&aws, home, "home").await;
+    assert_eq!(shown.lines().count(), 65, "{shown}");
 }
 
 #[tokio::test]
-async fn two_tunnels_of_one_name_on_a_device_are_told_apart_by_their_ids() {
-    let aws = Aws::replay(&["register"]).await;
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path();
-    register(&aws, home, "id-of-mine", "home").await;
-    register(&aws, home, "id-of-yours", "home").await;
-
-    for arguments in [&["add", "home", "web", "8080"][..], &["list", "home"]] {
-        assert_eq!(
-            refused(&aws, home, arguments).await,
-            "more than one tunnel named home is registered on this machine\n\
-             Say which by its id in place of its name:\n  \
-             id-of-mine  registered with https://broker.example\n  \
-             id-of-yours  registered with https://broker.example\n"
-        );
-    }
-    said(&aws, home, &["add", "id-of-yours", "web", "8080"]).await;
-    assert_eq!(
-        said(&aws, home, &["list"]).await,
-        "home (id-of-mine)\n  no services\nhome (id-of-yours)\n  web  127.0.0.1:8080\n"
-    );
-    assert_eq!(
-        said(&aws, home, &["list", "id-of-mine"]).await,
-        "home (id-of-mine)\n  no services\n"
-    );
-}
-
-#[tokio::test]
-async fn a_service_that_is_added_while_the_agent_runs_is_reported_with_no_restart() {
+async fn a_service_that_is_added_or_removed_while_the_agent_runs_is_reported_with_no_restart() {
     let aws = Aws::replay(&["register", "online", "report"]).await;
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), TUNNEL, "home").await;
@@ -1226,13 +1335,26 @@ async fn a_service_that_is_added_while_the_agent_runs_is_reported_with_no_restar
 
     assert_eq!(
         added,
-        "Added web to home, to 127.0.0.1:8080.\n\
+        "Added web to broker.example/home on this machine, to 127.0.0.1:8080.\n\
          The agent that runs on this machine takes it up within seconds.\n"
     );
     aws.until("it is reported", |state| {
         let web = serde_json::json!([{"name": "web", "host": "127.0.0.1", "port": 8080}]);
         let reports = state.asked("POST report");
         reports.iter().any(|it| it.body["services"] == web)
+    })
+    .await;
+    let removed = said(&aws, home.path(), &["remove", "home", "web"]).await;
+    assert_eq!(
+        removed,
+        "Removed web from broker.example/home on this machine, which led to 127.0.0.1:8080.\n\
+         The agent that runs on this machine stops serving it within seconds.\n"
+    );
+    aws.until("its removal is reported", |state| {
+        let reports = state.asked("POST report");
+        reports
+            .last()
+            .is_some_and(|it| it.body["services"] == json!([]))
     })
     .await;
     agent.program.kill().await.unwrap();
@@ -1255,7 +1377,8 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
 
     for arguments in [
         &["add", "home", "ssh", "22"][..],
-        &["change", "home", "web", "22"],
+        &["set", "home", "web", "22"],
+        &["set", "home", "web", "--plain-access", "on"],
         &["remove", "home", "web"],
     ] {
         let why = refused(&aws, home, arguments).await;
@@ -1270,10 +1393,11 @@ async fn a_list_that_is_broken_by_hand_is_not_written_over() {
         assert!(!why.contains('\u{1b}'), "{why}");
         assert_eq!(fs::read_to_string(&file).unwrap(), broken);
     }
-    let listed = said(&aws, home, &["list"]).await;
+    let run = command(&aws, home, &["show", "home"]).await;
+    assert!(run.succeeded, "{run:?}");
     assert!(
-        listed.starts_with("desk\n  no services\nhome\n  not readable: "),
-        "{listed}"
+        run.stdout.starts_with(&shown("home", "  not readable: ")),
+        "{run:?}"
     );
 }
 
@@ -1458,7 +1582,7 @@ async fn agent_status_with_no_agent_running_lists_what_is_registered_here_by_ful
         let run = register_at(&aws, home, broker, id, name).await;
         assert!(run.succeeded, "{run:?}");
     }
-    said(&aws, home, &["add", TUNNEL, "web", "8080"]).await;
+    said(&aws, home, &["add", "broker.example/home", "web", "8080"]).await;
     let set = command(&aws, home, &["agent", "set", "--rate-cap", "250000"]).await;
     assert!(set.succeeded, "{set:?}");
     let asked = aws.state().asked.len();
@@ -1574,7 +1698,7 @@ async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_regist
         assert!(run.succeeded, "{run:?}");
     }
     said(&aws, home, &["add", "desk", "web", "8080"]).await;
-    said(&aws, home, &["plain-access", "desk", "web", "on"]).await;
+    said(&aws, home, &["set", "desk", "web", "--plain-access", "on"]).await;
     let asked = aws.state().asked.len();
 
     let shown = command(&aws, home, &["show", "desk"]).await;
