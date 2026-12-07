@@ -1076,6 +1076,85 @@ async fn service_set_and_remove_from_elsewhere_say_a_device_that_does_not_answer
     assert_eq!(work.state().service_requests.len(), 2);
 }
 
+/// Asks for a change from elsewhere of a device that does not answer, as one offline.
+async fn asked_offline(home: &Path, arguments: &[&str]) {
+    let mut program = program(home, arguments);
+    program.env("ZAE_TUNNEL_PATIENCE", "1");
+    let output = timeout(Duration::from_secs(20), program.output()).await;
+    let output = output.unwrap().unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// Desk's changes from elsewhere: ssh added, app's removal not answered, and db's addition,
+/// asked while the device was offline, which it refused once it was online. Its reason ends
+/// with what would clear a terminal.
+async fn desk_with_three_changes(work: &Deployment, home: &Path) {
+    work.state().tunnels.push(desk_with_one_from_elsewhere());
+    work.state().device_answers = vec![json!({"outcome": "taken"})];
+    said(home, &["service", "add", "desk", "ssh", "22"]).await;
+    asked_offline(home, &["service", "remove", "desk", "app"]).await;
+    asked_offline(home, &["service", "add", "desk", "db", "5432"]).await;
+    // The device comes online, and refuses db.
+    work.state().tunnels[0]["asked"][2]["answer"] = refusal(
+        "not_allowed",
+        "127.0.0.1:5432 is not a target that the device allows to be added from elsewhere\x1b[2J",
+    );
+}
+
+#[tokio::test]
+async fn show_gives_each_change_from_elsewhere_with_what_the_device_answered() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    desk_with_three_changes(&work, home.path()).await;
+
+    let shown = said(home.path(), &["show", "desk"]).await;
+
+    assert_eq!(
+        shown,
+        format!(
+            "{url}/desk  registered on another machine\n\
+             \x20 app  127.0.0.1:8000  added from elsewhere\n\
+             \x20 ssh  127.0.0.1:22  added from elsewhere\n\
+             \x20 web  127.0.0.1:8080\n\
+             {AT_THE_DEVICE}\n\
+             Changes its owner asked from elsewhere, the earliest first:\n\
+             \x20 add ssh to 127.0.0.1:22  taken\n\
+             \x20 remove app  not answered yet: its device takes it up when it is next online\n\
+             \x20 add db to 127.0.0.1:5432  refused: 127.0.0.1:5432 is not a target that the \
+             device allows to be added from elsewhere\\u{{1b}}[2J\n"
+        ),
+    );
+}
+
+#[tokio::test]
+async fn show_json_gives_each_change_from_elsewhere_with_what_the_device_answered() {
+    let (work, home) = signed_in().await;
+    desk_with_three_changes(&work, home.path()).await;
+    work.state().tunnels.push(listed("shed", "web", 8080));
+
+    let shown = json(home.path(), &["show", "desk", "--json"]).await;
+    let none = json(home.path(), &["show", "shed", "--json"]).await;
+
+    assert_eq!(
+        shown["changes"],
+        json!([
+            {"change": "add", "name": "ssh", "host": "127.0.0.1", "port": 22, "outcome": "taken"},
+            {"change": "remove", "name": "app", "outcome": "not_answered"},
+            {
+                "change": "add",
+                "name": "db",
+                "host": "127.0.0.1",
+                "port": 5432,
+                "outcome": "refused",
+                "refusal": "not_allowed",
+                "reason": "127.0.0.1:5432 is not a target that the device allows to be added from \
+                           elsewhere\x1b[2J",
+            },
+        ]),
+    );
+    assert_eq!(none["changes"], json!([]));
+}
+
 #[tokio::test]
 async fn service_set_with_plain_access_from_elsewhere_is_refused_before_the_broker_is_asked() {
     let (work, home) = signed_in().await;
@@ -1613,8 +1692,12 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 {"name": "web", "host": "127.0.0.1", "port": 8080, "plain_access": true},
             ],
             "allowed": [],
+            "changes": [],
         }),
     );
+    // Where its broker is not asked, what was asked from elsewhere is not known.
+    let shed = json(home.path(), &["show", "broker.example/shed", "--json"]).await;
+    assert_eq!(shed["changes"], json!(null));
     // Elsewhere, plain access and what may be added from elsewhere are not known.
     let home_shown = json(home.path(), &["show", "--json", "home"]).await;
     assert_eq!(home_shown["registered_here"], false);
