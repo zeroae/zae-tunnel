@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 26
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - run: pnpm --filter '@zeroae/zae-tunnel-infra...' run build
       - run: pnpm --filter ./infra run cdk synth zae-tunnel-test --quiet
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

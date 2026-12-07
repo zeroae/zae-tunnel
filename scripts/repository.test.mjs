@@ -437,7 +437,7 @@ test("after each deploy, the deploy starts the examples' own workflow, and holds
 });
 
 test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, or every week, one at a time", () => {
-  const { on, permissions, concurrency, defaults, jobs } = examplesRun();
+  const { on, permissions, concurrency, defaults, env, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
   // another workflow. And the full list's, every week.
@@ -452,7 +452,7 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
   // A scheduled run has no inputs: it runs the full list, on Linux.
   assert.equal(
-    jobs.run.env.LIST,
+    env.LIST,
     "${{ github.event_name == 'schedule' && 'full' || inputs.list }}",
   );
   for (const job of [jobs.build, jobs.run]) {
@@ -721,7 +721,7 @@ test("the examples' run has the Python package that the build made, and runs its
 
   assert.notEqual(python, -1);
   assert.ok(python < tar);
-  assert.match(built[tar], /\btar -cf examples\.tar .* python$/m);
+  assert.equal(build.steps[python].if, "env.LIST != 'full'");
   const script = read("scripts/examples/run.mjs");
   assert.match(script, /"\.\.\/\.\.\/examples\/python\/example\.py"/);
   assert.match(script, /PYTHONPATH: join\(folder, "python"\)/);
@@ -735,5 +735,53 @@ test("the Python package takes its version, licence, author, description and lin
   for (const key of ["version", "description", "license", "authors", "urls"]) {
     assert.doesNotMatch(table, new RegExp(`^${key} =`, "m"), key);
     assert.match(dynamic, new RegExp(`"${key}"`), key);
+  }
+});
+
+test("the examples archive contains the programs each list runs", (t) => {
+  const archive = steps(examplesRun().jobs.build).find((step) =>
+    step.includes("tar -cf examples.tar"),
+  );
+  const work = mkdtempSync(join(tmpdir(), "zae-examples-archive-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const native = [
+    "zae-tunnel",
+    "zae-tunnel-test-app",
+    "zae-tunnel-rust-example",
+  ];
+  const packages = ["node-example", "browser-example", "python"];
+
+  for (const [list, system] of [
+    ["full", "Linux"],
+    ["subset", "Linux"],
+    ["subset", "Windows"],
+    ["subset", "macOS"],
+  ]) {
+    const cwd = join(work, list, system);
+    const release = join(cwd, "target", "release");
+    mkdirSync(release, { recursive: true });
+    const files = native.map((name) =>
+      system === "Windows" ? `${name}.exe` : name,
+    );
+    for (const name of files) writeFileSync(join(release, name), "");
+    if (list === "subset") {
+      for (const name of packages) mkdirSync(join(release, name));
+    }
+    execFileSync("bash", ["-eo", "pipefail", "-c", archive], {
+      cwd,
+      env: { ...process.env, LIST: list, RUNNER_OS: system },
+    });
+    const members = execFileSync("tar", ["-tf", "examples.tar"], {
+      cwd: release,
+      encoding: "utf8",
+    })
+      .trim()
+      .split(/\r?\n/);
+    assert.deepEqual(
+      members,
+      list === "full"
+        ? files
+        : [...files, ...packages.map((name) => `${name}/`)],
+    );
   }
 });

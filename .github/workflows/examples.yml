@@ -42,6 +42,9 @@ defaults:
   run:
     shell: bash
 
+env:
+  LIST: ${{ github.event_name == 'schedule' && 'full' || inputs.list }}
+
 jobs:
   # The programs, built as the deploy's are: with no token and no secret.
   build:
@@ -60,28 +63,41 @@ jobs:
       - run: scripts/check-toolset.sh git tar "$([[ "$RUNNER_OS" == Windows ]] && echo python || echo python3)"
       - run: scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Deploy also has a build job. The subset builds every dependency the full list uses.
+          key: examples-native
+          save-if: ${{ env.LIST == 'subset' }}
       - run: cargo build --release --locked -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-rust-example
       # The Python package, installed into a folder that the run puts on Python's path.
-      - run: scripts/build-python.sh target/release/python
+      - if: env.LIST != 'full'
+        run: scripts/build-python.sh target/release/python
       # The Node example, with the npm package as it is built, in a folder of its own
       # that needs nothing installed (examples/node/bundle.mjs).
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: env.LIST != 'full'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.LIST != 'full'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @zeroae/zae-tunnel build
-      - run: node examples/node/bundle.mjs target/release
+      - if: env.LIST != 'full'
+        run: pnpm install --frozen-lockfile
+      - if: env.LIST != 'full'
+        run: pnpm --filter @zeroae/zae-tunnel build
+      - if: env.LIST != 'full'
+        run: node examples/node/bundle.mjs target/release
       # The browser example's page, with the package's browser build and Playwright's
       # library (examples/browser/bundle.mjs).
-      - run: node examples/browser/bundle.mjs target/release
+      - if: env.LIST != 'full'
+        run: node examples/browser/bundle.mjs target/release
       # One file, since an artifact keeps no file's mode. In the folder of the programs,
       # since Git's tar on Windows reads a drive letter as a host.
       - run: |
           exe=""
           if [[ "$RUNNER_OS" == Windows ]]; then exe=.exe; fi
           cd target/release
-          tar -cf examples.tar "zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe" node-example browser-example python
+          files=("zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe")
+          if [[ "$LIST" != full ]]; then files+=(node-example browser-example python); fi
+          tar -cf examples.tar "${files[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: examples
@@ -101,8 +117,6 @@ jobs:
     # list's checks each take no longer than their own time (full.mjs), a run gives way to
     # another run's tunnel for a while first, and the teardown has its time after them.
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && 130 || 30 }}
-    env:
-      LIST: ${{ github.event_name == 'schedule' && 'full' || inputs.list }}
     steps:
       - name: The role to run with is set
         env:
