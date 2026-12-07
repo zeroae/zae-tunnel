@@ -159,6 +159,12 @@ impl Tunnel {
             if unknown_for.is_some_and(|time| time >= self.settings.deregistered) {
                 return Removal::NodeUnknown;
             }
+            // The attempt that removes it comes when the time is up, not at the end of a
+            // backoff that may be longer than the time that is left.
+            let time = match unknown_for {
+                Some(unknown_for) => time.min(self.settings.deregistered - unknown_for),
+                None => time,
+            };
             for settled in self.node.settled() {
                 self.say(settled);
             }

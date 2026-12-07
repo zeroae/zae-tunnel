@@ -23,11 +23,12 @@ use crate::{
     sign::Identity,
 };
 
-/// What AWS calls its refusal of a node's own key, which it answers once it no longer
-/// knows the node: it was deregistered, as when its owner removed its tunnel through its
-/// broker. Measured on 2026-12-04, in `tests/recordings/node-removed.jsonl`, and written
-/// down in `docs/research/2026-12-04-aws-session-behaviour.md`.
-const NODE_UNKNOWN: &str = "AccessDeniedException";
+/// What AWS calls its refusal of a node's own key, and the words it says it in, which it
+/// answers once it no longer knows the node: it was deregistered, as when its owner removed
+/// its tunnel through its broker. The words count too, so that only the answer that was
+/// measured means that. Recorded in `tests/recordings/node-removed.jsonl`, and written down in
+/// `docs/research/2026-12-04-aws-session-behaviour.md`, fact 5.
+const NODE_UNKNOWN: (&str, &str) = ("AccessDeniedException", "Authentication failed");
 
 pub(crate) struct Node {
     remote: Remote,
@@ -294,7 +295,7 @@ impl Node {
         let answer = self.role_with(&keys.current).await;
         let unknown = answer
             .as_ref()
-            .is_err_and(|refusal| refusal.is(NODE_UNKNOWN));
+            .is_err_and(|refusal| refusal.says(NODE_UNKNOWN.0, NODE_UNKNOWN.1));
         self.know_unknown(unknown);
         if answer.is_ok() && keys.next.is_some() {
             self.not_taken.store(true, Ordering::Relaxed);

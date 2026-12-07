@@ -30,7 +30,7 @@ use tokio::{
     process::{Child, ChildStdout, Command},
     time::timeout,
 };
-use zae_tunnel_agent::Lock;
+use zae_tunnel_agent::{Lock, Settings};
 use zae_tunnel_native::CONFIRMING;
 
 const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
@@ -557,12 +557,15 @@ async fn a_tunnel_whose_node_aws_no_longer_knows_is_said_so_and_goes_from_the_de
     let home = tempfile::tempdir().unwrap();
     register(&aws, home.path(), "id-of-home", "home").await;
     let mut agent = Agent::start(&aws, home.path());
+    // The time the agent runs with, unless it is set otherwise.
+    let minutes = Settings::default().deregistered.as_secs() / 60;
     agent
-        .until(
+        .until(&format!(
             "home: AWS no longer knows its node, as after its owner removed it through its \
-             broker. If AWS refuses it so at every attempt for 10 minutes, the agent removes \
-             it from this machine. To remove it now: zae-tunnel delete broker.example/home",
-        )
+             broker. If AWS refuses it so at every attempt for {minutes} minutes, the agent \
+             removes it from this machine. To remove it now: zae-tunnel delete \
+             broker.example/home"
+        ))
         .await;
     agent.program.kill().await.unwrap();
 
@@ -610,27 +613,32 @@ async fn a_tunnel_whose_node_aws_refuses_for_the_set_time_goes_from_the_device_b
         "{shown:?}"
     );
 
-    let set = Duration::from_secs(2);
-    let began = Instant::now();
+    // Long enough that the agent's backoff after a refusal, 1, 2 and 4 seconds, would pass
+    // it by: the agent tries again when the set time is up.
+    let set = Duration::from_secs(5);
     let mut agent = agent_removing_after(&aws, home, set);
     agent
         .until(
             "home: AWS no longer knows its node, as after its owner removed it through its \
-             broker. If AWS refuses it so at every attempt for 2 seconds, the agent removes it \
+             broker. If AWS refuses it so at every attempt for 5 seconds, the agent removes it \
              from this machine. To remove it now: zae-tunnel delete broker.example/home",
         )
         .await;
+    let refused = Instant::now();
     agent
         .until(
-            "home: AWS refused its node at every attempt for 2 seconds, as after its owner \
+            "home: AWS refused its node at every attempt for 5 seconds, as after its owner \
              removed it through its broker, so its broker could not be told: its keys are gone \
              from this machine, and it is served no more. If it is still listed, its owner \
              deletes it where they are signed in: zae-tunnel delete broker.example/home",
         )
         .await;
 
-    // Not at the refusal that was said first, which was after the agent started.
-    assert!(began.elapsed() >= set, "{:?}", began.elapsed());
+    // Not at the first refusal, and not long after the set time: a second, at most, for
+    // the attempt and the removal.
+    let took = refused.elapsed();
+    assert!(took >= set - Duration::from_millis(500), "{took:?}");
+    assert!(took < set + Duration::from_secs(1), "{took:?}");
     assert!(!home.join("tunnels/id-of-home").exists());
     assert!(aws.state().asked("POST deregister").is_empty());
     let none = "no tunnel named home is registered on this machine, and you are signed in to \
@@ -687,39 +695,64 @@ async fn a_fault_between_aws_s_refusals_of_a_node_starts_the_set_time_again() {
     aws.assert_as_recorded();
 }
 
-/// Only AWS's refusal of a deregistered node removes a tunnel by itself: not another
-/// refusal, as of a key that AWS does not take, however long it lasts.
+/// Only AWS's refusal of a deregistered node, as fact 5 of
+/// `docs/research/2026-12-04-aws-session-behaviour.md` measures it, removes a tunnel by
+/// itself: not another refusal, as of a key that AWS does not take, nor one of the same
+/// type with other words, however long it lasts.
 #[tokio::test]
 async fn a_tunnel_whose_node_aws_refuses_otherwise_for_the_set_time_is_kept() {
-    let aws = Aws::replay(&["register", "key-not-taken"]).await;
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path();
-    register(&aws, home, "id-of-home", "home").await;
-    let set = Duration::from_secs(1);
-    let mut agent = agent_removing_after(&aws, home, set);
-    agent
-        .until_start("home: offline: AWS refuses: InvalidSignatureException")
-        .await;
+    // The recording of a refusal of the node's key, then one shaped by hand that no
+    // recording holds, of the same type as a deregistered node's with other words.
+    let other_words = json!({"__type": "AccessDeniedException", "Message": "Not allowed"});
+    let cases = [
+        (
+            "key-not-taken",
+            None,
+            "home: offline: AWS refuses: InvalidSignatureException",
+        ),
+        (
+            "key-not-taken",
+            Some(other_words),
+            "home: offline: AWS refuses: AccessDeniedException: Not allowed",
+        ),
+    ];
+    for (recording, shaped, said) in cases {
+        let aws = Aws::replay(&["register", recording]).await;
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        register(&aws, home, "id-of-home", "home").await;
+        if let Some(shaped) = &shaped {
+            aws.refuse("RequestManagedInstanceRoleToken", 400, shaped.clone());
+        }
+        let set = Duration::from_secs(1);
+        let mut agent = agent_removing_after(&aws, home, set);
+        agent.until_start(said).await;
 
-    // Two attempts after the first at least, the last of them past the set time.
-    let asked = |state: &replay::Inner| state.asked("RequestManagedInstanceRoleToken").len();
-    let first = asked(&aws.state());
-    tokio::time::sleep(set * 3).await;
-    aws.until("it tries twice more", |state| asked(state) >= first + 2)
-        .await;
-    agent.program.kill().await.unwrap();
+        // Two attempts after the first at least, the last of them past the set time.
+        let asked = |state: &replay::Inner| state.asked("RequestManagedInstanceRoleToken").len();
+        let first = asked(&aws.state());
+        tokio::time::sleep(set * 3).await;
+        aws.until("it tries twice more", |state| asked(state) >= first + 2)
+            .await;
+        agent.program.kill().await.unwrap();
 
-    let mut printed = Vec::new();
-    while let Ok(Some(line)) = agent.printed.next_line().await {
-        printed.push(line);
+        let mut printed = Vec::new();
+        while let Ok(Some(line)) = agent.printed.next_line().await {
+            printed.push(line);
+        }
+        assert!(
+            home.join("tunnels/id-of-home").exists(),
+            "{said}: {printed:?}"
+        );
+        let removing = ["AWS no longer knows its node", "AWS refused its node"];
+        assert!(
+            (printed.iter()).all(|line| !removing.iter().any(|it| line.contains(it))),
+            "{said}: {printed:?}"
+        );
+        if shaped.is_none() {
+            aws.assert_as_recorded();
+        }
     }
-    assert!(home.join("tunnels/id-of-home").exists(), "{printed:?}");
-    let removing = ["AWS no longer knows its node", "AWS refused its node"];
-    assert!(
-        (printed.iter()).all(|line| !removing.iter().any(|it| line.contains(it))),
-        "{printed:?}"
-    );
-    aws.assert_as_recorded();
 }
 
 #[tokio::test]

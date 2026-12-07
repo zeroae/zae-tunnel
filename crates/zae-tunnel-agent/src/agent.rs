@@ -25,8 +25,9 @@ use crate::{
 const GOODBYE: Duration = Duration::from_secs(3);
 
 /// How long AWS refuses a tunnel's node as deregistered, at every attempt, before the agent
-/// removes the tunnel's registration from the device: about as long as the owner chose on
-/// 2026-12-07 (#178), so that no one refusal removes anything.
+/// removes the tunnel's registration from the device. It is the only answer of AWS that
+/// means the node is gone (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 5),
+/// and it is given many times over this long, so that no one refusal removes anything.
 const DEREGISTERED: Duration = Duration::from_secs(10 * 60);
 
 /// How long the agent waits, and for what. The default is what it is meant to run with.
