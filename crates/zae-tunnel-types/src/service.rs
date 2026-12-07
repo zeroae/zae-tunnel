@@ -87,7 +87,7 @@ impl fmt::Display for NotAServiceName {
 /// with dots between them. One whose last label is a number is none, since systems read
 /// it as an address: `127.1` is 127.0.0.1. Each is held in one form, so that two that
 /// are the same are equal.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Host(String);
 
@@ -144,7 +144,7 @@ impl fmt::Display for NotAHost {
 
 /// Where a device connects for a service. Its text is a host and a port, with the brackets
 /// of an IPv6 address, as in `[::1]:8080`. Of a port alone the host is `127.0.0.1`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LocalTarget {
     pub host: Host,
     pub port: NonZeroU16,
@@ -206,6 +206,38 @@ pub struct Service {
     pub name: ServiceName,
     #[serde(flatten)]
     pub target: LocalTarget,
+    /// Where it was added. It is `"added": "elsewhere"` in JSON for one added from
+    /// elsewhere, and nothing for one added on the device, as every service of an earlier
+    /// release was.
+    #[serde(default, skip_serializing_if = "Added::on_the_device")]
+    pub added: Added,
+}
+
+impl Service {
+    /// One that a person at the device adds.
+    pub fn new(name: ServiceName, target: LocalTarget) -> Service {
+        Service {
+            name,
+            target,
+            added: Added::Device,
+        }
+    }
+}
+
+/// Where a service was added: on the tunnel's device, or from elsewhere, by its owner
+/// through its broker (ADR 0002, decision 10; ADR 0006, decision 6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Added {
+    #[default]
+    Device,
+    Elsewhere,
+}
+
+impl Added {
+    fn on_the_device(&self) -> bool {
+        *self == Added::Device
+    }
 }
 
 /// The services of a tunnel, by name: each name once, and no more than
@@ -213,7 +245,7 @@ pub struct Service {
 /// is refused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Service>", into = "Vec<Service>")]
-pub struct Services(BTreeMap<ServiceName, LocalTarget>);
+pub struct Services(BTreeMap<ServiceName, (LocalTarget, Added)>);
 
 /// Why a list is not the services of a tunnel, or why one is not changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -232,36 +264,56 @@ impl Services {
 
     /// Adds one whose name is new.
     pub fn add(&mut self, service: Service) -> Result<(), ServicesError> {
-        if let Some(target) = self.0.get(&service.name) {
+        if let Some((target, added)) = self.0.get(&service.name) {
             return Err(ServicesError::Taken(Service {
                 name: service.name,
                 target: target.clone(),
+                added: *added,
             }));
         }
         if self.0.len() >= Services::MOST {
             return Err(ServicesError::Full);
         }
-        self.0.insert(service.name, service.target);
+        self.0.insert(service.name, (service.target, service.added));
         Ok(())
     }
 
-    /// Gives one that is there another target, and returns the one it had.
+    /// Gives one that is there another target, and where it was added, and returns the
+    /// target it had.
     pub fn change(&mut self, service: Service) -> Result<LocalTarget, ServicesError> {
         match self.0.get_mut(&service.name) {
-            Some(target) => Ok(mem::replace(target, service.target)),
+            Some((target, added)) => {
+                *added = service.added;
+                Ok(mem::replace(target, service.target))
+            }
             None => Err(ServicesError::Missing(service.name)),
         }
     }
 
     /// Removes one, and returns the target it had.
     pub fn remove(&mut self, name: &ServiceName) -> Result<LocalTarget, ServicesError> {
-        let removed = self.0.remove(name);
+        let removed = self.0.remove(name).map(|(target, _)| target);
         removed.ok_or_else(|| ServicesError::Missing(name.clone()))
     }
 
     /// The target of the service of this name, which need be no name of one.
     pub fn target(&self, name: &str) -> Option<&LocalTarget> {
-        self.0.get(name)
+        self.0.get(name).map(|(target, _)| target)
+    }
+
+    /// Where the service of this name was added.
+    pub fn added(&self, name: &str) -> Option<Added> {
+        self.0.get(name).map(|(_, added)| *added)
+    }
+
+    /// The service of this name.
+    pub fn get(&self, name: &str) -> Option<Service> {
+        let (name, (target, added)) = self.0.get_key_value(name)?;
+        Some(Service {
+            name: name.clone(),
+            target: target.clone(),
+            added: *added,
+        })
     }
 
     /// Their names.
@@ -278,9 +330,10 @@ impl Services {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = Service> + '_ {
-        self.0.iter().map(|(name, target)| Service {
+        self.0.iter().map(|(name, (target, added))| Service {
             name: name.clone(),
             target: target.clone(),
+            added: *added,
         })
     }
 }
@@ -326,14 +379,18 @@ pub(crate) fn copy<'de, D: Deserializer<'de>>(copy: D) -> Result<Services, D::Er
 
 impl fmt::Display for Service {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}  {}", self.name, self.target)
+        write!(f, "{}  {}", self.name, self.target)?;
+        match self.added {
+            Added::Device => Ok(()),
+            Added::Elsewhere => f.write_str("  added from elsewhere"),
+        }
     }
 }
 
 impl fmt::Display for ServicesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ServicesError::Taken(Service { name, target }) => {
+            ServicesError::Taken(Service { name, target, .. }) => {
                 write!(f, "there is a service {name} already, to {target}")
             }
             ServicesError::Missing(name) => write!(f, "there is no service {name}"),

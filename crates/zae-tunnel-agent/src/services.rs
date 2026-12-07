@@ -12,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
-use zae_tunnel_types::{Host, LocalTarget, ServiceName, Services, ServicesError};
+use zae_tunnel_types::{Added, Host, LocalTarget, ServiceName, Services, ServicesError};
 
 use crate::error::words;
 
@@ -82,14 +82,28 @@ struct Kept {
     /// Those with plain access.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     plain: BTreeSet<ServiceName>,
+    /// The targets that the tunnel's owner may add a service to from elsewhere.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    allowed: BTreeSet<LocalTarget>,
 }
 
 impl Kept {
     /// What says nothing of a service that is not there.
     fn tidy(&mut self) {
-        let Kept { services, plain } = self;
+        let Kept {
+            services, plain, ..
+        } = self;
         plain.retain(|name| services.target(name.as_str()).is_some());
     }
+}
+
+/// What [`OwnList::disallow`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disallowed {
+    /// Whether the target was allowed.
+    pub was_allowed: bool,
+    /// The services that were added from elsewhere and led to it, which are removed.
+    pub removed: Vec<ServiceName>,
 }
 
 /// Why a list is not read, or not changed.
@@ -122,6 +136,41 @@ impl OwnList {
         Ok(self.read_locked()?.plain)
     }
 
+    /// The targets that the tunnel's owner may add a service to from elsewhere, as the list
+    /// stands now. There are none until a person at the device allows one.
+    pub fn read_allowed(&self) -> Result<BTreeSet<LocalTarget>, OwnListError> {
+        let _lock = self.lock_shared();
+        Ok(self.read_locked()?.allowed)
+    }
+
+    /// Lets the tunnel's owner add a service to a target from elsewhere, and says whether
+    /// it was not allowed before. Nothing but a person at the device calls it.
+    pub fn allow(&self, target: &LocalTarget) -> Result<bool, OwnListError> {
+        self.change_kept(|kept| Ok(kept.allowed.insert(target.clone())))
+    }
+
+    /// Lets the owner add a service to a target from elsewhere no more, and removes the
+    /// services that were added from elsewhere and lead to it (spec #151, decision 24): the
+    /// agent stops serving them at its next look. One that was set on the device stays.
+    pub fn disallow(&self, target: &LocalTarget) -> Result<Disallowed, OwnListError> {
+        self.change_kept(|kept| {
+            let was_allowed = kept.allowed.remove(target);
+            let removed: Vec<_> = kept
+                .services
+                .iter()
+                .filter(|it| it.added == Added::Elsewhere && it.target == *target)
+                .map(|it| it.name)
+                .collect();
+            for name in &removed {
+                kept.services.remove(name)?;
+            }
+            Ok(Disallowed {
+                was_allowed,
+                removed,
+            })
+        })
+    }
+
     /// Turns plain access to a service on or off, and returns the service's target.
     pub fn set_plain(&self, name: &ServiceName, on: bool) -> Result<LocalTarget, OwnListError> {
         self.change_kept(|kept| {
@@ -142,6 +191,20 @@ impl OwnList {
         change: impl FnOnce(&mut Services) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
         self.change_kept(|kept| change(&mut kept.services))
+    }
+
+    /// Changes the list by the targets that the tunnel's owner may add a service to from
+    /// elsewhere, and the services that have plain access, as [`change`](OwnList::change)
+    /// does.
+    pub(crate) fn change_allowed<T>(
+        &self,
+        change: impl FnOnce(
+            &mut Services,
+            &BTreeSet<LocalTarget>,
+            &BTreeSet<ServiceName>,
+        ) -> Result<T, ServicesError>,
+    ) -> Result<T, OwnListError> {
+        self.change_kept(|kept| change(&mut kept.services, &kept.allowed, &kept.plain))
     }
 
     fn change_kept<T>(
@@ -190,7 +253,9 @@ impl OwnList {
     /// it leads to any: see [Plain access](OwnList#plain-access).
     pub fn plain_service(&self, properties: &BTreeMap<String, String>) -> Option<ServiceName> {
         let named = Named::read(properties)?;
-        let Kept { services, plain } = self.served();
+        let Kept {
+            services, plain, ..
+        } = self.served();
         let mut all = plain.into_iter().filter(|name| {
             let target = services.target(name.as_str());
             target.is_some_and(|target| named.is(target))
@@ -208,7 +273,9 @@ impl OwnList {
         properties: &BTreeMap<String, String>,
     ) -> Option<LocalTarget> {
         let named = Named::read(properties)?;
-        let Kept { services, plain } = self.served();
+        let Kept {
+            services, plain, ..
+        } = self.served();
         let target = services.target(name.as_str())?;
         let leads = plain.contains(name) && named.is(target);
         leads.then(|| target.clone())

@@ -81,15 +81,33 @@ ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel agent run  # in another terminal, until
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home web 8080
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  127.0.0.1:8080
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service change home web localhost:3000
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service set home web localhost:3000
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, web  localhost:3000
 
 # Stop the agent (Ctrl+C) and start it again: the same.
-ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service list
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel show home
 ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"
 
 ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service remove home web
 sleep 10; ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel list "$URL"    # home, no services
+```
+
+The owner changes a device's services from elsewhere, as far as the device allows, while its agent runs. Each command waits for the device's answer and says it:
+
+```bash
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service allow home 8080
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service allow home 3000
+
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service add "$URL/home" web 8080    # its device took it
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service set "$URL/home" web 3000    # its device took it
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service set "$URL/home" web 22      # refused: not allowed
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service remove "$URL/home" web      # its device took it
+
+# What the device set is its alone, and a target it disallows takes its services from elsewhere.
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service add home db 8080
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service remove "$URL/home" db       # refused: set on the device
+ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel service add "$URL/home" api 3000
+ZAE_TUNNEL_CONFIG_DIR=$device zae-tunnel service disallow home 3000      # removed api
 ```
 
 To see what an agent that is too old prints, set the lowest version on the Lambda, start the agent, and put the setting back. The next deploy that changes the Lambda does that too:
@@ -224,13 +242,13 @@ plain() (
 )
 
 plain --document-name zae-tunnel-test-port           # nothing: the agent closes it after 15 s
-zae-tunnel service plain-access home echo on
+zae-tunnel service set home echo --plain-access on
 plain --document-name zae-tunnel-test-port           # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<the port of the test app's echo>,localPortNumber=0   # hello
 plain --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=<another port of the device>,localPortNumber=0           # nothing
-zae-tunnel service plain-access home echo off
+zae-tunnel service set home echo --plain-access off
 plain --document-name zae-tunnel-test-port           # nothing
 ```
 

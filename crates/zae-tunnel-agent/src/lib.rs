@@ -6,7 +6,10 @@
 //! person's [`Tunnels`], and [`unregister`] removes one through its broker. [`run`] runs
 //! all of those, in one process, and reports each to its broker, with its services, until
 //! the broker says that the tunnel's owner removed it. Those are the device's [`OwnList`],
-//! which nothing but a person at the device changes. A tunnel's [`Server`] serves its sessions, and lets in
+//! which nothing but a person at the device changes, but for what the tunnel's owner asks
+//! from elsewhere through its broker and the device takes, by [`answer`]: a service to a
+//! target that a person at the device allowed, and another such target or its removal for a
+//! service that was added so. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a service
 //! that the device turned [plain access](OwnList#plain-access) on for. The device's
 //! [`Configuration`] is what else its person sets, as the most that a session sends, and
@@ -14,6 +17,7 @@
 //! [`Remote`] is AWS's, or what stands in for it in a test.
 
 mod agent;
+mod asked;
 mod clock;
 mod configuration;
 mod error;
@@ -33,13 +37,14 @@ mod unregister;
 mod version;
 
 pub use agent::{Event, Lock, Report, Settings, run};
+pub use asked::answer;
 pub use configuration::Configuration;
 pub use error::Error;
 pub use key::{NodeKey, NotAKey};
 pub use register::{RegisterError, register};
 pub use remote::{NotThisMachine, Remote};
 pub use server::{Server, Started};
-pub use services::{OwnList, OwnListError};
+pub use services::{Disallowed, OwnList, OwnListError};
 pub use serving::{Served, Serving};
 pub use tunnels::{FindError, Kept, Registration, Tunnels};
 pub use unregister::{UnregisterError, Unregistered, unregister};

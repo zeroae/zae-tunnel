@@ -110,6 +110,7 @@ fn a_tunnel_is_listed_as_json_that_an_older_release_still_reads() {
         name: "desk".parse().unwrap(),
         code_expires_in: None,
         services: services(&[("web", "8080")]),
+        asked: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(&registered).unwrap(),
@@ -176,6 +177,8 @@ fn a_tunnels_record_is_under_its_owner_and_its_name() {
         reported: None,
         protocols: Vec::new(),
         removed: false,
+        asked: Vec::new(),
+        asked_version: 0,
     };
     let item = json!({
         "pk": "owner#user:11111111-2222-3333-4444-555555555555",
@@ -394,10 +397,7 @@ fn what_opens_a_resumed_session_is_in_no_debug_print() {
 }
 
 fn service(name: &str, target: &str) -> Service {
-    Service {
-        name: name.parse().unwrap(),
-        target: target.parse().unwrap(),
-    }
+    Service::new(name.parse().unwrap(), target.parse().unwrap())
 }
 
 fn services(all: &[(&str, &str)]) -> Services {
@@ -659,4 +659,34 @@ fn a_copy_of_a_tunnels_services_is_read_without_what_is_no_service() {
     assert_eq!(record.services, good);
     assert!(record.has(&"web".parse().unwrap()));
     assert!(!record.has(&"nobody".parse().unwrap()));
+}
+
+/// A change or an answer of a later release is none to this one, and stops nobody from
+/// reading the rest: neither the agent's report nor the owner's listing.
+#[test]
+fn a_change_or_an_answer_of_a_later_release_is_skipped_where_changes_are_read() {
+    let asked = json!([
+        {"id": "a", "change": "rename", "name": "web", "to": "www"},
+        {"id": "b", "change": "add", "name": "api", "host": "127.0.0.1", "port": 3000,
+         "answer": {"outcome": "deferred"}},
+        {"id": "c", "change": "remove", "name": "web"},
+    ]);
+
+    let answer: Reported = serde_json::from_value(json!({
+        "lowest_agent_version": "0.1.0",
+        "asked": asked,
+    }))
+    .unwrap();
+    let tunnel: Tunnel = serde_json::from_value(json!({
+        "name": "home",
+        "services": [],
+        "asked": asked,
+    }))
+    .unwrap();
+
+    let ids = |asked: &[zae_tunnel_types::Asked]| {
+        asked.iter().map(|it| it.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&answer.asked), ["c"]);
+    assert_eq!(ids(&tunnel.asked), ["c"]);
 }

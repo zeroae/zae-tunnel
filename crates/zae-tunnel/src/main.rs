@@ -25,12 +25,20 @@
 //!   longer knows the tunnel's node, the broker cannot be told, and only its keys are
 //!   removed; if the tunnel is still listed, its owner runs `delete` where they are signed
 //!   in. It says that it acted on this machine.
-//! - `zae-tunnel service add <TUNNEL> <NAME> <TARGET>` adds a service to a tunnel of this
-//!   device, `zae-tunnel service change <TUNNEL> <NAME> <TARGET>` gives it another target, and
-//!   `zae-tunnel service remove <TUNNEL> <NAME>` removes it. `zae-tunnel service list`
-//!   lists this machine's tunnels and their services, or those of the one it is given.
-//! - `zae-tunnel service plain-access <TUNNEL> <NAME> <on|off>` turns plain access to a
-//!   service on or off. **Plain access skips the encryption and the grant**, as below.
+//! - `zae-tunnel service add [BROKER/]TUNNEL NAME TARGET` adds a service to a tunnel
+//!   registered on this device, `zae-tunnel service set [BROKER/]TUNNEL NAME TARGET` gives it
+//!   another target, and `zae-tunnel service remove [BROKER/]TUNNEL NAME` removes it. Each
+//!   says that it changed the tunnel on this machine, by its full name, and whether an agent
+//!   runs here. `add` refuses a name that the tunnel has, and `set` one that it has not.
+//!   `zae-tunnel show` gives a tunnel's services.
+//! - `zae-tunnel service allow [BROKER/]TUNNEL TARGET` lets the tunnel's owner add a service
+//!   to that target from elsewhere, through the tunnel's broker, and `service disallow`
+//!   lets them no more, and removes the services from elsewhere that lead to it, which the
+//!   agent stops serving at its next look. The list is empty until a person at the device
+//!   allows a target, and is changed on the device alone. `show` gives it.
+//! - `zae-tunnel service set [BROKER/]TUNNEL NAME --plain-access <on|off>` turns plain
+//!   access to a service on or off, with a target too or alone. **Plain access skips the
+//!   encryption and the grant**, as below.
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
@@ -46,9 +54,9 @@
 //! them. Its target is a port of this machine, as in `8080`, or a host and a port, as in
 //! `localhost:3000`, `192.168.1.10:22` or `[::1]:8080`. A tunnel has at most 64. The agent
 //! takes up a change within seconds and reports it to the broker, or does when it starts.
-//! Where two tunnels of one name are registered here, each is called by its id, which
-//! `service list` shows. A list that cannot be read, as after an edit by hand, is not
-//! written over; the agent says so, and serves the last one it could read.
+//! Where two tunnels of one name are registered here, each is named in full, as
+//! `BROKER/TUNNEL`. A list that cannot be read, as after an edit by hand, is not written
+//! over; the agent says so, and serves the last one it could read.
 //!
 //! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
 //! access to a service is on, AWS can read and alter what such a session carries to it, and
@@ -152,9 +160,19 @@
 //!   that did not answer fails the command, after the rest is listed.
 //! - `zae-tunnel show [BROKER/]TUNNEL` gives one tunnel in full: each service and its
 //!   target. On the tunnel's device it gives the device's own list, with each service's
-//!   plain access; elsewhere it says that plain access is known at the device alone.
+//!   plain access; elsewhere it says that plain access is known at the device alone. Then
+//!   each change its owner asked from elsewhere, the earliest first, with what the device
+//!   answered: taken, refused and why, or not answered yet.
 //! - `--json` makes `list`, `show` and `auth whoami` print one JSON document on their
 //!   standard output, and nothing else there. No other command takes it.
+//! - `zae-tunnel service add [BROKER/]TUNNEL NAME TARGET`, `service set [BROKER/]TUNNEL NAME
+//!   TARGET` and `service remove [BROKER/]TUNNEL NAME`, on any machine but the tunnel's
+//!   device, ask its broker for the change as the person signed in, and the device decides:
+//!   it adds a service only to a target that a person at it allowed, changes one only to
+//!   such a target, and changes or removes only a service that was added from elsewhere.
+//!   Each waits up to 30 seconds for the device's answer, and says that the device took it,
+//!   that it refused it and why, or that it takes it up when it is next online. Plain access
+//!   is refused before the broker is asked: it is set at the device alone.
 //! - `zae-tunnel delete [BROKER/]TUNNEL`, on any machine but the tunnel's device, asks its
 //!   broker to remove a tunnel of the person's. Its sessions end at once, its device can
 //!   serve it no more and stops, and its name is free. A tunnel whose code no device has
@@ -208,6 +226,11 @@
 //! - `ZAE_TUNNEL_NEW_KEY`, set to `1`, makes each tunnel's node change its key once as
 //!   the tunnel starts, as the agent does when AWS asks for another key, which nobody
 //!   has seen AWS do yet.
+//!
+//! And one for tests of the `service` commands from elsewhere:
+//!
+//! - `ZAE_TUNNEL_PATIENCE` is for how many seconds it waits for the device's answer, in
+//!   place of 30.
 
 mod agent;
 mod auth;
@@ -263,7 +286,7 @@ const HELP: &str = "\
   \x1b[1mconnect\x1b[0m   Open a port of this machine that leads to a service, until stopped
 
 \x1b[1;4mCommand groups:\x1b[0m
-  \x1b[1mservice\x1b[0m   What the tunnels of this machine lead to: add, change, remove, plain-access, list
+  \x1b[1mservice\x1b[0m   What the tunnels of this machine lead to: add, set, remove, allow, disallow
   \x1b[1mauth\x1b[0m      Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
   \x1b[1magent\x1b[0m     The agent of this machine, which runs its tunnels: run, install, uninstall, status, set
 
@@ -408,7 +431,7 @@ async fn run(command: Commands) -> Result<String, String> {
         Commands::Service(command) => {
             let folder = folder()?;
             let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
-            service::run(command, &tunnels(&folder), runs)
+            service::run(command, &folder, &tunnels(&folder), runs).await
         }
         Commands::Agent(command) => agent::run(&command).await,
         Commands::Auth(command) => auth::run(command, &folder()?).await,

@@ -34,6 +34,9 @@ const PATHS = [
   ["crates/zae-tunnel-broker/src/tunnels.rs", "access-decisions"],
   ["crates/zae-tunnel-broker/src/reports.rs", "access-decisions"],
   ["crates/zae-tunnel-types/src/record.rs", "access-decisions"],
+  ["crates/zae-tunnel-broker/src/asked.rs", "access-decisions"],
+  ["crates/zae-tunnel-types/src/asked.rs", "access-decisions"],
+  ["crates/zae-tunnel-agent/src/asked.rs", "access-decisions plain-access"],
 
   ["crates/zae-tunnel-grant/src/lib.rs", "grants"],
   ["crates/zae-tunnel-grant/Cargo.toml", "grants"],
@@ -52,7 +55,7 @@ const PATHS = [
   ["packages/zae-tunnel-cdk/src/broker.ts", "sign-in iam"],
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
 
-  ["crates/zae-tunnel-agent/src/services.rs", "plain-access"],
+  ["crates/zae-tunnel-agent/src/services.rs", "access-decisions plain-access"],
   ["crates/zae-tunnel-agent/src/plain.rs", "plain-access"],
   ["crates/zae-tunnel-agent/src/server.rs", "plain-access"],
   ["crates/zae-tunnel/src/service.rs", "plain-access"],

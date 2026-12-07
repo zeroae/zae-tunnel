@@ -160,6 +160,14 @@ impl Machine {
         }
     }
 
+    /// Every tunnel of this name and broker registered here: more than one where a
+    /// registration that was removed is still on this machine.
+    pub fn registrations(&self, broker: &str, name: &str) -> Vec<&Here> {
+        let here = self.here.iter();
+        here.filter(|it| self.same(&it.broker, broker) && it.name == name)
+            .collect()
+    }
+
     /// The tunnel of this name and broker registered here, if there is one.
     pub fn registered(&self, broker: &str, name: &str) -> Option<&Here> {
         let mut here = self.here.iter();

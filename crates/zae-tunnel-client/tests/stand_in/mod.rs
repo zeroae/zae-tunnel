@@ -105,6 +105,18 @@ pub struct State {
     /// The codes that the next registration codes are, in this order, in place of ones it
     /// makes: a device registers with them.
     pub next_codes: Vec<String>,
+    /// What a tunnel's device answers the changes that its owner asks of its services from
+    /// elsewhere, in order, each as the broker lists it. Once there are none, it answers
+    /// nothing, as a device that is offline.
+    pub device_answers: Vec<Value>,
+    /// Every change asked of a tunnel's services from elsewhere, in order.
+    pub service_requests: Vec<Value>,
+    /// How many of the next listings of the tunnels fail, as a broker that is briefly
+    /// unavailable.
+    pub listings_failing: usize,
+    /// Whether listings of the tunnels refuse the token, as a sign-in that no longer holds,
+    /// while other calls take it.
+    pub listings_refuse_the_token: bool,
     codes: HashMap<String, HashMap<String, String>>,
     /// What the sign-in of each refresh token asked for.
     sign_ins: HashMap<String, HashMap<String, String>>,
@@ -170,6 +182,10 @@ impl Deployment {
             tunnels: Vec::new(),
             registration_codes: Vec::new(),
             next_codes: Vec::new(),
+            device_answers: Vec::new(),
+            service_requests: Vec::new(),
+            listings_failing: 0,
+            listings_refuse_the_token: false,
             codes: HashMap::new(),
             sign_ins: HashMap::new(),
             made: 0,
@@ -338,6 +354,7 @@ fn done(
         (Method::GET, "/logout") => state.logout(uri.query().unwrap_or_default()),
         (method, "/tunnels") => state.call(&method, headers, body),
         (Method::POST, "/remove") => state.remove(headers, body),
+        (Method::POST, "/services") => state.ask(headers, body),
         _ => json_answer(404, &json!({"message": "Not Found"})),
     }
 }
@@ -532,6 +549,13 @@ impl State {
             return json_answer(401, &json!({"message": "Unauthorized"}));
         }
         match *method {
+            Method::GET if self.listings_refuse_the_token => {
+                json_answer(401, &json!({"message": "Unauthorized"}))
+            }
+            Method::GET if self.listings_failing > 0 => {
+                self.listings_failing -= 1;
+                json_answer(503, &json!({"message": "Service Unavailable"}))
+            }
             Method::GET => json_answer(200, &json!({"tunnels": self.tunnels, "more": 1})),
             Method::POST => {
                 let kind = headers.get(header::CONTENT_TYPE);
@@ -581,6 +605,59 @@ impl State {
         };
         self.tunnels.remove(held);
         json_answer(200, &json!({"tunnel": body["tunnel"], "more": 1}))
+    }
+
+    /// Keeps a change that the owner asks of a tunnel's services, which its device answers
+    /// at once with the next of `device_answers`, if there is one.
+    fn ask(&mut self, headers: &HeaderMap, body: &str) -> Response {
+        if !self.lets_in(headers) {
+            return json_answer(401, &json!({"message": "Unauthorized"}));
+        }
+        let body: Value = serde_json::from_str(body).unwrap();
+        self.service_requests.push(body.clone());
+        let held = self
+            .tunnels
+            .iter()
+            .position(|it| it["name"] == body["tunnel"]);
+        let Some(held) = held else {
+            let message = format!(
+                "you have no tunnel named {}",
+                body["tunnel"].as_str().unwrap()
+            );
+            let refused = json!({"error": "no_such_tunnel", "message": message});
+            return json_answer(404, &refused);
+        };
+        self.made += 1;
+        let mut asked = body.clone();
+        asked["id"] = json!(format!("asked-{}", self.made));
+        let answer = asked.clone();
+        asked.as_object_mut().unwrap().remove("tunnel");
+        let tunnel = &mut self.tunnels[held];
+        if !self.device_answers.is_empty() {
+            let answered = self.device_answers.remove(0);
+            if answered["outcome"] == "taken" {
+                let mut service = asked.clone();
+                for member in ["id", "change"] {
+                    service.as_object_mut().unwrap().remove(member);
+                }
+                service["added"] = json!("elsewhere");
+                let services = tunnel["services"].as_array_mut().unwrap();
+                // Another target, or none, takes the place of the one it had.
+                if asked["change"] != "add" {
+                    services.retain(|it| it["name"] != asked["name"]);
+                }
+                if asked["change"] != "remove" {
+                    services.push(service);
+                }
+                services.sort_by_key(|it| it["name"].as_str().unwrap().to_owned());
+            }
+            asked["answer"] = answered;
+        }
+        if tunnel.get("asked").is_none() {
+            tunnel["asked"] = json!([]);
+        }
+        tunnel["asked"].as_array_mut().unwrap().push(asked);
+        json_answer(202, &answer)
     }
 
     /// Whether the pool made the token, for one of the broker's addresses. One that

@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Services, TunnelName, service::copy};
+use crate::{Asked, Services, TunnelName, asked::readable, service::copy};
 
 /// What an owner asks the broker to remove a tunnel with, by its name, and what the
 /// broker answers once it is gone.
@@ -28,6 +28,14 @@ pub struct Tunnel {
     /// Its services, as the device last reported them.
     #[serde(deserialize_with = "copy")]
     pub services: Services,
+    /// What its owner asked of its services from elsewhere, the earliest first, each with
+    /// the device's answer once it has one.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "readable"
+    )]
+    pub asked: Vec<Asked>,
 }
 
 /// Which registration a tunnel is. Another registration under the same name is

@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, path::Path};
 
 use serde_json::{Value, json};
 use zae_tunnel_agent::Tunnels;
-use zae_tunnel_types::{ServiceName, Services};
+use zae_tunnel_types::{Answer, Asked, ServiceName, Services};
 
 use crate::{
     advice, auth, client, minutes,
@@ -180,36 +180,47 @@ pub async fn show(
     let url = &named.broker;
     let mut failed = None;
     // A broker that nobody is signed in to is not asked of a tunnel registered here.
-    let (state, listed) = match &named.here {
-        Some(_) if !machine.is_signed_in(url) => (State::Unknown, Services::default()),
+    // What its owner asked from elsewhere, with what the device answered, where the broker
+    // was read.
+    let (state, listed, changes) = match &named.here {
+        Some(_) if !machine.is_signed_in(url) => (State::Unknown, Services::default(), None),
         _ => match client(url)?.tunnels().await {
             Ok(listed) => {
                 let tunnel = listed.into_iter().find(|it| it.name.as_str() == named.name);
                 match tunnel {
-                    Some(tunnel) => (State::of(tunnel.code_expires_in), tunnel.services),
+                    Some(tunnel) => (
+                        State::of(tunnel.code_expires_in),
+                        tunnel.services,
+                        Some(tunnel.asked),
+                    ),
                     // Another owner's, on this device: as `list` says it.
-                    None if named.here.is_some() => (State::Unknown, Services::default()),
+                    None if named.here.is_some() => (State::Unknown, Services::default(), None),
                     None => return Err(named.missing(&machine)),
                 }
             }
             // One registered here is shown from the device's record, as `list` shows it.
             Err(error) if named.here.is_some() => {
                 failed = Some(advice(&error, url));
-                (State::Unknown, Services::default())
+                (State::Unknown, Services::default(), None)
             }
             Err(error) => return Err(advice(&error, url)),
         },
     };
-    // On the tunnel's device, its own list, which says plain access too.
-    let (services, plain) = match &named.here {
+    // On the tunnel's device, its own list, which says plain access too, and what its owner
+    // may add from elsewhere.
+    let (services, plain, allowed) = match &named.here {
         Some(here) => {
             let list = tunnels.services(&here.id);
-            match list.read().and_then(|all| Ok((all, list.read_plain()?))) {
-                Ok((services, plain)) => (Ok(services), Some(plain)),
-                Err(error) => (Err(error.to_string()), None),
+            let read = list.read().and_then(|all| {
+                let plain = list.read_plain()?;
+                Ok((all, plain, list.read_allowed()?))
+            });
+            match read {
+                Ok((services, plain, allowed)) => (Ok(services), Some(plain), Some(allowed)),
+                Err(error) => (Err(error.to_string()), None, None),
             }
         }
-        None => (Ok(listed), None),
+        None => (Ok(listed), None, None),
     };
     let entry = Entry {
         default: machine.is_default(url),
@@ -229,13 +240,42 @@ pub async fn show(
                     service["plain_access"] = json!(on);
                 }
             }
+            let allowed = allowed.as_ref().map(|allowed| {
+                let allowed = allowed.iter().map(ToString::to_string);
+                allowed.collect::<Vec<_>>()
+            });
+            shown["allowed"] = json!(allowed);
+            let changes = changes.as_ref().map(|changes| {
+                let changes = changes.iter().map(change_json);
+                changes.collect::<Vec<_>>()
+            });
+            shown["changes"] = json!(changes);
             document(&shown)
         }
         false => {
             let mut lines = vec![format!("{}  {}", entry.full_name(), entry.said())];
             lines.extend(entry.service_lines(plain.as_ref()));
-            if entry.here.is_none() {
-                lines.push("Plain access to its services is known at its device alone.".into());
+            match (&allowed, &entry.here) {
+                (Some(allowed), _) => {
+                    let allowed: Vec<_> = allowed.iter().map(ToString::to_string).collect();
+                    let allowed = match allowed.is_empty() {
+                        true => "none".into(),
+                        false => allowed.join(", "),
+                    };
+                    lines.push(format!(
+                        "Targets its owner may add a service to from elsewhere: {allowed}"
+                    ));
+                }
+                (None, Some(_)) => {}
+                (None, None) => lines.push(
+                    "Plain access to its services, and the targets its owner may add a service \
+                     to from elsewhere, are known at its device alone."
+                        .into(),
+                ),
+            }
+            if let Some(changes) = changes.as_ref().filter(|changes| !changes.is_empty()) {
+                lines.push("Changes its owner asked from elsewhere, the earliest first:".into());
+                lines.extend(changes.iter().map(change_line));
             }
             lines.join("\n")
         }
@@ -247,6 +287,31 @@ pub async fn show(
             Err(failed)
         }
     }
+}
+
+/// A change that the owner asked from elsewhere, on a line, with what the device answered.
+fn change_line(asked: &Asked) -> String {
+    let answer = match &asked.answer {
+        Some(Answer::Taken) => "taken".into(),
+        // The device's words, which nothing here checked.
+        Some(Answer::Refused { reason, .. }) => format!("refused: {}", plain(reason)),
+        None => "not answered yet: its device takes it up when it is next online".into(),
+    };
+    format!("  {}  {answer}", asked.change)
+}
+
+/// What `show --json` prints of a change that the owner asked from elsewhere: the change,
+/// and the device's answer as its `outcome`, `"not_answered"` until it has one.
+fn change_json(asked: &Asked) -> Value {
+    let mut shown = json!(asked.change);
+    let answer = match &asked.answer {
+        Some(answer) => json!(answer),
+        None => json!({"outcome": "not_answered"}),
+    };
+    if let (Some(shown), Value::Object(answer)) = (shown.as_object_mut(), answer) {
+        shown.extend(answer);
+    }
+    shown
 }
 
 /// One JSON document, as it is printed.

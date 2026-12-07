@@ -56,10 +56,7 @@ async fn an_owners_tunnels_are_listed_with_their_services() {
     assert!(tunnels[0].services.is_empty());
     assert_eq!(tunnels[1].name.as_str(), "desk");
     assert_eq!(tunnels[1].code_expires_in, None);
-    let web = Service {
-        name: "web".parse().unwrap(),
-        target: "127.0.0.1:8080".parse().unwrap(),
-    };
+    let web = Service::new("web".parse().unwrap(), "127.0.0.1:8080".parse().unwrap());
     let services: Vec<_> = tunnels[1].services.iter().collect();
     assert_eq!(services, [web]);
 }
@@ -222,4 +219,49 @@ async fn an_owner_removes_a_tunnel_by_its_name_through_the_broker() {
     let error = client.remove("Home").await.unwrap_err();
     assert!(matches!(error, Error::InvalidName(_)), "{error}");
     assert_eq!(deployment.state().asked.len(), asked);
+}
+
+/// Once the broker has kept the change, the device makes it whatever the command hears
+/// after: a listing that fails while it waits is no error, but one more wait.
+#[tokio::test]
+async fn a_change_the_broker_kept_is_waited_for_through_a_listing_that_fails() {
+    let (deployment, client) = client().await;
+    deployment
+        .state()
+        .tunnels
+        .push(json!({"name": "desk", "services": []}));
+    deployment.state().device_answers = vec![json!({"outcome": "taken"})];
+    deployment.state().listings_failing = 1;
+    let patience = Duration::from_secs(3);
+
+    let web = "8080".parse().unwrap();
+    let taken = client.add_service("desk", "web", &web, patience).await;
+
+    assert_eq!(taken.unwrap(), zae_tunnel_client::Outcome::Taken);
+    assert_eq!(deployment.state().listings_failing, 0);
+    // And when every listing fails, the change is still kept: the device takes it up.
+    deployment.state().listings_failing = usize::MAX;
+    let patience = Duration::from_millis(300);
+    let waiting = client.remove_service("desk", "web", patience).await;
+    assert_eq!(waiting.unwrap(), zae_tunnel_client::Outcome::Waiting);
+}
+
+/// A failed listing is waited through only while it may pass: a sign-in that no longer
+/// holds is said at once, not taken for a device that is offline.
+#[tokio::test]
+async fn a_change_the_broker_kept_ends_on_a_sign_in_that_no_longer_holds() {
+    let (deployment, client) = client().await;
+    deployment
+        .state()
+        .tunnels
+        .push(json!({"name": "desk", "services": []}));
+    deployment.state().listings_refuse_the_token = true;
+
+    let web = "8080".parse().unwrap();
+    let asked = client
+        .add_service("desk", "web", &web, Duration::from_secs(3))
+        .await;
+
+    assert!(matches!(asked, Err(Error::SignInNeeded(_))), "{asked:?}");
+    assert_eq!(deployment.state().service_requests.len(), 1);
 }

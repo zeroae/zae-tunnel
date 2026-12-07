@@ -37,7 +37,11 @@ usage="usage: security-paths.sh list | controls | dead"
 
 CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 
-# Access decisions: who may register, start, resume, end or remove, and whose a tunnel is.
+# Access decisions: who may register, start, resume, end or remove, and whose a tunnel is;
+# who may ask a device to add, change or remove a service from elsewhere (the broker's
+# asked.rs), what the device takes of it (the agent's asked.rs), and the targets it allows
+# for it, whose disallowing removes the services from elsewhere that lead there (the
+# agent's services.rs).
 # Grants: the broker mints them (sessions.rs) with keys in KMS. The agent's core checks
 # each grant, checks that the client holds the grant's key, and checks the service each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
@@ -59,6 +63,10 @@ access-decisions  crates/zae-tunnel-broker/src/sessions.rs
 access-decisions  crates/zae-tunnel-broker/src/tunnels.rs
 access-decisions  crates/zae-tunnel-broker/src/reports.rs
 access-decisions  crates/zae-tunnel-types/src/record.rs
+access-decisions  crates/zae-tunnel-broker/src/asked.rs
+access-decisions  crates/zae-tunnel-types/src/asked.rs
+access-decisions  crates/zae-tunnel-agent/src/asked.rs
+access-decisions  crates/zae-tunnel-agent/src/services.rs
 
 grants            crates/zae-tunnel-grant/*
 grants            crates/zae-tunnel-broker/src/grant_keys.rs
@@ -80,6 +88,7 @@ sign-in           packages/zae-tunnel-cdk/src/broker.ts
 sign-in           crates/zae-tunnel/src/name.rs
 
 plain-access      crates/zae-tunnel-agent/src/services.rs
+plain-access      crates/zae-tunnel-agent/src/asked.rs
 plain-access      crates/zae-tunnel-agent/src/plain.rs
 plain-access      crates/zae-tunnel-agent/src/server.rs
 plain-access      crates/zae-tunnel/src/service.rs

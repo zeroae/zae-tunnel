@@ -176,6 +176,10 @@
 //! no device has. A tunnel whose code ran out unused is not listed: no device has it, and
 //! its name is free.
 //!
+//! A service has `"added": "elsewhere"` when it was added from elsewhere, and a tunnel has
+//! `asked` when its owner has asked for a change of its services, as `POST /services` keeps
+//! them, each with the device's `answer` once it has one.
+//!
 //! ## `POST /check`
 //!
 //! Says whether the caller has a service of a tunnel, as its device last reported, and
@@ -321,7 +325,41 @@
 //!
 //! One that ended already is answered so too, and is `no_such_session` after that.
 //!
-//! ## `POST /remove`
+//! ## `POST /services`
+//!
+//! Asks for a change of the services of a tunnel of the caller's, which its device decides
+//! on (ADR 0002, decision 10):
+//!
+//! ```json
+//! {"tunnel": "home", "change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}
+//! ```
+//!
+//! `add` is a service of this name, to this target, added from elsewhere. `set`, with a
+//! name and a target too, gives a service that was added from elsewhere another target, and
+//! `remove` removes one:
+//!
+//! ```json
+//! {"tunnel": "home", "change": "remove", "name": "web"}
+//! ```
+//!
+//! Each is answered with status 202 and the change, by the id the broker gave it:
+//!
+//! ```json
+//! {"id": "0d6f0c5e-…", "tunnel": "home", "change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}
+//! ```
+//!
+//! The broker keeps it with the tunnel and hands it to the tunnel's agent in the answer to
+//! each of its reports, until the agent answers it. It decides nothing of it: the device
+//! takes a target that it allows to be added from elsewhere and refuses any other, refuses
+//! to change or remove a service that was set on it, and the owner reads what it answered
+//! in `GET /tunnels`. Any setting of plain access is `invalid_request`: that is made at the
+//! device alone. A tunnel that the caller does not have is `no_such_tunnel`, and one that
+//! no device has registered is `tunnel_offline`.
+//!
+//! A tunnel keeps 16 changes, answered or not. One that its device has answered makes room
+//! for another, the earliest first. Past 16 that it has not, the call is `cap_reached`, with
+//! a minute to wait.
+//!
 //!
 //! Removes a tunnel of the caller's, by its name, and is answered with status 200 and
 //! the same:
@@ -372,6 +410,13 @@
 //! - `sent` is when it was sent, in milliseconds since 1970 by the device's clock. A report
 //!   that was sent before the one that is recorded is `report_outdated`, however late it
 //!   comes, and one that is more than 15 minutes ahead of the broker's clock is refused.
+//! - `answered`, which may be left out, is the device's answers to what the broker handed
+//!   it of its owner's: each the `id` it was handed, and an `outcome`, which is `taken`, or
+//!   `refused` with a `refusal` to act on and a `reason` to read:
+//!
+//!   ```json
+//!   {"id": "0d6f0c5e-…", "outcome": "refused", "refusal": "not_allowed", "reason": "…"}
+//!   ```
 //!
 //! This is the one call that changes a tunnel's services here, and what is here is a copy:
 //! the agent serves by the device's own list, and takes nothing of it from an answer.
@@ -390,7 +435,9 @@
 //! accepts, a setting. An older agent says so to the person at the device, and runs on.
 //! `addresses` are the broker's own, as the metadata document has them: the device keeps
 //! them in place of those its registration code gave, so that it knows the tunnel under
-//! an address added since.
+//! an address added since. `asked`, when there is any, is what the tunnel's owner asked
+//! for with `POST /services` that the device has not answered, the earliest first, each by
+//! its `id`, as the owner was answered but for `tunnel`.
 //!
 //! Whoever may sign any call of the AWS account can sign this one, so the broker looks
 //! at who did. `not_a_node` is anybody else than this deployment's node role in the
@@ -456,6 +503,7 @@
 //! [`RegistrationCode`]: zae_tunnel_types::RegistrationCode
 
 mod answer;
+mod asked;
 mod aws;
 mod caller;
 mod counts;
@@ -467,6 +515,7 @@ mod tunnels;
 use std::{num::NonZeroU32, time::Duration};
 
 use answer::{Refusal, json};
+use asked::AskedOfTunnels;
 use aws_types::SdkConfig;
 use caller::{Caller, Node};
 use grant_keys::GrantKeys;
@@ -481,8 +530,8 @@ use sessions::Sessions;
 use tokio::time::timeout;
 use tunnels::Tunnels;
 use zae_tunnel_types::{
-    Deregistration, FurtherGrant, GrantRequest, KnownSession, Removal, SessionRecord,
-    SessionRequest, Target, TunnelRecord, TunnelReport,
+    Deregistration, FurtherGrant, GrantRequest, KnownSession, Removal, ServiceRequest,
+    SessionRecord, SessionRequest, Target, TunnelRecord, TunnelReport,
 };
 
 /// Where and how a person signs in to this deployment.
@@ -547,6 +596,7 @@ pub struct Broker {
     reports: Reports,
     tunnels: Tunnels,
     sessions: Sessions,
+    asked: AskedOfTunnels,
     grant_keys: GrantKeys,
 }
 
@@ -566,6 +616,7 @@ impl Broker {
             ),
             reports: Reports::new(&config, settings.clone()),
             sessions: Sessions::new(&config, settings.clone()),
+            asked: AskedOfTunnels::new(&config, settings.clone()),
             tunnels: Tunnels::new(&config, settings),
         }
     }
@@ -596,6 +647,7 @@ impl Broker {
             (&Method::POST, "/resume") => self.resume(request).await,
             (&Method::POST, "/terminate") => self.terminate(request).await,
             (&Method::POST, "/remove") => self.remove(request).await,
+            (&Method::POST, "/services") => self.ask(request).await,
             (&Method::POST, "/report") => self.report(request).await,
             (&Method::POST, "/deregister") => self.deregister(request).await,
             _ => Err(Refusal::NotFound),
@@ -728,6 +780,24 @@ impl Broker {
         Ok(json(StatusCode::OK, &Removal { tunnel: name }))
     }
 
+    /// Keeps a change that an owner asks of their tunnel's services, for its agent.
+    async fn ask(&self, request: &Request) -> Result<Response<Body>, Refusal> {
+        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let ServiceRequest {
+            tunnel,
+            change,
+            plain_access,
+        } = body(request, LARGEST_BODY)?;
+        if plain_access.is_some() {
+            let why = "plain access is set at the tunnel's device alone, with `zae-tunnel \
+                       service set` there"
+                .into();
+            return Err(Refusal::InvalidRequest(why));
+        }
+        let asked = self.asked.ask(&self.tunnels, &caller.owner, tunnel, change);
+        Ok(json(StatusCode::ACCEPTED, &asked.await?))
+    }
+
     /// Removes a tunnel: nothing is started, granted or reported for it from the first
     /// step on, its sessions end, its node is deregistered, and then its name is free. A
     /// removal that fails midway is done again from the start.
@@ -756,8 +826,14 @@ impl Broker {
         sessions::offered(&report.protocols)?;
         let record = self.tunnels.by_id(&report.tunnel).await?;
         let record = record.ok_or(Refusal::NotYourTunnel)?;
+        let answered = report.answered.clone();
+        let asked = record.clone();
         let mut reported = self.reports.take(&node, record, report).await?;
         reported.addresses = self.sign_in.addresses.clone();
+        reported.asked = match answered.is_empty() {
+            true => asked::unanswered(asked.asked),
+            false => self.asked.answer(&self.tunnels, asked, answered).await?,
+        };
         Ok(json(StatusCode::OK, &reported))
     }
 

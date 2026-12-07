@@ -48,7 +48,7 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
     a_device.stop().await;
     aws.assert_as_recorded();
     let state = aws.state();
-    // An agent that is idle makes no other call of it.
+    // An agent that is idle makes no other call of it, before its `ask` has passed.
     let [report] = &state.asked("POST report")[..] else {
         panic!("{:?}", state.asked("POST report"));
     };
