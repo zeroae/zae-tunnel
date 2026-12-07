@@ -5,7 +5,7 @@ name: The examples
 # by hand on main for Windows or macOS. The full list, which proves the protocol's
 # limits (scripts/examples/full.mjs): every week, and by hand, on Linux alone. Its run's
 # role lets in a job of this workflow on main alone, and the deploy role lets in none:
-# its programs are built from dependencies.
+# its programs are built from dependencies. Dispatching on another branch checks the build only.
 on:
   workflow_dispatch:
     inputs:
@@ -31,10 +31,9 @@ on:
 permissions:
   contents: read
 
-# One run at a time: each gives the test user a fresh password, and removes the tunnels
-# an earlier run left. One that waits gives way to a newer one; none that runs is cut off.
+# Main runs share the test user and its tunnels. Branch builds can run independently.
 concurrency:
-  group: examples
+  group: ${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}
   cancel-in-progress: false
 
 # Bash on Windows too, as the steps are written.
@@ -107,6 +106,7 @@ jobs:
 
   # The run, with the role of the test deployment's that lets in this workflow alone.
   run:
+    if: github.ref == 'refs/heads/main'
     needs: build
     permissions:
       contents: read

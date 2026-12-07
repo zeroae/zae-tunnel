@@ -24,6 +24,7 @@ jobs:
   # put them back in `os` to run them.
   rust:
     env:
+      # Smaller test binaries build faster. Backtraces keep file and line, but debuggers lose local variables.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false

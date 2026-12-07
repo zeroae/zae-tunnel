@@ -7,11 +7,11 @@
 //   node scripts/examples/run.mjs [--full [--only <check>,...] [--enforce-speed]] <folder>
 //
 // The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
-// built for this machine; `python`, the Python package installed for it
-// (scripts/build-python.sh); `node-example`, the Node example with the npm package
-// beside it (examples/node/bundle.mjs); and `browser-example`, the browser example's
-// page with the package's browser build and Playwright's library beside it
-// (examples/browser/bundle.mjs), whose Chromium is installed in Playwright's cache. AWS's
+// built for this machine. The subset also needs three folders. `python` holds the
+// installed Python package (scripts/build-python.sh). `node-example` holds the Node
+// example and the npm package (examples/node/bundle.mjs). `browser-example` holds the
+// browser page, the package's browser build and Playwright (examples/browser/bundle.mjs).
+// The subset uses Chromium from Playwright's cache. AWS's
 // command line is signed in as the role the workflow assumes, or as a person of the
 // account by hand. The run:
 //

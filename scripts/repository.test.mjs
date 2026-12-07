@@ -423,6 +423,35 @@ const examplesRun = () => parse(read(".github/workflows/examples.yml"));
 const steps = (job) =>
   job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
 
+test("Deploy builds infra and the CDK package it synthesizes", () => {
+  const builds = steps(deployTest().jobs.build).filter((step) =>
+    /^pnpm .*\bbuild$/.test(step),
+  );
+  assert.ok(builds.length > 0);
+  const filters = builds.flatMap((command) => {
+    const match = /^pnpm --filter '?([^' ]+)'? (?:run )?build$/.exec(command);
+    assert.ok(match, command);
+    return ["--filter", match[1]];
+  });
+  const selected = JSON.parse(
+    run("pnpm", ...filters, "list", "--json", "--depth", "-1"),
+  );
+  assert.deepEqual(selected.map(({ name }) => name).sort(), [
+    "@zeroae/zae-tunnel-cdk",
+    "@zeroae/zae-tunnel-infra",
+  ]);
+});
+
+test("the Rust check keeps line tables and only the subset seeds the Examples cache", () => {
+  const { rust } = parse(read(".github/workflows/checks.yml")).jobs;
+  assert.equal(rust.env.CARGO_PROFILE_DEV_DEBUG, "line-tables-only");
+  const cache = examplesRun().jobs.build.steps.find(({ uses }) =>
+    uses?.startsWith("Swatinem/rust-cache@"),
+  );
+  assert.equal(cache.with.key, "examples-native");
+  assert.equal(cache.with["save-if"], "${{ env.LIST == 'subset' }}");
+});
+
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
   const { examples } = deployTest().jobs;
 
@@ -497,7 +526,8 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   assert.deepEqual(permissions, { contents: "read" });
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {
-    group: "examples",
+    group:
+      "${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}",
     "cancel-in-progress": false,
   });
   assert.equal(defaults.run.shell, "bash");
@@ -514,6 +544,7 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
     /\bsecrets\b|configure-aws-credentials|id-token/i,
   );
   assert.equal(run.needs, "build");
+  assert.equal(run.if, "github.ref == 'refs/heads/main'");
   assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
   // With an environment its token's subject is not the one the role lets in.
   assert.equal(run.environment, undefined);
@@ -721,6 +752,10 @@ test("the examples' run has the Python package that the build made, and runs its
 
   assert.notEqual(python, -1);
   assert.ok(python < tar);
+  // Every step from the wheel to the last bundle is optional for the full list.
+  for (const step of build.steps.slice(python, tar)) {
+    assert.ok(step.if, step.run ?? step.uses);
+  }
   assert.equal(build.steps[python].if, "env.LIST != 'full'");
   const script = read("scripts/examples/run.mjs");
   assert.match(script, /"\.\.\/\.\.\/examples\/python\/example\.py"/);
