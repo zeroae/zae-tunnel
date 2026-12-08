@@ -126,16 +126,18 @@ The release goes on only while each step passes, so a failure publishes and depl
 2. Every check that a pull request runs, on the tag, and the release build ([`release-build.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml)): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the assembly of both deployments, the real one and the test one, with that same Lambda.
 3. The test deployment is deployed from the release's own assembly, the build of the broker that the real deployment gets, and the examples run against it: the full list on Linux, then the short subset on Windows and on macOS. The test deployment keeps that build until the release ends, when `main`'s newest is deployed to it again ([`deploy-test.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/deploy-test.yml)), since the release's deploy cancels one of `main`'s that waits for it.
 4. The real deployment is deployed, which nothing else does, once the test deployment is still as the release deployed it: it shows the release's build, and its stack has not changed since. A merge to `main` that deployed it while the examples ran stops the release. Run it again with "Re-run all jobs", which deploys the test deployment and runs the examples again; "Re-run failed jobs" would check the same changed test deployment and stop again.
-5. The binaries and the wheels go on the tag's GitHub release, which is as private as the repository, and `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` to GitHub Packages. Nothing goes to crates.io, the public npm registry or PyPI. A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, and takes the npm tag `next`.
+5. The binaries and the wheels go on the tag's GitHub release, which is public, as the repository is, and `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` to GitHub Packages. Nothing goes to crates.io, the public npm registry or PyPI yet ([#257](https://github.com/zeroae/zae-tunnel/issues/257)). A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, and takes the npm tag `next`.
 6. The release's handbook is added to the archive, as the next section says.
 
 Every pull request runs the release build as a dry run, for the two Linux platforms: Windows and macOS need GitHub's own runners, which a pull request does not start for now ([#180](https://github.com/zeroae/zae-tunnel/issues/180)). The release runs Windows and macOS on GitHub's runners, so they have to be available to it.
 
-### What a tag does for the handbook
+### What a tag and a merge do for the handbook
 
-A `v*` tag starts a release, and the release's last step, after its own gates have passed, calls the archive's job ([`handbook.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/handbook.yml)) with the release's version. The job builds that release's handbook strictly and adds it to the archive, the `gh-pages` branch, with countersign's versioning script, `scripts/version_handbook.py`. A release `X.Y.Z` is archived under its own name, `X.Y` follows the newest patch of its series, and `latest` the newest stable release. A pre-release, such as `1.1.0-rc.1`, gets its own name and neither of the others. An address with no version opens `latest`. A release that fails archives nothing, and no other job writes to `gh-pages`.
+A `v*` tag starts a release, and the release's last step, after its own gates have passed, calls the archive's job ([`handbook.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/handbook.yml)) with the release's version. The job builds that release's handbook strictly and adds it to the archive, the `gh-pages` branch, with countersign's versioning script, `scripts/version_handbook.py`. A release `X.Y.Z` is archived under its own name, `X.Y` follows the newest patch of its series, and `latest` the newest stable release. A pre-release, such as `1.1.0-rc.1`, gets its own name and neither of the others. A release that fails archives nothing.
 
-While the repository is private the archive is kept on that branch and served nowhere: the two steps that hand it to GitHub Pages run only when the repository is public. A pull request runs the versioning script through a first release, a patch, a pre-release, a new series and a patch to the older series, on a repository that it throws away, and pushes nothing. To run it yourself:
+Every push to `main` runs the same job on `main`, which adds `main`'s handbook as `dev` and replaces the `dev` before it (ADR 0009). An address with no version opens `latest`, or `dev` until the first stable release. No other job writes to `gh-pages`.
+
+The archive is kept on that branch, and the job's last two steps hand all of it to GitHub Pages, which serves it at [zeroae.github.io/zae-tunnel](https://zeroae.github.io/zae-tunnel/). Pages takes them from a `v*` tag and from `main` alone: its `github-pages` environment lets no other ref deploy. The two steps run only while the repository is public, since a site that is served is served to everyone (ADR 0008, decision 5). A pull request runs the versioning script through a first release, a patch, a pre-release, a new series and a patch to the older series, and through `main` before, between and after releases, on a repository that it throws away, and pushes nothing. To run it yourself:
 
 ```sh
 scripts/test-handbook-versions.sh
@@ -143,7 +145,7 @@ scripts/test-handbook-versions.sh
 
 ### Read an archived version
 
-Once a release has been made, fetch the archive into a checkout and serve it from the handbook's environment, which `scripts/build-handbook.sh` makes. Open the address it prints, `http://localhost:8000/`, and pick a release with the version selector:
+Fetch the archive into a checkout and serve it from the handbook's environment, which `scripts/build-handbook.sh` makes. Open the address it prints, `http://localhost:8000/`, and pick a release, or `dev`, with the version selector:
 
 ```sh
 git fetch origin gh-pages:gh-pages

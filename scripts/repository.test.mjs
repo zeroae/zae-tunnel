@@ -1074,22 +1074,28 @@ test("every pull request runs the versioning script on a branch it throws away, 
 const archive = () => parse(read(".github/workflows/handbook.yml"));
 const PUBLIC = "github.event.repository.visibility == 'public'";
 
-test("a release and nothing else archives a handbook, and only its job writes to gh-pages", () => {
+test("a release or a push to main archives a handbook, and only its job writes to gh-pages", () => {
   const { on, permissions, concurrency, jobs } = archive();
-  // Only a workflow that calls it starts it: a release, last (#190, decision 25).
-  assert.deepEqual(Object.keys(on), ["workflow_call"]);
+  // A release calls it, last (#190, decision 25), and a push to main starts it, for
+  // main's handbook as dev (ADR 0009).
+  assert.deepEqual(Object.keys(on), ["workflow_call", "push"]);
   assert.deepEqual(on.workflow_call.inputs.version, {
     description: "The release's version, without the leading v.",
     required: true,
     type: "string",
   });
+  assert.deepEqual(on.push, { branches: ["main"] });
   for (const caller of callersOf("handbook.yml")) {
     assert.deepEqual(parse(caller).on, { push: { tags: ["v*"] } }, caller);
   }
   assert.deepEqual(permissions, { contents: "read" });
-  // No concurrency group: GitHub cancels a pending run of a group when another queues,
-  // and the release between two others would lose its handbook unseen.
-  assert.equal(concurrency, undefined);
+  // A group for each ref: GitHub cancels a pending run of a group when another queues,
+  // so the release between two others would lose its handbook unseen if two tags
+  // shared one, while on main the next push replaces what a cancelled run would add.
+  assert.deepEqual(concurrency, {
+    group: "handbook-${{ github.ref }}",
+    "cancel-in-progress": false,
+  });
 
   const writers = Object.entries(jobs).filter(
     ([, job]) => job.permissions?.contents === "write",
@@ -1111,8 +1117,9 @@ test("a release and nothing else archives a handbook, and only its job writes to
     ].join("\n"),
   ]);
   const added = jobs.archive.steps.find(({ run }) => run === runs[2]);
-  assert.deepEqual(added.env, { VERSION: "${{ inputs.version }}" });
-  // On a checkout of the release, with every branch, as the throwaway test's clones
+  // A push to main gives no version, and main's handbook is archived as dev.
+  assert.deepEqual(added.env, { VERSION: "${{ inputs.version || 'dev' }}" });
+  // On a checkout of the release or of main, with every branch, as the throwaway test's clones
   // are (scripts/test_version_handbook.py).
   const [checkout] = jobs.archive.steps;
   assert.match(checkout.uses, /^actions\/checkout@/);
@@ -1130,7 +1137,7 @@ test("a release and nothing else archives a handbook, and only its job writes to
   });
 
   // The token that may write is in a job of its own, which runs none of the
-  // release's code and none of the packages the build installs: it takes the new
+  // checkout's code and none of the packages the build installs: it takes the new
   // gh-pages from the archive's job as a bundle, into a repository it makes.
   const { push } = jobs;
   assert.equal(push.needs, "archive");
@@ -1155,7 +1162,10 @@ test("a release and nothing else archives a handbook, and only its job writes to
       "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader",
       `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"`,
       "export GIT_CONFIG_VALUE_0",
-      'git push "https://github.com/$REPOSITORY" gh-pages',
+      'git push "https://github.com/$REPOSITORY" gh-pages || {',
+      '  echo "::error::gh-pages moved since the archive job read it: run the archive job again, not only the failed jobs."',
+      "  exit 1",
+      "}",
       "",
     ].join("\n"),
   );
@@ -1211,6 +1221,12 @@ test("the steps that hand the archive to GitHub Pages run only when the reposito
     archiveJob.steps.length - 1,
   );
   assert.deepEqual(pagesJob.needs, ["archive", "push"]);
+  // Runs of every ref deploy in the order they pushed: each archive holds the one
+  // before it, so a pending deployment that a later one cancels loses nothing.
+  assert.deepEqual(pagesJob.concurrency, {
+    group: "handbook-pages",
+    "cancel-in-progress": false,
+  });
   assert.deepEqual(pagesJob.permissions, {
     pages: "write",
     "id-token": "write",
@@ -2020,7 +2036,7 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   const { jobs } = release();
   const { build } = jobs;
 
-  // The GitHub release, which is as private as the repository. Its job runs none of
+  // The GitHub release, which is public, as the repository is. Its job runs none of
   // the release's code: it takes the files the build made, and holds the one token
   // that may write.
   const github = jobs["github-release"];

@@ -10,7 +10,7 @@ The deployment costs about $1 a month while it stands, for its signing key, and 
 
 - An AWS account and a region in it where you may deploy with CDK, and AWS's command line, `aws`, signed in to that account.
 - Node 22.18 or later, with `npm`, for the CDK app, which is written in TypeScript and run by Node as it is.
-- A checkout of the repository, with `git` and GitHub's `gh` signed in to an account that can read `zeroae/zae-tunnel`, the Rust toolchain by `rustup`, and, anywhere but on arm64 Linux, `clang`. No release has been made yet, so the program and the construct are built from the checkout.
+- A checkout of the repository, with `git`, the Rust toolchain by `rustup`, and, anywhere but on arm64 Linux, `clang`. No release has been made yet, so the program and the construct are built from the checkout.
 - A browser on your own machine, for signing in. The device needs no browser and no sign-in.
 - `python3` on the device, for the web server, and `curl` on your own machine.
 
@@ -25,7 +25,7 @@ The owner makes a tunnel at the broker, signed in, and gets a **registration cod
 Get a checkout, and work from its root until the deployment is up:
 
 ```sh
-gh repo clone zeroae/zae-tunnel
+git clone https://github.com/zeroae/zae-tunnel
 cd zae-tunnel
 ```
 

@@ -4,7 +4,7 @@ A CDK construct, `Broker`, that deploys a zae-tunnel broker into your own AWS ac
 
 ## Install
 
-A release made while the repository is private publishes the construct to GitHub Packages, and to no public registry. GitHub's npm registry asks for a token even to install: a personal access token (classic) with the scope `read:packages`, of an account that can read `zeroae/zae-tunnel`. Put the registry line and the token in the `.npmrc` of your CDK app, with the token in an environment variable rather than in the file:
+A release publishes the construct to GitHub Packages, and to no public registry yet. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope `read:packages`, of any GitHub account. Put the registry line and the token in the `.npmrc` of your CDK app, with the token in an environment variable rather than in the file:
 
 ```ini
 @zeroae:registry=https://npm.pkg.github.com

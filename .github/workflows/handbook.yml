@@ -1,10 +1,12 @@
 name: Handbook archive
 
-# The job a release calls last, after its own gates (#91), so that a tag whose release
-# fails archives nothing. It adds the release's handbook to the archive on the gh-pages
-# branch, with countersign's versioning script, and is the only job that writes to that
-# branch (ADR 0008, decision 5; #190, decisions 24 and 25). A pull request runs the
-# same script on a repository that it throws away (scripts/test-handbook-versions.sh).
+# Two things start it. A release calls it last, after its own gates (#91), so that a tag
+# whose release fails archives nothing, and it adds the release's handbook to the
+# archive on the gh-pages branch. A push to main adds main's handbook as `dev`, which
+# the next push replaces (ADR 0009). Both run countersign's versioning script, and this
+# is the only workflow that writes to that branch (ADR 0008, decision 5; #190,
+# decisions 24 and 25). A pull request runs the same script on a repository that it
+# throws away (scripts/test-handbook-versions.sh).
 on:
   workflow_call:
     inputs:
@@ -12,14 +14,22 @@ on:
         description: The release's version, without the leading v.
         required: true
         type: string
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
-# No concurrency group: GitHub cancels a pending run of a group when another queues, so
-# the release between two others would lose its handbook unseen. Two releases at once
-# each push without force instead, and gh-pages refuses the second: its job fails, and
-# run again it adds to the archive the first one pushed.
+# A group for each ref: GitHub cancels a pending run of a group when another queues,
+# which on main drops a handbook the next push replaces anyway, while a release's tag is
+# a group of its own and loses nothing. Two runs at once, such as a release and a push
+# to main, each push without force, and gh-pages refuses the second: its push fails.
+# Run its archive job again ("Re-run this job"), which runs the jobs after it too, and
+# it adds to the archive the first one pushed; "Re-run failed jobs" would push the same
+# refused bundle again (ADR 0009, decision 5).
+concurrency:
+  group: handbook-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   archive:
@@ -32,12 +42,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: scripts/check-toolset.sh git python3 tar
-      # The release's handbook builds strictly, and the build leaves the pins installed
-      # for the script.
+      # The release's or main's handbook builds strictly, and the build leaves the pins
+      # installed for the script.
       - run: scripts/build-handbook.sh
-      - name: Add the release to the archive
+      # A push to main gives no version, and main's handbook is archived as dev.
+      - name: Add the handbook to the archive
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || 'dev' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -56,7 +67,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/handbook
 
-  # The token that may write is in a job of its own, which runs none of the release's
+  # The token that may write is in a job of its own, which runs none of the checkout's
   # code and none of the packages the build installs, so none of them can read it or
   # turn the push elsewhere. It takes the new gh-pages as a bundle, into a repository
   # it makes, and pushes it without force.
@@ -83,11 +94,21 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
-          git push "https://github.com/$REPOSITORY" gh-pages
+          git push "https://github.com/$REPOSITORY" gh-pages || {
+            echo "::error::gh-pages moved since the archive job read it: run the archive job again, not only the failed jobs."
+            exit 1
+          }
 
   pages:
     if: github.event.repository.visibility == 'public'
     needs: [archive, push]
+    # One group across refs, so that two runs hand their archives to Pages in the order
+    # they pushed them. Each push is fast-forward, so a later archive holds an earlier
+    # one, and a pending deployment that a later one cancels loses nothing (ADR 0009,
+    # decision 5).
+    concurrency:
+      group: handbook-pages
+      cancel-in-progress: false
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:

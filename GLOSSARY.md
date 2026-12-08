@@ -111,5 +111,5 @@ _Avoid_: channel, connection, socket
 ### What a reader is given
 
 **Handbook**:
-The pages that tell a reader how to use, run and trust zae-tunnel, kept as one version for each release.
+The pages that tell a reader how to use, run and trust zae-tunnel, kept as one version for each release, and one of `main` as it stands.
 _Avoid_: docs, documentation site, manual, wiki

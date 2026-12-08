@@ -4,7 +4,7 @@ zae-tunnel's client for Python, under `asyncio`: it reaches a local port on a de
 
 ## Install
 
-A release made while the repository is private publishes the wheel with its GitHub release, one for each platform the release is built for, and to no public registry. Download the release's wheels and install the one for your machine, with Python 3.10 or later:
+A release publishes the wheel with its GitHub release, one for each platform the release is built for, and to no public registry yet. Download the release's wheels and install the one for your machine, with Python 3.10 or later:
 
 ```sh
 gh release download vX.Y.Z --repo zeroae/zae-tunnel --pattern 'zae_tunnel-*.whl' --dir wheels
