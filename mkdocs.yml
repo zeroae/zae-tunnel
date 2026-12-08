@@ -40,6 +40,7 @@ nav:
   - zae-tunnel: index.md
   - Use the command line: command-line.md
   - Write a client: client.md
+  - Architecture and trust: architecture.md
   - Reference:
       - Commands: reference/cli.md
       - Construct: reference/construct.md
