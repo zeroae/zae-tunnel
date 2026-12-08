@@ -81,6 +81,19 @@ grants            crates/zae-tunnel-core/src/tunnel/streams.rs
 grants            crates/zae-tunnel-core/Cargo.toml
 grants            crates/zae-tunnel-agent/src/remote.rs
 
+sign-in           crates/zae-tunnel-client/src/http.rs
+sign-in           crates/zae-tunnel-native/src/https.rs
+sign-in           crates/zae-tunnel-client/src/iam.rs
+sign-in           crates/zae-tunnel-client/src/caller.rs
+sign-in           crates/zae-tunnel-client/src/lib.rs
+sign-in           crates/zae-tunnel-client/src/shared.rs
+sign-in           crates/zae-tunnel-client/src/session.rs
+sign-in           crates/zae-tunnel/src/auth.rs
+sign-in           crates/zae-tunnel/src/main.rs
+sign-in           crates/zae-tunnel/src/agent/listening.rs
+sign-in           crates/zae-tunnel-types/src/oidc.rs
+sign-in           crates/zae-tunnel-types/src/entra.rs
+sign-in           crates/zae-tunnel-types/Cargo.toml
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
 sign-in           crates/zae-tunnel-broker/src/lib.rs
@@ -107,6 +120,9 @@ node-credentials  crates/zae-tunnel-agent/src/remote.rs
 node-credentials  crates/zae-tunnel-agent/src/recording.rs
 node-credentials  crates/zae-tunnel-agent/Cargo.toml
 
+iam               crates/zae-tunnel-client/src/iam.rs
+iam               crates/zae-tunnel-client/Cargo.toml
+iam               crates/zae-tunnel/Cargo.toml
 iam               packages/zae-tunnel-cdk/src/broker.ts
 iam               infra/*
 iam               .github/workflows/*

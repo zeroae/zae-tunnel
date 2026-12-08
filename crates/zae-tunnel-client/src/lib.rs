@@ -3,7 +3,8 @@
 //! A [`Client`] takes the broker's URL and a function that returns a current access
 //! token. The function is the app's own when the app already signs its users in to
 //! the deployment's user pool. Otherwise it is `SignIn`'s, our own sign-in, which is
-//! an optional part: the feature `sign-in`, on by default.
+//! an optional part: the feature `sign-in`, on by default. With the optional `iam`
+//! feature, `Client::iam` signs owner requests using the AWS default credential chain.
 //!
 //! A client [connects](Client::connect) to a service of a tunnel, which gives one stream
 //! of bytes to the app on the device. It [listens](Client::listen) on a port of the machine
@@ -23,6 +24,8 @@ mod caller;
 mod connect;
 mod error;
 mod http;
+#[cfg(feature = "iam")]
+mod iam;
 mod kept;
 mod listen;
 mod once;
@@ -49,7 +52,9 @@ pub use listen::{ListenOptions, Listener};
 use once::Once;
 use rate::RateCap;
 #[cfg(feature = "sign-in")]
-pub use sign_in::{BROWSER_PATIENCE, CONFIG_DIR, CONFIRMING, SignIn, configuration_folder};
+pub use sign_in::{
+    BROWSER_PATIENCE, CONFIG_DIR, CONFIRMING, LoginMethod, SignIn, configuration_folder,
+};
 use tokio::sync::watch;
 pub use tunnels::{Outcome, RegistrationCode};
 pub use zae_tunnel_core::grant::Refusal;
@@ -80,7 +85,7 @@ impl fmt::Debug for AccessToken {
     }
 }
 
-/// A person's client of one broker. It holds no AWS credentials.
+/// A person's client of one broker. Its authentication is chosen at construction.
 ///
 /// It uses one session for each tunnel, which is paid for once, however many streams to
 /// however many of the tunnel's services it has. It starts the session for the first of
@@ -145,8 +150,33 @@ impl Client {
         F: Fn() -> T + Send + Sync + 'static,
         T: Future<Output = Result<AccessToken, Error>> + Send + 'static,
     {
-        Ok(Client(Arc::new(Inner {
-            caller: Arc::new(Caller::new(broker, access_token)?),
+        Ok(Self::from_caller(Caller::new(broker, access_token)?))
+    }
+
+    /// A SigV4 client of an HTTPS IAM broker, using its deployment region and the AWS credential chain.
+    #[cfg(feature = "iam")]
+    pub fn iam(broker: &str) -> Result<Self, Error> {
+        Ok(Self::from_caller(Caller::iam(broker, None)?))
+    }
+
+    /// The principal ARN API Gateway verified for this call to an IAM broker.
+    #[cfg(feature = "iam")]
+    pub async fn iam_principal(&self) -> Result<String, Error> {
+        #[derive(serde::Deserialize)]
+        struct Principal {
+            arn: String,
+        }
+        let principal: Principal = self
+            .0
+            .caller
+            .call(::http::Method::GET, "/whoami", None)
+            .await?;
+        Ok(principal.arn)
+    }
+
+    fn from_caller(caller: Caller) -> Self {
+        Client(Arc::new(Inner {
+            caller: Arc::new(caller),
             sessions: Once::default(),
             grants: Once::default(),
             turns: Mutex::default(),
@@ -155,7 +185,7 @@ impl Client {
             starting: watch::channel(0).0,
             closed: watch::channel(false).0,
             rate_cap: Arc::default(),
-        })))
+        }))
     }
 
     /// This client, which keeps a session for so long after the last stream that it had

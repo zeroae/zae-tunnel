@@ -28,6 +28,21 @@ const LIST = [
 // What each path of a control prints: every file the table names, and a file under each
 // of its folders. A row that fails names a control the table misses or puts elsewhere.
 const PATHS = [
+  ["crates/zae-tunnel-types/Cargo.toml", "sign-in"],
+  ["crates/zae-tunnel-client/src/http.rs", "sign-in"],
+  ["crates/zae-tunnel-native/src/https.rs", "sign-in"],
+  ["crates/zae-tunnel-client/src/iam.rs", "sign-in iam"],
+  ["crates/zae-tunnel-client/src/caller.rs", "sign-in"],
+  ["crates/zae-tunnel-client/src/lib.rs", "sign-in"],
+  ["crates/zae-tunnel-client/src/shared.rs", "sign-in"],
+  ["crates/zae-tunnel-client/src/session.rs", "sign-in"],
+  ["crates/zae-tunnel/src/auth.rs", "sign-in"],
+  ["crates/zae-tunnel/src/main.rs", "sign-in"],
+  ["crates/zae-tunnel/src/agent/listening.rs", "sign-in"],
+  ["crates/zae-tunnel-types/src/oidc.rs", "sign-in"],
+  ["crates/zae-tunnel-types/src/entra.rs", "sign-in"],
+  ["crates/zae-tunnel-client/Cargo.toml", "iam"],
+  ["crates/zae-tunnel/Cargo.toml", "iam"],
   ["crates/zae-tunnel-broker/src/lib.rs", "access-decisions sign-in"],
   ["crates/zae-tunnel-broker/src/caller.rs", "access-decisions sign-in"],
   ["crates/zae-tunnel-broker/src/sessions.rs", "access-decisions grants"],

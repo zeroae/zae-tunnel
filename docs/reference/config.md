@@ -14,12 +14,12 @@ Everything that `zae-tunnel` keeps is in one folder of the user's own, in files 
 
 [`ZAE_TUNNEL_CONFIG_DIR`](#zae_tunnel_config_dir) names another folder in its place. Each person on a machine has a folder of their own, so a tunnel that one person registers is served by that person's agent alone.
 
-Nothing in it reads, asks for or stores the AWS credentials of a person: a person holds a sign-in to a broker, and a device holds the keys of its tunnels.
+For an IAM broker, the CLI resolves credentials from the AWS SDK credential chain each time it runs. This folder records which brokers use IAM. AWS manages its own credentials and SSO cache. A device keeps its tunnel keys here.
 
 | What                             | What it holds                                                                                                                                                  | Who writes it                                    |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `brokers.json`                   | The brokers that somebody signed in to on this machine, and which is the default broker                                                                        | `auth login`, `auth logout`, `auth switch`       |
-| `sign-in/`                       | A file for each broker signed in to, with the sign-in's refresh token                                                                                          | `auth login`, `auth logout`                      |
+| `sign-in/`                       | The refresh token and provider details for each browser sign-in                                                                                          | `auth login`, `auth logout`                      |
 | `tunnels/`                       | A folder for each tunnel registered on this machine, named by the tunnel's id                                                                                  | `create`, `delete`, the agent                    |
 | `tunnels/<id>/registration.json` | The tunnel's registration: its full name, its broker, the key that proves to AWS that this machine is the tunnel's, and the private half of its encryption key | `create`; the agent, as AWS asks for another key |
 | `tunnels/<id>/addresses.json`    | The addresses of the tunnel's broker, which it tells the device                                                                                                | `create`, the agent                              |

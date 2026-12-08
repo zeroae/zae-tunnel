@@ -2,11 +2,12 @@
 
 use std::{net::Ipv4Addr, time::SystemTime};
 
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
     errors::{Error as JwtError, ErrorKind},
-    jwk::JwkSet,
+    jwk::{JwkSet, KeyAlgorithm, KeyOperations, PublicKeyUse},
 };
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, CsrfToken, EndpointNotSet, EndpointSet,
@@ -26,11 +27,14 @@ use crate::{
     http::{Http, Unreachable},
 };
 use zae_tunnel_native::{DOCUMENT, confirmed};
+use zae_tunnel_types::{Entra, OidcClaims};
 
 /// What the metadata document says of signing in. A member not named here is
 /// ignored.
 #[derive(Deserialize)]
 struct Document {
+    authentication: Option<String>,
+    entra: Option<Entra>,
     client_id: String,
     scope: String,
     /// Where the browser comes back to once a sign-out has ended the user pool's
@@ -40,7 +44,14 @@ struct Document {
     /// Every URL of the broker. A broker's first releases named none.
     #[serde(default)]
     addresses: Vec<String>,
-    authorization_server: Metadata,
+    authorization_server: Option<Metadata>,
+    oidc: Option<External>,
+}
+
+#[derive(Deserialize)]
+struct External {
+    issuer: String,
+    claims: OidcClaims,
 }
 
 /// RFC 8414 metadata.
@@ -64,13 +75,21 @@ struct Metadata {
 
 type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
+pub(super) enum Redirect {
+    Legacy,
+    Oidc,
+    Entra,
+}
+
 /// An authorization server that can be used safely.
 pub(super) struct Server {
-    /// The broker's URL, which a token for it names as its audience.
+    entra: Option<Entra>,
+    /// The exact origin given by the caller.
     broker: String,
     client_id: String,
     scope: String,
-    issuer: String,
+    pub(super) issuer: String,
+    pub(super) oidc: Option<OidcClaims>,
     authorization_endpoint: Url,
     token_endpoint: Url,
     /// Where a refresh token is revoked. A broker's first releases named none.
@@ -110,18 +129,34 @@ impl Server {
     /// - It takes the code grant of a public client with the S256 challenge.
     /// - Each address of the broker is an origin and nothing else, `https` as above.
     pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
-        let url = broker.join("/.well-known/zae-tunnel");
+        let document = http.get(&broker.join(DOCUMENT)).await?;
+        Self::from_document(http, broker, &document).await
+    }
+
+    pub(super) async fn from_document(
+        http: &Http,
+        broker: &Broker,
+        document: &[u8],
+    ) -> Result<Server, Error> {
+        let url = broker.join(DOCUMENT);
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
-        let document = http.get(&url).await?;
         let Document {
+            authentication,
+            entra,
             client_id,
             scope,
             post_logout_redirect_uris,
             addresses,
-            authorization_server: metadata,
-        } = serde_json::from_slice(&document)
+            authorization_server,
+            oidc,
+        } = serde_json::from_slice(document)
             .map_err(|error| wrong(words(&error.to_string(), None)))?;
 
+        if authentication.is_some() || (entra.is_some() && oidc.is_some()) {
+            return Err(wrong(
+                "multiple sign-in providers in broker metadata".into(),
+            ));
+        }
         for (name, value) in [("client_id", &client_id), ("scope", &scope)] {
             if value.is_empty() || value.contains(char::is_whitespace) {
                 return Err(wrong(format!("{name} is not one word")));
@@ -129,12 +164,42 @@ impl Server {
         }
         let address = |name: &str, text: &str| match Url::parse(text) {
             Ok(url)
-                if url.scheme() == "https"
-                    || (broker.is_this_machine() && is_this_machine(&url)) =>
+                if url.username().is_empty()
+                    && url.password().is_none()
+                    && (url.scheme() == "https"
+                        || (broker.is_this_machine() && is_this_machine(&url))) =>
             {
                 Ok(url)
             }
             _ => Err(wrong(format!("{name} is not an https URL"))),
+        };
+        let (metadata, oidc) = match (oidc, authorization_server) {
+            (Some(external), None) => {
+                let issuer = address("issuer", &external.issuer)?;
+                if issuer.query().is_some()
+                    || issuer.fragment().is_some()
+                    || !external.claims.valid()
+                {
+                    return Err(wrong("invalid oidc issuer or claim mapping".into()));
+                }
+                let discovery = format!(
+                    "{}/.well-known/openid-configuration",
+                    external.issuer.trim_end_matches('/')
+                );
+                let bytes = http.get(&discovery).await?;
+                let mut metadata: Metadata = serde_json::from_slice(&bytes)
+                    .map_err(|_| wrong("invalid OpenID discovery document".into()))?;
+                if metadata.issuer != external.issuer {
+                    return Err(wrong(
+                        "discovery issuer differs from configured issuer".into(),
+                    ));
+                }
+                // logout_endpoint is our Cognito extension. OIDC browser logout is optional.
+                metadata.logout_endpoint = None;
+                (metadata, Some(external.claims))
+            }
+            (None, Some(metadata)) => (metadata, None),
+            _ => return Err(wrong("expected one of oidc or authorization_server".into())),
         };
         let issuer = address("issuer", &metadata.issuer)?;
         let authorization_endpoint =
@@ -210,8 +275,41 @@ impl Server {
         let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
         // Below the issuer's own path: at Cognito every pool has the same origin.
         let pool = format!("{}/", issuer.path().trim_end_matches('/'));
-        if jwks_uri.origin() != issuer.origin() || !jwks_uri.path().starts_with(&pool) {
+        if let Some(registration) = &entra {
+            if !broker.as_str().starts_with("https://")
+                || registration.client_id == registration.api_id
+                || client_id != registration.client_id.to_string()
+                || scope != registration.scope(broker.as_str())
+                || metadata.issuer != registration.issuer()
+                || authorization_endpoint.as_str() != registration.authorization_endpoint()
+                || token_endpoint.as_str() != registration.token_endpoint()
+                || jwks_uri.as_str() != registration.jwks_uri()
+                || revocation_endpoint.is_some()
+                || logout_endpoint.is_some()
+            {
+                return Err(wrong(
+                    "the endpoints or scope do not match this broker origin and Entra tenant"
+                        .into(),
+                ));
+            }
+        } else if jwks_uri.origin() != issuer.origin() || !jwks_uri.path().starts_with(&pool) {
             return Err(wrong("jwks_uri is not the issuer's".into()));
+        }
+        if oidc.is_some() {
+            for endpoint in [&authorization_endpoint, &token_endpoint, &jwks_uri]
+                .into_iter()
+                .chain(&revocation_endpoint)
+            {
+                if endpoint.origin() != issuer.origin()
+                    || !endpoint.path().starts_with(&pool)
+                    || endpoint.query().is_some()
+                    || endpoint.fragment().is_some()
+                {
+                    return Err(wrong(
+                        "OIDC endpoint outside the issuer or with parameters".into(),
+                    ));
+                }
+            }
         }
         for (name, supported, needed) in [
             (
@@ -230,11 +328,17 @@ impl Server {
                 "S256",
             ),
         ] {
+            // Providers can accept a public client without advertising "none".
+            // We always authenticate the code exchange with its S256 verifier.
+            if oidc.is_some() && name == "token_endpoint_auth_methods_supported" {
+                continue;
+            }
             if !supported.iter().any(|supported| supported == needed) {
                 return Err(wrong(format!("{name} has no {needed}")));
             }
         }
         Ok(Server {
+            entra,
             broker: broker.as_str().to_owned(),
             client_id,
             scope,
@@ -246,6 +350,7 @@ impl Server {
             jwks_uri,
             addresses,
             issuer: metadata.issuer,
+            oidc,
         })
     }
 
@@ -260,6 +365,20 @@ impl Server {
         self.addresses = confirmed(&self.broker, &self.addresses, read).await;
     }
 
+    pub(super) fn redirect(&self) -> Redirect {
+        if self.uses_entra() {
+            Redirect::Entra
+        } else if self.oidc.is_some() {
+            Redirect::Oidc
+        } else {
+            Redirect::Legacy
+        }
+    }
+
+    pub(super) fn uses_entra(&self) -> bool {
+        self.entra.is_some()
+    }
+
     fn client(&self) -> Client {
         BasicClient::new(ClientId::new(self.client_id.clone()))
             .set_auth_uri(AuthUrl::from_url(self.authorization_endpoint.clone()))
@@ -270,15 +389,30 @@ impl Server {
     /// verifier its code is exchanged with.
     pub(super) fn authorize(&self, redirect: &Url) -> (Url, CsrfToken, PkceCodeVerifier) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (address, state) = self
+        let client = self
             .client()
-            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
-            .authorize_url(CsrfToken::new_random)
-            .add_scope(Scope::new(self.scope.clone()))
-            // RFC 8707: what the token is for.
-            .add_extra_param("resource", &self.broker)
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()));
+        let request = client
+            .authorize_url(|| {
+                // The GitHub bridge returns this state unchanged to loopback. Bind the
+                // handoff to the broker origin originally selected by the user.
+                let broker = BASE64_URL_SAFE_NO_PAD.encode(&self.broker);
+                CsrfToken::new(format!("{broker}.{}", CsrfToken::new_random().secret()))
+            })
+            .set_pkce_challenge(challenge);
+        let request = if let Some(entra) = &self.entra {
+            request.add_scopes(entra.request_scopes(&self.broker).map(Scope::new))
+        } else {
+            let request = request
+                .add_scope(Scope::new(self.scope.clone()))
+                .add_extra_param("resource", &self.broker);
+            if self.oidc.is_some() {
+                request.add_scope(Scope::new("openid".into()))
+            } else {
+                request
+            }
+        };
+        let (address, state) = request.url();
         (address, state, verifier)
     }
 
@@ -295,21 +429,34 @@ impl Server {
             .set_redirect_uri(RedirectUrl::from_url(redirect.clone()));
         let request = client
             .exchange_code(AuthorizationCode::new(code))
-            .set_pkce_verifier(verifier)
-            .request_async(http);
-        self.tokens(request).await
+            .set_pkce_verifier(verifier);
+        let request = if let Some(entra) = &self.entra {
+            request.add_extra_param("scope", entra.request_scopes(&self.broker).join(" "))
+        } else {
+            request
+        };
+        self.tokens(request.request_async(http)).await
     }
 
     /// Gets a new access token, and it may be a new refresh token.
     pub(super) async fn refresh(&self, http: &Http, token: String) -> Result<Tokens, Error> {
         let client = self.client();
         let token = RefreshToken::new(token);
-        let request = client.exchange_refresh_token(&token).request_async(http);
+        let request = client.exchange_refresh_token(&token);
+        let request = if let Some(entra) = &self.entra {
+            request.add_scopes(entra.request_scopes(&self.broker).map(Scope::new))
+        } else {
+            request
+        }
+        .request_async(http);
         self.tokens(request).await
     }
 
     /// Revokes a refresh token of this server's (RFC 7009).
     pub(super) async fn revoke(&self, http: &Http, token: &str) -> Result<(), Error> {
+        if self.uses_entra() {
+            return Ok(()); // Entra sign-out is local (docs/reference/construct.md).
+        }
         let Some(endpoint) = &self.revocation_endpoint else {
             return Err(Error::BrokerUnreachable(format!(
                 "{} names no revocation_endpoint",
@@ -363,9 +510,16 @@ impl Server {
 
     /// A refresh token of this server's as it is kept, with the broker's addresses as
     /// this server's document says them.
-    pub(super) fn kept(&self, refresh_token: String) -> Kept {
+    pub(super) fn kept(&self, refresh_token: String, subject: Option<String>) -> Kept {
         Kept {
+            subject,
+            oidc: self.oidc.as_ref().map(|claims| super::store::KeptOidc {
+                claims: claims.clone(),
+                scope: self.scope.clone(),
+                revocation_endpoint: self.revocation_endpoint.as_ref().map(ToString::to_string),
+            }),
             issuer: self.issuer.clone(),
+            entra: self.entra.clone(),
             token_endpoint: self.token_endpoint.to_string(),
             client_id: self.client_id.clone(),
             refresh_token,
@@ -378,7 +532,7 @@ impl Server {
     pub(super) fn gave(&self, kept: &Kept) -> bool {
         Kept {
             addresses: Vec::new(),
-            ..self.kept(kept.refresh_token.clone())
+            ..self.kept(kept.refresh_token.clone(), kept.subject.clone())
         } == Kept {
             addresses: Vec::new(),
             ..kept.clone()
@@ -403,8 +557,12 @@ impl Server {
         })?;
         // Left out, it is the scope asked for (RFC 6749, section 5.1).
         let scopes = answer.scopes();
-        let lacks =
-            scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope));
+        let lacks = scopes.is_some_and(|scopes| {
+            !scopes.iter().any(|scope| {
+                scope.as_str() == self.scope
+                    || (self.uses_entra() && scope.as_str() == Entra::permission(&self.broker))
+            })
+        });
         let wrong = if !matches!(answer.token_type(), BasicTokenType::Bearer) {
             Some("is not of the type Bearer".to_owned())
         } else if lacks {
@@ -425,7 +583,11 @@ impl Server {
 
     /// Checks that the broker takes the access token: the user pool signed it, as an
     /// access token for our client and for this broker alone, that carries our scope.
-    pub(super) async fn check(&self, http: &Http, tokens: &Tokens) -> Result<(), Error> {
+    pub(super) async fn check(
+        &self,
+        http: &Http,
+        tokens: &Tokens,
+    ) -> Result<Option<String>, Error> {
         let refused = |why| Error::SignInNeeded(format!("the access token {why}"));
         if let Some(why) = &tokens.wrong {
             return Err(refused(why.clone()));
@@ -434,8 +596,42 @@ impl Server {
         let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
             Error::BrokerUnreachable(format!("{}: not a set of keys", self.jwks_uri))
         })?;
+        if let Some(entra) = &self.entra {
+            let claims = self.claims(&keys, &tokens.access).map_err(refused)?;
+            return match entra.owner(&self.broker, |name| claims.get(name)?.as_str()) {
+                Some(_) => Ok(None),
+                None => Err(refused("is not a delegated token for the configured Entra tenant, API, scope and client".into())),
+            };
+        }
         self.claims(&keys, &tokens.access)
             .and_then(|claims| {
+                if let Some(mapping) = &self.oidc {
+                    let claim = |name: &str| claims.get(name).and_then(Value::as_str);
+                    if claim("iss") != Some(&self.issuer) {
+                        return Err("is another issuer's".into());
+                    }
+                    let now = jsonwebtoken::get_current_timestamp();
+                    for name in ["nbf", "iat"] {
+                        if claims
+                            .get(name)
+                            .is_some_and(|time| time.as_u64().is_none_or(|time| time > now))
+                        {
+                            return Err(format!("has an invalid {name}"));
+                        }
+                    }
+                    let subject = mapping
+                        .subject(claim, &self.client_id)
+                        .ok_or("has no matching client, token kind or stable subject")?;
+                    if !claim("scope").is_some_and(|s| s.split(' ').any(|s| s == self.scope)) {
+                        return Err(format!("lacks the scope {}", self.scope));
+                    }
+                    if claim("aud") != Some(&self.broker) {
+                        return Err(format!("names another audience than {}", self.broker));
+                    }
+                    return Ok(Some(subject.to_owned()));
+                }
+                let claims: Claims =
+                    serde_json::from_value(claims).map_err(|_| "cannot be read".to_owned())?;
                 if claims.token_use != "access" {
                     Err("is not an access token".to_owned())
                 } else if claims.client_id != self.client_id {
@@ -447,14 +643,14 @@ impl Server {
                 } else if claims.aud != json!(self.broker) && claims.aud != json!([self.broker]) {
                     Err(format!("names another audience than {}", self.broker))
                 } else {
-                    Ok(())
+                    Ok(None)
                 }
             })
             .map_err(refused)
     }
 
     /// The claims of a token that one of the keys signed.
-    fn claims(&self, keys: &JwkSet, token: &AccessToken) -> Result<Claims, String> {
+    fn claims(&self, keys: &JwkSet, token: &AccessToken) -> Result<Value, String> {
         let why = |error: JwtError| match error.kind() {
             ErrorKind::InvalidIssuer => "is another issuer's".to_owned(),
             ErrorKind::ExpiredSignature => "is expired".to_owned(),
@@ -467,13 +663,38 @@ impl Server {
         let header = decode_header(token.secret()).map_err(why)?;
         let key = header.kid.and_then(|kid| keys.find(&kid));
         let key = key.ok_or("has a signature of no key of the issuer's")?;
+        if self.oidc.is_some()
+            && (key
+                .common
+                .key_algorithm
+                .is_some_and(|a| a != KeyAlgorithm::RS256)
+                || key
+                    .common
+                    .public_key_use
+                    .as_ref()
+                    .is_some_and(|u| *u != PublicKeyUse::Signature)
+                || key
+                    .common
+                    .key_operations
+                    .as_ref()
+                    .is_some_and(|ops| !ops.contains(&KeyOperations::Verify)))
+        {
+            return Err("does not name an RS256 verification key".into());
+        }
         let key = DecodingKey::from_jwk(key).map_err(why)?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_required_spec_claims(&["exp", "iss"]);
         validation.set_issuer(&[&self.issuer]);
         // One audience of several would do; the check wants no other.
         validation.validate_aud = false;
-        let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
+        if self.uses_entra() {
+            validation.validate_nbf = true;
+        }
+        if self.oidc.is_some() {
+            validation.leeway = 0;
+            validation.validate_nbf = true;
+        }
+        let token = decode::<Value>(token.secret(), &key, &validation).map_err(why)?;
         Ok(token.claims)
     }
 }
@@ -506,3 +727,7 @@ struct Claims {
     #[serde(default)]
     aud: Value,
 }
+
+#[cfg(test)]
+#[path = "../../tests/entra/token.rs"]
+mod entra_token;
