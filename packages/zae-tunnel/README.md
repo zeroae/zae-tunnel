@@ -1,42 +1,54 @@
 # @zeroae/zae-tunnel
 
-The zae-tunnel client for Node and the browser: it reaches a local port on a device through a tunnel in your own AWS account.
+The zae-tunnel client for Node and the browser: it reaches a local port on a device through a tunnel in your own AWS account. In Node it **connects** a stream to a service of a tunnel, and it **listens** on a port of this machine that leads to a service. In Node and in a page it reaches a service of the HTTP kind through stand-ins for `fetch` and `WebSocket`; a page has the package's browser build, and `PageSignIn` to sign its person in.
 
-```js
-import { Client } from "@zeroae/zae-tunnel";
+## Install
 
-const client = new Client("https://tunnel.example.com", accessToken);
-const stream = await client.connect("home", "echo");
-stream.end("hello");
+A release made while the repository is private publishes the package to GitHub Packages, and to no public registry. GitHub's npm registry asks for a token even to install: a personal access token (classic) with the scope `read:packages`, of an account that can read `zeroae/zae-tunnel`. Put the registry line and the token in the `.npmrc` of your project, with the token in an environment variable rather than in the file:
+
+```ini
+@zeroae:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
 ```
 
-A `Client` takes the broker's URL and a function that returns a current access token. In Node it **connects** a stream to a service of a tunnel, a duplex stream to the app on the device, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. In Node and in a page, it reaches a service through `fetch` and `WebSocket` stand-ins, and lists its person's tunnels and their services. A page has the package's browser build, which does all but listen and connect, and `PageSignIn`, which signs the page's person in. The TSDoc in the package's types says the rest.
+```sh
+npm install @zeroae/zae-tunnel
+```
 
-`examples/node/` is a program that uses it, with the sign-in that `zae-tunnel auth login` keeps, and `examples/browser/` a page.
+It needs Node 22.4 or later. A bundler takes the browser build for a page by itself. [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how a page with no bundler loads it, and how to take the package from a checkout before the first release.
 
-## Errors
+## An example
 
-Each error is a `TunnelError`, whose `name` is the same in every client, as `session lost`, and whose message is its reason, in words for a person. None holds a token.
+A `Client` takes the broker's URL and a function that gives a current access token. This one, from the example `examples/node/main.mjs`, uses the sign-in that `zae-tunnel auth login` keeps:
 
-Two of the broker's refusals to start a session are for a limit, and an app tells them apart by name. Neither started a session, so neither is paid for.
+```js title="examples/node/main.mjs"
+import { Client } from "@zeroae/zae-tunnel";
+import { keptSignIn } from "./sign-in.mjs";
+```
 
-- **`cap reached`**: the person, or the deployment, has had as much as the deployment's owner allows: as many live sessions as a person may have at once, or as many starts as a person or the whole deployment may make in a day. The reason says which. `retryAfter` is how many seconds to wait before asking again, as the broker said it; until then, asking gets the same answer, unless the cap is on live sessions and one of the person's sessions ended meanwhile. An app waits that long, or tells its person, who can end a session elsewhere when the cap is on live sessions. It is a limit that the deployment's owner set and can raise.
-- **`busy`**: AWS starts no more sessions in the account for now: its published quota allows only a few to start each second in an account and region, whoever asks. It is not the deployment's cap, and it passes in seconds. An app asks again: the client waits before its next start to the tunnel, a second at first and longer each time up to a minute, so asking again at once does not loop.
+```js title="examples/node/main.mjs"
+const client = new Client(broker, keptSignIn(broker));
+```
 
-`broker unreachable` is neither: the broker could not be asked, or answered something else.
+`Client.connect` gives a duplex stream to the app on the device:
 
-```js
-import { TunnelError } from "@zeroae/zae-tunnel";
+```js title="examples/node/main.mjs"
+// A stream, in the same session.
+const stream = await client.connect(tunnel, service);
+```
 
-let stream;
-try {
-  stream = await client.connect("home", "echo");
-} catch (error) {
-  if (!(error instanceof TunnelError)) throw error;
-  if (error.name === "cap reached") {
-    console.log(`${error.message}: try again in ${error.retryAfter} s`);
-  } else if (error.name === "busy") {
-    stream = await client.connect("home", "echo"); // the client waits first
-  } else throw error;
+and a program closes the client, and its session, when it is done:
+
+```js title="examples/node/main.mjs"
+} finally {
+  await client.close();
 }
 ```
+
+## Read on
+
+- [Write a client](https://zeroae.github.io/zae-tunnel/client/): signing in, connecting, listening, and the stand-ins in a page, in Node beside the other clients.
+- [Reference: errors](https://zeroae.github.io/zae-tunnel/reference/errors/): each error by its name, a `TunnelError`'s `name`, what it means and what an app does about it, `cap reached` and `busy` among them.
+- [Your first tunnel](https://zeroae.github.io/zae-tunnel/try/): a deployment and a tunnel to reach, from nothing.
+
+The TSDoc in the package's types says the rest.
