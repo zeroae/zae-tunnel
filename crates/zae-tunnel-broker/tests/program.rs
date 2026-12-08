@@ -287,5 +287,6 @@ async fn iam_lambda_starts_without_any_cognito_settings() {
     assert_eq!(answer["statusCode"], 200);
     let metadata: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
     assert_eq!(metadata["authentication"], "aws_iam");
+    assert_eq!(metadata["region"], "us-east-1");
     assert!(metadata.get("client_id").is_none());
 }

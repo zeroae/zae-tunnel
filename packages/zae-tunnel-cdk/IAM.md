@@ -27,7 +27,7 @@ Use a fresh deployment ID and table. Cognito and IAM use different ownership key
 
 ## Authorize a caller
 
-Attach an identity policy to each owner role or IAM user **in the broker account**. For Identity Center, grant it through the relevant permission set. Replace the region, account and API ID below with those from your deployment. The API ID is the first label of `BrokerUrl`. Keep the literal stage `$default`. The first two resources are sufficient for CLI login, whoami and listing. Add the POST resources for the operations that person needs.
+Attach an identity policy to each owner role or IAM user **in the broker account**. For Identity Center, grant it through the relevant permission set. Replace the region, account and API ID below with those from your deployment. The API ID is the first label of the AWS execute-api URL. When using a custom domain, read the API ID from the stack’s HTTP API resource. Keep the literal stage `$default`. The first two resources are sufficient for CLI login, whoami and listing. Add the POST resources for the operations that person needs.
 
 ```json
 {
@@ -61,15 +61,15 @@ Choose the owner's credential source. An existing AWS SSO session works through 
 
 ```sh
 export AWS_PROFILE=tunnel-owner
-export BROKER=https://abcde12345.execute-api.us-east-1.amazonaws.com
-zae-tunnel auth login --iam "$BROKER"
-zae-tunnel auth switch "$BROKER"
+zae-tunnel auth login tunnel.zeroae.com
 zae-tunnel auth whoami
 zae-tunnel list
 zae-tunnel create desk --here
 zae-tunnel service add desk web 8080
 zae-tunnel agent run
 ```
+
+Use your deployment's hostname in place of `tunnel.zeroae.com`. The sample stack prints an execute-api URL. A broker configured with a certificate, a CDK `domains` entry and matching DNS can use its custom hostname. Both forms discover IAM automatically. On a machine with several brokers, `auth switch` chooses the default. A later `auth login` with no argument checks the current default.
 
 With a service running on the device at port 8080, use another terminal to run `zae-tunnel connect desk web:18080`, then reach it at `127.0.0.1:18080`. For separate machines, use `zae-tunnel create desk` on the owner's machine and feed its one-use code to `zae-tunnel create` on the device. The device only needs the owner's AWS credentials if it also performs owner operations. Device reports and deregistration still use its managed-node credentials.
 
@@ -79,17 +79,17 @@ The CLI remembers the broker address and its IAM mode. Each process reads creden
 
 - The owner key contains the account and the gateway-verified IAM `userId` in a namespace separate from Cognito. For an IAM user the unique ID survives key rotation and renaming. Recreating a user or role gives a new ID. The broker accepts IAM users and STS assumed-role sessions in its own account. It rejects root, federated-user identities and sessions of its node role.
 - For an assumed role, the full `role-unique-ID:session-name` identifies the owner. A new access key for the same role and session name reaches the same tunnels. A different name starts with a separate namespace. Two callers who can choose the same name on the same role can access each other's tunnels. Use dedicated roles, or have the identity provider or role trust policy enforce a stable, unique session name per person. An arbitrary `role_session_name` in a local profile provides no isolation. Confirm the ARN from `auth whoami` across SSO renewals before registering durable tunnels. [AWS principal identifiers](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html#principaltable)
-- The CLI and native Rust SDK support IAM. Rust callers enable the `iam` feature of `zae-tunnel-client` and use `Client::iam(broker_url)?`. The client signs each broker call for `execute-api` in the region of the HTTPS endpoint. It accepts the standard `API_ID.execute-api.REGION.amazonaws.com` endpoint. Custom-domain URLs, the China endpoint suffix, and cross-account callers are outside this prototype. Use a role in the broker account. Separate Rust IAM clients keep separate sessions. Clones share their client's sessions. Close the client and its streams before switching AWS identities in a long-running process.
+- The CLI and native Rust SDK support IAM. Rust callers enable the `iam` feature of `zae-tunnel-client` and use `Client::iam(broker_url)?`. The client signs each broker call for `execute-api` at the selected HTTPS origin. A custom-domain broker publishes its signing `region` in `/.well-known/zae-tunnel`. The client validates that region and ignores other advertised addresses when it signs. On the original execute-api hostname it can recover the region from the hostname, including for saved logins from the first prototype. Discovery and signed calls reject redirects. Cross-account callers are outside this prototype. Use a role in the broker account. Separate Rust IAM clients keep separate sessions. Clones share their client's sessions. Close the client and its streams before switching AWS identities in a long-running process.
 - Python, Node and browser SDKs still use bearer tokens. Use them with Cognito deployments. The CLI build includes IAM by default, while `cargo build -p zae-tunnel --no-default-features` and the default Rust library build omit the AWS credential chain.
 
 ## Verify locally
 
-From the repository root, after building the construct, these checks use fixture identities, the local emulator and CloudFormation synthesis. The broker integration tests require Linux and the project's pinned AWS emulator.
+From the repository root, after building the construct, these checks use fixture identities, the local emulator and CloudFormation synthesis. The broker integration tests require Linux and the project's pinned AWS emulator. The CLI's custom-host regression uses Python 3, OpenSSL and a loopback TLS proxy on Linux. To exercise a separately built binary, run `python3 crates/zae-tunnel/tests/fixtures/iam_login.py /path/to/zae-tunnel`.
 
 ```sh
 scripts/install-aws-emulator.sh
 cargo test --locked -p zae-tunnel-client --features iam --lib
-cargo test --locked -p zae-tunnel --test program iam_login
+cargo test --locked -p zae-tunnel --test program
 cargo test --locked -p zae-tunnel-broker --test metadata --test tunnels --test sessions --test program iam
 node --test packages/zae-tunnel-cdk/test/broker.test.mjs
 ```

@@ -21,7 +21,7 @@ impl Http {
     }
 
     /// Asks for a JSON document.
-    #[cfg(feature = "sign-in")]
+    #[cfg(any(feature = "sign-in", feature = "iam"))]
     pub(crate) async fn get(&self, url: &str) -> Result<Vec<u8>, Unreachable> {
         let request = http::Request::get(url).body(Vec::new());
         let request = request.map_err(|error| Unreachable(format!("{url}: {error}")))?;
@@ -37,7 +37,7 @@ impl Http {
 
     /// Sends a request to a server whose answer says nothing to act on when it cannot
     /// do its part.
-    #[cfg(feature = "sign-in")]
+    #[cfg(any(feature = "sign-in", feature = "iam"))]
     pub(crate) async fn send(
         &self,
         request: Request<Vec<u8>>,

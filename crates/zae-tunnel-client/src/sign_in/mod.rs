@@ -31,6 +31,13 @@ pub use zae_tunnel_native::CONFIRMING;
 /// its sign-ins among it, in place of its own.
 pub const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 
+/// The authentication method a broker advertised and accepted at login.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoginMethod {
+    Cognito,
+    Iam,
+}
+
 /// The folder that the command line keeps everything in: the one [`CONFIG_DIR`] names,
 /// when it is set and not empty, or else `zae-tunnel` in the user's local configuration
 /// folder, which on Windows is the local profile's and does not leave the machine. `None`
@@ -141,6 +148,37 @@ impl SignIn {
         })))
     }
 
+    /// Reads the selected broker's public metadata, then signs in using its advertised
+    /// method. Only Cognito opens the browser. An IAM login verifies a signed whoami call.
+    pub async fn login(&self, open: impl FnOnce(&str)) -> Result<LoginMethod, Error> {
+        let inner = &self.0;
+        let url = inner.broker.join(zae_tunnel_native::DOCUMENT);
+        let document = inner.http.get(&url).await?;
+        let metadata: serde_json::Value = serde_json::from_slice(&document)
+            .map_err(|_| Error::BrokerUnreachable(format!("{url}: invalid broker metadata")))?;
+        match metadata.get("authentication") {
+            None => {
+                let server = Server::from_document(&inner.broker, &document)?;
+                self.browser_login(server, open).await?;
+                Ok(LoginMethod::Cognito)
+            }
+            Some(value) if value.as_str() == Some("aws_iam") => {
+                #[cfg(feature = "iam")]
+                {
+                    let caller =
+                        crate::caller::Caller::iam(inner.broker.as_str(), Some(&metadata))?;
+                    crate::Client::from_caller(caller).iam_principal().await?;
+                    Ok(LoginMethod::Iam)
+                }
+                #[cfg(not(feature = "iam"))]
+                Err(Error::SignInNeeded("this build has no IAM support".into()))
+            }
+            Some(_) => Err(Error::SignInNeeded(
+                "unknown broker authentication method".into(),
+            )),
+        }
+    }
+
     /// Signs a person in. `open` is called once, with the address to open in their
     /// browser, and must not wait for them: the browser comes back to this process,
     /// and then the call returns.
@@ -152,7 +190,16 @@ impl SignIn {
     /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let mut server = Server::read(&inner.http, &inner.broker).await?;
+        let server = Server::read(&inner.http, &inner.broker).await?;
+        self.browser_login(server, open).await
+    }
+
+    async fn browser_login(
+        &self,
+        mut server: Server,
+        open: impl FnOnce(&str),
+    ) -> Result<(), Error> {
+        let inner = &*self.0;
         let callback = Callback::listen()
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;

@@ -24,7 +24,9 @@ async fn main() -> Result<(), Error> {
             scope: setting("ZAE_TUNNEL_SCOPE")?,
             signed_out: words(&setting("ZAE_TUNNEL_SIGNED_OUT")?),
         },
-        Ok(mode) if mode == "iam" => Authentication::Iam,
+        Ok(mode) if mode == "iam" => Authentication::Iam {
+            region: setting("AWS_REGION")?,
+        },
         _ => return Err("unrecognized ZAE_TUNNEL_AUTH".into()),
     };
     let sign_in = SignIn {

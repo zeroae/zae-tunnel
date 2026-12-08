@@ -35,7 +35,7 @@ impl Caller {
     ) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         match mode {
-            Authentication::Iam => Self::iam(context, node_identity),
+            Authentication::Iam { .. } => Self::iam(context, node_identity),
             Authentication::Cognito { client_id, .. } => Self::cognito(context, client_id),
         }
     }

@@ -33,9 +33,9 @@ A broker is the part of a deployment that signs people in and grants sessions. I
 zae-tunnel auth login tunnel.example.com
 ```
 
-`auth login` opens the broker's sign-in page in your browser, and prints the address it opens, so that a browser that does not open can be given it by hand. The sign-in is kept on this machine until you sign out.
+`auth login` reads the broker's public metadata. For a Cognito broker it opens the sign-in page in your browser and prints the address. For an IAM broker it uses your current AWS credentials and checks your identity with a signed request. Both accept the same command and remember the broker until you sign out.
 
-You can be signed in to several brokers at once, as one at work and one at home. The first broker you sign in to on a machine is the **default broker**, and so is one you sign in to while there is no default. `auth switch` makes another the default, and `auth whoami` lists every broker of the machine, who is signed in to each, and which is the default. It renews each sign-in to say whether it still works, and asks nothing.
+You can be signed in to several brokers at once, as one at work and one at home. The first broker you sign in to on a machine is the **default broker**, and so is one you sign in to while there is no default. `auth switch` makes another the default, and `auth whoami` lists every broker of the machine, who is signed in to each, and which is the default. It checks each sign-in and asks nothing.
 
 ```sh
 zae-tunnel auth login home.example.net    # a second broker; the first stays the default
@@ -43,7 +43,7 @@ zae-tunnel auth whoami
 zae-tunnel auth switch home.example.net   # now the default
 ```
 
-`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in and opens the sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
+`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. For Cognito it revokes the sign-in and opens the browser’s sign-out page. For IAM it forgets the broker locally. Your AWS credential provider manages its own session. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
 
 ## A tunnel's full name
 

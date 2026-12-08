@@ -110,16 +110,20 @@ impl Server {
     /// - It takes the code grant of a public client with the S256 challenge.
     /// - Each address of the broker is an origin and nothing else, `https` as above.
     pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
-        let url = broker.join("/.well-known/zae-tunnel");
+        let document = http.get(&broker.join(DOCUMENT)).await?;
+        Self::from_document(broker, &document)
+    }
+
+    pub(super) fn from_document(broker: &Broker, document: &[u8]) -> Result<Server, Error> {
+        let url = broker.join(DOCUMENT);
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
-        let document = http.get(&url).await?;
         let Document {
             client_id,
             scope,
             post_logout_redirect_uris,
             addresses,
             authorization_server: metadata,
-        } = serde_json::from_slice(&document)
+        } = serde_json::from_slice(document)
             .map_err(|error| wrong(words(&error.to_string(), None)))?;
 
         for (name, value) in [("client_id", &client_id), ("scope", &scope)] {

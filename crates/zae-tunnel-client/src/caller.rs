@@ -14,7 +14,7 @@ type TokenFuture = Pin<Box<dyn Future<Output = Result<AccessToken, Error>> + Sen
 pub(crate) enum Authentication {
     Token(Box<dyn Fn() -> TokenFuture + Send + Sync>),
     #[cfg(feature = "iam")]
-    Iam(crate::iam::Iam),
+    Iam(Box<crate::iam::Iam>),
 }
 
 pub(crate) enum Credential {
@@ -66,9 +66,10 @@ impl Caller {
     }
 
     #[cfg(feature = "iam")]
-    pub(crate) fn iam(broker: &str) -> Result<Self, Error> {
+    pub(crate) fn iam(broker: &str, metadata: Option<&Value>) -> Result<Self, Error> {
         let broker = Broker::parse(broker)?;
-        let authentication = Authentication::Iam(crate::iam::Iam::new(&broker)?);
+        let authentication =
+            Authentication::Iam(Box::new(crate::iam::Iam::new(&broker, metadata)?));
         Ok(Self {
             broker,
             authentication,
@@ -80,7 +81,7 @@ impl Caller {
         match &self.authentication {
             Authentication::Token(token) => Ok(Credential::Token(token().await?)),
             #[cfg(feature = "iam")]
-            Authentication::Iam(iam) => Ok(Credential::Iam(iam.credentials().await?)),
+            Authentication::Iam(iam) => Ok(Credential::Iam(iam.credentials(&self.http).await?)),
         }
     }
 

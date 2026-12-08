@@ -3195,3 +3195,22 @@ async fn iam_login_fails_closed_without_credentials_and_never_opens_the_browser(
     assert!(!error.contains("browser"), "{error}");
     assert!(!home.path().join("brokers.json").exists());
 }
+
+#[cfg(all(feature = "iam", target_os = "linux"))]
+#[test]
+fn iam_bare_hostname_login_and_signed_operations_use_the_selected_https_origin() {
+    // Embed the harness so the archived test binary can also run away from the checkout.
+    let output = std::process::Command::new("python3")
+        .args([
+            "-c",
+            include_str!("fixtures/iam_login.py"),
+            env!("CARGO_BIN_EXE_zae-tunnel"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

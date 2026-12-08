@@ -1,4 +1,4 @@
-//! IAM credentials are resolved only for an explicitly selected execute-api origin.
+//! A SigV4 caller of the selected broker's HTTPS origin.
 
 use std::time::SystemTime;
 
@@ -15,44 +15,45 @@ use aws_smithy_http_client::{
     tls::{Provider, rustls_provider::CryptoMode},
 };
 use http::Request;
+use serde_json::Value;
 use tokio::sync::OnceCell;
 
-use crate::{Error, broker::Broker};
+use crate::{Error, broker::Broker, http::Http};
 
 pub(crate) struct Iam {
-    region: Region,
+    broker: Broker,
+    region: OnceCell<Region>,
     chain: OnceCell<DefaultCredentialsChain>,
 }
 
 impl Iam {
-    pub(crate) fn new(broker: &Broker) -> Result<Self, Error> {
-        let invalid = || {
-            Error::SignInNeeded("IAM requires the HTTPS execute-api address of the broker".into())
-        };
-        let host = broker
-            .as_str()
-            .strip_prefix("https://")
-            .ok_or_else(invalid)?;
-        let (id, regional) = host.split_once(".execute-api.").ok_or_else(invalid)?;
-        let region = regional
-            .strip_suffix(".amazonaws.com")
-            .ok_or_else(invalid)?;
-        if id.is_empty()
-            || !id.bytes().all(|b| b.is_ascii_alphanumeric())
-            || region.is_empty()
-            || !region
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        {
-            return Err(invalid());
+    pub(crate) fn new(broker: &Broker, document: Option<&Value>) -> Result<Self, Error> {
+        if !broker.as_str().starts_with("https://") {
+            return Err(Error::SignInNeeded("IAM requires an HTTPS broker".into()));
         }
+        let region = match document {
+            Some(document) => Some(signing_region(broker, document)?),
+            None => endpoint_region(broker).map(|r| Region::new(r.to_owned())),
+        };
         Ok(Self {
-            region: Region::new(region.to_owned()),
+            broker: broker.clone(),
+            region: OnceCell::new_with(region),
             chain: OnceCell::new(),
         })
     }
 
-    pub(crate) async fn credentials(&self) -> Result<Credentials, Error> {
+    pub(crate) async fn credentials(&self, http: &Http) -> Result<Credentials, Error> {
+        let region = self
+            .region
+            .get_or_try_init(|| async {
+                let document = http
+                    .get(&self.broker.join("/.well-known/zae-tunnel"))
+                    .await?;
+                let document = serde_json::from_slice(&document)
+                    .map_err(|_| Error::BrokerUnreachable("invalid broker metadata".into()))?;
+                signing_region(&self.broker, &document)
+            })
+            .await?;
         let chain = self
             .chain
             .get_or_init(|| async {
@@ -64,7 +65,7 @@ impl Iam {
                     .with_http_client(http);
                 DefaultCredentialsChain::builder()
                     .configure(config)
-                    .region(self.region.clone())
+                    .region(region.clone())
                     .build()
                     .await
             })
@@ -79,13 +80,26 @@ impl Iam {
         credentials: &Credentials,
         time: SystemTime,
     ) -> Result<(), Error> {
+        let uri = request.uri();
+        if uri.scheme_str() != Some("https")
+            || uri.authority().map(|host| host.as_str())
+                != self.broker.as_str().strip_prefix("https://")
+        {
+            return Err(Error::SignInNeeded(
+                "a signature is only for the selected broker origin".into(),
+            ));
+        }
+        let region = self
+            .region
+            .get()
+            .ok_or_else(|| Error::SignInNeeded("missing signing region".into()))?;
         let failed = |_| {
             Error::SignInNeeded("could not sign the broker request with AWS credentials".into())
         };
         let identity = credentials.clone().into();
         let params = v4::SigningParams::builder()
             .identity(&identity)
-            .region(self.region.as_ref())
+            .region(region.as_ref())
             .name("execute-api")
             .time(time)
             .settings(SigningSettings::default())
@@ -123,6 +137,55 @@ impl Iam {
     }
 }
 
+fn valid_region(region: &str) -> bool {
+    if region.len() > 32 {
+        return false;
+    }
+    let parts: Vec<_> = region.split('-').collect();
+    let [prefix, middle @ .., number] = parts.as_slice() else {
+        return false;
+    };
+    (prefix.len() == 2 || *prefix == "eusc")
+        && prefix.bytes().all(|b| b.is_ascii_lowercase())
+        && !middle.is_empty()
+        && middle.iter().all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn endpoint_region(broker: &Broker) -> Option<&str> {
+    let host = broker.as_str().strip_prefix("https://")?;
+    let (id, regional) = host.split_once(".execute-api.")?;
+    let region = regional.strip_suffix(".amazonaws.com")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()) && valid_region(region))
+        .then_some(region)
+}
+
+fn signing_region(broker: &Broker, metadata: &Value) -> Result<Region, Error> {
+    if metadata.get("authentication").and_then(Value::as_str) != Some("aws_iam") {
+        return Err(Error::SignInNeeded(
+            "the broker does not advertise IAM authentication".into(),
+        ));
+    }
+    let endpoint = endpoint_region(broker);
+    let region = match metadata.get("region") {
+        Some(value) => value
+            .as_str()
+            .filter(|region| valid_region(region) && endpoint.is_none_or(|r| r == *region)),
+        // The first prototype advertised IAM without a region at its AWS endpoint.
+        None => endpoint,
+    }
+    .ok_or_else(|| {
+        Error::SignInNeeded("invalid or missing signing region in IAM broker metadata".into())
+    })?;
+    Ok(Region::new(region.to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,20 +194,49 @@ mod tests {
     const BROKER: &str = "https://abcde12345.execute-api.us-east-1.amazonaws.com";
 
     #[test]
-    fn iam_signs_only_for_an_https_execute_api_origin() {
-        for url in [
-            "http://127.0.0.1",
-            "https://broker.example",
-            "https://x.execute-api.us-east-1.amazonaws.com.example",
-            "https://a.b.execute-api.us-east-1.amazonaws.com",
+    fn iam_validates_the_region_and_binds_the_signature_to_the_selected_https_origin() {
+        use serde_json::json;
+        assert!(Iam::new(&Broker::parse("http://127.0.0.1").unwrap(), None).is_err());
+        let custom = Broker::parse("https://tunnel.zeroae.com").unwrap();
+        for region in [
+            Value::Null,
+            json!(""),
+            json!("us-east-1/example"),
+            json!("evil.example"),
+            json!("us--1"),
         ] {
-            assert!(Iam::new(&Broker::parse(url).unwrap()).is_err(), "{url}");
+            assert!(
+                Iam::new(
+                    &custom,
+                    Some(&json!({"authentication":"aws_iam", "region":region}))
+                )
+                .is_err()
+            );
+        }
+        let old = json!({"authentication":"aws_iam"});
+        assert!(Iam::new(&custom, Some(&old)).is_err());
+        let canonical = Broker::parse(BROKER).unwrap();
+        assert!(Iam::new(&canonical, Some(&old)).is_ok());
+        let metadata = json!({"authentication":"aws_iam", "region":"eu-west-1"});
+        assert!(Iam::new(&canonical, Some(&metadata)).is_err());
+        let signer = Iam::new(&custom, Some(&metadata)).unwrap();
+        let credentials = Credentials::new("example", "secret", None, None, "fixture");
+        for origin in [
+            "https://other.example",
+            "http://tunnel.zeroae.com",
+            "https://tunnel.zeroae.com:444",
+        ] {
+            let mut request = Request::get(format!("{origin}/whoami"))
+                .body(vec![])
+                .unwrap();
+            assert!(signer.sign(&mut request, &credentials, UNIX_EPOCH).is_err());
+            assert!(!request.headers().contains_key("authorization"));
         }
     }
 
     #[test]
     fn iam_signs_the_final_method_path_headers_and_exact_body() {
-        let signer = Iam::new(&Broker::parse(BROKER).unwrap()).unwrap();
+        let signer = Iam::new(&Broker::parse(BROKER).unwrap(), None).unwrap();
         let time = UNIX_EPOCH + Duration::from_secs(1767323045);
         // Fixed vectors computed separately with Python's hashlib and hmac.
         for (method, body, token, names, signature) in [

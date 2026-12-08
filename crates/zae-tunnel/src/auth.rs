@@ -17,7 +17,7 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use zae_tunnel_client::{AccessToken, Client, Error, SignIn};
+use zae_tunnel_client::{AccessToken, Client, Error, LoginMethod, SignIn};
 use zae_tunnel_native::files::Draft;
 
 use crate::{BROWSER, plain, variable};
@@ -32,8 +32,8 @@ pub enum Commands {
         /// The broker's host, as in tunnel.example.com, or its URL. Without it: the default
         /// broker, again
         broker: Option<String>,
-        /// Use IAM and the AWS credential chain at this broker's execute-api URL
-        #[arg(long)]
+        // Compatibility with the first IAM prototype. Fresh logins discover the method.
+        #[arg(long, hide = true)]
         iam: bool,
     },
     /// Sign out of a broker on this machine
@@ -119,22 +119,31 @@ async fn login(broker: Option<String>, iam: bool, folder: &Path) -> Result<Strin
         },
     };
     let existing = Brokers::read(folder)?;
-    let iam = iam || existing.iam.contains(&url);
-    if iam {
+    let open = |address: &str| open(TO_SIGN_IN, address);
+    let method = if iam || existing.iam.contains(&url) {
         if existing.signed_in.contains(&url) && !existing.iam.contains(&url) {
             return Err("sign out of the existing Cognito sign-in before choosing IAM".into());
         }
         iam_principal(&url).await.map_err(|e| e.to_string())?;
+        LoginMethod::Iam
+    } else if existing.signed_in.contains(&url) {
+        // Keep using the authentication method established for this saved broker.
+        sign_in(&url, folder)?
+            .sign_in(open)
+            .await
+            .map_err(|e| e.to_string())?;
+        LoginMethod::Cognito
     } else {
-        let sign_in = sign_in(&url, folder)?;
-        let open = |address: &str| open(TO_SIGN_IN, address);
-        sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
-    }
+        sign_in(&url, folder)?
+            .login(open)
+            .await
+            .map_err(|e| e.to_string())?
+    };
     let mut brokers = Brokers::read(folder)?;
     if !brokers.signed_in.contains(&url) {
         brokers.signed_in.push(url.clone());
     }
-    if iam && !brokers.iam.contains(&url) {
+    if method == LoginMethod::Iam && !brokers.iam.contains(&url) {
         brokers.iam.push(url.clone());
     }
     let made_default = brokers.default.is_none();

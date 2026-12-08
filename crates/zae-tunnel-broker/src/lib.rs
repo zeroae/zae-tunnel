@@ -80,7 +80,7 @@
 //! `issuer` to be the broker's own URL, and the issuer of every token is the
 //! user pool.
 //!
-//! An IAM deployment advertises `"authentication": "aws_iam"`, `build` and `addresses`.
+//! An IAM deployment advertises `"authentication": "aws_iam"`, its signing `region`, `build` and `addresses`.
 //! Its signed `GET /whoami` returns the verified principal ARN.
 //!
 //! A client ignores a member it does not know, so the document can grow.
@@ -563,7 +563,9 @@ pub struct SignIn {
 /// The only kind of owner identity this deployment accepts.
 #[derive(Debug)]
 pub enum Authentication {
-    Iam,
+    Iam {
+        region: String,
+    },
     Cognito {
         issuer: String,
         address: String,
@@ -659,7 +661,7 @@ impl Broker {
             (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
             (&Method::GET, "/.well-known/jwks.json") => self.key_set().await,
             (&Method::GET, "/whoami")
-                if matches!(self.sign_in.authentication, Authentication::Iam) =>
+                if matches!(self.sign_in.authentication, Authentication::Iam { .. }) =>
             {
                 let caller = self.caller(request)?;
                 Ok(json(StatusCode::OK, &json!({"arn": caller.iam_arn})))
@@ -896,18 +898,22 @@ impl Broker {
     /// The document at one of the broker's addresses, whose scope it names.
     fn metadata(&self, asked: &str) -> Response<Body> {
         let addresses = &self.sign_in.addresses;
-        let Authentication::Cognito {
-            issuer,
-            address,
-            client_id,
-            scope,
-            signed_out,
-        } = &self.sign_in.authentication
-        else {
-            return json(
-                StatusCode::OK,
-                &json!({"build": self.build, "addresses": addresses, "authentication": "aws_iam"}),
-            );
+        let (issuer, address, client_id, scope, signed_out) = match &self.sign_in.authentication {
+            Authentication::Iam { region } => {
+                return json(
+                    StatusCode::OK,
+                    &json!({
+                        "build": self.build, "addresses": addresses, "authentication": "aws_iam", "region": region,
+                    }),
+                );
+            }
+            Authentication::Cognito {
+                issuer,
+                address,
+                client_id,
+                scope,
+                signed_out,
+            } => (issuer, address, client_id, scope, signed_out),
         };
         let scope = format!("{asked}/{scope}");
         let document = json!({

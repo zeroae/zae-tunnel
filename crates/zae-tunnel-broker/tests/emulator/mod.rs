@@ -245,7 +245,9 @@ impl Deployment {
     pub fn use_iam(&mut self) {
         self.iam = true;
         let mut config = sign_in();
-        config.authentication = zae_tunnel_broker::Authentication::Iam;
+        config.authentication = zae_tunnel_broker::Authentication::Iam {
+            region: "us-east-1".into(),
+        };
         self.broker = Broker::new(
             config,
             "the-build".into(),

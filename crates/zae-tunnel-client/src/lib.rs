@@ -52,7 +52,9 @@ pub use listen::{ListenOptions, Listener};
 use once::Once;
 use rate::RateCap;
 #[cfg(feature = "sign-in")]
-pub use sign_in::{BROWSER_PATIENCE, CONFIG_DIR, CONFIRMING, SignIn, configuration_folder};
+pub use sign_in::{
+    BROWSER_PATIENCE, CONFIG_DIR, CONFIRMING, LoginMethod, SignIn, configuration_folder,
+};
 use tokio::sync::watch;
 pub use tunnels::{Outcome, RegistrationCode};
 pub use zae_tunnel_core::grant::Refusal;
@@ -151,10 +153,10 @@ impl Client {
         Ok(Self::from_caller(Caller::new(broker, access_token)?))
     }
 
-    /// A SigV4 client of an HTTPS execute-api endpoint, using the AWS default credential chain.
+    /// A SigV4 client of an HTTPS IAM broker, using its deployment region and the AWS credential chain.
     #[cfg(feature = "iam")]
     pub fn iam(broker: &str) -> Result<Self, Error> {
-        Ok(Self::from_caller(Caller::iam(broker)?))
+        Ok(Self::from_caller(Caller::iam(broker, None)?))
     }
 
     /// The principal ARN API Gateway verified for this call to an IAM broker.

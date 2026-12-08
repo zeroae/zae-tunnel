@@ -160,7 +160,9 @@ async fn any_other_call_is_not_found() {
 #[tokio::test]
 async fn iam_requires_gateway_identity_on_every_owner_operation() {
     let mut config = gateway::sign_in();
-    config.authentication = zae_tunnel_broker::Authentication::Iam;
+    config.authentication = zae_tunnel_broker::Authentication::Iam {
+        region: "us-east-1".into(),
+    };
     let broker = alone::broker(config);
     let call = |event: Value| broker.handle(request::from_str(&event.to_string()).unwrap());
     let metadata = call(gateway::event("", "GET", "/.well-known/zae-tunnel", "")).await;

@@ -222,16 +222,12 @@ Sign in to a broker through your browser or with existing AWS credentials
 The first broker you sign in to on this machine becomes the default broker, and so does one you sign in to while there is no default.
 
 ```text
-Usage: zae-tunnel auth login [OPTIONS] [BROKER]
+Usage: zae-tunnel auth login [BROKER]
 ```
 
 Arguments:
 
 - `[BROKER]`: The broker's host, as in tunnel.example.com, or its URL. Without it: the default broker, again
-
-Options:
-
-- `--iam`: Use IAM and the AWS credential chain at this broker's execute-api URL
 
 #### `zae-tunnel auth logout`
 
