@@ -1,6 +1,7 @@
 """The versioning script on a throwaway repository (#190, decision 24).
 
-Each release is added as the archive's job adds it (.github/workflows/handbook.yml):
+Each release, and main's handbook as `dev` (ADR 0009), is added as the archive's job
+adds it (.github/workflows/handbook.yml):
 in a fresh clone of the repository, whose gh-pages branch the script writes and the
 clone pushes. The repository's origin is a folder that the test throws away, so
 nothing is pushed anywhere else. What a release is named by, and where an address
@@ -65,12 +66,18 @@ class Archive:
 
     def release(self, version):
         """Adds a release as its job does, and returns what goes to GitHub Pages."""
-        clone = self.folder / f"release-{version}"
-        site = self.folder / f"site-{version}"
+        # A folder of its own each time, since main's handbook is added more than once.
+        clone = Path(tempfile.mkdtemp(prefix=f"release-{version}-", dir=self.folder))
+        site = clone.with_name(clone.name.replace("release-", "site-", 1))
+        clone.rmdir()
         run("git", "clone", "--quiet", str(self.origin), str(clone), cwd=self.folder)
         run(sys.executable, str(SCRIPT), version, str(site), cwd=clone)
         run("git", "push", "--quiet", "origin", "gh-pages", cwd=clone)
         return site
+
+    def main(self):
+        """Adds main's handbook as a push to main does."""
+        return self.release("dev")
 
     def show(self, path):
         return run("git", "--git-dir", str(self.origin), "show", f"gh-pages:{path}",
@@ -126,6 +133,47 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
              "1.0.1": [], "1.0.0": []},
         )
         self.assertNoVersionOpens("latest")
+
+    def test_main_before_and_between_releases(self):
+        archive = self.archive
+
+        # Before the first release, an address with no version opens main's handbook,
+        # and so does a page's address with no version.
+        site = archive.main()
+        self.assertEqual(archive.names(), {"dev": []})
+        self.assertNoVersionOpens("dev")
+        self.assertIn('"../dev/develop/"', (site / "develop" / "index.html").read_text())
+
+        # A pre-release takes neither from it.
+        archive.release("1.0.0-rc.1")
+        self.assertEqual(archive.names(), {"1.0.0-rc.1": [], "dev": []})
+        self.assertNoVersionOpens("dev")
+
+        # The first stable release does, and keeps them when main changes again.
+        site = archive.release("1.0.0")
+        self.assertEqual(
+            archive.names(),
+            {"1.0.0": ["1.0", "latest"], "1.0.0-rc.1": [], "dev": []},
+        )
+        self.assertNoVersionOpens("latest")
+        self.assertIn('"../latest/develop/"', (site / "develop" / "index.html").read_text())
+
+        site = archive.main()
+        self.assertEqual(
+            archive.names(),
+            {"1.0.0": ["1.0", "latest"], "1.0.0-rc.1": [], "dev": []},
+        )
+        self.assertNoVersionOpens("latest")
+        self.assertIn('"../latest/develop/"', (site / "develop" / "index.html").read_text())
+        # Every version the archive holds is handed to Pages, main's too.
+        for version in ("dev", "1.0.0", "1.0.0-rc.1"):
+            self.assertTrue((site / version / "index.html").is_file(), version)
+
+        archive.release("1.0.1")
+        self.assertEqual(
+            archive.names(),
+            {"1.0.1": ["1.0", "latest"], "1.0.0": [], "1.0.0-rc.1": [], "dev": []},
+        )
 
 
 if __name__ == "__main__":
