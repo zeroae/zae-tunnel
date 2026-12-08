@@ -892,9 +892,17 @@ async fn entra_delegated_calls_are_owned_by_the_directory_and_object_id() {
         "client_id": "cccccccc-cccc-cccc-cccc-cccccccccccc"
     }))
     .unwrap();
-    deployment.sign_in_with(Provider::Entra(entra.clone()));
+    deployment.sign_in_with(Provider::Entra {
+        registration: entra.clone(),
+        page_redirects: vec!["https://app.example/".into()],
+    });
     let doc = deployment.open("GET", "/.well-known/zae-tunnel").await.body;
     assert_eq!(doc["entra"], json!(entra));
+    assert_eq!(doc["page_redirect_uris"], json!(["https://app.example/"]));
+    assert_eq!(
+        doc["authorization_server"]["end_session_endpoint"],
+        entra.end_session_endpoint()
+    );
     assert_eq!(doc["scope"], entra.scope("https://broker.example"));
     assert_eq!(doc["authorization_server"]["issuer"], entra.issuer());
 

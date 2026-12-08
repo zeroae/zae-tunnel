@@ -699,9 +699,9 @@ function entraSignIn(
     throw new Error(
       "entra requires separate API and public client registrations",
     );
-  if (props.signInLife !== undefined || props.pageRedirects !== undefined) {
+  if (props.signInLife !== undefined) {
     throw new Error(
-      "Configure signInLife and pageRedirects in Microsoft Entra for an Entra deployment",
+      "Configure signInLife in Microsoft Entra for an Entra deployment",
     );
   }
   return {
@@ -718,6 +718,9 @@ function entraSignIn(
         : `broker_${createHash("sha256").update(origin).digest("base64url")}`;
     }),
     environment: {
+      ZAE_TUNNEL_ENTRA_PAGE_REDIRECTS: JSON.stringify(
+        (props.pageRedirects ?? []).map(redirect),
+      ),
       ZAE_TUNNEL_ENTRA: JSON.stringify({ tenant_id, api_id, client_id }),
     },
   };

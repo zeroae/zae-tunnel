@@ -44,6 +44,10 @@ impl Entra {
         format!("{}/oauth2/v2.0/token", self.authority())
     }
 
+    pub fn end_session_endpoint(&self) -> String {
+        format!("{}/oauth2/v2.0/logout", self.authority())
+    }
+
     pub fn jwks_uri(&self) -> String {
         format!("{}/discovery/v2.0/keys", self.authority())
     }

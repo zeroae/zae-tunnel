@@ -571,7 +571,10 @@ pub enum Provider {
         scope: String,
         signed_out: Vec<String>,
     },
-    Entra(zae_tunnel_types::Entra),
+    Entra {
+        registration: zae_tunnel_types::Entra,
+        page_redirects: Vec<String>,
+    },
 }
 
 /// What the broker knows of its own deployment.
@@ -888,11 +891,15 @@ impl Broker {
     fn metadata(&self, asked: &str) -> Response<Body> {
         let addresses = &self.sign_in.addresses;
         let document = match &self.sign_in.provider {
-            Provider::Entra(entra) => {
+            Provider::Entra {
+                registration: entra,
+                page_redirects,
+            } => {
                 json!({
                     "build": self.build,
                     "addresses": addresses,
                     "entra": entra,
+                    "page_redirect_uris": page_redirects,
                     "client_id": entra.client_id,
                     "scope": entra.scope(asked),
                     "authorization_server": {
@@ -900,6 +907,7 @@ impl Broker {
                         "authorization_endpoint": entra.authorization_endpoint(),
                         "token_endpoint": entra.token_endpoint(),
                         "jwks_uri": entra.jwks_uri(),
+                        "end_session_endpoint": entra.end_session_endpoint(),
                         "scopes_supported": entra.request_scopes(asked),
                         "response_types_supported": ["code"],
                         "grant_types_supported": ["authorization_code", "refresh_token"],

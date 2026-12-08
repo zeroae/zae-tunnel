@@ -1514,6 +1514,8 @@ test("Entra uses only its tenant, API audience and delegated scope, with no Cogn
   const { resources } = deployment({
     props: {
       entra,
+      pageOrigins: ["https://app.example"],
+      pageRedirects: ["https://app.example/callback"],
       domains: [primary, longHost].map((domainName) => ({
         domainName,
         certificate: certificate(domainName),
@@ -1570,6 +1572,9 @@ test("Entra uses only its tenant, API audience and delegated scope, with no Cogn
     }
   }
   const env = only(resources, "AWS::Lambda::Function").Environment.Variables;
+  assert.deepEqual(JSON.parse(env.ZAE_TUNNEL_ENTRA_PAGE_REDIRECTS), [
+    "https://app.example/callback",
+  ]);
   assert.deepEqual(JSON.parse(env.ZAE_TUNNEL_ENTRA), {
     tenant_id: entra.tenantId,
     api_id: entra.apiId,

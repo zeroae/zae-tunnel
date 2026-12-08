@@ -85,6 +85,8 @@ grants            crates/zae-tunnel-agent/src/remote.rs
 
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
+sign-in           packages/zae-tunnel/src/broker.ts
+sign-in           packages/zae-tunnel/src/entra-page.ts
 sign-in           crates/zae-tunnel-types/src/entra.rs
 sign-in           crates/zae-tunnel-types/Cargo.toml
 sign-in           crates/zae-tunnel-broker/src/main.rs

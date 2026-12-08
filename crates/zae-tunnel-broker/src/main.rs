@@ -17,7 +17,12 @@ use zae_tunnel_broker::{Broker, Provider, Settings, SignIn};
 async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
     let provider = match std::env::var("ZAE_TUNNEL_ENTRA") {
-        Ok(config) => Provider::Entra(serde_json::from_str(&config)?),
+        Ok(config) => Provider::Entra {
+            registration: serde_json::from_str(&config)?,
+            page_redirects: serde_json::from_str(
+                &std::env::var("ZAE_TUNNEL_ENTRA_PAGE_REDIRECTS").unwrap_or_else(|_| "[]".into()),
+            )?,
+        },
         Err(std::env::VarError::NotPresent) => Provider::Cognito {
             issuer: setting("ZAE_TUNNEL_ISSUER")?,
             address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,

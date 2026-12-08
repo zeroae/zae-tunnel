@@ -232,7 +232,7 @@ test("a sign-out page of another server than the sign-in's is a broker unreachab
   }
 });
 
-test("PageSignIn directs an Entra deployment to the app's token callback before any redirect", async (t) => {
+test("PageSignIn refuses malformed Entra registration before any redirect", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () =>
     Response.json({
       entra: { tenant_id: "tenant", api_id: "api", client_id: "client" },
@@ -242,9 +242,6 @@ test("PageSignIn directs an Entra deployment to the app's token callback before 
     redirect: "https://app.example/callback",
     storage: new Storage(),
   });
-  await assert.rejects(
-    signIn.signIn(),
-    /Entra public client's access-token callback/,
-  );
+  await assert.rejects(signIn.signIn(), /invalid Entra registration/);
   assert.equal(fetch.mock.callCount(), 1);
 });
