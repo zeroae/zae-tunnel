@@ -1,0 +1,48 @@
+flowchart TB
+    accTitle: What the construct creates in your AWS account
+    accDescr: One deployment, zae-tunnel-<id>, in your AWS account and region: a Cognito user pool that signs people in, an HTTP API with the broker's Lambda behind it, a DynamoDB table, a KMS key that signs grants, the broker's role, which the Lambda runs as, the node role, which a device's registration is given, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions with AWS's session service, only with the session document, to the devices' managed nodes. A device runs as the node role, reaches the session service and reports its tunnel to the HTTP API.
+
+    client["A client: the command line, a program or a page"]
+
+    subgraph deployment ["One deployment, zae-tunnel-&lt;id&gt;, in your AWS account"]
+        pool@{ icon: "logos:aws-cognito", form: "square", label: "User pool", pos: "b", h: 44 }
+        api@{ icon: "logos:aws-api-gateway", form: "square", label: "HTTP API", pos: "b", h: 44 }
+        fn@{ icon: "logos:aws-lambda", form: "square", label: "Broker's Lambda", pos: "b", h: 44 }
+        table@{ icon: "logos:aws-dynamodb", form: "square", label: "Table", pos: "b", h: 44 }
+        key@{ icon: "logos:aws-kms", form: "square", label: "Signing key", pos: "b", h: 44 }
+        brokerRole@{ icon: "logos:aws-iam", form: "square", label: "Broker's role", pos: "b", h: 44 }
+        nodeRole@{ icon: "logos:aws-iam", form: "square", label: "Node role", pos: "b", h: 44 }
+        document@{ icon: "logos:aws-systems-manager", form: "square", label: "Session document", pos: "b", h: 44 }
+    end
+
+    subgraph aws ["AWS's session service"]
+        ssm["Session Manager"]
+    end
+
+    subgraph device ["A device, a managed node of the account"]
+        agent["Agent"]
+    end
+
+    client -. "sign in" .-> pool
+    client -. "calls, with a token" .-> api
+    api -.-> fn
+    fn -. "tunnels, sessions, counts" .-> table
+    fn -. "signs grants" .-> key
+    fn -. "runs as" .-> brokerRole
+    brokerRole -. "starts sessions only with" .-> document
+    document -.-> ssm
+    agent -. "runs as" .-> nodeRole
+    agent -. "reports its tunnel" .-> api
+    agent -. "its channels" .-> ssm
+
+    linkStyle 0,1,2,3,4,6,7,9,10 stroke:{control},stroke-width:1.5px
+    linkStyle 5,8 stroke:{box-stroke},stroke-width:1.5px
+
+    classDef zone fill:{zone-fill},stroke:{zone-stroke},color:{text}
+    classDef local fill:{desk-fill},stroke:{desk-stroke},color:{text}
+    classDef actor fill:{actor-fill},stroke:{box-stroke},color:{text}
+    classDef part fill:{surface},stroke:{local-stroke},color:{text}
+    class deployment,aws zone
+    class device local
+    class client actor
+    class ssm,agent part
