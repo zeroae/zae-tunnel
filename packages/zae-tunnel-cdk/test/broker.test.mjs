@@ -1558,7 +1558,9 @@ test("Entra uses only its tenant, API audience and delegated scope, with no Cogn
         },
         "broker.tunnel.zeroae.com",
         "broker_" +
-          createHash("sha256").update(`https://${longHost}`).digest("hex"),
+          createHash("sha256")
+            .update(`https://${longHost}`)
+            .digest("base64url"),
       ]);
     } else {
       assert.equal(

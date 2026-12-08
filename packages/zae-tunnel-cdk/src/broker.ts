@@ -709,13 +709,13 @@ function entraSignIn(
     audiences: [api_id],
     scopes: addresses.map((origin) => {
       // The execute-api host is assigned at deployment. Its DNS name fits the
-      // Entra permission limit (docs/reference/construct.md).
+      // API Gateway route scope limit (docs/reference/construct.md).
       if (Token.isUnresolved(origin))
         return `broker.${Fn.select(2, Fn.split("/", origin))}`;
       const scope = `broker.${new URL(origin).host}`;
-      return scope.length <= 120
+      return scope.length <= 64
         ? scope
-        : `broker_${createHash("sha256").update(origin).digest("hex")}`;
+        : `broker_${createHash("sha256").update(origin).digest("base64url")}`;
     }),
     environment: {
       ZAE_TUNNEL_ENTRA: JSON.stringify({ tenant_id, api_id, client_id }),

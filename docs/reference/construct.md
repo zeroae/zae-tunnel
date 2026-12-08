@@ -62,13 +62,13 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 
 Run `npx cdk synth zae-tunnel-home` in the app. The template should contain a JWT authorizer for `https://login.microsoftonline.com/<tenantId>/v2.0`, the API GUID as its sole audience, and an origin-specific permission on protected routes. Run `npx cdk deploy zae-tunnel-home`. Give users the hostname of the configured broker URL.
 
-**Scopes and aliases.** The permission is `broker.` followed by the canonical HTTPS authority (lowercase ASCII hostname and any nondefault port). If the result exceeds Microsoft's 120-character limit, use `broker_` followed by the lowercase hexadecimal SHA-256 of the canonical origin, including `https://` and excluding any trailing slash. For example, to compute the permission for any broker you operate:
+**Scopes and aliases.** The permission is `broker.` followed by the canonical HTTPS authority (lowercase ASCII hostname and any nondefault port). If the result exceeds API Gateway's 64-character limit, use `broker_` followed by the unpadded base64url encoding of the SHA-256 digest of the canonical origin, including `https://` and excluding any trailing slash. For example, to compute the permission for any broker you operate:
 
 ```sh
-node -e 'const u = new URL(process.argv[1]); const p = "broker." + u.host; console.log(p.length <= 120 ? p : "broker_" + require("node:crypto").createHash("sha256").update(u.origin).digest("hex"))' https://tunnel.zeroae.com
+node -e 'const u = new URL(process.argv[1]); const p = "broker." + u.host; console.log(p.length <= 64 ? p : "broker_" + require("node:crypto").createHash("sha256").update(u.origin).digest("base64url"))' https://tunnel.zeroae.com
 ```
 
-The construct configures one route permission per broker address. Publish and grant only the permissions for addresses people will actually sign in to. Each alias used for sign-in needs its own permission. A bearer for one alias cannot be used at another. Choose a single entry point where possible. If Microsoft issues multiple API permissions together, the CLI and broker reject the token. Remove extra grants on the dedicated API and issue a fresh token. [Microsoft permission values](https://learn.microsoft.com/en-us/graph/api/resources/permissionscope?view=graph-rest-1.0)
+The construct configures one route permission per broker address. Publish and grant only the permissions for addresses people will actually sign in to. Each alias used for sign-in needs its own permission. A bearer for one alias cannot be used at another. Choose a single entry point where possible. If Microsoft issues multiple API permissions together, the CLI and broker reject the token. Remove extra grants on the dedicated API and issue a fresh token. [API Gateway route scope limits](https://docs.aws.amazon.com/cli/latest/reference/apigatewayv2/create-route.html) · [Microsoft permission values](https://learn.microsoft.com/en-us/graph/api/resources/permissionscope?view=graph-rest-1.0)
 
 **CLI sign-in.** A new installation takes just the hostname. Replace this example with the hostname you gave users.
 

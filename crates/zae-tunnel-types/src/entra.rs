@@ -1,4 +1,5 @@
 //! The Entra v2 resource and its one public client (docs/reference/construct.md).
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -18,14 +19,12 @@ impl Entra {
     pub fn permission(origin: &str) -> String {
         if let Some(host) = origin.strip_prefix("https://") {
             let permission = format!("broker.{host}");
-            if permission.len() <= 120 {
+            if permission.len() <= 64 {
                 return permission;
             }
         }
-        let hash: String = Sha256::digest(origin.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        // API Gateway route scopes are at most 64 characters. Preserve all 256 bits.
+        let hash = BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(origin.as_bytes()));
         format!("broker_{hash}")
     }
 
