@@ -12,7 +12,7 @@ rust-version = "1.99"
 license = "MIT"
 authors = ["Zero A.E., LLC"]
 repository = "https://github.com/zeroae/zae-tunnel"
-# Nothing goes to a public registry before the open-source release.
+# Nothing goes to a public registry before #257 plans it.
 publish = false
 
 # The session's cipher, built unoptimized, moves about a megabyte a second on one core, so a

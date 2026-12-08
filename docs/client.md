@@ -15,9 +15,9 @@ Every piece of Rust, JavaScript, Python and HTML on this page is from an example
 
 ## Install
 
-A release made while the repository is private is published to no public registry: neither crates.io, nor the public npm registry, nor PyPI.
+A release is published to no public registry yet: neither crates.io, nor the public npm registry, nor PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
 
-**Node and a page.** The npm package is published to GitHub Packages. GitHub's npm registry asks for a token even to install: a personal access token (classic) with the scope `read:packages`, of an account that can read `zeroae/zae-tunnel`. Put the registry line and the token in the `.npmrc` of your project, with the token in an environment variable rather than in the file:
+**Node and a page.** The npm package is published to GitHub Packages. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope `read:packages`, of any GitHub account. Put the registry line and the token in the `.npmrc` of your project, with the token in an environment variable rather than in the file:
 
 ```ini
 @zeroae:registry=https://npm.pkg.github.com
@@ -51,7 +51,7 @@ where `vX.Y.Z` is the release's tag, `v` and its version.
 zae-tunnel-client = { git = "https://github.com/zeroae/zae-tunnel", tag = "vX.Y.Z" }
 ```
 
-Cargo fetches it with your git credentials for GitHub while the repository is private.
+Cargo fetches it from the public repository, with no credentials.
 
 No release has been made yet ([#91](https://github.com/zeroae/zae-tunnel/issues/91)), so none of the above is there to install. Until one is, take each client from a checkout, built as [Develop and release](develop.md) says:
 

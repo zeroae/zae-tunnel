@@ -1,9 +1,9 @@
 name: Release
 
 # A `v*` tag releases everything at the one version that the root Cargo.toml declares
-# (#91; spec #51, decisions 77 and 78). While the repository is private, nothing goes to
-# a public registry: the program's binaries and the Python wheels go to a private GitHub
-# release, and the two npm packages to GitHub Packages.
+# (#91; spec #51, decisions 77 and 78). Nothing goes to a public registry yet (#257): the
+# program's binaries and the Python wheels go to the GitHub release, and the two npm
+# packages to GitHub Packages.
 on:
   push:
     tags: ["v*"]
@@ -216,7 +216,7 @@ jobs:
       - run: infra/node_modules/.bin/cdk deploy zae-tunnel-real --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
       - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-real "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"
 
-  # The binaries and the wheels, on the tag's GitHub release, which is as private as the
+  # The binaries and the wheels, on the tag's GitHub release, which is as public as the
   # repository. The job runs none of the release's code: it takes the files the build
   # made, and holds the one token here that may write to the repository.
   github-release:

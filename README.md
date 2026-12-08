@@ -12,7 +12,7 @@ The solid lines carry a tunnel's traffic, encrypted between the client and the a
 
 ## Where to start
 
-The handbook has a page for each task. Its addresses are the site's, which is served once the repository is public; until then, read it from a checkout, as the next section says.
+The handbook has a page for each task. Its addresses are the site's, which GitHub Pages serves from the first release on; until then, read it from a checkout, as the next section says.
 
 | Your task                                         | Guide                                                                                 |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------- |

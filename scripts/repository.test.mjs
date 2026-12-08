@@ -2020,7 +2020,7 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   const { jobs } = release();
   const { build } = jobs;
 
-  // The GitHub release, which is as private as the repository. Its job runs none of
+  // The GitHub release, which is as public as the repository. Its job runs none of
   // the release's code: it takes the files the build made, and holds the one token
   // that may write.
   const github = jobs["github-release"];
