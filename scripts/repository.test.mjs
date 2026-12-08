@@ -502,50 +502,35 @@ test("the Rust check keeps line tables and only the subset seeds the Examples ca
   assert.equal(cache.with["save-if"], "${{ env.LIST == 'subset' }}");
 });
 
-test("every Linux Rust test archive is uploaded and run by a worker", () => {
+test("every nextest partition runs from the workspace archive", () => {
   const { rust, "rust-tests": workers } = parse(
     read(".github/workflows/checks.yml"),
   ).jobs;
-  const python = process.platform === "win32" ? "python" : "python3";
-  const groups = JSON.parse(
-    run(
-      python,
-      "-c",
-      [
-        "import json, runpy",
-        "packer = runpy.run_path('scripts/ci/rust-test-group.py')",
-        "print(json.dumps(packer['GROUPS']))",
-      ].join("\n"),
-    ),
-  ).sort();
+  const archive = rust.steps.find(({ id }) => id === "pack");
   assert.ok(
-    groups.includes("cli"),
-    "the CLI crate holds the command-reference tests",
+    archive.run
+      .split("\n")
+      .includes(
+        "cargo nextest archive --workspace --locked --zstd-level 1 --archive-file rust-tests.tar.zst",
+      ),
   );
-  assert.equal(workers.needs, "rust");
-  assert.deepEqual([...workers.strategy.matrix.group].sort(), groups);
-  const uploads = rust.steps.filter(({ uses }) =>
+  const upload = rust.steps.find(({ uses }) =>
     uses?.startsWith("actions/upload-artifact@"),
   );
-  assert.deepEqual(
-    uploads.map((step) => step.with.name).sort(),
-    groups.map((group) => `rust-tests-${group}`),
-  );
-  for (const group of groups) {
-    const upload = uploads.find(
-      (step) => step.with.name === `rust-tests-${group}`,
-    );
-    assert.equal(upload.with.path, `target/ci-shards/${group}.tar.zst`);
-    assert.equal(upload.with["if-no-files-found"], "error");
-  }
+  assert.equal(upload.with.path, "rust-tests.tar.zst");
+  assert.equal(upload.with["if-no-files-found"], "error");
   const download = workers.steps.find(({ uses }) =>
     uses?.startsWith("actions/download-artifact@"),
   );
-  assert.equal(download.with.name, "rust-tests-${{ matrix.group }}");
+  assert.equal(download.with.name, upload.with.name);
+  assert.equal(workers.needs, "rust");
+  assert.deepEqual(workers.strategy.matrix.shard, [1, 2, 3, 4]);
   const execute = workers.steps.find(
-    ({ run }) => run === "python3 scripts/ci/rust-test-group.py run",
+    ({ run }) =>
+      run ===
+      'cargo-nextest nextest run --archive-file rust-tests.tar.zst --extract-to . --extract-overwrite --partition "$PARTITION"',
   );
-  assert.equal(execute.env.TEST_GROUP, "${{ matrix.group }}");
+  assert.equal(execute.env.PARTITION, "hash:${{ matrix.shard }}/4");
 });
 
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
