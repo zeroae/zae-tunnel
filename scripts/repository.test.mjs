@@ -1912,12 +1912,12 @@ test("a release's checks build no dry run beside the release's own build", () =>
   );
 });
 
-test("before a release, the native crate's tests run on Windows, its tests of Windows among them", () => {
+test("before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
   const { jobs } = parse(read(".github/workflows/checks.yml"));
   const job = jobs["native-on-windows"];
   assert.ok(
     job,
-    "no job of the checks runs the native crate's tests on Windows",
+    "no job of the checks runs the native crate's tests of its files on Windows",
   );
   assert.equal(job["runs-on"], "windows-latest");
   const runs = job.steps.flatMap(({ run }) => run ?? []);
@@ -1929,6 +1929,14 @@ test("before a release, the native crate's tests run on Windows, its tests of Wi
   // (release.yml). A pull request does not start the job: this account cannot start a
   // GitHub-hosted runner for one (#180).
   assert.equal(release().jobs.checks.uses, "./.github/workflows/checks.yml");
+  assert.equal(
+    job["continue-on-error"],
+    undefined,
+    "a failure must stop the release",
+  );
+  for (const step of job.steps) {
+    assert.equal(step["continue-on-error"], undefined, JSON.stringify(step));
+  }
   const [tag] = releaseCalls("201");
   assert.equal(judge(job.if, tag), true);
   const pullRequest = {

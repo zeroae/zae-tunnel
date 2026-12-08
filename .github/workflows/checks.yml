@@ -162,9 +162,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/test-agent-install.sh
 
-  # The native crate's tests on Windows, where its tests of Windows are built: among them
-  # that a folder and what is in it are its user's alone (crates/zae-tunnel-native/src/
-  # files.rs). Only when the release calls these checks on its tag, so before anything is
+  # The native crate's tests of its files (`--features files`) on Windows, where its tests
+  # of Windows are built: among them that a folder and what is in it are its user's alone
+  # (crates/zae-tunnel-native/src/files.rs). Only when the release calls these checks on its tag, so before anything is
   # published (release.yml): this account cannot start a GitHub-hosted runner for a pull
   # request (#180). When it can, drop the `if`, and every pull request runs it. It keeps
   # no Rust cache, since a cache is saved on main alone, where it does not run.

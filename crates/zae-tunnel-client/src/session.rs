@@ -554,7 +554,7 @@ fn not_taken(error: CallError) -> Error {
 /// A test of this crate's own can have it read wrong, on its own thread. Nothing else can:
 /// that is compiled into those tests alone, and nothing of the crate's surface takes a
 /// clock, since what the clock reads decides whether a grant still holds (security review,
-/// docs/research/2026-12-08-security-review-before-the-first-release.md, finding 7).
+/// docs/research/2026-12-08-security-review-before-the-first-release.md, findings 7 and 8).
 fn clock() -> Result<UnixMillis, WrongClock> {
     #[cfg(test)]
     if let Some(wrong) = tests::WRONG_CLOCK.with_borrow(Clone::clone) {
