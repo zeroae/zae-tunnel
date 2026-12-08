@@ -47,6 +47,14 @@ def run(*command, cwd, env=ENV):
     return done.stdout
 
 
+def named(job, name):
+    """The step of the job with that name, from handbook.yml."""
+    for step in job["steps"]:
+        if step.get("name") == name:
+            return step
+    raise AssertionError(f"handbook.yml has no step named {name!r}")
+
+
 class Archive:
     """A throwaway repository with a copy of the checkout, and its origin."""
 
@@ -61,10 +69,8 @@ class Archive:
                           f'\tinsteadOf = https://github.com/{REPOSITORY}\n')
         self.env = {**ENV, "GIT_CONFIG_GLOBAL": str(config)}
         jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-        self.archive_step = next(step for step in jobs["archive"]["steps"]
-                                 if step.get("name") == "Add the handbook to the archive")
-        self.push_step = next(step for step in jobs["push"]["steps"]
-                              if step.get("name") == "Push the archive")
+        self.archive_step = named(jobs["archive"], "Add the handbook to the archive")
+        self.push_step = named(jobs["push"], "Push the archive")
         # The checkout as a commit would hold it, since the build reads files outside
         # docs/ too, such as the hooks that mkdocs.yml names.
         source = folder / "source"
@@ -81,9 +87,15 @@ class Archive:
         run("git", "push", "--quiet", str(self.origin), "main", cwd=source)
 
     def step(self, step, cwd, temp, **env):
-        """Runs a step's script as GitHub runs it, with the step's own variables."""
+        """Runs a step's script as GitHub runs it, with the step's own variables.
+
+        A variable that GitHub works out (`${{ ... }}`) is the caller's to give.
+        """
         given = {name: value for name, value in step.get("env", {}).items()
                  if "${{" not in str(value)}
+        missing = set(step.get("env", {})) - set(given) - set(env)
+        if missing:
+            raise AssertionError(f"{step['name']} needs {sorted(missing)} given")
         done = subprocess.run(
             ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]], cwd=cwd,
             env={**self.env, **given, **env, "RUNNER_TEMP": str(temp)},
@@ -101,12 +113,20 @@ class Archive:
         run("git", "clone", "--quiet", "--no-local", str(self.origin), str(clone),
             cwd=self.folder, env=self.env)
         self.step(self.archive_step, clone, temp, VERSION=version)
+        self.push(temp)
+        return temp / "handbook"
+
+    def push(self, temp):
+        """Runs the push job on the bundle that an archive job left in `temp`."""
         # As the artifact's download leaves it for the push job.
         (temp / "bundle").mkdir()
         (temp / "gh-pages.bundle").rename(temp / "bundle" / "gh-pages.bundle")
         self.step(self.push_step, temp, temp, GH_TOKEN="stand-in",
                   REPOSITORY=REPOSITORY)
-        return temp / "handbook"
+
+    def refs(self):
+        return run("git", "--git-dir", str(self.origin), "for-each-ref",
+                   "--format=%(refname)", cwd=self.folder).split()
 
     def main(self):
         """Adds main's handbook as a push to main does."""
@@ -207,6 +227,24 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
             archive.names(),
             {"1.0.1": ["1.0", "latest"], "1.0.0": [], "1.0.0-rc.1": [], "dev": []},
         )
+
+
+class ThePushWritesOnlyTheBranch(unittest.TestCase):
+    def test_a_bundle_whose_gh_pages_is_a_tag(self):
+        # The push job's token writes gh-pages and nothing else, whatever the archive
+        # job, which runs the checkout's code, put in the bundle (ADR 0008).
+        folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
+        self.addCleanup(shutil.rmtree, folder)
+        archive = Archive(folder)
+        temp = folder / "tagged"
+        run("git", "clone", "--quiet", "--no-local", str(archive.origin),
+            str(temp / "checkout"), cwd=folder, env=archive.env)
+        run("git", "tag", "gh-pages", cwd=temp / "checkout")
+        run("git", "bundle", "create", "--quiet", str(temp / "gh-pages.bundle"),
+            "refs/tags/gh-pages", cwd=temp / "checkout")
+        with self.assertRaises(AssertionError):
+            archive.push(temp)
+        self.assertEqual(archive.refs(), ["refs/heads/main"])
 
 
 if __name__ == "__main__":
