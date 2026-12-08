@@ -9,6 +9,15 @@ import { parse } from "yaml";
 const root = join(import.meta.dirname, "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
 
+/** The section of a page under its heading `## <heading>`, up to the next such heading. */
+const section = (page, heading) => {
+  const part = read(page)
+    .split(/^## /m)
+    .find((each) => each.startsWith(`${heading}\n`));
+  assert.ok(part, `${page} has no section ${heading}`);
+  return part;
+};
+
 test("the errors reference names every error the client has, and no other", () => {
   // Each name as the Rust client's `Error::name` gives it, which every client shares.
   // Every arm of its `match`, whatever its pattern: a unit variant, a tuple, a struct.
@@ -35,7 +44,7 @@ test("the errors reference names every error the client has, and no other", () =
  * The files of the tree, as git lists them: those it tracks, and those it would that are
  * not added yet, so that a new page or example is read before its first commit.
  */
-const tracked = () =>
+const treeFiles = () =>
   execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -88,19 +97,20 @@ const entryPages = (files) => [
 
 /**
  * Each fenced block of code of a page: its line, its language, the file its `title`
- * names, and its lines. A fence opens with three backticks or more, indented as a list
- * item's may be, and the block ends at a fence of as many or more.
+ * names, and its lines. A fence opens with three backticks or three tildes or more,
+ * indented as a list item's may be, and the block ends at a fence of as many or more of
+ * the same.
  */
 const blocks = (text) => {
   const found = [];
   const lines = text.split("\n");
   for (let at = 0; at < lines.length; at += 1) {
-    const open = /^\s*(`{3,})\s*([^\s`]*)(.*)$/.exec(lines[at]);
+    const open = /^\s*(`{3,}|~{3,})\s*([^\s`~]*)(.*)$/.exec(lines[at]);
     if (!open) continue;
     const [, fence, language, rest] = open;
+    const closing = new RegExp(`^\\s*\\${fence[0]}{${fence.length},}\\s*$`);
     const end = lines.findIndex(
-      (line, after) =>
-        after > at && new RegExp(`^\\s*\`{${fence.length},}\\s*$`).test(line),
+      (line, after) => after > at && closing.test(line),
     );
     assert.notEqual(end, -1, `the block at line ${at + 1} is never closed`);
     found.push({
@@ -138,7 +148,7 @@ const EXAMPLE_LANGUAGES = {
 };
 
 test("every block of example code names the example it is from, and is in it word for word", () => {
-  const files = tracked();
+  const files = treeFiles();
   const examples = new Set(
     files.filter((file) => file.startsWith("examples/")),
   );
@@ -190,12 +200,11 @@ test("the configuration reference names every environment variable of the top he
 
   // Each variable the page names is a heading of its own, as "### `ZAE_TUNNEL_BROWSER`",
   // in its section "Environment variables".
-  const page = read("docs/reference/config.md");
-  const section = page
-    .split(/^## /m)
-    .find((part) => part.startsWith("Environment variables\n"));
-  assert.ok(section, "the page has no section Environment variables");
-  const named = [...section.matchAll(/^### `(\w+)`$/gm)].map(
+  const variablesSection = section(
+    "docs/reference/config.md",
+    "Environment variables",
+  );
+  const named = [...variablesSection.matchAll(/^### `(\w+)`$/gm)].map(
     ([, name]) => name,
   );
   assert.deepEqual(named.toSorted(), variables.toSorted());
@@ -215,12 +224,10 @@ test("every page of the navigation has a row in the home page's table", () => {
   assert.ok(pages.length > 0, "the navigation names no page");
 
   // Each row of the table under "Where to start" links to one page, in its last cell.
-  const section = read("docs/index.md")
-    .split(/^## /m)
-    .find((part) => part.startsWith("Where to start\n"));
-  assert.ok(section, "the home page has no section Where to start");
   const rows = [
-    ...section.matchAll(/^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/gm),
+    ...section("docs/index.md", "Where to start").matchAll(
+      /^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/gm,
+    ),
   ].map(([, link]) => link);
   assert.deepEqual(
     pages.filter((page) => !rows.includes(page)),
