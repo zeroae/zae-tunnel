@@ -242,10 +242,11 @@ test("the walk to a first tunnel is the first page after the home page, in the n
     (entry) => Object.values(entry)[0],
   );
   assert.deepEqual([home, next], ["index.md", "try.md"]);
-  const [first] = section("docs/index.md", "Where to start")
-    .match(/^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/m)
-    .slice(1);
-  assert.equal(first, "try.md", "the home page's first link is not the walk");
+  const row = section("docs/index.md", "Where to start").match(
+    /^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/m,
+  );
+  assert.ok(row, "the home page's table has no row that ends with a link");
+  assert.equal(row[1], "try.md", "the home page's first link is not the walk");
 });
 
 test("the walk installs the program as the command-line page says, and shows the registration diagram", () => {
@@ -255,6 +256,35 @@ test("the walk installs the program as the command-line page says, and shows the
   assert.match(page, /\]\(command-line\.md#install\)/);
   // Both themes are held to it by scripts/diagrams.test.mjs, once the page shows one.
   assert.match(page, /\]\(assets\/diagrams\/registration(-dark)?\.svg#/);
+});
+
+test("the walk names the version the repository declares, and the pnpm it pins", () => {
+  // The version is declared once, in the root Cargo.toml, and pnpm's in package.json's
+  // `packageManager`: the walk's tarball and its `npx pnpm@` follow them.
+  const version = /^\[workspace\.package\][^[]*?^version = "([^"]+)"/ms.exec(
+    read("Cargo.toml"),
+  )?.[1];
+  assert.ok(version, "the root Cargo.toml declares no version");
+  const pnpm = JSON.parse(read("package.json")).packageManager.replace(
+    /^pnpm@/,
+    "",
+  );
+  const page = read("docs/try.md");
+  const tarballs = [...page.matchAll(/zeroae-zae-tunnel-cdk-([^\s`]+?)\.tgz/g)];
+  const pins = [...page.matchAll(/\bpnpm@([^\s`]+)/g)];
+  assert.ok(tarballs.length && pins.length, "the walk packs no construct");
+  for (const [shown, named] of tarballs)
+    assert.equal(
+      named,
+      version,
+      `the walk names ${shown}, not the declared version`,
+    );
+  for (const [shown, named] of pins)
+    assert.equal(
+      named,
+      pnpm,
+      `the walk runs ${shown}, not package.json's pnpm`,
+    );
 });
 
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
@@ -296,10 +326,18 @@ test("the header has zae-tunnel's mark and favicon, and the home page its wordma
     );
   }
 
-  // The home page's first line is its heading, the wordmark for each theme.
+  // The home page's first line is its heading, the wordmark for each theme. GitHub, which
+  // a reader of a checkout reads it on, prints an attribute list `{ ... }` as text.
   const heading = read("docs/index.md").split("\n")[0];
+  assert.doesNotMatch(
+    heading,
+    /\{[^}]*\}/,
+    `the home page's heading shows braces on GitHub: ${heading}`,
+  );
   const shown = [
-    ...heading.matchAll(/!\[[^\]]+\]\(([^)#\s]+)#gh-(light|dark)-mode-only\)/g),
+    ...heading.matchAll(
+      /(?:!\[[^\]]+\]\(|<img\b[^>]*\bsrc=")([^)"#\s]+)#gh-(light|dark)-mode-only/g,
+    ),
   ].map(([, path, theme]) => [theme, path]);
   assert.deepEqual(
     shown.map(([theme]) => theme),
@@ -332,18 +370,25 @@ const siteAddresses = (handbook) =>
     ),
   );
 
-/** A page's text with its fenced blocks and its spans of code taken out, which hold no link. */
+/**
+ * A page's text with its fenced blocks and its spans of code taken out, which hold no
+ * link. A span opens with a run of backticks and closes at the next run as long, within
+ * its paragraph, as CommonMark has it; an escaped backtick opens none.
+ */
 const prose = (text) => {
   const lines = text.split("\n");
   for (const block of blocks(text))
     lines.fill("", block.line - 1, block.line + block.lines.length + 1);
-  return lines.join("\n").replace(/`[^`\n]*`/g, "");
+  return lines
+    .join("\n")
+    .replace(/\\`/g, "")
+    .replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g, "");
 };
 
 /**
  * What is wrong with the links of the entry pages: each link to the site that names no
- * page of the handbook, whatever its anchor, and each relative link that names no file or
- * folder the tree has. `pages` holds each entry page's text by its path, `files` the
+ * page of the handbook, whatever its anchor, each relative link of a package's page, and
+ * each relative link of the root README that names no file or folder the tree has. `pages` holds each entry page's text by its path, `files` the
  * tree's files and `handbook` the handbook's pages, each by its path.
  */
 const entryLinkProblems = ({ pages, files, handbook }) => {
@@ -370,6 +415,14 @@ const entryLinkProblems = ({ pages, files, handbook }) => {
     for (const target of targets) {
       // A relative link: no scheme, not an anchor of the page itself.
       if (/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(target)) continue;
+      // A package's page is shown by its registry, which resolves no relative link: it
+      // links to the site (#190, decision 14). Only the root README is read on GitHub.
+      if (page !== "README.md") {
+        problems.push(
+          `${page}: ${target} is a relative link, which a registry does not resolve`,
+        );
+        continue;
+      }
       const path = posix
         .normalize(
           posix.join(
@@ -414,34 +467,51 @@ test("a link to the site that names no page, or a relative link to no file, is t
       handbook: ["docs/index.md", "docs/try.md", "docs/reference/index.md"],
     });
   // The site's own page, a page, a folder's index, with or without its last slash or an
-  // anchor; a file or a folder beside the page, or above it.
+  // anchor, and an anchor of the page itself.
   for (const fine of [
     `[home](${site}/)`,
     `[home](${site})`,
     `<${site}/try/#install>`,
     `[try](${site}/try)`,
     `[reference](${site}/reference/)`,
-    "[a](a.md#top)",
-    "[licence](../../LICENSE)",
-    '<img src="../../docs/try.md" alt="">',
-    "[docs](/docs/)",
     "[here](#install)",
     // In code, it is no link.
     "`[try](nowhere.md)`",
+    "``[try](nowhere.md) ` here``",
     "```\n[try](nowhere.md)\n```",
   ])
     assert.deepEqual(problems(fine), [], fine);
+  // On the root README, which GitHub shows, a file or a folder of the tree.
+  for (const fine of [
+    "[a](packages/p/a.md#top)",
+    "[licence](LICENSE)",
+    '<img src="docs/try.md" alt="">',
+    "[docs](/docs/)",
+  ])
+    assert.deepEqual(problems(fine, "README.md"), [], fine);
+  // A registry resolves no relative link on a package's page (decision 14).
+  assert.deepEqual(problems("[a](a.md#top)"), [
+    "packages/p/README.md: a.md#top is a relative link, which a registry does not resolve",
+  ]);
+  // An escaped backtick opens no span of code, so the link after it is checked.
+  assert.deepEqual(
+    problems(
+      "Quote with a \\` and see [setup](nowhere.md) and `cmd`.",
+      "README.md",
+    ),
+    ["README.md: nowhere.md names no file or folder the tree has"],
+  );
   assert.deepEqual(problems(`[try](${site}/0.1/try/)`), [
     `packages/p/README.md: ${site}/0.1/try/ names no page of the handbook`,
   ]);
   assert.deepEqual(problems(`[x](${site}/try.md)`), [
     `packages/p/README.md: ${site}/try.md names no page of the handbook`,
   ]);
-  assert.deepEqual(problems("[licence](LICENSE)"), [
-    "packages/p/README.md: LICENSE names no file or folder the tree has",
+  assert.deepEqual(problems("[licence](LICENCE)", "README.md"), [
+    "README.md: LICENCE names no file or folder the tree has",
   ]);
-  assert.deepEqual(problems("[out](../../../LICENSE)"), [
-    "packages/p/README.md: ../../../LICENSE names no file or folder the tree has",
+  assert.deepEqual(problems("[out](../LICENSE)", "README.md"), [
+    "README.md: ../LICENSE names no file or folder the tree has",
   ]);
   assert.deepEqual(problems('<source srcset="b.svg">', "README.md"), [
     "README.md: b.svg names no file or folder the tree has",

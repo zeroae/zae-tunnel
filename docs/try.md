@@ -29,10 +29,9 @@ gh repo clone zeroae/zae-tunnel
 cd zae-tunnel
 ```
 
-Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device. Until a release is made, that is from this checkout:
+Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device: until a release is made, it is built from this checkout. Then check it on each:
 
 ```sh
-cargo install --locked --path crates/zae-tunnel
 zae-tunnel --version
 ```
 
@@ -80,7 +79,7 @@ Deploy it. An account and region need CDK's own stack, `CDKToolkit`, before thei
 aws cloudformation describe-stacks --region us-east-1 --stack-name CDKToolkit --query "Stacks[0].StackStatus" --output text
 ```
 
-Where it says that the stack does not exist, make it with `npx cdk bootstrap`. Where the stack is there, leave it: `cdk bootstrap` would update it to the newest version that `cdk` knows, and in an account that limits IAM the update is refused. Then deploy:
+Where it says that the stack does not exist, make it with `npx cdk bootstrap`. Where the stack is there, leave it: `cdk bootstrap` would update it to the newest version that `cdk` knows, and in an account that limits IAM the update is refused ([measured on 2026-12-07](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md)). Then deploy:
 
 ```sh
 npx cdk deploy zae-tunnel-try
@@ -99,7 +98,7 @@ That URL is the one value you give the program. The steps below call it `<the br
 
 - `pnpm` stops before it builds: run it from the checkout's root. A build of the Lambda that stops on `clang` needs it installed.
 - `cdk` says that the environment has not been bootstrapped: run `npx cdk bootstrap`, in the same account and region.
-- `cdk bootstrap` was refused, and `CDKToolkit` is left as `UPDATE_ROLLBACK_FAILED`: finish its rollback, which leaves the resource it names as it was, as `aws cloudformation continue-update-rollback --region us-east-1 --stack-name CDKToolkit --resources-to-skip <the resource it names>`. The stack is then as it was before, and `cdk deploy` uses it.
+- `cdk bootstrap` was refused, and `CDKToolkit` is left as `UPDATE_ROLLBACK_FAILED`: finish its rollback, which leaves the resource it names as it was, with your region in place of `us-east-1`, as `aws cloudformation continue-update-rollback --region us-east-1 --stack-name CDKToolkit --resources-to-skip <the resource it names>`. The stack is then as it was before, and `cdk deploy` uses it.
 - `cdk` cannot find credentials, or they have expired: sign in to AWS again, as you do for `aws`.
 - CloudFormation refuses to create a role: your account limits IAM; set the names and the boundary as above.
 - CloudFormation says that a resource named `zae-tunnel-try` exists: another deployment of the id `try` is in the account and region. Pick another id in `app.ts`.
@@ -258,7 +257,7 @@ Since the deployment is disposable, its deletion takes everything the construct 
 What may stay behind:
 
 - **The signing key.** AWS waits 30 days before it deletes a KMS key, at no charge.
-- **A managed node of a tunnel that was not deleted**, as when `delete` failed or the stack went first. It stays in Systems Manager's list of managed nodes, with the tag `zae-tunnel-deployment` and the value `try`. Find it, and deregister it:
+- **A managed node of a tunnel that was not deleted**, as when `delete` failed or the stack went first. It stays in Systems Manager's list of managed nodes, with the tag `zae-tunnel-deployment` and the value `try`. Find it, and deregister it, with your region in place of `us-east-1`:
 
   ```sh
   aws ssm describe-instance-information --region us-east-1 --filters Key=tag:zae-tunnel-deployment,Values=try --query "InstanceInformationList[].InstanceId" --output text
