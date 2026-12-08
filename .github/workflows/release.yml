@@ -1,0 +1,40 @@
+name: Release
+
+# A `v*` tag releases everything at the one version that the root Cargo.toml declares
+# (#91; spec #51, decisions 77 and 78). While the repository is private, nothing goes to
+# a public registry: the program's binaries and the Python wheels go to a private GitHub
+# release, and the two npm packages to GitHub Packages.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # A tag of another version stops the release before anything is built.
+  version:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-version-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh sed
+      - id: version
+        run: scripts/ci/release-version.sh "$GITHUB_REF_NAME"
+
+  # Every check a pull request runs, on the tag, which may be on any commit.
+  checks:
+    needs: version
+    uses: ./.github/workflows/checks.yml
+
+  # What the release publishes, built with no token (release-build.yml).
+  build:
+    needs: version
+    uses: ./.github/workflows/release-build.yml
+    with:
+      call: release
+      targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'

@@ -446,13 +446,18 @@ test("no check on a pull request can hold a credential", () => {
   }
 });
 
-const uses = (job) => job.steps.flatMap(({ uses }) => uses ?? []);
+const uses = (job) => (job.steps ?? []).flatMap(({ uses }) => uses ?? []);
 
-test("every action a workflow uses is pinned by its commit", () => {
+test("every action a workflow uses is pinned by its commit, and every workflow a job calls is one of ours", () => {
   for (const name of workflows) {
     const { jobs } = parse(read(`.github/workflows/${name}`));
     for (const action of Object.values(jobs).flatMap(uses)) {
       assert.match(action, /^[\w./-]+@[0-9a-f]{40}$/, name);
+    }
+    // A workflow of ours, at the caller's own commit.
+    for (const job of Object.values(jobs).filter((job) => job.uses)) {
+      assert.match(job.uses, /^\.\/\.github\/workflows\/[\w-]+\.yml$/, name);
+      assert.equal(job.steps, undefined, name);
     }
   }
 });
@@ -820,7 +825,7 @@ test("a pull request runs the Python package's tests", () => {
 
   assert.ok("pull_request" in on);
   const steps = Object.values(jobs).flatMap((job) =>
-    job.steps.flatMap(({ run }) => run ?? []),
+    (job.steps ?? []).flatMap(({ run }) => run ?? []),
   );
   assert.ok(steps.includes("scripts/test-python.sh"), "no job runs them");
 });
@@ -1126,4 +1131,198 @@ test("the examples archive contains the programs each list runs", (t) => {
         : [...files, ...packages.map((name) => `${name}/`)],
     );
   }
+});
+
+// The release (#91): a `v*` tag of the declared version releases everything at it.
+const release = () => parse(read(".github/workflows/release.yml"));
+
+// The jobs that a job of a workflow waits for, however far back.
+function before(jobs, name) {
+  const needs = [jobs[name].needs ?? []].flat();
+  return new Set([
+    ...needs,
+    ...needs.flatMap((need) => [...before(jobs, need)]),
+  ]);
+}
+
+test("a v* tag of the declared version starts the release, and another tag stops it", (t) => {
+  const { on, jobs } = release();
+  assert.deepEqual(on, { push: { tags: ["v*"] } });
+
+  const step = jobs.version.steps.find(({ run }) =>
+    run?.startsWith("scripts/ci/release-version.sh"),
+  );
+  assert.equal(step.run, 'scripts/ci/release-version.sh "$GITHUB_REF_NAME"');
+  assert.equal(
+    jobs.version.outputs.version,
+    "${{ steps.version.outputs.version }}",
+  );
+  assert.equal(step.id, "version");
+  // Nothing starts before the tag is checked.
+  for (const name of Object.keys(jobs).filter((name) => name !== "version")) {
+    assert.ok(before(jobs, name).has("version"), name);
+  }
+
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-version-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const check = (tag) => {
+    const output = join(folder, "output");
+    writeFileSync(output, "");
+    const bash = spawnSync(join(root, "scripts/ci/release-version.sh"), [tag], {
+      cwd: root,
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+      encoding: "utf8",
+    });
+    return { ...bash, written: readFileSync(output, "utf8") };
+  };
+  const matching = check(`v${declaredVersion}`);
+  assert.equal(matching.status, 0, matching.stderr);
+  assert.equal(matching.written, `version=${declaredVersion}\n`);
+  for (const tag of [
+    "v9.9.9",
+    declaredVersion,
+    `v${declaredVersion}-rc.1`,
+    `v${declaredVersion}.1`,
+    `vv${declaredVersion}`,
+  ]) {
+    const mismatch = check(tag);
+    assert.equal(mismatch.status, 1, tag);
+    assert.match(
+      mismatch.stdout,
+      new RegExp(
+        `^::error::.*${tag.replaceAll(".", "\\.")}.*${declaredVersion.replaceAll(".", "\\.")}`,
+      ),
+    );
+    assert.equal(mismatch.written, "", tag);
+  }
+});
+
+const releaseBuild = () => parse(read(".github/workflows/release-build.yml"));
+// The platforms of the program and the wheel (spec #51, decision 79).
+const PLATFORMS = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+];
+
+test("the release builds the program and the Python wheel for four platforms, and the npm packages with the broker's Lambda built for arm64", () => {
+  const { build } = release().jobs;
+  assert.equal(build.uses, "./.github/workflows/release-build.yml");
+  assert.equal(build.needs, "version");
+  assert.equal(build.with.call, "release");
+  assert.deepEqual(JSON.parse(build.with.targets), PLATFORMS);
+
+  const { on, permissions, jobs } = releaseBuild();
+  assert.deepEqual(Object.keys(on), ["workflow_call"]);
+  assert.deepEqual(Object.keys(on.workflow_call.inputs), ["call", "targets"]);
+  assert.deepEqual(permissions, { contents: "read" });
+
+  // Each platform on a machine of its own kind, which builds for itself.
+  const { program, packages } = jobs;
+  assert.equal(
+    program.strategy.matrix.target,
+    "${{ fromJSON(inputs.targets) }}",
+  );
+  assert.equal(program.strategy["fail-fast"], false);
+  for (const [target, machine] of [
+    ["x86_64-pc-windows-msvc", "'windows-latest'"],
+    ["aarch64-apple-darwin", "'macos-latest'"],
+  ]) {
+    const kind = target.split("-")[1] === "pc" ? "windows" : "apple";
+    assert.ok(
+      program["runs-on"].startsWith("${{ ") &&
+        program["runs-on"].includes(
+          `contains(matrix.target, '${kind}') && ${machine}`,
+        ),
+      target,
+    );
+  }
+  // Linux on our runners, x64 or arm64 as the target is, with the call in the job's
+  // label, since two calls in one run would otherwise give two jobs one label.
+  assert.match(
+    program["runs-on"],
+    /"\{3\}","ci-job-\{0\}-\{1\}-program-\{2\}-\{4\}"\]', github\.run_id, github\.run_attempt, strategy\.job-index, startsWith\(matrix\.target, 'x86_64'\) && 'x64' \|\| 'arm64', inputs\.call\)\)/,
+  );
+  const built = program.steps.find(({ run }) =>
+    run?.startsWith("scripts/ci/release-program.sh"),
+  );
+  assert.equal(
+    built.run,
+    'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"',
+  );
+  assert.deepEqual(built.env, { TARGET: "${{ matrix.target }}" });
+  const kept = (job) =>
+    job.steps
+      .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with);
+  assert.deepEqual(kept(program), [
+    {
+      name: "${{ inputs.call }}-program-${{ matrix.target }}",
+      path: "${{ runner.temp }}/release/",
+      "if-no-files-found": "error",
+    },
+  ]);
+
+  // The two npm packages, packed with the declared version, and the real deployment's
+  // assembly from the same build of the broker's Lambda, on arm64 Linux, which builds
+  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
+  assert.match(
+    packages["runs-on"],
+    /"arm64","ci-job-\{0\}-\{1\}-packages-\{2\}-\{3\}"\]'.*inputs\.call\)\)/,
+  );
+  const runs = packages.steps.flatMap(({ run }) => run ?? []);
+  const synth = runs.indexOf(
+    "pnpm --filter ./infra run cdk synth zae-tunnel-real --quiet",
+  );
+  const pack = runs.indexOf(
+    'pnpm --filter @zeroae/zae-tunnel --filter @zeroae/zae-tunnel-cdk pack --pack-destination "$RUNNER_TEMP/npm"',
+  );
+  assert.ok(
+    runs.indexOf("pnpm --filter '@zeroae/zae-tunnel-infra...' run build") <
+      synth,
+  );
+  assert.ok(
+    synth !== -1 && synth < pack,
+    "no synth of the real deployment before the packing",
+  );
+  assert.deepEqual(kept(packages), [
+    {
+      name: "${{ inputs.call }}-npm",
+      path: "${{ runner.temp }}/npm/",
+      "if-no-files-found": "error",
+    },
+    {
+      name: "${{ inputs.call }}-assembly",
+      path: "infra/cdk.out\npackages/zae-tunnel-cdk/dist/broker.zip\n",
+      "if-no-files-found": "error",
+    },
+  ]);
+});
+
+test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in checks.on);
+  const dryRun = checks.jobs["release-build"];
+  assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
+  assert.equal(dryRun.if, undefined);
+  assert.equal(dryRun.with.call, "dry-run");
+  // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
+  // pull request (#180). The release builds them.
+  assert.deepEqual(
+    JSON.parse(dryRun.with.targets),
+    PLATFORMS.filter((target) => target.includes("-linux-")),
+  );
+  // Whatever calls the build may hold no credential, as a pull request's checks do.
+  const callers = callersOf("release-build.yml").map(
+    (text) => parse(text).name,
+  );
+  assert.deepEqual(callers.sort(), ["Checks", "Release"]);
+  assert.deepEqual(
+    credentialProblems(
+      read(".github/workflows/release-build.yml"),
+      callersOf("release-build.yml"),
+    ),
+    [],
+  );
 });
