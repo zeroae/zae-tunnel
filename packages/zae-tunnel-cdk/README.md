@@ -13,13 +13,13 @@ The broker's URL is the one value a client is given. The rest it reads from the 
 
 ## The deployment's id
 
-The construct's id (`home` above), in lower case, is the deployment's id. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy. The id is in the name of everything the construct creates, `zae-tunnel-home`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens, without `aws`, `amazon` or `cognito` in it.
+The construct's id (`home` above), in lower case, is the deployment's id. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy. The id is in the name of everything the construct creates, `zae-tunnel-home`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens, with `aws`, `amazon` and `cognito` reserved when using the default user pool.
 
 CloudFormation names the roles and policies, after the stack and the construct's id, unless you give a format. It tags no policy, app client or route.
 
 ## What it creates
 
-- A Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of `pageRedirects` is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
+- By default, a Cognito user pool on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of `pageRedirects` is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: add each person to the pool `zae-tunnel-<id>` yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user`.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda behind it with its log group. Logs are kept for a month.
 - A DynamoDB table, and the KMS key that signs grants (about $1 a month, the only fixed cost).
 - The broker's role, which is the Lambda's own: in AWS's permissions it may start sessions only to this deployment's nodes and only with the `Port` session document the construct creates. It may end only the sessions it started itself, deregister only this deployment's nodes, and sign with the one key. It may create only activations that carry this deployment's tag. AWS lets nobody limit a role to some activations or nodes when it lists them or deletes the former, so it may list and delete any of the region's activations and list its managed nodes; the broker deletes only activations with its deployment's tag.
@@ -27,7 +27,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 It creates no bucket and no network.
 
-For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name.
+For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the broker's owner identifier, and `zae-tunnel-tunnel`, the tunnel's name.
 
 Once its device is online, a tunnel's agent reports the tunnel's public key and the protocols it can encrypt a session with. API Gateway takes the signature of anybody in the account who may invoke the route, so the broker checks who it is. It takes a report only from a node of its own node role, and only for the tunnel which that node registered: the node's activation, as Systems Manager lists it, is the one that the broker made for the tunnel. From then on the record holds the node. The tags prove nothing, since an earlier tunnel of the same name has the same ones and people of the account can change them. Systems Manager lists a new node after its first heartbeat, and some time later, so an agent tries again.
 
@@ -58,6 +58,7 @@ All are optional.
 | `sessionStartLimit`           | How many sessions an owner starts in a day: 200, or up to 5000                      |
 | `deploymentSessionStartLimit` | How many sessions the deployment starts in a day: 1000, or up to 5000               |
 | `grantLife`                   | How long a grant lives: an hour, or less in whole minutes                           |
+| `oidc`                        | Existing OpenID provider for the native CLI, as described below                     |
 | `signInLife`                  | How long a person's sign-in lasts: 30 days, or from an hour to 3650 days            |
 | `lowestAgentVersion`          | The lowest version of the agent it accepts, as `0.1.0`: what this release needs     |
 | `disposable`                  | `true` for a deployment meant to be thrown away                                     |
@@ -96,7 +97,7 @@ new ARecord(stack, "Record", {
 });
 ```
 
-AWS's own address for the broker stays open too, so a domain added later strands nobody who was given that one. A token for any of the addresses is taken at all of them, and a domain that is removed takes its tokens with it. Sign-in stays on Cognito's own address.
+AWS's own address for the broker stays open too, so a domain added later strands nobody who was given that one. A token for any of the addresses is taken at all of them, and a domain that is removed takes its tokens with it. With the default provider, sign-in stays on Cognito's own address.
 
 ### Pages
 
@@ -113,3 +114,51 @@ A table that stays keeps its name, so **the same deployment id cannot be deploye
 `disposable: true` switches all of that off: the stack's deletion takes everything. AWS keeps the deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it and deploy before you delete the stack.
 
 When the first deploy of a protected deployment fails, CloudFormation may not be able to delete the protected table and pool. They are empty: turn off their deletion protection and delete them, delete the stack, and deploy again.
+
+## Use an existing OpenID provider
+
+This prototype connects the native CLI and broker to an existing authorization server. The broker creates zero Cognito resources in this mode. The example uses a Keycloak realm already operated at `https://id.example.com/realms/work` and a broker reachable at `https://tunnel.example.com`. Build the CLI and construct from this checkout and use the local construct package in your CDK app. From the repository root on a POSIX shell:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @zeroae/zae-tunnel-cdk run build
+cargo build --locked -p zae-tunnel
+export PATH="$PWD/target/debug:$PATH"
+```
+
+On a new deployment, configure the broker domain and DNS as in **Domain names**, or substitute the generated API origin throughout.
+
+```ts
+const broker = new Broker(stack, "work", {
+  domains: [{ domainName: "tunnel.example.com", certificate }],
+  oidc: {
+    issuer: "https://id.example.com/realms/work",
+    clientId: "zae-tunnel-cli",
+    scope: "tunnels",
+    claims: {
+      subject: "sub",
+      client: "azp",
+      tokenKind: "typ",
+      accessValue: "Bearer",
+    },
+  },
+});
+```
+
+1. In the existing realm, register the OpenID Connect client `zae-tunnel-cli`. Enable Standard Flow and S256 PKCE. Turn client authentication, direct access grants, service accounts, implicit flow and token exchange off. Allow the intended users to sign in. Register the native redirect `http://127.0.0.1/oidc/callback`. The CLI listens on a dynamically allocated port. Keep the issuer parameter enabled in authorization responses. [Keycloak client configuration](https://www.keycloak.org/docs/latest/server_admin/index.html#assembly-managing-clients_server_administration_guide) and [loopback matching](https://github.com/keycloak/keycloak/blob/main/services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java).
+2. Give the client an optional client scope named `tunnels` with **Include in token scope** enabled. Add an **Audience** mapper to that scope, set **Included Custom Audience** to the exact origin `https://tunnel.example.com`, and add it to the access token only. Remove any mapper on this client that adds other audiences, including the default roles scope's Audience Resolve if applicable. Use **Client scopes → Evaluate** with an intended user and this scope. The access token must have RS256, a single string `aud` equal to the origin, `scope` containing `tunnels`, `azp=zae-tunnel-cli`, `typ=Bearer`, and a stable lower-case UUID in `sub`. The signing key must be public in the realm JWKS. [Keycloak audience mappers](https://www.keycloak.org/docs/latest/server_admin/index.html#_audience).
+3. Synthesize and deploy this construct using your normal CDK workflow. The external provider configuration belongs to the operator. The CLI reads the broker's public document and fetches `<issuer>/.well-known/openid-configuration` directly. API Gateway uses the same configured issuer and accepts the broker's own origins as audiences. [OpenID discovery](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest) and [API Gateway JWT verification](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html).
+4. With the CLI from this branch, sign in through the browser. `whoami` prints the mapped subject. `list` makes an authenticated broker request even for an owner with no tunnels.
+
+```sh
+zae-tunnel auth login tunnel.example.com
+zae-tunnel auth whoami
+zae-tunnel list tunnel.example.com
+zae-tunnel auth logout tunnel.example.com
+```
+
+**Provider requirements.** The CLI uses authorization code with S256 PKCE, a public client, a loopback redirect, and an exact `iss` in the browser callback (RFC 9207). Discovery must advertise response type `code` and challenge method `S256`. Endpoints must use HTTPS at or below the issuer's path on its origin, without query parameters or fragments. The authorization request carries `openid` and the API scope, plus the broker origin as `resource`. The provider may bind this audience through a fixed mapper or RFC 8707. With a fixed mapper, sign in using exactly that broker origin. Tokens returned on code exchange and refresh must be signed RS256 bearer access tokens with `kid`, `exp`, the exact issuer, a single string audience and a space-delimited `scope`. The code exchange must give a refresh token using the requested scopes. Local sign-out revokes it using public-client RFC 7009 revocation and leaves the provider's browser SSO session active. A missing or unavailable revocation endpoint is reported at sign-out. Opaque tokens, array audiences, nested claim mappings and the bundled browser-page sign-in are outside this prototype.
+
+**Ownership.** Map only provider-controlled top-level string claims. The subject must be an immutable, unique, never-reassigned nonzero UUID in canonical lower-case form. A provider with opaque user IDs needs a separate immutable UUID claim. The token-kind value must identify access tokens exclusively. The broker hashes the issuer, subject claim name and subject into a separate external owner namespace. Changing issuer or subject mapping creates different owners. Existing Cognito tunnels retain their original owners. Plan a separate deployment or explicit ownership migration before changing a populated stack's authentication mode.
+
+The integration tests use a loopback provider fixture and the repository's AWS emulator. Vendor and live API Gateway interoperability are unverified, including Keycloak, PingFederate and Okta.

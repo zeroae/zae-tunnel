@@ -6,7 +6,8 @@ use lambda_http::{
 };
 use zae_tunnel_types::Owner;
 
-use crate::answer::Refusal;
+use crate::{SignIn, answer::Refusal};
+use sha2::{Digest, Sha256};
 
 /// The URL the broker was asked at, as API Gateway says and no header does.
 pub(crate) fn address(request: &Request) -> Option<String> {
@@ -30,11 +31,38 @@ impl Caller {
     /// The caller, from nothing that the caller sends. API Gateway has checked whom the
     /// token is for, and not whom it was given to: it looks at that only in a token
     /// that names no audience.
-    pub(crate) fn of(request: &Request, client_id: &str) -> Result<Caller, Refusal> {
+    pub(crate) fn of(request: &Request, settings: &SignIn) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
-        let claim = |name| token.and_then(|token| token.claims.get(name));
-        let ours = claim("client_id").is_some_and(|id| id == client_id)
+        let claim = |name: &str| token.and_then(|token| token.claims.get(name));
+        if let crate::Provider::Oidc(mapping) = &settings.provider {
+            let claim = |name: &str| claim(name).map(String::as_str);
+            // API Gateway checks expiration. Require the claim even for a provider
+            // whose other JWTs can omit it.
+            if claim("exp").and_then(|s| s.parse::<u64>().ok()).is_none()
+                || claim("iss") != Some(settings.issuer.as_str())
+                || !settings
+                    .addresses
+                    .iter()
+                    .any(|url| Some(url.as_str()) == claim("aud"))
+                || !claim("scope").is_some_and(|s| s.split(' ').any(|s| s == settings.scope))
+            {
+                return Err(Refusal::SignInNeeded);
+            }
+            let subject = mapping
+                .subject(claim, &settings.client_id)
+                .ok_or(Refusal::SignInNeeded)?;
+            // The same subject in a new realm or in a different claim is a different owner.
+            let mut hash = Sha256::new();
+            for part in [&settings.issuer, &mapping.subject, subject] {
+                hash.update(part.as_bytes());
+                hash.update([0]);
+            }
+            return Ok(Caller {
+                owner: Owner::oidc(&hash.finalize().into()),
+            });
+        }
+        let ours = claim("client_id").is_some_and(|id| id == &settings.client_id)
             && claim("token_use").is_some_and(|access| access == "access");
         let id = claim("sub").filter(|_| ours);
         match id {

@@ -5,7 +5,9 @@
 mod asked;
 mod code;
 mod name;
+mod oidc;
 mod record;
+pub use oidc::OidcClaims;
 mod report;
 mod service;
 mod session;

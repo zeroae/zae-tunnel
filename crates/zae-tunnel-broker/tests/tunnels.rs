@@ -879,3 +879,70 @@ async fn a_name_that_is_not_a_tunnels_is_refused() {
     }
     assert_eq!(deployment.query(ALICE).await.count(), 0);
 }
+
+#[tokio::test]
+async fn oidc_routes_use_only_the_mapped_owner_in_the_verified_context() {
+    let mut deployment = Deployment::new().await;
+    let settings = |issuer: &str| {
+        let mut settings = gateway::sign_in();
+        settings.issuer = issuer.into();
+        settings.scope = "tunnels".into();
+        settings.provider = zae_tunnel_broker::Provider::Oidc(
+            serde_json::from_value(json!({
+                "subject":"uid","client":"azp","tokenKind":"typ","accessValue":"Bearer"
+            }))
+            .unwrap(),
+        );
+        settings
+    };
+    deployment.use_provider(settings("https://id.example/realm"));
+
+    let base = |method: &str, subject: &str| {
+        let mut request = event("ignored", method, "/tunnels", r#"{"name":"home"}"#);
+        request["requestContext"]["authorizer"]["jwt"]["claims"] = json!({
+            "iss": "https://id.example/realm", "aud": "https://broker.example",
+            "exp": "4102444800", "scope": "openid tunnels", "azp": "the-client", "typ":"Bearer", "uid": subject
+        });
+        request
+    };
+    assert_eq!(deployment.event(&base("POST", ALICE)).await.status, 201);
+    assert_eq!(
+        deployment.event(&base("GET", ALICE)).await.body["tunnels"][0]["name"],
+        "home"
+    );
+    assert_eq!(
+        deployment.event(&base("GET", BOB)).await.body["tunnels"],
+        json!([])
+    );
+
+    for (name, value) in [
+        ("iss", "https://another.example"),
+        ("aud", "the-client"),
+        ("scope", "tunnels-read"),
+        ("azp", "other"),
+        ("typ", "ID"),
+        ("uid", "../user"),
+        ("exp", ""),
+    ] {
+        let mut request = base("GET", ALICE);
+        request["requestContext"]["authorizer"]["jwt"]["claims"][name] = json!(value);
+        assert_eq!(deployment.event(&request).await.status, 401, "{name}");
+    }
+    let mut request = base("GET", ALICE);
+    request["headers"]["authorization"] = json!("Bearer fake");
+    request["headers"]["uid"] = json!(ALICE);
+    request["requestContext"]
+        .as_object_mut()
+        .unwrap()
+        .remove("authorizer");
+    assert_eq!(deployment.event(&request).await.status, 401);
+
+    // Reconfiguring the same table for another issuer preserves the original owner's records.
+    let other = "https://id.example/another-realm";
+    deployment.use_provider(settings(other));
+    let mut request = base("GET", ALICE);
+    request["requestContext"]["authorizer"]["jwt"]["claims"]["iss"] = json!(other);
+    assert_eq!(deployment.event(&request).await.body["tunnels"], json!([]));
+    deployment.use_provider(gateway::sign_in());
+    assert!(deployment.list(ALICE).await.is_empty());
+}

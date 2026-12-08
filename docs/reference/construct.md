@@ -21,11 +21,11 @@ The broker's Lambda is in the package, ready built.
 
 ## The deployment's id
 
-The construct's id, in lower case, is the deployment's id. It is in the name of everything the construct creates, `zae-tunnel-<id>`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens between them, without `aws`, `amazon` or `cognito` in it. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy.
+The construct's id, in lower case, is the deployment's id. It is in the name of everything the construct creates, `zae-tunnel-<id>`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens between them, with `aws`, `amazon` and `cognito` reserved when using the default user pool. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy.
 
 ## What it creates
 
-- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login, a public app client, and a resource server for each of the broker's addresses. Nobody signs up: you add each person to the pool yourself.
+- With the default sign-in provider, a Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login, a public app client, and a resource server for each of the broker's addresses. Nobody signs up: you add each person to the pool yourself.
 - An HTTP API that checks the caller's token, and the broker's Lambda, `zae-tunnel-<id>-broker`, behind it, with its log group, which keeps logs for a month.
 - A DynamoDB table, `zae-tunnel-<id>`, with an index `ids`.
 - A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost.
@@ -37,6 +37,10 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 ## Settings
 
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
+
+### `oidc`
+
+Use an existing OpenID Connect provider for native CLI sign-in. Supply its HTTPS `issuer`, public `clientId`, API `scope` and explicit `claims` mapping. The audience is the broker origin the person signs in to. The provider controls its users, redirects and session lifetime. The default is a deployment-owned Cognito user pool. The [construct README](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/README.md#use-an-existing-openid-provider) gives a Keycloak setup, CLI commands and the supported token profile.
 
 ### `domains`
 

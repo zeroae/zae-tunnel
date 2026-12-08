@@ -14,6 +14,12 @@ use crate::{Asked, ServiceName, Services, SessionId, TunnelId, TunnelName, servi
 pub struct Owner(String);
 
 impl Owner {
+    /// A person identified by the digest of their external issuer, claim name and subject.
+    pub fn oidc(digest: &[u8; 32]) -> Owner {
+        use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+        Owner(format!("oidc:{}", BASE64_URL_SAFE_NO_PAD.encode(digest)))
+    }
+
     /// A person, by their Cognito user id.
     pub fn user(id: &str) -> Owner {
         Owner(format!("user:{id}"))

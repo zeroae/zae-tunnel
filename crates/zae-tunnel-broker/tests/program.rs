@@ -115,6 +115,10 @@ fn lambda(program: &mut Command, api: &str) {
 
 /// Runs the program with the event and returns what it answers.
 async fn invoke(event: Value) -> Value {
+    invoke_with(event, |_| {}).await
+}
+
+async fn invoke_with(event: Value, configure: impl FnOnce(&mut Command)) -> Value {
     let (answers, mut answered) = mpsc::unbounded_channel();
     let api = Router::new()
         .route("/2018-06-01/runtime/invocation/next", get(next))
@@ -127,6 +131,7 @@ async fn invoke(event: Value) -> Value {
     let mut program = Command::new(PROGRAM);
     lambda(&mut program, &address);
     program.envs(SETTINGS);
+    configure(&mut program);
     let _running = Running(program.spawn().unwrap());
     let answer = timeout(Duration::from_secs(30), answered.recv()).await;
     answer.expect("the program answered nothing").unwrap()
@@ -267,4 +272,26 @@ fn the_lambda_stops_at_its_start_when_a_setting_is_missing() {
         let stderr = String::from_utf8_lossy(&stderr);
         assert!(stderr.contains(missing), "{stderr}");
     }
+}
+
+#[tokio::test]
+async fn oidc_lambda_serves_the_configured_issuer_and_mapping_without_pool_settings() {
+    let mapping = json!({"subject":"sub","client":"azp","tokenKind":"typ","accessValue":"Bearer"});
+    let answer = invoke_with(event("GET", "/.well-known/zae-tunnel"), |program| {
+        program
+            .env_remove("ZAE_TUNNEL_SIGNED_OUT")
+            .env_remove("ZAE_TUNNEL_SIGN_IN_ADDRESS")
+            .env("ZAE_TUNNEL_OIDC_CLAIMS", mapping.to_string())
+            .env("ZAE_TUNNEL_ISSUER", "https://id.example/realms/work")
+            .env("ZAE_TUNNEL_SCOPE", "tunnels");
+    })
+    .await;
+    assert_eq!(answer["statusCode"], 200);
+    let document: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        document["oidc"],
+        json!({"issuer": "https://id.example/realms/work", "claims": mapping})
+    );
+    assert_eq!(document["scope"], "tunnels");
+    assert!(document.get("authorization_server").is_none());
 }
