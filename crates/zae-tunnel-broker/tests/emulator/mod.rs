@@ -196,6 +196,15 @@ pub struct Deployment {
 }
 
 impl Deployment {
+    pub fn use_provider(&mut self, sign_in: zae_tunnel_broker::SignIn) {
+        self.broker = Broker::new(
+            sign_in,
+            "the-build".into(),
+            &self.config,
+            self.settings.clone(),
+        );
+    }
+
     pub async fn new() -> Deployment {
         let emulator = Emulator::shared();
         let clock = Clock::default();

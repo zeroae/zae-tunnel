@@ -36,8 +36,43 @@ export interface BrokerDomain {
   readonly certificate: acm.ICertificate;
 }
 
+/** Top-level string claims in an external provider's signed access token. */
+export interface OidcClaims {
+  /** Immutable, unique, never reassigned user UUID. */
+  readonly subject: string;
+  /** Claim naming the public client that obtained the token. */
+  readonly client: string;
+  /** Provider-controlled claim distinguishing access tokens from ID tokens. */
+  readonly tokenKind: string;
+  /** Exact value of tokenKind in an access token. */
+  readonly accessValue: string;
+}
+
+/** An existing provider with an OpenID Connect discovery document. */
+export interface OidcProvider {
+  /** Exact HTTPS issuer of this realm or authorization server. */
+  readonly issuer: string;
+  /** Public native client registered at the provider. */
+  readonly clientId: string;
+  /** One API permission emitted in the access token's scope. */
+  readonly scope: string;
+  /** How to identify the caller of a protected route. */
+  readonly claims: OidcClaims;
+}
+
+interface SignInSettings {
+  issuer: string;
+  clientId: string;
+  scope: string;
+  authorizationScopes: string[];
+  environment: Record<string, string>;
+}
+
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
+  /** Use an existing OpenID provider. By default the construct creates a Cognito user pool. */
+  readonly oidc?: OidcProvider;
+
   /**
    * The format of the names of the roles the construct creates, with the
    * construct's own name for the role in place of `{name}`: `PowerUserPB-{name}`.
@@ -222,7 +257,7 @@ export class Broker extends Construct {
   constructor(scope: Construct, id: string, props: BrokerProps = {}) {
     super(scope, id);
 
-    const deployment = deploymentId(id);
+    const deployment = deploymentId(id, props.oidc === undefined);
     const name = `zae-tunnel-${deployment}`;
     Tags.of(this).add(DEPLOYMENT_TAG, deployment);
 
@@ -242,7 +277,10 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
+    const signIn =
+      props.oidc === undefined
+        ? this.signIn(name, addresses, props, keep, removalPolicy)
+        : externalProvider(props.oidc, props);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -443,11 +481,10 @@ export class Broker extends Construct {
           .update(readFileSync(program))
           .digest("hex"),
         ZAE_TUNNEL_ISSUER: signIn.issuer,
-        ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
+        ...signIn.environment,
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
         ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
         ZAE_TUNNEL_SCOPE: signIn.scope,
-        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -504,9 +541,7 @@ export class Broker extends Construct {
         jwtAudience: addresses,
       }),
       // One of them will do.
-      defaultAuthorizationScopes: addresses.map(
-        (address) => `${address}/${signIn.scope}`,
-      ),
+      defaultAuthorizationScopes: signIn.authorizationScopes,
       corsPreflight: origins.length
         ? {
             allowOrigins: origins,
@@ -572,7 +607,7 @@ export class Broker extends Construct {
     props: BrokerProps,
     keep: boolean,
     removalPolicy: RemovalPolicy,
-  ) {
+  ): SignInSettings {
     const userPool = new cognito.UserPool(this, "UserPool", {
       userPoolName: name,
       selfSignUpEnabled: false,
@@ -653,7 +688,13 @@ export class Broker extends Construct {
     branding.node.addDependency(domain);
     return {
       issuer: userPool.userPoolProviderUrl,
-      address: domain.baseUrl(),
+      authorizationScopes: addresses.map(
+        (address) => `${address}/${brokerScope.scopeName}`,
+      ),
+      environment: {
+        ZAE_TUNNEL_SIGN_IN_ADDRESS: domain.baseUrl(),
+        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
+      },
       clientId: client.userPoolClientId,
       scope: brokerScope.scopeName,
     };
@@ -699,8 +740,71 @@ class Roles {
   }
 }
 
+function externalProvider(
+  provider: OidcProvider,
+  props: BrokerProps,
+): SignInSettings {
+  if (props.signInLife || props.pageRedirects) {
+    throw new Error(
+      "Configure token lifetimes and redirects at the external OIDC provider.",
+    );
+  }
+  const issuer = new URL(provider.issuer);
+  if (
+    issuer.protocol !== "https:" ||
+    issuer.username ||
+    issuer.password ||
+    /[?#]/.test(provider.issuer) ||
+    (provider.issuer !== issuer.href && provider.issuer !== issuer.origin)
+  ) {
+    throw new Error(
+      "oidc.issuer must be a canonical HTTPS issuer without credentials, query or fragment",
+    );
+  }
+  if (
+    typeof provider.clientId !== "string" ||
+    !/^[A-Za-z0-9._-]+$/.test(provider.clientId) ||
+    typeof provider.scope !== "string" ||
+    !/^[A-Za-z0-9:._/-]+$/.test(provider.scope) ||
+    ["openid", "offline_access"].includes(provider.scope)
+  ) {
+    throw new Error("oidc needs a public client ID and a dedicated API scope");
+  }
+  const { subject, client, tokenKind, accessValue } = provider.claims;
+  const names = [subject, client, tokenKind];
+  if (
+    names.some(
+      (n) =>
+        typeof n !== "string" ||
+        !/^[A-Za-z0-9_]{1,64}$/.test(n) ||
+        ["iss", "aud", "scope", "exp", "iat", "nbf"].includes(n),
+    ) ||
+    new Set(names).size !== names.length ||
+    typeof accessValue !== "string" ||
+    !/^[!-~]+$/.test(accessValue)
+  ) {
+    throw new Error(
+      "oidc.claims needs distinct subject, client and tokenKind claim names and an accessValue",
+    );
+  }
+  return {
+    issuer: provider.issuer,
+    scope: provider.scope,
+    clientId: provider.clientId,
+    authorizationScopes: [provider.scope],
+    environment: {
+      ZAE_TUNNEL_OIDC_CLAIMS: JSON.stringify({
+        subject,
+        client,
+        tokenKind,
+        accessValue,
+      }),
+    },
+  };
+}
+
 /** The deployment's id, which the construct's own id gives. */
-function deploymentId(id: string): string {
+function deploymentId(id: string, userPool: boolean): string {
   const deployment = id.toLowerCase();
   // A sign-in address takes lower case letters, digits and single hyphens only.
   if (deployment.length > 32 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(deployment)) {
@@ -708,7 +812,7 @@ function deploymentId(id: string): string {
       `The id of a Broker is in the name of everything it creates: give up to 32 letters, digits and single hyphens between them, not "${id}"`,
     );
   }
-  if (/aws|amazon|cognito/.test(deployment)) {
+  if (userPool && /aws|amazon|cognito/.test(deployment)) {
     throw new Error(
       `Cognito takes no name with "aws", "amazon" or "cognito" in it for a sign-in address, and the id of this Broker would be in one: "${id}"`,
     );

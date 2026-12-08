@@ -213,6 +213,29 @@ impl Deployment {
         }
     }
 
+    /// One existing OIDC realm, with provider-owned endpoints and non-Cognito claims.
+    pub fn external(&self) {
+        let mut state = self.state();
+        let issuer = format!("{}/realm", self.url);
+        let discovery = json!({
+            "issuer": issuer, "authorization_endpoint": format!("{issuer}/auth"),
+            "token_endpoint": format!("{issuer}/token"), "revocation_endpoint": format!("{issuer}/revoke"),
+            "jwks_uri": format!("{issuer}/keys"), "response_types_supported": ["code"],
+            "code_challenge_methods_supported": ["S256"],
+        });
+        state.answers.insert(
+            "/realm/.well-known/openid-configuration",
+            (200, "application/json", discovery.to_string()),
+        );
+        state.document = json!({
+            "client_id": CLIENT_ID, "scope": "tunnels",
+            "oidc": {"issuer": issuer, "claims": {"subject": "uid", "client": "azp",
+                "tokenKind": "typ", "accessValue": "Bearer"}}
+        });
+        state.claims = json!({"iss": issuer, "azp": CLIENT_ID, "typ": "Bearer",
+            "uid": "1bc3acf6-5ac0-4416-a361-c2092c4a2580"});
+    }
+
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
     }
@@ -353,16 +376,18 @@ fn done(
             }
             json_answer(200, &document)
         }
-        (Method::GET, "/us-east-1_Pool/.well-known/jwks.json") => json_answer(
+        (Method::GET, "/us-east-1_Pool/.well-known/jwks.json" | "/realm/keys") => json_answer(
             200,
             &json!({"keys": [
                 {"alg": "RS256", "e": "AQAB", "kid": "an-id-tokens", "kty": "RSA", "n": "AQAB", "use": "sig"},
                 {"alg": "RS256", "e": "AQAB", "kid": "an-access-tokens", "kty": "RSA", "n": POOL_KEY, "use": "sig"},
             ]}),
         ),
-        (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
-        (Method::POST, "/oauth2/token") => state.token(body),
-        (Method::POST, "/oauth2/revoke") => state.revoke(body),
+        (Method::GET, "/oauth2/authorize" | "/realm/auth") => {
+            state.authorize(uri.query().unwrap_or_default())
+        }
+        (Method::POST, "/oauth2/token" | "/realm/token") => state.token(body),
+        (Method::POST, "/oauth2/revoke" | "/realm/revoke") => state.revoke(body),
         (Method::GET, "/logout") => state.logout(uri.query().unwrap_or_default()),
         (method, "/tunnels") => state.call(&method, headers, body),
         (Method::POST, "/remove") => state.remove(headers, body),
@@ -415,10 +440,16 @@ impl State {
         let given = |name: &str| asked.get(name).map(String::as_str).unwrap_or_default();
         let redirect = Url::parse(given("redirect_uri")).ok();
         // What is registered is `http://127.0.0.1/callback`, with any port.
+        let external = self.document.get("oidc").is_some();
+        let path = if external {
+            "/oidc/callback"
+        } else {
+            "/callback"
+        };
         let registered = redirect.as_ref().is_some_and(|redirect| {
-            redirect.port().is_some_and(|port| {
-                redirect.as_str() == format!("http://127.0.0.1:{port}/callback")
-            })
+            redirect
+                .port()
+                .is_some_and(|port| redirect.as_str() == format!("http://127.0.0.1:{port}{path}"))
         });
         if !registered
             || given("client_id") != CLIENT_ID
@@ -436,7 +467,12 @@ impl State {
         to.query_pairs_mut().append_pair("state", given("state"));
         let server = given("scope").strip_suffix("/broker");
         let server = server.filter(|server| self.resource_servers.iter().any(|it| it == server));
+        if external {
+            to.query_pairs_mut()
+                .append_pair("iss", &format!("{}/realm", self.url));
+        }
         let refused = match (server, asked.get("resource")) {
+            _ if external && given("scope") == "tunnels openid" => None,
             (None, _) => Some(("invalid_scope", "")),
             // As Cognito has it (measured on 2026-12-03).
             (Some(server), Some(resource)) if self.refuses_targets && server != resource => {
@@ -738,6 +774,11 @@ impl State {
         });
         if let Some(resource) = sign_in.get("resource") {
             claims["aud"] = json!(resource);
+        }
+        if self.document.get("oidc").is_some() {
+            for name in ["client_id", "token_use", "sub", "username"] {
+                claims.as_object_mut().unwrap().remove(name);
+            }
         }
         merge(&mut claims, &self.claims);
         let key = if self.other_key {

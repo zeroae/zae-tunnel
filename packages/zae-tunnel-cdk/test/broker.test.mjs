@@ -1502,3 +1502,64 @@ function unixMode(zip, name) {
   assert.equal(zip.readUInt8(entry + 5), 3);
   return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
 }
+
+const oidc = {
+  issuer: "https://id.example/realms/work",
+  clientId: "tunnel-cli",
+  scope: "tunnels",
+  claims: {
+    subject: "sub",
+    client: "azp",
+    tokenKind: "typ",
+    accessValue: "Bearer",
+  },
+};
+
+test("an external OIDC deployment protects every owner route and creates zero Cognito resources", () => {
+  const { resources } = deployment({ props: { oidc } });
+  assert.ok(
+    Object.values(resources).every((r) => !r.Type.startsWith("AWS::Cognito::")),
+  );
+  const auth = only(resources, "AWS::ApiGatewayV2::Authorizer");
+  assert.equal(auth.AuthorizerType, "JWT");
+  assert.equal(auth.JwtConfiguration.Issuer, oidc.issuer);
+  assert.deepEqual(audiences(resources), ["{Api.ApiEndpoint}"]);
+  for (const route of all(resources, "AWS::ApiGatewayV2::Route")) {
+    if (route.RouteKey.endsWith(" /{proxy+}")) {
+      assert.equal(route.AuthorizationType, "JWT");
+      assert.deepEqual(route.AuthorizationScopes, [oidc.scope]);
+      assert.equal(text(route.AuthorizerId), "{ApiAuthorizer}");
+    } else if (route.RouteKey.startsWith("GET /.well-known/")) {
+      assert.equal(route.AuthorizationType, "NONE");
+    } else {
+      assert.equal(route.AuthorizationType, "AWS_IAM");
+    }
+  }
+  const env = only(resources, "AWS::Lambda::Function").Environment.Variables;
+  assert.equal(env.ZAE_TUNNEL_SIGN_IN_ADDRESS, undefined);
+  assert.equal(env.ZAE_TUNNEL_SIGNED_OUT, undefined);
+  assert.deepEqual(JSON.parse(env.ZAE_TUNNEL_OIDC_CLAIMS), oidc.claims);
+  assert.equal(env.ZAE_TUNNEL_CLIENT_ID, oidc.clientId);
+  assert.equal(env.ZAE_TUNNEL_ISSUER, oidc.issuer);
+  assert.equal(env.ZAE_TUNNEL_SCOPE, oidc.scope);
+});
+
+test("external OIDC requires an issuer, a dedicated scope and distinct claim mappings", () => {
+  for (const overrides of [
+    { issuer: "http://id.example" },
+    { issuer: "https://user@id.example" },
+    { issuer: "https://id.example?a=b" },
+    { scope: "openid" },
+    { scope: 123 },
+    { clientId: "" },
+    { claims: { ...oidc.claims, subject: "aud" } },
+    { claims: { ...oidc.claims, client: "sub" } },
+    { claims: { ...oidc.claims, accessValue: "" } },
+    { claims: {} },
+  ]) {
+    assert.throws(
+      () => deployment({ props: { oidc: { ...oidc, ...overrides } } }),
+      /oidc/i,
+    );
+  }
+});

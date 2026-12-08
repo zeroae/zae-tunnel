@@ -88,7 +88,7 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is checked
 ///
-/// A sign-in holds only when the user pool's keys verify its access token, and the
+/// A sign-in holds only when the issuer's keys verify its access token, and the
 /// token is for our client and for this broker alone, and carries our scope. The
 /// sign-in asks for the broker's URL as RFC 8707's `resource`, and the token names it
 /// as its audience. So one that another deployment's sign-in gave for this broker is
@@ -153,15 +153,20 @@ impl SignIn {
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
         let mut server = Server::read(&inner.http, &inner.broker).await?;
-        let callback = Callback::listen()
+        let external = server.oidc.is_some();
+        let callback = Callback::listen(external)
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;
         let redirect = callback.redirect().clone();
         let (address, state, verifier) = server.authorize(&redirect);
         open(address.as_str());
         // While the person signs in.
+        let issuer = server.issuer.clone();
         let confirmed = server.confirm(&inner.http);
-        let (code, ()) = tokio::join!(callback.answer(state.secret()), confirmed);
+        let (code, ()) = tokio::join!(
+            callback.answer(state.secret(), &issuer, external),
+            confirmed
+        );
         let code = code?;
         let tokens = server
             .exchange(&inner.http, code, &redirect, verifier)
@@ -169,10 +174,13 @@ impl SignIn {
         let Some(refresh_token) = tokens.refresh.clone() else {
             return Err(Error::SignInNeeded("there is no refresh token".into()));
         };
-        let kept = server.kept(refresh_token);
+        let mut kept = server.kept(refresh_token, None);
         let checked = server.check(&inner.http, &tokens).await;
         let put = match checked {
-            Ok(()) => inner.put(&kept, tokens).await,
+            Ok(subject) => {
+                kept.subject = subject;
+                inner.put(&kept, tokens).await
+            }
             Err(error) => Err(error),
         };
         let old = match put {
@@ -204,6 +212,11 @@ impl SignIn {
         Ok(kept.map(|kept| kept.addresses).unwrap_or_default())
     }
 
+    /// The mapped external subject verified at sign-in and on renewal.
+    pub fn external_subject(&self) -> Result<Option<String>, Error> {
+        Ok(self.0.store.read()?.and_then(|kept| kept.subject))
+    }
+
     /// A current access token: the one held, or a renewed one when that is about to
     /// expire. Callers at the same time share one renewal. Nobody is asked anything.
     pub async fn access_token(&self) -> Result<AccessToken, Error> {
@@ -230,7 +243,8 @@ impl SignIn {
     /// sign-in there asks the person again: `open` is called once, with the address of
     /// the user pool's sign-out page to open in their browser, and must not wait for
     /// them. The sign-out page sends the browser back to this process. The person's
-    /// sign-ins on other machines and in other browsers hold.
+    /// sign-ins on other machines and in other browsers hold. With an external OpenID
+    /// provider only the CLI refresh token is revoked. The browser stays signed in.
     ///
     /// The file is removed first, whatever becomes of the revocation and of the
     /// browser. A revocation that failed is [`Error::SignOutIncomplete`], and so is a
@@ -347,6 +361,10 @@ impl Inner {
             None => server.as_ref().map_err(Clone::clone),
         };
         let server = server.map_err(|error| error.to_string())?;
+        if server.oidc.is_some() {
+            // Revocation ends this CLI sign-in. The external provider owns its SSO session.
+            return Ok(());
+        }
         if server.signed_out().is_empty() {
             let broker = self.broker.as_str();
             return Err(format!("{broker} names no post_logout_redirect_uris"));
@@ -416,7 +434,10 @@ impl Inner {
             match renewed {
                 Ok(tokens) => {
                     let token = tokens.refresh.clone();
-                    let new = server.kept(token.unwrap_or_else(|| kept.refresh_token.clone()));
+                    let new = server.kept(
+                        token.unwrap_or_else(|| kept.refresh_token.clone()),
+                        kept.subject.clone(),
+                    );
                     // Kept before the check, which can fail when the old one no longer
                     // holds.
                     let replaced = self.replace(&kept, &new);
@@ -426,7 +447,11 @@ impl Inner {
                         let checked = server.check(&self.http, &tokens).await;
                         let mut held = self.held();
                         if self.store.read()?.as_ref() == Some(&new) {
-                            checked?;
+                            if checked? != kept.subject {
+                                return Err(Error::SignInNeeded(
+                                    "the renewed token names a different owner".into(),
+                                ));
+                            }
                             let access = tokens.access.clone();
                             *held = Held::Token(tokens.into());
                             return Ok(access);

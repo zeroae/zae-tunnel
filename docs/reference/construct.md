@@ -21,13 +21,13 @@ The broker's Lambda is in the package, ready built.
 
 ## The deployment's id
 
-The construct's id, in lower case, is the deployment's id. It is in the name of everything the construct creates, `zae-tunnel-<id>`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens between them, without `aws`, `amazon` or `cognito` in it. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy.
+The construct's id, in lower case, is the deployment's id. It is in the name of everything the construct creates, `zae-tunnel-<id>`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens between them, with `aws`, `amazon` and `cognito` reserved when using the default user pool. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy.
 
 CloudFormation names the roles and policies, after the stack and the construct's id, unless you give a format ([`roleNameFormat`](#rolenameformat), [`policyNameFormat`](#policynameformat)). It tags no policy, app client or route.
 
 ## What it creates
 
-- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of [`pageRedirects`](#pageredirects) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
+- With the default provider, a Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of [`pageRedirects`](#pageredirects) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda, `zae-tunnel-<id>-broker`, behind it, with its log group, which keeps logs for a month.
 - A DynamoDB table, `zae-tunnel-<id>`, with an index `ids`.
 - A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost.
@@ -63,6 +63,10 @@ The table's index `ids` has the key of every tunnel and session by its id, and n
 
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
 
+### `oidc`
+
+Use an existing OpenID Connect provider for native CLI and browser page sign-in. Supply its HTTPS `issuer`, public `clientId`, API `scope` and explicit `claims` mapping. The audience is the broker origin the person signs in to. The provider controls its users, redirects and session lifetime. The default is a deployment-owned Cognito user pool. The [construct README](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/README.md#use-an-existing-openid-provider) gives a Keycloak setup, CLI and Chromium test commands, and the supported token profile.
+
 ### `domains`
 
 Domain names for the broker, each with its certificate.
@@ -74,7 +78,7 @@ The first of them is in the broker's URL. The construct makes neither the certif
 
 ### `pageRedirects`
 
-The addresses a browser client's page may be sent back to after sign-in or sign-out.
+The addresses Cognito may send a browser client back to after sign-in or sign-out. With `oidc`, register the page’s exact login and post-logout addresses and trusted web origin at the external provider. Set `pageOrigins` here for broker CORS.
 
 - **Default:** none. Only the command line's own loopback addresses are sent back to.
 - **Limits:** each is an `https` address, or an `http` one on `localhost`, `127.0.0.1` or `[::1]`, with no `#` and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.

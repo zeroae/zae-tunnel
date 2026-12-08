@@ -3169,3 +3169,31 @@ async fn the_help_says_what_the_commands_do() {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
 }
+
+#[tokio::test]
+async fn oidc_login_whoami_list_and_logout_with_an_existing_provider() {
+    let provider = Deployment::start().await;
+    provider.external();
+    let home = tempfile::tempdir().unwrap();
+    let login = sign_in(home.path(), &provider.url).await;
+    assert!(login.succeeded, "{login:?}");
+
+    let who = run(home.path(), &["auth", "whoami"]).await;
+    assert!(
+        who.stdout.contains("1bc3acf6-5ac0-4416-a361-c2092c4a2580"),
+        "{who:?}"
+    );
+    let created = run(home.path(), &["create", "desk"]).await;
+    assert!(created.succeeded, "{created:?}");
+    let listed = run(home.path(), &["list", &provider.url]).await;
+    assert!(listed.succeeded, "{listed:?}");
+    assert!(!provider.state().brought.is_empty());
+    provider.state().claims["uid"] = json!("bcbeed47-bbad-4901-a3ae-076b3330d383");
+    let changed = run(home.path(), &["list", &provider.url]).await;
+    assert!(!changed.succeeded, "{changed:?}");
+
+    let out = run(home.path(), &["auth", "logout", &provider.url]).await;
+    assert!(out.succeeded, "{out:?}");
+    assert_eq!(provider.state().revocations.len(), 1);
+    assert!(provider.state().logouts.is_empty());
+}

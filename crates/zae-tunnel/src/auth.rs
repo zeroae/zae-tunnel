@@ -209,8 +209,14 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     let brokers = Brokers::read(folder)?;
     let mut checked = Vec::new();
     for url in &brokers.signed_in {
-        let token = sign_in(url, folder)?.access_token().await;
-        checked.push((url, token.map(|token| person(&token))));
+        let signed_in = sign_in(url, folder)?;
+        let token = signed_in.access_token().await;
+        let owner = token.and_then(|token| {
+            Ok(signed_in
+                .external_subject()?
+                .unwrap_or_else(|| person(&token)))
+        });
+        checked.push((url, owner));
     }
     let named = |url: &String| match brokers.default.as_ref() == Some(url) {
         true => format!("{} (default)", shown(url)),
