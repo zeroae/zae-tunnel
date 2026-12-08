@@ -356,43 +356,93 @@ const SITE =
   /https?:\/\/zeroae\.github\.io\/zae-tunnel(?![\w.-])([^\s)"'<>\]`]*)/gi;
 
 /**
- * The address MkDocs gives each page of the handbook, below the site's: `index.md` is
- * the site's own, `reference/cli.md` is `reference/cli/`, and a folder's `index.md` is
+ * Each page of the handbook by the address MkDocs gives it, below the site's: `index.md`
+ * is the site's own, `reference/cli.md` is `reference/cli/`, and a folder's `index.md` is
  * the folder's.
  */
 const siteAddresses = (handbook) =>
-  new Set(
-    handbook.map((page) =>
+  new Map(
+    handbook.map((page) => [
       page
         .slice("docs/".length, -".md".length)
         .replace(/(^|\/)index$/, "$1")
         .replace(/([^/])$/, "$1/"),
-    ),
+      page,
+    ]),
   );
+
+/** A page's text with each line of its fenced blocks, fences included, left blank. */
+const unfenced = (text) => {
+  const lines = text.split("\n");
+  for (const block of blocks(text))
+    lines.fill("", block.line - 1, block.line + block.lines.length + 1);
+  return lines.join("\n");
+};
 
 /**
  * A page's text with its fenced blocks and its spans of code taken out, which hold no
  * link. A span opens with a run of backticks and closes at the next run as long, within
  * its paragraph, as CommonMark has it; an escaped backtick opens none.
  */
-const prose = (text) => {
-  const lines = text.split("\n");
-  for (const block of blocks(text))
-    lines.fill("", block.line - 1, block.line + block.lines.length + 1);
-  return lines
-    .join("\n")
+const prose = (text) =>
+  unfenced(text)
     .replace(/\\`/g, "")
     .replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g, "");
+
+/**
+ * The ids of a page's headings, as the site's build gives them (`mkdocs.yml`): an id a
+ * heading gives itself, `{ #id }`, as `attr_list` reads it, and otherwise the one
+ * Python-Markdown's `toc` makes of its text with its default slugify, `_1`, `_2` and on
+ * after an id already taken. A heading in a block of code is none.
+ */
+const headingIds = (text) => {
+  const headings = unfenced(text)
+    .split("\n")
+    .map(
+      (line) => /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1],
+    )
+    .filter((heading) => heading !== undefined)
+    .map((heading) => {
+      const own = /\s*\{:?\s*#([^\s}]+)[^}]*\}$/.exec(heading);
+      return own
+        ? { id: own[1] }
+        : { text: heading.replace(/\s*\{:?[^}]*\}$/, "") };
+    });
+  // `toc` takes the ids headings give themselves first, then gives the rest theirs.
+  const ids = new Set(headings.map(({ id }) => id).filter(Boolean));
+  for (const { text: heading } of headings) {
+    if (heading === undefined) continue;
+    // The heading's text as it reads: a link's text, no markup, no tag.
+    const shown = heading
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/<[^>]+>/g, "")
+      .replace(/[`*]/g, "");
+    let id = shown
+      .normalize("NFKD")
+      .replace(/\P{ASCII}/gu, "")
+      .replace(/[^\w\s-]/g, "")
+      .trim()
+      .toLowerCase()
+      .replace(/[-\s]+/g, "-");
+    while (ids.has(id) || !id) {
+      const counted = /^(.*)_(\d+)$/.exec(id);
+      id = counted ? `${counted[1]}_${Number(counted[2]) + 1}` : `${id}_1`;
+    }
+    ids.add(id);
+  }
+  return ids;
 };
 
 /**
  * What is wrong with the links of the entry pages: each link to the site that names no
- * page of the handbook, whatever its anchor, each relative link of a package's page, and
- * each relative link of the root README that names no file or folder the tree has. `pages` holds each entry page's text by its path, `files` the
- * tree's files and `handbook` the handbook's pages, each by its path.
+ * page of the handbook, whatever its anchor, or names an anchor that is not the id of a
+ * heading of its page; each relative link of a package's page; and each relative link of
+ * the root README that names no file or folder the tree has. `pages` holds each entry
+ * page's text by its path, `files` the tree's files and `handbook` each handbook page's
+ * text by its path.
  */
 const entryLinkProblems = ({ pages, files, handbook }) => {
-  const addresses = siteAddresses(handbook);
+  const addresses = siteAddresses([...handbook.keys()]);
   const problems = [];
   for (const [page, text] of pages) {
     const shown = prose(text);
@@ -403,8 +453,15 @@ const entryLinkProblems = ({ pages, files, handbook }) => {
         .replace(/^\//, "")
         .replace(/(^|\/)index\.html$/, "$1")
         .replace(/([^/])$/, "$1/");
-      if (!addresses.has(path))
+      const target = addresses.get(path);
+      const anchor = /#(.*)$/.exec(raw)?.[1];
+      if (!target)
         problems.push(`${page}: ${url} names no page of the handbook`);
+      else if (
+        anchor &&
+        !headingIds(handbook.get(target)).has(decodeURIComponent(anchor))
+      )
+        problems.push(`${page}: ${url} names an anchor its page does not have`);
     }
     // Each target of a link or an image, in Markdown or in HTML.
     const targets = [
@@ -444,7 +501,7 @@ const entryLinkProblems = ({ pages, files, handbook }) => {
   return problems;
 };
 
-test("every link of an entry page to the site names a page, and every relative one a tracked file", () => {
+test("every link of an entry page to the site names a page and its anchor, and every relative one a tracked file", () => {
   const files = treeFiles();
   const pages = entryPages(files);
   assert.ok(pages.includes("README.md"), "the tree has no README.md");
@@ -452,19 +509,37 @@ test("every link of an entry page to the site names a page, and every relative o
     entryLinkProblems({
       pages: new Map(pages.map((page) => [page, read(page)])),
       files,
-      handbook: handbookPages(files),
+      handbook: new Map(handbookPages(files).map((page) => [page, read(page)])),
     }),
     [],
   );
 });
 
-test("a link to the site that names no page, or a relative link to no file, is told", () => {
+test("a link to the site that names no page or an anchor its page lacks, or a relative link to no file, is told", () => {
   const site = "https://zeroae.github.io/zae-tunnel";
   const problems = (text, page = "packages/p/README.md") =>
     entryLinkProblems({
       pages: new Map([[page, text]]),
       files: ["LICENSE", "docs/index.md", "docs/try.md", "packages/p/a.md"],
-      handbook: ["docs/index.md", "docs/try.md", "docs/reference/index.md"],
+      handbook: new Map([
+        ["docs/index.md", "# zae-tunnel\n\n## What it is\n"],
+        [
+          "docs/try.md",
+          [
+            "# Try it",
+            "## Install",
+            "## Install",
+            "## Run a `tunnel` -- now! { #run }",
+            "## The [client](client.md)'s *keys*",
+            "## Ports & hosts -- a guide ##",
+            "## `session lost`",
+            "```",
+            "## Uninstall",
+            "```",
+          ].join("\n\n"),
+        ],
+        ["docs/reference/index.md", "# Reference\n"],
+      ]),
     });
   // The site's own page, a page, a folder's index, with or without its last slash or an
   // anchor, and an anchor of the page itself.
@@ -475,6 +550,16 @@ test("a link to the site that names no page, or a relative link to no file, is t
     `[try](${site}/try)`,
     `[reference](${site}/reference/)`,
     "[here](#install)",
+    // An anchor its page has: a heading's id as Python-Markdown's `toc` makes it, an id
+    // the heading gives itself, and a second heading's, on a page or on the site's own.
+    `[try](${site}/try/#try-it)`,
+    `[again](${site}/try/#install_1)`,
+    `[run](${site}/try/#run)`,
+    `[keys](${site}/try/#the-clients-keys)`,
+    `[ports](${site}/try#ports-hosts-a-guide)`,
+    `[lost](${site}/try/#session-lost)`,
+    `[what](${site}/#what-it-is)`,
+    `[what](${site}#what-it-is)`,
     // In code, it is no link.
     "`[try](nowhere.md)`",
     "``[try](nowhere.md) ` here``",
@@ -504,6 +589,17 @@ test("a link to the site that names no page, or a relative link to no file, is t
   assert.deepEqual(problems(`[try](${site}/0.1/try/)`), [
     `packages/p/README.md: ${site}/0.1/try/ names no page of the handbook`,
   ]);
+  // An anchor its page lacks: none of its headings', not one in a block of code, and not
+  // the one a heading's own id replaces.
+  for (const anchor of [
+    "try/#setup",
+    "try/#uninstall",
+    "try/#run-a-tunnel-now",
+    "#install",
+  ])
+    assert.deepEqual(problems(`[x](${site}/${anchor})`), [
+      `packages/p/README.md: ${site}/${anchor} names an anchor its page does not have`,
+    ]);
   assert.deepEqual(problems(`[x](${site}/try.md)`), [
     `packages/p/README.md: ${site}/try.md names no page of the handbook`,
   ]);
