@@ -1,0 +1,27 @@
+sequenceDiagram
+    accTitle: A registration
+    accDescr: A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, with the deployment's tag and the node role, and gives the person a registration code, which names the tunnel, its broker and the activation. The person carries the code to the device, as they would a password. There zae-tunnel create, with the code and no sign-in, registers the device with Systems Manager as a managed node, with a key made on the device, and keeps the tunnel's keys in its configuration folder; the code is used. The device's agent then reports the tunnel and its public key to the broker, signed as the managed node, and opens its channel with AWS's session service, where it waits for sessions: the tunnel is online.
+
+    participant person as Person, at the command line
+    participant broker as Broker
+    participant ssm as AWS Systems Manager and its session service
+    participant device as Device: zae-tunnel and its agent
+
+    rect {band-sign}
+        person->>broker: zae-tunnel create desk: asks for a tunnel of that name, with the access token
+        Note over broker: Checks that the person has no tunnel of that name
+        broker->>ssm: Makes a one-use activation, with the deployment's tag and the node role
+        ssm->>broker: The activation's id and code
+        broker->>person: The registration code: the tunnel, its broker and the activation
+    end
+
+    Note over person,device: The person carries the code to the device, as they would a password
+
+    rect {band-request}
+        device->>ssm: zae-tunnel create, with the code and no sign-in: registers a managed node, with a key made on the device
+        ssm->>device: The managed node's id. The code is used
+        Note over device: Keeps the tunnel's keys in its configuration folder
+        device->>broker: zae-tunnel agent run: reports the tunnel and its public key, signed as the managed node
+        device->>ssm: Opens its channel with the session service, and waits for sessions
+        Note over device: The tunnel is online
+    end

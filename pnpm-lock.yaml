@@ -206,6 +206,24 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
 
+  examples/cdk:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      '@zeroae/zae-tunnel-cdk':
+        specifier: workspace:*
+        version: link:../../packages/zae-tunnel-cdk
+      aws-cdk:
+        specifier: 2.1149.0
+        version: 2.1149.0
+      aws-cdk-lib:
+        specifier: 2.278.0
+        version: 2.278.0(constructs@10.8.1)
+      constructs:
+        specifier: 10.8.1
+        version: 10.8.1
+
   examples/node:
     dependencies:
       '@zeroae/zae-tunnel':
