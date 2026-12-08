@@ -31,6 +31,11 @@ mod session;
 mod shared;
 #[cfg(feature = "sign-in")]
 mod sign_in;
+// The stand-in for a deployment that the tests in `tests/` use, for a test here that
+// replaces what the system gives.
+#[cfg(test)]
+#[path = "../tests/stand_in/mod.rs"]
+mod stand_in;
 mod tunnels;
 
 use std::{

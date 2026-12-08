@@ -24,7 +24,7 @@ use crate::{
     AGENT_VERSION, Error, Event, Report, Settings,
     agent::Removal,
     asked,
-    clock::{Backoff, Moment, wait},
+    clock::{self, Backoff, Moment, wait},
     error::words,
     node::{Node, platform},
     remote::Channel,
@@ -452,6 +452,10 @@ impl Tunnel {
             Some(Fate::TurnedAway) => return self.turn_away(session_id, PORT, sessions),
             None => {}
         }
+        if let Err(wrong) = clock::system() {
+            self.say(Event::WrongClock(wrong.to_string()));
+            return self.turn_away(session_id, PORT, sessions);
+        }
         let Ok(permit) = self.serving.clone().try_acquire_owned() else {
             return self.turn_away(session_id, PORT, sessions);
         };
@@ -645,4 +649,55 @@ impl Sessions {
 async fn stopped(stop: &mut watch::Receiver<bool>) {
     // An end that is gone says no more, which is a stop too.
     let _ = stop.wait_for(|stop| *stop).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use zae_tunnel_core::WrongClock;
+
+    use crate::{
+        Event,
+        clock::WRONG_CLOCK,
+        devices::Device,
+        replay::{Aws, Inner},
+    };
+
+    /// An agent whose system clock reads a time before the earliest one serves no
+    /// session, since it would take a grant that has expired as one that holds: it
+    /// closes one that AWS starts, as one it does not serve, and tells why (#250).
+    #[tokio::test]
+    async fn an_agent_whose_clock_reads_before_the_earliest_time_turns_a_session_away() {
+        let aws = Aws::replay(&["register", "session", "report"]).await;
+        let mut a_device = Device::new();
+        a_device.register(&aws, "home").await;
+        a_device.start(&aws);
+        a_device
+            .until(&aws, "home", |event| *event == Event::Online)
+            .await;
+        let wrong = WrongClock::new("the system clock", "-1000 ms since 1970");
+
+        WRONG_CLOCK.set(Some(wrong.clone()));
+        aws.start_session("a@example.com-1", "Port");
+
+        let closed = Event::SessionClosed("Port".into());
+        a_device.until(&aws, "home", |event| *event == closed).await;
+        let ended = |state: &Inner| {
+            let said = state.sessions.get("a@example.com-1");
+            said.is_some_and(|said| said.last().is_some_and(|last| last == "Terminating"))
+        };
+        aws.until("it is closed", ended).await;
+        a_device.stop().await;
+        let told = a_device.events("home");
+        let wrong_clock = Event::WrongClock(wrong.to_string());
+        assert!(told.contains(&wrong_clock), "{told:?}");
+        assert!(
+            wrong_clock
+                .to_string()
+                .starts_with("a session is not served: the system clock reads -1000 ms since 1970"),
+            "{wrong_clock}"
+        );
+        // It is not asked what it wants, as a session that is served is: it is closed.
+        let said = &aws.state().sessions["a@example.com-1"];
+        assert_eq!(*said, ["open", "Connected", "Terminating"]);
+    }
 }

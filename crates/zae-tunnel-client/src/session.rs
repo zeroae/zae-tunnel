@@ -13,6 +13,7 @@ use ::http::{Method, Request, StatusCode};
 use serde_json::json;
 use tokio::time::timeout;
 use zae_tunnel_core::{
+    UnixMillis, WrongClock,
     grant::Refusal,
     session,
     tunnel::{self, CallError, Event, Input, PROTOCOLS, Role, Settings},
@@ -273,6 +274,9 @@ impl Client {
         target: &Target,
         turn: &Turn,
     ) -> Result<Arc<Session>, Error> {
+        // A clock that is refused waits for no turn, since the wait is timed by that clock,
+        // and nothing is asked of the broker, so nothing is started or paid for.
+        clock().map_err(|wrong| Error::SessionLost(wrong.to_string()))?;
         let waited = tokio::select! {
             waited = turn.come() => waited,
             () = self.closed() => return Err(closed()),
@@ -545,6 +549,20 @@ fn not_taken(error: CallError) -> Error {
     }
 }
 
+/// The system clock, as [`driver::clock`] reads it, where a session is started.
+///
+/// A test of this crate's own can have it read wrong, on its own thread. Nothing else can:
+/// that is compiled into those tests alone, and nothing of the crate's surface takes a
+/// clock, since what the clock reads decides whether a grant still holds (security review,
+/// docs/research/2026-12-08-security-review-before-the-first-release.md, findings 7 and 8).
+fn clock() -> Result<UnixMillis, WrongClock> {
+    #[cfg(test)]
+    if let Some(wrong) = tests::WRONG_CLOCK.with_borrow(Clone::clone) {
+        return Err(wrong);
+    }
+    driver::clock()
+}
+
 pub(crate) fn closed() -> Error {
     Error::SessionLost("the client is closed".into())
 }
@@ -555,4 +573,68 @@ pub(crate) fn stopped() -> Error {
 
 fn unusable() -> Error {
     Error::BrokerUnreachable("the broker gave a grant that cannot be used".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, time::Duration};
+
+    use serde_json::json;
+    use tokio::time::timeout;
+    use zae_tunnel_core::{WrongClock, backoff::FIRST};
+
+    use crate::{AccessToken, Client, Error, stand_in::Deployment};
+
+    thread_local! {
+        /// What the system clock reads where it is wrong, on this test's thread.
+        pub(super) static WRONG_CLOCK: RefCell<Option<WrongClock>> = const { RefCell::new(None) };
+    }
+
+    /// A client whose system clock reads a time before the earliest one fails to start a
+    /// session, by the clock's name, and before it waits for its turn: so nothing is asked
+    /// of the broker for it, and nothing is started or paid for (#250).
+    #[tokio::test]
+    async fn a_client_whose_clock_reads_before_the_earliest_time_starts_no_session_and_waits_for_no_turn()
+     {
+        let deployment = Deployment::start().await;
+        deployment.state().access_tokens.push("the-token".into());
+        let offline = json!({"error": "tunnel_offline", "message": "why"}).to_string();
+        let offline = (409, "application/json", offline);
+        deployment.state().answers.insert("/sessions", offline);
+        let token = || async { Ok(AccessToken::new("the-token")) };
+        let client = Client::new(&deployment.url, token).unwrap();
+        let sessions_asked = || {
+            let state = deployment.state();
+            state
+                .asked
+                .iter()
+                .filter(|path| *path == "/sessions")
+                .count()
+        };
+        let wrong = WrongClock::new("the system clock", "-1000 ms since 1970");
+        let refused = Error::SessionLost(wrong.to_string());
+
+        WRONG_CLOCK.set(Some(wrong.clone()));
+        let error = client.connect("home", "web").await.unwrap_err();
+        assert_eq!(error, refused);
+        assert!(
+            error
+                .to_string()
+                .contains("the system clock reads -1000 ms since 1970"),
+            "{error}"
+        );
+        assert_eq!(sessions_asked(), 0);
+
+        // With a clock that is right, a session that could not be started makes the next
+        // one wait its turn: no sooner than the first wait after one that failed.
+        WRONG_CLOCK.set(None);
+        let error = client.connect("home", "web").await.unwrap_err();
+        assert_eq!(error, Error::TunnelOffline("why".into()));
+        WRONG_CLOCK.set(Some(wrong));
+        let before_the_turn = Duration::from_millis(FIRST) / 2;
+        let connected = timeout(before_the_turn, client.connect("home", "web")).await;
+        let error = connected.expect("it waits for its turn").unwrap_err();
+        assert_eq!(error, refused);
+        assert_eq!(sessions_asked(), 1);
+    }
 }

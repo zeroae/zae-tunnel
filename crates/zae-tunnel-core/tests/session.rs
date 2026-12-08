@@ -7,7 +7,7 @@ use std::{num::NonZeroU16, time::Duration};
 use bytes::Bytes;
 use two_cores::{End, TwoCores, forge, payload, read, stream};
 use zae_tunnel_core::{
-    UnixMillis,
+    UnixMillis, WrongClock,
     session::{Error, Event, Input, Settings},
 };
 
@@ -156,6 +156,38 @@ const HOUR: u64 = 60 * 60 * 1000;
 fn a_time_of_zero_is_refused() {
     assert_eq!(UnixMillis::new(0), None);
     assert_eq!(UnixMillis::new(1).map(UnixMillis::get), Some(1));
+}
+
+/// What a binding takes of its clock: a clock that reads 1970, or any time before the
+/// earliest that a clock that is right reads, is wrong, as one that a missing battery
+/// reset is (#243).
+#[test]
+fn a_clock_that_reads_before_the_earliest_time_is_refused() {
+    let earliest = UnixMillis::EARLIEST.get();
+    for wrong in [0, 1, earliest - 1] {
+        assert_eq!(UnixMillis::of_clock(wrong), None, "{wrong}");
+    }
+    for right in [earliest, earliest + HOUR] {
+        assert_eq!(
+            UnixMillis::of_clock(right).map(UnixMillis::get),
+            Some(right)
+        );
+    }
+}
+
+/// A clock that a binding refuses is named, with what it read and the earliest time that
+/// a clock that is right reads, in the one message every binding gives (#243).
+#[test]
+fn a_wrong_clock_is_named_with_what_it_read_and_the_earliest_time() {
+    let wrong = WrongClock::new("Date.now", 0);
+    assert_eq!(
+        wrong.to_string(),
+        format!(
+            "Date.now reads 0, before {} ms since 1970, 2026-12-01, the earliest time that a \
+             clock that is right reads: set it right",
+            UnixMillis::EARLIEST.get()
+        )
+    );
 }
 
 #[test]
