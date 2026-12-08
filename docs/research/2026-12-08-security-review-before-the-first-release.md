@@ -1,6 +1,6 @@
 # The security review before the first release (issue #92)
 
-Read on 2026-12-07 and 2026-12-08, at the commit `8dd8f2a` of `main`, which is the tip of `e1/51-release`. It is a reading of the code against what spec #51 decides, against ADRs 0002 to 0005, and against what the handbook promises, with the tests it adds and the advisories of RustSec. Nothing in it was run against AWS. The owner reads it before pushing the first tag; each finding below is to be filed as an issue labelled `security` and `origin:review`, and says whether it must be fixed before a release.
+Read on 2026-12-07 and 2026-12-08, at the commit `8dd8f2a` of `main`, which is the tip of `e1/51-release`. It is a reading of the code against what spec #51 decides, against ADRs 0002 to 0005, and against what the handbook promises, with the tests it adds and the advisories of RustSec. Nothing in it was run against AWS. The owner reads it before pushing the first tag; each finding below is filed as an issue labelled `security` and `origin:review`, and says whether it must be fixed before a release.
 
 ## Answer
 
@@ -8,19 +8,19 @@ The encryption holds as ADR 0003 says. The client's core makes its key and the h
 
 Eleven findings, five of them to be fixed before a release:
 
-| #   | Finding                                                                                            | Before a release |
-| --- | -------------------------------------------------------------------------------------------------- | ---------------- |
-| 1   | `PageSignIn` takes an access token without checking its audience                                   | Yes              |
-| 2   | `serde_json` 1.0.154 has two advisories, and the broker parses what a caller sends as a `Value`    | Yes              |
-| 3   | The trust page says the agent never has a person's sign-in; it has one for saved listeners         | Yes (the page)   |
-| 4   | The trust page says a stolen session address and token are of no use; not while plain access is on | Yes (the page)   |
-| 5   | The handbook says the broker is not told of plain access; a device's answer tells it               | Yes (the page)   |
-| 6   | A pull request runs no check of advisories                                                         | No               |
-| 7   | The npm binding reads `crypto.getRandomValues` and `Date.now` from the global object at each call  | No               |
-| 8   | The native and WebAssembly bindings turn a time of zero, or before 1970, into one millisecond      | No               |
-| 9   | On Windows, a folder that `ZAE_TUNNEL_CONFIG_DIR` names is not made its user's alone               | No               |
-| 10  | Two claims of the trust page hold only as worded: the broker's role alone, and a copied key        | No               |
-| 11  | `snow`'s requirement, `0.10`, admits the versions that RUSTSEC-2026-0626 affects                   | No               |
+| #   | Finding                                                                                            | Before a release | Issue |
+| --- | -------------------------------------------------------------------------------------------------- | ---------------- | ----- |
+| 1   | `PageSignIn` takes an access token without checking its audience                                   | Yes              | #236  |
+| 2   | `serde_json` 1.0.154 has two advisories, and the broker parses what a caller sends as a `Value`    | Yes              | #237  |
+| 3   | The trust page says the agent never has a person's sign-in; it has one for saved listeners         | Yes (the page)   | #238  |
+| 4   | The trust page says a stolen session address and token are of no use; not while plain access is on | Yes (the page)   | #239  |
+| 5   | The handbook says the broker is not told of plain access; a device's answer tells it               | Yes (the page)   | #240  |
+| 6   | A pull request runs no check of advisories                                                         | No               | #241  |
+| 7   | The npm binding reads `crypto.getRandomValues` and `Date.now` from the global object at each call  | No               | #242  |
+| 8   | The native and WebAssembly bindings turn a time of zero, or before 1970, into one millisecond      | No               | #243  |
+| 9   | On Windows, a folder that `ZAE_TUNNEL_CONFIG_DIR` names is not made its user's alone               | No               | #244  |
+| 10  | Two claims of the trust page hold only as worded: the broker's role alone, and a copied key        | No               | #245  |
+| 11  | `snow`'s requirement, `0.10`, admits the versions that RUSTSEC-2026-0626 affects                   | No               | #246  |
 
 ## How it was read
 
@@ -74,7 +74,7 @@ The tests this review adds show that each binding gives every session a key of i
 **A grant's expiry.** The agent's core checks `exp` against the date (`agent.rs:75-77`, `ran_out` at `agent.rs:205-207`), so an expired grant is refused with `grant expired`, and a clock that steps back does not make it valid again: the tests `a_grant_that_expired_by_the_clock_the_core_was_passed_is_refused_with_its_reason` and `a_clock_that_steps_back_does_not_make_a_grant_valid_again` (`crates/zae-tunnel-core/tests/tunnel.rs`). A grant held through the session runs out by the time that has passed since it was taken (`agent.rs:94-104`), so a later step back of the date does not lengthen it either. The date is the device's: an agent whose clock is far behind takes a grant that has expired by everyone else's, from a client that holds the key it names. That is a limit of any check of an expiry by the end that checks it, and the grant's `cnf` still binds it to the one client.
 
 | Binding                                   | Its time                                                     | A time of zero                                                                                                                                                                                                                  |
-| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | Rust, Python, the command line, the agent | `SystemTime::now()` since the Unix epoch (`driver.rs:46-51`) | Never passed: a clock before 1970 becomes 1 ms ([finding 8](#8-the-native-and-webassembly-bindings-turn-a-time-of-zero-or-before-1970-into-one-millisecond))                                                                    |
 | Node and the browser                      | `Date.now()` (`core.ts:100`), passed with each call          | Never passed: `at` makes anything not finite, or under 1, into 1 ms (`crates/zae-tunnel-wasm/src/lib.rs:120-127`) ([finding 8](#8-the-native-and-webassembly-bindings-turn-a-time-of-zero-or-before-1970-into-one-millisecond)) |
 
@@ -104,7 +104,7 @@ On Windows a new folder takes its permissions from the folder it is in (`files.r
 
 ## Findings, filed, and which must be fixed before a release
 
-Each is under [Findings](#findings), with its proposed issue. None is filed yet: the orchestrator files each, labelled `security` and `origin:review`, and puts its number in place of `Issue: to be filed`. Findings 1 to 5 must be fixed before a release; 6 to 11 need not be.
+Each is under [Findings](#findings), with its issue. Each is filed, labelled `security` and `origin:review`, as a sub-issue of #92: findings 1 to 11 are #236 to #246. Findings 1 to 5 must be fixed before a release; 6 to 11 need not be.
 
 ## The promise, and its limit
 
@@ -115,7 +115,7 @@ The promise: AWS's session service cannot read or alter what a tunnel carries. E
 Each claim below is a sentence of the handbook that says what is promised, with what the code says. A claim found false is a finding.
 
 | Page and claim                                                                                                                                 | What the code says                                                                                                                                                                                       | Holds                                                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----- |
 | Trust: every session a client opens is encrypted between the client and the agent; AWS cannot read or alter it                                 | `Tunnel` encrypts every stream with the Noise channel; the session layer carries only its messages (`tunnel.rs:1165-1214`). Test `two_cores_carry_bytes_that_the_session_layer_holds_only_as_ciphertext` | Yes                                                                                                            |
 | Trust, step 1: the client's key is an X25519 key pair it keeps in memory alone                                                                 | `End::new` draws it (`tunnel.rs:391-401`); nothing writes it                                                                                                                                             | Yes                                                                                                            |
 | Trust, step 2: API Gateway takes only a token for one of the broker's own addresses, before the Lambda runs                                    | `jwtAudience: addresses` (`broker.ts:504`)                                                                                                                                                               | Yes                                                                                                            |
@@ -204,7 +204,7 @@ Proposed issue:
 >
 > ADR 0005 decision 1 has the client take a token of another audience, or of none, for no sign-in, and `docs/operate.md` says `PageSignIn` checks that the token's `aud` is the broker's URL. `#token` in `packages/zae-tunnel/src/sign-in.ts` checks only `token_type` and the scope the answer lists. The Rust client checks `aud` (`crates/zae-tunnel-client/src/sign_in/server.rs`). Decode the access token's claims in `#token` and refuse, with `sign-in needed`, one whose `aud` is not the broker's URL (or a list holding it), whose `token_use` is not `access`, or whose `client_id` is not the document's; add the cases to `packages/zae-tunnel/test/sign-in.test.mjs`. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 1. Fix before a release.
 >
-> Issue: to be filed
+> Issue: #236
 
 ### 2. `serde_json` 1.0.154 has two advisories, and the broker parses what a caller sends as a `Value`
 
@@ -219,7 +219,7 @@ Proposed issue:
 >
 > `cargo audit` fails on `Cargo.lock`: `serde_json` 1.0.154 has RUSTSEC-2026-0650 (a `Value` parsed from untrusted text can overflow the stack) and RUSTSEC-2026-0649 (`RawValue` from a `Map` skips validation), both fixed in 1.0.157. They need `raw_value`, which `lambda_http` turns on in the broker, and the broker parses every caller's body as `Map<String, Value>` (`crates/zae-tunnel-broker/src/lib.rs`, `body`). A workspace build would turn it on in the agent too, which parses AWS's control messages as `Value`. Update `serde_json` to 1.0.157 or later in `Cargo.lock`, and check that `cargo audit` passes. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 2. Fix before a release.
 >
-> Issue: to be filed
+> Issue: #237
 
 ### 3. The trust page says the agent never has a person's sign-in; it has one for saved listeners
 
@@ -234,7 +234,7 @@ Proposed issue:
 >
 > `docs/architecture.md`, the table "Who holds what", says the agent never has a person's sign-in. The agent of a machine also opens its saved listeners with the sign-in of whoever is signed in to the tunnel's broker there (`crates/zae-tunnel/src/agent/listening.rs`; `docs/operate.md`, "How long a sign-in lasts"). Say that a device needs none for its own tunnels, and that on a machine with saved listeners the agent uses the refresh token in `sign-in/`, which reaches every tunnel of that person at that broker. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 3. Fix before a release.
 >
-> Issue: to be filed
+> Issue: #238
 
 ### 4. The trust page says a stolen session address and token are of no use; not while plain access is on
 
@@ -249,7 +249,7 @@ Proposed issue:
 >
 > `docs/architecture.md`, "What the encryption promises", says a session's address and token, stolen, are of no use. While one service of a device has plain access, a session that the broker starts to it names port 1 (`packages/zae-tunnel-cdk/src/broker.ts`), which the agent takes for that service (`crates/zae-tunnel-agent/src/services.rs`, `Named`), so whoever holds its address and token can speak plain and reach it with no grant. Add "unless a service of the device has plain access" to the sentence, and say the same in "Plain access". From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 4. Fix before a release.
 >
-> Issue: to be filed
+> Issue: #239
 
 ### 5. The handbook says the broker is not told of plain access; a device's answer tells it
 
@@ -264,7 +264,7 @@ Proposed issue:
 >
 > `docs/architecture.md` ("Plain access") and `docs/command-line.md` ("Plain access") say the broker is not told of plain access. A device refuses a change from elsewhere of a service with plain access with the reason `plain_access` (`crates/zae-tunnel-agent/src/asked.rs`), and its report hands that answer to the broker. Say that the broker is told only that, in a device's answer to a change it handed on, or leave the answer's reason out of what goes to the broker. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 5. Fix before a release.
 >
-> Issue: to be filed
+> Issue: #240
 
 ### 6. A pull request runs no check of advisories
 
@@ -279,7 +279,7 @@ Proposed issue:
 >
 > Nothing in `.github/workflows/` checks `Cargo.lock` against RustSec, so RUSTSEC-2026-0649 and -0650 in `serde_json` showed only in the security review. Add `cargo audit` (or `cargo deny check advisories`), with a pinned version, to the checks of a pull request and to the release, and say in `docs/develop.md` how an advisory that does not apply is accepted. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 6. Not needed before the first release.
 >
-> Issue: to be filed
+> Issue: #241
 
 ### 7. The npm binding reads `crypto.getRandomValues` and `Date.now` from the global object at each call
 
@@ -294,7 +294,7 @@ Proposed issue:
 >
 > `packages/zae-tunnel/src/core.ts` calls `crypto.getRandomValues` and `Date.now` through the global object at each call, so whatever replaces them supplies the core's randomness and clock. With `getRandomValues` replaced by one that fills a constant, two cores made the same key. Take hold of `crypto.getRandomValues` (bound to its `crypto`) and `Date.now` once, when the module loads, before anything else of the package runs; in Node, take `webcrypto` from `node:crypto`; and refuse to make a core when the source gives bytes that are all the same. Test it in `packages/zae-tunnel/test/core.test.mjs`. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 7. Not needed before the first release.
 >
-> Issue: to be filed
+> Issue: #242
 
 ### 8. The native and WebAssembly bindings turn a time of zero, or before 1970, into one millisecond
 
@@ -309,7 +309,7 @@ Proposed issue:
 >
 > The core refuses a time of zero (`UnixMillis::new`), and the bindings never pass one: `crates/zae-tunnel-native/src/driver.rs` (`now`) gives 1 ms for a clock before 1970, and `crates/zae-tunnel-wasm/src/lib.rs` (`at`) gives 1 ms for anything not finite or under 1. A session then runs dated 1970, and an agent takes every grant as unexpired. Have each binding refuse such a clock, with an error that names the clock, rather than give it to the core: a client fails to start the session, and an agent refuses to serve. A floor later than 1970, such as the release's own date, would catch a clock that a missing battery reset. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 8. Not needed before the first release.
 >
-> Issue: to be filed
+> Issue: #243
 
 ### 9. On Windows, a folder that `ZAE_TUNNEL_CONFIG_DIR` names is not made its user's alone
 
@@ -324,7 +324,7 @@ Proposed issue:
 >
 > `private_folder` in `crates/zae-tunnel-native/src/files.rs` sets mode 0700 on Unix, and on Windows lets a new folder inherit its parent's permissions. Under `%LOCALAPPDATA%` that is the user's alone; under a folder that `ZAE_TUNNEL_CONFIG_DIR` names elsewhere, others may read `registration.json` and `sign-in/`. Set an explicit DACL on Windows (the user, SYSTEM and Administrators, with inheritance from the parent cut), or say in `docs/reference/config.md` that the variable's folder must be the user's alone on Windows. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 9. Not needed before the first release.
 >
-> Issue: to be filed
+> Issue: #244
 
 ### 10. Two claims of the trust page hold only as worded: the broker's role alone, and a copied key
 
@@ -339,7 +339,7 @@ Proposed issue:
 >
 > `docs/architecture.md`: (1) after "the broker's role alone may start a session to a tunnel", add that anyone else in the account with rights to start sessions can start one too, which reaches nothing without a grant unless plain access is on. (2) Where it says a copied key is not detected (also `docs/operate.md` and `docs/reference/config.md`), add that AWS refuses the old node key once the agent changes it (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 6), so a copy may stop working then, and that a device that AWS starts refusing may be one whose key a copy changed first. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 10. Not needed before the first release.
 >
-> Issue: to be filed
+> Issue: #245
 
 ### 11. `snow`'s requirement, `0.10`, admits the versions that RUSTSEC-2026-0626 affects
 
@@ -354,4 +354,4 @@ Proposed issue:
 >
 > `crates/zae-tunnel-core/Cargo.toml` asks for `snow = "0.10"`, which 0.10.0 and 0.10.1 meet, and RUSTSEC-2026-0626 affects them. Ask for `0.10.3`, the version the security review read. From the security review, `docs/research/2026-12-08-security-review-before-the-first-release.md`, finding 11. Not needed before the first release.
 >
-> Issue: to be filed
+> Issue: #246
