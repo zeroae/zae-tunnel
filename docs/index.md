@@ -16,6 +16,7 @@ The dashed lines carry sign-in and grants. The client signs a person in with the
 
 | Your task                                         | Guide                                               |
 | ------------------------------------------------- | --------------------------------------------------- |
+| Go from nothing to a working tunnel               | [Your first tunnel](try.md)                         |
 | Work with tunnels day to day, at either end       | [Use the command line](command-line.md)             |
 | Reach a tunnel from code or a page                | [Write a client](client.md)                         |
 | Run a deployment                                  | [Self-host and operate](operate.md)                 |

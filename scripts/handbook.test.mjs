@@ -236,6 +236,27 @@ test("every page of the navigation has a row in the home page's table", () => {
   );
 });
 
+test("the walk to a first tunnel is the first page after the home page, in the navigation and in its table", () => {
+  // The navigation's first entries, each as `Title: file.md`, and the first row's link.
+  const [home, next] = parse(read("mkdocs.yml")).nav.map(
+    (entry) => Object.values(entry)[0],
+  );
+  assert.deepEqual([home, next], ["index.md", "try.md"]);
+  const [first] = section("docs/index.md", "Where to start")
+    .match(/^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/m)
+    .slice(1);
+  assert.equal(first, "try.md", "the home page's first link is not the walk");
+});
+
+test("the walk installs the program as the command-line page says, and shows the registration diagram", () => {
+  const page = read("docs/try.md");
+  // The install is kept once, on the command-line page, and the walk links to it.
+  section("docs/command-line.md", "Install");
+  assert.match(page, /\]\(command-line\.md#install\)/);
+  // Both themes are held to it by scripts/diagrams.test.mjs, once the page shows one.
+  assert.match(page, /\]\(assets\/diagrams\/registration(-dark)?\.svg#/);
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
