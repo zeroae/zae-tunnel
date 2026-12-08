@@ -1,5 +1,6 @@
-// Each app of the example synthesises, as `cdk synth` runs it, with no AWS: the CLI
-// runs the program with CDK_OUTDIR set, and the app writes its templates there.
+// Each app of the example synthesises with no AWS. It is run as the CDK CLI runs it,
+// the program with CDK_OUTDIR set, where the app writes its templates; not through the
+// CLI itself, whose synth looks up a default account in AWS's chain of credentials.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -9,12 +10,17 @@ import { test } from "node:test";
 
 const folder = join(import.meta.dirname, "..");
 
-/** The template of the app's one stack, synthesised with no AWS credentials or profile. */
+/**
+ * The template of the app's one stack, synthesised with no AWS credentials or profile,
+ * and with none of the CDK's variables of the shell that runs the test, such as its context.
+ */
 function synthesise(t, app) {
   const out = mkdtempSync(join(tmpdir(), "zae-tunnel-cdk-example-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("AWS_")),
+    Object.entries(process.env).filter(
+      ([name]) => !name.startsWith("AWS_") && !name.startsWith("CDK_"),
+    ),
   );
   execFileSync(process.execPath, [app], {
     cwd: folder,
@@ -57,11 +63,10 @@ test("home.ts deploys a broker named for its id, and gives its URL", (t) => {
 
 test("page-origins.ts lets the page sign in and call the broker", (t) => {
   const template = synthesise(t, "page-origins.ts");
-  assert.ok(
-    only(template, "AWS::Cognito::UserPoolClient").CallbackURLs.includes(
-      "https://app.example.com/",
-    ),
-  );
+  // Cognito sends the browser back to the page after a sign-in and after a sign-out.
+  const client = only(template, "AWS::Cognito::UserPoolClient");
+  assert.ok(client.CallbackURLs.includes("https://app.example.com/"));
+  assert.ok(client.LogoutURLs.includes("https://app.example.com/"));
   assert.deepEqual(
     only(template, "AWS::ApiGatewayV2::Api").CorsConfiguration?.AllowOrigins,
     ["https://app.example.com"],

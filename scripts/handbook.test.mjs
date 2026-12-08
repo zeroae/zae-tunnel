@@ -144,7 +144,7 @@ const EXAMPLE_LANGUAGES = {
   mjs: ["js", "javascript", "mjs"],
   js: ["js", "javascript"],
   py: ["python", "py"],
-  ts: ["ts", "typescript"],
+  ts: ["ts", "typescript", "tsx", "mts", "cts"],
   html: ["html"],
 };
 
