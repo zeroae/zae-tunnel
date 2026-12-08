@@ -142,31 +142,28 @@
       Each candidate on the site's light page (white) and dark page (slate, #1e2029). The header is
       countersign's purple in both themes. The favicons are shown at 16, 32 and 64 px, the 16 px one
       also as its pixels, enlarged four times, and in a browser's tab. The wordmark is shown at the
-      home page's width (18rem, 288 px), at the README's (360 px) and small (160 px). Colours are
-      countersign's, unchanged; the letters are paths, so no font is needed.
+      home page's width (18rem, 288 px), at the README's (360 px) and small (160 px). They follow
+      zae-limiter's and countersign's design language: plain rectangles in one colour, black on a light
+      page and white on the purple header or a dark page; the wordmark is the mark, a purple rule and the
+      name in the system's sans-serif at weight 600, laid out as countersign's is.
     </p>
     <div id="candidates"></div>
     <script>
       const candidates = [
         [
           "a",
-          "A — Portal",
-          "A tunnel's mouth, with the port it leads to inside: the arch is the tunnel, the green square the local port it reaches on the device. Arch in countersign's purple (white in the header), the port in its green.",
+          "A — Passage",
+          "Two equal bars, one above the other: the walls of a passage, and the way through between them. countersign's two bars, set level rather than offset.",
         ],
         [
           "b",
-          "B — Linked bars",
-          "Countersign's own two offset bars, joined by a narrow green passage: one end reaches the other. The closest kin to countersign's mark, and the step it makes reads as a z.",
+          "B — Portal",
+          "zae-limiter's two upright bars, joined across the top: a tunnel's mouth.",
         ],
         [
           "c",
-          "C — Under the wall",
-          "A way that goes down, under a wall and up the other side: the device's network, whose wall the tunnel passes without a port opened in it. The wall in green, the way in purple (white in the header).",
-        ],
-        [
-          "d",
-          "D — Route",
-          "A route in the shape of a z, from one end (the client) to the other (the device), each end a green dot. In the wordmark the mark stands for the name's z, with no rule.",
+          "C — Step",
+          "countersign's two offset bars, joined by a third: one end reaches the other.",
         ],
       ];
       const holder = document.getElementById("candidates");
