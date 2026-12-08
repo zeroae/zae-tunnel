@@ -36,8 +36,21 @@ export interface BrokerDomain {
   readonly certificate: acm.ICertificate;
 }
 
+/** Single-tenant Microsoft Entra registrations dedicated to this broker. */
+export interface EntraSignIn {
+  /** Directory (tenant) ID. */
+  readonly tenantId: string;
+  /** Application (client) ID of the API exposing the delegated broker scope. */
+  readonly apiId: string;
+  /** Application (client) ID of the separate public client. */
+  readonly clientId: string;
+}
+
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
+  /** Use existing Entra registrations for sign-in. By default the construct creates a Cognito user pool. */
+  readonly entra?: EntraSignIn;
+
   /**
    * The format of the names of the roles the construct creates, with the
    * construct's own name for the role in place of `{name}`: `PowerUserPB-{name}`.
@@ -242,7 +255,9 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
+    const signIn = props.entra
+      ? entraSignIn(props.entra, props)
+      : this.signIn(name, addresses, props, keep, removalPolicy);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -442,12 +457,8 @@ export class Broker extends Construct {
         ZAE_TUNNEL_BUILD: createHash("sha256")
           .update(readFileSync(program))
           .digest("hex"),
-        ZAE_TUNNEL_ISSUER: signIn.issuer,
-        ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
-        ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+        ...signIn.environment,
         ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
-        ZAE_TUNNEL_SCOPE: signIn.scope,
-        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -499,14 +510,12 @@ export class Broker extends Construct {
       apiName: name,
       defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
         authorizerName: name,
-        // Only the broker's own addresses. With a client's id here, API Gateway
-        // would take a token that names no audience.
-        jwtAudience: addresses,
+        // Keep the public client ID out of the audiences. API Gateway also checks
+        // client_id when aud is absent (docs/reference/construct.md).
+        jwtAudience: signIn.audiences,
       }),
       // One of them will do.
-      defaultAuthorizationScopes: addresses.map(
-        (address) => `${address}/${signIn.scope}`,
-      ),
+      defaultAuthorizationScopes: signIn.scopes,
       corsPreflight: origins.length
         ? {
             allowOrigins: origins,
@@ -653,11 +662,52 @@ export class Broker extends Construct {
     branding.node.addDependency(domain);
     return {
       issuer: userPool.userPoolProviderUrl,
-      address: domain.baseUrl(),
-      clientId: client.userPoolClientId,
-      scope: brokerScope.scopeName,
+      audiences: addresses,
+      scopes: addresses.map((address) => `${address}/${brokerScope.scopeName}`),
+      environment: {
+        ZAE_TUNNEL_ISSUER: userPool.userPoolProviderUrl,
+        ZAE_TUNNEL_SIGN_IN_ADDRESS: domain.baseUrl(),
+        ZAE_TUNNEL_CLIENT_ID: client.userPoolClientId,
+        ZAE_TUNNEL_SCOPE: brokerScope.scopeName,
+        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
+      },
     };
   }
+}
+
+function entraSignIn(registration: EntraSignIn, props: BrokerProps) {
+  const guid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  for (const id of [
+    registration.tenantId,
+    registration.apiId,
+    registration.clientId,
+  ]) {
+    if (!guid.test(id))
+      throw new Error(
+        "entra requires three literal application and directory GUIDs",
+      );
+  }
+  const tenant_id = registration.tenantId.toLowerCase();
+  const api_id = registration.apiId.toLowerCase();
+  const client_id = registration.clientId.toLowerCase();
+  if (client_id === api_id)
+    throw new Error(
+      "entra requires separate API and public client registrations",
+    );
+  if (props.signInLife !== undefined || props.pageRedirects !== undefined) {
+    throw new Error(
+      "Configure signInLife and pageRedirects in Microsoft Entra for an Entra deployment",
+    );
+  }
+  return {
+    issuer: `https://login.microsoftonline.com/${tenant_id}/v2.0`,
+    audiences: [api_id],
+    scopes: ["broker"],
+    environment: {
+      ZAE_TUNNEL_ENTRA: JSON.stringify({ tenant_id, api_id, client_id }),
+    },
+  };
 }
 
 /** Makes every role and policy of a broker. */

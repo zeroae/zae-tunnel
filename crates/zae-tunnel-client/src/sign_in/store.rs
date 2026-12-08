@@ -8,6 +8,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
+use zae_tunnel_types::Entra;
 
 use crate::{Error, broker::Broker};
 
@@ -19,6 +20,8 @@ pub(super) struct Kept {
     pub(super) token_endpoint: String,
     pub(super) client_id: String,
     pub(super) refresh_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) entra: Option<Entra>,
     /// A sign-in of an earlier release has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) addresses: Vec<String>,
@@ -49,6 +52,25 @@ impl Store {
             name,
             folder,
         }
+    }
+
+    /// A public API GUID has no broker host in it. Only the operator's local mapping
+    /// can authorize acquiring its token for this origin (ADR 0005).
+    pub(super) fn entra(&self, broker: &Broker) -> Result<Option<Entra>, Error> {
+        let path = self.folder.join("entra.json");
+        let wrong = |why: String| Error::SignInNeeded(format!("{}: {why}", path.display()));
+        let data = match fs::read(&path) {
+            Ok(data) => data,
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(wrong(error.to_string())),
+        };
+        let mut brokers: std::collections::BTreeMap<String, Entra> = serde_json::from_slice(&data)
+            .map_err(|_| wrong("invalid Entra registration map".into()))?;
+        Ok(brokers.remove(broker.as_str()))
     }
 
     /// What is kept, if anything is.

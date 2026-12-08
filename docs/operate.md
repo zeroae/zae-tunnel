@@ -22,7 +22,9 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 npx cdk deploy zae-tunnel-home
 ```
 
-The broker's URL is the one value that a person or a program is given: `zae-tunnel auth login` takes it, and so does every client. The rest they read from the broker itself.
+With the default Cognito sign-in, the broker's URL is the one value that a person or a program is given: `zae-tunnel auth login` takes it, and so does every client. The rest they read from the broker itself.
+
+For a Microsoft Entra deployment, follow the [registration, deployment and CLI setup](reference/construct.md#entra).
 
 The construct's id, `home` above, in lower case, is the **deployment's id**. It is in the name of everything the construct creates, `zae-tunnel-home`, and in its tag `zae-tunnel-deployment`, which each device's managed node carries too. It is up to 32 letters, digits and single hyphens between them, without `aws`, `amazon` or `cognito` in it. Choose it with care: it cannot be changed, since a new id is a new deployment, with its own people and tunnels.
 

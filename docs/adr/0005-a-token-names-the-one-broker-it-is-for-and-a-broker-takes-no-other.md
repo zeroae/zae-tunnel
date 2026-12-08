@@ -28,3 +28,7 @@ This narrows ADR 0002's third decision: where it says sign-in is OAuth 2.0 as pu
 - Cognito gives a custom scope only to a sign-in for the resource it belongs to (measured on 2026-12-03), so each address of a broker is a resource server whose identifier is its URL.
 - Cognito needs managed login for it, so the user pool is on it.
 - A sign-in made through one address of a broker ends when that address is removed.
+
+## Microsoft Entra v2
+
+Entra issues a v2 access token with the API application's GUID as its audience. Each deployment using Entra therefore needs a dedicated API registration. The operator distributes a trusted mapping from the broker origin to the tenant, API and public client IDs. The native client checks that mapping before opening the browser or renewing and checks the signed token before giving it to the broker. An app that supplies its own access-token callback configures the same binding. The Cognito flow above still binds the token to the URL through RFC 8707. [Entra deployment and client setup](../reference/construct.md#entra)

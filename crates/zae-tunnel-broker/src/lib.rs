@@ -7,7 +7,10 @@
 //! # The metadata document
 //!
 //! `GET /.well-known/zae-tunnel` needs no token. From it a client that knows
-//! only the broker's URL reads how to sign in:
+//! only the broker's URL reads how to sign in with Cognito. An Entra deployment also
+//! publishes its `entra` registration. Native clients compare it with their local
+//! origin-to-registration mapping (docs/reference/construct.md) before sign-in.
+//! The default Cognito document follows.
 //!
 //! ```json
 //! {
@@ -553,21 +556,22 @@ use zae_tunnel_types::{
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
 pub struct SignIn {
-    /// The user pool's issuer, as its tokens name it.
-    pub issuer: String,
-    /// The user pool's sign-in address, with no path.
-    pub address: String,
-    /// The public app client.
-    pub client_id: String,
-    /// The broker's own URLs, each as a client writes it. Each is a resource server of
-    /// the user pool.
+    pub provider: Provider,
+    /// The broker's own URLs, each as a client writes it.
     pub addresses: Vec<String>,
-    /// The name of the scope that an access token needs to call the broker, in each of
-    /// those.
-    pub scope: String,
-    /// The app client's sign-out URLs: where the browser comes back to on this
-    /// machine once a sign-out has ended the pool's session in it.
-    pub signed_out: Vec<String>,
+}
+
+/// The authority whose access tokens this deployment accepts.
+#[derive(Debug)]
+pub enum Provider {
+    Cognito {
+        issuer: String,
+        address: String,
+        client_id: String,
+        scope: String,
+        signed_out: Vec<String>,
+    },
+    Entra(zae_tunnel_types::Entra),
 }
 
 /// What the broker knows of its own deployment.
@@ -671,13 +675,13 @@ impl Broker {
     }
 
     async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let tunnels = self.tunnels.list(&caller.owner).await?;
         Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
     }
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let addresses = self.sign_in.addresses.clone();
@@ -688,7 +692,7 @@ impl Broker {
     }
 
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let target: Target = body(request, LARGEST_BODY)?;
         let tunnel = self
             .tunnels
@@ -702,7 +706,7 @@ impl Broker {
     }
 
     async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let request: SessionRequest = body(request, LARGEST_BODY)?;
         sessions::offered(&request.protocols)?;
         let (tunnel, ready) = tokio::join!(
@@ -736,7 +740,7 @@ impl Broker {
 
     /// Grants a further service to the client of a session, and starts nothing.
     async fn grant(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let GrantRequest { session, service } = body(request, LARGEST_BODY)?;
         let session = self.sessions.known(&caller.owner, &session).await?;
         let session = session.ok_or(Refusal::NoSuchSession)?;
@@ -762,7 +766,7 @@ impl Broker {
 
     /// Gives what opens the stream of a session again, and starts nothing.
     async fn resume(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let session = self.known(request).await?;
         let tunnel = self
             .tunnels
@@ -788,7 +792,7 @@ impl Broker {
 
     /// Removes a tunnel of the caller's.
     async fn remove(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let Removal { tunnel: name } = body(request, LARGEST_BODY)?;
         let record = self.tunnels.owned(&caller.owner, &name).await?;
         let record = record.ok_or_else(|| Refusal::NoSuchTunnel(name.clone()))?;
@@ -798,7 +802,7 @@ impl Broker {
 
     /// Keeps a change that an owner asks of their tunnel's services, for its agent.
     async fn ask(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let ServiceRequest {
             tunnel,
             change,
@@ -829,7 +833,7 @@ impl Broker {
 
     /// The caller's session that a call is about.
     async fn known(&self, request: &Request) -> Result<SessionRecord, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in.provider)?;
         let KnownSession { session } = body(request, LARGEST_BODY)?;
         let known = self.sessions.known(&caller.owner, &session).await?;
         known.ok_or(Refusal::NoSuchSession)
@@ -882,36 +886,59 @@ impl Broker {
 
     /// The document at one of the broker's addresses, whose scope it names.
     fn metadata(&self, asked: &str) -> Response<Body> {
-        let SignIn {
-            issuer,
-            address,
-            client_id,
-            addresses,
-            scope,
-            signed_out,
-        } = &self.sign_in;
-        let scope = format!("{asked}/{scope}");
-        let document = json!({
-            "build": self.build,
-            "client_id": client_id,
-            "scope": scope,
-            "addresses": addresses,
-            "post_logout_redirect_uris": signed_out,
-            "authorization_server": {
-                "issuer": issuer,
-                "authorization_endpoint": format!("{address}/oauth2/authorize"),
-                "token_endpoint": format!("{address}/oauth2/token"),
-                "revocation_endpoint": format!("{address}/oauth2/revoke"),
-                "logout_endpoint": format!("{address}/logout"),
-                "jwks_uri": format!("{issuer}/.well-known/jwks.json"),
-                "scopes_supported": [scope],
-                "response_types_supported": ["code"],
-                "grant_types_supported": ["authorization_code", "refresh_token"],
-                "token_endpoint_auth_methods_supported": ["none"],
-                "revocation_endpoint_auth_methods_supported": ["none"],
-                "code_challenge_methods_supported": ["S256"],
-            },
-        });
+        let addresses = &self.sign_in.addresses;
+        let document = match &self.sign_in.provider {
+            Provider::Entra(entra) => {
+                json!({
+                    "build": self.build,
+                    "addresses": addresses,
+                    "entra": entra,
+                    "client_id": entra.client_id,
+                    "scope": entra.scope(),
+                    "authorization_server": {
+                        "issuer": entra.issuer(),
+                        "authorization_endpoint": entra.authorization_endpoint(),
+                        "token_endpoint": entra.token_endpoint(),
+                        "jwks_uri": entra.jwks_uri(),
+                        "scopes_supported": entra.request_scopes(),
+                        "response_types_supported": ["code"],
+                        "grant_types_supported": ["authorization_code", "refresh_token"],
+                        "token_endpoint_auth_methods_supported": ["none"],
+                        "code_challenge_methods_supported": ["S256"]
+                    }
+                })
+            }
+            Provider::Cognito {
+                issuer,
+                address,
+                client_id,
+                scope,
+                signed_out,
+            } => {
+                let scope = format!("{asked}/{scope}");
+                json!({
+                    "build": self.build,
+                    "client_id": client_id,
+                    "scope": scope,
+                    "addresses": addresses,
+                    "post_logout_redirect_uris": signed_out,
+                    "authorization_server": {
+                        "issuer": issuer,
+                        "authorization_endpoint": format!("{address}/oauth2/authorize"),
+                        "token_endpoint": format!("{address}/oauth2/token"),
+                        "revocation_endpoint": format!("{address}/oauth2/revoke"),
+                        "logout_endpoint": format!("{address}/logout"),
+                        "jwks_uri": format!("{issuer}/.well-known/jwks.json"),
+                        "scopes_supported": [scope],
+                        "response_types_supported": ["code"],
+                        "grant_types_supported": ["authorization_code", "refresh_token"],
+                        "token_endpoint_auth_methods_supported": ["none"],
+                        "revocation_endpoint_auth_methods_supported": ["none"],
+                        "code_challenge_methods_supported": ["S256"],
+                    },
+                })
+            }
+        };
         json(StatusCode::OK, &document)
     }
 }

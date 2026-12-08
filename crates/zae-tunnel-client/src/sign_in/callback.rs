@@ -46,9 +46,16 @@ pub(super) struct Callback {
 
 impl Callback {
     /// Listens on a port the system picks.
-    pub(super) async fn listen() -> io::Result<Callback> {
+    pub(super) async fn listen(entra: bool) -> io::Result<Callback> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let redirect = format!("http://{}/callback", listener.local_addr()?);
+        // Entra ignores the ephemeral port on a registered localhost redirect
+        // (docs/reference/construct.md). The listener itself is always IPv4 loopback.
+        let (host, path) = if entra {
+            ("localhost", "/entra/callback")
+        } else {
+            ("127.0.0.1", "/callback")
+        };
+        let redirect = format!("http://{host}:{}{path}", listener.local_addr()?.port());
         let redirect = Url::parse(&redirect).map_err(io::Error::other)?;
         Ok(Callback { listener, redirect })
     }
@@ -62,7 +69,10 @@ impl Callback {
     /// ask for this address.
     pub(super) async fn answer(self, state: &str) -> Answer {
         let awaited = Arc::new(Mutex::new(Some(state.to_owned())));
-        wait(self.listener, move |request| accept(request, &awaited)).await
+        wait(self.listener, move |request| {
+            accept(request, &awaited, self.redirect.path())
+        })
+        .await
     }
 }
 
@@ -170,8 +180,8 @@ async fn serve<T>(
 }
 
 /// The answer a request brings, with its page, or what to tell whoever asked.
-fn accept(request: &Request<Incoming>, awaited: &Awaited) -> Accepted<Answer> {
-    if request.method() != Method::GET || request.uri().path() != "/callback" {
+fn accept(request: &Request<Incoming>, awaited: &Awaited, path: &str) -> Accepted<Answer> {
+    if request.method() != Method::GET || request.uri().path() != path {
         return Err((StatusCode::NOT_FOUND, "Nothing is here."));
     }
     let not_it = (

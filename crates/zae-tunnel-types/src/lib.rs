@@ -4,6 +4,7 @@
 
 mod asked;
 mod code;
+mod entra;
 mod name;
 mod record;
 mod report;
@@ -13,6 +14,7 @@ mod tunnel;
 
 pub use asked::{Answer, Answered, Asked, AskedOf, Change, Refused, ServiceRequest};
 pub use code::{NotACode, RegistrationCode};
+pub use entra::Entra;
 pub use name::{NotAName, TunnelName};
 pub use record::{
     CountedCode, CountedSession, Kept, Key, Owner, SessionCounts, SessionRecord, TunnelRecord,

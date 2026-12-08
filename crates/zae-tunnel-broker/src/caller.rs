@@ -6,7 +6,7 @@ use lambda_http::{
 };
 use zae_tunnel_types::Owner;
 
-use crate::answer::Refusal;
+use crate::{Provider, answer::Refusal};
 
 /// The URL the broker was asked at, as API Gateway says and no header does.
 pub(crate) fn address(request: &Request) -> Option<String> {
@@ -30,19 +30,23 @@ impl Caller {
     /// The caller, from nothing that the caller sends. API Gateway has checked whom the
     /// token is for, and not whom it was given to: it looks at that only in a token
     /// that names no audience.
-    pub(crate) fn of(request: &Request, client_id: &str) -> Result<Caller, Refusal> {
+    pub(crate) fn of(request: &Request, provider: &Provider) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
-        let claim = |name| token.and_then(|token| token.claims.get(name));
-        let ours = claim("client_id").is_some_and(|id| id == client_id)
-            && claim("token_use").is_some_and(|access| access == "access");
-        let id = claim("sub").filter(|_| ours);
-        match id {
-            Some(id) if !id.is_empty() => Ok(Caller {
-                owner: Owner::user(id),
-            }),
-            _ => Err(Refusal::SignInNeeded),
-        }
+        let claim = |name: &str| token.and_then(|token| token.claims.get(name));
+        let owner = match provider {
+            Provider::Entra(entra) => entra.owner(|name| claim(name).map(String::as_str)),
+            Provider::Cognito { client_id, .. } => {
+                let ours = claim("client_id") == Some(client_id)
+                    && claim("token_use").is_some_and(|value| value == "access");
+                claim("sub")
+                    .filter(|id| ours && !id.is_empty())
+                    .map(|id| Owner::user(id))
+            }
+        };
+        Ok(Caller {
+            owner: owner.ok_or(Refusal::SignInNeeded)?,
+        })
     }
 }
 

@@ -240,6 +240,17 @@ impl Deployment {
         }
     }
 
+    pub fn sign_in_with(&mut self, provider: zae_tunnel_broker::Provider) {
+        let mut registration = sign_in();
+        registration.provider = provider;
+        self.broker = Broker::new(
+            registration,
+            "the-build".into(),
+            &self.config,
+            self.settings.clone(),
+        );
+    }
+
     /// Deploys the broker again with another limit on an owner's codes.
     pub fn limit_codes(&mut self, limit: u32) {
         self.settings.code_limit = NonZeroU32::new(limit).unwrap();

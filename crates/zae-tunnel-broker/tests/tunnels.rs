@@ -879,3 +879,87 @@ async fn a_name_that_is_not_a_tunnels_is_refused() {
     }
     assert_eq!(deployment.query(ALICE).await.count(), 0);
 }
+
+#[tokio::test]
+async fn entra_delegated_calls_are_owned_by_the_directory_and_object_id() {
+    use zae_tunnel_broker::Provider;
+    use zae_tunnel_types::Entra;
+
+    let mut deployment = Deployment::new().await;
+    let entra: Entra = serde_json::from_value(json!({
+        "tenant_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "api_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "client_id": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+    }))
+    .unwrap();
+    deployment.sign_in_with(Provider::Entra(entra.clone()));
+    let doc = deployment.open("GET", "/.well-known/zae-tunnel").await.body;
+    assert_eq!(doc["entra"], json!(entra));
+    assert_eq!(doc["scope"], entra.scope());
+    assert_eq!(doc["authorization_server"]["issuer"], entra.issuer());
+
+    let mut claims = json!({
+        "iss": entra.issuer(), "tid": entra.tenant_id, "ver": "2.0",
+        "aud": entra.api_id, "azp": entra.client_id, "scp": "read broker",
+        "oid": ALICE, "preferred_username": "one@example.com", "sub": "pairwise-id"
+    });
+    let call = |method, claims: &Value| {
+        let mut e = event("ignored", method, "/tunnels", r#"{"name":"home"}"#);
+        e["requestContext"]["authorizer"]["jwt"] = json!({"claims": claims, "scopes": ["broker"]});
+        e
+    };
+    let registered = deployment.event(&call("POST", &claims)).await;
+    assert_eq!(registered.status, 201, "{registered:?}");
+    let activations = deployment.activations().await;
+    assert!(
+        activations[0]
+            .tags()
+            .iter()
+            .any(|tag| tag.key() == "zae-tunnel-owner"
+                && tag.value() == format!("entra:{}:{ALICE}", entra.tenant_id))
+    );
+    claims["preferred_username"] = json!("new@example.com");
+    claims["sub"] = json!("different-pairwise-id");
+    let listed = deployment.event(&call("GET", &claims)).await;
+    assert_eq!(listed.body["tunnels"][0]["name"], "home");
+    claims["oid"] = json!(BOB);
+    assert_eq!(
+        deployment.event(&call("GET", &claims)).await.body["tunnels"],
+        json!([])
+    );
+
+    for (claim, wrong) in [
+        (
+            "iss",
+            json!("https://login.microsoftonline.com/common/v2.0"),
+        ),
+        ("tid", json!(BOB)),
+        ("aud", json!(entra.client_id)),
+        ("azp", json!(ALICE)),
+        ("ver", json!("1.0")),
+        ("scp", json!("broker.all")),
+        ("oid", json!("")),
+        ("idtyp", json!("app")),
+    ] {
+        let mut bad = claims.clone();
+        bad[claim] = wrong;
+        assert_eq!(
+            deployment.event(&call("GET", &bad)).await.status,
+            401,
+            "{claim}"
+        );
+    }
+    for missing in ["scp", "aud", "tid", "azp", "oid", "iss"] {
+        let mut bad = claims.clone();
+        bad.as_object_mut().unwrap().remove(missing);
+        bad["roles"] = json!("broker");
+        assert_eq!(
+            deployment.event(&call("GET", &bad)).await.status,
+            401,
+            "{missing}"
+        );
+    }
+    let id_token = json!({"iss": entra.issuer(), "tid": entra.tenant_id, "ver": "2.0",
+        "aud": entra.client_id, "oid": ALICE, "sub": "pairwise-id", "nonce": "nonce"});
+    assert_eq!(deployment.event(&call("GET", &id_token)).await.status, 401);
+}

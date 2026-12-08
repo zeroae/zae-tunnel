@@ -88,7 +88,12 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is checked
 ///
-/// A sign-in holds only when the user pool's keys verify its access token, and the
+/// Entra sign-in requires the operator's registration for this broker origin in
+/// `entra.json` in the sign-in folder. The tenant, API and public client IDs pin the
+/// endpoints and token audience. Entra logout forgets local tokens and reports
+/// `SignOutIncomplete` for remote revocation and browser sign-out.
+///
+/// For Cognito, a sign-in holds only when the user pool's keys verify its access token, and the
 /// token is for our client and for this broker alone, and carries our scope. The
 /// sign-in asks for the broker's URL as RFC 8707's `resource`, and the token names it
 /// as its audience. So one that another deployment's sign-in gave for this broker is
@@ -152,8 +157,8 @@ impl SignIn {
     /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let mut server = Server::read(&inner.http, &inner.broker).await?;
-        let callback = Callback::listen()
+        let mut server = inner.read_server().await?;
+        let callback = Callback::listen(server.uses_entra())
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;
         let redirect = callback.redirect().clone();
@@ -257,7 +262,7 @@ impl SignIn {
             .last()
             .and_then(|it| it.kept.as_ref().ok().cloned().flatten());
         // Read once, so that a broker that does not answer is waited for once.
-        let server = Server::read(&inner.http, &inner.broker).await;
+        let server = inner.read_server().await;
         let late = async { inner.renewing.lock().await.take() };
         let (reasons, late) = tokio::join!(inner.revoke_all(taken, &server), late);
         let mut reasons = reasons;
@@ -299,6 +304,10 @@ impl SignIn {
 }
 
 impl Inner {
+    async fn read_server(&self) -> Result<Server, Error> {
+        Server::read(&self.http, &self.broker, self.store.entra(&self.broker)?).await
+    }
+
     fn held(&self) -> MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -387,7 +396,7 @@ impl Inner {
 
     /// The authorization server, when it is the one the sign-in came from.
     async fn server(&self, kept: &Kept) -> Result<Server, Error> {
-        let server = Server::read(&self.http, &self.broker).await;
+        let server = self.read_server().await;
         came_from(&server, kept)?;
         server
     }

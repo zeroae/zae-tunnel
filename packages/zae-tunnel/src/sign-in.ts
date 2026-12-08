@@ -418,6 +418,7 @@ async function readServer(broker: URL): Promise<Server> {
   const wrong = (why: string) =>
     new TunnelError("broker unreachable", `${url}: ${why}`);
   let document: {
+    entra?: unknown;
     client_id?: unknown;
     scope?: unknown;
     authorization_server?: Record<string, unknown>;
@@ -430,6 +431,11 @@ async function readServer(broker: URL): Promise<Server> {
     throw wrong(words((error as Error).message));
   }
   const { client_id, scope } = document;
+  if (document.entra != null) {
+    throw wrong(
+      "use your Entra public client's access-token callback to sign in to this broker",
+    );
+  }
   const metadata = document.authorization_server ?? {};
   for (const [name, value] of [
     ["client_id", client_id],
@@ -438,6 +444,9 @@ async function readServer(broker: URL): Promise<Server> {
     if (typeof value !== "string" || !/^\S+$/.test(value)) {
       throw wrong(`${name} is not one word`);
     }
+  }
+  if (!(scope as string).startsWith(`${broker.origin}/`)) {
+    throw wrong("scope is not the scope of this broker address");
   }
   const address = (name: string): URL => {
     const text = metadata[name];

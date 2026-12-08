@@ -357,16 +357,17 @@ async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {
     sign_out.map_err(|error| error.to_string())
 }
 
-/// Who the access token is for: the user pool's `username`, which the sign-in checked
-/// came from it.
+/// A display label from the checked token. The broker decides ownership separately.
 fn person(token: &AccessToken) -> String {
     let claims = token.secret().split('.').nth(1);
     let claims = claims.and_then(|claims| BASE64_URL_SAFE_NO_PAD.decode(claims).ok());
     let claims =
         claims.and_then(|claims| serde_json::from_slice::<serde_json::Value>(&claims).ok());
-    let username = claims
-        .as_ref()
-        .and_then(|claims| claims["username"].as_str());
+    let username = claims.as_ref().and_then(|claims| {
+        ["username", "preferred_username", "oid"]
+            .iter()
+            .find_map(|key| claims[*key].as_str())
+    });
     username.map_or_else(|| "somebody the token does not name".into(), plain)
 }
 
