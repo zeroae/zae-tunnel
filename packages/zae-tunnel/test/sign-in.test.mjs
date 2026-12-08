@@ -250,6 +250,12 @@ test("a page takes an access token only for this broker, as an access token, of 
       `names another audience than ${broker}`,
     ],
     [{ aud: [] }, `names another audience than ${broker}`],
+    // ADR 0005: a token names the one broker it is for, as the Rust client takes it.
+    [
+      { aud: ["https://elsewhere.example", broker] },
+      `names another audience than ${broker}`,
+    ],
+    [{ aud: [broker, broker] }, `names another audience than ${broker}`],
     [{ aud: undefined }, "names no audience"],
     [{ aud: null }, "names no audience"],
     [{ token_use: "id" }, "is not an access token"],
@@ -291,7 +297,7 @@ test("a page takes an access token only for this broker, as an access token, of 
     });
   }
 
-  for (const aud of [broker, [broker], ["https://elsewhere.example", broker]]) {
+  for (const aud of [broker, [broker]]) {
     deployment.claims = { aud };
     const { signIn } = signedInTab(deployment);
     assert.equal(typeof (await signIn.accessToken()), "string", `${aud}`);

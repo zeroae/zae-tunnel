@@ -439,7 +439,11 @@ function wrongClaims(
   if (token_use !== "access") return "is not an access token";
   if (client_id !== clientId) return "is another client's";
   if (aud === undefined || aud === null) return "names no audience";
-  const names = Array.isArray(aud) ? aud.includes(broker) : aud === broker;
+  // The one broker, alone or as a list of one: a list that also names another
+  // audience names no one broker.
+  const names = Array.isArray(aud)
+    ? aud.length === 1 && aud[0] === broker
+    : aud === broker;
   if (!names) return `names another audience than ${broker}`;
   return undefined;
 }
