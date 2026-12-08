@@ -452,6 +452,9 @@ test("the run's role is GitHub Actions' on main and on a release's tag alone, an
     },
   ]);
   assert.deepEqual(role.Properties.ManagedPolicyArns, [{ Ref: policyId }]);
+  // A session as long as the longest run's job, 266 minutes: a release's full list, which
+  // gives way to another run first (scripts/repository.test.mjs holds the workflow to it).
+  assert.equal(role.Properties.MaxSessionDuration, 266 * 60);
   assert.deepEqual(policy.Properties.PolicyDocument.Statement, [
     {
       Action: "cognito-idp:AdminSetUserPassword",

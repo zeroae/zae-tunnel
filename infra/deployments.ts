@@ -161,7 +161,12 @@ function examples(stack: Stack, broker: Broker) {
   // A run of the examples' workflow on main, which deploy-test.yml starts after each
   // deploy. The deploy role lets in no job of this workflow, whose programs
   // dependencies built.
-  const { role, name } = runRole(scope, "examples", "examples.yml");
+  // Its session lasts as long as the longest run's job, 266 minutes: a release's full
+  // list, which gives way to another run's tunnel before it calls AWS again
+  // (.github/workflows/examples.yml, whose run asks for its job's time).
+  const { role, name } = runRole(scope, "examples", "examples.yml", {
+    maxSessionDuration: Duration.minutes(266),
+  });
   // And the runs a release calls on its tag, before it publishes or deploys anything
   // (.github/workflows/release.yml): the examples' workflow at that same tag.
   alsoAssumedBy(role, workflowPrincipal(scope, RELEASES, "examples.yml"));
@@ -364,9 +369,15 @@ function testUser(scope: Construct, pool: UserPool, username: string) {
 /**
  * The role of a run that GitHub Actions starts in one workflow of ours, on `main`. The
  * subject of a tag's ends in its ref, a pull request's in `:pull_request` and that of a
- * job with an environment in its name.
+ * job with an environment in its name. Its session lasts an hour unless `maxSessionDuration`
+ * says longer.
  */
-function runRole(scope: Construct, purpose: string, workflow: string) {
+function runRole(
+  scope: Construct,
+  purpose: string,
+  workflow: string,
+  { maxSessionDuration }: { maxSessionDuration?: Duration } = {},
+) {
   const stack = Stack.of(scope);
   const name = NAME_FORMAT.replace(
     "{name}",
@@ -376,6 +387,7 @@ function runRole(scope: Construct, purpose: string, workflow: string) {
     roleName: name,
     permissionsBoundary: boundary(scope),
     assumedBy: workflowPrincipal(scope, "refs/heads/main", workflow),
+    maxSessionDuration,
   });
   return { role, name };
 }

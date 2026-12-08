@@ -736,6 +736,26 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
   assert.equal(signIn["role-to-assume"], "${{ steps.role.outputs.arn }}");
 });
 
+test("the run's AWS credentials last as long as its job, and no longer", () => {
+  const { run } = examplesRun().jobs;
+  const signIn = run.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  ).with;
+
+  // A release's run calls AWS after it has given way, which may take longer than the
+  // hour a role's session has by default. The role allows the longest job: 266 minutes,
+  // the release's full list (infra/test/deployments.test.mjs holds the role to it).
+  const runs = [...MAIN_RUNS, ...releaseCalls("201")];
+  const minutes = runs.map((each) => judge(run["timeout-minutes"], each));
+  for (const [index, each] of runs.entries())
+    assert.equal(
+      judge(signIn["role-duration-seconds"], each),
+      minutes[index] * 60,
+      JSON.stringify(each),
+    );
+  assert.equal(Math.max(...minutes), 266);
+});
+
 test("the full list installs no browser, since none of its checks opens one", () => {
   const chromium = examplesRun().jobs.run.steps.find(({ run }) =>
     run?.includes("chromium-headless-shell"),

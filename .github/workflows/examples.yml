@@ -180,11 +180,15 @@ jobs:
           account="${ROLE#*::}"
           echo "::add-mask::${account%%:*}"
           echo "arn=${ROLE%%:role/*}:role/PowerUserPB-zae-tunnel-test-examples-us-east-1" >>"$GITHUB_OUTPUT"
+      # As long as the job's time, in seconds: a release's run calls AWS after it has given
+      # way, past the hour a session has by default. The role allows the longest
+      # (infra/deployments.ts).
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
           mask-aws-account-id: true
+          role-duration-seconds: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && (startsWith(github.ref, 'refs/tags/v') && 15960 || 7800) || (startsWith(github.ref, 'refs/tags/v') && 9960 || 1800) }}
       # A run at a release's tag is a release's call, which gives way for longer.
       - env:
           RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
