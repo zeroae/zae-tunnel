@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
@@ -167,24 +167,49 @@ test("a package packed with another of ours asks for the declared version of it"
   assert.deepEqual(manifest.peerDependencies, { "someone-elses": ">=0.0.0" });
 });
 
-// What a workflow holds that a check on a pull request may not. Only a workflow
-// no pull request can start may hold a credential, so a trigger not known to be
-// safe counts as a pull request's.
-function credentialProblems(text) {
-  const workflow = parse(text);
-  const events =
-    typeof workflow.on === "string" || Array.isArray(workflow.on)
-      ? Object.fromEntries([workflow.on].flat().map((event) => [event, null]))
-      : workflow.on;
+// The events that start a workflow, by name.
+function events(workflow) {
+  return typeof workflow.on === "string" || Array.isArray(workflow.on)
+    ? Object.fromEntries([workflow.on].flat().map((event) => [event, null]))
+    : workflow.on;
+}
+
+// Whether no pull request can start the workflow. A called workflow runs with
+// what its caller grants it, so it is as safe as every workflow here that calls
+// it, `callers`, by their texts; one that a called workflow calls counts as a pull
+// request's, since its callers are not looked up.
+function safelyStarted(workflow, callers) {
   const safe = ([event, filter]) =>
     ["schedule", "workflow_dispatch"].includes(event) ||
+    (event === "workflow_call" &&
+      callers !== undefined &&
+      callers.every((caller) => safelyStarted(parse(caller), undefined))) ||
     (event === "push" &&
       Object.keys(filter ?? {}).length > 0 &&
       Object.keys(filter).every(
         (key) => ["branches", "tags"].includes(key) && filter[key]?.length > 0,
       ) &&
       (filter.branches ?? []).every((branch) => branch === "main"));
-  if (Object.entries(events).every(safe)) return [];
+  return Object.entries(events(workflow)).every(safe);
+}
+
+// The texts of the workflows here whose jobs call the workflow named.
+function callersOf(name) {
+  return workflows
+    .map((other) => read(`.github/workflows/${other}`))
+    .filter((text) =>
+      Object.values(parse(text).jobs ?? {}).some(({ uses }) =>
+        uses?.replace(/@.*$/, "").endsWith(`.github/workflows/${name}`),
+      ),
+    );
+}
+
+// What a workflow holds that a check on a pull request may not. Only a workflow
+// no pull request can start may hold a credential, so a trigger not known to be
+// safe counts as a pull request's.
+function credentialProblems(text, callers) {
+  const workflow = parse(text);
+  if (safelyStarted(workflow, callers)) return [];
 
   const problems = [];
   if (!isDeepStrictEqual(workflow.permissions, { contents: "read" })) {
@@ -207,7 +232,7 @@ function credentialProblems(text) {
       problems.push(`it names a credential: ${text}`);
     }
   }
-  if ("pull_request_target" in events) {
+  if ("pull_request_target" in events(workflow)) {
     problems.push("it runs on pull_request_target");
   }
   return problems;
@@ -221,7 +246,7 @@ const checks = (changes = {}, job = {}) =>
     ...changes,
   });
 
-for (const [allowed, name, text] of [
+for (const [allowed, name, text, callers = []] of [
   [true, "read-only checks", checks()],
   [
     true,
@@ -371,8 +396,33 @@ for (const [allowed, name, text] of [
   ],
   [
     false,
-    "a called workflow",
+    "a call from a pull request's workflow",
     checks({ on: { workflow_call: {} } }, { environment: "test" }),
+    [checks()],
+  ],
+  [
+    true,
+    "a call from a release tag's workflow alone",
+    checks({ on: { workflow_call: {} } }, { environment: "test" }),
+    [checks({ on: { push: { tags: ["v*"] } } })],
+  ],
+  [
+    false,
+    "a call from a release tag's workflow and a pull request's",
+    checks({ on: { workflow_call: {} } }, { environment: "test" }),
+    [checks({ on: { push: { tags: ["v*"] } } }), checks()],
+  ],
+  [
+    false,
+    "a call from a workflow that is called itself",
+    checks({ on: { workflow_call: {} } }, { environment: "test" }),
+    [checks({ on: { workflow_call: {} } })],
+  ],
+  [
+    true,
+    "a call from no workflow here",
+    checks({ on: { workflow_call: {} } }, { environment: "test" }),
+    [],
   ],
   [
     false,
@@ -381,7 +431,7 @@ for (const [allowed, name, text] of [
   ],
 ]) {
   test(`a workflow with ${name} is ${allowed ? "allowed" : "refused"}`, () => {
-    assert.equal(credentialProblems(text).length === 0, allowed, text);
+    assert.equal(credentialProblems(text, callers).length === 0, allowed, text);
   });
 }
 
@@ -389,7 +439,7 @@ test("no check on a pull request can hold a credential", () => {
   assert.notEqual(workflows.length, 0);
   for (const name of workflows) {
     assert.deepEqual(
-      credentialProblems(read(`.github/workflows/${name}`)),
+      credentialProblems(read(`.github/workflows/${name}`), callersOf(name)),
       [],
       name,
     );
@@ -742,6 +792,232 @@ test("a pull request runs the Python package's tests", () => {
     job.steps.flatMap(({ run }) => run ?? []),
   );
   assert.ok(steps.includes("scripts/test-python.sh"), "no job runs them");
+});
+
+test("every pull request builds the handbook strictly and keeps the built site", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  // A path filter would skip a change outside docs/ that a page depends on (ADR 0008).
+  assert.deepEqual(checks.on.pull_request, null);
+  assert.deepEqual(checks.permissions, { contents: "read" });
+
+  const { handbook } = checks.jobs;
+  assert.ok(handbook, "no job builds the handbook");
+  assert.equal(handbook.if, undefined);
+  assert.equal(handbook.permissions, undefined);
+  // On the runners the other checks use.
+  assert.match(
+    handbook["runs-on"],
+    /^\$\{\{ vars\.ZAE_CI_RUNNER && .*-handbook-.* \|\| 'ubuntu-latest' \}\}$/,
+  );
+
+  const steps = handbook.steps;
+  const build = steps.findIndex(
+    ({ run }) => run === "scripts/build-handbook.sh",
+  );
+  assert.notEqual(build, -1, "the job does not run scripts/build-handbook.sh");
+  assert.match(
+    read("scripts/build-handbook.sh"),
+    /-m mkdocs build --strict\b.*\n.*--site-dir "\$root\/target\/handbook\/site"/,
+  );
+  // MkDocs only notes a link into a folder the site leaves out; the hook makes the
+  // strict build fail on it, and a hook that mkdocs.yml stops naming does nothing.
+  // MkDocs takes a hook's path from mkdocs.yml's folder, the repository's root.
+  const { hooks } = parse(read("mkdocs.yml"));
+  assert.ok(
+    Array.isArray(hooks) &&
+      hooks.some(
+        (hook) =>
+          typeof hook === "string" &&
+          resolve(root, hook) === join(root, "scripts/handbook_hooks.py"),
+      ),
+    "mkdocs.yml names no hook scripts/handbook_hooks.py",
+  );
+
+  const kept = steps.findIndex(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.ok(kept > build, "the job keeps no built site after the build");
+  assert.deepEqual(steps[kept].with, {
+    name: "zae-tunnel-handbook",
+    path: "target/handbook/site/",
+    "if-no-files-found": "error",
+  });
+});
+
+test("every pull request runs the versioning script on a branch it throws away, and pushes nothing", () => {
+  const { handbook } = parse(read(".github/workflows/checks.yml")).jobs;
+  const steps = handbook.steps;
+  const build = steps.findIndex(
+    ({ run }) => run === "scripts/build-handbook.sh",
+  );
+  const versions = steps.findIndex(
+    ({ run }) => run === "scripts/test-handbook-versions.sh",
+  );
+  assert.ok(versions > build, "the job does not run the versioning's test");
+  // The test pushes only to a repository of its own (#190, decision 28).
+  assert.match(
+    read("scripts/test-handbook-versions.sh"),
+    /"\$venv\/bin\/python" "\$root\/scripts\/test_version_handbook\.py"\n$/,
+  );
+  // With no credential kept, the job cannot push to the repository.
+  const checkout = steps.find(({ uses }) =>
+    uses?.startsWith("actions/checkout@"),
+  );
+  assert.equal(checkout.with["persist-credentials"], false);
+  assert.ok(
+    !JSON.stringify(steps).includes("gh-pages"),
+    "a step names gh-pages",
+  );
+});
+
+const archive = () => parse(read(".github/workflows/handbook.yml"));
+const PUBLIC = "github.event.repository.visibility == 'public'";
+
+test("a release and nothing else archives a handbook, and only its job writes to gh-pages", () => {
+  const { on, permissions, concurrency, jobs } = archive();
+  // Only a workflow that calls it starts it: a release, last (#190, decision 25).
+  assert.deepEqual(Object.keys(on), ["workflow_call"]);
+  assert.deepEqual(on.workflow_call.inputs.version, {
+    description: "The release's version, without the leading v.",
+    required: true,
+    type: "string",
+  });
+  for (const caller of callersOf("handbook.yml")) {
+    assert.deepEqual(parse(caller).on, { push: { tags: ["v*"] } }, caller);
+  }
+  assert.deepEqual(permissions, { contents: "read" });
+  // No concurrency group: GitHub cancels a pending run of a group when another queues,
+  // and the release between two others would lose its handbook unseen.
+  assert.equal(concurrency, undefined);
+
+  const writers = Object.entries(jobs).filter(
+    ([, job]) => job.permissions?.contents === "write",
+  );
+  assert.deepEqual(
+    writers.map(([name]) => name),
+    ["push"],
+  );
+  assert.equal(jobs.archive.permissions, undefined);
+  const runs = jobs.archive.steps.flatMap(({ run }) => run ?? []);
+  assert.deepEqual(runs.slice(1), [
+    "scripts/build-handbook.sh",
+    [
+      "git config user.name 'github-actions[bot]'",
+      "git config user.email '41898282+github-actions[bot]@users.noreply.github.com'",
+      'PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"',
+      'git bundle create "$RUNNER_TEMP/gh-pages.bundle" gh-pages',
+      "",
+    ].join("\n"),
+  ]);
+  const added = jobs.archive.steps.find(({ run }) => run === runs[2]);
+  assert.deepEqual(added.env, { VERSION: "${{ inputs.version }}" });
+  // On a checkout of the release, with every branch, as the throwaway test's clones
+  // are (scripts/test_version_handbook.py).
+  const [checkout] = jobs.archive.steps;
+  assert.match(checkout.uses, /^actions\/checkout@/);
+  assert.deepEqual(checkout.with, {
+    "fetch-depth": 0,
+    "persist-credentials": false,
+  });
+  const bundle = jobs.archive.steps.find(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.deepEqual(bundle.with, {
+    name: "handbook-gh-pages",
+    path: "${{ runner.temp }}/gh-pages.bundle",
+    "if-no-files-found": "error",
+  });
+
+  // The token that may write is in a job of its own, which runs none of the
+  // release's code and none of the packages the build installs: it takes the new
+  // gh-pages from the archive's job as a bundle, into a repository it makes.
+  const { push } = jobs;
+  assert.equal(push.needs, "archive");
+  assert.deepEqual(
+    push.steps.map(({ uses }) => uses?.split("@")[0]),
+    ["actions/download-artifact", undefined],
+  );
+  assert.deepEqual(push.steps[0].with, {
+    name: "handbook-gh-pages",
+    path: "${{ runner.temp }}/bundle",
+  });
+  assert.deepEqual(push.steps[1].env, {
+    GH_TOKEN: "${{ github.token }}",
+    REPOSITORY: "${{ github.repository }}",
+  });
+  assert.equal(
+    push.steps[1].run,
+    [
+      'git init --quiet "$RUNNER_TEMP/push"',
+      'cd "$RUNNER_TEMP/push"',
+      'git fetch --quiet "$RUNNER_TEMP/bundle/gh-pages.bundle" gh-pages:gh-pages',
+      "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader",
+      `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"`,
+      "export GIT_CONFIG_VALUE_0",
+      'git push "https://github.com/$REPOSITORY" gh-pages',
+      "",
+    ].join("\n"),
+  );
+  const withToken = Object.values(jobs)
+    .flatMap(({ steps }) => steps ?? [])
+    .filter((step) => JSON.stringify(step).includes("github.token"));
+  assert.deepEqual(withToken, [push.steps[1]]);
+
+  // No other workflow runs the script or names the branch.
+  for (const name of workflows.filter((name) => name !== "handbook.yml")) {
+    const text = read(`.github/workflows/${name}`);
+    assert.ok(!/version_handbook|gh-pages/.test(text), name);
+  }
+});
+
+test("the steps that hand the archive to GitHub Pages run only when the repository is public", () => {
+  const pages = [];
+  for (const name of workflows) {
+    for (const [jobName, job] of Object.entries(
+      parse(read(`.github/workflows/${name}`)).jobs,
+    )) {
+      for (const step of job.steps ?? []) {
+        if (/^actions\/(upload-pages-artifact|deploy-pages)@/.test(step.uses)) {
+          pages.push([name, jobName, step, job]);
+        }
+      }
+    }
+  }
+  // Both are written (#190, decision 26), and both are in the archive's workflow.
+  assert.deepEqual(
+    pages.map(([name, jobName, { uses }]) => [
+      name,
+      jobName,
+      uses.split("@")[0],
+    ]),
+    [
+      ["handbook.yml", "archive", "actions/upload-pages-artifact"],
+      ["handbook.yml", "pages", "actions/deploy-pages"],
+    ],
+  );
+  for (const [name, jobName, step, job] of pages) {
+    assert.ok(
+      step.if === PUBLIC || job.if === PUBLIC,
+      `${name}: ${jobName} runs ${step.uses} while the repository is private`,
+    );
+  }
+
+  const { archive: archiveJob, pages: pagesJob } = archive().jobs;
+  // What the versioning script wrote is what is handed over.
+  assert.deepEqual(pages[0][2].with, { path: "${{ runner.temp }}/handbook" });
+  assert.equal(
+    archiveJob.steps.findIndex(({ uses }) => uses === pages[0][2].uses),
+    archiveJob.steps.length - 1,
+  );
+  assert.deepEqual(pagesJob.needs, ["archive", "push"]);
+  assert.deepEqual(pagesJob.permissions, {
+    pages: "write",
+    "id-token": "write",
+  });
+  assert.deepEqual(pagesJob.environment, {
+    name: "github-pages",
+    url: "${{ steps.deployment.outputs.page_url }}",
+  });
 });
 
 test("the examples' run has the Python package that the build made, and runs its example", () => {

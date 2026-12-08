@@ -1,0 +1,101 @@
+name: Handbook archive
+
+# The job a release calls last, after its own gates (#91), so that a tag whose release
+# fails archives nothing. It adds the release's handbook to the archive on the gh-pages
+# branch, with countersign's versioning script, and is the only job that writes to that
+# branch (ADR 0008, decision 5; #190, decisions 24 and 25). A pull request runs the
+# same script on a repository that it throws away (scripts/test-handbook-versions.sh).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release's version, without the leading v.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# No concurrency group: GitHub cancels a pending run of a group when another queues, so
+# the release between two others would lose its handbook unseen. Two releases at once
+# each push without force instead, and gh-pages refuses the second: its job fails, and
+# run again it adds to the archive the first one pushed.
+
+jobs:
+  archive:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-archive-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      # Every branch, so that the script adds to the archive that gh-pages holds.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git python3 tar
+      # The release's handbook builds strictly, and the build leaves the pins installed
+      # for the script.
+      - run: scripts/build-handbook.sh
+      - name: Add the release to the archive
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"
+          git bundle create "$RUNNER_TEMP/gh-pages.bundle" gh-pages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: handbook-gh-pages
+          path: ${{ runner.temp }}/gh-pages.bundle
+          if-no-files-found: error
+      # A site that is served is served to everyone on this plan, so nothing is handed
+      # to GitHub Pages while the repository is private (ADR 0008, decision 5; #190,
+      # decision 26).
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/handbook
+
+  # The token that may write is in a job of its own, which runs none of the release's
+  # code and none of the packages the build installs, so none of them can read it or
+  # turn the push elsewhere. It takes the new gh-pages as a bundle, into a repository
+  # it makes, and pushes it without force.
+  push:
+    needs: archive
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-push-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: handbook-gh-pages
+          path: ${{ runner.temp }}/bundle
+      # The header reaches git through its environment, not its command line.
+      - name: Push the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git init --quiet "$RUNNER_TEMP/push"
+          cd "$RUNNER_TEMP/push"
+          git fetch --quiet "$RUNNER_TEMP/bundle/gh-pages.bundle" gh-pages:gh-pages
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git push "https://github.com/$REPOSITORY" gh-pages
+
+  pages:
+    if: github.event.repository.visibility == 'public'
+    needs: [archive, push]
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

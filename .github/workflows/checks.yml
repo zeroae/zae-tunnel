@@ -100,6 +100,27 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/test-python.sh
 
+  # The handbook, built strictly (ADR 0008): a page missing from the navigation, a link
+  # to a page that is not there and an anchor that is not there each fail it. The run
+  # keeps the built site, for a reviewer to read the pages as a reader will.
+  handbook:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-handbook-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh git python3 tar
+      - run: scripts/build-handbook.sh
+      # The versioning script adds releases to a repository that the test throws away,
+      # and pushes nothing (#190, decision 28).
+      - run: scripts/test-handbook-versions.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zae-tunnel-handbook
+          path: target/handbook/site/
+          if-no-files-found: error
+
   lint-and-packages:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -107,7 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc tar
+      - run: scripts/check-toolset.sh git curl cc tar python3
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
