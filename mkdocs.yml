@@ -39,6 +39,7 @@ theme:
 nav:
   - zae-tunnel: index.md
   - Use the command line: command-line.md
+  - Self-host and operate: operate.md
   - Reference:
       - Commands: reference/cli.md
       - Construct: reference/construct.md

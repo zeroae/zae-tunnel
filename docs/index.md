@@ -17,6 +17,7 @@ The dashed lines carry sign-in and grants. The client signs a person in with the
 | Your task                                   | Guide                                           |
 | ------------------------------------------- | ----------------------------------------------- |
 | Work with tunnels day to day, at either end | [Use the command line](command-line.md)         |
+| Run a deployment                            | [Self-host and operate](operate.md)             |
 | Look up a command or an option              | [Reference: commands](reference/cli.md)         |
 | Look up a setting of the construct          | [Reference: construct](reference/construct.md)  |
 | Look up a file or an environment variable   | [Reference: configuration](reference/config.md) |
