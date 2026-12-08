@@ -36,6 +36,17 @@ mod tunnels;
 mod unregister;
 mod version;
 
+// The tests in `tests/` stand in for AWS and a device with these, and so does a test here
+// that replaces what the system gives. They name this crate as those tests do.
+#[cfg(test)]
+extern crate self as zae_tunnel_agent;
+#[cfg(test)]
+#[path = "../tests/devices/mod.rs"]
+mod devices;
+#[cfg(test)]
+#[path = "../tests/replay/mod.rs"]
+mod replay;
+
 pub use agent::{Event, Lock, Report, Settings, run};
 pub use asked::answer;
 pub use configuration::Configuration;
