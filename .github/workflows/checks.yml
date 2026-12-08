@@ -221,6 +221,21 @@ jobs:
           path: target/handbook/site/
           if-no-files-found: error
 
+  # Cargo.lock against RustSec's advisories as they stand on the day of the run, so a
+  # new advisory fails the next pull request and the release (#241). A warning, such as
+  # a crate left unmaintained, fails it too, until .cargo/audit.toml accepts it with a
+  # reason (docs/develop.md, "An advisory that does not apply").
+  advisories:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-advisories-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh curl tar sha256sum
+      - run: scripts/ci/install-cargo-audit.sh
+      - run: cargo-audit audit --deny warnings
+
   lint-and-packages:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
