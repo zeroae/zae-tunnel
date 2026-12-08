@@ -1,8 +1,9 @@
 /* Countersign's stylesheet, as its main at 5988288 has it, with its colours unchanged
    (ADR 0008, decision 8). Its rule for screenshots is left out, since this handbook
-   has none, and its two rules for the wordmark are swapped, as Biome asks: they set
-   different properties, so the order changes nothing. The fonts are the system's: mkdocs.yml sets `font: false`, so the site
-   fetches none. */
+   has none, and so is its rule that whitens the wordmark on slate: zae-tunnel's
+   wordmark has a dark variant of its own (assets/brand/wordmark-dark.svg), which keeps
+   its colours, and the home page shows each in its theme. The fonts are the system's:
+   mkdocs.yml sets `font: false`, so the site fetches none. */
 :root {
   --md-primary-fg-color: #2b0548;
   --md-primary-fg-color--light: #4a1a6b;
@@ -16,9 +17,6 @@
   --md-primary-fg-color: #2b0548;
   --md-accent-fg-color: #a1ca7c;
   --md-typeset-a-color: #c49bdf;
-}
-[data-md-color-scheme="slate"] .wordmark {
-  filter: brightness(0) invert(1);
 }
 .md-typeset h1 .wordmark {
   vertical-align: middle;

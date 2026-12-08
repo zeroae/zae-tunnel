@@ -262,3 +262,32 @@ test("every link of a handbook page into the repository names a file or folder i
   }
   assert.deepEqual(wrong, []);
 });
+
+test("the header has zae-tunnel's mark and favicon, and the home page its wordmark in both themes", () => {
+  // The theme's logo and favicon, each a path under docs/ (#190, decision 32).
+  const { theme } = parse(read("mkdocs.yml"));
+  const files = treeFiles();
+  for (const setting of ["logo", "favicon"]) {
+    assert.ok(theme[setting], `mkdocs.yml sets no theme.${setting}`);
+    assert.ok(
+      files.includes(`docs/${theme[setting]}`),
+      `theme.${setting} names docs/${theme[setting]}, which is not in the tree`,
+    );
+  }
+
+  // The home page's first line is its heading, the wordmark for each theme.
+  const heading = read("docs/index.md").split("\n")[0];
+  const shown = [
+    ...heading.matchAll(/!\[[^\]]+\]\(([^)#\s]+)#gh-(light|dark)-mode-only\)/g),
+  ].map(([, path, theme]) => [theme, path]);
+  assert.deepEqual(
+    shown.map(([theme]) => theme),
+    ["light", "dark"],
+    `the home page's heading does not show the wordmark in both themes: ${heading}`,
+  );
+  for (const [, path] of shown)
+    assert.ok(
+      files.includes(`docs/${path}`),
+      `the home page shows docs/${path}, which is not in the tree`,
+    );
+});
