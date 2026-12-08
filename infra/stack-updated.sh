@@ -6,9 +6,10 @@
 #   infra/stack-updated.sh <stack>
 #
 # Signed in as GitHub Actions' deploy role, which may only assume the roles that
-# `cdk bootstrap` made (infra/github-actions.ts). It reads the stack as the deploy one,
-# whose AWS-managed CloudFormationReadOnlyAccess lets it, with the default qualifier, as
-# the deploy policy names it. AWS_REGION is the one configure-aws-credentials sets.
+# `cdk bootstrap` made, with the default qualifier (infra/github-actions.ts). It reads
+# the stack as CDK's deploy role, which may (docs/research/
+# 2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md, fact 3). AWS_REGION is the
+# one configure-aws-credentials sets.
 set -euo pipefail
 stack="${1:?usage: stack-updated.sh <stack>}"
 region="${AWS_REGION:?AWS_REGION is not set}"

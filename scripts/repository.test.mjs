@@ -1945,7 +1945,8 @@ test("a release whose test deployment changed in any way since its deploy, while
 
   // Run against a stand-in of AWS's command line: the GitHub Actions role may only
   // assume the roles `cdk bootstrap` made (infra/github-actions.ts), so the stack is
-  // read as the deploy role, which AWS's CloudFormationReadOnlyAccess lets read it.
+  // read as CDK's deploy role, which may read it (docs/research/
+  // 2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md, fact 3).
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-test-updated-"));
   t.after(() => rmSync(folder, { recursive: true }));
   mkdirSync(join(folder, "bin"));
