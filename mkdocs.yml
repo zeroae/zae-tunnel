@@ -1,7 +1,8 @@
 # The handbook (ADR 0008). Its settings are countersign's, as its main at 5988288 has
 # them: each warning below fails the strict build that a pull request runs
-# (scripts/build-handbook.sh). zae-tunnel's mark, favicon and wordmark come with
-# their own ticket (#190, decision 32), so the header has the theme's.
+# (scripts/build-handbook.sh). zae-tunnel's mark, favicon and wordmark are its own
+# (#190, decision 32), in docs/assets/brand/; the home page's heading shows the
+# wordmark, in a light and a dark variant.
 site_url: https://zeroae.github.io/zae-tunnel/
 site_name: zae-tunnel
 site_description: A tunnel in your own AWS account, from a client to a local port on a device behind NAT.
@@ -10,6 +11,8 @@ repo_url: https://github.com/zeroae/zae-tunnel
 
 theme:
   name: material
+  logo: assets/brand/mark.svg
+  favicon: assets/brand/favicon.svg
   font: false
   icon:
     repo: fontawesome/brands/github
