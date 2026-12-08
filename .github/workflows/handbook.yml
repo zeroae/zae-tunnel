@@ -26,7 +26,7 @@ permissions:
 # to main, each push without force, and gh-pages refuses the second: its push fails.
 # Run its archive job again ("Re-run this job"), which runs the jobs after it too, and
 # it adds to the archive the first one pushed; "Re-run failed jobs" would push the same
-# refused bundle again.
+# refused bundle again (ADR 0009, decision 5).
 concurrency:
   group: handbook-${{ github.ref }}
   cancel-in-progress: false
@@ -104,7 +104,8 @@ jobs:
     needs: [archive, push]
     # One group across refs, so that two runs hand their archives to Pages in the order
     # they pushed them. Each push is fast-forward, so a later archive holds an earlier
-    # one, and a pending deployment that a later one cancels loses nothing.
+    # one, and a pending deployment that a later one cancels loses nothing (ADR 0009,
+    # decision 5).
     concurrency:
       group: handbook-pages
       cancel-in-progress: false
