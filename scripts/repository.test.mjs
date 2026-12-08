@@ -502,6 +502,37 @@ test("the Rust check keeps line tables and only the subset seeds the Examples ca
   assert.equal(cache.with["save-if"], "${{ env.LIST == 'subset' }}");
 });
 
+test("every nextest partition runs from the workspace archive", () => {
+  const { rust, "rust-tests": workers } = parse(
+    read(".github/workflows/checks.yml"),
+  ).jobs;
+  const archive = rust.steps.find(({ id }) => id === "pack");
+  assert.ok(
+    archive.run
+      .split("\n")
+      .includes(
+        "cargo nextest archive --workspace --locked --zstd-level 1 --archive-file rust-tests.tar.zst",
+      ),
+  );
+  const upload = rust.steps.find(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.equal(upload.with.path, "rust-tests.tar.zst");
+  assert.equal(upload.with["if-no-files-found"], "error");
+  const download = workers.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.equal(download.with.name, upload.with.name);
+  assert.equal(workers.needs, "rust");
+  assert.deepEqual(workers.strategy.matrix.shard, [1, 2, 3, 4]);
+  const execute = workers.steps.find(
+    ({ run }) =>
+      run ===
+      'cargo-nextest nextest run --archive-file rust-tests.tar.zst --extract-to . --extract-overwrite --partition "$PARTITION"',
+  );
+  assert.equal(execute.env.PARTITION, "hash:${{ matrix.shard }}/4");
+});
+
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
   const { examples } = deployTest().jobs;
 

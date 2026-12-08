@@ -21,7 +21,7 @@ npm install @zeroae/zae-tunnel-cdk aws-cdk-lib constructs
 
 The construct works with no settings, on AWS's own addresses:
 
-```ts
+```ts title="examples/cdk/home.ts"
 import { Broker } from "@zeroae/zae-tunnel-cdk";
 import { App, CfnOutput, Stack } from "aws-cdk-lib";
 

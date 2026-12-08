@@ -141,9 +141,10 @@ const isIn = (block, file) => {
 /** The languages the examples are written in, by a block's name for each, from their files. */
 const EXAMPLE_LANGUAGES = {
   rs: ["rust", "rs"],
-  mjs: ["js", "javascript", "mjs"],
-  js: ["js", "javascript"],
-  py: ["python", "py"],
+  mjs: ["js", "javascript", "mjs", "cjs", "jsx"],
+  js: ["js", "javascript", "mjs", "cjs", "jsx"],
+  py: ["python", "py", "python3", "py3"],
+  ts: ["ts", "typescript", "tsx", "mts", "cts"],
   html: ["html"],
 };
 

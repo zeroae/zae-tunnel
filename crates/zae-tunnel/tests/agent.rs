@@ -613,32 +613,37 @@ async fn a_tunnel_whose_node_aws_refuses_for_the_set_time_goes_from_the_device_b
         "{shown:?}"
     );
 
-    // Long enough that the agent's backoff after a refusal, 1, 2 and 4 seconds, would pass
-    // it by: the agent tries again when the set time is up.
-    let set = Duration::from_secs(5);
+    let settings = Settings::default();
+    // Backoff doubles from retry: the third and fourth retries are at 7 and 15
+    // times retry. Put the deadline between them so even the supervisor's next
+    // look distinguishes removal on either ordinary retry from one at the deadline.
+    let set = settings.retry * 10;
+    let seconds = set.as_secs();
     let mut agent = agent_removing_after(&aws, home, set);
     agent
-        .until(
+        .until(&format!(
             "home: AWS no longer knows its node, as after its owner removed it through its \
-             broker. If AWS refuses it so at every attempt for 5 seconds, the agent removes it \
+             broker. If AWS refuses it so at every attempt for {seconds} seconds, the agent removes it \
              from this machine. To remove it now: zae-tunnel delete broker.example/home",
-        )
+        ))
         .await;
     let refused = Instant::now();
     agent
-        .until(
-            "home: AWS refused its node at every attempt for 5 seconds, as after its owner \
+        .until(&format!(
+            "home: AWS refused its node at every attempt for {seconds} seconds, as after its owner \
              removed it through its broker, so its broker could not be told: its keys are gone \
              from this machine, and it is served no more. If it is still listed, its owner \
              deletes it where they are signed in: zae-tunnel delete broker.example/home",
-        )
+        ))
         .await;
 
-    // Not at the first refusal, and not long after the set time: a second, at most, for
-    // the attempt and the removal.
+    // The supervisor removes the registration and prints this line on its next look.
     let took = refused.elapsed();
     assert!(took >= set - Duration::from_millis(500), "{took:?}");
-    assert!(took < set + Duration::from_secs(1), "{took:?}");
+    assert!(
+        took < set + settings.look + Duration::from_secs(1),
+        "{took:?}"
+    );
     assert!(!home.join("tunnels/id-of-home").exists());
     assert!(aws.state().asked("POST deregister").is_empty());
     let none = "no tunnel named home is registered on this machine, and you are signed in to \

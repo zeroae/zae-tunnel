@@ -48,6 +48,21 @@ const runsTest = (text, title) => {
   });
 };
 
+/** The conditional steps cited in the standards compare one static matrix axis. */
+const runsOnMatrix = (condition, matrix) => {
+  if (condition === undefined) return true;
+  const comparison = /^matrix\.(\w+) (==|!=) '([^']+)'$/.exec(condition);
+  if (!comparison) return false;
+  const [, axis, operator, value] = comparison;
+  const values = matrix?.[axis];
+  return (
+    Array.isArray(values) &&
+    values.some((entry) =>
+      operator === "==" ? entry === value : entry !== value,
+    )
+  );
+};
+
 /** Whether a pull request runs that step: one of the workflow's jobs, as it runs on a pull request. */
 const runsStep = (text, step) => {
   const workflow = parse(text);
@@ -57,8 +72,7 @@ const runsStep = (text, step) => {
       job.if === undefined &&
       job.steps.some(
         (it) =>
-          it.run?.trim() === step &&
-          (it.if === undefined || !String(it.if).includes("github.")),
+          it.run?.trim() === step && runsOnMatrix(it.if, job.strategy?.matrix),
       ),
   );
 };
@@ -143,11 +157,20 @@ test("a check commented out, switched off or kept from pull requests does not ho
     [
       {
         "w.yml": workflow(
-          "  a:\n    steps:\n      - if: matrix.os == 'linux'\n        run: the step\n",
+          "  a:\n    strategy:\n      matrix:\n        os: [linux]\n    steps:\n      - if: matrix.os == 'linux'\n        run: the step\n",
         ),
       },
       "`w.yml`",
       true,
+    ],
+    [
+      {
+        "w.yml": workflow(
+          "  a:\n    strategy:\n      matrix:\n        os: [linux]\n    steps:\n      - if: matrix.os != 'linux'\n        run: the step\n",
+        ),
+      },
+      "`w.yml`",
+      false,
     ],
     [
       {

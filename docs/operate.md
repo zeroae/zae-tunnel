@@ -6,7 +6,7 @@ A deployment of zae-tunnel is one broker, with everything it runs on, in your ow
 
 A deployment is made by `Broker`, the CDK construct of `@zeroae/zae-tunnel-cdk`, in a CDK app of your own. It works with no settings, on AWS's own addresses:
 
-```ts
+```ts title="examples/cdk/home.ts"
 import { Broker } from "@zeroae/zae-tunnel-cdk";
 import { App, CfnOutput, Stack } from "aws-cdk-lib";
 
@@ -99,7 +99,7 @@ A page in a browser that reaches a tunnel needs two settings, and no page may ca
 
 Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`, and neither takes a wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the redirect names; an origin names its port.
 
-```ts
+```ts title="examples/cdk/page-origins.ts"
 new Broker(stack, "home", {
   pageRedirects: ["https://app.example.com/"],
   pageOrigins: ["https://app.example.com"],
@@ -121,7 +121,7 @@ By default CloudFormation names the two roles and their two managed policies, af
 
 A role's name has at most 64 characters, and the construct does not check it: IAM refuses a longer one when you deploy. `PowerUserPB-zae-tunnel-home-broker-us-east-1` is 44 characters, so with that format an id of 24 characters fits in `us-east-1`, and fewer in a region with a longer name.
 
-```ts
+```ts title="examples/cdk/iam-names.ts"
 new Broker(stack, "home", {
   roleNameFormat: "PowerUserPB-{name}",
   policyNameFormat: "PowerUserPB-{name}",
