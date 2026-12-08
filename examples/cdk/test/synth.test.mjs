@@ -129,3 +129,24 @@ test("try.ts, the walk's app, is a disposable deployment named try that gives it
     if (resource.Type === "AWS::DynamoDB::Table")
       assert.equal(resource.DeletionPolicy, "Delete");
 });
+
+test("github-app.ts deploys the registered page without any Cognito resources", (t) => {
+  const template = synthesise(t, "github-app.ts", "zae-tunnel-engineering");
+  assert.doesNotMatch(JSON.stringify(template), /cognito/i);
+  const api = only(template, "AWS::ApiGatewayV2::Api");
+  assert.deepEqual(api.CorsConfiguration.AllowOrigins, [
+    "https://app.example.com",
+  ]);
+  const functions = all(template, "AWS::Lambda::Function").map(
+    (f) => f.Environment.Variables,
+  );
+  const bridge = functions.find((v) => v.ORGANIZATION === "example-org");
+  assert.deepEqual(
+    JSON.parse(bridge.PAGE_ORIGINS),
+    api.CorsConfiguration.AllowOrigins,
+  );
+  assert.deepEqual(JSON.parse(bridge.PAGE_REDIRECTS), [
+    "https://app.example.com/",
+  ]);
+  assert.ok(functions.some((v) => v.ZAE_TUNNEL_GITHUB_APP === "true"));
+});

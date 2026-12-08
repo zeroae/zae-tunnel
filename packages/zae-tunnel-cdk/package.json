@@ -22,7 +22,9 @@
   },
   "files": [
     ".jsii",
-    "dist"
+    "dist",
+    "github",
+    "setup/github_app.py"
   ],
   "scripts": {
     "build": "jsii && node build-lambda.mjs",

@@ -17,6 +17,7 @@ use zae_tunnel_broker::{Broker, Settings, SignIn};
 async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
     let sign_in = SignIn {
+        github_app: std::env::var("ZAE_TUNNEL_GITHUB_APP").as_deref() == Ok("true"),
         issuer: setting("ZAE_TUNNEL_ISSUER")?,
         address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
         client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,

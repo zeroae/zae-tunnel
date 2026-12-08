@@ -64,6 +64,24 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
 }
 
 #[tokio::test]
+async fn github_deployments_identify_the_app_flow_at_the_broker() {
+    let mut config = gateway::sign_in();
+    config.github_app = true;
+    config.issuer = "https://issuer.example".into();
+    config.address = config.issuer.clone();
+    let event = gateway::event("a-person", "GET", "/.well-known/zae-tunnel", "");
+    let request = request::from_str(&event.to_string()).unwrap();
+    let answer = alone::broker(config).handle(request).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let document: Value = serde_json::from_slice(answer.body()).unwrap();
+    assert_eq!(document["github_app"], true);
+    assert_eq!(
+        document["authorization_server"]["issuer"],
+        "https://issuer.example"
+    );
+}
+
+#[tokio::test]
 async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
     for (domain, address) in [
         ("broker.example", "https://broker.example"),

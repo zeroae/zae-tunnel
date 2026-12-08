@@ -85,6 +85,7 @@ pub fn signed_event(user_arn: &str, method: &str, path: &str, body: &str) -> Val
 
 pub fn sign_in() -> SignIn {
     SignIn {
+        github_app: false,
         issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
         address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
         client_id: "the-client".into(),

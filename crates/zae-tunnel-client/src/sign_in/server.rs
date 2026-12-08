@@ -2,6 +2,7 @@
 
 use std::{net::Ipv4Addr, time::SystemTime};
 
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
@@ -273,7 +274,13 @@ impl Server {
         let (address, state) = self
             .client()
             .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
-            .authorize_url(CsrfToken::new_random)
+            .authorize_url(|| {
+                // The GitHub bridge returns this state unchanged to loopback. Binding it
+                // to the selected broker prevents a second broker relaying that handoff
+                // (ADR 0005 and docs/reference/construct.md).
+                let broker = BASE64_URL_SAFE_NO_PAD.encode(&self.broker);
+                CsrfToken::new(format!("{broker}.{}", CsrfToken::new_random().secret()))
+            })
             .add_scope(Scope::new(self.scope.clone()))
             // RFC 8707: what the token is for.
             .add_extra_param("resource", &self.broker)

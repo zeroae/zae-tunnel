@@ -553,6 +553,8 @@ use zae_tunnel_types::{
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
 pub struct SignIn {
+    /// The GitHub App bridge serves the browser's broker-bound authorization flow.
+    pub github_app: bool,
     /// The user pool's issuer, as its tokens name it.
     pub issuer: String,
     /// The user pool's sign-in address, with no path.
@@ -883,6 +885,7 @@ impl Broker {
     /// The document at one of the broker's addresses, whose scope it names.
     fn metadata(&self, asked: &str) -> Response<Body> {
         let SignIn {
+            github_app,
             issuer,
             address,
             client_id,
@@ -891,7 +894,7 @@ impl Broker {
             signed_out,
         } = &self.sign_in;
         let scope = format!("{asked}/{scope}");
-        let document = json!({
+        let mut document = json!({
             "build": self.build,
             "client_id": client_id,
             "scope": scope,
@@ -912,6 +915,9 @@ impl Broker {
                 "code_challenge_methods_supported": ["S256"],
             },
         });
+        if *github_app {
+            document["github_app"] = json!(true);
+        }
         json(StatusCode::OK, &document)
     }
 }

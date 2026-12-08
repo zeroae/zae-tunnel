@@ -24,6 +24,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as kms from "aws-cdk-lib/aws-kms";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
@@ -36,8 +37,20 @@ export interface BrokerDomain {
   readonly certificate: acm.ICertificate;
 }
 
+/** GitHub.com App and organization whose members may use this deployment. */
+export interface GitHubApp {
+  /** The organization's login on GitHub.com. */
+  readonly organization: string;
+
+  /** Team slugs in the organization. Active membership in any one grants access. */
+  readonly teams: string[];
+}
+
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
+  /** Use a GitHub App for sign-in. By default the broker creates a Cognito user pool. */
+  readonly githubApp?: GitHubApp;
+
   /**
    * The format of the names of the roles the construct creates, with the
    * construct's own name for the role in place of `{name}`: `PowerUserPB-{name}`.
@@ -75,7 +88,7 @@ export interface BrokerProps {
    * address may use `http`. Cognito sends a sign-in back to such a page at any port,
    * but a sign-out only at the port listed
    * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
-   * test deployment").
+   * test deployment"). GitHub requires the exact registered URL and a matching page origin.
    *
    * @default - the command line's loopback redirect only
    */
@@ -219,10 +232,13 @@ export class Broker extends Construct {
   /** The broker's domain names in API Gateway, in the order of `domains`. */
   public readonly domainNames: apigateway.DomainName[];
 
+  /** Register this exact callback in the GitHub App after deploying the broker. */
+  public readonly githubCallbackUrl?: string;
+
   constructor(scope: Construct, id: string, props: BrokerProps = {}) {
     super(scope, id);
 
-    const deployment = deploymentId(id);
+    const deployment = deploymentId(id, !props.githubApp);
     const name = `zae-tunnel-${deployment}`;
     Tags.of(this).add(DEPLOYMENT_TAG, deployment);
 
@@ -242,7 +258,12 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
+    const roles = new Roles(this, name, props);
+    const signIn = props.githubApp
+      ? this.githubSignIn(name, addresses, props.githubApp, props, roles)
+      : this.signIn(name, addresses, props, keep, removalPolicy);
+    if (props.githubApp)
+      this.githubCallbackUrl = `${signIn.issuer}/github/callback`;
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -271,7 +292,6 @@ export class Broker extends Construct {
       removalPolicy,
     });
 
-    const roles = new Roles(this, name, props);
     const nodeRole = roles.role({
       id: "Node",
       // One account's registrations only.
@@ -442,6 +462,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_BUILD: createHash("sha256")
           .update(readFileSync(program))
           .digest("hex"),
+        ...(props.githubApp && { ZAE_TUNNEL_GITHUB_APP: "true" }),
         ZAE_TUNNEL_ISSUER: signIn.issuer,
         ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
@@ -563,6 +584,130 @@ export class Broker extends Construct {
       return domain;
     });
     this.url = addresses[1] ?? api.apiEndpoint;
+  }
+
+  private githubSignIn(
+    name: string,
+    addresses: string[],
+    app: GitHubApp,
+    props: BrokerProps,
+    roles: Roles,
+  ) {
+    const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+    if (
+      !slug.test(app.organization) ||
+      !app.teams.length ||
+      app.teams.some((team) => !slug.test(team))
+    ) {
+      throw new Error(
+        "githubApp needs an organization login and at least one team slug",
+      );
+    }
+    if (props.signInLife) {
+      throw new Error("githubApp uses the GitHub access token lifetime");
+    }
+    const origins = (props.pageOrigins ?? []).map(origin);
+    const redirects = (props.pageRedirects ?? []).map(redirect);
+    for (const text of redirects) {
+      if (Token.isUnresolved(text)) continue;
+      const url = new URL(text);
+      if (
+        url.href !== text ||
+        url.username ||
+        url.password ||
+        text.includes("*") ||
+        text.endsWith("?") ||
+        ["code", "iss", "state", "error", "error_description"].some((key) =>
+          url.searchParams.has(key),
+        ) ||
+        (!origins.includes(url.origin) &&
+          !origins.some((value) => Token.isUnresolved(value)))
+      ) {
+        throw new Error(
+          "githubApp pageRedirects must be exact callback URLs on configured pageOrigins, without credentials, wildcards or OAuth response parameters",
+        );
+      }
+    }
+    const sessions = new dynamodb.Table(this, "GitHubSignIns", {
+      partitionKey: { name: "id", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: "expires",
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const key = new kms.Key(this, "GitHubAccessTokenKey", {
+      keySpec: kms.KeySpec.RSA_2048,
+      keyUsage: kms.KeyUsage.SIGN_VERIFY,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const secret = secretsmanager.Secret.fromSecretNameV2(
+      this,
+      "GitHubAppSecret",
+      `${name}/github-app`,
+    );
+    const functionName = `${name}-github`;
+    const logGroup = new logs.LogGroup(this, "GitHubLogGroup", {
+      logGroupName: `/aws/lambda/${functionName}`,
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const role = roles.role({
+      id: "GitHub",
+      principal: new iam.ServicePrincipal("lambda.amazonaws.com"),
+      statements: [
+        new iam.PolicyStatement({
+          actions: ["logs:CreateLogStream", "logs:PutLogEvents"],
+          resources: [logGroup.logGroupArn],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            "dynamodb:GetItem",
+            "dynamodb:PutItem",
+            "dynamodb:DeleteItem",
+          ],
+          resources: [sessions.tableArn],
+        }),
+        new iam.PolicyStatement({
+          actions: ["kms:GetPublicKey", "kms:Sign"],
+          resources: [key.keyArn],
+        }),
+        new iam.PolicyStatement({
+          actions: ["secretsmanager:GetSecretValue"],
+          resources: [`${secret.secretArn}-??????`],
+        }),
+      ],
+    });
+    const auth = new lambda.Function(this, "GitHubSignIn", {
+      functionName,
+      logGroup,
+      role,
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      architecture: lambda.Architecture.ARM_64,
+      code: lambda.Code.fromAsset(join(__dirname, "../github")),
+      timeout: Duration.seconds(25),
+      environment: {
+        CLIENT_ID: "zae-tunnel-native",
+        SECRET_ID: secret.secretName,
+        ORGANIZATION: app.organization,
+        TEAMS: app.teams.join(" "),
+        ADDRESSES: addresses.join(" "),
+        SIGNED_OUT: SIGNED_OUT.join(" "),
+        PAGE_ORIGINS: JSON.stringify(origins),
+        PAGE_REDIRECTS: JSON.stringify(redirects),
+        SESSION_TABLE: sessions.tableName,
+        SIGNING_KEY: key.keyId,
+      },
+    });
+    const url = auth.addFunctionUrl({
+      authType: lambda.FunctionUrlAuthType.NONE,
+    });
+    const issuer = `https://${Fn.select(2, Fn.split("/", url.url))}`;
+    return {
+      issuer,
+      address: issuer,
+      clientId: "zae-tunnel-native",
+      scope: "broker",
+    };
   }
 
   /** The user pool, and what a person needs to sign in to it for the addresses. */
@@ -700,7 +845,7 @@ class Roles {
 }
 
 /** The deployment's id, which the construct's own id gives. */
-function deploymentId(id: string): string {
+function deploymentId(id: string, usesCognito: boolean): string {
   const deployment = id.toLowerCase();
   // A sign-in address takes lower case letters, digits and single hyphens only.
   if (deployment.length > 32 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(deployment)) {
@@ -708,7 +853,7 @@ function deploymentId(id: string): string {
       `The id of a Broker is in the name of everything it creates: give up to 32 letters, digits and single hyphens between them, not "${id}"`,
     );
   }
-  if (/aws|amazon|cognito/.test(deployment)) {
+  if (usesCognito && /aws|amazon|cognito/.test(deployment)) {
     throw new Error(
       `Cognito takes no name with "aws", "amazon" or "cognito" in it for a sign-in address, and the id of this Broker would be in one: "${id}"`,
     );

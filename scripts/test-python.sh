@@ -13,6 +13,7 @@ source "$root/scripts/python-venv.sh"
 venv="$root/target/python"
 
 python_venv "$venv" "${1:-}"
+"$venv_bin/python" -m unittest discover -s "$root/packages/zae-tunnel-cdk/test" -p 'test_*.py'
 # What a checkout holds once the package has run from python/: the build leaves it
 # out, as tests/test_wheel.py checks.
 "$venv_bin/python" -m compileall -q "$root/crates/zae-tunnel-python/python"
