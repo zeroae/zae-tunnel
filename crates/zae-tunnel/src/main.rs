@@ -139,8 +139,8 @@
 //!   does not hold, or when nobody is signed in.
 //! - `zae-tunnel auth switch <BROKER>` makes a broker that somebody is signed in to the
 //!   default.
-//! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine, and revokes
-//!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
+//! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine. For Microsoft Entra,
+//!   this completes logout. For Cognito it revokes the refresh token, then opens the user pool's sign-out page in the browser, so
 //!   that the next sign-in there asks for the password again, and waits up to two
 //!   minutes for the browser to come back. When any of that fails, as with no network,
 //!   it says so and the sign-in is removed all the same. Sign-ins on other machines

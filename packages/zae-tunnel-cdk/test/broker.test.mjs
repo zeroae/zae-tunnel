@@ -1502,3 +1502,91 @@ function unixMode(zip, name) {
   assert.equal(zip.readUInt8(entry + 5), 3);
   return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
 }
+
+test("Entra uses only its tenant, API audience and delegated scope, with no Cognito resources", () => {
+  const entra = {
+    tenantId: "11111111-1111-4111-8111-111111111111",
+    apiId: "22222222-2222-4222-8222-222222222222",
+    clientId: "33333333-3333-4333-8333-333333333333",
+  };
+  const primary = "tunnel.zeroae.com";
+  const longHost = ["long".repeat(15), "alias".repeat(11), "example"].join(".");
+  const { resources } = deployment({
+    props: {
+      entra,
+      pageOrigins: ["https://app.example"],
+      pageRedirects: ["https://app.example/callback"],
+      domains: [primary, longHost].map((domainName) => ({
+        domainName,
+        certificate: certificate(domainName),
+      })),
+    },
+  });
+  const api = Object.keys(resources).find(
+    (id) => resources[id].Type === "AWS::ApiGatewayV2::Api",
+  );
+  assert.ok(
+    Object.values(resources).every(
+      ({ Type }) => !Type.startsWith("AWS::Cognito::"),
+    ),
+  );
+  assert.deepEqual(
+    only(resources, "AWS::ApiGatewayV2::Authorizer").JwtConfiguration,
+    {
+      Issuer: `https://login.microsoftonline.com/${entra.tenantId}/v2.0`,
+      Audience: [entra.apiId],
+    },
+  );
+  const routes = all(resources, "AWS::ApiGatewayV2::Route");
+  for (const route of routes) {
+    if (route.RouteKey.endsWith("/{proxy+}")) {
+      assert.equal(route.AuthorizationType, "JWT");
+      assert.deepEqual(route.AuthorizationScopes, [
+        {
+          "Fn::Join": [
+            "",
+            [
+              "broker.",
+              {
+                "Fn::Select": [
+                  2,
+                  {
+                    "Fn::Split": ["/", { "Fn::GetAtt": [api, "ApiEndpoint"] }],
+                  },
+                ],
+              },
+            ],
+          ],
+        },
+        "broker.tunnel.zeroae.com",
+        "broker_" +
+          createHash("sha256")
+            .update(`https://${longHost}`)
+            .digest("base64url"),
+      ]);
+    } else {
+      assert.equal(
+        route.AuthorizationType,
+        route.RouteKey.startsWith("GET ") ? "NONE" : "AWS_IAM",
+      );
+    }
+  }
+  const env = only(resources, "AWS::Lambda::Function").Environment.Variables;
+  assert.deepEqual(JSON.parse(env.ZAE_TUNNEL_ENTRA_PAGE_REDIRECTS), [
+    "https://app.example/callback",
+  ]);
+  assert.deepEqual(JSON.parse(env.ZAE_TUNNEL_ENTRA), {
+    tenant_id: entra.tenantId,
+    api_id: entra.apiId,
+    client_id: entra.clientId,
+  });
+  assert.equal(env.ZAE_TUNNEL_SIGN_IN_ADDRESS, undefined);
+  assert.throws(
+    () => deployment({ props: { entra: { ...entra, tenantId: "common" } } }),
+    /GUID/,
+  );
+  assert.throws(
+    () => deployment({ props: { entra: { ...entra, clientId: entra.apiId } } }),
+    /separate/,
+  );
+});

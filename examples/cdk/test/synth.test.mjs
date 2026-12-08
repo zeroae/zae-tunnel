@@ -129,3 +129,19 @@ test("try.ts, the walk's app, is a disposable deployment named try that gives it
     if (resource.Type === "AWS::DynamoDB::Table")
       assert.equal(resource.DeletionPolicy, "Delete");
 });
+
+test("entra.ts configures native and SPA sign-in without a Cognito user pool", (t) => {
+  const template = synthesise(t, "entra.ts");
+  assert.equal(all(template, "AWS::Cognito::UserPool").length, 0);
+  assert.deepEqual(
+    only(template, "AWS::ApiGatewayV2::Api").CorsConfiguration.AllowOrigins,
+    ["https://app.example.com"],
+  );
+  assert.deepEqual(
+    JSON.parse(
+      only(template, "AWS::Lambda::Function").Environment.Variables
+        .ZAE_TUNNEL_ENTRA_PAGE_REDIRECTS,
+    ),
+    ["https://app.example.com/tunnel"],
+  );
+});

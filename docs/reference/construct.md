@@ -27,7 +27,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 ## What it creates
 
-- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of [`pageRedirects`](#pageredirects) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
+- With the default sign-in, a Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of [`pageRedirects`](#pageredirects) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda, `zae-tunnel-<id>-broker`, behind it, with its log group, which keeps logs for a month.
 - A DynamoDB table, `zae-tunnel-<id>`, with an index `ids`.
 - A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost.
@@ -43,7 +43,7 @@ The broker's URL is the one value a client is given. The rest it reads from the 
 
 ## How the broker keeps tunnels and sessions
 
-**A registration.** For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name.
+**A registration.** For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user ID or Entra tenant-and-object ID, and `zae-tunnel-tunnel`, the tunnel's name.
 
 An owner gets at most [`registrationCodeLimit`](#registrationcodelimit) codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A device keeps its managed node when its activation goes.
 
@@ -62,6 +62,63 @@ The table's index `ids` has the key of every tunnel and session by its id, and n
 ## Settings
 
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
+
+### `entra`
+
+Use existing single-tenant Microsoft Entra ID registrations in the Microsoft public cloud. The default is a new Cognito user pool. An Entra deployment creates no Cognito resources. Use a **dedicated API registration for each deployment**. Expose only permissions for HTTPS origins this deployment owns. Choose one hostname to give users, for example `tunnel.zeroae.com`. Configure it with [`domains`](#domains), or use the generated AWS hostname from the stack output. For the AWS hostname, finish creating and granting its permission after deployment.
+
+To try an unreleased checkout, use its [development toolchain](../develop.md). In that checkout run `pnpm install --frozen-lockfile`, `pnpm --filter @zeroae/zae-tunnel-cdk run build` and `cargo install --locked --path crates/zae-tunnel`. In your CDK app install the built construct with `npm install /absolute/path/to/checkout/packages/zae-tunnel-cdk aws-cdk-lib constructs`.
+
+1. In the Microsoft Entra admin center, open **App registrations → New registration**. Register a broker API for **Accounts in this organizational directory only**. Copy its **Directory (tenant) ID** and **Application (client) ID** as `tenantId` and `apiId`. Under **Manifest**, set `api.requestedAccessTokenVersion` to `2` and save. Under **Expose an API**, set the Application ID URI to `api://<apiId>`. Add an enabled delegated scope named for the chosen hostname, e.g. `broker.tunnel.zeroae.com`, choose **Admins only** for consent, and enter a display name and description such as “Call this tunnel broker as the signed-in user”. [Microsoft API registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-configure-app-expose-web-apis)
+2. Register a second application for the same organizational directory. Copy its **Application (client) ID** as `clientId`. Under **Authentication → Add a platform → Mobile and desktop applications**, add the custom redirect URI `http://localhost/entra/callback`. The CLI listens on IPv4 loopback and selects a free port. Entra ignores the port when matching a localhost redirect URI. This is a public client using authorization code with S256 PKCE and no client secret. [Microsoft redirect URI rules](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+3. On the public client, choose **API permissions → Add a permission → My APIs**, select the broker API, and add the **Delegated** permission you just created. Add the Microsoft Graph delegated OpenID permissions `openid`, `profile` and `offline_access`. Grant admin consent in the tenant. To limit which users may sign in, require assignment on the client enterprise application and assign the intended users or groups. [Microsoft API permissions](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-configure-app-access-web-apis)
+4. In the [CDK app](../operate.md#the-construct-and-the-deployments-id), pass the three literal GUIDs as the construct's `entra` setting. Use a fresh deployment ID and stack. Existing Cognito owners and Entra owners have separate records. The values below are placeholders.
+
+```ts title="examples/cdk/entra.ts"
+const broker = new Broker(stack, "home", {
+  entra: {
+    tenantId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    apiId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    clientId: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+  },
+  pageOrigins: ["https://app.example.com"],
+  pageRedirects: ["https://app.example.com/tunnel"],
+});
+new CfnOutput(stack, "BrokerUrl", { value: broker.url });
+```
+
+From the checkout, edit the example registrations in `examples/cdk/entra.ts` and run `pnpm --filter @zeroae/zae-tunnel-cdk-example cdk synth --app "node entra.ts" zae-tunnel-home`. In your own app with the Entra construct configured, run `npx cdk synth zae-tunnel-home`. The template should contain a JWT authorizer for `https://login.microsoftonline.com/<tenantId>/v2.0`, the API GUID as its sole audience, and an origin-specific permission on protected routes. Deploy the example with the same command using `deploy` in place of `synth`, or run `npx cdk deploy zae-tunnel-home` in your own app. Give users the hostname of the configured broker URL.
+
+**Scopes and aliases.** The permission is `broker.` followed by the canonical HTTPS authority (lowercase ASCII hostname and any nondefault port). If the result exceeds API Gateway's 64-character limit, use `broker_` followed by the unpadded base64url encoding of the SHA-256 digest of the canonical origin, including `https://` and excluding any trailing slash. For example, to compute the permission for any broker you operate:
+
+```sh
+node -e 'const u = new URL(process.argv[1]); const p = "broker." + u.host; console.log(p.length <= 64 ? p : "broker_" + require("node:crypto").createHash("sha256").update(u.origin).digest("base64url"))' https://tunnel.zeroae.com
+```
+
+The construct configures one route permission per broker address. Publish and grant only the permissions for addresses people will actually sign in to. Each alias used for sign-in needs its own permission. A bearer for one alias cannot be used at another. Choose a single entry point where possible. If Microsoft issues multiple API permissions together, the CLI and broker reject the token. Remove extra grants on the dedicated API and issue a fresh token. [API Gateway route scope limits](https://docs.aws.amazon.com/cli/latest/reference/apigatewayv2/create-route.html) · [Microsoft permission values](https://learn.microsoft.com/en-us/graph/api/resources/permissionscope?view=graph-rest-1.0)
+
+**CLI sign-in.** A new installation takes just the hostname. Replace this example with the hostname you gave users.
+
+```sh
+zae-tunnel auth login tunnel.zeroae.com
+zae-tunnel auth whoami
+zae-tunnel list
+zae-tunnel auth logout
+```
+
+The CLI derives the permission from the address entered and requests `api://<apiId>/<permission>`, `openid`, `profile` and `offline_access` during sign-in and renewal. It verifies Microsoft's signature, the tenant issuer, audience, client and signed permission before returning a bearer. Copying a real broker's discovery document cannot authorize a token for the copy's hostname. The API Gateway JWT authorizer checks signature, issuer, audience, lifetime and a route permission. The Lambda uses API Gateway's request domain to require the exact delegated permission in `scp`, together with the v2 tenant, API and public client (`azp`). The directory and user object IDs (`tid`, `oid`) identify the owner across account renames. [Microsoft token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) · [API Gateway JWT validation](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html)
+
+**Session limits.** Entra controls token lifetime. Leave `signInLife` unset. CLI logout removes the saved sign-in on this machine and can succeed offline. The Microsoft browser session and copies of previously issued tokens can still work. A tenant administrator can revoke a user's sessions separately. [Microsoft refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens)
+
+**Browser setup.** In the example above, `pageOrigins` contains the origin that hosts the app and `pageRedirects` contains the page the user will return to. Both settings can be omitted for a CLI-only deployment.
+
+On the same Entra public client, open **Authentication → Add a platform → Single-page application**. Register the page URL with a `zae_entra` query parameter whose value is the broker permission from above. For `tunnel.zeroae.com`, register **`https://app.example.com/tunnel?zae_entra=broker.tunnel.zeroae.com`**. Register each permitted broker alias separately. Keep the unmarked page URL out of the Entra registration and reserve the marked URL exclusively for that broker's Entra replies. The query parameter distinguishes providers on a page that lets its user choose the broker. Entra supports registered URI query parameters for single-tenant work and school accounts. The SPA registration enables cross-origin code redemption at Microsoft. The broker's `pageOrigins` independently enables browser requests to the broker. Keep the desktop `http://localhost/entra/callback` registered under **Mobile and desktop applications**. [Microsoft redirect URI requirements](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url) · [Microsoft SPA authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+
+The app uses the ordinary [browser sign-in example](../client.md) with `new PageSignIn(broker)`. It derives the marked redirect itself. Login requests an account picker and S256 PKCE. The helper verifies the signed access token for the chosen broker and keeps the refresh token in the tab's session storage. A reload renews at the same tenant and client. When Microsoft requires interaction again, start a new `signIn()`. A browser refresh grant issued for an SPA redirect normally lasts 24 hours from its original issuance. [Microsoft refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens)
+
+Browser `signOut()` clears the tab's credentials, visits the tenant logout endpoint and requests a return to the same registered SPA URI. Microsoft may ask the user to select an account. A device's primary refresh token or an upstream identity provider can still sign the user in again. The helper requests account selection on interactive login. It cannot guarantee a password prompt or revoke existing tokens. Native CLI logout remains local. [Microsoft sign-out behavior](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc#send-a-sign-out-request)
+
+**Other libraries.** Rust and Python's built-in sign-in use the native flow. The npm Node client takes an app-supplied access-token callback bound to a trusted broker, tenant, public client and dedicated API permission.
 
 ### `domains`
 

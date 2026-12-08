@@ -112,7 +112,9 @@ async def main(broker: str, tunnel: str, service: str) -> int:
     return 0
 ```
 
-**A page.** `PageSignIn` signs the page's person in with an ordinary redirect: it sends the person to the deployment's sign-in page, which sends them back to the page, so the page never sees their password. The page sends its person away when they ask to sign in:
+**Microsoft Entra ID.** Native sign-in and the browser’s `PageSignIn` both derive the API permission from the broker URL. Pages use the same example below with either provider. Node apps supply their own token callback. See the [Entra client setup](reference/construct.md#entra).
+
+**A Cognito page.** `PageSignIn` signs the page's person in with an ordinary redirect: it sends the person to the deployment's sign-in page, which sends them back to the page, so the page never sees their password. The page sends its person away when they ask to sign in:
 
 ```js title="examples/browser/main.mjs"
 window.signIn = async () => {

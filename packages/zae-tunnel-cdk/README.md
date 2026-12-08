@@ -35,6 +35,8 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 
 The broker's URL is the one value a person or a client is given. The construct's id, `home` here, is the deployment's id, in the name of everything it creates.
 
+The optional `entra` setting uses existing Microsoft Entra registrations for native and browser sign-in. [Configure Entra](https://zeroae.github.io/zae-tunnel/reference/construct/#entra).
+
 ## Read on
 
 - [Self-host and operate](https://zeroae.github.io/zae-tunnel/operate/): what the construct creates, domain names, pages in a browser, IAM names and the permissions boundary, what it costs, updating and deleting.

@@ -8,6 +8,9 @@ const PATIENCE = 30_000;
 /** A function that returns a current access token for the broker. */
 export type AccessToken = () => string | Promise<string>;
 
+/** PageSignIn's bound callbacks can only supply their own broker. */
+export const pageTokenBrokers = new WeakMap<AccessToken, string>();
+
 /** Whether a URL is plain `http` to an address of this machine, not a name. */
 export function isThisMachine(url: URL): boolean {
   if (url.protocol !== "http:") return false;
@@ -48,6 +51,13 @@ export class Caller {
 
   constructor(broker: string, accessToken: AccessToken) {
     this.broker = brokerUrl(broker);
+    const bound = pageTokenBrokers.get(accessToken);
+    if (bound !== undefined && bound !== this.broker.origin) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the page signed in to a different broker",
+      );
+    }
     this.#accessToken = accessToken;
   }
 

@@ -26,11 +26,13 @@ use crate::{
     http::{Http, Unreachable},
 };
 use zae_tunnel_native::{DOCUMENT, confirmed};
+use zae_tunnel_types::Entra;
 
 /// What the metadata document says of signing in. A member not named here is
 /// ignored.
 #[derive(Deserialize)]
 struct Document {
+    entra: Option<Entra>,
     client_id: String,
     scope: String,
     /// Where the browser comes back to once a sign-out has ended the user pool's
@@ -66,7 +68,8 @@ type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointN
 
 /// An authorization server that can be used safely.
 pub(super) struct Server {
-    /// The broker's URL, which a token for it names as its audience.
+    entra: Option<Entra>,
+    /// The exact origin given by the caller.
     broker: String,
     client_id: String,
     scope: String,
@@ -114,6 +117,7 @@ impl Server {
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
         let document = http.get(&url).await?;
         let Document {
+            entra,
             client_id,
             scope,
             post_logout_redirect_uris,
@@ -210,7 +214,24 @@ impl Server {
         let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
         // Below the issuer's own path: at Cognito every pool has the same origin.
         let pool = format!("{}/", issuer.path().trim_end_matches('/'));
-        if jwks_uri.origin() != issuer.origin() || !jwks_uri.path().starts_with(&pool) {
+        if let Some(registration) = &entra {
+            if !broker.as_str().starts_with("https://")
+                || registration.client_id == registration.api_id
+                || client_id != registration.client_id.to_string()
+                || scope != registration.scope(broker.as_str())
+                || metadata.issuer != registration.issuer()
+                || authorization_endpoint.as_str() != registration.authorization_endpoint()
+                || token_endpoint.as_str() != registration.token_endpoint()
+                || jwks_uri.as_str() != registration.jwks_uri()
+                || revocation_endpoint.is_some()
+                || logout_endpoint.is_some()
+            {
+                return Err(wrong(
+                    "the endpoints or scope do not match this broker origin and Entra tenant"
+                        .into(),
+                ));
+            }
+        } else if jwks_uri.origin() != issuer.origin() || !jwks_uri.path().starts_with(&pool) {
             return Err(wrong("jwks_uri is not the issuer's".into()));
         }
         for (name, supported, needed) in [
@@ -235,6 +256,7 @@ impl Server {
             }
         }
         Ok(Server {
+            entra,
             broker: broker.as_str().to_owned(),
             client_id,
             scope,
@@ -260,6 +282,10 @@ impl Server {
         self.addresses = confirmed(&self.broker, &self.addresses, read).await;
     }
 
+    pub(super) fn uses_entra(&self) -> bool {
+        self.entra.is_some()
+    }
+
     fn client(&self) -> Client {
         BasicClient::new(ClientId::new(self.client_id.clone()))
             .set_auth_uri(AuthUrl::from_url(self.authorization_endpoint.clone()))
@@ -270,15 +296,20 @@ impl Server {
     /// verifier its code is exchanged with.
     pub(super) fn authorize(&self, redirect: &Url) -> (Url, CsrfToken, PkceCodeVerifier) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (address, state) = self
+        let client = self
             .client()
-            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
+            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()));
+        let request = client
             .authorize_url(CsrfToken::new_random)
-            .add_scope(Scope::new(self.scope.clone()))
-            // RFC 8707: what the token is for.
-            .add_extra_param("resource", &self.broker)
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_pkce_challenge(challenge);
+        let request = if let Some(entra) = &self.entra {
+            request.add_scopes(entra.request_scopes(&self.broker).map(Scope::new))
+        } else {
+            request
+                .add_scope(Scope::new(self.scope.clone()))
+                .add_extra_param("resource", &self.broker)
+        };
+        let (address, state) = request.url();
         (address, state, verifier)
     }
 
@@ -295,21 +326,34 @@ impl Server {
             .set_redirect_uri(RedirectUrl::from_url(redirect.clone()));
         let request = client
             .exchange_code(AuthorizationCode::new(code))
-            .set_pkce_verifier(verifier)
-            .request_async(http);
-        self.tokens(request).await
+            .set_pkce_verifier(verifier);
+        let request = if let Some(entra) = &self.entra {
+            request.add_extra_param("scope", entra.request_scopes(&self.broker).join(" "))
+        } else {
+            request
+        };
+        self.tokens(request.request_async(http)).await
     }
 
     /// Gets a new access token, and it may be a new refresh token.
     pub(super) async fn refresh(&self, http: &Http, token: String) -> Result<Tokens, Error> {
         let client = self.client();
         let token = RefreshToken::new(token);
-        let request = client.exchange_refresh_token(&token).request_async(http);
+        let request = client.exchange_refresh_token(&token);
+        let request = if let Some(entra) = &self.entra {
+            request.add_scopes(entra.request_scopes(&self.broker).map(Scope::new))
+        } else {
+            request
+        }
+        .request_async(http);
         self.tokens(request).await
     }
 
     /// Revokes a refresh token of this server's (RFC 7009).
     pub(super) async fn revoke(&self, http: &Http, token: &str) -> Result<(), Error> {
+        if self.uses_entra() {
+            return Ok(()); // Entra sign-out is local (docs/reference/construct.md).
+        }
         let Some(endpoint) = &self.revocation_endpoint else {
             return Err(Error::BrokerUnreachable(format!(
                 "{} names no revocation_endpoint",
@@ -366,6 +410,7 @@ impl Server {
     pub(super) fn kept(&self, refresh_token: String) -> Kept {
         Kept {
             issuer: self.issuer.clone(),
+            entra: self.entra.clone(),
             token_endpoint: self.token_endpoint.to_string(),
             client_id: self.client_id.clone(),
             refresh_token,
@@ -403,8 +448,12 @@ impl Server {
         })?;
         // Left out, it is the scope asked for (RFC 6749, section 5.1).
         let scopes = answer.scopes();
-        let lacks =
-            scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope));
+        let lacks = scopes.is_some_and(|scopes| {
+            !scopes.iter().any(|scope| {
+                scope.as_str() == self.scope
+                    || (self.uses_entra() && scope.as_str() == Entra::permission(&self.broker))
+            })
+        });
         let wrong = if !matches!(answer.token_type(), BasicTokenType::Bearer) {
             Some("is not of the type Bearer".to_owned())
         } else if lacks {
@@ -423,8 +472,7 @@ impl Server {
         })
     }
 
-    /// Checks that the broker takes the access token: the user pool signed it, as an
-    /// access token for our client and for this broker alone, that carries our scope.
+    /// Verifies the authority's signature and the provider-specific claims for this broker.
     pub(super) async fn check(&self, http: &Http, tokens: &Tokens) -> Result<(), Error> {
         let refused = |why| Error::SignInNeeded(format!("the access token {why}"));
         if let Some(why) = &tokens.wrong {
@@ -434,7 +482,16 @@ impl Server {
         let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
             Error::BrokerUnreachable(format!("{}: not a set of keys", self.jwks_uri))
         })?;
-        self.claims(&keys, &tokens.access)
+        if let Some(entra) = &self.entra {
+            let claims = self
+                .claims::<Value>(&keys, &tokens.access)
+                .map_err(refused)?;
+            return match entra.owner(&self.broker, |name| claims.get(name)?.as_str()) {
+                Some(_) => Ok(()),
+                None => Err(refused("is not a delegated token for the configured Entra tenant, API, scope and client".into())),
+            };
+        }
+        self.claims::<Claims>(&keys, &tokens.access)
             .and_then(|claims| {
                 if claims.token_use != "access" {
                     Err("is not an access token".to_owned())
@@ -454,7 +511,11 @@ impl Server {
     }
 
     /// The claims of a token that one of the keys signed.
-    fn claims(&self, keys: &JwkSet, token: &AccessToken) -> Result<Claims, String> {
+    fn claims<T: serde::de::DeserializeOwned>(
+        &self,
+        keys: &JwkSet,
+        token: &AccessToken,
+    ) -> Result<T, String> {
         let why = |error: JwtError| match error.kind() {
             ErrorKind::InvalidIssuer => "is another issuer's".to_owned(),
             ErrorKind::ExpiredSignature => "is expired".to_owned(),
@@ -473,7 +534,8 @@ impl Server {
         validation.set_issuer(&[&self.issuer]);
         // One audience of several would do; the check wants no other.
         validation.validate_aud = false;
-        let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
+        validation.validate_nbf = self.uses_entra();
+        let token = decode::<T>(token.secret(), &key, &validation).map_err(why)?;
         Ok(token.claims)
     }
 }
@@ -506,3 +568,7 @@ struct Claims {
     #[serde(default)]
     aud: Value,
 }
+
+#[cfg(test)]
+#[path = "../../tests/entra/token.rs"]
+mod entra_token;
