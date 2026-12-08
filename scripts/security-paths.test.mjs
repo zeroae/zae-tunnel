@@ -70,6 +70,7 @@ const PATHS = [
   ["crates/zae-tunnel-agent/src/unregister.rs", "node-credentials"],
   ["crates/zae-tunnel-agent/src/tunnels.rs", "node-credentials"],
   ["crates/zae-tunnel-agent/src/recording.rs", "node-credentials"],
+  ["crates/zae-tunnel-native/src/files.rs", "node-credentials"],
   ["crates/zae-tunnel-agent/Cargo.toml", "node-credentials"],
 
   ["infra/github-actions.ts", "iam"],
