@@ -22,10 +22,11 @@ permissions:
 jobs:
   # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180).
   # When they return, give them their own job so the Linux workers depend only on
-  # their producer and its archive hashes.
+  # their producer and its archive digest.
   rust:
     outputs:
-      hashes: ${{ steps.pack.outputs.hashes }}
+      digest: ${{ steps.pack.outputs.digest }}
+      root: ${{ steps.pack.outputs.root }}
     env:
       # Smaller test binaries build faster. Backtraces keep file and line, but debuggers lose local variables.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -43,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc tar zstd python3
+        run: scripts/check-toolset.sh git curl cc tar sha256sum
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
@@ -55,42 +56,19 @@ jobs:
       - if: matrix.os == 'linux'
         run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
       - if: matrix.os == 'linux'
+        run: scripts/ci/install-nextest.sh
+      - if: matrix.os == 'linux'
         id: pack
-        run: python3 scripts/ci/rust-test-group.py pack
-      # The archives total about 700 MiB per run. After one day, rerun all jobs
-      # so the producer rebuilds them before the workers retry.
+        run: |
+          cargo nextest archive --workspace --locked --zstd-level 1 --archive-file rust-tests.tar.zst
+          echo "digest=$(sha256sum rust-tests.tar.zst | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "root=$PWD" >> "$GITHUB_OUTPUT"
+      # A retry after the archive expires needs the producer to run again.
       - if: matrix.os == 'linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rust-tests-broker
-          path: target/ci-shards/broker.tar.zst
-          compression-level: 0
-          retention-days: 1
-          overwrite: true
-          if-no-files-found: error
-      - if: matrix.os == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-tests-cli
-          path: target/ci-shards/cli.tar.zst
-          compression-level: 0
-          retention-days: 1
-          overwrite: true
-          if-no-files-found: error
-      - if: matrix.os == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-tests-protocol
-          path: target/ci-shards/protocol.tar.zst
-          compression-level: 0
-          retention-days: 1
-          overwrite: true
-          if-no-files-found: error
-      - if: matrix.os == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-tests-other
-          path: target/ci-shards/other.tar.zst
+          name: rust-tests
+          path: rust-tests.tar.zst
           compression-level: 0
           retention-days: 1
           overwrite: true
@@ -115,30 +93,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [broker, cli, protocol, other]
+        shard: [1, 2, 3, 4]
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-rust-tests-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git tar zstd python3
-      # Only the broker tests start the AWS emulator, installed from a signed Debian package.
-      - if: matrix.group == 'broker'
-        run: scripts/check-toolset.sh curl gpg dpkg-deb
-      - if: matrix.group == 'broker'
-        run: scripts/install-aws-emulator.sh
+      - run: scripts/check-toolset.sh git curl tar sha256sum gpg dpkg-deb
+      - run: scripts/ci/install-nextest.sh
+      # Every hash partition can contain broker tests that launch the AWS emulator.
+      - run: scripts/install-aws-emulator.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rust-tests-${{ matrix.group }}
-          path: target/ci-shards
-      - run: python3 scripts/ci/rust-test-group.py run
+          name: rust-tests
+      - run: scripts/ci/run-nextest-shard.sh
         env:
-          TEST_GROUP: ${{ matrix.group }}
-          EXPECTED_SHA256: ${{ fromJSON(needs.rust.outputs.hashes)[matrix.group] }}
-          # Tests wait for subprocesses, sockets and retry timers. Eight threads
-          # overlap those waits even on a worker with two vCPUs.
-          RUST_TEST_THREADS: 8
+          BUILD_ROOT: ${{ needs.rust.outputs.root }}
+          EXPECTED_SHA256: ${{ needs.rust.outputs.digest }}
+          PARTITION: hash:${{ matrix.shard }}/4
+          # Allow waiting tests to overlap on the two-vCPU worker.
+          NEXTEST_TEST_THREADS: 8
 
   # The test needs a systemd user manager, which no runner's own container has: it runs
   # in one whose first process is systemd, on the host's Docker, so on EC2 and not on
@@ -204,7 +179,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc tar python3
+      - run: scripts/check-toolset.sh git curl cc tar
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
