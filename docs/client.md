@@ -112,7 +112,7 @@ async def main(broker: str, tunnel: str, service: str) -> int:
     return 0
 ```
 
-**A page.** `PageSignIn` signs the page's person in with an ordinary redirect: it sends the person to the deployment's sign-in page, which sends them back to the page, so the page never sees their password. The page sends its person away when they ask to sign in:
+**A page.** `PageSignIn` discovers the broker’s sign-in method. The same code works with Cognito, a GitHub App, Microsoft Entra ID or an existing OpenID provider. It sends the person to the provider and back to the registered page. AWS IAM brokers support sign-in through the native CLI. Start the browser redirect when the person asks to sign in.
 
 ```js title="examples/browser/main.mjs"
 window.signIn = async () => {
@@ -129,7 +129,7 @@ signIn = new PageSignIn(form.elements.broker.value);
 if (await signIn.complete()) say("signed in");
 ```
 
-A deployment takes a page only at the addresses its owner lists: where the sign-in sends the person back, and whose pages may call the broker. [Reference: construct](reference/construct.md#pageredirects) has the two settings, `pageRedirects` and `pageOrigins`.
+Register the page’s exact callback and allow its origin to call the broker. GitHub App installations allow the organization’s chosen teams. Register the marked SPA callback in Entra, or configure the existing OpenID provider’s public client, access-token claims and browser origins. The page takes the same `broker` argument in each case. [Cognito settings](reference/construct.md#pageredirects) · [GitHub App setup](https://github.com/zeroae/zae-tunnel/pull/233) · [Entra registration](https://github.com/zeroae/zae-tunnel/pull/230) · [External OpenID setup](https://github.com/zeroae/zae-tunnel/pull/231)
 
 ## Connect
 
