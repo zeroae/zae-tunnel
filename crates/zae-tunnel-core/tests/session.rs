@@ -158,6 +158,23 @@ fn a_time_of_zero_is_refused() {
     assert_eq!(UnixMillis::new(1).map(UnixMillis::get), Some(1));
 }
 
+/// What a binding takes of its clock: a clock that reads 1970, or any time before the
+/// earliest that a clock that is right reads, is wrong, as one that a missing battery
+/// reset is (#243).
+#[test]
+fn a_clock_that_reads_before_the_earliest_time_is_refused() {
+    let earliest = UnixMillis::EARLIEST.get();
+    for wrong in [0, 1, earliest - 1] {
+        assert_eq!(UnixMillis::of_clock(wrong), None, "{wrong}");
+    }
+    for right in [earliest, earliest + HOUR] {
+        assert_eq!(
+            UnixMillis::of_clock(right).map(UnixMillis::get),
+            Some(right)
+        );
+    }
+}
+
 #[test]
 fn a_handshake_that_is_not_complete_in_15_seconds_ends_the_session() {
     let mut cores = TwoCores::new(Settings::default());

@@ -10,7 +10,7 @@ interface Exports {
   zt_buffer(length: number): number;
   zt_output(): number;
   zt_output_len(): number;
-  zt_client(): number;
+  zt_client(now: number): number;
   zt_agent(length: number): number;
   zt_free(core: number): void;
   zt_handle(core: number, now: number, kind: number, length: number): number;
@@ -199,7 +199,10 @@ export class Core {
   /** A core in the client's role. */
   static async client(): Promise<Core> {
     const wasm = await module();
-    return new Core(wasm, wasm.zt_client());
+    const core = wasm.zt_client(now());
+    // The clock is refused, and no session starts.
+    if (core === 0) throw new TunnelError("session lost", takenText(wasm));
+    return new Core(wasm, core);
   }
 
   /** A core in the agent's role. */
