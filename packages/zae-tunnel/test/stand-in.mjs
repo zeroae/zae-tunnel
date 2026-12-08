@@ -101,6 +101,11 @@ export class Deployment {
   /** What each request to the user pool's sign-out page asked. */
   logouts = [];
   /**
+   * Claims of the access tokens its sign-in gives in place of their own, as a user pool's
+   * would hold them: one set to `undefined` is left out.
+   */
+  claims = {};
+  /**
    * Members of the metadata document's `authorization_server` in place of its own: one
    * set to `undefined` is left out.
    */
@@ -263,6 +268,25 @@ export class Deployment {
   }
 
   /**
+   * An access token its sign-in gives, whose person is `owner-1`: the claims of one that
+   * a user pool signs for this broker, with {@link Deployment.claims} in place of them.
+   * The stand-in signs nothing, and a page checks no signature.
+   */
+  accessToken() {
+    const claims = {
+      sub: "owner-1",
+      iss: `${this.url}/us-east-1_Pool`,
+      token_use: "access",
+      client_id: this.clientId,
+      scope: this.scope,
+      aud: this.url,
+      ...this.claims,
+    };
+    // Its header is `{}`, and its signature what the broker reads as its person.
+    return `e30.${base64url(JSON.stringify(claims))}.owner-1`;
+  }
+
+  /**
    * Answers what a user pool's sign-in answers, at the broker's own address as the
    * Rust client's stand-in does: the metadata document, the authorization endpoint,
    * which signs the person in at once and sends them back with a code, the token and
@@ -313,7 +337,7 @@ export class Deployment {
         const form = Object.fromEntries(new URLSearchParams(text));
         this.tokenRequests.push(form);
         const tokens = {
-          access_token: TOKEN,
+          access_token: this.accessToken(),
           refresh_token: "the-refresh-token",
           token_type: "Bearer",
           expires_in: 3600,

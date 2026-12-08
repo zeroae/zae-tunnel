@@ -73,8 +73,9 @@ export interface PageSignInOptions {
  * const client = new Client(broker, signIn.accessToken);
  * ```
  *
- * The token is asked for the broker alone (RFC 8707's `resource`), and its refresh token
- * is sent only where the sign-in got it.
+ * The token is asked for the broker alone (RFC 8707's `resource`), and one that names
+ * another audience or none, or that is no access token of the document's client, is
+ * refused with `sign-in needed`. Its refresh token is sent only where the sign-in got it.
  *
  * A page that lets its person choose the broker, rather than naming its own, gives each
  * broker a redirect address of its own: where two share one, a broker that somebody
@@ -365,6 +366,10 @@ export class PageSignIn {
         `${endpoint} gave no access token that the broker takes`,
       );
     }
+    const wrong = wrongClaims(token, server.clientId, this.broker);
+    if (wrong !== undefined) {
+      throw new TunnelError("sign-in needed", `the access token ${wrong}`);
+    }
     if (signOuts !== this.#signOuts) {
       throw new TunnelError("sign-in needed", "the tab signed out meanwhile");
     }
@@ -405,6 +410,38 @@ export class PageSignIn {
       this.#storage.setItem(this.#key, JSON.stringify(kept));
     }
   }
+}
+
+/**
+ * Why the broker would not take an access token, by its claims, or `undefined` when it
+ * would: one for our client, as an access token, that names this broker as its audience
+ * (ADR 0005), as the Rust client checks (crates/zae-tunnel-client/src/sign_in/server.rs).
+ * It does not check the user pool's signature on the token: the broker does.
+ */
+function wrongClaims(
+  token: string,
+  clientId: string,
+  broker: string,
+): string | undefined {
+  let claims: Record<string, unknown>;
+  try {
+    const payload = token.split(".")[1] ?? "";
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    claims = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+  } catch {
+    return "cannot be read";
+  }
+  if (typeof claims !== "object" || claims === null) return "cannot be read";
+  const { aud, token_use, client_id } = claims;
+  if (token_use !== "access") return "is not an access token";
+  if (client_id !== clientId) return "is another client's";
+  if (aud === undefined || aud === null) return "names no audience";
+  const names = Array.isArray(aud) ? aud.includes(broker) : aud === broker;
+  if (!names) return `names another audience than ${broker}`;
+  return undefined;
 }
 
 /**
