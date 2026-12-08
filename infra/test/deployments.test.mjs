@@ -10,10 +10,16 @@ import {
 } from "../../examples/browser/address.mjs";
 import { deployments } from "../deployments.ts";
 
-const app = new App();
-deployments(app);
-
+// Built on the first call of `template`, not at import, so that an app which cannot be
+// built fails each test under its own name. One that could not be built is tried again
+// by the next test, and fails it too.
+let app;
 function template(name) {
+  if (!app) {
+    const built = new App();
+    deployments(built);
+    app = built;
+  }
   const stack = app.node.tryFindChild(name);
   assert.ok(stack, `there is no stack ${name}`);
   assert.equal(stack.region, "us-east-1");
