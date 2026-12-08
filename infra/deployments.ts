@@ -18,14 +18,13 @@ import {
   PolicyStatement,
   Role,
   ServicePrincipal,
-  WebIdentityPrincipal,
 } from "aws-cdk-lib/aws-iam";
 import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
 import type { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
-import { ISSUER, REPOSITORY, WORKFLOWS } from "./github-actions.ts";
+import { alsoAssumedBy, RELEASES, run } from "./github-actions.ts";
 
 /** The user that the run of the examples signs in as. No message is sent to it. */
 const EXAMPLES_USER = "examples@example.invalid";
@@ -159,6 +158,9 @@ function examples(stack: Stack, broker: Broker) {
   // deploy. The deploy role lets in no job of this workflow, whose programs
   // dependencies built.
   const { role, name } = runRole(scope, "examples", "examples.yml");
+  // And the runs a release calls on its tag, before it publishes or deploys anything
+  // (.github/workflows/release.yml): the examples' workflow at that same tag.
+  alsoAssumedBy(role, run(scope, RELEASES, "examples.yml"));
   role.addManagedPolicy(
     new ManagedPolicy(scope, "Policy", {
       managedPolicyName: name,
@@ -360,30 +362,16 @@ function testUser(scope: Construct, pool: UserPool, username: string) {
  * subject of a tag's ends in its ref, a pull request's in `:pull_request` and that of a
  * job with an environment in its name.
  */
-function runRole(scope: Construct, run: string, workflow: string) {
+function runRole(scope: Construct, purpose: string, workflow: string) {
   const stack = Stack.of(scope);
   const name = NAME_FORMAT.replace(
     "{name}",
-    `${stack.stackName}-${run}-${stack.region}`,
+    `${stack.stackName}-${purpose}-${stack.region}`,
   );
   const role = new Role(scope, "Role", {
     roleName: name,
     permissionsBoundary: boundary(scope),
-    assumedBy: new WebIdentityPrincipal(
-      stack.formatArn({
-        service: "iam",
-        region: "",
-        resource: "oidc-provider",
-        resourceName: ISSUER,
-      }),
-      {
-        StringEquals: {
-          [`${ISSUER}:aud`]: "sts.amazonaws.com",
-          [`${ISSUER}:sub`]: `${REPOSITORY}:ref:refs/heads/main`,
-          [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/${workflow}@refs/heads/main`,
-        },
-      },
-    ),
+    assumedBy: run(scope, "refs/heads/main", workflow),
   });
   return { role, name };
 }
