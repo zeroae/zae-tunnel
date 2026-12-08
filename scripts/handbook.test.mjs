@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 
@@ -163,9 +163,9 @@ test("every block of example code names the example it is from, and is in it wor
     for (const block of blocks(read(page))) {
       const where = `${page}:${block.line}`;
       if (block.title === undefined) {
-        // A block in an example's language on a handbook page is example code, and says
-        // where it is from. The entry pages are held to it by their own ticket (#204).
-        if (handbook.includes(page) && languages.has(block.language))
+        // A block in an example's language, on a handbook page or an entry page, is
+        // example code, and says where it is from.
+        if (languages.has(block.language))
           wrong.push(`${where}: a block of ${block.language} names no example`);
         continue;
       }
@@ -311,4 +311,139 @@ test("the header has zae-tunnel's mark and favicon, and the home page its wordma
       files.includes(`docs/${path}`),
       `the home page shows docs/${path}, which is not in the tree`,
     );
+});
+
+/** The site's address, as the entry pages link to it (ADR 0008, decision 2). */
+const SITE =
+  /https?:\/\/zeroae\.github\.io\/zae-tunnel(?![\w.-])([^\s)"'<>\]`]*)/gi;
+
+/**
+ * The address MkDocs gives each page of the handbook, below the site's: `index.md` is
+ * the site's own, `reference/cli.md` is `reference/cli/`, and a folder's `index.md` is
+ * the folder's.
+ */
+const siteAddresses = (handbook) =>
+  new Set(
+    handbook.map((page) =>
+      page
+        .slice("docs/".length, -".md".length)
+        .replace(/(^|\/)index$/, "$1")
+        .replace(/([^/])$/, "$1/"),
+    ),
+  );
+
+/** A page's text with its fenced blocks and its spans of code taken out, which hold no link. */
+const prose = (text) => {
+  const lines = text.split("\n");
+  for (const block of blocks(text))
+    lines.fill("", block.line - 1, block.line + block.lines.length + 1);
+  return lines.join("\n").replace(/`[^`\n]*`/g, "");
+};
+
+/**
+ * What is wrong with the links of the entry pages: each link to the site that names no
+ * page of the handbook, whatever its anchor, and each relative link that names no file or
+ * folder the tree has. `pages` holds each entry page's text by its path, `files` the
+ * tree's files and `handbook` the handbook's pages, each by its path.
+ */
+const entryLinkProblems = ({ pages, files, handbook }) => {
+  const addresses = siteAddresses(handbook);
+  const problems = [];
+  for (const [page, text] of pages) {
+    const shown = prose(text);
+    for (const [url, raw] of shown.matchAll(SITE)) {
+      // An address with no version, its anchor and query apart; a folder's address may
+      // leave out its last slash, which GitHub Pages adds.
+      const path = decodeURIComponent(raw.replace(/[#?].*$/, ""))
+        .replace(/^\//, "")
+        .replace(/(^|\/)index\.html$/, "$1")
+        .replace(/([^/])$/, "$1/");
+      if (!addresses.has(path))
+        problems.push(`${page}: ${url} names no page of the handbook`);
+    }
+    // Each target of a link or an image, in Markdown or in HTML.
+    const targets = [
+      ...shown.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g),
+      ...shown.matchAll(/^\s*\[[^\]]+\]:\s*<?([^\s>]+)>?/gm),
+      ...shown.matchAll(/\b(?:src|href|srcset)="([^"]+)"/g),
+    ].map(([, target]) => target);
+    for (const target of targets) {
+      // A relative link: no scheme, not an anchor of the page itself.
+      if (/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(target)) continue;
+      const path = posix
+        .normalize(
+          posix.join(
+            target.startsWith("/") ? "" : posix.dirname(page),
+            decodeURIComponent(target.replace(/[#?].*$/, "")),
+          ),
+        )
+        .replace(/^\/|\/$/g, "");
+      const tracked =
+        !path.startsWith("..") &&
+        (files.includes(path) ||
+          files.some((file) => file.startsWith(`${path}/`)));
+      if (!tracked)
+        problems.push(
+          `${page}: ${target} names no file or folder the tree has`,
+        );
+    }
+  }
+  return problems;
+};
+
+test("every link of an entry page to the site names a page, and every relative one a tracked file", () => {
+  const files = treeFiles();
+  const pages = entryPages(files);
+  assert.ok(pages.includes("README.md"), "the tree has no README.md");
+  assert.deepEqual(
+    entryLinkProblems({
+      pages: new Map(pages.map((page) => [page, read(page)])),
+      files,
+      handbook: handbookPages(files),
+    }),
+    [],
+  );
+});
+
+test("a link to the site that names no page, or a relative link to no file, is told", () => {
+  const site = "https://zeroae.github.io/zae-tunnel";
+  const problems = (text, page = "packages/p/README.md") =>
+    entryLinkProblems({
+      pages: new Map([[page, text]]),
+      files: ["LICENSE", "docs/index.md", "docs/try.md", "packages/p/a.md"],
+      handbook: ["docs/index.md", "docs/try.md", "docs/reference/index.md"],
+    });
+  // The site's own page, a page, a folder's index, with or without its last slash or an
+  // anchor; a file or a folder beside the page, or above it.
+  for (const fine of [
+    `[home](${site}/)`,
+    `[home](${site})`,
+    `<${site}/try/#install>`,
+    `[try](${site}/try)`,
+    `[reference](${site}/reference/)`,
+    "[a](a.md#top)",
+    "[licence](../../LICENSE)",
+    '<img src="../../docs/try.md" alt="">',
+    "[docs](/docs/)",
+    "[here](#install)",
+    // In code, it is no link.
+    "`[try](nowhere.md)`",
+    "```\n[try](nowhere.md)\n```",
+  ])
+    assert.deepEqual(problems(fine), [], fine);
+  assert.deepEqual(problems(`[try](${site}/0.1/try/)`), [
+    `packages/p/README.md: ${site}/0.1/try/ names no page of the handbook`,
+  ]);
+  assert.deepEqual(problems(`[x](${site}/try.md)`), [
+    `packages/p/README.md: ${site}/try.md names no page of the handbook`,
+  ]);
+  assert.deepEqual(problems("[licence](LICENSE)"), [
+    "packages/p/README.md: LICENSE names no file or folder the tree has",
+  ]);
+  assert.deepEqual(problems("[out](../../../LICENSE)"), [
+    "packages/p/README.md: ../../../LICENSE names no file or folder the tree has",
+  ]);
+  assert.deepEqual(problems('<source srcset="b.svg">', "README.md"), [
+    "README.md: b.svg names no file or folder the tree has",
+  ]);
 });
