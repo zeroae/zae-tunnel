@@ -126,21 +126,20 @@ jobs:
           PARTITION: hash:${{ matrix.shard }}/4
           # Allow waiting tests to overlap on the two-vCPU worker.
           NEXTEST_TEST_THREADS: 8
-      # The worker's peak includes the test processes, their emulators and the archive's page cache.
+      # zeroae/ci-runner's functions/launcher.js allocates 8 GiB to a ci-cpu-2 task.
+      # The measured peak includes the tests, their emulators and the archive's page cache.
       - name: Report worker peak memory
         if: ${{ always() && vars.ZAE_CI_RUNNER }}
         run: |
           if [ -r /sys/fs/cgroup/memory.peak ]; then
             peak=$(cat /sys/fs/cgroup/memory.peak)
-            limit=$(cat /sys/fs/cgroup/memory.max)
           elif [ -r /sys/fs/cgroup/memory/memory.max_usage_in_bytes ]; then
             peak=$(cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes)
-            limit=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)
           else
             echo "Worker peak memory unavailable"
             exit 0
           fi
-          echo "Worker memory in bytes: peak=$peak limit=$limit"
+          echo "Worker peak memory in bytes: $peak"
 
   # The test needs a systemd user manager, which no runner's own container has: it runs
   # in one whose first process is systemd, on the host's Docker, so on EC2 and not on
