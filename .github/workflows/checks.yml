@@ -44,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc tar sha256sum
+        run: scripts/check-toolset.sh git curl cc tar gzip sha256sum
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl tar sha256sum gpg dpkg-deb
+      - run: scripts/check-toolset.sh git curl tar gzip sha256sum gpg dpkg-deb
       - run: scripts/ci/install-nextest.sh
       # Every hash partition can contain broker tests that launch the AWS emulator.
       - run: scripts/install-aws-emulator.sh
@@ -110,7 +110,10 @@ jobs:
       # Tests embed the producer's checkout, child binary and temporary directory paths.
       - name: Verify the archive and prepare the test directory
         run: |
-          test "$PWD" = "$BUILD_ROOT"
+          if [ "$PWD" != "$BUILD_ROOT" ]; then
+            echo "Rust tests were built in $BUILD_ROOT, but this checkout is in $PWD" >&2
+            exit 1
+          fi
           echo "$EXPECTED_SHA256  rust-tests.tar.zst" | sha256sum --check
           mkdir -p target/tmp
         env:
@@ -123,6 +126,21 @@ jobs:
           PARTITION: hash:${{ matrix.shard }}/4
           # Allow waiting tests to overlap on the two-vCPU worker.
           NEXTEST_TEST_THREADS: 8
+      # The worker's peak includes the test processes, their emulators and the archive's page cache.
+      - name: Report worker peak memory
+        if: ${{ always() && vars.ZAE_CI_RUNNER }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            peak=$(cat /sys/fs/cgroup/memory.peak)
+            limit=$(cat /sys/fs/cgroup/memory.max)
+          elif [ -r /sys/fs/cgroup/memory/memory.max_usage_in_bytes ]; then
+            peak=$(cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes)
+            limit=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)
+          else
+            echo "Worker peak memory unavailable"
+            exit 0
+          fi
+          echo "Worker memory in bytes: peak=$peak limit=$limit"
 
   # The test needs a systemd user manager, which no runner's own container has: it runs
   # in one whose first process is systemd, on the host's Docker, so on EC2 and not on
@@ -188,7 +206,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc tar
+      - run: scripts/check-toolset.sh git curl cc tar python3
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
