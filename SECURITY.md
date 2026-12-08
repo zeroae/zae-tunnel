@@ -8,4 +8,4 @@ Report it privately, through GitHub's private vulnerability reporting: [Report a
 
 The newest release gets fixes. No release has been made yet, so until one is, a fix goes to `main`.
 
-[Architecture and trust](https://zeroae.github.io/zae-tunnel/architecture/) says what zae-tunnel promises and where each promise ends: a weakness it already names, such as a compromised broker placing itself in the middle of a session, is a limit of the design and not a vulnerability.
+[Architecture and trust](docs/architecture.md) says what zae-tunnel promises and where each promise ends: a weakness it already names, such as a compromised broker placing itself in the middle of a session, is a limit of the design and not a vulnerability.

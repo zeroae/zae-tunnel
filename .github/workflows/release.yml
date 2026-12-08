@@ -216,8 +216,8 @@ jobs:
       - run: infra/node_modules/.bin/cdk deploy zae-tunnel-real --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
       - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-real "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"
 
-  # The binaries and the wheels, on the tag's GitHub release, which is as public as the
-  # repository. The job runs none of the release's code: it takes the files the build
+  # The binaries and the wheels, on the tag's GitHub release, which is public, as the
+  # repository is. The job runs none of the release's code: it takes the files the build
   # made, and holds the one token here that may write to the repository.
   github-release:
     needs: deploy

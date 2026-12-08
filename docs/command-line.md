@@ -4,7 +4,7 @@
 
 ## Install
 
-A release puts the program's binary, one for each platform it is built for, on its GitHub release at [github.com/zeroae/zae-tunnel/releases](https://github.com/zeroae/zae-tunnel/releases), which anyone can download from. It is on no public registry yet ([#257](https://github.com/zeroae/zae-tunnel/issues/257)). With GitHub's own `gh`:
+A release puts the program's binary, one for each platform it is built for, on its GitHub release at [github.com/zeroae/zae-tunnel/releases](https://github.com/zeroae/zae-tunnel/releases), which anyone can download from, in a browser or with GitHub's own `gh` signed in to any account. It is on no public registry yet ([#257](https://github.com/zeroae/zae-tunnel/issues/257)). With `gh`:
 
 ```sh
 gh release view --repo zeroae/zae-tunnel          # the newest release, and the files it has
