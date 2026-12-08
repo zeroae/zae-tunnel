@@ -14,10 +14,12 @@ The dashed lines carry sign-in and grants. The client signs a person in with the
 
 ## Where to start
 
-| Your task                          | Guide                                          |
-| ---------------------------------- | ---------------------------------------------- |
-| Reach a tunnel from code or a page | [Write a client](client.md)                    |
-| Look up a command or an option     | [Reference: commands](reference/cli.md)        |
-| Look up a setting of the construct | [Reference: construct](reference/construct.md) |
-| Look up an error by its name       | [Reference: errors](reference/errors.md)       |
-| Work on zae-tunnel                 | [Develop and release](develop.md)              |
+| Your task                                   | Guide                                           |
+| ------------------------------------------- | ----------------------------------------------- |
+| Work with tunnels day to day, at either end | [Use the command line](command-line.md)         |
+| Reach a tunnel from code or a page          | [Write a client](client.md)                     |
+| Look up a command or an option              | [Reference: commands](reference/cli.md)         |
+| Look up a setting of the construct          | [Reference: construct](reference/construct.md)  |
+| Look up a file or an environment variable   | [Reference: configuration](reference/config.md) |
+| Look up an error by its name                | [Reference: errors](reference/errors.md)        |
+| Work on zae-tunnel                          | [Develop and release](develop.md)               |
