@@ -1,0 +1,202 @@
+name: Release
+
+# A `v*` tag releases everything at the one version that the root Cargo.toml declares
+# (#91; spec #51, decisions 77 and 78). While the repository is private, nothing goes to
+# a public registry: the program's binaries and the Python wheels go to a private GitHub
+# release, and the two npm packages to GitHub Packages.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # A tag of another version stops the release before anything is built.
+  version:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-version-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh sed
+      - id: version
+        run: scripts/ci/release-version.sh "$GITHUB_REF_NAME"
+
+  # Every check a pull request runs, on the tag, which may be on any commit.
+  checks:
+    needs: version
+    uses: ./.github/workflows/checks.yml
+
+  # What the release publishes, built with no token (release-build.yml).
+  build:
+    needs: version
+    uses: ./.github/workflows/release-build.yml
+    with:
+      call: release
+      targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'
+
+  # Before anything is published or deployed, the examples against the test deployment:
+  # the full list on Linux, and the short subset on Windows and macOS (spec #51,
+  # Testing Decisions). One after another, since they share the test user and its
+  # tunnels, and a third run queued in one concurrency group would cancel the second.
+  # Windows and macOS run on GitHub-hosted runners (examples.yml).
+  examples-linux:
+    needs: checks
+    uses: ./.github/workflows/examples.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      system: linux
+      list: full
+    secrets:
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+  examples-windows:
+    needs: examples-linux
+    uses: ./.github/workflows/examples.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      system: windows
+      list: subset
+    secrets:
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+  examples-macos:
+    needs: examples-windows
+    uses: ./.github/workflows/examples.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      system: macos
+      list: subset
+    secrets:
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+  # The real deployment, which only a release updates (infra/README.md), from the
+  # assembly that the release build made, so that its broker runs the Lambda that the
+  # construct's package holds. It runs nothing it built: the deploy role lets in this
+  # workflow's jobs at a release's tag (infra/github-actions.ts), and only this one asks
+  # for a token. Before anything is published, so that a failed deploy publishes nothing.
+  deploy:
+    needs: [build, examples-macos]
+    permissions:
+      contents: read
+      id-token: write
+    # One at a time, and none cancelled. Not a Spot runner, which AWS may take back
+    # mid-deploy.
+    concurrency:
+      group: deploy-real
+      cancel-in-progress: false
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-deploy-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - name: The role to deploy with is set
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [[ -z "$ROLE" ]]; then
+            echo "::error::The repository secret AWS_DEPLOY_ROLE_ARN is not set. infra/README.md says how to set it."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      # The CDK's command line, as the lockfile has it.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter ./infra
+      # Not into the checkout, where it could take the place of what runs below.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assembly
+          path: ${{ runner.temp }}/build
+      - run: node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      # CloudFormation keeps the hosted zone's id that the first deploy by hand gave.
+      - run: infra/node_modules/.bin/cdk deploy zae-tunnel-real --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
+      - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-real "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"
+
+  # The binaries and the wheels, on the tag's GitHub release, which is as private as the
+  # repository. The job runs none of the release's code: it takes the files the build
+  # made, and holds the one token here that may write to the repository.
+  github-release:
+    needs: deploy
+    permissions:
+      contents: write
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-github-release-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-program-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      # A version with a hyphen is a pre-release (semver.org), as the handbook's
+      # archive takes it too (docs/develop.md).
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}" "$RUNNER_TEMP"/release/*
+
+  # The two npm packages, to GitHub Packages and no other registry, from the tarballs
+  # the build packed, with no install script run.
+  npm:
+    needs: [version, deploy]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-npm-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://npm.pkg.github.com
+          scope: "@zeroae"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-npm
+          path: ${{ runner.temp }}/npm
+      # npm refuses a pre-release with no tag of its own, and `latest` stays on the newest
+      # release that is not one.
+      - env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          dist_tag=()
+          if [[ "$VERSION" == *-* ]]; then dist_tag=(--tag next); fi
+          npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
+          npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
+
+  # Last, after everything above has passed: the release's handbook, added to the
+  # archive (handbook.yml). A release that fails archives none (ADR 0008, decision 5).
+  # It grants what the archive's jobs ask for: the push to the archive's branch, and
+  # the two steps that hand the archive to GitHub Pages, which run only when the
+  # repository is public.
+  handbook:
+    needs: [version, checks, build, examples-macos, deploy, github-release, npm]
+    uses: ./.github/workflows/handbook.yml
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    with:
+      version: ${{ needs.version.outputs.version }}

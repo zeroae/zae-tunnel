@@ -2,9 +2,11 @@
   "name": "@zeroae/zae-tunnel",
   "description": "The zae-tunnel client for Node and the browser",
   "version": "0.0.0",
-  "private": true,
   "license": "MIT",
   "author": "Zero A.E., LLC",
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/zeroae/zae-tunnel",

@@ -8,10 +8,20 @@ While the repository is private, a release puts the program's binary, one for ea
 
 ```sh
 gh release view --repo zeroae/zae-tunnel          # the newest release, and the files it has
-gh release download v0.1.0 --repo zeroae/zae-tunnel --pattern '<the file for your platform>'
+gh release download v0.1.0 --repo zeroae/zae-tunnel --pattern 'zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz'
+tar -xzf zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-Put the binary on your `PATH` as `zae-tunnel` (`zae-tunnel.exe` on Windows), and check it:
+Each platform has an archive of its own, named by the release's version and the platform's Rust target. It holds a folder of the same name, with the program and its licence:
+
+| Platform          | File                                                |
+| ----------------- | --------------------------------------------------- |
+| Linux on x86-64   | `zae-tunnel-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz`  |
+| Linux on arm64    | `zae-tunnel-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS on arm64    | `zae-tunnel-X.Y.Z-aarch64-apple-darwin.tar.gz`      |
+| Windows on x86-64 | `zae-tunnel-X.Y.Z-x86_64-pc-windows-msvc.zip`       |
+
+Put the program on your `PATH` as `zae-tunnel` (`zae-tunnel.exe` on Windows), and check it:
 
 ```sh
 zae-tunnel --version

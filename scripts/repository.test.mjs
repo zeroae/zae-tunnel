@@ -446,13 +446,18 @@ test("no check on a pull request can hold a credential", () => {
   }
 });
 
-const uses = (job) => job.steps.flatMap(({ uses }) => uses ?? []);
+const uses = (job) => (job.steps ?? []).flatMap(({ uses }) => uses ?? []);
 
-test("every action a workflow uses is pinned by its commit", () => {
+test("every action a workflow uses is pinned by its commit, and every workflow a job calls is one of ours", () => {
   for (const name of workflows) {
     const { jobs } = parse(read(`.github/workflows/${name}`));
     for (const action of Object.values(jobs).flatMap(uses)) {
       assert.match(action, /^[\w./-]+@[0-9a-f]{40}$/, name);
+    }
+    // A workflow of ours, at the caller's own commit.
+    for (const job of Object.values(jobs).filter((job) => job.uses)) {
+      assert.match(job.uses, /^\.\/\.github\/workflows\/[\w-]+\.yml$/, name);
+      assert.equal(job.steps, undefined, name);
     }
   }
 });
@@ -550,8 +555,12 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   const { on, permissions, concurrency, defaults, env, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
-  // another workflow. And the full list's, every week.
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch", "schedule"]);
+  // another workflow. And the full list's, every week, and a release's calls.
+  assert.deepEqual(Object.keys(on), [
+    "workflow_dispatch",
+    "schedule",
+    "workflow_call",
+  ]);
   const { system, list } = on.workflow_dispatch.inputs;
   assert.deepEqual(system.options, ["linux", "windows", "macos"]);
   assert.equal(system.default, "linux");
@@ -608,7 +617,7 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   // One that waits gives way to a newer one; none that runs is cut off.
   assert.deepEqual(concurrency, {
     group:
-      "${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}",
+      "${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'examples' || github.run_id }}",
     "cancel-in-progress": false,
   });
   assert.equal(defaults.run.shell, "bash");
@@ -625,7 +634,10 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
     /\bsecrets\b|configure-aws-credentials|id-token/i,
   );
   assert.equal(run.needs, "build");
-  assert.equal(run.if, "github.ref == 'refs/heads/main'");
+  assert.equal(
+    run.if,
+    "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')",
+  );
   assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
   // With an environment its token's subject is not the one the role lets in.
   assert.equal(run.environment, undefined);
@@ -820,7 +832,7 @@ test("a pull request runs the Python package's tests", () => {
 
   assert.ok("pull_request" in on);
   const steps = Object.values(jobs).flatMap((job) =>
-    job.steps.flatMap(({ run }) => run ?? []),
+    (job.steps ?? []).flatMap(({ run }) => run ?? []),
   );
   assert.ok(steps.includes("scripts/test-python.sh"), "no job runs them");
 });
@@ -1126,4 +1138,514 @@ test("the examples archive contains the programs each list runs", (t) => {
         : [...files, ...packages.map((name) => `${name}/`)],
     );
   }
+});
+
+// The release (#91): a `v*` tag of the declared version releases everything at it.
+const release = () => parse(read(".github/workflows/release.yml"));
+
+// The jobs that a job of a workflow waits for, however far back.
+function before(jobs, name) {
+  const needs = [jobs[name].needs ?? []].flat();
+  return new Set([
+    ...needs,
+    ...needs.flatMap((need) => [...before(jobs, need)]),
+  ]);
+}
+
+test("a v* tag of the declared version starts the release, and another tag stops it", (t) => {
+  const { on, jobs } = release();
+  assert.deepEqual(on, { push: { tags: ["v*"] } });
+
+  const step = jobs.version.steps.find(({ run }) =>
+    run?.startsWith("scripts/ci/release-version.sh"),
+  );
+  assert.equal(step.run, 'scripts/ci/release-version.sh "$GITHUB_REF_NAME"');
+  assert.equal(
+    jobs.version.outputs.version,
+    "${{ steps.version.outputs.version }}",
+  );
+  assert.equal(step.id, "version");
+  // Nothing starts before the tag is checked.
+  for (const name of Object.keys(jobs).filter((name) => name !== "version")) {
+    assert.ok(before(jobs, name).has("version"), name);
+  }
+
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-version-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const check = (tag) => {
+    const output = join(folder, "output");
+    writeFileSync(output, "");
+    const bash = spawnSync(join(root, "scripts/ci/release-version.sh"), [tag], {
+      cwd: root,
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+      encoding: "utf8",
+    });
+    return { ...bash, written: readFileSync(output, "utf8") };
+  };
+  const matching = check(`v${declaredVersion}`);
+  assert.equal(matching.status, 0, matching.stderr);
+  assert.equal(matching.written, `version=${declaredVersion}\n`);
+  for (const tag of [
+    "v9.9.9",
+    declaredVersion,
+    `v${declaredVersion}-rc.1`,
+    `v${declaredVersion}.1`,
+    `vv${declaredVersion}`,
+  ]) {
+    const mismatch = check(tag);
+    assert.equal(mismatch.status, 1, tag);
+    assert.match(
+      mismatch.stdout,
+      new RegExp(
+        `^::error::.*${tag.replaceAll(".", "\\.")}.*${declaredVersion.replaceAll(".", "\\.")}`,
+      ),
+    );
+    assert.equal(mismatch.written, "", tag);
+  }
+});
+
+const releaseBuild = () => parse(read(".github/workflows/release-build.yml"));
+// The platforms of the program and the wheel (spec #51, decision 79).
+const PLATFORMS = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+];
+
+test("the release builds the program and the Python wheel for four platforms, and the npm packages with the broker's Lambda built for arm64", () => {
+  const { build } = release().jobs;
+  assert.equal(build.uses, "./.github/workflows/release-build.yml");
+  assert.equal(build.needs, "version");
+  assert.equal(build.with.call, "release");
+  assert.deepEqual(JSON.parse(build.with.targets), PLATFORMS);
+
+  const { on, permissions, jobs } = releaseBuild();
+  assert.deepEqual(Object.keys(on), ["workflow_call"]);
+  assert.deepEqual(Object.keys(on.workflow_call.inputs), ["call", "targets"]);
+  assert.deepEqual(permissions, { contents: "read" });
+
+  // Each platform on a machine of its own kind, which builds for itself.
+  const { program, packages } = jobs;
+  assert.equal(
+    program.strategy.matrix.target,
+    "${{ fromJSON(inputs.targets) }}",
+  );
+  assert.equal(program.strategy["fail-fast"], false);
+  for (const [target, machine] of [
+    ["x86_64-pc-windows-msvc", "'windows-latest'"],
+    ["aarch64-apple-darwin", "'macos-latest'"],
+  ]) {
+    const kind = target.split("-")[1] === "pc" ? "windows" : "apple";
+    assert.ok(
+      program["runs-on"].startsWith("${{ ") &&
+        program["runs-on"].includes(
+          `contains(matrix.target, '${kind}') && ${machine}`,
+        ),
+      target,
+    );
+  }
+  // Linux on our runners, x64 or arm64 as the target is, with the call in the job's
+  // label, since two calls in one run would otherwise give two jobs one label.
+  assert.match(
+    program["runs-on"],
+    /"\{3\}","ci-job-\{0\}-\{1\}-program-\{2\}-\{4\}"\]', github\.run_id, github\.run_attempt, strategy\.job-index, startsWith\(matrix\.target, 'x86_64'\) && 'x64' \|\| 'arm64', inputs\.call\)\)/,
+  );
+  const built = program.steps.find(({ run }) =>
+    run?.startsWith("scripts/ci/release-program.sh"),
+  );
+  assert.equal(
+    built.run,
+    'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"',
+  );
+  assert.deepEqual(built.env, { TARGET: "${{ matrix.target }}" });
+  const kept = (job) =>
+    job.steps
+      .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with);
+  assert.deepEqual(kept(program), [
+    {
+      name: "${{ inputs.call }}-program-${{ matrix.target }}",
+      path: "${{ runner.temp }}/release/",
+      "if-no-files-found": "error",
+    },
+  ]);
+
+  // The two npm packages, packed with the declared version, and the real deployment's
+  // assembly from the same build of the broker's Lambda, on arm64 Linux, which builds
+  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
+  assert.match(
+    packages["runs-on"],
+    /"arm64","ci-job-\{0\}-\{1\}-packages-\{2\}-\{3\}"\]'.*inputs\.call\)\)/,
+  );
+  const runs = packages.steps.flatMap(({ run }) => run ?? []);
+  const synth = runs.indexOf(
+    "pnpm --filter ./infra run cdk synth zae-tunnel-real --quiet",
+  );
+  const pack = runs.indexOf(
+    'pnpm --filter @zeroae/zae-tunnel --filter @zeroae/zae-tunnel-cdk pack --pack-destination "$RUNNER_TEMP/npm"',
+  );
+  assert.ok(
+    runs.indexOf("pnpm --filter '@zeroae/zae-tunnel-infra...' run build") <
+      synth,
+  );
+  assert.ok(
+    synth !== -1 && synth < pack,
+    "no synth of the real deployment before the packing",
+  );
+  assert.deepEqual(kept(packages), [
+    {
+      name: "${{ inputs.call }}-npm",
+      path: "${{ runner.temp }}/npm/",
+      "if-no-files-found": "error",
+    },
+    {
+      name: "${{ inputs.call }}-assembly",
+      path: "infra/cdk.out\npackages/zae-tunnel-cdk/dist/broker.zip\n",
+      "if-no-files-found": "error",
+    },
+  ]);
+});
+
+test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in checks.on);
+  const dryRun = checks.jobs["release-build"];
+  assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
+  assert.equal(dryRun.if, undefined);
+  assert.equal(dryRun.with.call, "dry-run");
+  // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
+  // pull request (#180). The release builds them.
+  assert.deepEqual(
+    JSON.parse(dryRun.with.targets),
+    PLATFORMS.filter((target) => target.includes("-linux-")),
+  );
+  // Whatever calls the build may hold no credential, as a pull request's checks do.
+  const callers = callersOf("release-build.yml").map(
+    (text) => parse(text).name,
+  );
+  assert.deepEqual(callers.sort(), ["Checks", "Release"]);
+  assert.deepEqual(
+    credentialProblems(
+      read(".github/workflows/release-build.yml"),
+      callersOf("release-build.yml"),
+    ),
+    [],
+  );
+});
+
+// The jobs of the release that publish or deploy.
+const OUTWARD = ["deploy", "github-release", "npm", "handbook"];
+
+test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, one run at a time", () => {
+  const { jobs } = release();
+  const runs = [
+    ["examples-linux", "linux", "full", "checks"],
+    ["examples-windows", "windows", "subset", "examples-linux"],
+    ["examples-macos", "macos", "subset", "examples-windows"],
+  ];
+  for (const [name, system, list, after] of runs) {
+    const job = jobs[name];
+    assert.equal(job.uses, "./.github/workflows/examples.yml", name);
+    assert.deepEqual(job.with, { system, list }, name);
+    // Each after the last: they share the test user and its tunnels, and a third
+    // queued in one concurrency group would cancel the second.
+    assert.equal(job.needs, after, name);
+    assert.deepEqual(
+      job.permissions,
+      { contents: "read", "id-token": "write" },
+      name,
+    );
+    assert.deepEqual(
+      job.secrets,
+      { AWS_DEPLOY_ROLE_ARN: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}" },
+      name,
+    );
+  }
+
+  // The examples' workflow is the one a deploy to main starts, called with its inputs,
+  // and it runs against the test deployment on a release's tag as on main.
+  const { on, concurrency, jobs: examples } = examplesRun();
+  assert.deepEqual(on.workflow_call.inputs, {
+    system: {
+      description: "The system it runs on: linux, windows or macos",
+      type: "string",
+      default: "linux",
+    },
+    list: {
+      description: "subset, or full, which runs on Linux alone",
+      type: "string",
+      default: "subset",
+    },
+  });
+  assert.deepEqual(on.workflow_call.secrets, {
+    AWS_DEPLOY_ROLE_ARN: { required: true },
+  });
+  assert.equal(
+    examples.run.if,
+    "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')",
+  );
+  assert.equal(
+    concurrency.group,
+    "${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'examples' || github.run_id }}",
+  );
+});
+
+test("a release publishes and deploys only after its checks, its build and every run of the examples have passed", () => {
+  const { jobs } = release();
+  const gates = [
+    "version",
+    "checks",
+    "build",
+    "examples-linux",
+    "examples-windows",
+    "examples-macos",
+  ];
+  assert.deepEqual(Object.keys(jobs).sort(), [...gates, ...OUTWARD].sort());
+  for (const name of OUTWARD) {
+    for (const gate of gates) {
+      assert.ok(
+        before(jobs, name).has(gate),
+        `${name} does not wait for ${gate}`,
+      );
+    }
+    assert.equal(jobs[name].if, undefined, name);
+  }
+  // Nothing goes on when a step fails.
+  for (const job of Object.values(jobs)) {
+    for (const step of [job, ...(job.steps ?? [])]) {
+      assert.equal(step["continue-on-error"], undefined);
+    }
+  }
+});
+
+test("the real deployment is deployed by a release and nothing else, from what the release built", () => {
+  // No other workflow deploys it.
+  for (const name of workflows) {
+    for (const [jobName, job] of Object.entries(
+      parse(read(`.github/workflows/${name}`)).jobs,
+    )) {
+      for (const { run } of job.steps ?? []) {
+        if (/\bcdk\b.*\bdeploy\b.*zae-tunnel-real/.test(run ?? "")) {
+          assert.deepEqual([name, jobName], ["release.yml", "deploy"], run);
+        }
+      }
+    }
+  }
+
+  const { deploy, build } = release().jobs;
+  assert.deepEqual(deploy.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
+  // With an environment the job's token is not the one the role lets in.
+  assert.equal(deploy.environment, undefined);
+  // Never Spot, which AWS takes back mid-deploy, and one deploy at a time, never cancelled.
+  assert.doesNotMatch(deploy["runs-on"], /spot/);
+  assert.match(deploy["runs-on"], /-deploy-\{2\}"\]'/);
+  assert.deepEqual(deploy.concurrency, {
+    group: "deploy-real",
+    "cancel-in-progress": false,
+  });
+  // It builds nothing and runs no dependency's install script: the whole list, so that a
+  // step more is a decision. As the test deployment's deploy (deploy-test.yml).
+  assert.deepEqual(
+    deploy.steps.map(({ run, uses }) => run ?? uses.split("@")[0]),
+    [
+      deployTest().jobs.deploy.steps[0].run,
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node",
+      "pnpm install --frozen-lockfile --ignore-scripts --filter ./infra",
+      "actions/download-artifact",
+      'node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"',
+      "aws-actions/configure-aws-credentials",
+      'infra/node_modules/.bin/cdk deploy zae-tunnel-real --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"',
+      'node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-real "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"',
+    ],
+  );
+  assert.deepEqual(deploy.steps[0].env, {
+    ROLE: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+  });
+  // What the release build made, out of the checkout.
+  const download = deploy.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(download.with, {
+    name: `${build.with.call}-assembly`,
+    path: "${{ runner.temp }}/build",
+  });
+  const signIn = deploy.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  );
+  assert.deepEqual(signIn.with, {
+    "role-to-assume": "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+    "aws-region": "us-east-1",
+    "mask-aws-account-id": true,
+  });
+
+  // Of the release's own jobs, only the deploy asks for a token for AWS: the role lets
+  // in the release's workflow, so another job of it could deploy too. A workflow it
+  // calls is let in by its own file (infra/).
+  const ownTokens = Object.entries(release().jobs)
+    .filter(([, job]) => !job.uses && job.permissions?.["id-token"] === "write")
+    .map(([name]) => name);
+  assert.deepEqual(ownTokens, ["deploy"]);
+});
+
+const GITHUB_PACKAGES = "https://npm.pkg.github.com";
+
+test("the binaries and wheels go to the release's GitHub release, the npm packages to GitHub Packages, and nothing to a public registry", () => {
+  const { jobs } = release();
+  const { build } = jobs;
+
+  // The GitHub release, which is as private as the repository. Its job runs none of
+  // the release's code: it takes the files the build made, and holds the one token
+  // that may write.
+  const github = jobs["github-release"];
+  assert.deepEqual(github.permissions, { contents: "write" });
+  assert.deepEqual(
+    github.steps.map(({ uses }) => uses?.split("@")[0]),
+    ["actions/download-artifact", undefined],
+  );
+  assert.deepEqual(github.steps[0].with, {
+    pattern: `${build.with.call}-program-*`,
+    "merge-multiple": true,
+    path: "${{ runner.temp }}/release",
+  });
+  assert.deepEqual(github.steps[1].env, {
+    GH_TOKEN: "${{ github.token }}",
+    REPOSITORY: "${{ github.repository }}",
+    TAG: "${{ github.ref_name }}",
+  });
+  assert.match(
+    github.steps[1].run,
+    /^gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
+  );
+
+  // GitHub Packages, with the tarballs the build packed, and no install script run.
+  const { npm } = jobs;
+  assert.deepEqual(npm.permissions, { contents: "read", packages: "write" });
+  assert.deepEqual(
+    npm.steps.map(({ uses }) => uses?.split("@")[0]),
+    ["actions/setup-node", "actions/download-artifact", undefined],
+  );
+  assert.deepEqual(npm.steps[0].with, {
+    "node-version": 26,
+    "registry-url": GITHUB_PACKAGES,
+    scope: "@zeroae",
+  });
+  assert.deepEqual(npm.steps[1].with, {
+    name: `${build.with.call}-npm`,
+    path: "${{ runner.temp }}/npm",
+  });
+  assert.deepEqual(npm.steps[2].env, {
+    NODE_AUTH_TOKEN: "${{ github.token }}",
+    VERSION: "${{ needs.version.outputs.version }}",
+  });
+  const published = npm.steps[2].run.match(/^npm publish .*$/gm);
+  assert.deepEqual(published, [
+    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
+    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
+  ]);
+  assert.ok(before(jobs, "npm").has("version"));
+
+  // Each package goes to GitHub Packages, however it is published.
+  for (const name of ["zae-tunnel", "zae-tunnel-cdk"]) {
+    const manifest = JSON.parse(read(`packages/${name}/package.json`));
+    assert.deepEqual(
+      manifest.publishConfig,
+      { registry: GITHUB_PACKAGES },
+      name,
+    );
+  }
+  // No crate is published (Cargo.toml), and no workflow publishes to a public registry.
+  assert.match(read("Cargo.toml"), /^publish = false$/m);
+  for (const name of workflows) {
+    const text = read(`.github/workflows/${name}`);
+    assert.doesNotMatch(
+      text,
+      /cargo publish|maturin (publish|upload)|twine|gh-action-pypi-publish|registry\.npmjs\.org|pnpm publish/,
+      name,
+    );
+    for (const line of text.match(/npm publish.*/g) ?? []) {
+      assert.ok(
+        line.includes(`--registry ${GITHUB_PACKAGES} `),
+        `${name}: ${line}`,
+      );
+    }
+  }
+});
+
+test("a pre-release is marked as one on its GitHub release and in GitHub Packages", (t) => {
+  const { jobs } = release();
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-prerelease-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // Each command that publishes, run with stand-ins that print what they were given.
+  for (const tool of ["gh", "npm"]) {
+    writeFileSync(
+      join(folder, tool),
+      `#!/usr/bin/env bash\nprintf '%s|' ${tool} "$@"; echo\n`,
+      { mode: 0o755 },
+    );
+  }
+  const runStep = (step, env) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        ...env,
+      },
+      encoding: "utf8",
+    });
+  for (const [version, prerelease] of [
+    ["1.2.3", false],
+    ["1.2.3-rc.1", true],
+  ]) {
+    const github = runStep(jobs["github-release"].steps[1], {
+      TAG: `v${version}`,
+      REPOSITORY: "o/r",
+    });
+    assert.equal(github.status, 0, github.stderr);
+    assert.equal(
+      github.stdout.includes("|--prerelease|"),
+      prerelease,
+      github.stdout,
+    );
+    const npm = runStep(jobs.npm.steps[2], { VERSION: version });
+    assert.equal(npm.status, 0, npm.stderr);
+    const lines = npm.stdout.trim().split("\n");
+    assert.equal(lines.length, 2);
+    for (const line of lines) {
+      // npm refuses a pre-release with no tag, and `latest` would point at it.
+      assert.equal(line.includes("|--tag|next|"), prerelease, line);
+    }
+  }
+});
+
+test("the release's last step adds its handbook to the archive, after everything else has passed", () => {
+  const { jobs } = release();
+  const { handbook } = jobs;
+  assert.equal(handbook.uses, "./.github/workflows/handbook.yml");
+  assert.deepEqual(handbook.with, {
+    version: "${{ needs.version.outputs.version }}",
+  });
+  // Every other job of the release first, so that a release that fails archives no
+  // handbook (ADR 0008, decision 5), and nothing after it.
+  const others = Object.keys(jobs).filter((name) => name !== "handbook");
+  assert.deepEqual([...before(jobs, "handbook")].sort(), others.sort());
+  for (const name of others)
+    assert.ok(!before(jobs, name).has("handbook"), name);
+  // What the archive's jobs ask for, which a caller grants or GitHub refuses the run:
+  // the push to gh-pages, and the two Pages steps, which run only when the repository
+  // is public (handbook.yml).
+  const asked = {};
+  for (const job of Object.values(archive().jobs))
+    Object.assign(asked, job.permissions);
+  assert.deepEqual(handbook.permissions, asked);
+  assert.deepEqual(asked, {
+    contents: "write",
+    pages: "write",
+    "id-token": "write",
+  });
 });
