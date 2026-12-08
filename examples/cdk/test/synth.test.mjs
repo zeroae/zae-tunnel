@@ -1,6 +1,9 @@
 // Each app of the example synthesises with no AWS. It is run as the CDK CLI runs it,
 // the program with CDK_OUTDIR set, where the app writes its templates; not through the
-// CLI itself, whose synth looks up a default account in AWS's chain of credentials.
+// CLI itself, which looks for credentials in AWS's chain to give the app
+// CDK_DEFAULT_ACCOUNT. Measured with the pinned CLI, 2.1149.0, on 2026-12-07: run by
+// `cdk synth --debug`, a program saw CDK_OUTDIR set, and with no credentials the CLI
+// logged "Unable to determine the default AWS account (CredentialsProviderError)".
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -65,8 +68,14 @@ test("page-origins.ts lets the page sign in and call the broker", (t) => {
   const template = synthesise(t, "page-origins.ts");
   // Cognito sends the browser back to the page after a sign-in and after a sign-out.
   const client = only(template, "AWS::Cognito::UserPoolClient");
-  assert.ok(client.CallbackURLs.includes("https://app.example.com/"));
-  assert.ok(client.LogoutURLs.includes("https://app.example.com/"));
+  assert.ok(
+    client.CallbackURLs?.includes("https://app.example.com/"),
+    "the page is no sign-in address",
+  );
+  assert.ok(
+    client.LogoutURLs?.includes("https://app.example.com/"),
+    "the page is no sign-out address",
+  );
   assert.deepEqual(
     only(template, "AWS::ApiGatewayV2::Api").CorsConfiguration?.AllowOrigins,
     ["https://app.example.com"],
