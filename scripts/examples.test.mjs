@@ -7,10 +7,18 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checksOf, FULL_LIST, options, runFull } from "./examples/full.mjs";
+import {
+  checksOf,
+  FULL_LIST,
+  LONGEST_RUN,
+  options,
+  RELEASE_GIVE_WAY,
+  runFull,
+} from "./examples/full.mjs";
 import {
   CLOCK_SKEW,
   content,
+  GIVE_WAY,
   holdRecord,
   makeRoom,
   publicKeyOf,
@@ -280,6 +288,25 @@ test("a run that has waited as long as it may gives up, and names the tunnel tha
   assert.equal(seen.waited, 15 * 60_000);
 });
 
+test("a release's run gives way to another run's tunnel for as long as that run can take", async () => {
+  // Another run's, named this minute on a clock as far ahead as is allowed: the youngest
+  // its tunnel can look. One run ends as late as a run can; the other stopped mid-way and
+  // never removes its tunnel.
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const youngest = runName("run", now + CLOCK_SKEW);
+  const release = { longestRun: LONGEST_RUN, giveUpAfter: RELEASE_GIVE_WAY };
+
+  const waited = tunnelsOf([youngest], { goes: { [youngest]: LONGEST_RUN } });
+  await makeRoom({ ...waited.room, ...release });
+  assert.equal(waited.seen.waited, LONGEST_RUN);
+  assert.deepEqual(waited.seen.removed, []);
+
+  const stopped = tunnelsOf([youngest]);
+  await makeRoom({ ...stopped.room, ...release });
+  assert.deepEqual(stopped.seen.removed, [youngest]);
+  assert.ok(stopped.seen.waited <= RELEASE_GIVE_WAY, `${stopped.seen.waited}`);
+});
+
 test("a tunnel that another run removed first is gone all the same", async () => {
   const left = named("2026-12-05T09:00:00Z");
   const { seen, room } = tunnelsOf([left], { taken: [left] });
@@ -533,16 +560,29 @@ test("the full list names each check of the limits, and the sessions each starts
   );
 });
 
-test("the run's options: the list, the switch for the speed, and the checks it runs", () => {
+test("the run's options: the list, the switch for the speed, the checks it runs, and a release's give-way", () => {
   assert.deepEqual(options(["bin"]), {
     folder: "bin",
     full: false,
     enforceSpeed: false,
     only: undefined,
+    giveWay: GIVE_WAY,
   });
   assert.deepEqual(
     options(["--full", "--enforce-speed", "--only", "rate,lost", "bin"]),
-    { folder: "bin", full: true, enforceSpeed: true, only: ["rate", "lost"] },
+    {
+      folder: "bin",
+      full: true,
+      enforceSpeed: true,
+      only: ["rate", "lost"],
+      giveWay: GIVE_WAY,
+    },
+  );
+  // A release's run, of either list, gives way for as long as another run can take.
+  assert.equal(options(["--release", "bin"]).giveWay, RELEASE_GIVE_WAY);
+  assert.equal(
+    options(["--full", "--release", "bin"]).giveWay,
+    RELEASE_GIVE_WAY,
   );
   assert.throws(
     () => options(["--only", "rate", "bin"]),

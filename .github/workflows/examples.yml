@@ -5,7 +5,7 @@ name: The examples
 # by hand on main for Windows or macOS. The full list, which proves the protocol's
 # limits (scripts/examples/full.mjs): every week, and by hand, on Linux alone. A release
 # calls the full list on Linux and the subset on Windows and macOS on its tag, before it
-# publishes anything (release.yml). Its run's role lets in a job of this workflow on main
+# publishes anything (release.yml), and its calls wait longer for another run's tunnel. Its run's role lets in a job of this workflow on main
 # or at a release's tag alone, and the deploy role lets in none: its programs are built
 # from dependencies. Dispatching on another branch checks the build only.
 on:
@@ -46,10 +46,14 @@ on:
 permissions:
   contents: read
 
-# Main's runs and a release's share the test user and its tunnels. Branch builds can run
-# independently.
+# Main's runs share the test user and its tunnels, one at a time. A release's calls are
+# never in their group, since GitHub cancels the run that waits in a group when another
+# queues there, and a release cancelled before it publishes fails (#91): each gives way
+# to another run's tunnel instead (scripts/examples/full.mjs, `RELEASE_GIVE_WAY`), and
+# its calls run one after another (release.yml). In a call, `github` is the release's.
+# Branch builds can run independently.
 concurrency:
-  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'examples' || github.run_id }}
+  group: ${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}
   cancel-in-progress: false
 
 # Bash on Windows too, as the steps are written.
@@ -134,8 +138,10 @@ jobs:
     runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-run-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     # The browser example moves 100 MB each way, and installs Chromium first. The full
     # list's checks each take no longer than their own time (full.mjs), a run gives way to
-    # another run's tunnel for a while first, and the teardown has its time after them.
-    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && 130 || 30 }}
+    # another run's tunnel for a while first, and the teardown has its time after them. A
+    # release's run has 136 minutes more, its give-way (full.mjs, `RELEASE_GIVE_WAY`); its
+    # tunnel is named after it, so it lives no longer than a run of main's does.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && (startsWith(github.ref, 'refs/tags/v') && 266 || 130) || (startsWith(github.ref, 'refs/tags/v') && 166 || 30) }}
     steps:
       - name: The role to run with is set
         env:
@@ -174,14 +180,20 @@ jobs:
           account="${ROLE#*::}"
           echo "::add-mask::${account%%:*}"
           echo "arn=${ROLE%%:role/*}:role/PowerUserPB-zae-tunnel-test-examples-us-east-1" >>"$GITHUB_OUTPUT"
+      # As long as the job's time, in seconds: a release's run calls AWS after it has given
+      # way, past the hour a session has by default. The role allows the longest
+      # (infra/deployments.ts).
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
           mask-aws-account-id: true
-      - run: |
-          if [[ "$LIST" == full ]]; then
-            node scripts/examples/run.mjs --full "$RUNNER_TEMP/examples"
-          else
-            node scripts/examples/run.mjs "$RUNNER_TEMP/examples"
-          fi
+          role-duration-seconds: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && (startsWith(github.ref, 'refs/tags/v') && 15960 || 7800) || (startsWith(github.ref, 'refs/tags/v') && 9960 || 1800) }}
+      # A run at a release's tag is a release's call, which gives way for longer.
+      - env:
+          RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          options=()
+          if [[ "$LIST" == full ]]; then options+=(--full); fi
+          if [[ "$RELEASE" == true ]]; then options+=(--release); fi
+          node scripts/examples/run.mjs "${options[@]}" "$RUNNER_TEMP/examples"
