@@ -236,6 +236,26 @@ jobs:
       - run: scripts/ci/install-cargo-audit.sh
       - run: cargo-audit audit --deny warnings
 
+  # pnpm-lock.yaml against npm's advisories as they stand on the day of the run, with the
+  # pnpm that package.json pins, so a new advisory in the npm package, the construct
+  # library, the CDK app or the examples fails the next pull request and the release
+  # (#252). It reads the lock and needs no install. Low is the lowest severity an
+  # advisory has, and on the command line it overrides a level set in a configuration
+  # file. pnpm-workspace.yaml accepts an advisory with a reason (docs/develop.md, "An
+  # advisory that does not apply").
+  npm-advisories:
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-npm-advisories-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm audit --audit-level low
+
   lint-and-packages:
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 30
