@@ -54,7 +54,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
-# they sign, where they are kept and removed, and what a recording leaves out of them.
+# they sign, where they are kept and removed, and what a recording leaves out of them;
+# and the files and folders that only their user can read, which hold them and the
+# command line's refresh token (the native crate's files.rs).
 # IAM: the construct's roles and policies, our account's (all of infra/), and every
 # workflow, since a workflow holds the token GitHub gives it and may assume a role.
 TABLE='
@@ -106,6 +108,7 @@ node-credentials  crates/zae-tunnel-agent/src/tunnels.rs
 node-credentials  crates/zae-tunnel-agent/src/remote.rs
 node-credentials  crates/zae-tunnel-agent/src/recording.rs
 node-credentials  crates/zae-tunnel-agent/Cargo.toml
+node-credentials  crates/zae-tunnel-native/src/files.rs
 
 iam               packages/zae-tunnel-cdk/src/broker.ts
 iam               infra/*
