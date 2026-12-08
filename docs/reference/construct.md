@@ -76,9 +76,11 @@ The first of them is in the broker's URL. The construct makes neither the certif
 
 Supply the GitHub.com organization's login and a nonempty list of team slugs to use a private GitHub App for a new broker. The construct creates a public sign-in Lambda with a function URL, a DynamoDB table for temporary sign-ins, and a separate RSA signing key in KMS. API Gateway validates the issuer, signature, audience, expiry and scope of its tokens. The broker uses the verified subject for ownership. Team members each have their own tunnels. Existing Cognito owners have different subjects. Use a separate deployment ID to try this mode.
 
-```ts
+```ts title="examples/cdk/github-app.ts"
 const broker = new Broker(stack, "engineering", {
   githubApp: { organization: "example-org", teams: ["tunnel-operators"] },
+  pageOrigins: ["https://app.example.com"],
+  pageRedirects: ["https://app.example.com/"],
 });
 new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 ```
@@ -107,7 +109,19 @@ Only the issuer exchanges GitHub's code using the configured App's client secret
 
 At login and every token renewal, the issuer reads the authenticated GitHub account and checks that at least one configured team in the organization reports active membership. GitHub includes inherited membership through child teams. Pending membership, denied access, rate limits and provider failures yield no new token. The JWT subject uses the immutable numeric GitHub account ID. An issued broker token lasts at most three minutes. A previously granted tunnel stream can continue until its grant expires, including a grant obtained during that three-minute window. Set `grantLife` for the required cutoff. [GitHub team membership](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user)
 
-**Client support.** The CLI and Rust native sign-in support interactive GitHub login. Python and the Node example can reuse a CLI sign-in, and clients that supply their own token can pass a current broker JWT. Browser `PageSignIn` and older CLIs cannot start this native flow. The GitHub mode rejects `pageRedirects` and `signInLife`. Sign in again when GitHub's access token expires, normally after eight hours. Saved listeners also need that sign-in. Logging out deletes the broker's refresh record and leaves the person's github.com browser session active.
+#### Sign in from a web page
+
+Give the existing browser example the broker URL. The same `new PageSignIn(broker)`, `complete()`, `signIn()`, `new Client(broker, signIn.accessToken)` and `signOut()` calls work for both deployments. A GitHub broker advertises `github_app: true` in `/.well-known/zae-tunnel`. The app needs no GitHub client ID.
+
+Register each page's exact return URL in `pageRedirects` and its origin in `pageOrigins`, as in the example above. The default return is the current origin and path. An app that supplies a fixed `redirect` registers that exact URL, including any query. Use a separate return URL for each broker a person can select. The issuer checks the exact port even on loopback. Use HTTPS in production. The GitHub App's callback remains the issuer's `/github/callback` for every page.
+
+API Gateway allows those origins to call the broker with the Authorization header. The issuer allows those origins to read discovery and public keys and to POST URL-encoded token and revocation requests. Cross-origin fetches omit cookies. Only the upstream navigation uses the issuer's short-lived, Secure, HttpOnly, host-only flow cookie. If the page sets a Content Security Policy, include both the broker and issuer origins in `connect-src`.
+
+The page receives a one-time code bound to the exact return URL, its S256 verifier and the selected broker. Its callback checks state and issuer. It verifies the signed access JWT for that broker, client, scope and GitHub subject before making an authenticated request. The tab keeps the downstream refresh handle in session storage for reload. Each renewal rechecks the team. Signing out revokes this handle and clears the tab’s sign-in. GitHub.com keeps its own login session, and previously issued broker access tokens expire within three minutes.
+
+**Other clients and lifetime.** The CLI and Rust native sign-in support interactive GitHub login. Python and the Node example can reuse a CLI sign-in. A client with a token function can supply a current broker JWT. Use the CLI and browser package from this prototype for interactive sign-in. When GitHub's user token expires, normally after eight hours, sign in again. Saved listeners also need a current sign-in. GitHub mode uses the upstream token lifetime and rejects `signInLife`.
+
+**Run the browser fixture.** Install the repository dependencies, build the browser package with `pnpm --filter @zeroae/zae-tunnel build`, and install Chromium with `pnpm --filter @zeroae/zae-tunnel exec playwright-core install chromium-headless-shell`. From the repository root run `node --test packages/zae-tunnel/test/github-page.test.mjs`. To test another build, prefix that command with `ZAE_TEST_BROWSER_DIST=/absolute/path/to/dist`. The directory must contain `browser.js` and its relative imports. The test serves the package over loopback and uses the deployed OAuth handler with local GitHub and AWS stand-ins.
 
 ### `pageRedirects`
 

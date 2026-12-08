@@ -88,7 +88,7 @@ export interface BrokerProps {
    * address may use `http`. Cognito sends a sign-in back to such a page at any port,
    * but a sign-out only at the port listed
    * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
-   * test deployment").
+   * test deployment"). GitHub requires the exact registered URL and a matching page origin.
    *
    * @default - the command line's loopback redirect only
    */
@@ -462,6 +462,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_BUILD: createHash("sha256")
           .update(readFileSync(program))
           .digest("hex"),
+        ...(props.githubApp && { ZAE_TUNNEL_GITHUB_APP: "true" }),
         ZAE_TUNNEL_ISSUER: signIn.issuer,
         ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
         ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
@@ -602,10 +603,30 @@ export class Broker extends Construct {
         "githubApp needs an organization login and at least one team slug",
       );
     }
-    if (props.pageRedirects?.length || props.signInLife) {
-      throw new Error(
-        "githubApp uses a native loopback callback and the GitHub access token lifetime",
-      );
+    if (props.signInLife) {
+      throw new Error("githubApp uses the GitHub access token lifetime");
+    }
+    const origins = (props.pageOrigins ?? []).map(origin);
+    const redirects = (props.pageRedirects ?? []).map(redirect);
+    for (const text of redirects) {
+      if (Token.isUnresolved(text)) continue;
+      const url = new URL(text);
+      if (
+        url.href !== text ||
+        url.username ||
+        url.password ||
+        text.includes("*") ||
+        text.endsWith("?") ||
+        ["code", "iss", "state", "error", "error_description"].some((key) =>
+          url.searchParams.has(key),
+        ) ||
+        (!origins.includes(url.origin) &&
+          !origins.some((value) => Token.isUnresolved(value)))
+      ) {
+        throw new Error(
+          "githubApp pageRedirects must be exact callback URLs on configured pageOrigins, without credentials, wildcards or OAuth response parameters",
+        );
+      }
     }
     const sessions = new dynamodb.Table(this, "GitHubSignIns", {
       partitionKey: { name: "id", type: dynamodb.AttributeType.STRING },
@@ -671,6 +692,8 @@ export class Broker extends Construct {
         TEAMS: app.teams.join(" "),
         ADDRESSES: addresses.join(" "),
         SIGNED_OUT: SIGNED_OUT.join(" "),
+        PAGE_ORIGINS: JSON.stringify(origins),
+        PAGE_REDIRECTS: JSON.stringify(redirects),
         SESSION_TABLE: sessions.tableName,
         SIGNING_KEY: key.keyId,
       },

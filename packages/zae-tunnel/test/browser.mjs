@@ -5,11 +5,11 @@
 // playwright-core install chromium-headless-shell` puts it there.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
+const defaultDist = fileURLToPath(new URL("../dist/", import.meta.url));
 
 const TYPES = {
   ".js": "text/javascript",
@@ -31,16 +31,23 @@ const PAGE = `<!doctype html>
  * Serves the page at `/` and the package's build at `/dist/`, on `host`, and gives its
  * origin.
  */
-export async function servePage(t, host = "127.0.0.1") {
+export async function servePage(
+  t,
+  host = "127.0.0.1",
+  directory = defaultDist,
+) {
+  if (!isAbsolute(directory))
+    throw new Error("browser dist must be an absolute directory");
+  const dist = join(directory, sep);
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://page");
     if (!pathname.startsWith("/dist/")) {
       response.writeHead(200, { "content-type": "text/html" });
       return response.end(PAGE);
     }
-    const file = normalize(join(DIST, pathname.slice("/dist/".length)));
+    const file = normalize(join(dist, pathname.slice("/dist/".length)));
     try {
-      if (!file.startsWith(DIST)) throw new Error("outside");
+      if (!file.startsWith(dist)) throw new Error("outside");
       const body = await readFile(file);
       response.writeHead(200, {
         "content-type": TYPES[extname(file)] ?? "application/octet-stream",

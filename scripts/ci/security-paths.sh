@@ -86,6 +86,8 @@ sign-in           packages/zae-tunnel-cdk/github/*
 sign-in           packages/zae-tunnel-cdk/setup/github_app.py
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
+sign-in           packages/zae-tunnel/src/github-page.ts
+sign-in           crates/zae-tunnel-broker/src/main.rs
 sign-in           crates/zae-tunnel-broker/src/lib.rs
 sign-in           crates/zae-tunnel-broker/src/caller.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts

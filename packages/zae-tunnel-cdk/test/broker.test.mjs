@@ -1546,6 +1546,31 @@ test("GitHub deploys its own issuer and scopes every tunnel operation without Co
     /ssm:|SigningKey\.Arn|\{Table\.Arn/,
   );
 });
+test("GitHub rejects a page redirect outside its origins or with ambiguous OAuth parameters", () => {
+  const githubApp = { organization: "acme", teams: ["staff"] };
+  for (const url of [
+    "https://other.example/cb",
+    "https://app.example/cb?state=x",
+    "https://app.example/cb?%63ode=x",
+    "https://user@app.example/cb",
+    "https://app.example/cb#part",
+    "https://app.example/*",
+    "https://app.example/cb?",
+  ]) {
+    assert.throws(
+      () =>
+        deployment({
+          props: {
+            githubApp,
+            pageOrigins: ["https://app.example"],
+            pageRedirects: [url],
+          },
+        }),
+      /pageRedirects/,
+    );
+  }
+});
+
 test("GitHub needs an organization and a nonempty allowlist of literal team slugs", () => {
   for (const githubApp of [
     { organization: "acme", teams: [] },

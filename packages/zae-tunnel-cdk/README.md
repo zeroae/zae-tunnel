@@ -35,7 +35,7 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 
 The broker's URL is the one value a person or a client is given. The construct's id, `home` here, is the deployment's id, in the name of everything it creates.
 
-For GitHub App sign-in, set `githubApp` to the organization's login and allowed team slugs, for example `{ organization: "example-org", teams: ["tunnel-operators"] }`. The owner registers the App with the packaged `setup/github_app.py` and installs it in the organization. Members then use `zae-tunnel auth login`. See the [setup and client reference](https://zeroae.github.io/zae-tunnel/reference/construct/#githubapp).
+For GitHub App sign-in, set `githubApp` to the organization's login and allowed team slugs, for example `{ organization: "example-org", teams: ["tunnel-operators"] }`. The owner registers the App with the packaged `setup/github_app.py` and installs it in the organization. Members sign in with `zae-tunnel auth login` or the browser package’s `PageSignIn`. For a browser, configure its exact `pageRedirects` and matching `pageOrigins`. See the [setup and client reference](https://zeroae.github.io/zae-tunnel/reference/construct/#githubapp).
 
 ## Read on
 

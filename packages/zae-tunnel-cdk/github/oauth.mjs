@@ -74,6 +74,27 @@ export function createHandler({
 }) {
   const addresses = env.ADDRESSES.split(" ");
   const teams = env.TEAMS.split(" ");
+  const origins = new Set(JSON.parse(env.PAGE_ORIGINS ?? "[]"));
+  const redirects = new Set(JSON.parse(env.PAGE_REDIRECTS ?? "[]"));
+  function pageRedirect(back) {
+    if (!redirects.has(back)) return false;
+    const url = new URL(back);
+    return (
+      url.href === back &&
+      !url.username &&
+      !url.password &&
+      !back.includes("#") &&
+      !back.includes("*") &&
+      !back.endsWith("?") &&
+      origins.has(url.origin) &&
+      (url.protocol === "https:" ||
+        (url.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) &&
+      !["state", "iss", "code", "error", "error_description"].some((name) =>
+        url.searchParams.has(name),
+      )
+    );
+  }
   const client = env.CLIENT_ID;
   const keyId = env.SIGNING_KEY;
 
@@ -137,6 +158,7 @@ export function createHandler({
   async function issue(issuer, session, refresh) {
     requireThat(addresses.includes(session.aud) && session.expires > now());
     const person = await member(session.access);
+    requireThat(!session.subject || session.subject === person.sub);
     const iat = now();
     const exp = Math.min(session.expires, iat + ACCESS_LIFE);
     requireThat(exp > iat);
@@ -153,6 +175,11 @@ export function createHandler({
     };
     const unsigned = `${pack({ alg: "RS256", kid: keyId, typ: "JWT" })}.${pack(claims)}`;
     const signature = await sign(Buffer.from(unsigned));
+    if (refresh)
+      await store.put(`refresh:${hash(refresh)}`, {
+        ...session,
+        subject: person.sub,
+      });
     return reply(200, {
       access_token: `${unsigned}.${Buffer.from(signature).toString("base64url")}`,
       token_type: "Bearer",
@@ -183,24 +210,25 @@ export function createHandler({
         p.code_challenge_method === "S256" &&
         /^[\w-]{43}$/.test(p.code_challenge ?? ""),
     );
-    // Only the native listener can receive this handoff. It accepts precisely
-    // its original, broker-qualified state (docs/reference/construct.md).
     const prefix = `${Buffer.from(aud).toString("base64url")}.`;
-    requireThat(
-      p.state?.startsWith(prefix) &&
-        /^[\w-]{22,128}$/.test(p.state.slice(prefix.length)),
-    );
+    requireThat(p.state?.startsWith(prefix));
+    const suffix = p.state.slice(prefix.length);
+    const page = suffix.startsWith("page.");
     const back = new URL(p.redirect_uri);
     requireThat(
-      back.port &&
-        back.href === `http://127.0.0.1:${back.port}/callback` &&
-        p.redirect_uri === back.href,
+      p.redirect_uri === back.href &&
+        (page
+          ? /^page\.[\w-]{22,128}$/.test(suffix) && pageRedirect(back.href)
+          : /^[\w-]{22,128}$/.test(suffix) &&
+            back.port &&
+            back.href === `http://127.0.0.1:${back.port}/callback`),
     );
     const app = await credentials(issuer);
     const verifier = random();
     const flow = {
       aud,
       back: back.href,
+      ...(page && { pageOrigin: back.origin }),
       clientState: p.state,
       challenge: p.code_challenge,
       verifier,
@@ -240,8 +268,12 @@ export function createHandler({
         same(flow.state, p.state) &&
         addresses.includes(flow.aud),
     );
-    const back = new URL(flow.back);
-    back.searchParams.set("state", flow.clientState);
+    const answer = new URLSearchParams();
+    if (flow.pageOrigin) {
+      requireThat(pageRedirect(flow.back));
+      answer.set("iss", issuer);
+    }
+    answer.set("state", flow.clientState);
     try {
       requireThat(p.code && !p.error);
       const granted = await github(
@@ -267,25 +299,33 @@ export function createHandler({
       const handoff = random();
       await store.put(`code:${hash(handoff)}`, {
         aud: flow.aud,
+        ...(flow.pageOrigin && { pageOrigin: flow.pageOrigin }),
+        issuer,
         back: flow.back,
         challenge: flow.challenge,
         access: granted.access_token,
         until: now() + granted.expires_in,
         expires: now() + HANDOFF_LIFE,
       });
-      back.searchParams.set("code", handoff);
+      answer.set("code", handoff);
     } catch {
-      back.searchParams.set("error", "access_denied");
+      answer.set("error", "access_denied");
     }
-    return setCookie(redirect(back), "", 0);
+    const separator = flow.back.includes("?") ? "&" : "?";
+    return setCookie(redirect(flow.back + separator + answer), "", 0);
   }
 
-  async function token(issuer, p) {
+  async function token(issuer, p, origin) {
     requireThat(p.client_id === client);
     if (p.grant_type === "refresh_token") {
       requireThat(typeof p.refresh_token === "string");
       const session = await store.get(`refresh:${hash(p.refresh_token)}`);
-      requireThat(session);
+      requireThat(
+        session &&
+          session.pageOrigin === origin &&
+          (!session.issuer || session.issuer === issuer),
+      );
+      if (origin) requireThat(pageRedirect(session.back));
       return issue(issuer, session);
     }
     requireThat(
@@ -293,21 +333,35 @@ export function createHandler({
         p.code &&
         /^[\w.~-]{43,128}$/.test(p.code_verifier ?? ""),
     );
+    if (origin !== undefined) {
+      requireThat(
+        pageRedirect(p.redirect_uri) &&
+          new URL(p.redirect_uri).origin === origin,
+      );
+    }
     const code = await store.consume(
       `code:${hash(p.code)}`,
       hash(p.code_verifier),
       p.redirect_uri,
       now(),
     );
-    requireThat(code);
-    const session = { aud: code.aud, access: code.access, expires: code.until };
+    requireThat(
+      code &&
+        code.pageOrigin === origin &&
+        (!code.issuer || code.issuer === issuer),
+    );
+    const session = {
+      aud: code.aud,
+      access: code.access,
+      expires: code.until,
+      issuer,
+      ...(origin && { pageOrigin: origin, back: code.back }),
+    };
     const refresh = random();
-    const response = await issue(issuer, session, refresh);
-    await store.put(`refresh:${hash(refresh)}`, session);
-    return response;
+    return issue(issuer, session, refresh);
   }
 
-  return async (event, issuer) => {
+  async function handle(event, issuer, origin) {
     try {
       const route = `${event.requestContext.http.method} ${event.rawPath}`;
       if (route === "GET /.well-known/openid-configuration") {
@@ -316,6 +370,11 @@ export function createHandler({
           jwks_uri: `${issuer}/.well-known/jwks.json`,
           authorization_endpoint: `${issuer}/oauth2/authorize`,
           token_endpoint: `${issuer}/oauth2/token`,
+          revocation_endpoint: `${issuer}/oauth2/revoke`,
+          token_endpoint_auth_methods_supported: ["none"],
+          revocation_endpoint_auth_methods_supported: ["none"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
           response_types_supported: ["code"],
           subject_types_supported: ["public"],
           id_token_signing_alg_values_supported: ["RS256"],
@@ -335,7 +394,8 @@ export function createHandler({
       if (route === "GET /logout") {
         requireThat(
           p.client_id === client &&
-            env.SIGNED_OUT.split(" ").includes(p.logout_uri),
+            (env.SIGNED_OUT.split(" ").includes(p.logout_uri) ||
+              pageRedirect(p.logout_uri)),
         );
         return setCookie(redirect(p.logout_uri), "", 0);
       }
@@ -350,9 +410,17 @@ export function createHandler({
             ? Buffer.from(event.body, "base64").toString()
             : (event.body ?? ""),
         );
-        if (route.endsWith("/token")) return await token(issuer, form);
+        if (route.endsWith("/token")) return await token(issuer, form, origin);
         requireThat(form.client_id === client && form.token);
-        await store.remove(`refresh:${hash(form.token)}`);
+        const id = `refresh:${hash(form.token)}`;
+        const session = await store.get(id);
+        if (session) {
+          requireThat(
+            session.pageOrigin === origin &&
+              (!session.issuer || session.issuer === issuer),
+          );
+          await store.remove(id);
+        }
         return reply(200, {});
       }
       return reply(404, {});
@@ -362,5 +430,44 @@ export function createHandler({
         ? reply(400, { error: "invalid_grant" })
         : reply(503, { error: "temporarily_unavailable" });
     }
+  }
+
+  // Function URL CORS lives here so only discovery, keys and the two form
+  // endpoints are readable by a page. Navigations alone use the flow cookie.
+  return async (event, issuer) => {
+    const method = event.requestContext.http.method;
+    const origin = event.headers?.origin;
+    const allowedMethod = {
+      "/.well-known/openid-configuration": "GET",
+      "/.well-known/jwks.json": "GET",
+      "/oauth2/token": "POST",
+      "/oauth2/revoke": "POST",
+    }[event.rawPath];
+    if (origin === undefined || !allowedMethod)
+      return handle(event, issuer, origin);
+    if (!origins.has(origin)) return reply(403, { error: "origin_denied" });
+    const cors = { "access-control-allow-origin": origin, vary: "Origin" };
+    if (method === "OPTIONS") {
+      const requested = event.headers["access-control-request-headers"] ?? "";
+      if (
+        event.headers["access-control-request-method"] !== allowedMethod ||
+        requested
+          .split(",")
+          .some((h) => h.trim() && h.trim().toLowerCase() !== "content-type")
+      ) {
+        return reply(403, { error: "preflight_denied" });
+      }
+      return {
+        statusCode: 204,
+        headers: {
+          ...cors,
+          "access-control-allow-methods": allowedMethod,
+          "access-control-allow-headers": "content-type",
+        },
+      };
+    }
+    const response = await handle(event, issuer, origin);
+    Object.assign(response.headers, cors);
+    return response;
   };
 }

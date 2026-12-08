@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import {
-  createHash,
-  createPublicKey,
-  generateKeyPairSync,
-  sign,
-  verify,
-} from "node:crypto";
+import { createPublicKey, verify } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -14,142 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { ACCESS_LIFE, createHandler, HANDOFF_LIFE } from "../github/oauth.mjs";
+import { ACCESS_LIFE, HANDOFF_LIFE } from "../github/oauth.mjs";
 
-const digest = (s) => createHash("sha256").update(s).digest("base64url");
-const client = "zae-tunnel-native";
-const verifier = "a".repeat(43);
-const back = "http://127.0.0.1:23456/callback";
-const { privateKey, publicKey } = generateKeyPairSync("rsa", {
-  modulusLength: 2048,
-});
-const claims = (token) =>
-  JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
-const params = (values) => new URLSearchParams(values).toString();
-
-function fixture(origin = "https://broker.example") {
-  const issuer = origin;
-  const records = new Map();
-  const env = {
-    ADDRESSES: origin,
-    CLIENT_ID: client,
-    ORGANIZATION: "acme",
-    TEAMS: "missing staff",
-    SIGNING_KEY: "key",
-    SIGNED_OUT: "http://127.0.0.1:21894/signed-out",
-  };
-  const f = {
-    state: "active",
-    status: 200,
-    user: { type: "User", id: 25, login: "alice" },
-    time: Math.floor(Date.now() / 1000),
-    origin,
-    issuer,
-  };
-  const store = {
-    put: (id, record) => records.set(id, record),
-    get: (id) => records.get(id),
-    remove: (id) => records.delete(id),
-    consume(id, challenge, redirect, now) {
-      const record = records.get(id);
-      if (
-        record?.challenge === challenge &&
-        record.back === redirect &&
-        record.expires > now
-      ) {
-        records.delete(id);
-        return record;
-      }
-    },
-  };
-  f.handle = createHandler({
-    env,
-    store,
-    now: () => f.time,
-    appSecret: () => ({
-      organization: "acme",
-      client_id: "Iv1.demo",
-      client_secret: "secret",
-      callback: `${issuer}/github/callback`,
-    }),
-    sign: (msg) => sign("RSA-SHA256", msg, privateKey),
-    publicKey: () => publicKey.export({ format: "jwk" }),
-    async fetch(url, { headers, body, redirect }) {
-      assert.equal(redirect, "error");
-      if (url === "https://github.com/login/oauth/access_token") {
-        assert.equal(body.get("code"), "temporary");
-        assert.equal(body.get("client_id"), "Iv1.demo");
-        assert.equal(body.get("client_secret"), "secret");
-        assert.equal(body.get("redirect_uri"), `${issuer}/github/callback`);
-        assert.equal(digest(body.get("code_verifier")), f.challenge);
-        if (f.exchangeError)
-          return Response.json({ error: "bad_verification_code" });
-        return Response.json({
-          access_token: "ghu_fixture",
-          token_type: "bearer",
-          expires_in: 28800,
-          refresh_token: "ghr_fixture",
-        });
-      }
-      assert.equal(headers.authorization, "Bearer ghu_fixture");
-      if (url === "https://api.github.com/user") return Response.json(f.user);
-      if (
-        url ===
-        "https://api.github.com/orgs/acme/teams/missing/memberships/alice"
-      )
-        return new Response(null, { status: 404 });
-      assert.equal(
-        url,
-        "https://api.github.com/orgs/acme/teams/staff/memberships/alice",
-      );
-      return Response.json({ state: f.state }, { status: f.status });
-    },
-  });
-  f.call = (path, values = {}, form = false, cookies = []) =>
-    f.handle(
-      {
-        requestContext: { http: { method: form ? "POST" : "GET" } },
-        rawPath: path,
-        rawQueryString: form ? "" : params(values),
-        body: form ? params(values) : "",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        cookies,
-      },
-      issuer,
-    );
-  f.start = (overrides = {}) =>
-    f.call("/oauth2/authorize", {
-      state: `${Buffer.from(origin).toString("base64url")}.${"b".repeat(22)}`,
-      resource: origin,
-      scope: `${origin}/broker`,
-      response_type: "code",
-      code_challenge_method: "S256",
-      code_challenge: digest(verifier),
-      client_id: client,
-      redirect_uri: back,
-      ...overrides,
-    });
-  f.exchange = (code, more = {}) =>
-    f.call(
-      "/oauth2/token",
-      {
-        grant_type: "authorization_code",
-        code,
-        code_verifier: verifier,
-        redirect_uri: back,
-        client_id: client,
-        ...more,
-      },
-      true,
-    );
-  f.refresh = (refresh_token) =>
-    f.call(
-      "/oauth2/token",
-      { grant_type: "refresh_token", refresh_token, client_id: client },
-      true,
-    );
-  return f;
-}
+import {
+  back,
+  claims,
+  client,
+  fixture,
+  params,
+  publicKey,
+  verifier,
+} from "./github-fixture.mjs";
 
 async function begin(f) {
   const start = await f.start();
@@ -302,6 +171,7 @@ test("the CLI signs in, names its user, lists tunnels, and loses access after re
     if (url.pathname === "/.well-known/zae-tunnel") {
       res.end(
         JSON.stringify({
+          github_app: true,
           client_id: client,
           scope: `${origin}/broker`,
           addresses: [origin],
@@ -390,4 +260,146 @@ test("the CLI signs in, names its user, lists tunnels, and loses access after re
   assert.equal(listed.aud, origin);
   f.status = 404;
   await assert.rejects(run("list", "--json"));
+});
+
+test("page handoffs and logout require an exact registered return, and page grants belong to one Origin", async () => {
+  const page = "https://app.example";
+  const other = "https://other.example";
+  const callback = `${page}/return?x=a%20b`;
+  const f = fixture("https://broker.example", {
+    pageOrigins: [page, other],
+    pageRedirects: [callback, `${other}/`],
+  });
+  const state = `${Buffer.from(f.origin).toString("base64url")}.page.${"a".repeat(22)}`;
+  for (const redirect_uri of [
+    `${callback}/`,
+    callback.replace("%20", "+"),
+    `${page}/elsewhere`,
+    back,
+  ]) {
+    assert.equal((await f.start({ state, redirect_uri })).statusCode, 400);
+    assert.equal(
+      (await f.call("/logout", { client_id: client, logout_uri: redirect_uri }))
+        .statusCode,
+      400,
+    );
+  }
+  assert.equal((await f.start({ redirect_uri: callback })).statusCode, 400);
+  const start = await f.start({ state, redirect_uri: callback });
+  const gh = new URL(start.headers.location);
+  f.challenge = gh.searchParams.get("code_challenge");
+  const result = await f.call(
+    "/github/callback",
+    { state: gh.searchParams.get("state"), code: "temporary" },
+    false,
+    [start.cookies[0].split(";")[0]],
+  );
+  assert.ok(result.headers.location.startsWith(`${callback}&`));
+  const answer = new URL(result.headers.location);
+  assert.equal(answer.searchParams.get("iss"), f.issuer);
+  const form = {
+    grant_type: "authorization_code",
+    code: answer.searchParams.get("code"),
+    code_verifier: verifier,
+    redirect_uri: callback,
+    client_id: client,
+  };
+  const post = (rawPath, fields, origin) =>
+    f.handle(
+      {
+        rawPath,
+        requestContext: { http: { method: "POST" } },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          ...(origin && { origin }),
+        },
+        body: params(fields),
+      },
+      f.issuer,
+    );
+  assert.equal((await post("/oauth2/token", form, other)).statusCode, 400);
+  const granted = await post("/oauth2/token", form, page);
+  assert.equal(granted.statusCode, 200);
+  assert.equal(granted.headers["access-control-allow-origin"], page);
+  const { refresh_token } = JSON.parse(granted.body);
+  const renew = {
+    client_id: client,
+    grant_type: "refresh_token",
+    refresh_token,
+  };
+  for (const origin of [undefined, other]) {
+    assert.equal((await post("/oauth2/token", renew, origin)).statusCode, 400);
+    assert.equal(
+      (
+        await post(
+          "/oauth2/revoke",
+          { client_id: client, token: refresh_token },
+          origin,
+        )
+      ).statusCode,
+      400,
+    );
+  }
+  assert.equal((await post("/oauth2/token", renew, page)).statusCode, 200);
+  assert.equal((await post("/oauth2/token", form, page)).statusCode, 400);
+  f.user.id++;
+  assert.equal((await post("/oauth2/token", renew, page)).statusCode, 400);
+});
+
+test("issuer CORS permits only registered origins and methods on discovery, keys and forms", async () => {
+  const origin = "https://app.example";
+  const f = fixture("https://broker.example", { pageOrigins: [origin] });
+  const call = (rawPath, method, headers) =>
+    f.handle(
+      { rawPath, requestContext: { http: { method } }, headers },
+      f.issuer,
+    );
+  for (const [path, allowed] of [
+    ["/.well-known/jwks.json", "GET"],
+    ["/.well-known/openid-configuration", "GET"],
+    ["/oauth2/token", "POST"],
+    ["/oauth2/revoke", "POST"],
+  ]) {
+    const headers = {
+      origin,
+      "access-control-request-method": allowed,
+      "access-control-request-headers": "content-type",
+    };
+    const preflight = await call(path, "OPTIONS", headers);
+    assert.equal(preflight.statusCode, 204);
+    assert.equal(preflight.headers["access-control-allow-origin"], origin);
+    assert.equal(
+      preflight.headers["access-control-allow-credentials"],
+      undefined,
+    );
+    assert.equal(
+      (
+        await call(path, "OPTIONS", {
+          ...headers,
+          "access-control-request-method": "DELETE",
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await call(path, "OPTIONS", {
+          ...headers,
+          "access-control-request-headers": "authorization",
+        })
+      ).statusCode,
+      403,
+    );
+    for (const denied of ["null", `${origin}.somewhere.example`]) {
+      const response = await call(path, allowed, { origin: denied });
+      assert.equal(response.statusCode, 403);
+      assert.equal(response.headers["access-control-allow-origin"], undefined);
+    }
+  }
+  assert.equal(
+    (await call("/oauth2/authorize", "GET", { origin })).headers[
+      "access-control-allow-origin"
+    ],
+    undefined,
+  );
 });
