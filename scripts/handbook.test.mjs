@@ -237,10 +237,10 @@ test("every page of the navigation has a row in the home page's table", () => {
 });
 
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
-  // A link to the repository's main branch, as `…/blob/main/<file>` or
-  // `…/tree/main/<folder>`, up to its anchor, its query or the end of the link.
+  // GitHub takes an owner's and a repository's names in any case, over http and at www
+  // too, so each of those spellings is a link into the repository; a path's case counts.
   const link =
-    /https:\/\/github\.com\/zeroae\/zae-tunnel\/(blob|tree)\/main\/([^\s)#?"'<>\]]+)/g;
+    /https?:\/\/(?:www\.)?github\.com\/zeroae\/zae-tunnel\/(blob|tree)\/main\/([^\s)#?"'<>\]]+)/gi;
   const files = treeFiles();
   const wrong = [];
   for (const page of handbookPages(files)) {
@@ -249,14 +249,13 @@ test("every link of a handbook page into the repository names a file or folder i
       .forEach((line, at) => {
         for (const [url, kind, raw] of line.matchAll(link)) {
           const path = decodeURIComponent(raw).replace(/\/$/, "");
-          // A folder is tracked when a file under it is.
           const tracked =
-            kind === "blob"
+            kind.toLowerCase() === "blob"
               ? files.includes(path)
               : files.some((file) => file.startsWith(`${path}/`));
           if (!tracked)
             wrong.push(
-              `${page}:${at + 1}: ${url} names no tracked ${kind === "blob" ? "file" : "folder"}`,
+              `${page}:${at + 1}: ${url} names no tracked ${kind.toLowerCase() === "blob" ? "file" : "folder"}`,
             );
         }
       });
