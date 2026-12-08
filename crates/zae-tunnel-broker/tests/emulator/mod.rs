@@ -181,6 +181,7 @@ impl TimeSource for Clock {
 
 /// A deployment of its own: a table, a node role, a key for grants and a broker.
 pub struct Deployment {
+    iam: bool,
     pub broker: Broker,
     pub clock: Clock,
     pub faults: Faults,
@@ -225,6 +226,7 @@ impl Deployment {
             deployment_start_limit: NonZeroU32::new(1000).unwrap(),
         };
         Deployment {
+            iam: false,
             broker: broker(&config, settings.clone()),
             settings,
             ssm,
@@ -238,6 +240,18 @@ impl Deployment {
             dynamodb,
             emulator,
         }
+    }
+
+    pub fn use_iam(&mut self) {
+        self.iam = true;
+        let mut config = sign_in();
+        config.authentication = zae_tunnel_broker::Authentication::Iam;
+        self.broker = Broker::new(
+            config,
+            "the-build".into(),
+            &self.config,
+            self.settings.clone(),
+        );
     }
 
     /// Deploys the broker again with another limit on an owner's codes.
@@ -311,10 +325,24 @@ impl Deployment {
         self.signed(&user_arn, "/report", report).await
     }
 
-    /// A call of a person, whose token API Gateway has verified.
+    fn partition(&self, person: &str) -> String {
+        let owner = if self.iam {
+            zae_tunnel_types::Owner::iam("111122223333", &format!("AROAEXAMPLEEXAMPLE00:{person}"))
+        } else {
+            zae_tunnel_types::Owner::user(person)
+        };
+        format!("owner#{owner}")
+    }
+
+    /// A call of an owner as API Gateway passes it on.
     pub async fn call(&self, person: &str, method: &str, path: &str, body: &Value) -> Answer {
-        self.event(&event(person, method, path, &body.to_string()))
-            .await
+        let event = if self.iam {
+            let arn = format!("arn:aws:sts::111122223333:assumed-role/owners/{person}");
+            signed_event(&arn, method, path, &body.to_string())
+        } else {
+            event(person, method, path, &body.to_string())
+        };
+        self.event(&event).await
     }
 
     /// Asks for a registration code.
@@ -409,7 +437,7 @@ impl Deployment {
         self.dynamodb
             .update_item()
             .table_name(&self.table)
-            .key("pk", AttributeValue::S(format!("owner#user:{person}")))
+            .key("pk", AttributeValue::S(self.partition(person)))
             .key("sk", AttributeValue::S(item.into()))
             .update_expression("SET kept = :past")
             .condition_expression("attribute_type(kept, :number)")
@@ -422,7 +450,7 @@ impl Deployment {
 
     /// What one query for all that a person has returns.
     pub async fn query(&self, person: &str) -> QueryOutput {
-        let partition = AttributeValue::S(format!("owner#user:{person}"));
+        let partition = AttributeValue::S(self.partition(person));
         let query = self.dynamodb.query().table_name(&self.table);
         query
             .key_condition_expression("pk = :owner")
@@ -470,7 +498,7 @@ impl Deployment {
         self.dynamodb
             .update_item()
             .table_name(&self.table)
-            .key("pk", AttributeValue::S(format!("owner#user:{person}")))
+            .key("pk", AttributeValue::S(self.partition(person)))
             .key("sk", AttributeValue::S(format!("tunnel#{}", code.name)))
             .update_expression("SET #member = :value")
             .condition_expression("id = :id")
@@ -499,7 +527,7 @@ impl Deployment {
         self.dynamodb
             .update_item()
             .table_name(&self.table)
-            .key("pk", text(format!("owner#user:{person}")))
+            .key("pk", text(self.partition(person)))
             .key("sk", text(format!("tunnel#{}", code.name)))
             .update_expression("SET kept = :node, services = :services")
             .condition_expression("id = :id")

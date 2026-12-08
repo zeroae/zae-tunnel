@@ -6,7 +6,7 @@ use lambda_http::{
 };
 use zae_tunnel_types::Owner;
 
-use crate::answer::Refusal;
+use crate::{Authentication, answer::Refusal};
 
 /// The URL the broker was asked at, as API Gateway says and no header does.
 pub(crate) fn address(request: &Request) -> Option<String> {
@@ -21,17 +21,71 @@ fn gateway(request: &Request) -> Option<&ApiGatewayV2httpRequestContext> {
     }
 }
 
-/// A person whose access token API Gateway has verified.
+/// An owner authenticated by this deployment's configured authorizer.
 pub(crate) struct Caller {
     pub(crate) owner: Owner,
+    pub(crate) iam_arn: Option<String>,
 }
 
 impl Caller {
-    /// The caller, from nothing that the caller sends. API Gateway has checked whom the
-    /// token is for, and not whom it was given to: it looks at that only in a token
-    /// that names no audience.
-    pub(crate) fn of(request: &Request, client_id: &str) -> Result<Caller, Refusal> {
+    pub(crate) fn of(
+        request: &Request,
+        mode: &Authentication,
+        node_identity: &str,
+    ) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
+        match mode {
+            Authentication::Iam => Self::iam(context, node_identity),
+            Authentication::Cognito { client_id, .. } => Self::cognito(context, client_id),
+        }
+    }
+
+    fn iam(context: &ApiGatewayV2httpRequestContext, node_identity: &str) -> Result<Self, Refusal> {
+        let iam = context
+            .authorizer
+            .as_ref()
+            .and_then(|a| a.iam.as_ref())
+            .ok_or(Refusal::IamNeeded)?;
+        let account = iam
+            .account_id
+            .as_deref()
+            .filter(|id| {
+                Some(*id) == context.account_id.as_deref()
+                    && id.len() == 12
+                    && id.bytes().all(|b| b.is_ascii_digit())
+            })
+            .ok_or(Refusal::IamNeeded)?;
+        let arn = iam.user_arn.as_deref().ok_or(Refusal::IamNeeded)?;
+        let id = iam.user_id.as_deref().ok_or(Refusal::IamNeeded)?;
+        let fields: Vec<_> = arn.splitn(6, ':').collect();
+        let accepted = match fields.as_slice() {
+            ["arn", _, "iam", "", a, user] if *a == account => {
+                user.starts_with("user/") && id.starts_with("AIDA") && !id.contains(':')
+            }
+            ["arn", _, "sts", "", a, role] if *a == account && !arn.starts_with(node_identity) => {
+                role.strip_prefix("assumed-role/")
+                    .and_then(|r| r.split_once('/'))
+                    .zip(id.split_once(':'))
+                    .is_some_and(|((role, session), (role_id, name))| {
+                        !role.is_empty()
+                            && !session.is_empty()
+                            && session == name
+                            && role_id.starts_with("AROA")
+                    })
+            }
+            _ => false,
+        };
+        accepted
+            .then(|| Caller {
+                owner: Owner::iam(account, id),
+                iam_arn: Some(arn.to_owned()),
+            })
+            .ok_or(Refusal::IamNeeded)
+    }
+
+    // API Gateway checked the token's audience. The client ID and token use are
+    // checked here as well (ADR 0005).
+    fn cognito(context: &ApiGatewayV2httpRequestContext, client_id: &str) -> Result<Self, Refusal> {
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
         let claim = |name| token.and_then(|token| token.claims.get(name));
         let ours = claim("client_id").is_some_and(|id| id == client_id)
@@ -40,6 +94,7 @@ impl Caller {
         match id {
             Some(id) if !id.is_empty() => Ok(Caller {
                 owner: Owner::user(id),
+                iam_arn: None,
             }),
             _ => Err(Refusal::SignInNeeded),
         }

@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
-use zae_tunnel_broker::SignIn;
+use zae_tunnel_broker::{Authentication, SignIn};
 
 /// An event as API Gateway's HTTP API sends it, in the format 2.0, with the claims of
 /// the access token it verified.
@@ -85,17 +85,19 @@ pub fn signed_event(user_arn: &str, method: &str, path: &str, body: &str) -> Val
 
 pub fn sign_in() -> SignIn {
     SignIn {
-        issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
-        address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
-        client_id: "the-client".into(),
         addresses: vec![
             "https://abcde12345.execute-api.us-east-1.amazonaws.com".into(),
             "https://broker.example".into(),
         ],
-        scope: "broker".into(),
-        signed_out: vec![
-            "http://127.0.0.1:21894/signed-out".into(),
-            "http://127.0.0.1:26631/signed-out".into(),
-        ],
+        authentication: Authentication::Cognito {
+            issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool".into(),
+            address: "https://zae-tunnel-test-1a2b3c4d.auth.us-east-1.amazoncognito.com".into(),
+            client_id: "the-client".into(),
+            scope: "broker".into(),
+            signed_out: vec![
+                "http://127.0.0.1:21894/signed-out".into(),
+                "http://127.0.0.1:26631/signed-out".into(),
+            ],
+        },
     }
 }

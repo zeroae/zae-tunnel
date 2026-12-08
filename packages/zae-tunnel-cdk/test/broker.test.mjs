@@ -1502,3 +1502,55 @@ function unixMode(zip, name) {
   assert.equal(zip.readUInt8(entry + 5), 3);
   return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
 }
+
+test("IAM owners need signed requests and no Cognito resources", () => {
+  const { resources } = deployment({ props: { iamAuthentication: true } });
+  assert.ok(
+    !Object.values(resources).some(
+      ({ Type }) =>
+        Type.startsWith("AWS::Cognito::") ||
+        Type === "AWS::ApiGatewayV2::Authorizer",
+    ),
+  );
+  const env = only(resources, "AWS::Lambda::Function").Environment.Variables;
+  assert.equal(env.ZAE_TUNNEL_AUTH, "iam");
+  for (const key of [
+    "ISSUER",
+    "SIGN_IN_ADDRESS",
+    "CLIENT_ID",
+    "SCOPE",
+    "SIGNED_OUT",
+  ]) {
+    assert.equal(env[`ZAE_TUNNEL_${key}`], undefined);
+  }
+  const routes = all(resources, "AWS::ApiGatewayV2::Route");
+  const publicRoutes = [
+    "GET /.well-known/zae-tunnel",
+    "GET /.well-known/jwks.json",
+  ];
+  const signedRoutes = [
+    "GET /whoami",
+    "GET /tunnels",
+    "POST /tunnels",
+    "POST /check",
+    "POST /sessions",
+    "POST /grants",
+    "POST /resume",
+    "POST /terminate",
+    "POST /remove",
+    "POST /services",
+    "POST /report",
+    "POST /deregister",
+  ];
+  assert.deepEqual(
+    routes.map((r) => r.RouteKey).sort(),
+    [...signedRoutes, ...publicRoutes].sort(),
+  );
+  for (const route of routes) {
+    assert.equal(
+      route.AuthorizationType,
+      publicRoutes.includes(route.RouteKey) ? "NONE" : "AWS_IAM",
+    );
+    assert.equal(route.AuthorizationScopes, undefined);
+  }
+});

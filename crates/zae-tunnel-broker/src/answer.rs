@@ -14,6 +14,7 @@ use zae_tunnel_types::{Asked, NotAName, TunnelName};
 #[derive(Debug)]
 pub(crate) enum Refusal {
     SignInNeeded,
+    IamNeeded,
     /// Whoever signed the call is no managed node of this deployment.
     NotANode,
     /// The node is of no such tunnel, whoever's it is.
@@ -79,7 +80,9 @@ impl Refusal {
     /// The status, and the name that a client acts on.
     fn code(&self) -> (StatusCode, &'static str) {
         match self {
-            Refusal::SignInNeeded => (StatusCode::UNAUTHORIZED, "sign_in_needed"),
+            Refusal::SignInNeeded | Refusal::IamNeeded => {
+                (StatusCode::UNAUTHORIZED, "sign_in_needed")
+            }
             Refusal::NotANode => (StatusCode::FORBIDDEN, "not_a_node"),
             Refusal::NotYourTunnel => (StatusCode::FORBIDDEN, "not_your_tunnel"),
             Refusal::ReportOutdated => (StatusCode::CONFLICT, "report_outdated"),
@@ -117,6 +120,9 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::SignInNeeded => f.write_str("the call carries no person's access token"),
+            Refusal::IamNeeded => {
+                f.write_str("the call requires a verified IAM owner from this account")
+            }
             Refusal::NotANode => f.write_str(
                 "the call is not signed by a managed node of this deployment: only the agent of \
                  a tunnel reports it",

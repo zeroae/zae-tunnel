@@ -217,23 +217,27 @@ Usage: zae-tunnel auth <COMMAND>
 
 #### `zae-tunnel auth login`
 
-Sign in to a broker through your browser
+Sign in to a broker through your browser or with existing AWS credentials
 
 The first broker you sign in to on this machine becomes the default broker, and so does one you sign in to while there is no default.
 
 ```text
-Usage: zae-tunnel auth login [BROKER]
+Usage: zae-tunnel auth login [OPTIONS] [BROKER]
 ```
 
 Arguments:
 
 - `[BROKER]`: The broker's host, as in tunnel.example.com, or its URL. Without it: the default broker, again
 
+Options:
+
+- `--iam`: Use IAM and the AWS credential chain at this broker's execute-api URL
+
 #### `zae-tunnel auth logout`
 
-Sign out of a broker on this machine, and revoke the sign-in
+Sign out of a broker on this machine
 
-It also opens the sign-out page in your browser, so that the next sign-in there asks for your password again. Sign-ins on other machines and in other browsers hold.
+For Cognito, revoke the sign-in and open the browser's sign-out page. For IAM, forget the broker on this machine. AWS manages the lifetime of its credentials.
 
 ```text
 Usage: zae-tunnel auth logout [OPTIONS] [BROKER]
@@ -251,7 +255,7 @@ Options:
 
 List the brokers of this machine, who is signed in to each, and the default
 
-It renews each sign-in, to say whether it still works, and asks nothing.
+It checks each sign-in and prints the verified principal ARN for IAM brokers.
 
 ```text
 Usage: zae-tunnel auth whoami [OPTIONS]

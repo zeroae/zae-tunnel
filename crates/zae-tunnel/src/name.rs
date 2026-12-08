@@ -70,6 +70,9 @@ impl Machine {
         });
         // A sign-in whose addresses cannot be read is one of its own URL alone.
         let signed_in = brokers.signed_in.iter().map(|url| {
+            if brokers.iam.contains(url) {
+                return (url.clone(), vec![]);
+            }
             let sign_in = auth::sign_in(url, folder).ok();
             let addresses = sign_in.and_then(|it| it.addresses().ok());
             (url.clone(), urls(addresses.unwrap_or_default()))
@@ -99,7 +102,9 @@ impl Machine {
         for url in &machine.brokers.signed_in {
             // A renewal reads the document and keeps the addresses as a sign-in does. One
             // that fails leaves what is kept, and the command says why where it asks.
-            if let Ok(sign_in) = auth::sign_in(url, folder) {
+            if !machine.brokers.iam.contains(url)
+                && let Ok(sign_in) = auth::sign_in(url, folder)
+            {
                 let _ = sign_in.access_token().await;
             }
         }

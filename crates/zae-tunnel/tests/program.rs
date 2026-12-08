@@ -3169,3 +3169,29 @@ async fn the_help_says_what_the_commands_do() {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
 }
+
+#[cfg(feature = "iam")]
+#[tokio::test]
+async fn iam_login_fails_closed_without_credentials_and_never_opens_the_browser() {
+    let home = TempDir::new().unwrap();
+    let output = program(
+        home.path(),
+        &[
+            "auth",
+            "login",
+            "--iam",
+            "abcde12345.execute-api.us-east-1.amazonaws.com",
+        ],
+    )
+    .env("AWS_EC2_METADATA_DISABLED", "true")
+    .env("AWS_SHARED_CREDENTIALS_FILE", home.path().join("absent"))
+    .env("AWS_CONFIG_FILE", home.path().join("absent"))
+    .output()
+    .await
+    .unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(error.contains("AWS credentials are unavailable"), "{error}");
+    assert!(!error.contains("browser"), "{error}");
+    assert!(!home.path().join("brokers.json").exists());
+}

@@ -1,8 +1,8 @@
 //! The broker: what its Lambda answers (ADR 0002).
 //!
-//! API Gateway checks the caller's token before the Lambda runs, on every path
-//! but the metadata document's and the key set's, which take none, and the agent's
-//! report's, where it checks an AWS signature.
+//! API Gateway checks Cognito access tokens on owner routes by default. In IAM mode
+//! it checks SigV4 on those routes. Node routes always require SigV4. The metadata
+//! document and grant key set are public.
 //!
 //! # The metadata document
 //!
@@ -79,6 +79,9 @@
 //! `/.well-known/oauth-authorization-server`: at that path section 3.3 wants
 //! `issuer` to be the broker's own URL, and the issuer of every token is the
 //! user pool.
+//!
+//! An IAM deployment advertises `"authentication": "aws_iam"`, `build` and `addresses`.
+//! Its signed `GET /whoami` returns the verified principal ARN.
 //!
 //! A client ignores a member it does not know, so the document can grow.
 //!
@@ -553,21 +556,21 @@ use zae_tunnel_types::{
 /// Where and how a person signs in to this deployment.
 #[derive(Debug)]
 pub struct SignIn {
-    /// The user pool's issuer, as its tokens name it.
-    pub issuer: String,
-    /// The user pool's sign-in address, with no path.
-    pub address: String,
-    /// The public app client.
-    pub client_id: String,
-    /// The broker's own URLs, each as a client writes it. Each is a resource server of
-    /// the user pool.
     pub addresses: Vec<String>,
-    /// The name of the scope that an access token needs to call the broker, in each of
-    /// those.
-    pub scope: String,
-    /// The app client's sign-out URLs: where the browser comes back to on this
-    /// machine once a sign-out has ended the pool's session in it.
-    pub signed_out: Vec<String>,
+    pub authentication: Authentication,
+}
+
+/// The only kind of owner identity this deployment accepts.
+#[derive(Debug)]
+pub enum Authentication {
+    Iam,
+    Cognito {
+        issuer: String,
+        address: String,
+        client_id: String,
+        scope: String,
+        signed_out: Vec<String>,
+    },
 }
 
 /// What the broker knows of its own deployment.
@@ -655,6 +658,12 @@ impl Broker {
         match (request.method(), request.uri().path()) {
             (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
             (&Method::GET, "/.well-known/jwks.json") => self.key_set().await,
+            (&Method::GET, "/whoami")
+                if matches!(self.sign_in.authentication, Authentication::Iam) =>
+            {
+                let caller = self.caller(request)?;
+                Ok(json(StatusCode::OK, &json!({"arn": caller.iam_arn})))
+            }
             (&Method::GET, "/tunnels") => self.list(request).await,
             (&Method::POST, "/tunnels") => self.register(request, asked).await,
             (&Method::POST, "/check") => self.check(request).await,
@@ -670,14 +679,18 @@ impl Broker {
         }
     }
 
+    fn caller(&self, request: &Request) -> Result<Caller, Refusal> {
+        Caller::of(request, &self.sign_in.authentication, &self.node_identity)
+    }
+
     async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let tunnels = self.tunnels.list(&caller.owner).await?;
         Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
     }
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let addresses = self.sign_in.addresses.clone();
@@ -688,7 +701,7 @@ impl Broker {
     }
 
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let target: Target = body(request, LARGEST_BODY)?;
         let tunnel = self
             .tunnels
@@ -702,7 +715,7 @@ impl Broker {
     }
 
     async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let request: SessionRequest = body(request, LARGEST_BODY)?;
         sessions::offered(&request.protocols)?;
         let (tunnel, ready) = tokio::join!(
@@ -736,7 +749,7 @@ impl Broker {
 
     /// Grants a further service to the client of a session, and starts nothing.
     async fn grant(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let GrantRequest { session, service } = body(request, LARGEST_BODY)?;
         let session = self.sessions.known(&caller.owner, &session).await?;
         let session = session.ok_or(Refusal::NoSuchSession)?;
@@ -762,7 +775,7 @@ impl Broker {
 
     /// Gives what opens the stream of a session again, and starts nothing.
     async fn resume(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let session = self.known(request).await?;
         let tunnel = self
             .tunnels
@@ -788,7 +801,7 @@ impl Broker {
 
     /// Removes a tunnel of the caller's.
     async fn remove(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let Removal { tunnel: name } = body(request, LARGEST_BODY)?;
         let record = self.tunnels.owned(&caller.owner, &name).await?;
         let record = record.ok_or_else(|| Refusal::NoSuchTunnel(name.clone()))?;
@@ -798,7 +811,7 @@ impl Broker {
 
     /// Keeps a change that an owner asks of their tunnel's services, for its agent.
     async fn ask(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let ServiceRequest {
             tunnel,
             change,
@@ -829,7 +842,7 @@ impl Broker {
 
     /// The caller's session that a call is about.
     async fn known(&self, request: &Request) -> Result<SessionRecord, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = self.caller(request)?;
         let KnownSession { session } = body(request, LARGEST_BODY)?;
         let known = self.sessions.known(&caller.owner, &session).await?;
         known.ok_or(Refusal::NoSuchSession)
@@ -882,14 +895,20 @@ impl Broker {
 
     /// The document at one of the broker's addresses, whose scope it names.
     fn metadata(&self, asked: &str) -> Response<Body> {
-        let SignIn {
+        let addresses = &self.sign_in.addresses;
+        let Authentication::Cognito {
             issuer,
             address,
             client_id,
-            addresses,
             scope,
             signed_out,
-        } = &self.sign_in;
+        } = &self.sign_in.authentication
+        else {
+            return json(
+                StatusCode::OK,
+                &json!({"build": self.build, "addresses": addresses, "authentication": "aws_iam"}),
+            );
+        };
         let scope = format!("{asked}/{scope}");
         let document = json!({
             "build": self.build,

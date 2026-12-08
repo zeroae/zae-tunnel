@@ -11,18 +11,25 @@ use aws_smithy_http_client::{
 use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
 use aws_types::{SdkConfig, region::Region};
 use lambda_http::{Error, Request, run, service_fn, tracing};
-use zae_tunnel_broker::{Broker, Settings, SignIn};
+use zae_tunnel_broker::{Authentication, Broker, Settings, SignIn};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
+    let authentication = match std::env::var("ZAE_TUNNEL_AUTH") {
+        Err(std::env::VarError::NotPresent) => Authentication::Cognito {
+            issuer: setting("ZAE_TUNNEL_ISSUER")?,
+            address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
+            client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
+            scope: setting("ZAE_TUNNEL_SCOPE")?,
+            signed_out: words(&setting("ZAE_TUNNEL_SIGNED_OUT")?),
+        },
+        Ok(mode) if mode == "iam" => Authentication::Iam,
+        _ => return Err("unrecognized ZAE_TUNNEL_AUTH".into()),
+    };
     let sign_in = SignIn {
-        issuer: setting("ZAE_TUNNEL_ISSUER")?,
-        address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
-        client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
+        authentication,
         addresses: words(&setting("ZAE_TUNNEL_ADDRESSES")?),
-        scope: setting("ZAE_TUNNEL_SCOPE")?,
-        signed_out: words(&setting("ZAE_TUNNEL_SIGNED_OUT")?),
     };
     let build = setting("ZAE_TUNNEL_BUILD")?;
     let mut grant_keys = words(&setting("ZAE_TUNNEL_GRANT_KEYS")?).into_iter();

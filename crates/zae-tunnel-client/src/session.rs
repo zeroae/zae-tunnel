@@ -27,9 +27,10 @@ use zae_tunnel_types::{
 };
 
 use crate::{
-    AccessToken, Client, Error,
+    Client, Error,
     backoff::Turn,
     caller::Caller,
+    caller::Credential,
     error::words,
     kept::{Alive, Kept, Life, Using},
     rate::RateCaps,
@@ -84,7 +85,7 @@ impl Session {
         let ask = || {
             let (session, client, service) = (self.clone(), client.clone(), service.clone());
             async move {
-                let token = client.access_token().await?;
+                let token = client.0.caller.credential().await?;
                 session.ask(&client, &token, service).await
             }
         };
@@ -98,7 +99,7 @@ impl Session {
     pub(crate) async fn ask(
         &self,
         client: &Client,
-        token: &AccessToken,
+        token: &Credential,
         service: ServiceName,
     ) -> Result<(), Error> {
         let grant = self.fetch(&client.0.caller, token, &service).await?;
@@ -116,7 +117,7 @@ impl Session {
     async fn fetch(
         &self,
         caller: &Caller,
-        token: &AccessToken,
+        token: &Credential,
         service: &ServiceName,
     ) -> Result<String, Error> {
         let request = GrantRequest {
@@ -134,7 +135,7 @@ impl Session {
     async fn renew(&self, service: &str) {
         for caller in self.callers(service) {
             let fetched = async {
-                let token = caller.access_token().await?;
+                let token = caller.credential().await?;
                 let service = service.parse().map_err(|_| stopped())?;
                 self.fetch(&caller, &token, &service).await
             };
@@ -269,7 +270,7 @@ impl Client {
     /// streams.
     pub(crate) async fn start(
         &self,
-        token: AccessToken,
+        token: Credential,
         target: &Target,
         turn: &Turn,
     ) -> Result<Arc<Session>, Error> {
@@ -281,7 +282,7 @@ impl Client {
             false => token,
             // The one before may have run out, and somebody else signed in.
             true => {
-                let current = self.access_token().await?;
+                let current = self.0.caller.credential().await?;
                 if person_of(&current) != person_of(&token) {
                     return Err(Error::SignInNeeded("another person signed in".into()));
                 }
@@ -326,7 +327,7 @@ impl Client {
     /// Has the broker start a session, and the agent let the client in.
     async fn open_session(
         &self,
-        token: &AccessToken,
+        token: &Credential,
         request: SessionRequest,
         mut driver: Driver,
     ) -> Result<(SessionId, Driver, WebSocket), Error> {

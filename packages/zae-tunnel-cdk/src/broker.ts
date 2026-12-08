@@ -39,6 +39,13 @@ export interface BrokerDomain {
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
   /**
+   * Authenticate owners with IAM and deploy without a Cognito user pool.
+   *
+   * @default false
+   */
+  readonly iamAuthentication?: boolean;
+
+  /**
    * The format of the names of the roles the construct creates, with the
    * construct's own name for the role in place of `{name}`: `PowerUserPB-{name}`.
    *
@@ -242,7 +249,9 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
+    const signIn = props.iamAuthentication
+      ? undefined
+      : this.signIn(name, addresses, props, keep, removalPolicy);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -442,12 +451,16 @@ export class Broker extends Construct {
         ZAE_TUNNEL_BUILD: createHash("sha256")
           .update(readFileSync(program))
           .digest("hex"),
-        ZAE_TUNNEL_ISSUER: signIn.issuer,
-        ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
-        ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+        ...(signIn
+          ? {
+              ZAE_TUNNEL_ISSUER: signIn.issuer,
+              ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
+              ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+              ZAE_TUNNEL_SCOPE: signIn.scope,
+              ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
+            }
+          : { ZAE_TUNNEL_AUTH: "iam" }),
         ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
-        ZAE_TUNNEL_SCOPE: signIn.scope,
-        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -494,19 +507,21 @@ export class Broker extends Construct {
       scopePermissionToRoute: false,
     });
     const origins = (props.pageOrigins ?? []).map(origin);
-    // Every path needs a person's token except the ones added below.
+    // Owner routes inherit the deployment's authorizer.
     const api: apigateway.HttpApi = new apigateway.HttpApi(this, "Api", {
       apiName: name,
-      defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
-        authorizerName: name,
-        // Only the broker's own addresses. With a client's id here, API Gateway
-        // would take a token that names no audience.
-        jwtAudience: addresses,
-      }),
+      defaultAuthorizer: signIn
+        ? new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
+            authorizerName: name,
+            // Only the broker's own addresses. With a client's id here, API Gateway
+            // would take a token that names no audience.
+            jwtAudience: addresses,
+          })
+        : new HttpIamAuthorizer(),
       // One of them will do.
-      defaultAuthorizationScopes: addresses.map(
-        (address) => `${address}/${signIn.scope}`,
-      ),
+      defaultAuthorizationScopes: signIn
+        ? addresses.map((address) => `${address}/${signIn.scope}`)
+        : undefined,
       corsPreflight: origins.length
         ? {
             allowOrigins: origins,
@@ -517,18 +532,44 @@ export class Broker extends Construct {
           }
         : undefined,
     });
-    // By their methods, because API Gateway answers only a preflight that fits no
-    // route. One that fitted `$default` would be refused for its missing token.
-    api.addRoutes({
-      path: "/{proxy+}",
-      methods: [
-        ...METHODS.map((method) => apigateway.HttpMethod[method]),
-        // No call has these, but with no route they would need no token.
-        apigateway.HttpMethod.HEAD,
-        apigateway.HttpMethod.PATCH,
-      ],
-      integration,
-    });
+    if (props.iamAuthentication) {
+      // Individual routes let an identity policy grant just the operations an owner uses.
+      for (const path of ["/whoami", "/tunnels"]) {
+        api.addRoutes({
+          path,
+          methods: [apigateway.HttpMethod.GET],
+          integration,
+        });
+      }
+      for (const path of [
+        "/tunnels",
+        "/check",
+        "/sessions",
+        "/grants",
+        "/resume",
+        "/terminate",
+        "/remove",
+        "/services",
+      ]) {
+        api.addRoutes({
+          path,
+          methods: [apigateway.HttpMethod.POST],
+          integration,
+        });
+      }
+    } else {
+      // By their methods, because API Gateway answers only a preflight that fits no
+      // route. One that fitted `$default` would be refused for its missing token.
+      api.addRoutes({
+        path: "/{proxy+}",
+        methods: [
+          ...METHODS.map((method) => apigateway.HttpMethod[method]),
+          apigateway.HttpMethod.HEAD,
+          apigateway.HttpMethod.PATCH,
+        ],
+        integration,
+      });
+    }
     // The metadata document, and the keys that an agent checks grants with.
     for (const document of ["zae-tunnel", "jwks.json"]) {
       api.addRoutes({

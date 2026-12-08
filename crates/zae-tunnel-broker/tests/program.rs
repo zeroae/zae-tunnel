@@ -114,7 +114,7 @@ fn lambda(program: &mut Command, api: &str) {
 }
 
 /// Runs the program with the event and returns what it answers.
-async fn invoke(event: Value) -> Value {
+async fn invoke(event: Value, iam: bool) -> Value {
     let (answers, mut answered) = mpsc::unbounded_channel();
     let api = Router::new()
         .route("/2018-06-01/runtime/invocation/next", get(next))
@@ -127,6 +127,18 @@ async fn invoke(event: Value) -> Value {
     let mut program = Command::new(PROGRAM);
     lambda(&mut program, &address);
     program.envs(SETTINGS);
+    if iam {
+        program.env("ZAE_TUNNEL_AUTH", "iam");
+        for key in [
+            "ISSUER",
+            "SIGN_IN_ADDRESS",
+            "CLIENT_ID",
+            "SCOPE",
+            "SIGNED_OUT",
+        ] {
+            program.env_remove(format!("ZAE_TUNNEL_{key}"));
+        }
+    }
     let _running = Running(program.spawn().unwrap());
     let answer = timeout(Duration::from_secs(30), answered.recv()).await;
     answer.expect("the program answered nothing").unwrap()
@@ -168,7 +180,7 @@ fn event(method: &str, path: &str) -> Value {
 
 #[tokio::test]
 async fn the_lambda_serves_the_metadata_document_from_its_settings() {
-    let answer = invoke(event("GET", "/.well-known/zae-tunnel")).await;
+    let answer = invoke(event("GET", "/.well-known/zae-tunnel"), false).await;
 
     assert_eq!(answer["statusCode"], 200);
     assert_eq!(answer["headers"]["content-type"], "application/json");
@@ -197,7 +209,7 @@ async fn the_lambda_serves_the_metadata_document_from_its_settings() {
 
 #[tokio::test]
 async fn the_lambda_serves_no_call_that_api_gateway_let_through_with_no_token() {
-    let answer = invoke(event("GET", "/tunnels")).await;
+    let answer = invoke(event("GET", "/tunnels"), false).await;
 
     assert_eq!(answer["statusCode"], 401);
     let body: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
@@ -206,7 +218,7 @@ async fn the_lambda_serves_no_call_that_api_gateway_let_through_with_no_token() 
 
 #[tokio::test]
 async fn the_lambda_answers_not_found_elsewhere() {
-    let answer = invoke(event("GET", "/elsewhere")).await;
+    let answer = invoke(event("GET", "/elsewhere"), false).await;
 
     assert_eq!(answer["statusCode"], 404);
 }
@@ -267,4 +279,13 @@ fn the_lambda_stops_at_its_start_when_a_setting_is_missing() {
         let stderr = String::from_utf8_lossy(&stderr);
         assert!(stderr.contains(missing), "{stderr}");
     }
+}
+
+#[tokio::test]
+async fn iam_lambda_starts_without_any_cognito_settings() {
+    let answer = invoke(event("GET", "/.well-known/zae-tunnel"), true).await;
+    assert_eq!(answer["statusCode"], 200);
+    let metadata: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(metadata["authentication"], "aws_iam");
+    assert!(metadata.get("client_id").is_none());
 }

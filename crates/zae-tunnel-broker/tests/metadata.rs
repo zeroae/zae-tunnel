@@ -156,3 +156,68 @@ async fn any_other_call_is_not_found() {
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{method} {path}");
     }
 }
+
+#[tokio::test]
+async fn iam_requires_gateway_identity_on_every_owner_operation() {
+    let mut config = gateway::sign_in();
+    config.authentication = zae_tunnel_broker::Authentication::Iam;
+    let broker = alone::broker(config);
+    let call = |event: Value| broker.handle(request::from_str(&event.to_string()).unwrap());
+    let metadata = call(gateway::event("", "GET", "/.well-known/zae-tunnel", "")).await;
+    let metadata: Value = serde_json::from_slice(metadata.body()).unwrap();
+    assert_eq!(metadata["authentication"], "aws_iam");
+    assert!(metadata.get("authorization_server").is_none());
+    for (method, path) in [
+        ("GET", "/whoami"),
+        ("GET", "/tunnels"),
+        ("POST", "/tunnels"),
+        ("POST", "/check"),
+        ("POST", "/sessions"),
+        ("POST", "/grants"),
+        ("POST", "/resume"),
+        ("POST", "/terminate"),
+        ("POST", "/remove"),
+        ("POST", "/services"),
+    ] {
+        let jwt = gateway::event("alice", method, path, "{}");
+        assert_eq!(
+            call(jwt.clone()).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{path}"
+        );
+        let mut unsigned = jwt;
+        unsigned["requestContext"]["authorizer"] = Value::Null;
+        unsigned["headers"]["authorization"] = json!("AWS4-HMAC-SHA256 Credential=fixture");
+        unsigned["headers"]["x-owner"] = json!("alice");
+        assert_eq!(
+            call(unsigned).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{path}"
+        );
+    }
+    let arn = "arn:aws:sts::111122223333:assumed-role/owners/alice";
+    let good = gateway::signed_event(arn, "GET", "/whoami", "");
+    let response = call(good.clone()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(response.body()).unwrap();
+    assert_eq!(body["arn"], arn);
+    let mut user = good.clone();
+    user["requestContext"]["authorizer"]["iam"]["userArn"] =
+        json!("arn:aws:iam::111122223333:user/path/alice");
+    user["requestContext"]["authorizer"]["iam"]["userId"] = json!("AIDAEXAMPLEALICE");
+    assert_eq!(call(user).await.status(), StatusCode::OK);
+    for (key, value) in [
+        ("userId", Value::Null),
+        ("userId", json!("AROAEXAMPLE:bob")),
+        ("accountId", json!("444455556666")),
+        ("userArn", json!("arn:aws:iam::111122223333:root")),
+        (
+            "userArn",
+            json!("arn:aws:sts::111122223333:assumed-role/a-role/alice"),
+        ),
+    ] {
+        let mut bad = good.clone();
+        bad["requestContext"]["authorizer"]["iam"][key] = value;
+        assert_eq!(call(bad).await.status(), StatusCode::UNAUTHORIZED, "{key}");
+    }
+}

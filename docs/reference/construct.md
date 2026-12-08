@@ -36,6 +36,10 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 
 ## Settings
 
+### `iamAuthentication`
+
+Defaults to `false`. Set it to `true` on a new broker to authenticate owners with IAM. The construct creates signed HTTP API routes and omits the Cognito resources. The prototype deployment, invoke policy and client instructions are in [the IAM guide](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/IAM.md).
+
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
 
 ### `domains`

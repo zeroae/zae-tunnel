@@ -17,14 +17,14 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use zae_tunnel_client::{AccessToken, SignIn};
+use zae_tunnel_client::{AccessToken, Client, Error, SignIn};
 use zae_tunnel_native::files::Draft;
 
 use crate::{BROWSER, plain, variable};
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Sign in to a broker through your browser
+    /// Sign in to a broker through your browser or with existing AWS credentials
     ///
     /// The first broker you sign in to on this machine becomes the default broker, and so
     /// does one you sign in to while there is no default.
@@ -32,11 +32,14 @@ pub enum Commands {
         /// The broker's host, as in tunnel.example.com, or its URL. Without it: the default
         /// broker, again
         broker: Option<String>,
+        /// Use IAM and the AWS credential chain at this broker's execute-api URL
+        #[arg(long)]
+        iam: bool,
     },
-    /// Sign out of a broker on this machine, and revoke the sign-in
+    /// Sign out of a broker on this machine
     ///
-    /// It also opens the sign-out page in your browser, so that the next sign-in there asks
-    /// for your password again. Sign-ins on other machines and in other browsers hold.
+    /// For Cognito, revoke the sign-in and open the browser's sign-out page. For IAM,
+    /// forget the broker on this machine. AWS manages the lifetime of its credentials.
     Logout {
         /// The broker's host or URL. Without it: the default broker
         broker: Option<String>,
@@ -46,7 +49,7 @@ pub enum Commands {
     },
     /// List the brokers of this machine, who is signed in to each, and the default
     ///
-    /// It renews each sign-in, to say whether it still works, and asks nothing.
+    /// It checks each sign-in and prints the verified principal ARN for IAM brokers.
     Whoami {
         /// Print them as one JSON document
         #[arg(long)]
@@ -70,12 +73,14 @@ pub struct Brokers {
     pub default: Option<String>,
     #[serde(default)]
     pub signed_in: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub iam: Vec<String>,
 }
 
 /// Runs a command, and returns what it says or the error to print.
 pub async fn run(command: Commands, folder: &Path) -> Result<String, String> {
     match command {
-        Commands::Login { broker } => login(broker, folder).await,
+        Commands::Login { broker, iam } => login(broker, iam, folder).await,
         Commands::Logout { all: true, .. } => logout_all(folder).await,
         Commands::Logout { broker, .. } => logout(broker, folder).await,
         Commands::Whoami { json } => whoami(folder, json).await,
@@ -96,7 +101,7 @@ pub async fn run(command: Commands, folder: &Path) -> Result<String, String> {
     }
 }
 
-async fn login(broker: Option<String>, folder: &Path) -> Result<String, String> {
+async fn login(broker: Option<String>, iam: bool, folder: &Path) -> Result<String, String> {
     let url = match broker {
         Some(broker) => url(&broker),
         None => match Brokers::read(folder)? {
@@ -113,13 +118,24 @@ async fn login(broker: Option<String>, folder: &Path) -> Result<String, String> 
             brokers => return Err(brokers.no_default()),
         },
     };
-    let sign_in = sign_in(&url, folder)?;
-    let open = |address: &str| open(TO_SIGN_IN, address);
-    sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
-    // Read again, since the person took a while in the browser.
+    let existing = Brokers::read(folder)?;
+    let iam = iam || existing.iam.contains(&url);
+    if iam {
+        if existing.signed_in.contains(&url) && !existing.iam.contains(&url) {
+            return Err("sign out of the existing Cognito sign-in before choosing IAM".into());
+        }
+        iam_principal(&url).await.map_err(|e| e.to_string())?;
+    } else {
+        let sign_in = sign_in(&url, folder)?;
+        let open = |address: &str| open(TO_SIGN_IN, address);
+        sign_in.sign_in(open).await.map_err(|e| e.to_string())?;
+    }
     let mut brokers = Brokers::read(folder)?;
     if !brokers.signed_in.contains(&url) {
         brokers.signed_in.push(url.clone());
+    }
+    if iam && !brokers.iam.contains(&url) {
+        brokers.iam.push(url.clone());
     }
     let made_default = brokers.default.is_none();
     if made_default {
@@ -146,10 +162,11 @@ async fn logout(broker: Option<String>, folder: &Path) -> Result<String, String>
             brokers => return Err(brokers.no_default()),
         },
     };
-    let signed_out = sign_out(&url, folder).await;
+    let signed_out = sign_out(&url, folder, &Brokers::read(folder)?).await;
     // The sign-in is gone from this machine whatever else failed.
     let mut brokers = Brokers::read(folder)?;
     brokers.signed_in.retain(|it| *it != url);
+    brokers.iam.retain(|it| *it != url);
     let was_default = brokers.default.as_ref() == Some(&url);
     if was_default {
         brokers.default = None;
@@ -177,7 +194,7 @@ async fn logout_all(folder: &Path) -> Result<String, String> {
     let mut failed = false;
     for url in &brokers.signed_in {
         let shown = shown(url);
-        match sign_out(url, folder).await {
+        match sign_out(url, folder, &brokers).await {
             Ok(()) => said.push(format!("Signed out of {shown}.")),
             Err(error) => {
                 failed = true;
@@ -188,6 +205,7 @@ async fn logout_all(folder: &Path) -> Result<String, String> {
     // Read again, since the person took a while in the browser, and keep a sign-in made
     // meanwhile. The others are gone from this machine whatever else failed.
     let mut left = Brokers::read(folder)?;
+    left.iam.retain(|url| !brokers.signed_in.contains(url));
     left.signed_in
         .retain(|url| !brokers.signed_in.contains(url));
     if left
@@ -209,8 +227,15 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     let brokers = Brokers::read(folder)?;
     let mut checked = Vec::new();
     for url in &brokers.signed_in {
-        let token = sign_in(url, folder)?.access_token().await;
-        checked.push((url, token.map(|token| person(&token))));
+        let identity = if brokers.iam.contains(url) {
+            iam_principal(url).await
+        } else {
+            sign_in(url, folder)?
+                .access_token()
+                .await
+                .map(|token| person(&token))
+        };
+        checked.push((url, identity));
     }
     let named = |url: &String| match brokers.default.as_ref() == Some(url) {
         true => format!("{} (default)", shown(url)),
@@ -351,7 +376,30 @@ pub fn sign_ins(folder: &Path) -> PathBuf {
     folder.join("sign-in")
 }
 
-async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {
+pub fn iam_client(url: &str) -> Result<Client, Error> {
+    #[cfg(feature = "iam")]
+    return Client::iam(url);
+    #[cfg(not(feature = "iam"))]
+    Err(Error::SignInNeeded(format!(
+        "this build has no IAM support for {url}"
+    )))
+}
+
+async fn iam_principal(url: &str) -> Result<String, Error> {
+    let client = iam_client(url)?;
+    #[cfg(feature = "iam")]
+    return client.iam_principal().await;
+    #[cfg(not(feature = "iam"))]
+    Err(Error::SignInNeeded(format!(
+        "IAM unavailable for {}",
+        client.broker()
+    )))
+}
+
+async fn sign_out(url: &str, folder: &Path, brokers: &Brokers) -> Result<(), String> {
+    if brokers.iam.iter().any(|it| it == url) {
+        return Ok(());
+    }
     let open = |address: &str| open(TO_SIGN_OUT, address);
     let sign_out = sign_in(url, folder)?.sign_out(open).await;
     sign_out.map_err(|error| error.to_string())

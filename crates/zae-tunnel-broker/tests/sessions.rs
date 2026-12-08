@@ -1084,3 +1084,29 @@ async fn the_key_set_is_whole_or_not_there_and_asks_aws_for_each_key_once() {
     deployment.faults.set("GetPublicKey", Fault::Refused);
     assert_eq!(key_ids(&deployment).await, ids);
 }
+
+#[tokio::test]
+async fn iam_grants_resume_and_termination_require_the_starting_role_session_owner() {
+    let mut deployment = Deployment::new().await;
+    deployment.use_iam();
+    let node = deployment.node().await;
+    deployment.reported("alice", "desk", &node).await;
+    let session = started(&deployment, "alice", "desk").await;
+
+    assert_eq!(
+        further(&deployment, "bob", &session, "web").await.status,
+        404
+    );
+    assert_eq!(resume(&deployment, "bob", &session).await.status, 404);
+    assert_eq!(terminate(&deployment, "bob", &session).await.status, 404);
+
+    let renewed = further(&deployment, "alice", &session, "web").await;
+    assert_eq!(renewed.status, 201, "{renewed:?}");
+    let owner = zae_tunnel_types::Owner::iam("111122223333", "AROAEXAMPLEEXAMPLE00:alice");
+    assert_eq!(
+        granted(&deployment, &renewed).await.owner,
+        owner.to_string()
+    );
+    assert_eq!(resume(&deployment, "alice", &session).await.status, 200);
+    assert_eq!(terminate(&deployment, "alice", &session).await.status, 200);
+}

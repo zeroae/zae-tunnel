@@ -8,12 +8,20 @@ use zae_tunnel_grant::{Protocol, PublicKey};
 
 use crate::{Asked, ServiceName, Services, SessionId, TunnelId, TunnelName, service::copy};
 
-/// Who owns a tunnel. A person is the only kind so far, and its kind is in what is
-/// written of it, so another can come beside it.
+/// The owner of a tunnel, namespaced by the deployment's authentication method.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Owner(String);
 
 impl Owner {
+    /// A verified IAM principal. Encoding keeps every session name safe in an SSM tag.
+    pub fn iam(account: &str, user_id: &str) -> Owner {
+        use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+        Owner(format!(
+            "iam:{account}:{}",
+            BASE64_URL_SAFE_NO_PAD.encode(user_id)
+        ))
+    }
+
     /// A person, by their Cognito user id.
     pub fn user(id: &str) -> Owner {
         Owner(format!("user:{id}"))

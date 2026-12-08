@@ -20,8 +20,9 @@ use tokio::runtime;
 use zae_tunnel_types::{Target, TunnelName};
 
 use crate::{
-    AccessToken, Client, Error,
+    Client, Error,
     backoff::turn_of,
+    caller::Credential,
     once::Once,
     session::{Session, closed, stopped},
 };
@@ -62,7 +63,7 @@ impl Client {
     pub(crate) async fn join(&self, target: &Target) -> Result<Arc<Session>, Error> {
         let goes_on = |session: &Weak<Session>| session.upgrade().is_some_and(|it| it.is_shared());
         loop {
-            let token = self.access_token().await?;
+            let token = self.0.caller.credential().await?;
             let Some(person) = person_of(&token) else {
                 let turn = self.turn(&target.tunnel);
                 return self.start(token, target, &turn).await;
@@ -106,7 +107,7 @@ impl Client {
                 continue;
             };
             // The one before may have run out while this client waited.
-            let token = self.access_token().await?;
+            let token = self.0.caller.credential().await?;
             if person_of(&token).as_ref() != Some(&key.person) {
                 continue;
             }
@@ -131,12 +132,12 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Whose a token says that it is.
-pub(crate) fn person_of(token: &AccessToken) -> Option<String> {
+pub(crate) fn person_of(token: &Credential) -> Option<String> {
     #[derive(Deserialize)]
     struct Claims {
         sub: String,
     }
-    let mut parts = token.secret().split('.');
+    let mut parts = token.token()?.secret().split('.');
     let (Some(_), Some(claims), Some(_), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
     else {

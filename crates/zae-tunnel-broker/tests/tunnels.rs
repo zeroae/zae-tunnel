@@ -879,3 +879,44 @@ async fn a_name_that_is_not_a_tunnels_is_refused() {
     }
     assert_eq!(deployment.query(ALICE).await.count(), 0);
 }
+
+#[tokio::test]
+async fn iam_sessions_of_a_shared_role_have_separate_tunnels_and_survive_key_rotation() {
+    let mut deployment = Deployment::new().await;
+    deployment.use_iam();
+    let event = |session, method, path, body| {
+        let arn = format!("arn:aws:sts::111122223333:assumed-role/owners/{session}");
+        gateway::signed_event(&arn, method, path, body)
+    };
+    let issued = deployment
+        .event(&event("alice", "POST", "/tunnels", r#"{"name":"desk"}"#))
+        .await;
+    assert_eq!(issued.status, 201, "{issued:?}");
+    let mut renewed = event("alice", "GET", "/tunnels", "");
+    renewed["requestContext"]["authorizer"]["iam"]["accessKey"] = json!("ASIAOTHEREXAMPLE");
+    assert_eq!(
+        deployment.event(&renewed).await.body["tunnels"][0]["name"],
+        "desk"
+    );
+    assert_eq!(
+        deployment
+            .event(&event("bob", "GET", "/tunnels", ""))
+            .await
+            .body["tunnels"],
+        json!([])
+    );
+    assert_eq!(
+        deployment
+            .event(&event("bob", "POST", "/remove", r#"{"tunnel":"desk"}"#))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        deployment
+            .event(&event("alice", "POST", "/remove", r#"{"tunnel":"desk"}"#))
+            .await
+            .status,
+        200
+    );
+}

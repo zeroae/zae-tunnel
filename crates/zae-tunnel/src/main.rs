@@ -704,7 +704,11 @@ fn minutes(seconds: u64) -> String {
 /// The client of whoever is signed in to the broker that a person named.
 fn client(broker: &str) -> Result<Client, String> {
     let broker = auth::url(broker);
-    let sign_in = auth::sign_in(&broker, &folder()?)?;
+    let folder = folder()?;
+    if auth::Brokers::read(&folder)?.iam.contains(&broker) {
+        return auth::iam_client(&broker).map_err(|error| error.to_string());
+    }
+    let sign_in = auth::sign_in(&broker, &folder)?;
     let client = Client::new(&broker, move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
