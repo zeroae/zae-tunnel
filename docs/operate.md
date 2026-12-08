@@ -1,0 +1,201 @@
+# Self-host and operate
+
+A deployment of zae-tunnel is one broker, with everything it runs on, in your own AWS account and region. This page is for whoever runs one: what lands in the account, what it costs, what the account and the devices must provide, and how to update and remove it. [Reference: construct](reference/construct.md) has every setting with its default and its limits, and how to install the construct.
+
+## The construct and the deployment's id
+
+A deployment is made by `Broker`, the CDK construct of `@zeroae/zae-tunnel-cdk`, in a CDK app of your own. It works with no settings, on AWS's own addresses:
+
+```ts
+import { Broker } from "@zeroae/zae-tunnel-cdk";
+import { App, CfnOutput, Stack } from "aws-cdk-lib";
+
+const app = new App();
+const stack = new Stack(app, "zae-tunnel-home", {
+  env: { region: "us-east-1" },
+});
+const broker = new Broker(stack, "home");
+new CfnOutput(stack, "BrokerUrl", { value: broker.url });
+```
+
+```sh
+npx cdk deploy zae-tunnel-home
+```
+
+The broker's URL is the one value that a person or a program is given: `zae-tunnel auth login` takes it, and so does every client. The rest they read from the broker itself.
+
+The construct's id, `home` above, in lower case, is the **deployment's id**. It is in the name of everything the construct creates, `zae-tunnel-home`, and in its tag `zae-tunnel-deployment`, which each device's managed node carries too. It is up to 32 letters, digits and single hyphens between them, without `aws`, `amazon` or `cognito` in it. Choose it with care: it cannot be changed, since a new id is a new deployment, with its own people and tunnels.
+
+## What the construct creates
+
+![One deployment, zae-tunnel-<id>, in your AWS account: a user pool that signs people in, an HTTP API with the broker's Lambda behind it, a table, a signing key, the broker's role, which the Lambda runs as, the node role, which a device runs as, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions only with the session document. A device's agent reports its tunnel to the HTTP API and opens its channels with AWS's session service.](assets/diagrams/deployment.svg#gh-light-mode-only)![One deployment, zae-tunnel-<id>, in your AWS account: a user pool that signs people in, an HTTP API with the broker's Lambda behind it, a table, a signing key, the broker's role, which the Lambda runs as, the node role, which a device runs as, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions only with the session document. A device's agent reports its tunnel to the HTTP API and opens its channels with AWS's session service.](assets/diagrams/deployment-dark.svg#gh-dark-mode-only)
+
+- **The user pool**, a Cognito user pool on the Essentials plan, signs people in, with its sign-in address on managed login in Cognito's own look and a public app client. Nobody signs up: you add each person yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user --user-pool-id <the pool's id> --username <their email address>`.
+- **The HTTP API**, in API Gateway, checks that a caller's token is for one of the broker's own addresses, and passes the call to **the broker's Lambda**, `zae-tunnel-<id>-broker`. Its logs are kept for a month.
+- **The table**, in DynamoDB and billed by request, holds the tunnels, the sessions the broker started, and the counts of its caps.
+- **The signing key**, in KMS, signs the grants that a device's agent checks before it passes a stream on.
+- **The broker's role** is the Lambda's own, and nothing else assumes it. It may start sessions only to this deployment's nodes, and only with the deployment's session document; end only the sessions it started; deregister only this deployment's nodes; create only activations that carry the deployment's tag; and sign with the one key.
+- **The node role** is the role a device's registration is given. It may send heartbeats, open AWS's session channels, and call the two routes of the API at which an agent reports its tunnel and removes it.
+- **The session document**, `zae-tunnel-<id>-port`, is the one kind of session that the broker starts.
+
+It creates no bucket and no network, no certificate and no DNS record. For each registration code, the broker makes a one-use activation in Systems Manager, and a device that registers with the code becomes a managed node of your account, with the deployment's tag. [Reference: construct](reference/construct.md#what-it-creates) lists the same with each resource's name.
+
+## Domain names
+
+With no domain name, the broker answers at AWS's own address, as `https://abcde12345.execute-api.us-east-1.amazonaws.com`, and a tunnel's full name begins with that host. A domain name of your own gives tunnels short full names, as `tunnel.example.com/desk`. [`domains`](reference/construct.md#domains) takes up to 9 names, each with its certificate in the broker's region. The construct makes neither the certificates nor the DNS records: its property `domainNames` has each name in API Gateway, in the order of `domains`, to point a record at, as in a Route 53 alias record. The first name is in the broker's URL. AWS's own address stays open too, so a name added later strands nobody who was given that one; a name that is removed takes the tokens for it with it. Sign-in stays on Cognito's own address.
+
+## Settings, by what they are for
+
+Every setting is optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed. Each name below links to its default and its limits.
+
+| What it is for             | Settings                                                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The broker's addresses     | [`domains`](reference/construct.md#domains)                                                                                                                                                                         |
+| Pages in a browser         | [`pageRedirects`](reference/construct.md#pageredirects), [`pageOrigins`](reference/construct.md#pageorigins)                                                                                                        |
+| Registering tunnels        | [`registrationCodeLife`](reference/construct.md#registrationcodelife), [`registrationCodeLimit`](reference/construct.md#registrationcodelimit)                                                                      |
+| What sessions may cost     | [`liveSessionLimit`](reference/construct.md#livesessionlimit), [`sessionStartLimit`](reference/construct.md#sessionstartlimit), [`deploymentSessionStartLimit`](reference/construct.md#deploymentsessionstartlimit) |
+| How long access lasts      | [`grantLife`](reference/construct.md#grantlife), [`signInLife`](reference/construct.md#signinlife)                                                                                                                  |
+| Updating                   | [`lowestAgentVersion`](reference/construct.md#lowestagentversion)                                                                                                                                                   |
+| Deleting                   | [`disposable`](reference/construct.md#disposable)                                                                                                                                                                   |
+| An account that limits IAM | [`roleNameFormat`](reference/construct.md#rolenameformat), [`policyNameFormat`](reference/construct.md#policynameformat), [`permissionsBoundary`](reference/construct.md#permissionsboundary)                       |
+
+**The caps on sessions** are what keeps your bill in bounds, since each session that starts is paid for. An owner has at most `liveSessionLimit` live sessions, 10 by default, and starts at most `sessionStartLimit` in a day, 200 by default; the deployment starts at most `deploymentSessionStartLimit` in a day, of all its owners, 1000 by default. Past any of them the broker refuses with `cap_reached` before AWS is asked, and says when to ask again. A client process uses one session for each tunnel it reaches, and resumes it after a drop, which starts nothing and is free.
+
+**A grant** lives for `grantLife`, an hour by default, and a client that has a stream open gets a fresh one in time. A person who loses access, because you removed them from the user pool, moves nothing over what is open for longer than that. Ending a removed person's sessions at once is not there yet ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
+
+## How long a sign-in lasts
+
+[`signInLife`](reference/construct.md#signinlife) is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
+
+It is also how long a listener that a person saved on a machine keeps working with nobody there: the machine's agent opens the listener's sessions with that person's sign-in, and when it runs out the listener stops until they sign in again on that machine. A device's own tunnels do not stop, since a device holds a key of its own and needs no sign-in.
+
+A shorter life ends a lost laptop's access sooner, and asks everyone to sign in more often; a longer one keeps saved listeners working longer unattended.
+
+## What a page's origin needs
+
+A page in a browser that reaches a tunnel needs two settings, and no page may call the broker without them:
+
+- Its address in [`pageRedirects`](reference/construct.md#pageredirects): where Cognito sends the browser back after a sign-in or a sign-out. A page signs out by naming one of these exactly as it is listed.
+- Its origin in [`pageOrigins`](reference/construct.md#pageorigins), written as a browser sends it, as `https://app.example.com`, with no path and no slash at the end. The broker then answers that origin's calls, with the headers `authorization` and `content-type`.
+
+Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`, and neither takes a wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the redirect names; an origin names its port.
+
+```ts
+new Broker(stack, "home", {
+  pageRedirects: ["https://app.example.com/"],
+  pageOrigins: ["https://app.example.com"],
+});
+```
+
+## IAM names and the permissions boundary
+
+By default CloudFormation names the two roles and their two managed policies, after the stack and the construct's id, and the roles have no permissions boundary. An account that lets you create a role only with a name of a certain form, or only with a boundary, takes three settings:
+
+- [`roleNameFormat`](reference/construct.md#rolenameformat) and [`policyNameFormat`](reference/construct.md#policynameformat), each holding `{name}`, as `PowerUserPB-{name}`. The construct puts its own name for the role or policy in place of `{name}`: `zae-tunnel-<id>-broker-<region>` or `zae-tunnel-<id>-node-<region>`. The region is in it because IAM's names span the account's regions and a deployment's id does not.
+- [`permissionsBoundary`](reference/construct.md#permissionsboundary), a managed policy that both roles get as their boundary. It has to allow what the roles do, `iam:PassRole` too, since the broker passes the node role to each activation.
+
+A role's name has at most 64 characters, and the construct does not check it: IAM refuses a longer one when you deploy. `PowerUserPB-zae-tunnel-home-broker-us-east-1` is 44 characters, so with that format an id of 24 characters fits in `us-east-1`, and fewer in a region with a longer name.
+
+```ts
+new Broker(stack, "home", {
+  roleNameFormat: "PowerUserPB-{name}",
+  policyNameFormat: "PowerUserPB-{name}",
+  permissionsBoundary: ManagedPolicy.fromManagedPolicyName(
+    stack,
+    "Boundary",
+    "MyBoundary",
+  ),
+});
+```
+
+## What it costs
+
+A deployment has one fixed cost: the signing key, about $1 a month at AWS's price for a KMS key. Everything else bills per use, at AWS's prices for each service: the user pool's active people, the HTTP API's calls, the Lambda's time, the table's requests and the logs. We have not measured those for a deployment, so this page gives no figure for them.
+
+What we have measured is what a session costs, from Cost Explorer and CloudTrail in our own account, `zeroae-code`, in `us-east-1`, read on 2026-12-02 for that day, whose figures AWS marked as estimates ([#16](https://github.com/zeroae/zae-tunnel/issues/16)):
+
+| What                                           | What it cost                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| A session that starts, to a device outside EC2 | $0.05 for each successful start: 356 starts, $17.80                                              |
+| A start that fails                             | Nothing: 29 failed starts, none charged                                                          |
+| A resume, and a reconnection inside a session  | Nothing: 73 resumes and many reconnections, none charged                                         |
+| What a session carries                         | Nothing: about 17 GB through sessions that day, and no line for data transfer that could hold it |
+| How long a session lasts                       | Nothing: the fee is per start, however long the session lives                                    |
+
+So the caps bound what sessions cost: with the defaults, the deployment starts at most 1000 sessions a day, $50, and one owner at most 200, $10. Tax is added on top, at about 6% in that account.
+
+## The rate a session carries
+
+Measured with one machine holding both ends of every session, so a single run varies:
+
+| What                                                                             | Rate                                                                                  | Measured                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One session, zae-tunnel's client and agent, 1 GB each way at once                | 47 to 53 MB/s sent, 45 to 50 MB/s received, with a small echo's median at 20 to 22 ms | 2026-12-05, 03:00 to 04:01 UTC, from the owner's machine (Linux, arm64) against our test deployment, `zae-tunnel-test` in `us-east-1`, a round trip of about 18 to 22 ms to AWS ([the note](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-05-where-a-transfer-spends-its-time.md)) |
+| One session, with AWS's own client or agent as the sender, as a plain session is | 0.7 to 0.8 MB/s                                                                       | 2026-12-02, 05:12 to 06:09 UTC, in `zeroae-code`, `us-east-1` ([#24](https://github.com/zeroae/zae-tunnel/issues/24))                                                                                                                                                                                     |
+
+The examples' run after each merge records the rate and does not enforce it; before a release, the owner's machine checks for at least 40 MB/s each way. The rate falls as the round trip grows: at 30 ms the session layer allows about 28 MB/s. A client on another continent from the deployment's region, or on a slow link, gets less. We do not lean on the higher figure: pushing AWS's session service hard may get it locked down, and each end has a rate cap for that ([`agent set --rate-cap`](reference/cli.md#zae-tunnel-agent-set) on a machine).
+
+AWS starts at most 3 sessions a second in an account and region, by its documented default, which we have not measured. Past it, the broker asks again within a second and then answers `busy`.
+
+## What your site must provide
+
+Spec [#51](https://github.com/zeroae/zae-tunnel/issues/51) rests on ten site assumptions: what an AWS account and a device must provide. Each answer is for our own site, the account `zeroae-code` in `us-east-1`, as of 2026-12-02, and each says what it means for yours.
+
+| #    | What the site must provide                                                                                                 | Our answer, 2026-12-02                                                                                                                                                                                              | What it means for your site                                                                                                                                                                                                                             |
+| ---- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SA1  | AWS's session service accepts a managed node registered by an agent that is not AWS's, and carries a `Port` session to it. | Pass ([#18](https://github.com/zeroae/zae-tunnel/issues/18)).                                                                                                                                                       | Nothing to check: it is AWS's service, the same in every account. zae-tunnel's agent speaks a protocol of AWS's that has no promise of compatibility, and a workflow of ours watches each new release of AWS's agent and client for a change.           |
+| SA2  | The service carries messages of 16 KiB.                                                                                    | Pass: it accepts up to 65,000 bytes ([#24](https://github.com/zeroae/zae-tunnel/issues/24)).                                                                                                                        | Nothing to check.                                                                                                                                                                                                                                       |
+| SA3  | The service accepts a session WebSocket opened with no signed headers, as a browser opens one.                             | Pass today. AWS's own client signs it, so this is accepted, not promised ([#10](https://github.com/zeroae/zae-tunnel/issues/10)).                                                                                   | A page in a browser rests on it. Should AWS start to require the signature, pages stop reaching tunnels until zae-tunnel changes.                                                                                                                       |
+| SA4  | A session to a device outside EC2 costs $0.05 for each successful start, with no charge for a resume or for traffic.       | Pass, on AWS's estimates for one day ([#16](https://github.com/zeroae/zae-tunnel/issues/16)).                                                                                                                       | Your sessions cost as [What it costs](#what-it-costs) says, and the caps bound them. AWS's price may change: its price list for Systems Manager is the one to trust.                                                                                    |
+| SA5  | The account can start 3 sessions a second.                                                                                 | Pass: the documented default ([#3](https://github.com/zeroae/zae-tunnel/issues/3), [#47](https://github.com/zeroae/zae-tunnel/issues/47)). Whether it can be raised is unknown.                                     | The 3 a second are shared by every deployment in the account and region, and by everything else there that starts a session. Past them, the broker asks again within a second, and then answers a client `busy`.                                        |
+| SA6  | The account may create IAM roles, given a name format and a permissions boundary.                                          | Pass for `PowerUserPB-{name}` with `ZAEPowerUserBoundary` ([#8](https://github.com/zeroae/zae-tunnel/issues/8), [#15](https://github.com/zeroae/zae-tunnel/issues/15)).                                             | Ask whoever runs your account what it requires of a role, and set it as [IAM names and the permissions boundary](#iam-names-and-the-permissions-boundary) says. An account that requires nothing needs no setting.                                      |
+| SA7  | The account is bootstrapped for CDK and trusts GitHub Actions as a sign-in provider.                                       | Pass ([#15](https://github.com/zeroae/zae-tunnel/issues/15)).                                                                                                                                                       | Run `npx cdk bootstrap` once in the account and region before the first deploy. GitHub Actions is needed only to deploy from a workflow, as we do; a person can deploy from their own machine.                                                          |
+| SA8  | A hosted zone exists for the broker's custom name.                                                                         | Pass: `dev.zeroae.com` ([#15](https://github.com/zeroae/zae-tunnel/issues/15)). A site without one uses AWS's own address.                                                                                          | Needed only for a [domain name](#domain-names), with a certificate for it in the broker's region. Without one, the broker works at AWS's own address.                                                                                                   |
+| SA9  | AWS's terms allow Session Manager to carry application traffic.                                                            | Unknown: the terms are silent, the user guide advertises tunnelling, and nothing found forbids it ([#3](https://github.com/zeroae/zae-tunnel/issues/3)).                                                            | Read AWS's terms for yourself, and decide. We know of nothing that forbids it.                                                                                                                                                                          |
+| SA10 | A device lets an ordinary user run a long-lived process and start it at login.                                             | Pass on Linux, macOS and Windows, by each one's mechanism for one person. A distribution's policy for lingering and a Windows logon task were not verified ([#25](https://github.com/zeroae/zae-tunnel/issues/25)). | The agent needs no administrator. On Linux, a systemd user unit runs while you are logged in unless the system lets your user linger, which `agent install` asks for; check your distribution's policy where a device must serve with nobody logged in. |
+
+## Several deployments in one account
+
+One account and region can hold several deployments, each with an id of its own, such as one for a team and one to try a new release on. Each names and tags everything with its own id, and its broker's role may start sessions only to the nodes that carry its tag, only with its own session document, so neither broker can start a session to the other's tunnels. Each has its own user pool, so a person signs in to each as they would to two brokers.
+
+A deployment whose id is taken in the account and region fails to deploy. An id may be used again in another region: the region is in the names of the roles. What they share is the account's: its 3 session starts a second, and the region's list of activations. AWS lets nobody limit a role to some activations when it lists them or deletes them, so each broker's role may list and delete any of the region's activations; each broker deletes only activations with its own deployment's tag.
+
+## Updating
+
+A deployment changes only when you deploy it. To update it, install a newer `@zeroae/zae-tunnel-cdk` in your CDK app and deploy again, with the same construct id. The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package.
+
+Each release of the construct has a [`lowestAgentVersion`](reference/construct.md#lowestagentversion): the lowest version of zae-tunnel whose agent the deployment accepts, `0.1.0` in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, after the tunnel's name, as here for the tunnel `desk` and a lowest version of `0.2.0`:
+
+```text
+desk: a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.2.0 or newer
+```
+
+and runs on. It does not update itself, so the person at each device installs the newer program the way they installed it before. An agent reads the lowest version when it reports its tunnel, as it starts, so it sees a higher one after it next starts. You can set `lowestAgentVersion` yourself, to the release's or higher, so that the agents of your deployment that are older say so.
+
+## Deleting
+
+To remove a deployment, delete its stack:
+
+```sh
+npx cdk destroy zae-tunnel-home
+```
+
+By default the table, the signing key and the user pool **stay** when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.
+
+[`disposable: true`](reference/construct.md#disposable) switches all of that off, and the stack's deletion takes everything. AWS keeps a deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it, deploy, and then delete the stack.
+
+When the first deploy of a protected deployment fails, CloudFormation may not be able to delete the protected table and pool. They are empty: turn off their deletion protection and delete them, delete the stack, and deploy again.
+
+Delete the tunnels before the stack: `zae-tunnel delete` for each ends its sessions and deregisters its device's managed node. The stack holds none of the managed nodes, so deleting it deregisters none: a managed node of a tunnel that was not deleted stays in Systems Manager's list of the account after the stack is gone. Deregister it there, by the tag `zae-tunnel-deployment`.
+
+## When a device's key may have been copied
+
+A device proves to AWS and to its broker that it is a tunnel's device with a key in its configuration folder ([Reference: configuration](reference/config.md#the-configuration-folder)). Whoever has a copy of that folder can serve the tunnel in its place. **A copied key is not detected.** Neither AWS nor the broker can tell a copy from the device.
+
+When a device's key may have been copied, as after a lost backup or a machine you no longer control, register the tunnel again. Delete it, which deregisters its managed node, so that AWS refuses the old key wherever it is ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#5-aws-refuses-a-deregistered-nodes-credentials-with-accessdeniedexception) on 2026-12-04):
+
+```sh
+zae-tunnel delete tunnel.example.com/desk
+```
+
+Run it on the device, or, where you no longer have the device, on any machine where you are signed in. Then make the tunnel again and register it on the device with a new code, as [Make a tunnel](command-line.md#make-a-tunnel) says. Its name is free again once it is deleted, so it can keep the same full name.

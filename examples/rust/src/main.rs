@@ -365,7 +365,7 @@ async fn listen(broker: &str, tunnel: &str, services: &[String]) -> Result<(), E
 
 /// The sign-in that the command-line client keeps.
 fn sign_in(broker: &str) -> Result<SignIn, Error> {
-    let folder = match env::var_os("ZAE_TUNNEL_CONFIG_DIR") {
+    let folder = match env::var_os("ZAE_TUNNEL_CONFIG_DIR").filter(|folder| !folder.is_empty()) {
         Some(folder) => PathBuf::from(folder),
         None => dirs::config_local_dir()
             .unwrap_or_default()
