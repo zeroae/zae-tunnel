@@ -727,3 +727,48 @@ impl From<StreamError> for io::Error {
         io::Error::new(kind, error)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::BTreeSet,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use zae_tunnel_core::tunnel::{Role, Settings};
+
+    use super::{now, session};
+
+    fn system_millis() -> u64 {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        u64::try_from(since.as_millis()).unwrap()
+    }
+
+    /// The driver gives each core the system's randomness itself, and its caller gives
+    /// none (ADR 0004, decision 3): each session's key is its own.
+    #[test]
+    fn each_session_that_the_driver_makes_has_a_key_of_its_own() {
+        let keys: BTreeSet<_> = (0..16)
+            .map(|_| {
+                let role = Role::Client {
+                    version: "1.2.896.0".into(),
+                };
+                let (link, _driver) = session(role, Settings::default());
+                link.client_key().expect("a client's core makes a key").0
+            })
+            .collect();
+        assert_eq!(keys.len(), 16);
+    }
+
+    /// The driver gives each core the system's time, which is no time of zero.
+    #[test]
+    fn the_time_that_the_driver_gives_a_core_is_the_systems() {
+        let before = system_millis();
+        let given = now().get();
+        let after = system_millis();
+        assert!(
+            (before..=after).contains(&given),
+            "{before} <= {given} <= {after}"
+        );
+    }
+}
