@@ -44,7 +44,7 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 
 With no domain name, the broker answers at AWS's own address, as `https://abcde12345.execute-api.us-east-1.amazonaws.com`, and a tunnel's full name begins with that host. A domain name of your own gives tunnels short full names, as `tunnel.example.com/desk`. [`domains`](reference/construct.md#domains) takes up to 9 names, each with its certificate in the broker's region. The construct makes neither the certificates nor the DNS records: its property `domainNames` has each name in API Gateway, in the order of `domains`, to point a record at, as in a Route 53 alias record. The first name is in the broker's URL. AWS's own address stays open too, so a name added later strands nobody who was given that one; a name that is removed takes the tokens for it with it. Sign-in stays on Cognito's own address.
 
-```ts
+```ts title="examples/cdk/domains.ts"
 const broker = new Broker(stack, "home", {
   domains: [{ domainName: "tunnel.example.com", certificate }],
 });

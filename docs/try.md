@@ -59,7 +59,7 @@ echo '{ "app": "node app.ts" }' > cdk.json
 
 Write the app as `app.ts` in that folder, with your region in place of `us-east-1`:
 
-```ts
+```ts title="examples/cdk/try.ts"
 import { Broker } from "@zeroae/zae-tunnel-cdk";
 import { App, CfnOutput, Stack } from "aws-cdk-lib";
 
