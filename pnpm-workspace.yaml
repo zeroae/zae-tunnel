@@ -4,3 +4,8 @@ packages:
   - infra
 # `pnpm test` on a fresh clone installs first.
 verifyDepsBeforeRun: install
+# The npm advisories that the checks' `pnpm audit --audit-level low` accepts (#252): each
+# by its GHSA ID, below a comment that says why it does not apply and what would end it.
+# docs/develop.md, "An advisory that does not apply".
+auditConfig:
+  ignoreGhsas: []

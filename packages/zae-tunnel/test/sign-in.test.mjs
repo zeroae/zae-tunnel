@@ -75,13 +75,16 @@ test("a tab that signs out while its token is renewed stays signed out", async (
   // sends the browser to no sign-out page, and says so.
   await assert.rejects(signIn.signOut(), { name: "sign-out incomplete" });
   endpoint.answer({
-    access_token: "a-fresh-token",
+    access_token: deployment.accessToken(),
     token_type: "Bearer",
     expires_in: 3600,
     refresh_token: "a-fresh-refresh-token",
   });
 
-  await assert.rejects(renewed, { name: "sign-in needed" });
+  await assert.rejects(renewed, {
+    name: "sign-in needed",
+    message: "the tab signed out meanwhile",
+  });
   assert.equal(signIn.signedIn, false);
   assert.equal(storage.getItem(`zae-tunnel sign-in ${signIn.broker}`), null);
   await assert.rejects(Promise.resolve().then(signIn.accessToken), {
@@ -230,4 +233,105 @@ test("a sign-out page of another server than the sign-in's is a broker unreachab
       logout,
     );
   }
+});
+
+test("a page takes an access token only for this broker, as an access token, of its own client", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const broker = deployment.url;
+  const refused = [
+    [
+      { aud: "https://elsewhere.example" },
+      `names another audience than ${broker}`,
+    ],
+    [{ aud: `${broker}/` }, `names another audience than ${broker}`],
+    [
+      { aud: ["https://elsewhere.example"] },
+      `names another audience than ${broker}`,
+    ],
+    [{ aud: [] }, `names another audience than ${broker}`],
+    // ADR 0005: a token names the one broker it is for, as the Rust client takes it.
+    [
+      { aud: ["https://elsewhere.example", broker] },
+      `names another audience than ${broker}`,
+    ],
+    [{ aud: [broker, broker] }, `names another audience than ${broker}`],
+    [{ aud: undefined }, "names no audience"],
+    [{ aud: null }, "names no audience"],
+    [{ token_use: "id" }, "is not an access token"],
+    [{ token_use: undefined }, "is not an access token"],
+    [{ client_id: "another-client" }, "is another client's"],
+    [{ client_id: undefined }, "is another client's"],
+  ];
+  for (const [claims, why] of refused) {
+    deployment.claims = claims;
+    const { signIn } = signedInTab(deployment);
+    await assert.rejects(
+      Promise.resolve().then(signIn.accessToken),
+      (error) => {
+        assert.equal(error.name, "sign-in needed", JSON.stringify(claims));
+        assert.equal(error.message, `the access token ${why}`);
+        return true;
+      },
+    );
+    // What was refused is not held: the next call asks again.
+    deployment.claims = {};
+    const token = await signIn.accessToken();
+    assert.equal(
+      JSON.parse(Buffer.from(token.split(".")[1], "base64url")).aud,
+      broker,
+    );
+  }
+
+  // One that is not a token of a user pool's at all.
+  for (const opaque of ["the-access-token", "e30.not-json.x", "e30..x"]) {
+    deployment.refuse("/oauth2/token", 200, {
+      access_token: opaque,
+      token_type: "Bearer",
+      expires_in: 3600,
+    });
+    const { signIn } = signedInTab(deployment);
+    await assert.rejects(Promise.resolve().then(signIn.accessToken), {
+      name: "sign-in needed",
+      message: "the access token cannot be read",
+    });
+  }
+
+  for (const aud of [broker, [broker]]) {
+    deployment.claims = { aud };
+    const { signIn } = signedInTab(deployment);
+    assert.equal(typeof (await signIn.accessToken()), "string", `${aud}`);
+  }
+});
+
+test("a page that comes back with a code for another audience is not signed in", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const assigned = [];
+  globalThis.location = {
+    href: "http://localhost:8080/",
+    assign: (href) => assigned.push(href),
+  };
+  globalThis.history = { state: null, replaceState() {} };
+  t.after(() => {
+    delete globalThis.location;
+    delete globalThis.history;
+  });
+  const storage = new Storage();
+  const signIn = new PageSignIn(deployment.url, {
+    redirect: "http://localhost:8080/",
+    storage,
+  });
+  await signIn.signIn();
+  // The user pool signs the person in at once and sends them back with a code.
+  const back = await fetch(assigned.pop(), { redirect: "manual" });
+  location.href = back.headers.get("location");
+  deployment.claims = { aud: "https://elsewhere.example" };
+
+  await assert.rejects(signIn.complete(), {
+    name: "sign-in needed",
+    message: `the access token names another audience than ${deployment.url}`,
+  });
+  assert.equal(signIn.signedIn, false);
+  assert.equal(storage.getItem(`zae-tunnel sign-in ${signIn.broker}`), null);
 });

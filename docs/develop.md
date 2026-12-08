@@ -38,6 +38,27 @@ scripts/test-agent-install.sh
 
 A pull request runs all of the above on Linux, with no AWS and no credentials, and builds this handbook strictly ([`checks.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/checks.yml)).
 
+It also checks `Cargo.lock` against [RustSec's advisories](https://rustsec.org/), as they stand on the day it runs, with a pinned `cargo-audit` ([`scripts/ci/install-cargo-audit.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/install-cargo-audit.sh)). A release runs the same check on its tag. A vulnerability fails it, and so does a warning: a crate left unmaintained, an unsound one or a yanked version. So a new advisory fails the next pull request even when that pull request changes no dependency. To run it yourself, with `cargo-audit` installed:
+
+```sh
+cargo-audit audit --deny warnings
+```
+
+It checks `pnpm-lock.yaml` in the same way, against [npm's advisories](https://github.com/advisories?query=ecosystem%3Anpm) on the day it runs, with pnpm's own audit at the version that the root `package.json` pins. That lock holds the dependencies of the npm package, the construct library, the CDK app and the examples. A release runs this check on its tag too, and an advisory of any severity fails it, even when a configuration file sets a higher level. It reads the lock and needs no install:
+
+```sh
+pnpm audit --audit-level low
+```
+
+#### An advisory that does not apply
+
+Update the crate or package past the advisory when a fixed version exists. When none does and the advisory does not apply to us, accept it in the pull request that meets it, below a comment that says why it does not apply and what would end it. The pull request's review is where that reason is judged, and `pnpm test` fails an ID with no reason above it.
+
+- **RustSec:** add its ID (`RUSTSEC-…`) to the `ignore` list of [`.cargo/audit.toml`](https://github.com/zeroae/zae-tunnel/blob/main/.cargo/audit.toml).
+- **npm:** add its GitHub advisory ID (`GHSA-…`, the last part of the link that `pnpm audit` prints under "More info") to `auditConfig.ignoreGhsas` in [`pnpm-workspace.yaml`](https://github.com/zeroae/zae-tunnel/blob/main/pnpm-workspace.yaml), one per line. `pnpm audit --ignore <GHSA>` adds it but writes no reason, so add the comment by hand. Accept no advisory by its CVE, by its severity or as unfixable: `pnpm test` fails any key of `auditConfig` but `ignoreGhsas`.
+
+An accepted ID covers that one advisory only, so a later advisory in the same crate or package still fails the check. Take the ID out when the dependency is updated past it or leaves the lock.
+
 ## Preview and edit the handbook
 
 The handbook is the Markdown under `docs/`, built by MkDocs with the Material theme, at the versions that `requirements-docs.txt` pins. Build it strictly, as a pull request does, with Python 3:
@@ -102,9 +123,9 @@ git tag v0.1.0 && git push origin v0.1.0
 The release goes on only while each step passes, so a failure publishes and deploys nothing after it:
 
 1. The tag is `v` and the declared version, or the release stops ([`scripts/ci/release-version.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/release-version.sh)).
-2. Every check that a pull request runs, on the tag, and the release build ([`release-build.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml)): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the real deployment's assembly with that same Lambda.
-3. The examples against the test deployment: the full list on Linux, then the short subset on Windows and on macOS.
-4. The real deployment is deployed, which nothing else does.
+2. Every check that a pull request runs, on the tag, and the release build ([`release-build.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml)): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the assembly of both deployments, the real one and the test one, with that same Lambda.
+3. The test deployment is deployed from the release's own assembly, the build of the broker that the real deployment gets, and the examples run against it: the full list on Linux, then the short subset on Windows and on macOS. The test deployment keeps that build until the release ends, when `main`'s newest is deployed to it again ([`deploy-test.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/deploy-test.yml)), since the release's deploy cancels one of `main`'s that waits for it.
+4. The real deployment is deployed, which nothing else does, once the test deployment is still as the release deployed it: it shows the release's build, and its stack has not changed since. A merge to `main` that deployed it while the examples ran stops the release. Run it again with "Re-run all jobs", which deploys the test deployment and runs the examples again; "Re-run failed jobs" would check the same changed test deployment and stop again.
 5. The binaries and the wheels go on the tag's GitHub release, which is as private as the repository, and `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` to GitHub Packages. Nothing goes to crates.io, the public npm registry or PyPI. A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, and takes the npm tag `next`.
 6. The release's handbook is added to the archive, as the next section says.
 

@@ -3,9 +3,15 @@ name: Deploy the test deployment
 on:
   push:
     branches: [main]
+  # And main's newest again when a release ends, whatever its outcome: the release's
+  # deploy of the test deployment shares the group below, cancels one of main's that
+  # waits there, and leaves the release's build. Its last job starts this on main
+  # (release.yml, `test-deployment-back`), as the role lets in main's run alone.
+  workflow_dispatch:
 
 # One at a time. A deploy under way is never cancelled; of those that wait, only the
-# newest is kept, and it holds what the others would have deployed.
+# newest is kept, and it holds what the others would have deployed. A release's deploy
+# of the test deployment shares the group (release.yml, `test-deployment`).
 concurrency:
   group: deploy-test
   cancel-in-progress: false
