@@ -87,7 +87,7 @@ const broker = new Broker(stack, "home", {
 new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 ```
 
-Run `npx cdk synth zae-tunnel-home` in the app. The template should contain a JWT authorizer for `https://login.microsoftonline.com/<tenantId>/v2.0`, the API GUID as its sole audience, and an origin-specific permission on protected routes. Run `npx cdk deploy zae-tunnel-home`. Give users the hostname of the configured broker URL.
+From the checkout, edit the example registrations in `examples/cdk/entra.ts` and run `pnpm --filter @zeroae/zae-tunnel-cdk-example cdk synth --app "node entra.ts" zae-tunnel-home`. In your own app with the Entra construct configured, run `npx cdk synth zae-tunnel-home`. The template should contain a JWT authorizer for `https://login.microsoftonline.com/<tenantId>/v2.0`, the API GUID as its sole audience, and an origin-specific permission on protected routes. Deploy the example with the same command using `deploy` in place of `synth`, or run `npx cdk deploy zae-tunnel-home` in your own app. Give users the hostname of the configured broker URL.
 
 **Scopes and aliases.** The permission is `broker.` followed by the canonical HTTPS authority (lowercase ASCII hostname and any nondefault port). If the result exceeds API Gateway's 64-character limit, use `broker_` followed by the unpadded base64url encoding of the SHA-256 digest of the canonical origin, including `https://` and excluding any trailing slash. For example, to compute the permission for any broker you operate:
 
