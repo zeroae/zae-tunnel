@@ -235,3 +235,31 @@ test("every page of the navigation has a row in the home page's table", () => {
     "a page of the navigation has no row in the home page's table",
   );
 });
+
+test("every link of a handbook page into the repository names a file or folder it tracks", () => {
+  // A link to the repository's main branch, as `…/blob/main/<file>` or
+  // `…/tree/main/<folder>`, up to its anchor, its query or the end of the link.
+  const link =
+    /https:\/\/github\.com\/zeroae\/zae-tunnel\/(blob|tree)\/main\/([^\s)#?"'<>\]]+)/g;
+  const files = treeFiles();
+  const wrong = [];
+  for (const page of handbookPages(files)) {
+    read(page)
+      .split("\n")
+      .forEach((line, at) => {
+        for (const [url, kind, raw] of line.matchAll(link)) {
+          const path = decodeURIComponent(raw).replace(/\/$/, "");
+          // A folder is tracked when a file under it is.
+          const tracked =
+            kind === "blob"
+              ? files.includes(path)
+              : files.some((file) => file.startsWith(`${path}/`));
+          if (!tracked)
+            wrong.push(
+              `${page}:${at + 1}: ${url} names no tracked ${kind === "blob" ? "file" : "folder"}`,
+            );
+        }
+      });
+  }
+  assert.deepEqual(wrong, []);
+});
