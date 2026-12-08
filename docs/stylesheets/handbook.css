@@ -1,8 +1,8 @@
 /* Countersign's stylesheet, as its main at 5988288 has it, with its colours unchanged
    (ADR 0008, decision 8). Its rule for screenshots is left out, since this handbook
-   has none, and so is its rule that whitens the wordmark on slate: zae-tunnel's
-   wordmark has a dark variant of its own (assets/brand/wordmark-dark.svg), which keeps
-   its colours, and the home page shows each in its theme. The fonts are the system's:
+   has none, and so is its rule that whitens the wordmark on slate: the home page shows
+   the white wordmark (assets/brand/wordmark-dark.svg) in the dark theme instead, as the
+   README must, since GitHub runs no stylesheet. The fonts are the system's:
    mkdocs.yml sets `font: false`, so the site fetches none. */
 :root {
   --md-primary-fg-color: #2b0548;
