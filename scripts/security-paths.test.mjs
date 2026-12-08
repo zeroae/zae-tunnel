@@ -28,6 +28,9 @@ const LIST = [
 // What each path of a control prints: every file the table names, and a file under each
 // of its folders. A row that fails names a control the table misses or puts elsewhere.
 const PATHS = [
+  ["packages/zae-tunnel-cdk/github/index.mjs", "access-decisions sign-in"],
+  ["packages/zae-tunnel-cdk/github/oauth.mjs", "access-decisions sign-in"],
+  ["packages/zae-tunnel-cdk/setup/github_app.py", "sign-in"],
   ["crates/zae-tunnel-broker/src/lib.rs", "access-decisions sign-in"],
   ["crates/zae-tunnel-broker/src/caller.rs", "access-decisions sign-in"],
   ["crates/zae-tunnel-broker/src/sessions.rs", "access-decisions grants"],

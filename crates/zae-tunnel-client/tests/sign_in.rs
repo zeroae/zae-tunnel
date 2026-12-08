@@ -4,6 +4,7 @@ mod stand_in;
 
 use std::time::Duration;
 
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use stand_in::{Deployment, files, get, get_with, merge, sign_in_at, sign_out_at, try_get};
 use tempfile::TempDir;
@@ -148,6 +149,13 @@ async fn the_sign_in_is_for_the_broker_and_says_so_in_one_form_of_its_url() {
         result.unwrap();
 
         let mut resources = parameters(&address);
+        let state = resources.iter().find(|(name, _)| name == "state").unwrap();
+        let (origin, nonce) = state.1.split_once('.').unwrap();
+        assert_eq!(
+            BASE64_URL_SAFE_NO_PAD.decode(origin).unwrap(),
+            deployment.url.as_bytes()
+        );
+        assert!(!nonce.is_empty());
         resources.retain(|(name, _)| name == "resource");
         assert_eq!(resources, [("resource".into(), deployment.url.clone())]);
         // Only there: a renewal is for what the sign-in was for.

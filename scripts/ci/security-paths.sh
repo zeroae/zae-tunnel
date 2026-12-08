@@ -58,6 +58,7 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # IAM: the construct's roles and policies, our account's (all of infra/), and every
 # workflow, since a workflow holds the token GitHub gives it and may assume a role.
 TABLE='
+access-decisions  packages/zae-tunnel-cdk/github/*
 access-decisions  crates/zae-tunnel-broker/src/lib.rs
 access-decisions  crates/zae-tunnel-broker/src/caller.rs
 access-decisions  crates/zae-tunnel-broker/src/sessions.rs
@@ -81,6 +82,8 @@ grants            crates/zae-tunnel-core/src/tunnel/streams.rs
 grants            crates/zae-tunnel-core/Cargo.toml
 grants            crates/zae-tunnel-agent/src/remote.rs
 
+sign-in           packages/zae-tunnel-cdk/github/*
+sign-in           packages/zae-tunnel-cdk/setup/github_app.py
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
 sign-in           crates/zae-tunnel-broker/src/lib.rs

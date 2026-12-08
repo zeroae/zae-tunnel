@@ -815,6 +815,28 @@ async fn the_owner_is_who_api_gateway_verified_and_never_what_the_caller_sends()
 }
 
 #[tokio::test]
+async fn a_verified_github_account_owns_its_tunnel_across_login_names() {
+    let deployment = Deployment::new().await;
+    let account = "github:123";
+    let mut create = event(
+        account,
+        "POST",
+        "/tunnels",
+        r#"{"name":"desk","owner":"alice"}"#,
+    );
+    create["requestContext"]["authorizer"]["jwt"]["claims"]["username"] = "alice".into();
+    assert_eq!(deployment.event(&create).await.status, 201);
+    let mut list = event(account, "GET", "/tunnels", "");
+    list["requestContext"]["authorizer"]["jwt"]["claims"]["username"] = "renamed".into();
+    let result = deployment.event(&list).await;
+    assert_eq!(result.status, 200);
+    assert_eq!(result.body["tunnels"][0]["name"], "desk");
+    for other in ["alice", "123", "github:124"] {
+        assert!(deployment.list(other).await.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn a_call_with_no_persons_verified_token_is_not_served() {
     let deployment = Deployment::new().await;
     let claims = |claims: Value| json!({"jwt": {"claims": claims, "scopes": []}});

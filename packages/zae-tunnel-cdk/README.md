@@ -11,6 +11,8 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 
 The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, `POST <url>/report`, and its removal of the tunnel, `POST <url>/deregister`, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for `execute-api`).
 
+For GitHub App sign-in, set `githubApp` to the organization's login and allowed team slugs, for example `{ organization: "example-org", teams: ["tunnel-operators"] }`. The owner registers the App with the packaged `setup/github_app.py` and installs it in the organization. Members then use `zae-tunnel auth login`. See the [setup and client reference](../../docs/reference/construct.md#githubapp).
+
 ## The deployment's id
 
 The construct's id (`home` above), in lower case, is the deployment's id. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy. The id is in the name of everything the construct creates, `zae-tunnel-home`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens, without `aws`, `amazon` or `cognito` in it.
@@ -49,6 +51,7 @@ All are optional.
 
 | Setting                       | What it is                                                                          |
 | ----------------------------- | ----------------------------------------------------------------------------------- |
+| `githubApp`                   | GitHub.com organization and allowed team slugs for native sign-in                   |
 | `domains`                     | Domain names for the broker, each with its certificate                              |
 | `pageRedirects`               | The addresses a browser client's page may be sent back to after sign-in or sign-out |
 | `pageOrigins`                 | The origins whose pages may call the broker                                         |

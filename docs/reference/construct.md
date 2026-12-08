@@ -21,14 +21,14 @@ The broker's Lambda is in the package, ready built.
 
 ## The deployment's id
 
-The construct's id, in lower case, is the deployment's id. It is in the name of everything the construct creates, `zae-tunnel-<id>`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens between them, without `aws`, `amazon` or `cognito` in it. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy.
+The construct's id, in lower case, is the deployment's id. It is in the name of everything the construct creates, `zae-tunnel-<id>`, and in its tag `zae-tunnel-deployment`. It is up to 32 letters, digits and single hyphens between them, with the additional restriction that Cognito deployments exclude `aws`, `amazon` and `cognito`. One account and region can hold several deployments, each with an id of its own; a deployment whose id is taken fails to deploy.
 
 ## What it creates
 
-- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login, a public app client, and a resource server for each of the broker's addresses. Nobody signs up: you add each person to the pool yourself.
+- By default, a Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login, a public app client, and a resource server for each of the broker's addresses. Nobody signs up: you add each person to the pool yourself.
 - An HTTP API that checks the caller's token, and the broker's Lambda, `zae-tunnel-<id>-broker`, behind it, with its log group, which keeps logs for a month.
 - A DynamoDB table, `zae-tunnel-<id>`, with an index `ids`.
-- A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost.
+- A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost in the default mode.
 - A session document of Systems Manager, `zae-tunnel-<id>-port`, the one kind of session the broker starts.
 - The broker's role, which is the Lambda's own, and the node role, which a device's registration is given, each with a managed policy.
 
@@ -46,6 +46,43 @@ Domain names for the broker, each with its certificate.
 - **Limits:** up to 9 names, since API Gateway takes 10 scopes for a route and AWS's own address has one. Each is one name, such as `tunnel.example.com`, with no wildcard. Each is given as its `domainName` and its `certificate`, which has to be in the broker's region.
 
 The first of them is in the broker's URL. The construct makes neither the certificates nor the DNS records: `domainNames`, a property of the construct, has each domain name in API Gateway, in the order of `domains`, to point a record at. AWS's own address stays open too.
+
+### `githubApp`
+
+Supply the GitHub.com organization's login and a nonempty list of team slugs to use a private GitHub App for a new broker. The construct creates a public sign-in Lambda with a function URL, a DynamoDB table for temporary sign-ins, and a separate RSA signing key in KMS. API Gateway validates the issuer, signature, audience, expiry and scope of its tokens. The broker uses the verified subject for ownership. Team members each have their own tunnels. Existing Cognito owners have different subjects. Use a separate deployment ID to try this mode.
+
+```ts
+const broker = new Broker(stack, "engineering", {
+  githubApp: { organization: "example-org", teams: ["tunnel-operators"] },
+});
+new CfnOutput(stack, "BrokerUrl", { value: broker.url });
+```
+
+#### Register and install the App as an organization owner
+
+1. Deploy the construct. The sign-in Lambda can serve its public keys immediately. It can exchange authorization codes once the owner registers the App.
+2. From this repository, run the command below with Python 3, boto3, a browser on the same machine and AWS credentials for the deployment. The operator needs `lambda:GetFunctionConfiguration` and `lambda:GetFunctionUrlConfig` on the sign-in function, plus `secretsmanager:GetSecretValue` and `secretsmanager:CreateSecret` for `zae-tunnel-<deployment>/github-app`. The packaged construct also includes the script under `setup/github_app.py`.
+
+   ```sh
+   python3 packages/zae-tunnel-cdk/setup/github_app.py --deployment engineering --region us-east-1 --profile deploy --app-name example-org-engineering-tunnels
+   ```
+
+3. Check the printed account, region, organization and callback. Continue from the loopback page and approve the private App on GitHub. Choose a globally unique App name. The manifest sets the deployed function's exact `/github/callback` for user authorization and asks for **Members, read-only**. The registration callback goes to the separate local listener. It verifies the random state, exchanges the single-use code server-side, checks the App's owner, and writes its client ID and secret directly to Secrets Manager. The generated App private key and webhook secret are discarded.
+4. Follow the installation link, choose the specified organization and approve the permission. Choose the smallest repository selection your installation permits. The broker uses organization membership only. Keep expiring user tokens enabled for this App. Revoke the unused generated private key in the App's settings. [GitHub manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
+
+**Resuming setup.** Repeat the same command after registration to reopen the installation link. A matching secret is reused, and a mismatched registration stops setup. If a secret write fails, keep the process open, correct the AWS permission and reload the local callback within 15 minutes. A conversion code can be exchanged once. If the process exited after conversion and before storage, the owner can retire the orphaned App and register a fresh one. The operator owns the secret outside the stack. If the stack is removed or replaced, check the saved callback before reusing that deployment ID.
+
+The owner flow follows the manifest registration and state checks in ci-runner and the local operator workflow in foresight. [ci-runner setup](https://github.com/zeroae/ci-runner/blob/6340c673879c884256a3686a423a0b846c218359/functions/setup.js), [ci-runner tests](https://github.com/zeroae/ci-runner/blob/6340c673879c884256a3686a423a0b846c218359/test/setup.test.js), [foresight bootstrap](https://github.com/zeroae/foresight/blob/c45f3cc71a1faa17e0483714b66a665f6d146022/scripts/bootstrap-github-app.sh), [manifest implementation](https://github.com/zeroae/foresight/blob/c45f3cc71a1faa17e0483714b66a665f6d146022/scripts/_github_app_manifest.py), [operator runbook](https://github.com/zeroae/foresight/blob/c45f3cc71a1faa17e0483714b66a665f6d146022/ops/runbooks/02-github-app-for-alerts.md)
+
+#### Sign in and use a tunnel as a team member
+
+Use the CLI built from this prototype. Run `zae-tunnel auth login BROKER`, select your account on GitHub and authorize the App. Run `zae-tunnel auth whoami` and `zae-tunnel list`. Registration, service changes and sessions use the usual CLI commands. Node reports and deregistration use their existing IAM identity.
+
+Only the issuer exchanges GitHub's code using the configured App's client secret and upstream PKCE verifier. GitHub's expiring user credential stays in the issuer's AWS account. The issuer gives the native listener a separate 60-second single-use code bound to its loopback URL and PKCE challenge. The random state includes the broker origin the client selected. A different broker cannot request this deployment's audience while preserving the state that client accepts. The client verifies the signature and its exact audience before keeping the broker sign-in. [GitHub App user authorization](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), [HTTP API JWT authorizers](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html)
+
+At login and every token renewal, the issuer reads the authenticated GitHub account and checks that at least one configured team in the organization reports active membership. GitHub includes inherited membership through child teams. Pending membership, denied access, rate limits and provider failures yield no new token. The JWT subject uses the immutable numeric GitHub account ID. An issued broker token lasts at most three minutes. A previously granted tunnel stream can continue until its grant expires, including a grant obtained during that three-minute window. Set `grantLife` for the required cutoff. [GitHub team membership](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user)
+
+**Client support.** The CLI and Rust native sign-in support interactive GitHub login. Python and the Node example can reuse a CLI sign-in, and clients that supply their own token can pass a current broker JWT. Browser `PageSignIn` and older CLIs cannot start this native flow. The GitHub mode rejects `pageRedirects` and `signInLife`. Sign in again when GitHub's access token expires, normally after eight hours. Saved listeners also need that sign-in. Logging out deletes the broker's refresh record and leaves the person's github.com browser session active.
 
 ### `pageRedirects`
 

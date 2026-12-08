@@ -1502,3 +1502,56 @@ function unixMode(zip, name) {
   assert.equal(zip.readUInt8(entry + 5), 3);
   return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
 }
+
+test("GitHub deploys its own issuer and scopes every tunnel operation without Cognito", () => {
+  const { resources, broker } = deployment({
+    props: {
+      githubApp: { organization: "zeroae", teams: ["staff", "operators"] },
+    },
+  });
+  assert.ok(broker.githubCallbackUrl);
+  assert.doesNotMatch(JSON.stringify(resources), /cognito/i);
+  const auth = only(resources, "AWS::ApiGatewayV2::Authorizer");
+  assert.equal(auth.AuthorizerType, "JWT");
+  assert.equal(auth.JwtConfiguration.Audience.length, 1);
+  const bridge = only(resources, "AWS::Lambda::Function", /GitHubSignIn/);
+  assert.equal(
+    bridge.Environment.Variables.SECRET_ID,
+    "zae-tunnel-test/github-app",
+  );
+  assert.equal(bridge.Environment.Variables.ORGANIZATION, "zeroae");
+  assert.equal(bridge.Environment.Variables.TEAMS, "staff operators");
+  assert.equal(bridge.Environment.Variables.CLIENT_ID, "zae-tunnel-native");
+  assert.ok(!JSON.stringify(bridge.Environment).includes("client_secret"));
+  assert.equal(only(resources, "AWS::Lambda::Url").AuthType, "NONE");
+  for (const route of all(resources, "AWS::ApiGatewayV2::Route")) {
+    if (route.RouteKey.endsWith("/{proxy+}")) {
+      assert.equal(route.AuthorizationType, "JWT");
+      assert.equal(route.AuthorizationScopes.length, 1);
+    } else if (route.RouteKey.startsWith("POST "))
+      assert.equal(route.AuthorizationType, "AWS_IAM");
+    else assert.match(route.RouteKey, /^GET \/\.well-known\//);
+  }
+  const githubRole = only(resources, "AWS::IAM::Role", /GitHubRole/);
+  const grants = policies(resources, githubRole);
+  assert.ok(
+    grants.some(
+      (grant) =>
+        grant.Action === "secretsmanager:GetSecretValue" &&
+        grant.Resource.endsWith("zae-tunnel-test/github-app-??????"),
+    ),
+  );
+  assert.doesNotMatch(
+    JSON.stringify(grants),
+    /ssm:|SigningKey\.Arn|\{Table\.Arn/,
+  );
+});
+test("GitHub needs an organization and a nonempty allowlist of literal team slugs", () => {
+  for (const githubApp of [
+    { organization: "acme", teams: [] },
+    { organization: "x/y", teams: ["staff"] },
+    { organization: "acme", teams: [".."] },
+  ]) {
+    assert.throws(() => deployment({ props: { githubApp } }), /githubApp/);
+  }
+});
