@@ -5,7 +5,8 @@ on:
     branches: [main]
 
 # One at a time. A deploy under way is never cancelled; of those that wait, only the
-# newest is kept, and it holds what the others would have deployed.
+# newest is kept, and it holds what the others would have deployed. A release's deploy
+# of the test deployment shares the group (release.yml, `test-deployment`).
 concurrency:
   group: deploy-test
   cancel-in-progress: false
