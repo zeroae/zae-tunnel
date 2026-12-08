@@ -200,3 +200,31 @@ test("the configuration reference names every environment variable of the top he
   );
   assert.deepEqual(named.toSorted(), variables.toSorted());
 });
+
+test("every page of the navigation has a row in the home page's table", () => {
+  // The navigation's pages, at any depth, each as `Title: file.md` in mkdocs.yml.
+  const flatten = (entries) =>
+    entries.flatMap((entry) =>
+      Object.values(entry).flatMap((value) =>
+        Array.isArray(value) ? flatten(value) : [value],
+      ),
+    );
+  const pages = flatten(parse(read("mkdocs.yml")).nav).filter(
+    (page) => page !== "index.md",
+  );
+  assert.ok(pages.length > 0, "the navigation names no page");
+
+  // Each row of the table under "Where to start" links to one page, in its last cell.
+  const section = read("docs/index.md")
+    .split(/^## /m)
+    .find((part) => part.startsWith("Where to start\n"));
+  assert.ok(section, "the home page has no section Where to start");
+  const rows = [
+    ...section.matchAll(/^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/gm),
+  ].map(([, link]) => link);
+  assert.deepEqual(
+    pages.filter((page) => !rows.includes(page)),
+    [],
+    "a page of the navigation has no row in the home page's table",
+  );
+});

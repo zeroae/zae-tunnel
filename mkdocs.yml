@@ -47,6 +47,7 @@ nav:
       - Construct: reference/construct.md
       - Configuration: reference/config.md
       - Errors: reference/errors.md
+      - Tested platforms: reference/support.md
   - Develop and release: develop.md
 
 plugins:
