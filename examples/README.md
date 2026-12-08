@@ -1,6 +1,6 @@
 # Examples
 
-The test app a device runs and the examples of each client. An npm example is a member of the pnpm workspace.
+The test app a device runs, the examples of each client, and a CDK app that deploys a broker. An npm example is a member of the pnpm workspace.
 
 ## The test app
 
@@ -239,3 +239,15 @@ refused: service unknown
 ```
 
 `run.mjs` serves the page at `http://localhost:8080` and opens it in Chromium. Any server that serves `index.html`, `main.mjs` and the package's `dist` as `zae-tunnel/` beside them does the same, for a browser of your own. `node examples/browser/bundle.mjs <FOLDER>` puts all of it, with Playwright's library, in `<FOLDER>/browser-example`, which runs with nothing installed but Chromium: the run after each merge takes it from the job that built the programs.
+
+## CDK
+
+`cdk/` is a CDK app that deploys a broker with the construct, [`@zeroae/zae-tunnel-cdk`](../packages/zae-tunnel-cdk), as the handbook's operating page shows. Each file is an app of its own, with the same stack, `zae-tunnel-home`, and the same deployment's id, `home`: `home.ts` with no settings, which `cdk.json` names; `page-origins.ts` with a page's `pageRedirects` and `pageOrigins`; and `iam-names.ts` with `roleNameFormat`, `policyNameFormat` and `permissionsBoundary`. The operating page and the construct's package page show their code, and a test holds each block to its file.
+
+Its test synthesises each app as `cdk synth` runs it, with no AWS, on every pull request; nothing deploys them. With the construct built:
+
+```bash
+pnpm install && pnpm --filter @zeroae/zae-tunnel-cdk build
+pnpm --filter @zeroae/zae-tunnel-cdk-example cdk synth                      # home.ts
+pnpm --filter @zeroae/zae-tunnel-cdk-example cdk synth --app "node iam-names.ts"
+```
