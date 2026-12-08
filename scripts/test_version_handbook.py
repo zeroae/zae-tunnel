@@ -232,7 +232,7 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
 class ThePushWritesOnlyTheBranch(unittest.TestCase):
     def test_a_bundle_whose_gh_pages_is_a_tag(self):
         # The push job's token writes gh-pages and nothing else, whatever the archive
-        # job, which runs the checkout's code, put in the bundle (ADR 0008).
+        # job, which runs the checkout's code, put in the bundle (ADR 0009, decision 1).
         folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
         self.addCleanup(shutil.rmtree, folder)
         archive = Archive(folder)
