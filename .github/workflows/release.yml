@@ -43,7 +43,9 @@ jobs:
   # the full list on Linux, and the short subset on Windows and macOS (docs/develop.md,
   # "Release"). One after another, since they share the test user and its
   # tunnels, and a third run queued in one concurrency group would cancel the second.
-  # Windows and macOS run on GitHub-hosted runners (examples.yml).
+  # None shares a group with main's runs, and each gives way to another run's tunnel for
+  # as long as that run can take (examples.yml). Windows and macOS run on GitHub-hosted
+  # runners (examples.yml).
   examples-linux:
     needs: checks
     uses: ./.github/workflows/examples.yml

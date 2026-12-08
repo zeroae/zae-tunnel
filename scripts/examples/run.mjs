@@ -18,8 +18,9 @@
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
 //    waits for another run that goes on: runs share the test user (`makeRoom`). A
-//    release's run (`--release`) waits as long as that run can take, since no
-//    concurrency group holds it apart from `main`'s (./full.mjs, `RELEASE_GIVE_WAY`);
+//    release's run (`--release`) waits as long as that run can take, since it shares
+//    no concurrency group with `main`'s runs (.github/workflows/examples.yml, and
+//    `RELEASE_GIVE_WAY` in ./full.mjs);
 // 3. registers a fresh tunnel, with the agent as an ordinary process here, and adds
 //    services at the test app's parts;
 // 4. runs the Rust example's short subset; the Python example (examples/python), which

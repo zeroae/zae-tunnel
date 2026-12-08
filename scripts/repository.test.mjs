@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
-import { FULL_LIST, LONGEST_RUN } from "./examples/full.mjs";
+import { FULL_LIST, LONGEST_RUN, RELEASE_GIVE_WAY } from "./examples/full.mjs";
 import { GIVE_WAY } from "./examples/parts.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -479,6 +479,61 @@ const examplesRun = () => parse(read(".github/workflows/examples.yml"));
 const steps = (job) =>
   job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
 
+/**
+ * What a workflow's `${{ }}` expression comes to in a run: `github` and `inputs` as GitHub
+ * gives them. It reads the operators the examples' workflow uses: `==`, `!=`, `&&`, `||`,
+ * parentheses, `startsWith` and literals, whose `&&` and `||` give an operand, as GitHub's
+ * do. Anything else fails.
+ */
+function judge(template, { github, inputs = {} }) {
+  const expression = /^\$\{\{\s*(.*?)\s*\}\}$/.exec(template)?.[1];
+  assert.ok(expression, `not one expression: ${template}`);
+  const words = expression
+    .replace(/'[^']*'/g, "")
+    .match(/[A-Za-z_][\w.-]*/g)
+    ?.filter((word) => !/^(github|inputs)\.[\w-]+$|^startsWith$/.test(word));
+  assert.deepEqual(words ?? [], [], `cannot judge ${expression}`);
+  const js = expression.replace(/([=!])=/g, "$1==");
+  const startsWith = (text, start) =>
+    String(text).toLowerCase().startsWith(String(start).toLowerCase());
+  return new Function("github", "inputs", "startsWith", `return (${js});`)(
+    github,
+    inputs,
+    startsWith,
+  );
+}
+
+/** The runs of the examples' workflow that `main` starts: after a deploy, by hand, every week. */
+const MAIN_RUNS = [
+  {
+    event_name: "workflow_dispatch",
+    inputs: { system: "linux", list: "subset" },
+  },
+  {
+    event_name: "workflow_dispatch",
+    inputs: { system: "macos", list: "subset" },
+  },
+  {
+    event_name: "workflow_dispatch",
+    inputs: { system: "linux", list: "full" },
+  },
+  { event_name: "schedule", inputs: {} },
+].map(({ event_name, inputs }, index) => ({
+  github: { ref: "refs/heads/main", event_name, run_id: `${100 + index}` },
+  inputs,
+}));
+
+/** A release's calls of the examples' workflow, which its tag's push started, in run `run`. */
+const releaseCalls = (run, tag = "v1.2.3") =>
+  [
+    { system: "linux", list: "full" },
+    { system: "windows", list: "subset" },
+    { system: "macos", list: "subset" },
+  ].map((inputs) => ({
+    github: { ref: `refs/tags/${tag}`, event_name: "push", run_id: run },
+    inputs,
+  }));
+
 test("Deploy builds infra and the CDK package it synthesizes", () => {
   const builds = steps(deployTest().jobs.build).filter((step) =>
     /^pnpm .*\bbuild$/.test(step),
@@ -593,11 +648,16 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   // and 20 minutes to set up and tear down, so that a slow check fails before GitHub
   // cuts off the teardown. A tunnel older than the job is one that a run left. The short subset has 30, for
   // the browser example's 100 MB each way and its Chromium.
-  const [, full] = /&& (\d+) \|\| 30 \}\}$/.exec(jobs.run["timeout-minutes"]);
-  assert.equal(
-    jobs.run["timeout-minutes"],
-    `\${{ (github.event_name == 'schedule' || inputs.list == 'full') && ${full} || 30 }}`,
-  );
+  const minutesOf = (run) => judge(jobs.run["timeout-minutes"], run);
+  const full = minutesOf(MAIN_RUNS.at(-1));
+  for (const run of MAIN_RUNS)
+    assert.equal(
+      minutesOf(run),
+      run.github.event_name === "schedule" || run.inputs.list === "full"
+        ? full
+        : 30,
+      JSON.stringify(run),
+    );
   const sum = (checks) =>
     checks.reduce((total, { minutes }) => total + minutes, 0);
   const behind = FULL_LIST.filter((check) => check.background);
@@ -615,12 +675,20 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
     );
   assert.equal(LONGEST_RUN, Number(full) * 60_000);
   assert.deepEqual(permissions, { contents: "read" });
-  // One that waits gives way to a newer one; none that runs is cut off.
-  assert.deepEqual(concurrency, {
-    group:
-      "${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'examples' || github.run_id }}",
-    "cancel-in-progress": false,
-  });
+  // Main's runs, one at a time: one that waits gives way to a newer one; none that runs
+  // is cut off. A branch's build runs by itself.
+  assert.equal(concurrency["cancel-in-progress"], false);
+  for (const run of MAIN_RUNS)
+    assert.equal(
+      judge(concurrency.group, run),
+      "examples",
+      JSON.stringify(run),
+    );
+  const branch = { ref: "refs/heads/work", event_name: "workflow_dispatch" };
+  assert.equal(
+    judge(concurrency.group, { github: { ...branch, run_id: "7" } }),
+    "7",
+  );
   assert.equal(defaults.run.shell, "bash");
   assert.deepEqual(Object.keys(jobs), ["build", "run"]);
   assert.doesNotMatch(jobs.run["runs-on"], /spot/);
@@ -650,11 +718,10 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
   assert.equal(
     steps(run).at(-1),
     [
-      'if [[ "$LIST" == full ]]; then',
-      '  node scripts/examples/run.mjs --full "$RUNNER_TEMP/examples"',
-      "else",
-      '  node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
-      "fi",
+      "options=()",
+      'if [[ "$LIST" == full ]]; then options+=(--full); fi',
+      'if [[ "$RELEASE" == true ]]; then options+=(--release); fi',
+      'node scripts/examples/run.mjs "${options[@]}" "$RUNNER_TEMP/examples"',
       "",
     ].join("\n"),
   );
@@ -1365,7 +1432,7 @@ test("before anything is published or deployed, the full list passes on Linux an
 
   // The examples' workflow is the one a deploy to main starts, called with its inputs,
   // and it runs against the test deployment on a release's tag as on main.
-  const { on, concurrency, jobs: examples } = examplesRun();
+  const { on, jobs: examples } = examplesRun();
   assert.deepEqual(on.workflow_call.inputs, {
     system: {
       description: "The system it runs on: linux, windows or macos",
@@ -1385,9 +1452,83 @@ test("before anything is published or deployed, the full list passes on Linux an
     examples.run.if,
     "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')",
   );
+});
+
+test("a release's call of the examples is never cancelled by a run of main's, and gives way to another run for as long as that run can take", (t) => {
+  const { concurrency, jobs } = examplesRun();
+
+  // GitHub cancels the run that waits in a group when another queues in it: no run of
+  // main's is ever in a group of a release's call. A release's calls run one after
+  // another (release.yml), and two releases hold each other apart by the test user's
+  // tunnels alone.
+  const groupsOfMain = new Set(
+    MAIN_RUNS.map((run) => judge(concurrency.group, run)),
+  );
+  const calls = [...releaseCalls("201"), ...releaseCalls("202", "v1.2.4")];
+  for (const call of calls)
+    assert.ok(
+      !groupsOfMain.has(judge(concurrency.group, call)),
+      JSON.stringify(call),
+    );
+  assert.notEqual(
+    judge(concurrency.group, calls[0]),
+    judge(concurrency.group, calls[3]),
+  );
+
+  // Its run gives way for as long as another run can take (scripts/examples/full.mjs),
+  // within its job's time: the list's own, which holds a run of main's (see the test
+  // of the examples' run above), and that give-way beside it.
+  const step = jobs.run.steps.at(-1);
+  const minutesOf = (run) => judge(jobs.run["timeout-minutes"], run);
+  const listMinutes = { full: minutesOf(MAIN_RUNS.at(-1)), subset: 30 };
+  for (const call of calls) {
+    assert.equal(
+      minutesOf(call),
+      listMinutes[call.inputs.list] + RELEASE_GIVE_WAY / 60_000,
+      JSON.stringify(call),
+    );
+  }
+
+  // `--release` on a release's run, of either list, and on no run of main's. `node` is a
+  // stand-in that prints what it was given.
+  const bin = mkdtempSync(join(tmpdir(), "zae-tunnel-examples-run-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  writeFileSync(join(bin, "node"), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+  const argumentsOf = (run, list) => {
+    const env = Object.fromEntries(
+      Object.entries(step.env ?? {}).map(([name, value]) => [
+        name,
+        String(judge(value, run)),
+      ]),
+    );
+    const bash = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        LIST: list,
+        ...env,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(bash.status, 0, bash.stderr);
+    return bash.stdout;
+  };
+  const [linux, windows] = releaseCalls("201");
   assert.equal(
-    concurrency.group,
-    "${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'examples' || github.run_id }}",
+    argumentsOf(linux, "full"),
+    "scripts/examples/run.mjs --full --release /runner/examples\n",
+  );
+  assert.equal(
+    argumentsOf(windows, "subset"),
+    "scripts/examples/run.mjs --release /runner/examples\n",
+  );
+  assert.equal(
+    argumentsOf(MAIN_RUNS[0], "subset"),
+    "scripts/examples/run.mjs /runner/examples\n",
+  );
+  assert.equal(
+    argumentsOf(MAIN_RUNS.at(-1), "full"),
+    "scripts/examples/run.mjs --full /runner/examples\n",
   );
 });
 
