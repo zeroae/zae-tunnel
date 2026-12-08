@@ -41,6 +41,7 @@ nav:
   - Use the command line: command-line.md
   - Write a client: client.md
   - Self-host and operate: operate.md
+  - Architecture and trust: architecture.md
   - Reference:
       - Commands: reference/cli.md
       - Construct: reference/construct.md

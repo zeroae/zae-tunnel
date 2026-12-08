@@ -19,6 +19,7 @@ The dashed lines carry sign-in and grants. The client signs a person in with the
 | Work with tunnels day to day, at either end | [Use the command line](command-line.md)         |
 | Reach a tunnel from code or a page          | [Write a client](client.md)                     |
 | Run a deployment                            | [Self-host and operate](operate.md)             |
+| Decide whether to trust it                  | [Architecture and trust](architecture.md)       |
 | Look up a command or an option              | [Reference: commands](reference/cli.md)         |
 | Look up a setting of the construct          | [Reference: construct](reference/construct.md)  |
 | Look up a file or an environment variable   | [Reference: configuration](reference/config.md) |
