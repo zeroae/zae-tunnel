@@ -12,6 +12,8 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CLOCK_SKEW,
+  GIVE_WAY,
   holdRecord,
   publicKeyOf,
   speedProblems,
@@ -45,6 +47,16 @@ const minutes = (count) => count * 60_000;
  * left by one that stopped mid-way.
  */
 export const LONGEST_RUN = minutes(130);
+
+/**
+ * How long a release's run gives way to another run's tunnel: as long as that run can
+ * take, so that a release fails only on a tunnel that no run will remove (#91). A tunnel
+ * that a run named on a clock ahead by `CLOCK_SKEW` is that much older than it looks,
+ * and `makeRoom` removes it once it is older than `LONGEST_RUN` by a listing after the
+ * moment it reaches it: a minute covers the listing, which comes every 30 seconds.
+ * examples.yml's run job has this time beside its list's (scripts/repository.test.mjs).
+ */
+export const RELEASE_GIVE_WAY = LONGEST_RUN + CLOCK_SKEW + minutes(1);
 
 /**
  * The full list, in the order it runs. `minutes` is how long a check may take: past it,
@@ -155,18 +167,20 @@ export const FULL_LIST = [
 ];
 
 const USAGE =
-  "usage: node scripts/examples/run.mjs [--full [--only <check>,...] [--enforce-speed]] <folder of the programs>";
+  "usage: node scripts/examples/run.mjs [--full [--only <check>,...] [--enforce-speed]] [--release] <folder of the programs>";
 
 /** The run's options, from its arguments. */
 export function options(argv) {
   let full = false;
   let enforceSpeed = false;
+  let release = false;
   let only;
   let folder;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--full") full = true;
     else if (argument === "--enforce-speed") enforceSpeed = true;
+    else if (argument === "--release") release = true;
     else if (argument === "--only" && index + 1 < argv.length) {
       index += 1;
       only = argv[index].split(",");
@@ -185,7 +199,8 @@ export function options(argv) {
         `no check ${name}: the full list has ${known.join(", ")}`,
       );
   }
-  return { folder, full, enforceSpeed, only };
+  const giveWay = release ? RELEASE_GIVE_WAY : GIVE_WAY;
+  return { folder, full, enforceSpeed, only, giveWay };
 }
 
 /** The checks of the full list that `only` names, in the list's order, or all. */

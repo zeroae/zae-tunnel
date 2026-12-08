@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -15,7 +16,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
-import { FULL_LIST, LONGEST_RUN } from "./examples/full.mjs";
+import { FULL_LIST, LONGEST_RUN, RELEASE_GIVE_WAY } from "./examples/full.mjs";
 import { GIVE_WAY } from "./examples/parts.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -446,13 +447,18 @@ test("no check on a pull request can hold a credential", () => {
   }
 });
 
-const uses = (job) => job.steps.flatMap(({ uses }) => uses ?? []);
+const uses = (job) => (job.steps ?? []).flatMap(({ uses }) => uses ?? []);
 
-test("every action a workflow uses is pinned by its commit", () => {
+test("every action a workflow uses is pinned by its commit, and every workflow a job calls is one of ours", () => {
   for (const name of workflows) {
     const { jobs } = parse(read(`.github/workflows/${name}`));
     for (const action of Object.values(jobs).flatMap(uses)) {
       assert.match(action, /^[\w./-]+@[0-9a-f]{40}$/, name);
+    }
+    // A workflow of ours, at the caller's own commit.
+    for (const job of Object.values(jobs).filter((job) => job.uses)) {
+      assert.match(job.uses, /^\.\/\.github\/workflows\/[\w-]+\.yml$/, name);
+      assert.equal(job.steps, undefined, name);
     }
   }
 });
@@ -472,6 +478,61 @@ test("the test deployment is deployed by a push to main and nothing else", () =>
 const examplesRun = () => parse(read(".github/workflows/examples.yml"));
 const steps = (job) =>
   job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
+
+/**
+ * What a workflow's `${{ }}` expression comes to in a run: `github` and `inputs` as GitHub
+ * gives them. It reads the operators the examples' workflow uses: `==`, `!=`, `&&`, `||`,
+ * parentheses, `startsWith` and literals, whose `&&` and `||` give an operand, as GitHub's
+ * do. Anything else fails.
+ */
+function judge(template, { github, inputs = {} }) {
+  const expression = /^\$\{\{\s*(.*?)\s*\}\}$/.exec(template)?.[1];
+  assert.ok(expression, `not one expression: ${template}`);
+  const words = expression
+    .replace(/'[^']*'/g, "")
+    .match(/[A-Za-z_][\w.-]*/g)
+    ?.filter((word) => !/^(github|inputs)\.[\w-]+$|^startsWith$/.test(word));
+  assert.deepEqual(words ?? [], [], `cannot judge ${expression}`);
+  const js = expression.replace(/([=!])=/g, "$1==");
+  const startsWith = (text, start) =>
+    String(text).toLowerCase().startsWith(String(start).toLowerCase());
+  return new Function("github", "inputs", "startsWith", `return (${js});`)(
+    github,
+    inputs,
+    startsWith,
+  );
+}
+
+/** The runs of the examples' workflow that `main` starts: after a deploy, by hand, every week. */
+const MAIN_RUNS = [
+  {
+    event_name: "workflow_dispatch",
+    inputs: { system: "linux", list: "subset" },
+  },
+  {
+    event_name: "workflow_dispatch",
+    inputs: { system: "macos", list: "subset" },
+  },
+  {
+    event_name: "workflow_dispatch",
+    inputs: { system: "linux", list: "full" },
+  },
+  { event_name: "schedule", inputs: {} },
+].map(({ event_name, inputs }, index) => ({
+  github: { ref: "refs/heads/main", event_name, run_id: `${100 + index}` },
+  inputs,
+}));
+
+/** A release's calls of the examples' workflow, which its tag's push started, in run `run`. */
+const releaseCalls = (run, tag = "v1.2.3") =>
+  [
+    { system: "linux", list: "full" },
+    { system: "windows", list: "subset" },
+    { system: "macos", list: "subset" },
+  ].map((inputs) => ({
+    github: { ref: `refs/tags/${tag}`, event_name: "push", run_id: run },
+    inputs,
+  }));
 
 test("Deploy builds infra and the CDK package it synthesizes", () => {
   const builds = steps(deployTest().jobs.build).filter((step) =>
@@ -550,8 +611,12 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   const { on, permissions, concurrency, defaults, env, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
-  // another workflow. And the full list's, every week.
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch", "schedule"]);
+  // another workflow. And the full list's, every week, and a release's calls.
+  assert.deepEqual(Object.keys(on), [
+    "workflow_dispatch",
+    "schedule",
+    "workflow_call",
+  ]);
   const { system, list } = on.workflow_dispatch.inputs;
   assert.deepEqual(system.options, ["linux", "windows", "macos"]);
   assert.equal(system.default, "linux");
@@ -583,11 +648,16 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   // and 20 minutes to set up and tear down, so that a slow check fails before GitHub
   // cuts off the teardown. A tunnel older than the job is one that a run left. The short subset has 30, for
   // the browser example's 100 MB each way and its Chromium.
-  const [, full] = /&& (\d+) \|\| 30 \}\}$/.exec(jobs.run["timeout-minutes"]);
-  assert.equal(
-    jobs.run["timeout-minutes"],
-    `\${{ (github.event_name == 'schedule' || inputs.list == 'full') && ${full} || 30 }}`,
-  );
+  const minutesOf = (run) => judge(jobs.run["timeout-minutes"], run);
+  const full = minutesOf(MAIN_RUNS.at(-1));
+  for (const run of MAIN_RUNS)
+    assert.equal(
+      minutesOf(run),
+      run.github.event_name === "schedule" || run.inputs.list === "full"
+        ? full
+        : 30,
+      JSON.stringify(run),
+    );
   const sum = (checks) =>
     checks.reduce((total, { minutes }) => total + minutes, 0);
   const behind = FULL_LIST.filter((check) => check.background);
@@ -605,12 +675,20 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
     );
   assert.equal(LONGEST_RUN, Number(full) * 60_000);
   assert.deepEqual(permissions, { contents: "read" });
-  // One that waits gives way to a newer one; none that runs is cut off.
-  assert.deepEqual(concurrency, {
-    group:
-      "${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}",
-    "cancel-in-progress": false,
-  });
+  // Main's runs, one at a time: one that waits gives way to a newer one; none that runs
+  // is cut off. A branch's build runs by itself.
+  assert.equal(concurrency["cancel-in-progress"], false);
+  for (const run of MAIN_RUNS)
+    assert.equal(
+      judge(concurrency.group, run),
+      "examples",
+      JSON.stringify(run),
+    );
+  const branch = { ref: "refs/heads/work", event_name: "workflow_dispatch" };
+  assert.equal(
+    judge(concurrency.group, { github: { ...branch, run_id: "7" } }),
+    "7",
+  );
   assert.equal(defaults.run.shell, "bash");
   assert.deepEqual(Object.keys(jobs), ["build", "run"]);
   assert.doesNotMatch(jobs.run["runs-on"], /spot/);
@@ -625,7 +703,10 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
     /\bsecrets\b|configure-aws-credentials|id-token/i,
   );
   assert.equal(run.needs, "build");
-  assert.equal(run.if, "github.ref == 'refs/heads/main'");
+  assert.equal(
+    run.if,
+    "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')",
+  );
   assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
   // With an environment its token's subject is not the one the role lets in.
   assert.equal(run.environment, undefined);
@@ -637,11 +718,10 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
   assert.equal(
     steps(run).at(-1),
     [
-      'if [[ "$LIST" == full ]]; then',
-      '  node scripts/examples/run.mjs --full "$RUNNER_TEMP/examples"',
-      "else",
-      '  node scripts/examples/run.mjs "$RUNNER_TEMP/examples"',
-      "fi",
+      "options=()",
+      'if [[ "$LIST" == full ]]; then options+=(--full); fi',
+      'if [[ "$RELEASE" == true ]]; then options+=(--release); fi',
+      'node scripts/examples/run.mjs "${options[@]}" "$RUNNER_TEMP/examples"',
       "",
     ].join("\n"),
   );
@@ -654,6 +734,26 @@ test("the examples' run builds with no token, and holds AWS's credentials only f
     uses?.startsWith("aws-actions/configure-aws-credentials@"),
   ).with;
   assert.equal(signIn["role-to-assume"], "${{ steps.role.outputs.arn }}");
+});
+
+test("the run's AWS credentials last as long as its job, and no longer", () => {
+  const { run } = examplesRun().jobs;
+  const signIn = run.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  ).with;
+
+  // A release's run calls AWS after it has given way, which may take longer than the
+  // hour a role's session has by default. The role allows the longest job: 266 minutes,
+  // the release's full list (infra/test/deployments.test.mjs holds the role to it).
+  const runs = [...MAIN_RUNS, ...releaseCalls("201")];
+  const minutes = runs.map((each) => judge(run["timeout-minutes"], each));
+  for (const [index, each] of runs.entries())
+    assert.equal(
+      judge(signIn["role-duration-seconds"], each),
+      minutes[index] * 60,
+      JSON.stringify(each),
+    );
+  assert.equal(Math.max(...minutes), 266);
 });
 
 test("the full list installs no browser, since none of its checks opens one", () => {
@@ -820,7 +920,7 @@ test("a pull request runs the Python package's tests", () => {
 
   assert.ok("pull_request" in on);
   const steps = Object.values(jobs).flatMap((job) =>
-    job.steps.flatMap(({ run }) => run ?? []),
+    (job.steps ?? []).flatMap(({ run }) => run ?? []),
   );
   assert.ok(steps.includes("scripts/test-python.sh"), "no job runs them");
 });
@@ -1126,4 +1226,745 @@ test("the examples archive contains the programs each list runs", (t) => {
         : [...files, ...packages.map((name) => `${name}/`)],
     );
   }
+});
+
+// The release (#91): a `v*` tag of the declared version releases everything at it.
+const release = () => parse(read(".github/workflows/release.yml"));
+
+// The jobs that a job of a workflow waits for, however far back.
+function before(jobs, name) {
+  const needs = [jobs[name].needs ?? []].flat();
+  return new Set([
+    ...needs,
+    ...needs.flatMap((need) => [...before(jobs, need)]),
+  ]);
+}
+
+test("a v* tag of the declared version starts the release, and another tag stops it", (t) => {
+  const { on, jobs } = release();
+  assert.deepEqual(on, { push: { tags: ["v*"] } });
+
+  const step = jobs.version.steps.find(({ run }) =>
+    run?.startsWith("scripts/ci/release-version.sh"),
+  );
+  assert.equal(step.run, 'scripts/ci/release-version.sh "$GITHUB_REF_NAME"');
+  assert.equal(
+    jobs.version.outputs.version,
+    "${{ steps.version.outputs.version }}",
+  );
+  assert.equal(step.id, "version");
+  // Nothing starts before the tag is checked.
+  for (const name of Object.keys(jobs).filter((name) => name !== "version")) {
+    assert.ok(before(jobs, name).has("version"), name);
+  }
+
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-version-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const check = (tag) => {
+    const output = join(folder, "output");
+    writeFileSync(output, "");
+    const bash = spawnSync(join(root, "scripts/ci/release-version.sh"), [tag], {
+      cwd: root,
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+      encoding: "utf8",
+    });
+    return { ...bash, written: readFileSync(output, "utf8") };
+  };
+  const matching = check(`v${declaredVersion}`);
+  assert.equal(matching.status, 0, matching.stderr);
+  assert.equal(matching.written, `version=${declaredVersion}\n`);
+  for (const tag of [
+    "v9.9.9",
+    declaredVersion,
+    `v${declaredVersion}-rc.1`,
+    `v${declaredVersion}.1`,
+    `vv${declaredVersion}`,
+  ]) {
+    const mismatch = check(tag);
+    assert.equal(mismatch.status, 1, tag);
+    assert.match(
+      mismatch.stdout,
+      new RegExp(
+        `^::error::.*${tag.replaceAll(".", "\\.")}.*${declaredVersion.replaceAll(".", "\\.")}`,
+      ),
+    );
+    assert.equal(mismatch.written, "", tag);
+  }
+});
+
+const releaseBuild = () => parse(read(".github/workflows/release-build.yml"));
+// The platforms of the program and the wheel (spec #51, decision 79).
+const PLATFORMS = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+];
+
+test("the release builds the program and the Python wheel for four platforms, and the npm packages with the broker's Lambda built for arm64", () => {
+  const { build } = release().jobs;
+  assert.equal(build.uses, "./.github/workflows/release-build.yml");
+  assert.equal(build.needs, "version");
+  assert.equal(build.with.call, "release");
+  assert.deepEqual(JSON.parse(build.with.targets), PLATFORMS);
+
+  const { on, permissions, jobs } = releaseBuild();
+  assert.deepEqual(Object.keys(on), ["workflow_call"]);
+  assert.deepEqual(Object.keys(on.workflow_call.inputs), ["call", "targets"]);
+  assert.deepEqual(permissions, { contents: "read" });
+
+  // Each platform on a machine of its own kind, which builds for itself.
+  const { program, packages } = jobs;
+  assert.equal(
+    program.strategy.matrix.target,
+    "${{ fromJSON(inputs.targets) }}",
+  );
+  assert.equal(program.strategy["fail-fast"], false);
+  for (const [target, machine] of [
+    ["x86_64-pc-windows-msvc", "'windows-latest'"],
+    ["aarch64-apple-darwin", "'macos-latest'"],
+  ]) {
+    const kind = target.split("-")[1] === "pc" ? "windows" : "apple";
+    assert.ok(
+      program["runs-on"].startsWith("${{ ") &&
+        program["runs-on"].includes(
+          `contains(matrix.target, '${kind}') && ${machine}`,
+        ),
+      target,
+    );
+  }
+  // Linux on our runners, x64 or arm64 as the target is, with the call in the job's
+  // label, since two calls in one run would otherwise give two jobs one label.
+  assert.match(
+    program["runs-on"],
+    /"\{3\}","ci-job-\{0\}-\{1\}-program-\{2\}-\{4\}"\]', github\.run_id, github\.run_attempt, strategy\.job-index, startsWith\(matrix\.target, 'x86_64'\) && 'x64' \|\| 'arm64', inputs\.call\)\)/,
+  );
+  const built = program.steps.find(({ run }) =>
+    run?.startsWith("scripts/ci/release-program.sh"),
+  );
+  assert.equal(
+    built.run,
+    'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"',
+  );
+  assert.deepEqual(built.env, { TARGET: "${{ matrix.target }}" });
+  const kept = (job) =>
+    job.steps
+      .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with);
+  assert.deepEqual(kept(program), [
+    {
+      name: "${{ inputs.call }}-program-${{ matrix.target }}",
+      path: "${{ runner.temp }}/release/",
+      "if-no-files-found": "error",
+    },
+  ]);
+
+  // The two npm packages, packed with the declared version, and the real deployment's
+  // assembly from the same build of the broker's Lambda, on arm64 Linux, which builds
+  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
+  assert.match(
+    packages["runs-on"],
+    /"arm64","ci-job-\{0\}-\{1\}-packages-\{2\}-\{3\}"\]'.*inputs\.call\)\)/,
+  );
+  const runs = packages.steps.flatMap(({ run }) => run ?? []);
+  const synth = runs.indexOf(
+    "pnpm --filter ./infra run cdk synth zae-tunnel-real --quiet",
+  );
+  const pack = runs.indexOf(
+    'pnpm --filter @zeroae/zae-tunnel --filter @zeroae/zae-tunnel-cdk pack --pack-destination "$RUNNER_TEMP/npm"',
+  );
+  assert.ok(
+    runs.indexOf("pnpm --filter '@zeroae/zae-tunnel-infra...' run build") <
+      synth,
+  );
+  assert.ok(
+    synth !== -1 && synth < pack,
+    "no synth of the real deployment before the packing",
+  );
+  assert.deepEqual(kept(packages), [
+    {
+      name: "${{ inputs.call }}-npm",
+      path: "${{ runner.temp }}/npm/",
+      "if-no-files-found": "error",
+    },
+    {
+      name: "${{ inputs.call }}-assembly",
+      path: "infra/cdk.out\npackages/zae-tunnel-cdk/dist/broker.zip\n",
+      "if-no-files-found": "error",
+    },
+  ]);
+});
+
+test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in checks.on);
+  const dryRun = checks.jobs["release-build"];
+  assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
+  assert.equal(dryRun.with.call, "dry-run");
+  // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
+  // pull request (#180). The release builds them.
+  assert.deepEqual(
+    JSON.parse(dryRun.with.targets),
+    PLATFORMS.filter((target) => target.includes("-linux-")),
+  );
+  // Whatever calls the build may hold no credential, as a pull request's checks do.
+  const callers = callersOf("release-build.yml").map(
+    (text) => parse(text).name,
+  );
+  assert.deepEqual(callers.sort(), ["Checks", "Release"]);
+  assert.deepEqual(
+    credentialProblems(
+      read(".github/workflows/release-build.yml"),
+      callersOf("release-build.yml"),
+    ),
+    [],
+  );
+});
+
+// The jobs of the release that publish or deploy.
+const OUTWARD = ["deploy", "github-release", "npm", "handbook"];
+
+test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, one run at a time", () => {
+  const { jobs } = release();
+  const runs = [
+    ["examples-linux", "linux", "full", "checks"],
+    ["examples-windows", "windows", "subset", "examples-linux"],
+    ["examples-macos", "macos", "subset", "examples-windows"],
+  ];
+  for (const [name, system, list, after] of runs) {
+    const job = jobs[name];
+    assert.equal(job.uses, "./.github/workflows/examples.yml", name);
+    assert.deepEqual(job.with, { system, list }, name);
+    // Each after the last: they share the test user and its tunnels, and a third
+    // queued in one concurrency group would cancel the second.
+    assert.equal(job.needs, after, name);
+    assert.deepEqual(
+      job.permissions,
+      { contents: "read", "id-token": "write" },
+      name,
+    );
+    assert.deepEqual(
+      job.secrets,
+      { AWS_DEPLOY_ROLE_ARN: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}" },
+      name,
+    );
+  }
+
+  // The examples' workflow is the one a deploy to main starts, called with its inputs,
+  // and it runs against the test deployment on a release's tag as on main.
+  const { on, jobs: examples } = examplesRun();
+  assert.deepEqual(on.workflow_call.inputs, {
+    system: {
+      description: "The system it runs on: linux, windows or macos",
+      type: "string",
+      default: "linux",
+    },
+    list: {
+      description: "subset, or full, which runs on Linux alone",
+      type: "string",
+      default: "subset",
+    },
+  });
+  assert.deepEqual(on.workflow_call.secrets, {
+    AWS_DEPLOY_ROLE_ARN: { required: true },
+  });
+  assert.equal(
+    examples.run.if,
+    "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')",
+  );
+});
+
+test("a release's call of the examples is never cancelled by a run of main's, and gives way to another run for as long as that run can take", (t) => {
+  const { concurrency, jobs } = examplesRun();
+
+  // GitHub cancels the run that waits in a group when another queues in it: no run of
+  // main's is ever in a group of a release's call. A release's calls run one after
+  // another (release.yml), and two releases hold each other apart by the test user's
+  // tunnels alone.
+  const groupsOfMain = new Set(
+    MAIN_RUNS.map((run) => judge(concurrency.group, run)),
+  );
+  const calls = [...releaseCalls("201"), ...releaseCalls("202", "v1.2.4")];
+  for (const call of calls)
+    assert.ok(
+      !groupsOfMain.has(judge(concurrency.group, call)),
+      JSON.stringify(call),
+    );
+  assert.notEqual(
+    judge(concurrency.group, calls[0]),
+    judge(concurrency.group, calls[3]),
+  );
+
+  // Its run gives way for as long as another run can take (scripts/examples/full.mjs),
+  // within its job's time: the list's own, which holds a run of main's (see the test
+  // of the examples' run above), and that give-way beside it.
+  const step = jobs.run.steps.at(-1);
+  const minutesOf = (run) => judge(jobs.run["timeout-minutes"], run);
+  const listMinutes = { full: minutesOf(MAIN_RUNS.at(-1)), subset: 30 };
+  for (const call of calls) {
+    assert.equal(
+      minutesOf(call),
+      listMinutes[call.inputs.list] + RELEASE_GIVE_WAY / 60_000,
+      JSON.stringify(call),
+    );
+  }
+
+  // `--release` on a release's run, of either list, and on no run of main's. `node` is a
+  // stand-in that prints what it was given.
+  const bin = mkdtempSync(join(tmpdir(), "zae-tunnel-examples-run-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  writeFileSync(join(bin, "node"), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+  const argumentsOf = (run, list) => {
+    const env = Object.fromEntries(
+      Object.entries(step.env ?? {}).map(([name, value]) => [
+        name,
+        String(judge(value, run)),
+      ]),
+    );
+    const bash = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        LIST: list,
+        ...env,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(bash.status, 0, bash.stderr);
+    return bash.stdout;
+  };
+  const [linux, windows] = releaseCalls("201");
+  assert.equal(
+    argumentsOf(linux, "full"),
+    "scripts/examples/run.mjs --full --release /runner/examples\n",
+  );
+  assert.equal(
+    argumentsOf(windows, "subset"),
+    "scripts/examples/run.mjs --release /runner/examples\n",
+  );
+  assert.equal(
+    argumentsOf(MAIN_RUNS[0], "subset"),
+    "scripts/examples/run.mjs /runner/examples\n",
+  );
+  assert.equal(
+    argumentsOf(MAIN_RUNS.at(-1), "full"),
+    "scripts/examples/run.mjs --full /runner/examples\n",
+  );
+});
+
+test("a release publishes and deploys only after its checks, its build and every run of the examples have passed", () => {
+  const { jobs } = release();
+  const gates = [
+    "version",
+    "checks",
+    "build",
+    "examples-linux",
+    "examples-windows",
+    "examples-macos",
+  ];
+  assert.deepEqual(Object.keys(jobs).sort(), [...gates, ...OUTWARD].sort());
+  for (const name of OUTWARD) {
+    for (const gate of gates) {
+      assert.ok(
+        before(jobs, name).has(gate),
+        `${name} does not wait for ${gate}`,
+      );
+    }
+    assert.equal(jobs[name].if, undefined, name);
+  }
+  // Nothing goes on when a step fails.
+  for (const job of Object.values(jobs)) {
+    for (const step of [job, ...(job.steps ?? [])]) {
+      assert.equal(step["continue-on-error"], undefined);
+    }
+  }
+});
+
+test("the real deployment is deployed by a release and nothing else, from what the release built", () => {
+  // No other workflow deploys it.
+  for (const name of workflows) {
+    for (const [jobName, job] of Object.entries(
+      parse(read(`.github/workflows/${name}`)).jobs,
+    )) {
+      for (const { run } of job.steps ?? []) {
+        if (/\bcdk\b.*\bdeploy\b.*zae-tunnel-real/.test(run ?? "")) {
+          assert.deepEqual([name, jobName], ["release.yml", "deploy"], run);
+        }
+      }
+    }
+  }
+
+  const { deploy, build } = release().jobs;
+  assert.deepEqual(deploy.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
+  // With an environment the job's token is not the one the role lets in.
+  assert.equal(deploy.environment, undefined);
+  // Never Spot, which AWS takes back mid-deploy, and one deploy at a time, never cancelled.
+  assert.doesNotMatch(deploy["runs-on"], /spot/);
+  assert.match(deploy["runs-on"], /-deploy-\{2\}"\]'/);
+  assert.deepEqual(deploy.concurrency, {
+    group: "deploy-real",
+    "cancel-in-progress": false,
+  });
+  // It builds nothing and runs no dependency's install script: the whole list, so that a
+  // step more is a decision. As the test deployment's deploy (deploy-test.yml).
+  assert.deepEqual(
+    deploy.steps.map(({ run, uses }) => run ?? uses.split("@")[0]),
+    [
+      deployTest().jobs.deploy.steps[0].run,
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node",
+      "pnpm install --frozen-lockfile --ignore-scripts --filter ./infra",
+      "actions/download-artifact",
+      'node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"',
+      "aws-actions/configure-aws-credentials",
+      'infra/node_modules/.bin/cdk deploy zae-tunnel-real --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"',
+      'node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-real "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"',
+    ],
+  );
+  assert.deepEqual(deploy.steps[0].env, {
+    ROLE: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+  });
+  // What the release build made, out of the checkout.
+  const download = deploy.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(download.with, {
+    name: `${build.with.call}-assembly`,
+    path: "${{ runner.temp }}/build",
+  });
+  const signIn = deploy.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  );
+  assert.deepEqual(signIn.with, {
+    "role-to-assume": "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+    "aws-region": "us-east-1",
+    "mask-aws-account-id": true,
+  });
+
+  // Of the release's own jobs, only the deploy asks for a token for AWS: the role lets
+  // in the release's workflow, so another job of it could deploy too. A workflow it
+  // calls is let in by its own file (infra/).
+  const ownTokens = Object.entries(release().jobs)
+    .filter(([, job]) => !job.uses && job.permissions?.["id-token"] === "write")
+    .map(([name]) => name);
+  assert.deepEqual(ownTokens, ["deploy"]);
+});
+
+const GITHUB_PACKAGES = "https://npm.pkg.github.com";
+
+test("the binaries and wheels go to the release's GitHub release, the npm packages to GitHub Packages, and nothing to a public registry", () => {
+  const { jobs } = release();
+  const { build } = jobs;
+
+  // The GitHub release, which is as private as the repository. Its job runs none of
+  // the release's code: it takes the files the build made, and holds the one token
+  // that may write.
+  const github = jobs["github-release"];
+  assert.deepEqual(github.permissions, { contents: "write" });
+  assert.deepEqual(
+    github.steps.map(({ uses }) => uses?.split("@")[0]),
+    ["actions/download-artifact", undefined],
+  );
+  assert.deepEqual(github.steps[0].with, {
+    pattern: `${build.with.call}-program-*`,
+    "merge-multiple": true,
+    path: "${{ runner.temp }}/release",
+  });
+  assert.deepEqual(github.steps[1].env, {
+    GH_TOKEN: "${{ github.token }}",
+    REPOSITORY: "${{ github.repository }}",
+    TAG: "${{ github.ref_name }}",
+  });
+  assert.match(
+    github.steps[1].run,
+    /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
+  );
+
+  // GitHub Packages, with the tarballs the build packed, and no install script run.
+  const { npm } = jobs;
+  assert.deepEqual(npm.permissions, { contents: "read", packages: "write" });
+  assert.deepEqual(
+    npm.steps.map(({ uses }) => uses?.split("@")[0]),
+    ["actions/setup-node", "actions/download-artifact", undefined],
+  );
+  assert.deepEqual(npm.steps[0].with, {
+    "node-version": 26,
+    "registry-url": GITHUB_PACKAGES,
+    scope: "@zeroae",
+  });
+  assert.deepEqual(npm.steps[1].with, {
+    name: `${build.with.call}-npm`,
+    path: "${{ runner.temp }}/npm",
+  });
+  assert.deepEqual(npm.steps[2].env, {
+    NODE_AUTH_TOKEN: "${{ github.token }}",
+    VERSION: "${{ needs.version.outputs.version }}",
+  });
+  const published = npm.steps[2].run.match(/npm publish .*$/gm);
+  assert.deepEqual(published, [
+    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
+    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
+  ]);
+  assert.ok(before(jobs, "npm").has("version"));
+
+  // Each package goes to GitHub Packages, however it is published.
+  for (const name of ["zae-tunnel", "zae-tunnel-cdk"]) {
+    const manifest = JSON.parse(read(`packages/${name}/package.json`));
+    assert.deepEqual(
+      manifest.publishConfig,
+      { registry: GITHUB_PACKAGES },
+      name,
+    );
+  }
+  // No crate is published (Cargo.toml), and no workflow publishes to a public registry.
+  assert.match(read("Cargo.toml"), /^publish = false$/m);
+  for (const name of workflows) {
+    const text = read(`.github/workflows/${name}`);
+    assert.doesNotMatch(
+      text,
+      /cargo publish|maturin (publish|upload)|twine|gh-action-pypi-publish|registry\.npmjs\.org|pnpm publish/,
+      name,
+    );
+    for (const line of text.match(/npm publish.*/g) ?? []) {
+      assert.ok(
+        line.includes(`--registry ${GITHUB_PACKAGES} `),
+        `${name}: ${line}`,
+      );
+    }
+  }
+});
+
+test("a pre-release is marked as one on its GitHub release and in GitHub Packages", (t) => {
+  const { jobs } = release();
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-prerelease-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // Each command that publishes, run with stand-ins that print what they were given.
+  for (const tool of ["gh", "npm"]) {
+    writeFileSync(
+      join(folder, tool),
+      // Nothing is published yet: each asks the registry first.
+      `#!/usr/bin/env bash\n[[ " $* " != *" view "* ]] || exit 1\nprintf '%s|' ${tool} "$@"; echo\n`,
+      { mode: 0o755 },
+    );
+  }
+  const runStep = (step, env) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        ...env,
+      },
+      encoding: "utf8",
+    });
+  for (const [version, prerelease] of [
+    ["1.2.3", false],
+    ["1.2.3-rc.1", true],
+  ]) {
+    const github = runStep(jobs["github-release"].steps[1], {
+      TAG: `v${version}`,
+      REPOSITORY: "o/r",
+    });
+    assert.equal(github.status, 0, github.stderr);
+    assert.equal(
+      github.stdout.includes("|--prerelease|"),
+      prerelease,
+      github.stdout,
+    );
+    const npm = runStep(jobs.npm.steps[2], { VERSION: version });
+    assert.equal(npm.status, 0, npm.stderr);
+    const lines = npm.stdout.trim().split("\n");
+    assert.equal(lines.length, 2);
+    for (const line of lines) {
+      // npm refuses a pre-release with no tag, and `latest` would point at it.
+      assert.equal(line.includes("|--tag|next|"), prerelease, line);
+    }
+  }
+});
+
+test("the release's last step adds its handbook to the archive, after everything else has passed", () => {
+  const { jobs } = release();
+  const { handbook } = jobs;
+  assert.equal(handbook.uses, "./.github/workflows/handbook.yml");
+  assert.deepEqual(handbook.with, {
+    version: "${{ needs.version.outputs.version }}",
+  });
+  // Every other job of the release first, so that a release that fails archives no
+  // handbook (ADR 0008, decision 5), and nothing after it.
+  const others = Object.keys(jobs).filter((name) => name !== "handbook");
+  assert.deepEqual([...before(jobs, "handbook")].sort(), others.sort());
+  for (const name of others)
+    assert.ok(!before(jobs, name).has("handbook"), name);
+  // What the archive's jobs ask for, which a caller grants or GitHub refuses the run:
+  // the push to gh-pages, and the two Pages steps, which run only when the repository
+  // is public (handbook.yml).
+  const asked = {};
+  for (const job of Object.values(archive().jobs))
+    Object.assign(asked, job.permissions);
+  assert.deepEqual(handbook.permissions, asked);
+  assert.deepEqual(asked, {
+    contents: "write",
+    pages: "write",
+    "id-token": "write",
+  });
+});
+
+// The value of an artifact's name for one call of its workflow: each `${{ inputs.<n> }}`
+// or `${{ inputs.<n> || '<default>' }}` read from the call's `with`. Any other expression
+// fails, since it cannot be judged here.
+function nameFor(template, given) {
+  return template.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression) => {
+    const match = /^inputs\.([\w-]+)(?:\s*\|\|\s*'([^']*)')?$/.exec(expression);
+    assert.ok(match, `cannot judge ${expression} in ${template}`);
+    return String(given[match[1]] ?? match[2] ?? "");
+  });
+}
+
+test("a workflow that the release calls more than once names every artifact by its call, and downloads its own", () => {
+  const calls = {};
+  for (const job of Object.values(release().jobs)) {
+    if (!job.uses) continue;
+    calls[job.uses] = [...(calls[job.uses] ?? []), job.with ?? {}];
+  }
+  const twice = Object.entries(calls).filter(([, given]) => given.length > 1);
+  assert.ok(twice.length > 0, "the release calls no workflow twice");
+  for (const [uses, given] of twice) {
+    const steps = Object.values(parse(read(uses.slice(2))).jobs).flatMap(
+      (job) => job.steps ?? [],
+    );
+    const named = (action) =>
+      steps
+        .filter((step) => step.uses?.startsWith(`actions/${action}@`))
+        .map((step) => step.with.name)
+        .filter(Boolean);
+    const uploaded = named("upload-artifact");
+    // Artifacts are the run's, and a run refuses a second one of the same name.
+    for (const template of uploaded) {
+      const names = given.map((one) => nameFor(template, one));
+      assert.equal(
+        new Set(names).size,
+        names.length,
+        `${uses}: ${template} gives ${names}`,
+      );
+    }
+    for (const template of named("download-artifact"))
+      assert.ok(
+        uploaded.includes(template),
+        `${uses} downloads ${template}, which none of its calls uploads`,
+      );
+  }
+});
+
+test("a release whose publishing failed partway finishes when its job runs again", (t) => {
+  const { jobs } = release();
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-rerun-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // Stand-ins that say the release, and the first package's version, already exist,
+  // as a run that failed after them leaves them, and print each command they were given.
+  writeFileSync(
+    join(folder, "gh"),
+    `#!/usr/bin/env bash\n[[ "$2" != view ]] || exit 0\nprintf '%s|' gh "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(folder, "npm"),
+    `#!/usr/bin/env bash\nif [[ "$1" == view ]]; then [[ "$2" != @zeroae/zae-tunnel@* ]] || echo "\${2##*@}"; exit 0; fi\nprintf '%s|' npm "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  const runStep = (step, env) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        ...env,
+      },
+      encoding: "utf8",
+    });
+
+  const github = runStep(jobs["github-release"].steps[1], {
+    TAG: "v1.2.3",
+    REPOSITORY: "o/r",
+  });
+  assert.equal(github.status, 0, github.stderr);
+  assert.doesNotMatch(github.stdout, /\|release\|create\|/);
+  assert.match(
+    github.stdout,
+    /^gh\|release\|upload\|v1\.2\.3\|--repo\|o\/r\|--clobber\|\/runner\/release\/\*\|$/m,
+  );
+
+  const npm = runStep(jobs.npm.steps[2], { VERSION: "1.2.3" });
+  assert.equal(npm.status, 0, npm.stderr);
+  const published = npm.stdout
+    .split("\n")
+    .filter((line) => line.startsWith("npm|publish|"));
+  assert.equal(published.length, 1, npm.stdout);
+  assert.match(published[0], /zeroae-zae-tunnel-cdk-1\.2\.3\.tgz\|$/);
+});
+
+test("a release's checks build no dry run beside the release's own build", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.equal(
+    checks.jobs["release-build"].if,
+    "${{ !startsWith(github.ref, 'refs/tags/') }}",
+  );
+});
+
+test("with no runner of ours, the packages job runs on arm64 Linux, which builds the broker's Lambda for itself", () => {
+  const { packages } = releaseBuild().jobs;
+  assert.match(packages["runs-on"], /\|\| 'ubuntu-24\.04-arm' \}\}$/);
+});
+
+test("the release builds the wheel from inside the repository, where rust-toolchain.toml names the toolchain", (t) => {
+  // A copy of the script in a repository of stand-ins: a runner has no default
+  // toolchain, and rustup takes the pinned one only below rust-toolchain.toml.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-program-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const repository = join(folder, "repository");
+  const bin = join(folder, "bin");
+  const out = join(folder, "out");
+  const target = "x86_64-unknown-linux-gnu";
+  for (const path of [
+    "scripts/ci",
+    `target/${target}/release`,
+    "crates/zae-tunnel-python",
+  ])
+    mkdirSync(join(repository, path), { recursive: true });
+  mkdirSync(bin);
+  copyFileSync(
+    join(root, "scripts/ci/release-program.sh"),
+    join(repository, "scripts/ci/release-program.sh"),
+  );
+  writeFileSync(join(repository, "Cargo.toml"), 'version = "1.2.3"\n');
+  writeFileSync(join(repository, "LICENSE"), "");
+  writeFileSync(join(repository, "rust-toolchain.toml"), "");
+  writeFileSync(join(repository, `target/${target}/release/zae-tunnel`), "");
+  writeFileSync(
+    join(repository, "scripts/python-venv.sh"),
+    `python_venv() { venv_bin=${JSON.stringify(bin)}; }\n`,
+  );
+  // Each Rust tool says where it ran.
+  for (const tool of ["cargo", "maturin"])
+    writeFileSync(
+      join(bin, tool),
+      `#!/usr/bin/env bash\necho "${tool} $PWD" >>${JSON.stringify(join(folder, "ran"))}\n`,
+      { mode: 0o755 },
+    );
+  const ran = spawnSync(
+    "bash",
+    [join(repository, "scripts/ci/release-program.sh"), target, out],
+    {
+      cwd: repository,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(
+    readFileSync(join(folder, "ran"), "utf8").trim().split("\n"),
+    [`cargo ${repository}`, `maturin ${repository}`],
+  );
+  assert.ok(readdirSync(out).includes(`zae-tunnel-1.2.3-${target}.tar.gz`));
 });

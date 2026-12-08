@@ -70,7 +70,8 @@ const runsStep = (text, step) => {
   return Object.values(workflow.jobs).some(
     (job) =>
       job.if === undefined &&
-      job.steps.some(
+      // A job that calls a workflow has no steps of its own.
+      (job.steps ?? []).some(
         (it) =>
           it.run?.trim() === step && runsOnMatrix(it.if, job.strategy?.matrix),
       ),
@@ -118,7 +119,7 @@ test("a check that is gone, or a test whose title changed, is told apart", () =>
   assert.ok(!holds("`.github/workflows/checks.yml`, `cargo no-such-step`"));
   assert.ok(
     holds(
-      '`scripts/repository.test.mjs`, "every action a workflow uses is pinned by its commit"',
+      '`scripts/repository.test.mjs`, "every action a workflow uses is pinned by its commit, and every workflow a job calls is one of ours"',
     ),
   );
   assert.ok(holds("`.github/workflows/checks.yml`, `pnpm lint`"));

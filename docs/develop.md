@@ -93,7 +93,22 @@ Two pages are for people who work on the repository, and stay beside what they a
 
 ## Release
 
-No release has been made yet. The release's workflow is its own ticket ([#91](https://github.com/zeroae/zae-tunnel/issues/91)).
+No release has been made yet. A release is a `v*` tag of the one version that the root `Cargo.toml` declares, and [`release.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml) makes it. To cut one, merge the change of the version to `main`, run the full list on your own machine with the two speed numbers enforced, as [the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples) says, and push the tag:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The release goes on only while each step passes, so a failure publishes and deploys nothing after it:
+
+1. The tag is `v` and the declared version, or the release stops ([`scripts/ci/release-version.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/release-version.sh)).
+2. Every check that a pull request runs, on the tag, and the release build ([`release-build.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml)): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the real deployment's assembly with that same Lambda.
+3. The examples against the test deployment: the full list on Linux, then the short subset on Windows and on macOS.
+4. The real deployment is deployed, which nothing else does.
+5. The binaries and the wheels go on the tag's GitHub release, which is as private as the repository, and `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` to GitHub Packages. Nothing goes to crates.io, the public npm registry or PyPI. A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, and takes the npm tag `next`.
+6. The release's handbook is added to the archive, as the next section says.
+
+Every pull request runs the release build as a dry run, for the two Linux platforms: Windows and macOS need GitHub's own runners, which a pull request does not start for now ([#180](https://github.com/zeroae/zae-tunnel/issues/180)). The release runs Windows and macOS on GitHub's runners, so they have to be available to it.
 
 ### What a tag does for the handbook
 

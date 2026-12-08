@@ -18,14 +18,17 @@ import {
   PolicyStatement,
   Role,
   ServicePrincipal,
-  WebIdentityPrincipal,
 } from "aws-cdk-lib/aws-iam";
 import { ARecord, HostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
 import type { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
-import { ISSUER, REPOSITORY, WORKFLOWS } from "./github-actions.ts";
+import {
+  alsoAssumedBy,
+  RELEASES,
+  workflowPrincipal,
+} from "./github-actions.ts";
 
 /** The user that the run of the examples signs in as. No message is sent to it. */
 const EXAMPLES_USER = "examples@example.invalid";
@@ -158,7 +161,15 @@ function examples(stack: Stack, broker: Broker) {
   // A run of the examples' workflow on main, which deploy-test.yml starts after each
   // deploy. The deploy role lets in no job of this workflow, whose programs
   // dependencies built.
-  const { role, name } = runRole(scope, "examples", "examples.yml");
+  // Its session lasts as long as the longest run's job, 266 minutes: a release's full
+  // list, which gives way to another run's tunnel before it calls AWS again
+  // (.github/workflows/examples.yml, whose run asks for its job's time).
+  const { role, name } = runRole(scope, "examples", "examples.yml", {
+    maxSessionDuration: Duration.minutes(266),
+  });
+  // And the runs a release calls on its tag, before it publishes or deploys anything
+  // (.github/workflows/release.yml): the examples' workflow at that same tag.
+  alsoAssumedBy(role, workflowPrincipal(scope, RELEASES, "examples.yml"));
   role.addManagedPolicy(
     new ManagedPolicy(scope, "Policy", {
       managedPolicyName: name,
@@ -358,32 +369,25 @@ function testUser(scope: Construct, pool: UserPool, username: string) {
 /**
  * The role of a run that GitHub Actions starts in one workflow of ours, on `main`. The
  * subject of a tag's ends in its ref, a pull request's in `:pull_request` and that of a
- * job with an environment in its name.
+ * job with an environment in its name. Its session lasts an hour unless `maxSessionDuration`
+ * says longer.
  */
-function runRole(scope: Construct, run: string, workflow: string) {
+function runRole(
+  scope: Construct,
+  purpose: string,
+  workflow: string,
+  { maxSessionDuration }: { maxSessionDuration?: Duration } = {},
+) {
   const stack = Stack.of(scope);
   const name = NAME_FORMAT.replace(
     "{name}",
-    `${stack.stackName}-${run}-${stack.region}`,
+    `${stack.stackName}-${purpose}-${stack.region}`,
   );
   const role = new Role(scope, "Role", {
     roleName: name,
     permissionsBoundary: boundary(scope),
-    assumedBy: new WebIdentityPrincipal(
-      stack.formatArn({
-        service: "iam",
-        region: "",
-        resource: "oidc-provider",
-        resourceName: ISSUER,
-      }),
-      {
-        StringEquals: {
-          [`${ISSUER}:aud`]: "sts.amazonaws.com",
-          [`${ISSUER}:sub`]: `${REPOSITORY}:ref:refs/heads/main`,
-          [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/${workflow}@refs/heads/main`,
-        },
-      },
-    ),
+    assumedBy: workflowPrincipal(scope, "refs/heads/main", workflow),
+    maxSessionDuration,
   });
   return { role, name };
 }

@@ -4,7 +4,7 @@
 // hand on Windows and macOS, or the full list (`--full`, ./full.mjs), which runs every
 // week and on request, on Linux.
 //
-//   node scripts/examples/run.mjs [--full [--only <check>,...] [--enforce-speed]] <folder>
+//   node scripts/examples/run.mjs [--full [--only <check>,...] [--enforce-speed]] [--release] <folder>
 //
 // The folder holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-rust-example`,
 // built for this machine. The subset also needs three folders. `python` holds the
@@ -17,7 +17,10 @@
 //
 // 1. gives the test user a fresh password and signs in with it, on the hosted page;
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
-//    waits for another run that goes on: runs share the test user (`makeRoom`);
+//    waits for another run that goes on: runs share the test user (`makeRoom`). A
+//    release's run (`--release`) waits as long as that run can take, since it shares
+//    no concurrency group with `main`'s runs (.github/workflows/examples.yml, and
+//    `RELEASE_GIVE_WAY` in ./full.mjs);
 // 3. registers a fresh tunnel, with the agent as an ordinary process here, and adds
 //    services at the test app's parts;
 // 4. runs the Rust example's short subset; the Python example (examples/python), which
@@ -64,7 +67,6 @@ import {
 import {
   answersEcho,
   content,
-  GIVE_WAY,
   makeRoom,
   refuseNew,
   report,
@@ -109,7 +111,7 @@ const log = (line) => console.error(line);
 const record = {};
 
 async function main(argv) {
-  const { folder, full, enforceSpeed, only } = options(argv);
+  const { folder, full, enforceSpeed, only, giveWay } = options(argv);
   const checks = full ? checksOf(only) : [];
   const expected = full
     ? checks.reduce((sum, check) => sum + check.sessions, 0)
@@ -203,7 +205,7 @@ async function main(argv) {
       tunnels,
       remove: (left) => zae(me, "delete", `${broker}/${left}`),
       longestRun: LONGEST_RUN,
-      giveUpAfter: GIVE_WAY,
+      giveUpAfter: giveWay,
       log,
     });
 

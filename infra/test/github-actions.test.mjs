@@ -94,6 +94,20 @@ test("the test deployment's deploy on main may assume the deploy role", () => {
   assert.ok(lets({ aud: AUDIENCE, sub: MAIN, job_workflow_ref: DEPLOY }));
 });
 
+// The release deploys the real deployment, and nothing else does (#91).
+test("the release's workflow at its tag may assume the deploy role", () => {
+  for (const tag of ["v0.1.0", "v1.1.0-rc.1"]) {
+    assert.ok(
+      lets({
+        aud: AUDIENCE,
+        sub: `${REPOSITORY}:ref:refs/tags/${tag}`,
+        job_workflow_ref: `${WORKFLOWS}/release.yml@refs/tags/${tag}`,
+      }),
+      tag,
+    );
+  }
+});
+
 // Its jobs run what dependencies built, so it must reach no further than its own role.
 for (const [what, sub, workflow] of [
   [
@@ -109,9 +123,44 @@ for (const [what, sub, workflow] of [
     `zeroae/other/.github/workflows/deploy-test.yml@refs/heads/main`,
   ],
   [
-    "a release tag, until a workflow that deploys a release is named",
+    "the examples' run that a release calls",
     `${REPOSITORY}:ref:refs/tags/v0.1.0`,
     `${WORKFLOWS}/examples.yml@refs/tags/v0.1.0`,
+  ],
+  [
+    "the test deployment's deploy at a release tag",
+    `${REPOSITORY}:ref:refs/tags/v0.1.0`,
+    `${WORKFLOWS}/deploy-test.yml@refs/tags/v0.1.0`,
+  ],
+  [
+    "the release's workflow on main",
+    MAIN,
+    `${WORKFLOWS}/release.yml@refs/heads/main`,
+  ],
+  [
+    "the release's workflow on a branch named as a release tag",
+    `${REPOSITORY}:ref:refs/heads/v0.1.0`,
+    `${WORKFLOWS}/release.yml@refs/heads/v0.1.0`,
+  ],
+  [
+    "the release's workflow as main has it, at a tag",
+    `${REPOSITORY}:ref:refs/tags/v0.1.0`,
+    `${WORKFLOWS}/release.yml@refs/heads/main`,
+  ],
+  [
+    "the release's workflow at a tag that is not a release's",
+    `${REPOSITORY}:ref:refs/tags/x`,
+    `${WORKFLOWS}/release.yml@refs/tags/x`,
+  ],
+  [
+    "the test deployment's deploy as main has it, at a tag",
+    `${REPOSITORY}:ref:refs/tags/v0.1.0`,
+    DEPLOY,
+  ],
+  [
+    "a workflow that the release calls",
+    `${REPOSITORY}:ref:refs/tags/v0.1.0`,
+    `${WORKFLOWS}/release-build.yml@refs/tags/v0.1.0`,
   ],
 ]) {
   test(`${what} may not assume the deploy role`, () => {

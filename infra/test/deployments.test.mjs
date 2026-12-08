@@ -364,7 +364,7 @@ test("the run of the examples signs in as a user of the test deployment's alone,
   assert.deepEqual(Outputs.ExamplesUserPoolId.Value, { Ref: pool });
 });
 
-test("the run's role is GitHub Actions' on main alone, and may set the test user's password, read what it checks, and start a session as its broker may and end one its broker started", () => {
+test("the run's role is GitHub Actions' on main and on a release's tag alone, and may set the test user's password, read what it checks, and start a session as its broker may and end one its broker started", () => {
   const { Resources, Outputs } = template("zae-tunnel-test");
   const named = (type, name) =>
     Object.entries(Resources).find(
@@ -409,8 +409,8 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
           ],
         },
       },
-      // A run of the examples' workflow on main. Not a tag, nor a pull request, nor
-      // a job with an environment, nor another workflow.
+      // A run of the examples' workflow on main. Not another tag, nor a pull request,
+      // nor a job with an environment, nor another workflow.
       Condition: {
         StringEquals: {
           [`${issuer}:aud`]: "sts.amazonaws.com",
@@ -421,8 +421,40 @@ test("the run's role is GitHub Actions' on main alone, and may set the test user
         },
       },
     },
+    {
+      Action: "sts:AssumeRoleWithWebIdentity",
+      Effect: "Allow",
+      Principal: {
+        Federated: {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              { Ref: "AWS::Partition" },
+              ":iam::",
+              { Ref: "AWS::AccountId" },
+              `:oidc-provider/${issuer}`,
+            ],
+          ],
+        },
+      },
+      // And the run that a release calls on its tag, before it publishes (#91): the
+      // examples' workflow at that same tag.
+      Condition: {
+        StringEquals: { [`${issuer}:aud`]: "sts.amazonaws.com" },
+        StringLike: {
+          [`${issuer}:sub`]:
+            "repo:zeroae@11018406/zae-tunnel@1480117930:ref:refs/tags/v*",
+          [`${issuer}:job_workflow_ref`]:
+            "zeroae/zae-tunnel/.github/workflows/examples.yml@refs/tags/v*",
+        },
+      },
+    },
   ]);
   assert.deepEqual(role.Properties.ManagedPolicyArns, [{ Ref: policyId }]);
+  // A session as long as the longest run's job, 266 minutes: a release's full list, which
+  // gives way to another run first (scripts/repository.test.mjs holds the workflow to it).
+  assert.equal(role.Properties.MaxSessionDuration, 266 * 60);
   assert.deepEqual(policy.Properties.PolicyDocument.Statement, [
     {
       Action: "cognito-idp:AdminSetUserPassword",

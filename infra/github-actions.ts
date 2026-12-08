@@ -1,10 +1,16 @@
-import { type App, CfnOutput, DefaultStackSynthesizer } from "aws-cdk-lib";
+import {
+  type App,
+  CfnOutput,
+  DefaultStackSynthesizer,
+  Stack,
+} from "aws-cdk-lib";
 import {
   ManagedPolicy,
   PolicyStatement,
   Role,
   WebIdentityPrincipal,
 } from "aws-cdk-lib/aws-iam";
+import type { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
 
 /** GitHub Actions' sign-in provider, which the account already holds. */
@@ -25,6 +31,48 @@ export const REPOSITORY = "repo:zeroae@11018406/zae-tunnel@1480117930";
  */
 export const WORKFLOWS = "zeroae/zae-tunnel/.github/workflows";
 
+/** The refs of a release's tags (.github/workflows/release.yml), as a pattern. */
+export const RELEASES = "refs/tags/v*";
+
+/**
+ * GitHub Actions' token for a job of one workflow of ours at a ref, as `main`'s
+ * `refs/heads/main` or the pattern {@link RELEASES}. A workflow that another calls,
+ * as a release calls the examples', is named in `job_workflow_ref` at its caller's
+ * ref, and its subject is its caller's.
+ */
+export function workflowPrincipal(
+  scope: Construct,
+  ref: string,
+  workflow: string,
+): WebIdentityPrincipal {
+  const aud = { [`${ISSUER}:aud`]: "sts.amazonaws.com" };
+  const claims = {
+    [`${ISSUER}:sub`]: `${REPOSITORY}:ref:${ref}`,
+    [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/${workflow}@${ref}`,
+  };
+  return new WebIdentityPrincipal(
+    Stack.of(scope).formatArn({
+      service: "iam",
+      region: "",
+      resource: "oidc-provider",
+      resourceName: ISSUER,
+    }),
+    ref.includes("*")
+      ? { StringEquals: aud, StringLike: claims }
+      : { StringEquals: { ...aud, ...claims } },
+  );
+}
+
+/** Lets one more workflow's job at a ref assume a role, as {@link run} says. */
+export function alsoAssumedBy(role: Role, principal: WebIdentityPrincipal) {
+  role.assumeRolePolicy?.addStatements(
+    new PolicyStatement({
+      actions: [principal.assumeRoleAction],
+      principals: [principal],
+    }),
+  );
+}
+
 /** What GitHub Actions needs in our account. It is deployed by hand. */
 export function githubActions(app: App): void {
   const stack = ourStack(app, "github-actions");
@@ -42,23 +90,15 @@ export function githubActions(app: App): void {
   const role = new Role(stack, "Deploy", {
     roleName: name,
     permissionsBoundary: boundary(stack),
-    // Only main and a release's tag. The subject of a pull request ends in
-    // `:pull_request`, and that of a job with an environment in its name. And only
-    // the test deployment's deploy: another workflow on main, as the examples' run,
-    // runs what dependencies built. The workflow that deploys a release adds its own.
-    assumedBy: new WebIdentityPrincipal(iam("oidc-provider", ISSUER), {
-      StringEquals: {
-        [`${ISSUER}:aud`]: "sts.amazonaws.com",
-        [`${ISSUER}:job_workflow_ref`]: `${WORKFLOWS}/deploy-test.yml@refs/heads/main`,
-      },
-      StringLike: {
-        [`${ISSUER}:sub`]: [
-          `${REPOSITORY}:ref:refs/heads/main`,
-          `${REPOSITORY}:ref:refs/tags/v*`,
-        ],
-      },
-    }),
+    // Only the test deployment's deploy on main. The subject of a pull request ends in
+    // `:pull_request`, and that of a job with an environment in its name. Another
+    // workflow on main, as the examples' run, runs what dependencies built.
+    assumedBy: workflowPrincipal(stack, "refs/heads/main", "deploy-test.yml"),
   });
+  // And the release's own workflow at its tag, whose deploy of the real deployment
+  // runs nothing it built (.github/workflows/release.yml). A workflow it calls is named
+  // by its own file, and is not let in.
+  alsoAssumedBy(role, workflowPrincipal(stack, RELEASES, "release.yml"));
   // What a deploy with no image and no lookup assumes of the roles `cdk bootstrap`
   // made. It is all a deploy needs, and through them it may change any stack.
   const qualifier = DefaultStackSynthesizer.DEFAULT_QUALIFIER;
