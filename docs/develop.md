@@ -38,6 +38,16 @@ scripts/test-agent-install.sh
 
 A pull request runs all of the above on Linux, with no AWS and no credentials, and builds this handbook strictly ([`checks.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/checks.yml)).
 
+It also checks `Cargo.lock` against [RustSec's advisories](https://rustsec.org/), as they stand on the day it runs, with a pinned `cargo-audit` ([`scripts/ci/install-cargo-audit.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/install-cargo-audit.sh)). A release runs the same check on its tag. A vulnerability fails it, and so does a warning: a crate left unmaintained, an unsound one or a yanked version. So a new advisory fails the next pull request even when that pull request changes no dependency. To run it yourself, with `cargo-audit` installed:
+
+```sh
+cargo-audit audit --deny warnings
+```
+
+#### An advisory that does not apply
+
+Update the crate past the advisory when a fixed version exists. When none does and the advisory does not apply to us, accept it in [`.cargo/audit.toml`](https://github.com/zeroae/zae-tunnel/blob/main/.cargo/audit.toml), in the pull request that meets it: add its ID to the `ignore` list, below a comment that says why it does not apply and what would end it. The pull request's review is where that reason is judged. `pnpm test` fails an ID with no reason above it. An accepted ID covers that one advisory only, so a later advisory in the same crate still fails the check. Take the ID out when the crate is updated past it or leaves `Cargo.lock`.
+
 ## Preview and edit the handbook
 
 The handbook is the Markdown under `docs/`, built by MkDocs with the Material theme, at the versions that `requirements-docs.txt` pins. Build it strictly, as a pull request does, with Python 3:

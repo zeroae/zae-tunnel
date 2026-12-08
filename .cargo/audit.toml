@@ -1,0 +1,11 @@
+# The advisories that cargo-audit accepts in the checks' `cargo-audit audit --deny
+# warnings` (#241): each by its ID, below a comment that says why it does not apply and
+# what would end it. docs/develop.md, "An advisory that does not apply".
+[advisories]
+ignore = [
+  # chrono is unmaintained, with no fix and no known flaw in 0.4.45. oauth2 5.0 needs
+  # it, so the client cannot leave it alone; the agent formats a request's time with it
+  # (crates/zae-tunnel-agent/src/sign.rs). A vulnerability in chrono is another ID and
+  # still fails the check.
+  "RUSTSEC-2026-0543",
+]

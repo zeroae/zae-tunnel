@@ -2077,6 +2077,55 @@ test("a release whose publishing failed partway finishes when its job runs again
   assert.match(published[0], /zeroae-zae-tunnel-cdk-1\.2\.3\.tgz\|$/);
 });
 
+test("every pull request and every release checks Cargo.lock against RustSec's advisories, and a warning fails it too (#241)", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in checks.on);
+  assert.ok("workflow_call" in checks.on);
+  assert.equal(release().jobs.checks.uses, "./.github/workflows/checks.yml");
+
+  const { advisories } = checks.jobs;
+  assert.ok(advisories, "no job checks the advisories");
+  // On the tag the release calls the checks on, too.
+  assert.equal(advisories.if, undefined);
+  const runs = advisories.steps.map(({ run }) => run);
+  const install = runs.indexOf("scripts/ci/install-cargo-audit.sh");
+  const audit = runs.indexOf("cargo-audit audit --deny warnings");
+  assert.notEqual(install, -1, "the job installs no pinned cargo-audit");
+  assert.ok(audit > install, "the job does not audit with warnings denied");
+});
+
+test("every advisory the check accepts is named by its ID, with why it does not apply above it (#241)", () => {
+  const lines = read(".cargo/audit.toml").split("\n");
+  const start = lines.indexOf("ignore = [");
+  assert.notEqual(
+    start,
+    -1,
+    ".cargo/audit.toml has no [advisories] ignore list",
+  );
+  assert.equal(lines[start - 1], "[advisories]");
+  const end = lines.indexOf("]", start);
+  assert.ok(end > start, "the ignore list is not closed on a line of its own");
+
+  let reason = false;
+  const accepted = [];
+  for (const line of lines.slice(start + 1, end)) {
+    if (/^ {2}# \S/.test(line)) {
+      reason = true;
+      continue;
+    }
+    const [, id] = /^ {2}"(RUSTSEC-\d{4}-\d{4})",$/.exec(line) ?? [];
+    assert.ok(id, `not an advisory's ID or a reason: ${JSON.stringify(line)}`);
+    assert.ok(reason, `${id} is accepted with no reason above it`);
+    accepted.push(id);
+    reason = false;
+  }
+  assert.equal(
+    new Set(accepted).size,
+    accepted.length,
+    "an ID is listed twice",
+  );
+});
+
 test("a release's checks build no dry run beside the release's own build", () => {
   const checks = parse(read(".github/workflows/checks.yml"));
   assert.equal(
