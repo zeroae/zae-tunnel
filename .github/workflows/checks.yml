@@ -20,8 +20,9 @@ permissions:
 # the runner to its one job, and names the job by hand because `github.job` is
 # empty inside `runs-on`.
 jobs:
-  # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180):
-  # put them back in `os` to run them.
+  # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180).
+  # When they return, give them their own job so the Linux workers depend only on
+  # their producer and its archive hashes.
   rust:
     outputs:
       hashes: ${{ steps.pack.outputs.hashes }}
@@ -42,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc tar gpg dpkg-deb
+        run: scripts/check-toolset.sh git curl cc tar zstd python3
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
@@ -56,6 +57,8 @@ jobs:
       - if: matrix.os == 'linux'
         id: pack
         run: python3 scripts/ci/rust-test-group.py pack
+      # The archives total about 700 MiB per run. After one day, rerun all jobs
+      # so the producer rebuilds them before the workers retry.
       - if: matrix.os == 'linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -92,6 +95,8 @@ jobs:
           retention-days: 1
           overwrite: true
           if-no-files-found: error
+      # These checks reuse the producer's target directory. On the measured warm run
+      # they added nine seconds before the workers could start.
       - if: matrix.os == 'linux'
         run: cargo test --workspace --locked --doc
       - if: matrix.os != 'linux'
@@ -117,6 +122,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: scripts/check-toolset.sh git tar zstd python3
+      # Only the broker tests start the AWS emulator, installed from a signed Debian package.
+      - if: matrix.group == 'broker'
+        run: scripts/check-toolset.sh curl gpg dpkg-deb
       - if: matrix.group == 'broker'
         run: scripts/install-aws-emulator.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -127,6 +136,8 @@ jobs:
         env:
           TEST_GROUP: ${{ matrix.group }}
           EXPECTED_SHA256: ${{ fromJSON(needs.rust.outputs.hashes)[matrix.group] }}
+          # Tests wait for subprocesses, sockets and retry timers. Eight threads
+          # overlap those waits even on a worker with two vCPUs.
           RUST_TEST_THREADS: 8
 
   # The test needs a systemd user manager, which no runner's own container has: it runs

@@ -22,8 +22,11 @@ def group_for(package):
 
 
 def digest(path):
+    checksum = hashlib.sha256()
     with path.open("rb") as data:
-        return hashlib.file_digest(data, "sha256").hexdigest()
+        while chunk := data.read(1024 * 1024):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def pack():
