@@ -103,8 +103,8 @@ The release goes on only while each step passes, so a failure publishes and depl
 
 1. The tag is `v` and the declared version, or the release stops ([`scripts/ci/release-version.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/release-version.sh)).
 2. Every check that a pull request runs, on the tag, and the release build ([`release-build.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml)): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the real deployment's assembly with that same Lambda.
-3. The examples against the test deployment: the full list on Linux, then the short subset on Windows and on macOS.
-4. The real deployment is deployed, which nothing else does.
+3. The test deployment is deployed from the release's own assembly, the build of the broker that the real deployment gets, and the examples run against it: the full list on Linux, then the short subset on Windows and on macOS. The test deployment keeps that build until the next merge to `main` deploys it.
+4. The real deployment is deployed, which nothing else does, once the test deployment still shows the release's build: a merge to `main` that deployed it while the examples ran stops the release, which is then run again.
 5. The binaries and the wheels go on the tag's GitHub release, which is as private as the repository, and `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` to GitHub Packages. Nothing goes to crates.io, the public npm registry or PyPI. A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, and takes the npm tag `next`.
 6. The release's handbook is added to the archive, as the next section says.
 

@@ -1,6 +1,6 @@
 // What holds for every crate and package, and for every check on a pull request.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
@@ -11,6 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -467,7 +468,7 @@ const deployTest = () => parse(read(".github/workflows/deploy-test.yml"));
 const runs = () =>
   deployTest().jobs.deploy.steps.flatMap(({ run }) => run ?? []);
 
-test("the test deployment is deployed by a push to main and nothing else", () => {
+test("main's deploy of the test deployment starts on a push to main alone", () => {
   const { on, jobs } = deployTest();
 
   assert.deepEqual(on, { push: { branches: ["main"] } });
@@ -1621,6 +1622,7 @@ test("the real deployment is deployed by a release and nothing else, from what t
       "pnpm install --frozen-lockfile --ignore-scripts --filter ./infra",
       "actions/download-artifact",
       'node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"',
+      'node infra/check-build.ts "$BROKER" "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip" 1',
       "aws-actions/configure-aws-credentials",
       'infra/node_modules/.bin/cdk deploy zae-tunnel-real --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"',
       'node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-real "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"',
@@ -1696,11 +1698,16 @@ test("before its examples, a release deploys to the test deployment the build it
   assert.equal(ours.environment, undefined);
   // As the real deployment's deploy, from the same artifact of the release build, so that
   // both brokers run one build of the Lambda; and it fails unless the test deployment
-  // then shows that build.
+  // then shows that build. Beside the real deploy's check of the test deployment, and
+  // the step that names its broker for that check (the test below).
   const { deploy } = jobs;
-  const real = deploy.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
+  const names = (job) =>
+    job.steps
+      .filter(({ id, env }) => id !== "broker" && !env?.BROKER)
+      .map(({ run, uses }) => run ?? uses.split("@")[0]);
+  const real = names(deploy);
   assert.deepEqual(
-    ours.steps.map(({ run, uses }) => run ?? uses.split("@")[0]),
+    names(ours),
     real
       .slice(0, real.indexOf("aws-actions/configure-aws-credentials") + 1)
       .concat([
@@ -1728,6 +1735,96 @@ test("before its examples, a release deploys to the test deployment the build it
     ),
     runs.join("\n"),
   );
+});
+
+test("a release whose test deployment shows another build when its examples end deploys and publishes nothing (#248)", async (t) => {
+  const { jobs } = release();
+  const ours = jobs["test-deployment"];
+  const { deploy } = jobs;
+
+  // The test deployment's job names its broker, from what its deploy wrote.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-test-broker-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const named = ours.steps.find(({ id }) => id === "broker");
+  assert.equal(ours.outputs.broker, "${{ steps.broker.outputs.url }}");
+  assert.ok(
+    ours.steps.indexOf(named) >
+      ours.steps.findIndex(({ run }) =>
+        run?.startsWith("infra/node_modules/.bin/cdk deploy zae-tunnel-test"),
+      ),
+  );
+  let shows;
+  const broker = createServer((_request, response) => {
+    response.writeHead(200).end(JSON.stringify({ build: shows, scope: "x" }));
+  });
+  await new Promise((resolve) => broker.listen(0, "127.0.0.1", resolve));
+  t.after(() => broker.close());
+  const url = `http://127.0.0.1:${broker.address().port}`;
+  writeFileSync(
+    join(folder, "outputs.json"),
+    JSON.stringify({ "zae-tunnel-test": { BrokerUrl: url, Other: "x" } }),
+  );
+  writeFileSync(join(folder, "github-output"), "");
+  const bash = (step, env) =>
+    new Promise((resolve) =>
+      execFile(
+        "bash",
+        ["-eo", "pipefail", "-c", step.run],
+        {
+          cwd: root,
+          env: { PATH: process.env.PATH, RUNNER_TEMP: folder, ...env },
+        },
+        (error, stdout, stderr) =>
+          resolve({ code: error?.code ?? 0, text: stdout + stderr }),
+      ),
+    );
+  const wrote = await bash(named, {
+    GITHUB_OUTPUT: join(folder, "github-output"),
+  });
+  assert.equal(wrote.code, 0, wrote.text);
+  assert.equal(
+    readFileSync(join(folder, "github-output"), "utf8"),
+    `url=${url}\n`,
+  );
+
+  // The real deploy waits for it and for the last run of the examples, and before it
+  // signs in, checks that the test deployment still shows the release's build: a deploy
+  // of main's since would have run the examples against another. Every job that
+  // publishes waits for the real deploy.
+  assert.ok(before(jobs, "deploy").has("test-deployment"));
+  assert.ok(before(jobs, "deploy").has("examples-macos"));
+  assert.ok([deploy.needs].flat().includes("test-deployment"));
+  for (const name of OUTWARD.filter((it) => it !== "deploy")) {
+    assert.ok(before(jobs, name).has("deploy"), name);
+  }
+  const check = deploy.steps.find(({ run }) =>
+    run?.startsWith('node infra/check-build.ts "$BROKER"'),
+  );
+  assert.ok(check, "the real deploy does not check the test deployment");
+  assert.deepEqual(check.env, {
+    BROKER: "${{ needs.test-deployment.outputs.broker }}",
+  });
+  assert.ok(
+    deploy.steps.indexOf(check) <
+      deploy.steps.findIndex(({ uses }) =>
+        uses?.startsWith("aws-actions/configure-aws-credentials@"),
+      ),
+  );
+
+  // Run against a stand-in of the test deployment's broker, with the release's build.
+  const zip = join(folder, "build/packages/zae-tunnel-cdk/dist/broker.zip");
+  mkdirSync(join(zip, ".."), { recursive: true });
+  writeFileSync(zip, "test");
+  // The SHA-256 of "test".
+  const build =
+    "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+  shows = "another";
+  const other = await bash(check, { BROKER: url });
+  assert.equal(other.code, 1, other.text);
+  assert.match(other.text, /does not show build 9f86d0.*, but another/);
+  shows = build;
+  const same = await bash(check, { BROKER: url });
+  assert.equal(same.code, 0, same.text);
 });
 
 const GITHUB_PACKAGES = "https://npm.pkg.github.com";

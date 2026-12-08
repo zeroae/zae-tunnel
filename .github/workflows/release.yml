@@ -46,12 +46,16 @@ jobs:
   # next deploy.
   test-deployment:
     needs: [checks, build]
+    outputs:
+      broker: ${{ steps.broker.outputs.url }}
     permissions:
       contents: read
       id-token: write
     # In the group of main's deploy (deploy-test.yml): one waits for the other, since
-    # CloudFormation refuses a second update of a stack under way. A deploy of main's
-    # that lands after this one is found before the real deploy, which then stops.
+    # CloudFormation refuses a second update of a stack under way. This one, waiting, is
+    # cancelled when a second deploy of main's queues, and the release fails closed. A
+    # deploy of main's that lands after this one is found before the real deploy, which
+    # then stops.
     concurrency:
       group: deploy-test
       cancel-in-progress: false
@@ -86,6 +90,10 @@ jobs:
           mask-aws-account-id: true
       - run: infra/node_modules/.bin/cdk deploy zae-tunnel-test --app "$RUNNER_TEMP/build/infra/cdk.out" --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
       - run: node infra/check-build.ts "$RUNNER_TEMP/outputs.json" zae-tunnel-test "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip"
+      # Its broker's address alone, for the real deploy's check: the other outputs name
+      # roles, whose ARNs hold the account's id.
+      - id: broker
+        run: echo "url=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))["zae-tunnel-test"].BrokerUrl' "$RUNNER_TEMP/outputs.json")" >>"$GITHUB_OUTPUT"
 
   # Before anything is published or deployed, the examples against the test deployment
   # as the release deployed it: the full list on Linux, and the short subset on Windows
@@ -136,7 +144,7 @@ jobs:
   # workflow's jobs at a release's tag (infra/github-actions.ts), and only this one asks
   # for a token. Before anything is published, so that a failed deploy publishes nothing.
   deploy:
-    needs: [build, examples-macos]
+    needs: [build, test-deployment, examples-macos]
     permissions:
       contents: read
       id-token: write
@@ -171,6 +179,13 @@ jobs:
           name: release-assembly
           path: ${{ runner.temp }}/build
       - run: node infra/check-assembly.ts "$RUNNER_TEMP/build/infra/cdk.out"
+      # The examples ran against the release's build only if the test deployment, which
+      # showed it before them, shows it still: a deploy of main's since would have put
+      # another there (#248). Once, since a deploy that changes nothing shows its build
+      # at once.
+      - env:
+          BROKER: ${{ needs.test-deployment.outputs.broker }}
+        run: node infra/check-build.ts "$BROKER" "$RUNNER_TEMP/build/packages/zae-tunnel-cdk/dist/broker.zip" 1
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}

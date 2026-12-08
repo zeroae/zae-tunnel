@@ -95,9 +95,9 @@ export function githubActions(app: App): void {
     // workflow on main, as the examples' run, runs what dependencies built.
     assumedBy: workflowPrincipal(stack, "refs/heads/main", "deploy-test.yml"),
   });
-  // And the release's own workflow at its tag, whose deploy of the real deployment
-  // runs nothing it built (.github/workflows/release.yml). A workflow it calls is named
-  // by its own file, and is not let in.
+  // And the release's own workflow at its tag, whose deploys of the test deployment and
+  // of the real one run nothing they built (.github/workflows/release.yml). A workflow
+  // it calls is named by its own file, and is not let in.
   alsoAssumedBy(role, workflowPrincipal(stack, RELEASES, "release.yml"));
   // What a deploy with no image and no lookup assumes of the roles `cdk bootstrap`
   // made. It is all a deploy needs, and through them it may change any stack.
