@@ -4,7 +4,7 @@ Where `zae-tunnel` keeps things on a machine, and the environment variables that
 
 ## The configuration folder
 
-Everything that `zae-tunnel` keeps is in one folder of the user's own, in files that only that user can read:
+Everything that `zae-tunnel` keeps is in one folder of the user's own, in files that only that user can read, apart from what `agent install` sets ([What the agent installs](#what-the-agent-installs)):
 
 | System  | The configuration folder                                                          |
 | ------- | --------------------------------------------------------------------------------- |
@@ -44,6 +44,14 @@ A list that cannot be read, as after an edit by hand, is not written over: the c
 | Linux   | A unit of the person's systemd manager, `zae-tunnel-agent.service`, and lingering where the system allows it |
 | macOS   | A LaunchAgent of the person's, `com.zeroae.zae-tunnel-agent`                                                 |
 | Windows | A value of the person's Run key, `zae-tunnel`                                                                |
+
+Where the agent's log is, and what else is kept beside it:
+
+| System  | The agent's log, and what is kept beside it                                                                                                                                                                                                                         |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux   | The user's journal: `journalctl --user --unit zae-tunnel-agent.service`                                                                                                                                                                                             |
+| macOS   | `~/Library/Logs/zae-tunnel/agent.log`                                                                                                                                                                                                                               |
+| Windows | `%LOCALAPPDATA%\zae-tunnel\agent\agent.log`, beside `folder`, which names the configuration folder the agent runs with, and `running`, which the agent holds while it runs. This folder is the same whatever `ZAE_TUNNEL_CONFIG_DIR` says: a person has one Run key |
 
 What is installed starts the program from where it was when `install` ran, with the configuration folder that was in use then, `ZAE_TUNNEL_CONFIG_DIR` included.
 

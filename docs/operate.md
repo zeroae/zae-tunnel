@@ -164,10 +164,10 @@ A deployment whose id is taken in the account and region fails to deploy. An id 
 
 A deployment changes only when you deploy it. To update it, install a newer `@zeroae/zae-tunnel-cdk` in your CDK app and deploy again, with the same construct id. The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package.
 
-Each release of the construct has a [`lowestAgentVersion`](reference/construct.md#lowestagentversion): the lowest version of zae-tunnel whose agent the deployment accepts, `0.1.0` in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, as here for a lowest version of `0.2.0`:
+Each release of the construct has a [`lowestAgentVersion`](reference/construct.md#lowestagentversion): the lowest version of zae-tunnel whose agent the deployment accepts, `0.1.0` in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, after the tunnel's name, as here for the tunnel `desk` and a lowest version of `0.2.0`:
 
 ```text
-a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.2.0 or newer
+desk: a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.2.0 or newer
 ```
 
 and runs on. It does not update itself, so the person at each device installs the newer program the way they installed it before. An agent reads the lowest version when it reports its tunnel, as it starts, so it sees a higher one after it next starts. You can set `lowestAgentVersion` yourself, to the release's or higher, so that the agents of your deployment that are older say so.

@@ -155,14 +155,14 @@ Asked tunnel.example.com to change app of tunnel.example.com/desk to 127.0.0.1:3
 
 A device may refuse a change for these reasons, each in its own words after "its device refused it:":
 
-| The device refuses                      | When                                                                                 | What to do                                                                      |
-| --------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| A target that it does not allow         | `add` or `set` to a target that nobody at the device allowed                         | At the device, `zae-tunnel service allow`, as the answer says                   |
-| A name that the tunnel has              | `add` of a service the tunnel has already, set on the device or added from elsewhere | `set` it, or pick another name                                                  |
-| A service that the tunnel has not       | `set` or `remove` of a name the tunnel has no service of                             | `add` it, as the answer says                                                    |
-| A service that was set on the device    | `set` or `remove` of a service that someone at the device set                        | At the device, `zae-tunnel service set` or `service remove`, as the answer says |
-| A change of a service with plain access | `set` of a service that the device turned plain access on for                        | At the device                                                                   |
-| A tunnel that is full                   | `add` to a tunnel that has 64 services                                               | Remove one first                                                                |
+| The device refuses                      | When                                                                                                                                                                       | What to do                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A target that it does not allow         | `add` or `set` to a target that nobody at the device allowed                                                                                                               | At the device, `zae-tunnel service allow`, as the answer says                   |
+| A name that the tunnel has              | `add` of a service the tunnel has already: set on the device, or added from elsewhere to another target (the same name to the same target, added from elsewhere, is taken) | `set` it, or pick another name                                                  |
+| A service that the tunnel has not       | `set` or `remove` of a name the tunnel has no service of                                                                                                                   | For `set`, `add` it, as the answer says                                         |
+| A service that was set on the device    | `set` or `remove` of a service that someone at the device set                                                                                                              | At the device, `zae-tunnel service set` or `service remove`, as the answer says |
+| A change of a service with plain access | `set` to another target of a service that the device turned plain access on for                                                                                            | At the device                                                                   |
+| A tunnel that is full                   | `add` to a tunnel that has 64 services                                                                                                                                     | Remove one first                                                                |
 
 Plain access is never set from elsewhere: `--plain-access` on another machine is refused before the broker is asked, and the error gives the command to run at the device.
 

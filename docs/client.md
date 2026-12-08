@@ -11,7 +11,7 @@ A program or a page reaches a service of a tunnel through one of four clients: t
 
 A client takes two things: the broker's URL, and a function that gives a current access token for a person the broker signed in. With them it **connects** a stream to a service of a tunnel, which is a stream of bytes to the app on the device, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. A page can do neither, so it reaches a service of the HTTP kind through stand-ins for `fetch` and `WebSocket`. Each client also lists its person's tunnels and their services.
 
-Every piece of code on this page is from an example that is run as a test, and each names the example file it is from. [`examples/README.md`](https://github.com/zeroae/zae-tunnel/blob/main/examples/README.md) says how to run each against a deployment of your own. The rustdoc of the crate, the TSDoc in the npm package's types and the docstrings of the Python package say the rest.
+Every piece of Rust, JavaScript, Python and HTML on this page is from an example that is run as a test, and each names the example file it is from. [`examples/README.md`](https://github.com/zeroae/zae-tunnel/blob/main/examples/README.md) says how to run each against a deployment of your own. The rustdoc of the crate, the TSDoc in the npm package's types and the docstrings of the Python package say the rest.
 
 ## Install
 
@@ -53,6 +53,12 @@ zae-tunnel-client = { git = "https://github.com/zeroae/zae-tunnel", tag = "vX.Y.
 
 Cargo fetches it with your git credentials for GitHub while the repository is private.
 
+No release has been made yet ([#91](https://github.com/zeroae/zae-tunnel/issues/91)), so none of the above is there to install. Until one is, take each client from a checkout, built as [Develop and release](develop.md) says:
+
+- Rust: the crate by its path, `zae-tunnel-client = { path = "<checkout>/crates/zae-tunnel-client" }`.
+- Node and a page: `pnpm build` in the checkout, then `npm install <checkout>/packages/zae-tunnel` in your project.
+- Python: `scripts/build-python.sh <folder>` in the checkout installs the package into the folder, which your program puts on Python's path.
+
 ## Sign in
 
 The broker signs people in with its own sign-in, OAuth's authorization code grant with PKCE, and a client sends its person's access token to the broker with each call. A program whose app already signs its people in to the deployment's user pool gives the client a token function of its own. Otherwise the Rust client, the Python package and a page each have a sign-in to use, and a program in Node brings its own.
@@ -62,7 +68,7 @@ The broker signs people in with its own sign-in, OAuth's authorization code gran
 ```rust title="examples/rust/src/main.rs"
 /// The sign-in that the command-line client keeps.
 fn sign_in(broker: &str) -> Result<SignIn, Error> {
-    let folder = match env::var_os("ZAE_TUNNEL_CONFIG_DIR") {
+    let folder = match env::var_os("ZAE_TUNNEL_CONFIG_DIR").filter(|folder| !folder.is_empty()) {
         Some(folder) => PathBuf::from(folder),
         None => dirs::config_local_dir()
             .unwrap_or_default()
