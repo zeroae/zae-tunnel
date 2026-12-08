@@ -288,6 +288,8 @@ impl Client {
                 current
             }
         };
+        // Nothing is asked of the broker, so nothing is started or paid for.
+        driver::clock().map_err(|wrong| Error::SessionLost(wrong.to_string()))?;
         let version = VERSION.into();
         let (link, driver) = driver::session(Role::Client { version }, Settings::default());
         let request = SessionRequest {

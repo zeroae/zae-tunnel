@@ -116,14 +116,25 @@ fn json_input(length: usize) -> Option<Value> {
     serde_json::from_slice(&input(length)).ok()
 }
 
-/// The time the driver passed, as the core takes it. A clock gives no time of zero.
+/// The time the driver passed, from `Date.now`, as a core takes it: refused where it is
+/// before the earliest that a clock that is right reads, and why, naming the clock.
+fn clock(now: f64) -> Result<UnixMillis, String> {
+    // A number that is not finite, or under zero, is no `u64`, and is refused.
+    let millis = (now.is_finite() && now >= 0.0).then_some(now as u64);
+    millis.and_then(UnixMillis::of_clock).ok_or_else(|| {
+        format!(
+            "Date.now reads {now}, before {}, 2026-12-01, the earliest time that a clock that \
+             is right reads: set it right",
+            UnixMillis::EARLIEST.get()
+        )
+    })
+}
+
+/// The time the driver passed, as a core takes it, once [`clock`] let its session start.
+/// Where the clock reads wrong since, it is [`UnixMillis::EARLIEST`], which is a step
+/// backwards for that core: no time passes, and its date stays where it was.
 fn at(now: f64) -> UnixMillis {
-    let millis = if now.is_finite() && now >= 1.0 {
-        now as u64
-    } else {
-        1
-    };
-    UnixMillis::new(millis).expect("it is not zero")
+    clock(now).unwrap_or(UnixMillis::EARLIEST)
 }
 
 /// A core, and the numbers its driver knows its streams by.
@@ -236,9 +247,15 @@ unsafe fn core<'a>(core: *mut Core) -> &'a mut Core {
     unsafe { &mut *core }
 }
 
-/// A core in the client's role, which makes its key for the session at once.
+/// A core in the client's role, which makes its key for the session at once. Null where
+/// the time the driver passed is refused, and why in the output buffer: a client starts
+/// no session with such a clock.
 #[unsafe(no_mangle)]
-pub extern "C" fn zt_client() -> *mut Core {
+pub extern "C" fn zt_client(now: f64) -> *mut Core {
+    if let Err(why) = clock(now) {
+        output(why.as_bytes());
+        return std::ptr::null_mut();
+    }
     let version = VERSION.into();
     Box::into_raw(Core::new(Role::Client { version }))
 }

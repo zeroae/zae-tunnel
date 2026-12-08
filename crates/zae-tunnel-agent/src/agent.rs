@@ -152,6 +152,10 @@ pub enum Event {
     SessionEnded(String),
     /// AWS did not open the channel of one that was to be served.
     SessionNotOpened(Error),
+    /// A session was turned away, since this machine's clock reads a time before the
+    /// earliest that a clock that is right reads, as the reason says. An agent with such a
+    /// clock would take a grant that has expired as one that holds.
+    WrongClock(String),
     /// The broker's keys cannot be had, and why. A grant that names one that is not known
     /// waits for them.
     KeysUnknown(Error),
@@ -567,6 +571,7 @@ impl fmt::Display for Event {
             Event::SessionRefused(why) => write!(f, "let nobody into a session: {why}"),
             Event::SessionEnded(why) => write!(f, "a session ended: {why}"),
             Event::SessionNotOpened(error) => write!(f, "a session is not served: {error}"),
+            Event::WrongClock(why) => write!(f, "a session is not served: {why}"),
             Event::KeysUnknown(error) => {
                 write!(
                     f,

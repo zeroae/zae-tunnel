@@ -14,6 +14,21 @@ impl UnixMillis {
         }
     }
 
+    /// 2026-12-01T00:00:00Z, before the first release: the earliest time that a clock
+    /// that is right reads.
+    pub const EARLIEST: UnixMillis = UnixMillis(NonZeroU64::new(1_796_083_200_000).unwrap());
+
+    /// What a clock reads, as a binding takes it: `None` for a time before
+    /// [`UnixMillis::EARLIEST`]. Such a clock is wrong, as one that a missing battery
+    /// reset is, and a core given it would date its messages so, which AWS's service
+    /// ignores, and take a grant that expired since as one that holds.
+    pub const fn of_clock(millis: u64) -> Option<UnixMillis> {
+        if millis < UnixMillis::EARLIEST.get() {
+            return None;
+        }
+        UnixMillis::new(millis)
+    }
+
     pub const fn get(self) -> u64 {
         self.0.get()
     }

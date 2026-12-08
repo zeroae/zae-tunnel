@@ -16,7 +16,7 @@ use zae_tunnel_core::{
 };
 use zae_tunnel_native::{
     Incoming, WebSocket,
-    driver::{now, random},
+    driver::{clock, now, random},
 };
 use zae_tunnel_types::{Answered, Asked, Services, TunnelName, TunnelReport};
 
@@ -451,6 +451,10 @@ impl Tunnel {
             Some(Fate::Served) => return None,
             Some(Fate::TurnedAway) => return self.turn_away(session_id, PORT, sessions),
             None => {}
+        }
+        if let Err(wrong) = clock() {
+            self.say(Event::WrongClock(wrong.to_string()));
+            return self.turn_away(session_id, PORT, sessions);
         }
         let Ok(permit) = self.serving.clone().try_acquire_owned() else {
             return self.turn_away(session_id, PORT, sessions);

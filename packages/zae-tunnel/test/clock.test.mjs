@@ -1,0 +1,61 @@
+// The time that the binding gives each core, from `Date.now`: one that reads a time
+// before the earliest that a clock that is right reads is refused, with an error that
+// names it, rather than given to a core (#243).
+//
+// `Date.now` is replaced before the package is loaded, and stays so, since the package
+// may take hold of it once, when it loads.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+/** 2026-12-01T00:00:00Z: `UnixMillis::EARLIEST` (crates/zae-tunnel-core/src/clock.rs). */
+const EARLIEST = Date.UTC(2026, 11, 1);
+const real = Date.now.bind(Date);
+let reads = real;
+Date.now = () => reads();
+
+const { Client, TunnelError } = await import("../dist/index.js");
+const { Core } = await import("../dist/core.js");
+const { Deployment, TOKEN } = await import("./stand-in.mjs");
+
+const wrong = [0, -1, Number.NaN, Number.POSITIVE_INFINITY, EARLIEST - 1];
+
+test("no client's core is made with a clock that reads before the earliest time", async (t) => {
+  t.after(() => {
+    reads = real;
+  });
+  for (const time of wrong) {
+    reads = () => time;
+    await assert.rejects(
+      Core.client(),
+      (error) =>
+        error instanceof TunnelError &&
+        error.name === "session lost" &&
+        error.message.startsWith("Date.now reads "),
+      `${time}`,
+    );
+  }
+  reads = () => EARLIEST;
+  (await Core.client()).free();
+});
+
+test("a client with such a clock starts no session and asks nothing of the broker for one", async (t) => {
+  const deployment = await Deployment.start();
+  const client = new Client(deployment.url, () => TOKEN);
+  t.after(async () => {
+    reads = real;
+    await client.close();
+    await deployment.stop();
+  });
+  reads = () => 0;
+  await assert.rejects(
+    client.connect("home", "web"),
+    (error) =>
+      error instanceof TunnelError &&
+      error.name === "session lost" &&
+      error.message.startsWith("Date.now reads "),
+  );
+  assert.deepEqual(
+    deployment.calls.filter((path) => path === "/sessions"),
+    [],
+  );
+});

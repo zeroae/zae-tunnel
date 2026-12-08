@@ -42,13 +42,50 @@ const LINGER: Duration = Duration::from_secs(10);
 /// How long a client that ends its session waits, at most, for the agent to know.
 const GOODBYE: Duration = Duration::from_secs(2);
 
-/// The time, as a core takes it.
-pub fn now() -> UnixMillis {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    let millis = since.unwrap_or_default().as_millis();
-    let millis = u64::try_from(millis).unwrap_or_default();
-    UnixMillis::new(millis.max(1)).expect("it is not zero")
+/// The system clock, as a core takes it: refused where it reads a time before the
+/// earliest that a clock that is right reads. A client starts no session, and an agent
+/// serves none, with a clock that it refuses.
+pub fn clock() -> Result<UnixMillis, WrongClock> {
+    time(SystemTime::now())
 }
+
+/// The time, as a core takes it, once [`clock`] let its session start. Where the clock
+/// reads wrong since, it is [`UnixMillis::EARLIEST`], which is a step backwards for that
+/// core: no time passes, and its date stays where it was.
+pub fn now() -> UnixMillis {
+    clock().unwrap_or(UnixMillis::EARLIEST)
+}
+
+/// What the system clock read, as a core takes it.
+fn time(read: SystemTime) -> Result<UnixMillis, WrongClock> {
+    let millis = match read.duration_since(UNIX_EPOCH) {
+        Ok(since) => i128::try_from(since.as_millis()).unwrap_or(i128::MAX),
+        Err(before) => -i128::try_from(before.duration().as_millis()).unwrap_or(i128::MAX),
+    };
+    u64::try_from(millis)
+        .ok()
+        .and_then(UnixMillis::of_clock)
+        .ok_or(WrongClock(millis))
+}
+
+/// The system clock reads a time before the earliest that a clock that is right reads:
+/// what it read, in milliseconds since 1970, before it where it is negative.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WrongClock(i128);
+
+impl fmt::Display for WrongClock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the system clock reads {} ms since 1970, before {} ms, 2026-12-01, the earliest \
+             time that a clock that is right reads: set it right",
+            self.0,
+            UnixMillis::EARLIEST.get(),
+        )
+    }
+}
+
+impl std::error::Error for WrongClock {}
 
 /// The system's randomness, as a core takes it.
 pub fn random(bytes: &mut [u8]) {
@@ -732,12 +769,15 @@ impl From<StreamError> for io::Error {
 mod tests {
     use std::{
         collections::BTreeSet,
-        time::{SystemTime, UNIX_EPOCH},
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use zae_tunnel_core::tunnel::{Role, Settings};
+    use zae_tunnel_core::{
+        UnixMillis,
+        tunnel::{Role, Settings},
+    };
 
-    use super::{now, session};
+    use super::{now, session, time};
 
     fn system_millis() -> u64 {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -770,5 +810,26 @@ mod tests {
             (before..=after).contains(&given),
             "{before} <= {given} <= {after}"
         );
+    }
+
+    /// A system clock that reads 1970, a time before it, or one before the earliest that
+    /// a clock that is right reads, is refused, with an error that names it, rather than
+    /// given to a core (#243).
+    #[test]
+    fn a_system_clock_that_reads_before_the_earliest_time_is_refused_by_name() {
+        let earliest = UNIX_EPOCH + Duration::from_millis(UnixMillis::EARLIEST.get());
+        let wrong = [
+            UNIX_EPOCH,
+            UNIX_EPOCH - Duration::from_secs(1),
+            earliest - Duration::from_millis(1),
+        ];
+        for wrong in wrong {
+            let error = time(wrong).expect_err("it is wrong");
+            assert!(
+                error.to_string().starts_with("the system clock reads "),
+                "{error}"
+            );
+        }
+        assert_eq!(time(earliest), Ok(UnixMillis::EARLIEST));
     }
 }
