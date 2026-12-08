@@ -24,7 +24,11 @@ import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
 import type { CfnDocument } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 import { boundary, NAME_FORMAT, ourStack } from "./account.ts";
-import { alsoAssumedBy, RELEASES, run } from "./github-actions.ts";
+import {
+  alsoAssumedBy,
+  RELEASES,
+  workflowPrincipal,
+} from "./github-actions.ts";
 
 /** The user that the run of the examples signs in as. No message is sent to it. */
 const EXAMPLES_USER = "examples@example.invalid";
@@ -160,7 +164,7 @@ function examples(stack: Stack, broker: Broker) {
   const { role, name } = runRole(scope, "examples", "examples.yml");
   // And the runs a release calls on its tag, before it publishes or deploys anything
   // (.github/workflows/release.yml): the examples' workflow at that same tag.
-  alsoAssumedBy(role, run(scope, RELEASES, "examples.yml"));
+  alsoAssumedBy(role, workflowPrincipal(scope, RELEASES, "examples.yml"));
   role.addManagedPolicy(
     new ManagedPolicy(scope, "Policy", {
       managedPolicyName: name,
@@ -371,7 +375,7 @@ function runRole(scope: Construct, purpose: string, workflow: string) {
   const role = new Role(scope, "Role", {
     roleName: name,
     permissionsBoundary: boundary(scope),
-    assumedBy: run(scope, "refs/heads/main", workflow),
+    assumedBy: workflowPrincipal(scope, "refs/heads/main", workflow),
   });
   return { role, name };
 }

@@ -40,7 +40,7 @@ export const RELEASES = "refs/tags/v*";
  * as a release calls the examples', is named in `job_workflow_ref` at its caller's
  * ref, and its subject is its caller's.
  */
-export function run(
+export function workflowPrincipal(
   scope: Construct,
   ref: string,
   workflow: string,
@@ -93,12 +93,12 @@ export function githubActions(app: App): void {
     // Only the test deployment's deploy on main. The subject of a pull request ends in
     // `:pull_request`, and that of a job with an environment in its name. Another
     // workflow on main, as the examples' run, runs what dependencies built.
-    assumedBy: run(stack, "refs/heads/main", "deploy-test.yml"),
+    assumedBy: workflowPrincipal(stack, "refs/heads/main", "deploy-test.yml"),
   });
   // And the release's own workflow at its tag, whose deploy of the real deployment
   // runs nothing it built (.github/workflows/release.yml). A workflow it calls is named
   // by its own file, and is not let in.
-  alsoAssumedBy(role, run(stack, RELEASES, "release.yml"));
+  alsoAssumedBy(role, workflowPrincipal(stack, RELEASES, "release.yml"));
   // What a deploy with no image and no lookup assumes of the roles `cdk bootstrap`
   // made. It is all a deploy needs, and through them it may change any stack.
   const qualifier = DefaultStackSynthesizer.DEFAULT_QUALIFIER;

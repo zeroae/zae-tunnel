@@ -40,8 +40,8 @@ jobs:
       targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'
 
   # Before anything is published or deployed, the examples against the test deployment:
-  # the full list on Linux, and the short subset on Windows and macOS (spec #51,
-  # Testing Decisions). One after another, since they share the test user and its
+  # the full list on Linux, and the short subset on Windows and macOS (docs/develop.md,
+  # "Release"). One after another, since they share the test user and its
   # tunnels, and a third run queued in one concurrency group would cancel the second.
   # Windows and macOS run on GitHub-hosted runners (examples.yml).
   examples-linux:
@@ -152,9 +152,14 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          prerelease=()
-          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}" "$RUNNER_TEMP"/release/*
+          # Run again after a failed upload, the release exists: its files are replaced.
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null; then
+            gh release upload "$TAG" --repo "$REPOSITORY" --clobber "$RUNNER_TEMP"/release/*
+          else
+            prerelease=()
+            if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}" "$RUNNER_TEMP"/release/*
+          fi
 
   # The two npm packages, to GitHub Packages and no other registry, from the tarballs
   # the build packed, with no install script run.
@@ -183,8 +188,11 @@ jobs:
         run: |
           dist_tag=()
           if [[ "$VERSION" == *-* ]]; then dist_tag=(--tag next); fi
-          npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
-          npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
+          # Run again after the second failed, the first is there, and a registry refuses
+          # a version twice.
+          published() { [[ "$(npm view "@zeroae/$1@$VERSION" version --registry https://npm.pkg.github.com 2>/dev/null)" == "$VERSION" ]]; }
+          published zae-tunnel || npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
+          published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
 
   # Last, after everything above has passed: the release's handbook, added to the
   # archive (handbook.yml). A release that fails archives none (ADR 0008, decision 5).

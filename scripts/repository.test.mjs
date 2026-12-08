@@ -1312,7 +1312,6 @@ test("every pull request runs a dry run of the release build, on the platforms i
   assert.ok("pull_request" in checks.on);
   const dryRun = checks.jobs["release-build"];
   assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
-  assert.equal(dryRun.if, undefined);
   assert.equal(dryRun.with.call, "dry-run");
   // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
   // pull request (#180). The release builds them.
@@ -1520,7 +1519,7 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   });
   assert.match(
     github.steps[1].run,
-    /^gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
+    /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
   );
 
   // GitHub Packages, with the tarballs the build packed, and no install script run.
@@ -1543,7 +1542,7 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
     NODE_AUTH_TOKEN: "${{ github.token }}",
     VERSION: "${{ needs.version.outputs.version }}",
   });
-  const published = npm.steps[2].run.match(/^npm publish .*$/gm);
+  const published = npm.steps[2].run.match(/npm publish .*$/gm);
   assert.deepEqual(published, [
     `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
     `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
@@ -1585,7 +1584,8 @@ test("a pre-release is marked as one on its GitHub release and in GitHub Package
   for (const tool of ["gh", "npm"]) {
     writeFileSync(
       join(folder, tool),
-      `#!/usr/bin/env bash\nprintf '%s|' ${tool} "$@"; echo\n`,
+      // Nothing is published yet: each asks the registry first.
+      `#!/usr/bin/env bash\n[[ " $* " != *" view "* ]] || exit 1\nprintf '%s|' ${tool} "$@"; echo\n`,
       { mode: 0o755 },
     );
   }
@@ -1648,4 +1648,109 @@ test("the release's last step adds its handbook to the archive, after everything
     pages: "write",
     "id-token": "write",
   });
+});
+
+// The value of an artifact's name for one call of its workflow: each `${{ inputs.<n> }}`
+// or `${{ inputs.<n> || '<default>' }}` read from the call's `with`. Any other expression
+// fails, since it cannot be judged here.
+function nameFor(template, given) {
+  return template.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression) => {
+    const match = /^inputs\.([\w-]+)(?:\s*\|\|\s*'([^']*)')?$/.exec(expression);
+    assert.ok(match, `cannot judge ${expression} in ${template}`);
+    return String(given[match[1]] ?? match[2] ?? "");
+  });
+}
+
+test("a workflow that the release calls more than once names every artifact by its call, and downloads its own", () => {
+  const calls = {};
+  for (const job of Object.values(release().jobs)) {
+    if (!job.uses) continue;
+    calls[job.uses] = [...(calls[job.uses] ?? []), job.with ?? {}];
+  }
+  const twice = Object.entries(calls).filter(([, given]) => given.length > 1);
+  assert.ok(twice.length > 0, "the release calls no workflow twice");
+  for (const [uses, given] of twice) {
+    const steps = Object.values(parse(read(uses.slice(2))).jobs).flatMap(
+      (job) => job.steps ?? [],
+    );
+    const named = (action) =>
+      steps
+        .filter((step) => step.uses?.startsWith(`actions/${action}@`))
+        .map((step) => step.with.name)
+        .filter(Boolean);
+    const uploaded = named("upload-artifact");
+    // Artifacts are the run's, and a run refuses a second one of the same name.
+    for (const template of uploaded) {
+      const names = given.map((one) => nameFor(template, one));
+      assert.equal(
+        new Set(names).size,
+        names.length,
+        `${uses}: ${template} gives ${names}`,
+      );
+    }
+    for (const template of named("download-artifact"))
+      assert.ok(
+        uploaded.includes(template),
+        `${uses} downloads ${template}, which none of its calls uploads`,
+      );
+  }
+});
+
+test("a release whose publishing failed partway finishes when its job runs again", (t) => {
+  const { jobs } = release();
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-rerun-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // Stand-ins that say the release, and the first package's version, already exist,
+  // as a run that failed after them leaves them, and print each command they were given.
+  writeFileSync(
+    join(folder, "gh"),
+    `#!/usr/bin/env bash\n[[ "$2" != view ]] || exit 0\nprintf '%s|' gh "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(folder, "npm"),
+    `#!/usr/bin/env bash\nif [[ "$1" == view ]]; then [[ "$2" != @zeroae/zae-tunnel@* ]] || echo "\${2##*@}"; exit 0; fi\nprintf '%s|' npm "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  const runStep = (step, env) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        ...env,
+      },
+      encoding: "utf8",
+    });
+
+  const github = runStep(jobs["github-release"].steps[1], {
+    TAG: "v1.2.3",
+    REPOSITORY: "o/r",
+  });
+  assert.equal(github.status, 0, github.stderr);
+  assert.doesNotMatch(github.stdout, /\|release\|create\|/);
+  assert.match(
+    github.stdout,
+    /^gh\|release\|upload\|v1\.2\.3\|--repo\|o\/r\|--clobber\|\/runner\/release\/\*\|$/m,
+  );
+
+  const npm = runStep(jobs.npm.steps[2], { VERSION: "1.2.3" });
+  assert.equal(npm.status, 0, npm.stderr);
+  const published = npm.stdout
+    .split("\n")
+    .filter((line) => line.startsWith("npm|publish|"));
+  assert.equal(published.length, 1, npm.stdout);
+  assert.match(published[0], /zeroae-zae-tunnel-cdk-1\.2\.3\.tgz\|$/);
+});
+
+test("a release's checks build no dry run beside the release's own build", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.equal(
+    checks.jobs["release-build"].if,
+    "${{ !startsWith(github.ref, 'refs/tags/') }}",
+  );
+});
+
+test("with no runner of ours, the packages job runs on arm64 Linux, which builds the broker's Lambda for itself", () => {
+  const { packages } = releaseBuild().jobs;
+  assert.match(packages["runs-on"], /\|\| 'ubuntu-24\.04-arm' \}\}$/);
 });

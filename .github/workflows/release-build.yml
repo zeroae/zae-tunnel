@@ -4,7 +4,7 @@ name: Release build
 # Python wheel for each platform (scripts/ci/release-program.sh), the two npm packages,
 # and the real deployment's assembly from the same build of the broker's Lambda. The
 # release calls it with every platform (release.yml), and every pull request with those
-# its runners have, as a dry run (checks.yml; spec #51, Testing Decisions).
+# its runners have, as a dry run (checks.yml).
 on:
   workflow_call:
     inputs:
@@ -61,7 +61,7 @@ jobs:
   # build-lambda.mjs), and the real deployment's assembly, which deploys that Lambda.
   # On arm64 Linux, whose compiler builds the Lambda's parts in C for itself.
   packages:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-packages-{2}-{3}"]', github.run_id, github.run_attempt, strategy.job-index, inputs.call)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-packages-{2}-{3}"]', github.run_id, github.run_attempt, strategy.job-index, inputs.call)) || 'ubuntu-24.04-arm' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
