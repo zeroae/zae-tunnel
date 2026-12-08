@@ -72,3 +72,10 @@ test("a Date.now replaced after the binding loaded is not the core's clock", asy
   // After a session that failed, another waits from the time it ended, by the clock.
   assert.ok(next >= before, `the next start, ${next}, is before ${before}`);
 });
+
+test("the package loads with require, since nothing of it waits at the top level", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const zae = require("../dist/index.js");
+  assert.equal(typeof zae.Client, "function");
+});

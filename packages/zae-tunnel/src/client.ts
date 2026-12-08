@@ -1,7 +1,7 @@
 // A person's client of one broker (crates/zae-tunnel-client/src/lib.rs).
 
 import { type AccessToken, Caller } from "./broker.js";
-import { Backoff, badName, now, readTunnels } from "./core.js";
+import { Backoff, badName, Core, now, readTunnels } from "./core.js";
 import type { DriverStream } from "./driver.js";
 import { isTunnelError, TunnelError, words } from "./errors.js";
 import { tunnelFetch } from "./fetch.js";
@@ -462,6 +462,8 @@ export class Client {
     token: string,
     backoff: Promise<Backoff>,
   ): Promise<Session> {
+    // A clock that is refused waits for no turn, and leaves the turn as it was.
+    await Core.clock();
     const turn = await backoff;
     let waited = false;
     for (let next = turn.next(); next !== undefined; next = turn.next()) {

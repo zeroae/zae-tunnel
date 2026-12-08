@@ -1,4 +1,4 @@
-use std::num::NonZeroU64;
+use std::{fmt, num::NonZeroU64};
 
 /// Unix time in milliseconds, as a driver passes it with every call.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -20,8 +20,10 @@ impl UnixMillis {
 
     /// What a clock reads, as a binding takes it: `None` for a time before
     /// [`UnixMillis::EARLIEST`]. Such a clock is wrong, as one that a missing battery
-    /// reset is, and a core given it would date its messages so, which AWS's service
-    /// ignores, and take a grant that expired since as one that holds.
+    /// reset is. A core given it dates its messages so, and AWS's service closed a
+    /// session whose messages were dated 1970 (ADR 0004); its agent would take a grant
+    /// that expired since as one that holds (security review,
+    /// docs/research/2026-12-08-security-review-before-the-first-release.md, finding 8).
     pub const fn of_clock(millis: u64) -> Option<UnixMillis> {
         if millis < UnixMillis::EARLIEST.get() {
             return None;
@@ -33,6 +35,36 @@ impl UnixMillis {
         self.0.get()
     }
 }
+
+/// A clock that reads a time before [`UnixMillis::EARLIEST`]: which clock, and what it
+/// read. Every binding refuses such a clock with it, rather than give the time to a core.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WrongClock {
+    clock: &'static str,
+    read: String,
+}
+
+impl WrongClock {
+    /// The clock, by the name its user knows it by, and what it read.
+    pub fn new(clock: &'static str, read: impl fmt::Display) -> WrongClock {
+        let read = read.to_string();
+        WrongClock { clock, read }
+    }
+}
+
+impl fmt::Display for WrongClock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let WrongClock { clock, read } = self;
+        write!(
+            f,
+            "{clock} reads {read}, before {} ms since 1970, 2026-12-01, the earliest time that \
+             a clock that is right reads: set it right",
+            UnixMillis::EARLIEST.get(),
+        )
+    }
+}
+
+impl std::error::Error for WrongClock {}
 
 /// The time of a core: what its driver passed, and how much of it has passed.
 /// A step backwards is no time passed.

@@ -59,3 +59,52 @@ test("a client with such a clock starts no session and asks nothing of the broke
     [],
   );
 });
+
+test("a client asked again with such a clock is refused again, and is not left waiting for its turn", async (t) => {
+  const deployment = await Deployment.start();
+  const client = new Client(deployment.url, () => TOKEN);
+  t.after(async () => {
+    reads = real;
+    await client.close();
+    await deployment.stop();
+  });
+  reads = () => 0;
+  for (const attempt of [1, 2, 3]) {
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`attempt ${attempt} is still waiting`)),
+        2_000,
+      );
+    });
+    await assert.rejects(
+      Promise.race([client.connect("home", "web"), late]),
+      (error) =>
+        error instanceof TunnelError &&
+        error.name === "session lost" &&
+        error.message.startsWith("Date.now reads "),
+      `attempt ${attempt}`,
+    );
+    clearTimeout(timer);
+  }
+});
+
+test("no agent's core is made with a clock that reads before the earliest time", async (t) => {
+  t.after(() => {
+    reads = real;
+  });
+  for (const time of wrong) {
+    reads = () => time;
+    await assert.rejects(
+      Core.agent({}),
+      (error) =>
+        error instanceof TunnelError &&
+        error.name === "session lost" &&
+        error.message.startsWith("Date.now reads "),
+      `${time}`,
+    );
+  }
+  // With a clock that is right, the role is read, and this one is refused for itself.
+  reads = () => EARLIEST;
+  await assert.rejects(Core.agent({}), /no agent's core can be made of that/);
+});

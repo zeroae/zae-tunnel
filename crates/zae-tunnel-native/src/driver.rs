@@ -24,7 +24,7 @@ use tokio::{
     time::{Instant, sleep},
 };
 use zae_tunnel_core::{
-    UnixMillis,
+    UnixMillis, WrongClock,
     grant::{PublicKey, Refusal},
     tunnel::{CallError, Error, Event, Input, Output, Read, Role, Settings, StreamId, Tunnel},
 };
@@ -50,8 +50,8 @@ pub fn clock() -> Result<UnixMillis, WrongClock> {
 }
 
 /// The time, as a core takes it, once [`clock`] let its session start. Where the clock
-/// reads wrong since, it is [`UnixMillis::EARLIEST`], which is a step backwards for that
-/// core: no time passes, and its date stays where it was.
+/// reads wrong since, it is [`UnixMillis::EARLIEST`], which a core takes as a step
+/// backwards, as ADR 0004 decides: no time passes, and its date stays where it was.
 pub fn now() -> UnixMillis {
     clock().unwrap_or(UnixMillis::EARLIEST)
 }
@@ -65,27 +65,8 @@ fn time(read: SystemTime) -> Result<UnixMillis, WrongClock> {
     u64::try_from(millis)
         .ok()
         .and_then(UnixMillis::of_clock)
-        .ok_or(WrongClock(millis))
+        .ok_or_else(|| WrongClock::new("the system clock", format!("{millis} ms since 1970")))
 }
-
-/// The system clock reads a time before the earliest that a clock that is right reads:
-/// what it read, in milliseconds since 1970, before it where it is negative.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WrongClock(i128);
-
-impl fmt::Display for WrongClock {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the system clock reads {} ms since 1970, before {} ms, 2026-12-01, the earliest \
-             time that a clock that is right reads: set it right",
-            self.0,
-            UnixMillis::EARLIEST.get(),
-        )
-    }
-}
-
-impl std::error::Error for WrongClock {}
 
 /// The system's randomness, as a core takes it.
 pub fn random(bytes: &mut [u8]) {

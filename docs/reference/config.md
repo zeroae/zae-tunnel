@@ -14,7 +14,7 @@ Everything that `zae-tunnel` keeps is in one folder of the user's own, in files 
 
 [`ZAE_TUNNEL_CONFIG_DIR`](#zae_tunnel_config_dir) names another folder in its place. Each person on a machine has a folder of their own, so a tunnel that one person registers is served by that person's agent alone.
 
-`zae-tunnel` makes the folder, and each folder in it, its user's alone, wherever the folder is. On Linux and macOS it has mode `0700`. On Windows it has permissions of its own, all access for its user, the system and the administrators, and none of what the folder it is in gives; what is in it takes those. A machine's administrators can read it on Windows, as root can on Linux and macOS.
+`zae-tunnel` makes the folder, and each folder in it, its user's alone, wherever the folder is. On Linux and macOS it has mode `0700`. On Windows it has permissions of its own, all access for its user, the system and the administrators, and none of what the folder it is in gives. What is made or written in it takes those; a file that was given permissions of its own by hand keeps them until `zae-tunnel` writes it again. A folder that another user owns is refused, since its owner may always let others read it. A machine's administrators can read it on Windows, as root can on Linux and macOS.
 
 Nothing in it reads, asks for or stores the AWS credentials of a person: a person holds a sign-in to a broker, and a device holds the keys of its tunnels.
 

@@ -27,7 +27,7 @@ use bytes::Bytes;
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 use zae_tunnel_core::{
-    Backoff, UnixMillis,
+    Backoff, UnixMillis, WrongClock,
     grant::{Keys, PublicKey},
     session::{self, Frame},
     tunnel::{
@@ -117,22 +117,19 @@ fn json_input(length: usize) -> Option<Value> {
 }
 
 /// The time the driver passed, from `Date.now`, as a core takes it: refused where it is
-/// before the earliest that a clock that is right reads, and why, naming the clock.
-fn clock(now: f64) -> Result<UnixMillis, String> {
+/// before the earliest that a clock that is right reads, naming the clock.
+fn clock(now: f64) -> Result<UnixMillis, WrongClock> {
     // A number that is not finite, or under zero, is no `u64`, and is refused.
     let millis = (now.is_finite() && now >= 0.0).then_some(now as u64);
-    millis.and_then(UnixMillis::of_clock).ok_or_else(|| {
-        format!(
-            "Date.now reads {now}, before {}, 2026-12-01, the earliest time that a clock that \
-             is right reads: set it right",
-            UnixMillis::EARLIEST.get()
-        )
-    })
+    millis
+        .and_then(UnixMillis::of_clock)
+        .ok_or_else(|| WrongClock::new("Date.now", now))
 }
 
 /// The time the driver passed, as a core takes it, once [`clock`] let its session start.
-/// Where the clock reads wrong since, it is [`UnixMillis::EARLIEST`], which is a step
-/// backwards for that core: no time passes, and its date stays where it was.
+/// Where the clock reads wrong since, it is [`UnixMillis::EARLIEST`], which a core takes
+/// as a step backwards, as ADR 0004 decides: no time passes, and its date stays where it
+/// was.
 fn at(now: f64) -> UnixMillis {
     clock(now).unwrap_or(UnixMillis::EARLIEST)
 }
@@ -252,19 +249,36 @@ unsafe fn core<'a>(core: *mut Core) -> &'a mut Core {
 /// no session with such a clock.
 #[unsafe(no_mangle)]
 pub extern "C" fn zt_client(now: f64) -> *mut Core {
-    if let Err(why) = clock(now) {
-        output(why.as_bytes());
+    if zt_clock(now) == 0 {
         return std::ptr::null_mut();
     }
     let version = VERSION.into();
     Box::into_raw(Core::new(Role::Client { version }))
 }
 
+/// Whether the time the driver passed is one a core takes: 1, or 0 with why in the
+/// output buffer. A client asks before it waits for its turn to start a session.
+#[unsafe(no_mangle)]
+pub extern "C" fn zt_clock(now: f64) -> i32 {
+    match clock(now) {
+        Ok(_) => 1,
+        Err(wrong) => {
+            output(wrong.to_string().as_bytes());
+            0
+        }
+    }
+}
+
 /// A core in the agent's role, as JSON in the input buffer describes it: `version`,
 /// `instance_id`, `session_id`, `tunnel`, `key` (its 32 bytes, base64url), `grant_keys`
-/// (a JWK set), `services` (their names) and `properties`. Null where that is not so.
+/// (a JWK set), `services` (their names) and `properties`. Null where that is not so, and
+/// null, with why in the output buffer, where the time the driver passed is refused: an
+/// agent serves no session with such a clock.
 #[unsafe(no_mangle)]
-pub extern "C" fn zt_agent(length: usize) -> *mut Core {
+pub extern "C" fn zt_agent(now: f64, length: usize) -> *mut Core {
+    if zt_clock(now) == 0 {
+        return std::ptr::null_mut();
+    }
     let Some(role) = json_input(length).and_then(|it| agent(&it)) else {
         return std::ptr::null_mut();
     };

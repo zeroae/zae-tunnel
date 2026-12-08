@@ -10,10 +10,12 @@ const CORE = new URL("./core.wasm", import.meta.url);
 // Held once, as the module loads, so that whatever replaces `crypto.getRandomValues` or
 // `Date.now` later does not choose the core's keys or its clock (security review,
 // docs/research/2026-12-08-security-review-before-the-first-release.md, finding 7).
-// Node's comes from `node:crypto`, not from the global object.
+// Node's comes from `node:crypto`, not from the global object, and is read as the module
+// loads, with no top-level await, which would keep `require` from loading the package.
 const source: Crypto =
   CORE.protocol === "file:"
-    ? ((await import("node:crypto")).webcrypto as Crypto)
+    ? ((process.getBuiltinModule("node:crypto") as typeof import("node:crypto"))
+        .webcrypto as Crypto)
     : crypto;
 const fill = source.getRandomValues.bind(source);
 const clock = Date.now.bind(Date);
@@ -32,8 +34,9 @@ interface Exports {
   zt_buffer(length: number): number;
   zt_output(): number;
   zt_output_len(): number;
+  zt_clock(now: number): number;
   zt_client(now: number): number;
-  zt_agent(length: number): number;
+  zt_agent(now: number, length: number): number;
   zt_free(core: number): void;
   zt_handle(core: number, now: number, kind: number, length: number): number;
   zt_poll(core: number, now: number): number;
@@ -216,6 +219,18 @@ export class Core {
     this.#core = core;
   }
 
+  /**
+   * Refuses a clock that reads a time before the earliest that a clock that is right
+   * reads, naming it, as `session lost`: a client asks before it waits for its turn, so
+   * that nothing it waited for was dated by such a clock.
+   */
+  static async clock(): Promise<void> {
+    const wasm = await module();
+    if (wasm.zt_clock(now()) === 0) {
+      throw new TunnelError("session lost", takenText(wasm));
+    }
+  }
+
   /** A core in the client's role. */
   static async client(): Promise<Core> {
     const wasm = await module();
@@ -231,7 +246,10 @@ export class Core {
   static async agent(role: AgentRole): Promise<Core> {
     const wasm = await module();
     return Core.#made(wasm, () => {
-      const core = wasm.zt_agent(give(wasm, JSON.stringify(role)));
+      if (wasm.zt_clock(now()) === 0) {
+        throw new TunnelError("session lost", takenText(wasm));
+      }
+      const core = wasm.zt_agent(now(), give(wasm, JSON.stringify(role)));
       if (core === 0) throw new Error("no agent's core can be made of that");
       return core;
     });
