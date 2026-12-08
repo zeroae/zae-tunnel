@@ -1,7 +1,8 @@
 // Each app of the example synthesises with no AWS. It is run as the CDK CLI runs it,
 // the program with CDK_OUTDIR set, where the app writes its templates; not through the
-// CLI itself, which looks for credentials in AWS's chain to give the app
-// CDK_DEFAULT_ACCOUNT. Measured with the pinned CLI, 2.1149.0, on 2026-12-07: run by
+// CLI itself, which gathers the account from AWS's credentials to give the app
+// CDK_DEFAULT_ACCOUNT, as https://docs.aws.amazon.com/cdk/v2/guide/environments.html
+// says. Measured with the pinned CLI, 2.1149.0, on 2026-12-07: run by
 // `cdk synth --debug`, a program saw CDK_OUTDIR set, and with no credentials the CLI
 // logged "Unable to determine the default AWS account (CredentialsProviderError)".
 import assert from "node:assert/strict";
