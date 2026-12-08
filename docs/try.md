@@ -74,10 +74,15 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 
 `try` is the deployment's id: it is in the name of everything the construct creates, `zae-tunnel-try`. [`disposable: true`](reference/construct.md#disposable) lets the last step delete all of it; a deployment you keep leaves it out, so that its tunnels and people outlive a stack deleted by mistake. Where your account lets you create an IAM role only with a name of a certain form, or only with a permissions boundary, add the three settings that [IAM names and the permissions boundary](operate.md#iam-names-and-the-permissions-boundary) gives.
 
-Deploy it. `cdk bootstrap` is needed once in an account and region, before its first CDK deploy; where it was done already, it changes nothing.
+Deploy it. An account and region need CDK's own stack, `CDKToolkit`, before their first CDK deploy. Ask whether it is there, with your region in place of `us-east-1`:
 
 ```sh
-npx cdk bootstrap
+aws cloudformation describe-stacks --region us-east-1 --stack-name CDKToolkit --query "Stacks[0].StackStatus" --output text
+```
+
+Where it says that the stack does not exist, make it with `npx cdk bootstrap`. Where the stack is there, leave it: `cdk bootstrap` would update it to the newest version that `cdk` knows, and in an account that limits IAM the update is refused. Then deploy:
+
+```sh
 npx cdk deploy zae-tunnel-try
 ```
 
@@ -94,6 +99,7 @@ That URL is the one value you give the program. The steps below call it `<the br
 
 - `pnpm` stops before it builds: run it from the checkout's root. A build of the Lambda that stops on `clang` needs it installed.
 - `cdk` says that the environment has not been bootstrapped: run `npx cdk bootstrap`, in the same account and region.
+- `cdk bootstrap` was refused, and `CDKToolkit` is left as `UPDATE_ROLLBACK_FAILED`: finish its rollback, which leaves the resource it names as it was, as `aws cloudformation continue-update-rollback --region us-east-1 --stack-name CDKToolkit --resources-to-skip <the resource it names>`. The stack is then as it was before, and `cdk deploy` uses it.
 - `cdk` cannot find credentials, or they have expired: sign in to AWS again, as you do for `aws`.
 - CloudFormation refuses to create a role: your account limits IAM; set the names and the boundary as above.
 - CloudFormation says that a resource named `zae-tunnel-try` exists: another deployment of the id `try` is in the account and region. Pick another id in `app.ts`.
@@ -155,6 +161,7 @@ The device is now a managed node of your AWS account, with the deployment's tag.
 
 ```console
 $ zae-tunnel agent run
+Running the tunnels and saved listeners of this machine. To stop: Ctrl+C
 desk: online
 ```
 
