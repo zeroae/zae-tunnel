@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 
@@ -141,9 +141,10 @@ const isIn = (block, file) => {
 /** The languages the examples are written in, by a block's name for each, from their files. */
 const EXAMPLE_LANGUAGES = {
   rs: ["rust", "rs"],
-  mjs: ["js", "javascript", "mjs"],
-  js: ["js", "javascript"],
-  py: ["python", "py"],
+  mjs: ["js", "javascript", "mjs", "cjs", "jsx"],
+  js: ["js", "javascript", "mjs", "cjs", "jsx"],
+  py: ["python", "py", "python3", "py3"],
+  ts: ["ts", "typescript", "tsx", "mts", "cts"],
   html: ["html"],
 };
 
@@ -163,9 +164,9 @@ test("every block of example code names the example it is from, and is in it wor
     for (const block of blocks(read(page))) {
       const where = `${page}:${block.line}`;
       if (block.title === undefined) {
-        // A block in an example's language on a handbook page is example code, and says
-        // where it is from. The entry pages are held to it by their own ticket (#204).
-        if (handbook.includes(page) && languages.has(block.language))
+        // A block in an example's language, on a handbook page or an entry page, is
+        // example code, and says where it is from.
+        if (languages.has(block.language))
           wrong.push(`${where}: a block of ${block.language} names no example`);
         continue;
       }
@@ -236,6 +237,57 @@ test("every page of the navigation has a row in the home page's table", () => {
   );
 });
 
+test("the walk to a first tunnel is the first page after the home page, in the navigation and in its table", () => {
+  // The navigation's first entries, each as `Title: file.md`, and the first row's link.
+  const [home, next] = parse(read("mkdocs.yml")).nav.map(
+    (entry) => Object.values(entry)[0],
+  );
+  assert.deepEqual([home, next], ["index.md", "try.md"]);
+  const row = section("docs/index.md", "Where to start").match(
+    /^\|.*\|\s*\[[^\]]+\]\(([^)#]+)\)\s*\|$/m,
+  );
+  assert.ok(row, "the home page's table has no row that ends with a link");
+  assert.equal(row[1], "try.md", "the home page's first link is not the walk");
+});
+
+test("the walk installs the program as the command-line page says, and shows the registration diagram", () => {
+  const page = read("docs/try.md");
+  // The install is kept once, on the command-line page, and the walk links to it.
+  section("docs/command-line.md", "Install");
+  assert.match(page, /\]\(command-line\.md#install\)/);
+  // Both themes are held to it by scripts/diagrams.test.mjs, once the page shows one.
+  assert.match(page, /\]\(assets\/diagrams\/registration(-dark)?\.svg#/);
+});
+
+test("the walk names the version the repository declares, and the pnpm it pins", () => {
+  // The version is declared once, in the root Cargo.toml, and pnpm's in package.json's
+  // `packageManager`: the walk's tarball and its `npx pnpm@` follow them.
+  const version = /^\[workspace\.package\][^[]*?^version = "([^"]+)"/ms.exec(
+    read("Cargo.toml"),
+  )?.[1];
+  assert.ok(version, "the root Cargo.toml declares no version");
+  const pnpm = JSON.parse(read("package.json")).packageManager.replace(
+    /^pnpm@/,
+    "",
+  );
+  const page = read("docs/try.md");
+  const tarballs = [...page.matchAll(/zeroae-zae-tunnel-cdk-([^\s`]+?)\.tgz/g)];
+  const pins = [...page.matchAll(/\bpnpm@([^\s`]+)/g)];
+  assert.ok(tarballs.length && pins.length, "the walk packs no construct");
+  for (const [shown, named] of tarballs)
+    assert.equal(
+      named,
+      version,
+      `the walk names ${shown}, not the declared version`,
+    );
+  for (const [shown, named] of pins)
+    assert.equal(
+      named,
+      pnpm,
+      `the walk runs ${shown}, not package.json's pnpm`,
+    );
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
@@ -261,4 +313,405 @@ test("every link of a handbook page into the repository names a file or folder i
       });
   }
   assert.deepEqual(wrong, []);
+});
+
+test("the header has zae-tunnel's mark and favicon, and the home page its wordmark in both themes", () => {
+  // The theme's logo and favicon, each a path under docs/ (#190, decision 32).
+  const { theme } = parse(read("mkdocs.yml"));
+  const files = treeFiles();
+  for (const setting of ["logo", "favicon"]) {
+    assert.ok(theme[setting], `mkdocs.yml sets no theme.${setting}`);
+    assert.ok(
+      files.includes(`docs/${theme[setting]}`),
+      `theme.${setting} names docs/${theme[setting]}, which is not in the tree`,
+    );
+  }
+
+  // The home page's first line is its heading, the wordmark for each theme. GitHub, which
+  // a reader of a checkout reads it on, prints an attribute list `{ ... }` as text.
+  const heading = read("docs/index.md").split("\n")[0];
+  assert.doesNotMatch(
+    heading,
+    /\{[^}]*\}/,
+    `the home page's heading shows braces on GitHub: ${heading}`,
+  );
+  const shown = [
+    ...heading.matchAll(
+      /(?:!\[[^\]]+\]\(|<img\b[^>]*\bsrc=")([^)"#\s]+)#gh-(light|dark)-mode-only/g,
+    ),
+  ].map(([, path, theme]) => [theme, path]);
+  assert.deepEqual(
+    shown.map(([theme]) => theme),
+    ["light", "dark"],
+    `the home page's heading does not show the wordmark in both themes: ${heading}`,
+  );
+  for (const [, path] of shown)
+    assert.ok(
+      files.includes(`docs/${path}`),
+      `the home page shows docs/${path}, which is not in the tree`,
+    );
+});
+
+/** The site's address, as the entry pages link to it (ADR 0008, decision 2). */
+const SITE =
+  /https?:\/\/zeroae\.github\.io\/zae-tunnel(?![\w.-])([^\s)"'<>\]`]*)/gi;
+
+/**
+ * Each page of the handbook by the address MkDocs gives it, below the site's: `index.md`
+ * is the site's own, `reference/cli.md` is `reference/cli/`, and a folder's `index.md` is
+ * the folder's.
+ */
+const siteAddresses = (handbook) =>
+  new Map(
+    handbook.map((page) => [
+      page
+        .slice("docs/".length, -".md".length)
+        .replace(/(^|\/)index$/, "$1")
+        .replace(/([^/])$/, "$1/"),
+      page,
+    ]),
+  );
+
+/** A page's text with each line of its fenced blocks, fences included, left blank. */
+const unfenced = (text) => {
+  const lines = text.split("\n");
+  for (const block of blocks(text))
+    lines.fill("", block.line - 1, block.line + block.lines.length + 1);
+  return lines.join("\n");
+};
+
+/**
+ * A text's spans of code, each as `[start, end]`, scanned as CommonMark does: a run of
+ * backticks opens a span that the next run as long closes, within its paragraph, and a
+ * run that none closes is text. A backslash escapes the next character outside a span,
+ * and nothing inside one.
+ */
+const codeSpans = (text) => {
+  const spans = [];
+  const run = (at) => {
+    let end = at;
+    while (text[end] === "`") end += 1;
+    return end - at;
+  };
+  for (let at = 0; at < text.length; ) {
+    if (text[at] === "\\") {
+      at += 2;
+      continue;
+    }
+    if (text[at] !== "`") {
+      at += 1;
+      continue;
+    }
+    const opening = run(at);
+    let close = -1;
+    for (let next = at + opening; next < text.length; ) {
+      if (/^\n[ \t]*\n/.test(text.slice(next, next + 80))) break;
+      if (text[next] !== "`") {
+        next += 1;
+        continue;
+      }
+      const length = run(next);
+      if (length === opening) {
+        close = next;
+        break;
+      }
+      next += length;
+    }
+    if (close < 0) {
+      at += opening;
+      continue;
+    }
+    spans.push([at, close + opening]);
+    at = close + opening;
+  }
+  return spans;
+};
+
+/** A text with each of its spans of code put through `inside`, and the rest through `outside`. */
+const bySpans = (text, inside, outside = (part) => part) => {
+  let out = "";
+  let from = 0;
+  for (const [start, end] of codeSpans(text)) {
+    out += outside(text.slice(from, start)) + inside(text.slice(start, end));
+    from = end;
+  }
+  return out + outside(text.slice(from));
+};
+
+/** A page's text with its fenced blocks and its spans of code taken out, which hold no link. */
+const prose = (text) => bySpans(unfenced(text), () => "");
+
+/**
+ * The ids of a page's headings, as the site's build gives them (`mkdocs.yml`): an id a
+ * heading gives itself, `{ #id }`, as `attr_list` reads it, and otherwise the one
+ * Python-Markdown's `toc` makes of its text with its default slugify, `_1`, `_2` and on
+ * after an id already taken. A heading in a block of code is none.
+ */
+const headingIds = (text) => {
+  // Python-Markdown's heading starts its line, needs no space after its hashes, and is
+  // none in a comment.
+  const headings = unfenced(text)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .split("\n")
+    .map((line) => /^#{1,6}(.*?)#*$/.exec(line)?.[1].trim())
+    .filter((heading) => heading !== undefined)
+    .map((heading) => {
+      const list = /\s*\{:?([^}]*)\}$/.exec(heading);
+      const own = list && /(?:^|\s)#([^\s}]+)/.exec(list[1]);
+      return own
+        ? { id: own[1] }
+        : { text: list ? heading.slice(0, list.index) : heading };
+    });
+  // `toc` takes the ids headings give themselves first, then gives the rest theirs.
+  const ids = new Set(headings.map(({ id }) => id).filter(Boolean));
+  for (const { text: heading } of headings) {
+    if (heading === undefined) continue;
+    // The heading's text as it reads: a link's text, no emphasis, tag or entity, and a
+    // span of code's text as it is.
+    const shown = bySpans(
+      heading,
+      (span) => span.replace(/`/g, ""),
+      (part) =>
+        part
+          .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+          .replace(/<[^>]+>/g, "")
+          .replace(/&(?:[a-z]+|#\d+|#x[\da-f]+);/gi, "")
+          .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)\2(?![\w])/g, "$1$3")
+          .replace(/\*/g, ""),
+    );
+    let id = shown
+      .normalize("NFKD")
+      .replace(/\P{ASCII}/gu, "")
+      .replace(/[^\w\s-]/g, "")
+      .trim()
+      .toLowerCase()
+      .replace(/[-\s]+/g, "-");
+    while (ids.has(id) || !id) {
+      const counted = /^(.*)_(\d+)$/.exec(id);
+      id = counted ? `${counted[1]}_${Number(counted[2]) + 1}` : `${id}_1`;
+    }
+    ids.add(id);
+  }
+  return ids;
+};
+
+/**
+ * What is wrong with the links of the entry pages: each link to the site that names no
+ * page of the handbook, whatever its anchor, or names an anchor that is not the id of a
+ * heading of its page; each relative link of a package's page; and each relative link of
+ * the root README that names no file or folder the tree has. `pages` holds each entry
+ * page's text by its path, `files` the tree's files and `handbook` each handbook page's
+ * text by its path.
+ */
+const entryLinkProblems = ({ pages, files, handbook }) => {
+  const addresses = siteAddresses([...handbook.keys()]);
+  const problems = [];
+  for (const [page, text] of pages) {
+    const shown = prose(text);
+    for (const [url, raw] of shown.matchAll(SITE)) {
+      // An address with no version, its anchor and query apart; a folder's address may
+      // leave out its last slash, which GitHub Pages adds.
+      const path = decodeURIComponent(raw.replace(/[#?].*$/, ""))
+        .replace(/^\//, "")
+        .replace(/(^|\/)index\.html$/, "$1")
+        .replace(/([^/])$/, "$1/");
+      const target = addresses.get(path);
+      const anchor = /#(.*)$/.exec(raw)?.[1];
+      if (!target)
+        problems.push(`${page}: ${url} names no page of the handbook`);
+      else if (
+        anchor &&
+        !headingIds(handbook.get(target)).has(decodeURIComponent(anchor))
+      )
+        problems.push(`${page}: ${url} names an anchor its page does not have`);
+    }
+    // Each target of a link or an image, in Markdown or in HTML.
+    const targets = [
+      ...shown.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g),
+      ...shown.matchAll(/^\s*\[[^\]]+\]:\s*<?([^\s>]+)>?/gm),
+      ...shown.matchAll(/\b(?:src|href|srcset)="([^"]+)"/g),
+    ].map(([, target]) => target);
+    for (const target of targets) {
+      // A relative link: no scheme, not an anchor of the page itself.
+      if (/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(target)) continue;
+      // A package's page links by the site's addresses alone (docs/adr/0008-a-handbook-
+      // holds-what-a-reader-needs-one-version-for-each-release-and-a-test-keeps-true-
+      // what-a-page-copies.md, decision 2): its registry shows it away from the tree.
+      if (page !== "README.md") {
+        problems.push(
+          `${page}: ${target} is a relative link, which a registry does not resolve`,
+        );
+        continue;
+      }
+      const path = posix
+        .normalize(
+          posix.join(
+            target.startsWith("/") ? "" : posix.dirname(page),
+            decodeURIComponent(target.replace(/[#?].*$/, "")),
+          ),
+        )
+        .replace(/^\/|\/$/g, "");
+      const tracked =
+        !path.startsWith("..") &&
+        (files.includes(path) ||
+          files.some((file) => file.startsWith(`${path}/`)));
+      if (!tracked)
+        problems.push(
+          `${page}: ${target} names no file or folder the tree has`,
+        );
+    }
+  }
+  return problems;
+};
+
+test("every link of an entry page to the site names a page and its anchor, and every relative one a tracked file", () => {
+  const files = treeFiles();
+  const pages = entryPages(files);
+  assert.ok(pages.includes("README.md"), "the tree has no README.md");
+  assert.deepEqual(
+    entryLinkProblems({
+      pages: new Map(pages.map((page) => [page, read(page)])),
+      files,
+      handbook: new Map(handbookPages(files).map((page) => [page, read(page)])),
+    }),
+    [],
+  );
+});
+
+test("a page's heading ids are those the site's build gives", () => {
+  // What Python-Markdown 3.11.4 with toc, attr_list and pymdownx 13.1.2's superfences,
+  // as mkdocs.yml has them, gave this text, run in target/handbook/venv on 2026-12-07:
+  // an indented line or one in a comment is no heading, `##` needs no space, emphasis
+  // and entities leave their text, a tag in a span of code is text, and an own id may
+  // follow a class.
+  const text = [
+    "# Top",
+    "  ## Indented",
+    "<!-- ## Commented -->",
+    "",
+    "## The _agent_",
+    "## Foo { .cls #bar }",
+    "## A &amp; B",
+    "## Use `<the url>` here",
+    "##NoSpace",
+    "## `session lost`",
+    "## __strong__ word",
+  ].join("\n");
+  assert.deepEqual(
+    [...headingIds(text)].sort(),
+    [
+      "top",
+      "the-agent",
+      "bar",
+      "a-b",
+      "use-the-url-here",
+      "nospace",
+      "session-lost",
+      "strong-word",
+    ].sort(),
+  );
+});
+
+test("a link to the site that names no page or an anchor its page lacks, or a relative link to no file, is told", () => {
+  const site = "https://zeroae.github.io/zae-tunnel";
+  const problems = (text, page = "packages/p/README.md") =>
+    entryLinkProblems({
+      pages: new Map([[page, text]]),
+      files: ["LICENSE", "docs/index.md", "docs/try.md", "packages/p/a.md"],
+      handbook: new Map([
+        ["docs/index.md", "# zae-tunnel\n\n## What it is\n"],
+        [
+          "docs/try.md",
+          [
+            "# Try it",
+            "## Install",
+            "## Install",
+            "## Run a `tunnel` -- now! { #run }",
+            "## The [client](client.md)'s *keys*",
+            "## Ports & hosts -- a guide ##",
+            "## `session lost`",
+            "```",
+            "## Uninstall",
+            "```",
+          ].join("\n\n"),
+        ],
+        ["docs/reference/index.md", "# Reference\n"],
+      ]),
+    });
+  // The site's own page, a page, a folder's index, with or without its last slash or an
+  // anchor, and an anchor of the page itself.
+  for (const fine of [
+    `[home](${site}/)`,
+    `[home](${site})`,
+    `<${site}/try/#install>`,
+    `[try](${site}/try)`,
+    `[reference](${site}/reference/)`,
+    "[here](#install)",
+    // An anchor its page has: a heading's id as Python-Markdown's `toc` makes it, an id
+    // the heading gives itself, and a second heading's, on a page or on the site's own.
+    `[try](${site}/try/#try-it)`,
+    `[again](${site}/try/#install_1)`,
+    `[run](${site}/try/#run)`,
+    `[keys](${site}/try/#the-clients-keys)`,
+    `[ports](${site}/try#ports-hosts-a-guide)`,
+    `[lost](${site}/try/#session-lost)`,
+    `[what](${site}/#what-it-is)`,
+    `[what](${site}#what-it-is)`,
+    // In code, it is no link.
+    "`[try](nowhere.md)`",
+    "``[try](nowhere.md) ` here``",
+    "```\n[try](nowhere.md)\n```",
+  ])
+    assert.deepEqual(problems(fine), [], fine);
+  // On the root README, which GitHub shows, a file or a folder of the tree.
+  for (const fine of [
+    "[a](packages/p/a.md#top)",
+    "[licence](LICENSE)",
+    '<img src="docs/try.md" alt="">',
+    "[docs](/docs/)",
+  ])
+    assert.deepEqual(problems(fine, "README.md"), [], fine);
+  // A package's page links by the site's addresses alone (ADR 0008, decision 2).
+  assert.deepEqual(problems("[a](a.md#top)"), [
+    "packages/p/README.md: a.md#top is a relative link, which a registry does not resolve",
+  ]);
+  // An escaped backtick opens no span of code, so the link after it is checked.
+  assert.deepEqual(
+    problems(
+      "Quote with a \\` and see [setup](nowhere.md) and `cmd`.",
+      "README.md",
+    ),
+    ["README.md: nowhere.md names no file or folder the tree has"],
+  );
+  // Inside a span of code a backslash escapes nothing, so `C:\` ends where it seems to.
+  assert.deepEqual(
+    problems("Run `C:\\` then [bad](nowhere.md) and `x`.", "README.md"),
+    ["README.md: nowhere.md names no file or folder the tree has"],
+  );
+  assert.deepEqual(problems(`[try](${site}/0.1/try/)`), [
+    `packages/p/README.md: ${site}/0.1/try/ names no page of the handbook`,
+  ]);
+  // An anchor its page lacks: none of its headings', not one in a block of code, and not
+  // the one a heading's own id replaces.
+  for (const anchor of [
+    "try/#setup",
+    "try/#uninstall",
+    "try/#run-a-tunnel-now",
+    "#install",
+  ])
+    assert.deepEqual(problems(`[x](${site}/${anchor})`), [
+      `packages/p/README.md: ${site}/${anchor} names an anchor its page does not have`,
+    ]);
+  assert.deepEqual(problems(`[x](${site}/try.md)`), [
+    `packages/p/README.md: ${site}/try.md names no page of the handbook`,
+  ]);
+  assert.deepEqual(problems("[licence](LICENCE)", "README.md"), [
+    "README.md: LICENCE names no file or folder the tree has",
+  ]);
+  assert.deepEqual(problems("[out](../LICENSE)", "README.md"), [
+    "README.md: ../LICENSE names no file or folder the tree has",
+  ]);
+  assert.deepEqual(problems('<source srcset="b.svg">', "README.md"), [
+    "README.md: b.svg names no file or folder the tree has",
+  ]);
 });

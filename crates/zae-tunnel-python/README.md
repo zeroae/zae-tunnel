@@ -1,42 +1,47 @@
 # zae-tunnel
 
-zae-tunnel's client for Python, under `asyncio`: it reaches a local port on a device through a tunnel in your own AWS account. It is the Rust client, and does what that does: one session for each tunnel, paid for once, kept through a network that drops for a while, and a fresh one after a session that was lost.
+zae-tunnel's client for Python, under `asyncio`: it reaches a local port on a device through a tunnel in your own AWS account. It is the Rust client, and does what that does: one session for each tunnel, paid for once, kept through a network that drops for a while, and a fresh one after a session that was lost. It **connects** to a service of a tunnel, which gives `asyncio`'s own `StreamReader` and `StreamWriter`, and it **listens** on a port of this machine that leads to a service.
 
-```python
-import asyncio, zae_tunnel
+## Install
 
-BROKER = "https://tunnel.example.com"
+A release made while the repository is private publishes the wheel with its GitHub release, one for each platform the release is built for, and to no public registry. Download the release's wheels and install the one for your machine, with Python 3.10 or later:
 
-async def main():
-    sign_in = zae_tunnel.SignIn(BROKER)  # as `zae-tunnel auth login` left it
-    async with zae_tunnel.Client(BROKER, sign_in.access_token) as client:
-        reader, writer = await client.connect("home", "echo")
-        writer.write(b"hello")
-        print(await reader.readexactly(5))
-
-asyncio.run(main())
+```sh
+gh release download vX.Y.Z --repo zeroae/zae-tunnel --pattern 'zae_tunnel-*.whl' --dir wheels
+pip install --no-index --find-links wheels zae-tunnel
 ```
 
-A `Client` takes the broker's URL and a function that returns a current access token. It **connects** to a service of a tunnel, which gives `asyncio`'s own `StreamReader` and `StreamWriter` to the app on the device, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. It lists its person's tunnels and their services. The docstrings of `zae_tunnel` say the rest.
+where `vX.Y.Z` is the release's tag, `v` and its version. [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how to build the package from a checkout before the first release.
 
-The package is built for this machine with `scripts/build-python.sh <folder>`, into a folder that goes on Python's path; `examples/python/` is a program that uses it.
+## An example
 
-## Errors
+A `Client` takes the broker's URL and a function that gives a current access token, and is used under `async with`, which closes it, and its session, at the end. This, from the example `examples/python/example.py`, uses the sign-in that `zae-tunnel auth login` keeps:
 
-Each error is an exception of `zae_tunnel.errors`, whose class is the Rust client's name for it, as `SessionLost`, and whose `name` is the name it has in words in every client, as `"session lost"`. Each holds its `reason`, in words for a person, and none holds a token.
-
-Two of the broker's refusals to start a session are for a limit, and an app tells them apart. Neither started a session, so neither is paid for.
-
-- **`CapReached`** (`"cap reached"`): the person, or the deployment, has had as much as the deployment's owner allows: as many live sessions as a person may have at once, or as many starts as a person or the whole deployment may make in a day. The reason says which. `retry_after` is how many seconds to wait before asking again, as the broker said it; until then, asking gets the same answer, unless the cap is on live sessions and one of the person's sessions ended meanwhile. An app waits that long, or tells its person, who can end a session elsewhere when the cap is on live sessions. It is a limit that the deployment's owner set and can raise.
-- **`Busy`** (`"busy"`): AWS starts no more sessions in the account for now: its published quota allows only a few to start each second in an account and region, whoever asks. It is not the deployment's cap, and it passes in seconds. An app asks again: the client waits before its next start to the tunnel, a second at first and longer each time up to a minute, so asking again at once does not loop.
-
-`BrokerUnreachable` (`"broker unreachable"`) is neither: the broker could not be asked, or answered something else.
-
-```python
-try:
-    reader, writer = await client.connect("home", "echo")
-except zae_tunnel.CapReached as error:
-    print(f"{error.reason}: try again in {error.retry_after:.0f} s")
-except zae_tunnel.Busy:
-    reader, writer = await client.connect("home", "echo")  # the client waits first
+```python title="examples/python/example.py"
+async def main(broker: str, tunnel: str, service: str) -> int:
+    sign_in = zae_tunnel.SignIn(broker)
+    try:
+        async with zae_tunnel.Client(broker, sign_in.access_token) as client:
+            for line in await run(client, tunnel, service):
+                print(line, flush=True)
+    except (zae_tunnel.Error, RuntimeError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
 ```
+
+and `run` connects to the service, and has bytes echoed through the stream:
+
+```python title="examples/python/example.py"
+reader, writer = await client.connect(tunnel, service)
+if not await echoed(reader, writer):
+    raise RuntimeError("what came back through the stream is not what was sent")
+```
+
+## Read on
+
+- [Write a client](https://zeroae.github.io/zae-tunnel/client/): signing in, connecting and listening, in Python beside the other clients.
+- [Reference: errors](https://zeroae.github.io/zae-tunnel/reference/errors/): each error by its name, an exception of `zae_tunnel.errors`, what it means and what an app does about it, `CapReached` and `Busy` among them.
+- [Your first tunnel](https://zeroae.github.io/zae-tunnel/try/): a deployment and a tunnel to reach, from nothing.
+
+The docstrings of `zae_tunnel` say the rest.
