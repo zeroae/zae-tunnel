@@ -33,7 +33,7 @@ Nothing in it reads, asks for or stores the AWS credentials of a person: a perso
 | `agent.lock`                     | Held by the agent while it runs, so that one agent alone runs with the folder                                                                                  | `agent run`                                      |
 | `agent-status.json`              | What the agent that runs serves, as it found it at its last look, which `agent status` reads                                                                   | `agent run`                                      |
 
-`registration.json` is a secret: whoever has a copy of it can serve the tunnel. A copied key is not detected, and the remedy is to register the tunnel again: `zae-tunnel delete` on the device, then `zae-tunnel create` there with a new code.
+`registration.json` is a secret: whoever has a copy of it can serve the tunnel. A copied key is not detected, though a copy may stop working once the agent changes the key at AWS's asking, and a device that AWS starts refusing with `InvalidSignatureException` may be one whose key a copy changed first ([A copied key](../architecture.md#a-copied-key)). The remedy is to register the tunnel again: `zae-tunnel delete` on the device, then `zae-tunnel create` there with a new code.
 
 A list that cannot be read, as after an edit by hand, is not written over: the command that would change it says so and changes nothing, and the agent says so and serves the last one it could read.
 

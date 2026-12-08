@@ -315,6 +315,28 @@ test("every link of a handbook page into the repository names a file or folder i
   assert.deepEqual(wrong, []);
 });
 
+test("every link of a handbook page to a heading of a Markdown file of the repository names an id GitHub gives it", () => {
+  // As a page names a measurement: docs/research/2026-12-04-aws-session-behaviour.md#6-…
+  const link =
+    /https?:\/\/(?:www\.)?github\.com\/zeroae\/zae-tunnel\/blob\/main\/([^\s)#?"'<>\]]+\.md)#([^\s)"'<>\]]+)/gi;
+  const files = treeFiles();
+  const wrong = [];
+  for (const page of handbookPages(files)) {
+    read(page)
+      .split("\n")
+      .forEach((line, at) => {
+        for (const [url, raw, anchor] of line.matchAll(link)) {
+          const path = decodeURIComponent(raw);
+          // A file it does not track is the test above's to tell.
+          if (!files.includes(path)) continue;
+          if (!githubIds(read(path)).has(decodeURIComponent(anchor)))
+            wrong.push(`${page}:${at + 1}: ${url} names no heading of ${path}`);
+        }
+      });
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("the header has zae-tunnel's mark and favicon, and the home page its wordmark in both themes", () => {
   // The theme's logo and favicon, each a path under docs/ (#190, decision 32).
   const { theme } = parse(read("mkdocs.yml"));
@@ -442,6 +464,47 @@ const bySpans = (text, inside, outside = (part) => part) => {
 const prose = (text) => bySpans(unfenced(text), () => "");
 
 /**
+ * A heading's text as it reads: a link's text, no emphasis, tag or entity, and a span of
+ * code's text as it is.
+ */
+const shownHeading = (heading) =>
+  bySpans(
+    heading,
+    (span) => span.replace(/`/g, ""),
+    (part) =>
+      part
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&(?:[a-z]+|#\d+|#x[\da-f]+);/gi, "")
+        .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)\2(?![\w])/g, "$1$3")
+        .replace(/\*/g, ""),
+  );
+
+/**
+ * The ids of a file's headings, as GitHub gives them where it shows the file: the
+ * heading's text in lower case, with its punctuation gone but for hyphens and
+ * underscores, and each space a hyphen. A heading in a block of code is none, and an
+ * ATX heading needs a space after its hashes.
+ */
+const githubIds = (text) =>
+  new Set(
+    unfenced(text)
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .split("\n")
+      .map(
+        (line) =>
+          /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1],
+      )
+      .filter((heading) => heading !== undefined)
+      .map((heading) =>
+        shownHeading(heading)
+          .toLowerCase()
+          .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+          .replace(/ /g, "-"),
+      ),
+  );
+
+/**
  * The ids of a page's headings, as the site's build gives them (`mkdocs.yml`): an id a
  * heading gives itself, `{ #id }`, as `attr_list` reads it, and otherwise the one
  * Python-Markdown's `toc` makes of its text with its default slugify, `_1`, `_2` and on
@@ -466,20 +529,7 @@ const headingIds = (text) => {
   const ids = new Set(headings.map(({ id }) => id).filter(Boolean));
   for (const { text: heading } of headings) {
     if (heading === undefined) continue;
-    // The heading's text as it reads: a link's text, no emphasis, tag or entity, and a
-    // span of code's text as it is.
-    const shown = bySpans(
-      heading,
-      (span) => span.replace(/`/g, ""),
-      (part) =>
-        part
-          .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-          .replace(/<[^>]+>/g, "")
-          .replace(/&(?:[a-z]+|#\d+|#x[\da-f]+);/gi, "")
-          .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)\2(?![\w])/g, "$1$3")
-          .replace(/\*/g, ""),
-    );
-    let id = shown
+    let id = shownHeading(heading)
       .normalize("NFKD")
       .replace(/\P{ASCII}/gu, "")
       .replace(/[^\w\s-]/g, "")
@@ -608,6 +658,29 @@ test("a page's heading ids are those the site's build gives", () => {
       "nospace",
       "session-lost",
       "strong-word",
+    ].sort(),
+  );
+});
+
+test("a file's heading ids are those GitHub gives", () => {
+  // Headings of docs/research/2026-12-04-aws-session-behaviour.md, and the ids GitHub
+  // gave them when it rendered the file on 2026-12-08 (the contents API, as HTML): an
+  // apostrophe goes, a span of code leaves its text and an underscore stays.
+  const text = [
+    "# What AWS's sessions do, measured",
+    "## 2. A session our agent ends stays `Terminating` in AWS's history",
+    "## 5. AWS refuses a deregistered node's credentials with `AccessDeniedException`",
+    "## 6. AWS can ask a node for another key, and no source says when, or what becomes of a node that does not answer",
+    "## 10. TerminateSession tells the session's client with a `channel_closed` that has no words",
+  ].join("\n");
+  assert.deepEqual(
+    [...githubIds(text)].sort(),
+    [
+      "what-awss-sessions-do-measured",
+      "2-a-session-our-agent-ends-stays-terminating-in-awss-history",
+      "5-aws-refuses-a-deregistered-nodes-credentials-with-accessdeniedexception",
+      "6-aws-can-ask-a-node-for-another-key-and-no-source-says-when-or-what-becomes-of-a-node-that-does-not-answer",
+      "10-terminatesession-tells-the-sessions-client-with-a-channel_closed-that-has-no-words",
     ].sort(),
   );
 });
