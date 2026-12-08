@@ -152,7 +152,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          # Run again after a failed upload, the release exists: its files are replaced.
+          # Run again after a failed upload, the release exists: its files are replaced
+          # (scripts/repository.test.mjs runs this step again with stand-ins).
           if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null; then
             gh release upload "$TAG" --repo "$REPOSITORY" --clobber "$RUNNER_TEMP"/release/*
           else
@@ -189,7 +190,7 @@ jobs:
           dist_tag=()
           if [[ "$VERSION" == *-* ]]; then dist_tag=(--tag next); fi
           # Run again after the second failed, the first is there, and a registry refuses
-          # a version twice.
+          # a version twice (scripts/repository.test.mjs runs this step again with stand-ins).
           published() { [[ "$(npm view "@zeroae/$1@$VERSION" version --registry https://npm.pkg.github.com 2>/dev/null)" == "$VERSION" ]]; }
           published zae-tunnel || npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
           published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"

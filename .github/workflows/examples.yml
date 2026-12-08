@@ -114,7 +114,8 @@ jobs:
           if [[ "$LIST" != full ]]; then files+=(node-example browser-example python); fi
           tar -cf examples.tar "${files[@]}"
       # Named by its system: the release calls this workflow once for each in one run,
-      # whose artifacts are one set, and a run refuses a second artifact of one name.
+      # whose artifacts are one set, and a run refuses a second artifact of one name
+      # (scripts/repository.test.mjs holds each call's name apart).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: examples-${{ inputs.system || 'linux' }}
