@@ -8,7 +8,8 @@ use std::process::{Command, ExitCode};
 use stand_in::{Deployment, get, sign_in_at};
 
 fn main() -> ExitCode {
-    // Test runners list the harness before they execute it as a test or a browser.
+    // The browser target in Cargo.toml disables libtest, so nextest needs this
+    // executable to list its own test without opening a browser.
     let mut args = std::env::args().skip(1);
     let first = args.next();
     if first.as_deref() == Some("--list") {

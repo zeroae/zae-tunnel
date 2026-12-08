@@ -7,7 +7,7 @@
 
 use std::{
     collections::HashMap,
-    net::SocketAddr,
+    net::{SocketAddr, UdpSocket},
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -48,6 +48,7 @@ pub struct Deployment {
     pub url: String,
     state: Arc<Mutex<State>>,
     server: JoinHandle<()>,
+    _sign_out_ports: Vec<UdpSocket>,
 }
 
 /// What the deployment knows, and what a test changes about it.
@@ -135,8 +136,10 @@ impl Deployment {
     pub async fn start() -> Deployment {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let signed_out: Vec<_> = (signed_out_ports().iter())
-            .map(|port| format!("http://127.0.0.1:{port}/signed-out"))
+        let ports = signed_out_ports();
+        let signed_out: Vec<_> = ports
+            .iter()
+            .map(|socket| format!("http://{}/signed-out", socket.local_addr().unwrap()))
             .collect();
         let state = Arc::new(Mutex::new(State {
             document: json!({
@@ -202,7 +205,12 @@ impl Deployment {
         let server = tokio::spawn(async move {
             let _ = axum::serve(network, routes).await;
         });
-        Deployment { url, state, server }
+        Deployment {
+            url,
+            state,
+            server,
+            _sign_out_ports: ports,
+        }
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -238,11 +246,10 @@ impl Deployment {
     }
 }
 
-/// Three ports for a deployment's sign-out to come back to, as a deployment's are fixed:
-/// free a moment ago, given to no other deployment of this process, and below the
-/// ports a system picks for a connection (from 32768 on Linux, from 49152 on Windows
-/// and macOS), so that no other test's connection comes to hold one.
-fn signed_out_ports() -> Vec<u16> {
+/// Each deployment keeps a UDP socket on each sign-out port for its lifetime.
+/// Other stand-in processes cannot claim the same number, while the client can
+/// still bind TCP there. Stay below the system's ephemeral port range.
+fn signed_out_ports() -> Vec<UdpSocket> {
     static NEXT: AtomicU16 = AtomicU16::new(0);
     let start = || {
         let nanos = SystemTime::now()
@@ -256,8 +263,11 @@ fn signed_out_ports() -> Vec<u16> {
     while ports.len() < 3 {
         let port = NEXT.fetch_add(1, Ordering::SeqCst);
         assert!(port < 32_768, "no ports are left for sign-outs");
-        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            ports.push(port);
+        let address = ("127.0.0.1", port);
+        if let Ok(claim) = UdpSocket::bind(address)
+            && std::net::TcpListener::bind(address).is_ok()
+        {
+            ports.push(claim);
         }
     }
     ports

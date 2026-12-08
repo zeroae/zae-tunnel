@@ -12,6 +12,6 @@ dir=$(mktemp -d)
 cd "$dir"
 release="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version"
 curl -fsSL --retry 3 "$release/cargo-nextest-$version-$arch-unknown-linux-musl.tar.gz" -o nextest.tar.gz
-echo "$digest  nextest.tar.gz" | sha256sum --check --status
+echo "$digest  nextest.tar.gz" | sha256sum --check
 tar -xzf nextest.tar.gz cargo-nextest
 echo "$dir" >> "$GITHUB_PATH"
