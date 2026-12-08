@@ -1162,7 +1162,10 @@ test("a release or a push to main archives a handbook, and only its job writes t
       "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader",
       `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"`,
       "export GIT_CONFIG_VALUE_0",
-      'git push "https://github.com/$REPOSITORY" gh-pages',
+      'git push "https://github.com/$REPOSITORY" gh-pages || {',
+      '  echo "::error::gh-pages moved since the archive job read it: run the archive job again, not only the failed jobs."',
+      "  exit 1",
+      "}",
       "",
     ].join("\n"),
   );
@@ -1218,6 +1221,12 @@ test("the steps that hand the archive to GitHub Pages run only when the reposito
     archiveJob.steps.length - 1,
   );
   assert.deepEqual(pagesJob.needs, ["archive", "push"]);
+  // Runs of every ref deploy in the order they pushed: each archive holds the one
+  // before it, so a pending deployment that a later one cancels loses nothing.
+  assert.deepEqual(pagesJob.concurrency, {
+    group: "handbook-pages",
+    "cancel-in-progress": false,
+  });
   assert.deepEqual(pagesJob.permissions, {
     pages: "write",
     "id-token": "write",

@@ -12,7 +12,7 @@ The solid lines carry a tunnel's traffic, encrypted between the client and the a
 
 ## Where to start
 
-The handbook has a page for each task. Its addresses are the site's, which GitHub Pages serves: one handbook for each release, and `main`'s as `dev`. An address with no version opens the newest release's, or `main`'s until the first release.
+The handbook has a page for each task. Its addresses are the site's, which GitHub Pages serves: one handbook for each release, and `main`'s as `dev`. An address with no version opens the newest stable release's, or `main`'s until the first stable release.
 
 | Your task                                         | Guide                                                                                 |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------- |

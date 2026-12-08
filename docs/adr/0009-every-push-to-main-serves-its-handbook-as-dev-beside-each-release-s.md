@@ -21,7 +21,7 @@ The owner decided what follows on 2026-12-08.
 
 4. **Pages takes a deployment from `main` and from a `v*` tag.** The `github-pages` environment lets those two refs deploy and no other. The two steps still run only while the repository is public (ADR 0008, decision 5, kept as it was for that part).
 
-5. **Runs of one ref queue, and two refs push without force.** Each ref has a concurrency group of its own. On `main` a queued run that a newer one cancels loses nothing, since the newer one replaces `dev`. A release's tag is a group of its own, so no release cancels another. A release and a push to `main` at once each push `gh-pages` without force, and the branch refuses the second, which fails and, run again, adds to what the first pushed.
+5. **Runs of one ref queue, two refs push without force, and every ref deploys in one queue.** Each ref has a concurrency group of its own. On `main` a queued run that a newer one cancels loses nothing, since the newer one replaces `dev`. A release's tag is a group of its own, so no release cancels another. A release and a push to `main` at once each push `gh-pages` without force, and the branch refuses the second, whose push fails; its archive job, run again, adds to what the first pushed, while "Re-run failed jobs" would push the refused bundle again. The jobs that hand the archive to Pages share one group across refs, so they deploy in the order the archives were pushed, and a pending one that a later one cancels loses nothing, since each archive holds the one before it.
 
 ## Considered options
 

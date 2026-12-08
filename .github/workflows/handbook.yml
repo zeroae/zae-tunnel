@@ -23,8 +23,10 @@ permissions:
 # A group for each ref: GitHub cancels a pending run of a group when another queues,
 # which on main drops a handbook the next push replaces anyway, while a release's tag is
 # a group of its own and loses nothing. Two runs at once, such as a release and a push
-# to main, each push without force, and gh-pages refuses the second: its job fails, and
-# run again it adds to the archive the first one pushed.
+# to main, each push without force, and gh-pages refuses the second: its push fails.
+# Run its archive job again ("Re-run this job"), which runs the jobs after it too, and
+# it adds to the archive the first one pushed; "Re-run failed jobs" would push the same
+# refused bundle again.
 concurrency:
   group: handbook-${{ github.ref }}
   cancel-in-progress: false
@@ -92,11 +94,20 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
-          git push "https://github.com/$REPOSITORY" gh-pages
+          git push "https://github.com/$REPOSITORY" gh-pages || {
+            echo "::error::gh-pages moved since the archive job read it: run the archive job again, not only the failed jobs."
+            exit 1
+          }
 
   pages:
     if: github.event.repository.visibility == 'public'
     needs: [archive, push]
+    # One group across refs, so that two runs hand their archives to Pages in the order
+    # they pushed them. Each push is fast-forward, so a later archive holds an earlier
+    # one, and a pending deployment that a later one cancels loses nothing.
+    concurrency:
+      group: handbook-pages
+      cancel-in-progress: false
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-pages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
