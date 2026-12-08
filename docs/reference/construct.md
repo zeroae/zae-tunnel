@@ -65,7 +65,7 @@ All are optional. A setting outside its limits stops the construct, with a messa
 
 ### `oidc`
 
-Use an existing OpenID Connect provider for native CLI sign-in. Supply its HTTPS `issuer`, public `clientId`, API `scope` and explicit `claims` mapping. The audience is the broker origin the person signs in to. The provider controls its users, redirects and session lifetime. The default is a deployment-owned Cognito user pool. The [construct README](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/README.md#use-an-existing-openid-provider) gives a Keycloak setup, CLI commands and the supported token profile.
+Use an existing OpenID Connect provider for native CLI and browser page sign-in. Supply its HTTPS `issuer`, public `clientId`, API `scope` and explicit `claims` mapping. The audience is the broker origin the person signs in to. The provider controls its users, redirects and session lifetime. The default is a deployment-owned Cognito user pool. The [construct README](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/README.md#use-an-existing-openid-provider) gives a Keycloak setup, CLI and Chromium test commands, and the supported token profile.
 
 ### `domains`
 
@@ -78,7 +78,7 @@ The first of them is in the broker's URL. The construct makes neither the certif
 
 ### `pageRedirects`
 
-The addresses a browser client's page may be sent back to after sign-in or sign-out.
+The addresses Cognito may send a browser client back to after sign-in or sign-out. With `oidc`, register the page’s exact login and post-logout addresses and trusted web origin at the external provider. Set `pageOrigins` here for broker CORS.
 
 - **Default:** none. Only the command line's own loopback addresses are sent back to.
 - **Limits:** each is an `https` address, or an `http` one on `localhost`, `127.0.0.1` or `[::1]`, with no `#` and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.

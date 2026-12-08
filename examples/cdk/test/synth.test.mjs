@@ -129,3 +129,20 @@ test("try.ts, the walk's app, is a disposable deployment named try that gives it
     if (resource.Type === "AWS::DynamoDB::Table")
       assert.equal(resource.DeletionPolicy, "Delete");
 });
+
+test("oidc.ts trusts the external realm and page origin with zero Cognito resources", (t) => {
+  const template = synthesise(t, "oidc.ts", "zae-tunnel-work");
+  assert.ok(
+    Object.values(template.Resources).every(
+      ({ Type }) => !Type.startsWith("AWS::Cognito::"),
+    ),
+  );
+  assert.equal(
+    only(template, "AWS::ApiGatewayV2::Authorizer").JwtConfiguration.Issuer,
+    "https://id.example.com/realms/work",
+  );
+  assert.deepEqual(
+    only(template, "AWS::ApiGatewayV2::Api").CorsConfiguration.AllowOrigins,
+    ["https://app.example.com"],
+  );
+});

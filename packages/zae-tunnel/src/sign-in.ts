@@ -1,10 +1,11 @@
 // Our own sign-in for a page: OAuth's authorization code grant with PKCE (RFC 7636) and
-// an ordinary redirect, at the user pool that the broker's metadata document names
+// an ordinary redirect, at the provider that the broker's metadata document names
 // (crates/zae-tunnel-client/src/sign_in/server.rs). It is optional: a page whose app
-// signs its people in to the same user pool gives the client a token function of its own.
+// signs its people in to the same provider gives the client a token function of its own.
 
 import { brokerUrl, isThisMachine } from "./broker.js";
 import { TunnelError, words } from "./errors.js";
+import { checkOidcToken, discoverOidc, type OidcPage } from "./oidc-page.js";
 
 /** How long one request to the sign-in's server may take. */
 const PATIENCE = 30_000;
@@ -13,10 +14,19 @@ const PATIENCE = 30_000;
 const EARLY = 60_000;
 
 /** The parameters that the sign-in's answer brings back on the page's address. */
-const ANSWER = ["code", "state", "error", "error_description", "iss"];
+const ANSWER = [
+  "code",
+  "state",
+  "error",
+  "error_description",
+  "iss",
+  "session_state",
+];
 
 /** What the broker's metadata document says of signing in. */
 interface Server {
+  issuer: string;
+  oidc?: OidcPage;
   clientId: string;
   scope: string;
   authorization: URL;
@@ -28,9 +38,17 @@ interface Server {
 /** What a tab keeps of its sign-in, across the redirect and a reload. */
 interface Kept {
   /** A sign-in under way: what its answer must carry, and its verifier. */
-  pending?: { state: string; verifier: string; redirect: string };
+  pending?: {
+    state: string;
+    verifier: string;
+    redirect: string;
+    binding: string;
+  };
+  logout?: { state: string; redirect: string };
   /** A sign-in that holds, with where its refresh token came from. */
   signedIn?: {
+    binding?: string;
+    subject?: string;
     refreshToken: string;
     tokenEndpoint: string;
     revocationEndpoint?: string;
@@ -46,8 +64,7 @@ interface Kept {
 /** How a page signs in. */
 export interface PageSignInOptions {
   /**
-   * The address that the person is sent back to, which the deployment lists among its
-   * `pageRedirects` exactly.
+   * The exact return address registered with the provider for sign-in and sign-out.
    *
    * @default the page's address, with no query and no fragment
    */
@@ -98,6 +115,19 @@ export class PageSignIn {
     this.broker = brokerUrl(broker).origin;
     this.redirect =
       options.redirect ?? `${location.origin}${location.pathname}`;
+    const redirect = new URL(this.redirect);
+    if (
+      redirect.username ||
+      redirect.password ||
+      redirect.hash ||
+      (globalThis.location?.origin && redirect.origin !== location.origin) ||
+      ANSWER.some((name) => redirect.searchParams.has(name))
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the callback must be an address of this page’s origin without OAuth parameters or a fragment",
+      );
+    }
     this.#storage = options.storage ?? sessionStorage;
     this.#key = `zae-tunnel sign-in ${this.broker}`;
   }
@@ -108,7 +138,7 @@ export class PageSignIn {
   }
 
   /**
-   * Sends the person to sign in: the page goes to the user pool's sign-in, which sends
+   * Sends the person to sign in: the page goes to the provider's sign-in, which sends
    * them back to {@link PageSignIn.redirect}, where {@link PageSignIn.complete} takes
    * the answer.
    */
@@ -127,14 +157,19 @@ export class PageSignIn {
     const { incomplete: _, ...kept } = this.#kept();
     this.#keep({
       ...kept,
-      pending: { state, verifier, redirect: this.redirect },
+      pending: {
+        state,
+        verifier,
+        redirect: this.redirect,
+        binding: this.#binding(server),
+      },
     });
     const address = new URL(server.authorization);
     address.search = new URLSearchParams({
       response_type: "code",
       client_id: server.clientId,
       redirect_uri: this.redirect,
-      scope: server.scope,
+      scope: server.oidc ? `${server.scope} openid` : server.scope,
       state,
       code_challenge: challenge,
       code_challenge_method: "S256",
@@ -156,7 +191,22 @@ export class PageSignIn {
     const here = new URL(location.href);
     const answer = here.searchParams;
     if (!answer.has("code") && !answer.has("error")) {
-      const { incomplete, ...kept } = this.#kept();
+      const { incomplete, logout, ...kept } = this.#kept();
+      if (logout) {
+        this.#keep(kept);
+        const state = answer.getAll("state");
+        clearAnswer(here, ["state"]);
+        if (
+          state.length !== 1 ||
+          state[0] !== logout.state ||
+          here.href !== logout.redirect ||
+          here.href !== this.redirect
+        )
+          throw new TunnelError(
+            "sign-out incomplete",
+            "the logout return does not match this tab's request",
+          );
+      }
       if (incomplete !== undefined) {
         this.#keep(kept);
         throw new TunnelError("sign-out incomplete", incomplete);
@@ -167,13 +217,21 @@ export class PageSignIn {
     const state = answer.get("state");
     const error = answer.get("error");
     const description = answer.get("error_description") ?? undefined;
-    for (const name of ANSWER) answer.delete(name);
-    history.replaceState(history.state, "", here.href);
+    const issuer = answer.get("iss");
+    const repeated = ANSWER.some((name) => answer.getAll(name).length > 1);
+    clearAnswer(here, ANSWER);
     const kept = this.#kept();
     const pending = kept.pending;
     delete kept.pending;
     this.#keep(kept);
-    if (pending === undefined || state === null || pending.state !== state) {
+    if (
+      repeated ||
+      pending === undefined ||
+      state === null ||
+      pending.state !== state ||
+      here.href !== pending.redirect ||
+      this.redirect !== pending.redirect
+    ) {
       throw new TunnelError(
         "sign-in needed",
         "the answer is of no sign-in that this tab asked for",
@@ -187,6 +245,15 @@ export class PageSignIn {
     }
     const signOuts = this.#signOuts;
     const server = await this.#serverOf();
+    if (
+      pending.binding !== this.#binding(server) ||
+      (server.oidc ? issuer !== server.issuer : issuer !== null)
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the callback or provider differs from the sign-in this tab started",
+      );
+    }
     const tokens = await this.#token(signOuts, server.token, server, {
       grant_type: "authorization_code",
       code,
@@ -197,6 +264,8 @@ export class PageSignIn {
     if (tokens.refreshToken !== undefined) {
       this.#keep({
         signedIn: {
+          binding: pending.binding,
+          subject: tokens.subject,
           refreshToken: tokens.refreshToken,
           tokenEndpoint: server.token.href,
           revocationEndpoint: server.revocation?.href,
@@ -234,6 +303,14 @@ export class PageSignIn {
       );
     }
     const server = await this.#serverOf();
+    if (
+      (server.oidc || signedIn.binding !== undefined) &&
+      signedIn.binding !== this.#binding(server)
+    )
+      throw new TunnelError(
+        "sign-in needed",
+        "the provider has changed since sign-in",
+      );
     const tokens = await this.#token(
       signOuts,
       new URL(signedIn.tokenEndpoint),
@@ -243,6 +320,7 @@ export class PageSignIn {
         refresh_token: signedIn.refreshToken,
         client_id: signedIn.clientId,
       },
+      signedIn.subject,
     );
     if (tokens.refreshToken !== undefined) {
       this.#keep({
@@ -254,17 +332,12 @@ export class PageSignIn {
   }
 
   /**
-   * Signs out on this tab: forgets the tokens, revokes the refresh token where it came
-   * from (RFC 7009), and then ends the user pool's own session in the browser, so that
-   * the next sign-in there asks the person again: the page goes to the user pool's
-   * sign-out page, which sends it back to {@link PageSignIn.redirect}. The deployment
-   * lists that address among its `pageRedirects`. The person's sign-ins in other
-   * browsers hold.
-   *
-   * The tokens are forgotten first, whatever becomes of the rest. A sign-out that
-   * cannot send the page to the sign-out page fails with `sign-out incomplete`, and
-   * one whose refresh token could not be revoked says so with `sign-out incomplete`
-   * when the page comes back, from {@link PageSignIn.complete}.
+   * Clears this tab, revokes its refresh token at the original endpoint (RFC 7009)
+   * and navigates to the provider's sign-out page when available. The provider
+   * can ask for confirmation before returning to the registered redirect. Without
+   * an external provider's end-session endpoint its browser SSO session stays active.
+   * A revocation failure raises `sign-out incomplete`, on return through
+   * {@link PageSignIn.complete} if the browser navigates.
    */
   async signOut(): Promise<void> {
     const signedIn = this.#kept().signedIn;
@@ -284,16 +357,22 @@ export class PageSignIn {
             );
       if (failed !== undefined) reasons.push(failed);
     }
-    let page: URL;
+    let page: URL | undefined;
     try {
-      page = await this.#signOutPage(signedIn?.tokenEndpoint);
+      page = await this.#signOutPage(signedIn);
     } catch (error) {
       reasons.push(
         `the browser's sign-in may still hold: ${(error as Error).message}`,
       );
       throw new TunnelError("sign-out incomplete", reasons.join("; "));
     }
-    if (reasons.length > 0) this.#keep({ incomplete: reasons.join("; ") });
+    if (!page) {
+      if (reasons.length)
+        throw new TunnelError("sign-out incomplete", reasons.join("; "));
+      return;
+    }
+    if (reasons.length > 0)
+      this.#keep({ ...this.#kept(), incomplete: reasons.join("; ") });
     location.assign(page.href);
   }
 
@@ -301,10 +380,27 @@ export class PageSignIn {
    * The user pool's sign-out page, which sends the browser back to the page: that of
    * the user pool the tab signed in at, when it signed in at one.
    */
-  async #signOutPage(signedInAt: string | undefined): Promise<URL> {
+  async #signOutPage(signedIn: Kept["signedIn"]): Promise<URL | undefined> {
     const server = await this.#serverOf();
-    if (signedInAt !== undefined && signedInAt !== server.token.href) {
+    if (
+      signedIn &&
+      (signedIn.tokenEndpoint !== server.token.href ||
+        ((server.oidc || signedIn.binding !== undefined) &&
+          signedIn.binding !== this.#binding(server)))
+    ) {
       throw new Error("the broker's sign-in is another one now");
+    }
+    if (server.oidc) {
+      if (!signedIn || !server.logout) return undefined;
+      const page = new URL(server.logout);
+      const state = base64url(random(16));
+      page.search = new URLSearchParams({
+        client_id: server.clientId,
+        post_logout_redirect_uri: this.redirect,
+        state,
+      }).toString();
+      this.#keep({ logout: { state, redirect: this.redirect } });
+      return page;
     }
     if (server.logout === undefined) {
       throw new Error(`${this.broker} names no logout_endpoint`);
@@ -326,7 +422,12 @@ export class PageSignIn {
     endpoint: URL,
     server: Server,
     form: Record<string, string>,
-  ): Promise<{ accessToken: string; refreshToken: string | undefined }> {
+    expectedSubject?: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string | undefined;
+    subject?: string;
+  }> {
     const asked = Date.now();
     let answer: Response;
     let body: Record<string, unknown>;
@@ -335,6 +436,9 @@ export class PageSignIn {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(form),
+        redirect: "error",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(PATIENCE),
       });
       body = (await answer.json().catch(() => ({}))) ?? {};
@@ -365,16 +469,58 @@ export class PageSignIn {
         `${endpoint} gave no access token that the broker takes`,
       );
     }
+    const checked = server.oidc
+      ? await checkOidcToken(
+          server.oidc,
+          token,
+          this.broker,
+          server.clientId,
+          server.scope,
+        )
+      : undefined;
+    if (
+      checked &&
+      ((form.grant_type === "refresh_token" &&
+        checked.subject !== expectedSubject) ||
+        (form.grant_type === "authorization_code" &&
+          (typeof body.refresh_token !== "string" || !body.refresh_token)))
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the sign-in has no refresh token or the renewed subject has changed",
+      );
+    }
     if (signOuts !== this.#signOuts) {
       throw new TunnelError("sign-in needed", "the tab signed out meanwhile");
     }
     const lasts = (Number(body.expires_in) || 0) * 1000;
-    this.#held = { token, renew: asked + lasts - EARLY };
+    this.#held = {
+      token,
+      renew: Math.min(asked + lasts, checked?.expires ?? Infinity) - EARLY,
+    };
     const refresh = body.refresh_token;
     return {
       accessToken: token,
+      subject: checked?.subject,
       refreshToken: typeof refresh === "string" ? refresh : undefined,
     };
+  }
+
+  #binding(server: Server): string {
+    // Public settings only. A verifier or refresh token belongs to this transaction
+    // even when the tab reloads and discovers a different provider at the broker.
+    return JSON.stringify([
+      this.broker,
+      this.redirect,
+      server.issuer,
+      server.clientId,
+      server.scope,
+      server.authorization,
+      server.token,
+      server.revocation,
+      server.logout,
+      server.oidc,
+    ]);
   }
 
   #serverOf(): Promise<Server> {
@@ -396,6 +542,7 @@ export class PageSignIn {
 
   #keep(kept: Kept): void {
     if (
+      kept.logout === undefined &&
       kept.pending === undefined &&
       kept.signedIn === undefined &&
       kept.incomplete === undefined
@@ -421,9 +568,15 @@ async function readServer(broker: URL): Promise<Server> {
     client_id?: unknown;
     scope?: unknown;
     authorization_server?: Record<string, unknown>;
+    oidc?: unknown;
   };
   try {
-    const answer = await fetch(url, { signal: AbortSignal.timeout(PATIENCE) });
+    const answer = await fetch(url, {
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(PATIENCE),
+    });
     if (!answer.ok) throw new Error(`answered ${answer.status}`);
     document = await answer.json();
   } catch (error) {
@@ -439,6 +592,15 @@ async function readServer(broker: URL): Promise<Server> {
       throw wrong(`${name} is not one word`);
     }
   }
+  if ("oidc" in document) {
+    if ("authorization_server" in document)
+      throw wrong("ambiguous authorization provider");
+    return {
+      clientId: client_id as string,
+      scope: scope as string,
+      ...(await discoverOidc(broker, document.oidc)),
+    };
+  }
   const address = (name: string): URL => {
     const text = metadata[name];
     let url: URL | undefined;
@@ -448,8 +610,7 @@ async function readServer(broker: URL): Promise<Server> {
     const safe =
       url !== undefined &&
       (url.protocol === "https:" ||
-        (isThisMachine(broker) &&
-          isThisMachine(new URL(`http://${url.host}`))));
+        (isThisMachine(broker) && isThisMachine(url)));
     if (!safe) throw wrong(`${name} is not an https URL`);
     return url as URL;
   };
@@ -491,6 +652,7 @@ async function readServer(broker: URL): Promise<Server> {
     }
   }
   return {
+    issuer: address("issuer").href,
     clientId: client_id as string,
     scope: scope as string,
     authorization,
@@ -515,12 +677,28 @@ async function revoke(
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token, client_id: clientId }),
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
       signal: AbortSignal.timeout(PATIENCE),
     });
   } catch (error) {
     return `${endpoint}: ${words((error as Error).message)}`;
   }
   return answer.ok ? undefined : `${endpoint} answered ${answer.status}`;
+}
+
+/** Remove protocol parameters without re-encoding any registered query string. */
+function clearAnswer(here: URL, names: string[]) {
+  here.search = here.search
+    .slice(1)
+    .split("&")
+    .filter((part) => {
+      const name = new URLSearchParams(part).keys().next().value;
+      return name !== undefined && !names.includes(name);
+    })
+    .join("&");
+  history.replaceState(history.state, "", here.href);
 }
 
 function random(length: number): Uint8Array {

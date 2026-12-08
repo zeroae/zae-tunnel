@@ -54,6 +54,7 @@ const PATHS = [
   ["crates/zae-tunnel-agent/src/remote.rs", "grants node-credentials"],
 
   ["crates/zae-tunnel-client/src/sign_in/store.rs", "sign-in"],
+  ["packages/zae-tunnel/src/oidc-page.ts", "sign-in"],
   ["packages/zae-tunnel/src/sign-in.ts", "sign-in"],
   ["packages/zae-tunnel-cdk/src/broker.ts", "sign-in iam"],
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
