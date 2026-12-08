@@ -30,10 +30,10 @@ The same program is installed at both ends. A device needs no AWS credentials an
 A broker is the part of a deployment that signs people in and grants sessions. It is named by its host, as `tunnel.example.com`, or by its URL, `https://tunnel.example.com`: the two name the same broker.
 
 ```sh
-zae-tunnel auth login tunnel.example.com
+zae-tunnel auth login tunnel.zeroae.com
 ```
 
-`auth login` opens the broker's sign-in page in your browser, and prints the address it opens, so that a browser that does not open can be given it by hand. The sign-in is kept on this machine until you sign out.
+The CLI reads the broker's public configuration to select its sign-in method. Cognito, GitHub, Microsoft Entra ID and an existing OpenID provider open their sign-in page in your browser. The CLI also prints the address. An AWS IAM broker uses your current AWS SDK credentials, including an AWS profile or an active SSO session. The CLI remembers the broker on this machine for later commands. If the operator changes the sign-in method, use the same login command again.
 
 You can be signed in to several brokers at once, as one at work and one at home. The first broker you sign in to on a machine is the **default broker**, and so is one you sign in to while there is no default. `auth switch` makes another the default, and `auth whoami` lists every broker of the machine, who is signed in to each, and which is the default. It renews each sign-in to say whether it still works, and asks nothing.
 
@@ -43,7 +43,7 @@ zae-tunnel auth whoami
 zae-tunnel auth switch home.example.net   # now the default
 ```
 
-`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in and opens the sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
+`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. The CLI removes its local sign-in. Cognito also revokes the refresh token and opens its browser sign-out page. GitHub and generic OpenID use the broker or provider's revocation endpoint. For Entra and IAM, the provider manages the lifetime of browser sessions and upstream credentials. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
 
 ## A tunnel's full name
 

@@ -5,11 +5,15 @@
 // playwright-core install chromium-headless-shell` puts it there.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
+const DIST =
+  resolve(
+    process.env.ZAE_TEST_BROWSER_DIST ??
+      fileURLToPath(new URL("../dist/", import.meta.url)),
+  ) + sep;
 
 const TYPES = {
   ".js": "text/javascript",

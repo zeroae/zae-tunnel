@@ -1,10 +1,12 @@
-// Our own sign-in for a page: OAuth's authorization code grant with PKCE (RFC 7636) and
-// an ordinary redirect, at the user pool that the broker's metadata document names
-// (crates/zae-tunnel-client/src/sign_in/server.rs). It is optional: a page whose app
-// signs its people in to the same user pool gives the client a token function of its own.
+// Browser sign-in uses the authorization code grant with PKCE. Each broker publishes
+// its provider at the same discovery address as the native CLI (sign_in/server.rs).
 
-import { brokerUrl, isThisMachine } from "./broker.js";
+import { brokerUrl, pageTokenBrokers } from "./broker.js";
+import { ENTRA_REPLY, entraRedirect, entraScopes } from "./entra-page.js";
 import { TunnelError, words } from "./errors.js";
+import { githubState } from "./github-page.js";
+import { readServer, type Server, verifiedIdentity } from "./page-provider.js";
+import { base64url } from "./page-token.js";
 
 /** How long one request to the sign-in's server may take. */
 const PATIENCE = 30_000;
@@ -13,24 +15,31 @@ const PATIENCE = 30_000;
 const EARLY = 60_000;
 
 /** The parameters that the sign-in's answer brings back on the page's address. */
-const ANSWER = ["code", "state", "error", "error_description", "iss"];
-
-/** What the broker's metadata document says of signing in. */
-interface Server {
-  clientId: string;
-  scope: string;
-  authorization: URL;
-  token: URL;
-  revocation: URL | undefined;
-  logout: URL | undefined;
-}
+const ANSWER = [
+  "code",
+  "state",
+  "error",
+  "error_description",
+  "iss",
+  "session_state",
+];
 
 /** What a tab keeps of its sign-in, across the redirect and a reload. */
 interface Kept {
   /** A sign-in under way: what its answer must carry, and its verifier. */
-  pending?: { state: string; verifier: string; redirect: string };
+  pending?: {
+    state: string;
+    verifier: string;
+    redirect: string;
+    binding: string;
+  };
+  logout?: { state: string; redirect: string };
   /** A sign-in that holds, with where its refresh token came from. */
   signedIn?: {
+    binding?: string;
+    provider?: Server["provider"]["kind"];
+    issuer?: string;
+    subject?: string;
     refreshToken: string;
     tokenEndpoint: string;
     revocationEndpoint?: string;
@@ -73,8 +82,8 @@ export interface PageSignInOptions {
  * const client = new Client(broker, signIn.accessToken);
  * ```
  *
- * The token is asked for the broker alone (RFC 8707's `resource`), and its refresh token
- * is sent only where the sign-in got it.
+ * The request names this broker using an OAuth resource or an Entra delegated permission.
+ * Its refresh token is sent only to the authorization server that issued it.
  *
  * A page that lets its person choose the broker, rather than naming its own, gives each
  * broker a redirect address of its own: where two share one, a broker that somebody
@@ -88,7 +97,6 @@ export class PageSignIn {
   readonly redirect: string;
   #storage: Storage;
   #key: string;
-  #server: Promise<Server> | undefined;
   #held: { token: string; renew: number } | undefined;
   #renewing: Promise<string> | undefined;
   /** Counts the sign-outs: what was asked for before one is not kept after it. */
@@ -98,8 +106,23 @@ export class PageSignIn {
     this.broker = brokerUrl(broker).origin;
     this.redirect =
       options.redirect ?? `${location.origin}${location.pathname}`;
+    const redirect = new URL(this.redirect);
+    if (
+      redirect.searchParams.has(ENTRA_REPLY) ||
+      redirect.username ||
+      redirect.password ||
+      redirect.hash ||
+      (globalThis.location?.origin && redirect.origin !== location.origin) ||
+      ANSWER.some((name) => redirect.searchParams.has(name))
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the callback must be an address of this page’s origin without OAuth parameters or a fragment",
+      );
+    }
     this.#storage = options.storage ?? sessionStorage;
     this.#key = `zae-tunnel sign-in ${this.broker}`;
+    pageTokenBrokers.set(this.accessToken, this.broker);
   }
 
   /** Whether the tab holds a sign-in. */
@@ -108,14 +131,19 @@ export class PageSignIn {
   }
 
   /**
-   * Sends the person to sign in: the page goes to the user pool's sign-in, which sends
+   * Sends the person to the broker’s configured sign-in page, which directs
    * them back to {@link PageSignIn.redirect}, where {@link PageSignIn.complete} takes
    * the answer.
    */
   async signIn(): Promise<void> {
-    const server = await this.#serverOf();
+    const server = await readServer(new URL(this.broker));
     const verifier = base64url(random(32));
-    const state = base64url(random(16));
+    const nonce = base64url(random(16));
+    const state =
+      server.provider.kind === "github"
+        ? githubState(this.broker, nonce)
+        : nonce;
+    const redirect = this.#redirect(server);
     const challenge = base64url(
       new Uint8Array(
         await crypto.subtle.digest(
@@ -127,19 +155,27 @@ export class PageSignIn {
     const { incomplete: _, ...kept } = this.#kept();
     this.#keep({
       ...kept,
-      pending: { state, verifier, redirect: this.redirect },
+      pending: { state, verifier, redirect, binding: this.#binding(server) },
     });
     const address = new URL(server.authorization);
     address.search = new URLSearchParams({
       response_type: "code",
       client_id: server.clientId,
-      redirect_uri: this.redirect,
+      redirect_uri: redirect,
       scope: server.scope,
       state,
       code_challenge: challenge,
       code_challenge_method: "S256",
-      resource: this.broker,
     }).toString();
+    if (server.provider.kind === "entra") {
+      address.searchParams.set("scope", entraScopes(server.provider.settings));
+      address.searchParams.set("response_mode", "query");
+      address.searchParams.set("prompt", "select_account");
+    } else {
+      address.searchParams.set("resource", this.broker);
+      if (server.provider.kind === "oidc")
+        address.searchParams.set("scope", `${server.scope} openid`);
+    }
     location.assign(address.href);
   }
 
@@ -156,7 +192,23 @@ export class PageSignIn {
     const here = new URL(location.href);
     const answer = here.searchParams;
     if (!answer.has("code") && !answer.has("error")) {
-      const { incomplete, ...kept } = this.#kept();
+      if (answer.has(ENTRA_REPLY)) clearAnswer(here, [ENTRA_REPLY]);
+      const { incomplete, logout, ...kept } = this.#kept();
+      if (logout) {
+        this.#keep(kept);
+        const state = answer.getAll("state");
+        clearAnswer(here, ["state"]);
+        if (
+          state.length !== 1 ||
+          state[0] !== logout.state ||
+          here.href !== logout.redirect ||
+          here.href !== this.redirect
+        )
+          throw new TunnelError(
+            "sign-out incomplete",
+            "the logout return does not match this tab's request",
+          );
+      }
       if (incomplete !== undefined) {
         this.#keep(kept);
         throw new TunnelError("sign-out incomplete", incomplete);
@@ -167,13 +219,23 @@ export class PageSignIn {
     const state = answer.get("state");
     const error = answer.get("error");
     const description = answer.get("error_description") ?? undefined;
-    for (const name of ANSWER) answer.delete(name);
-    history.replaceState(history.state, "", here.href);
+    const issuer = answer.get("iss");
+    const repeated = ANSWER.some((name) => answer.getAll(name).length > 1);
+    clearAnswer(here, ANSWER);
+    const receivedAt = here.href;
+    if (here.searchParams.has(ENTRA_REPLY)) clearAnswer(here, [ENTRA_REPLY]);
     const kept = this.#kept();
     const pending = kept.pending;
     delete kept.pending;
     this.#keep(kept);
-    if (pending === undefined || state === null || pending.state !== state) {
+    if (
+      repeated ||
+      pending === undefined ||
+      state === null ||
+      pending.state !== state ||
+      receivedAt !== pending.redirect ||
+      (code !== null && error !== null)
+    ) {
       throw new TunnelError(
         "sign-in needed",
         "the answer is of no sign-in that this tab asked for",
@@ -186,7 +248,19 @@ export class PageSignIn {
       );
     }
     const signOuts = this.#signOuts;
-    const server = await this.#serverOf();
+    const server = await readServer(new URL(this.broker));
+    const requiresIssuer =
+      server.provider.kind === "oidc" || server.provider.kind === "github";
+    if (
+      pending.binding !== this.#binding(server) ||
+      pending.redirect !== this.#redirect(server) ||
+      ((requiresIssuer || issuer !== null) && issuer !== server.issuer)
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the answer belongs to another authorization server or page",
+      );
+    }
     const tokens = await this.#token(signOuts, server.token, server, {
       grant_type: "authorization_code",
       code,
@@ -197,12 +271,19 @@ export class PageSignIn {
     if (tokens.refreshToken !== undefined) {
       this.#keep({
         signedIn: {
+          binding: pending.binding,
+          provider: server.provider.kind,
+          issuer: server.issuer,
+          subject: tokens.subject,
           refreshToken: tokens.refreshToken,
           tokenEndpoint: server.token.href,
           revocationEndpoint: server.revocation?.href,
           clientId: server.clientId,
         },
       });
+    } else {
+      // A memory-only sign-in replaces any previous account saved in this tab.
+      this.#keep({});
     }
     return true;
   }
@@ -233,7 +314,19 @@ export class PageSignIn {
         "nobody is signed in on this tab",
       );
     }
-    const server = await this.#serverOf();
+    const server = await readServer(new URL(this.broker));
+    if (
+      (server.provider.kind !== "cognito" || signedIn.binding !== undefined) &&
+      (signedIn.binding !== this.#binding(server) ||
+        signedIn.tokenEndpoint !== server.token.href ||
+        signedIn.clientId !== server.clientId)
+    )
+      throw new TunnelError(
+        "sign-in needed",
+        server.provider.kind === "oidc"
+          ? "the OpenID provider has changed since sign-in"
+          : "the broker’s sign-in has changed",
+      );
     const tokens = await this.#token(
       signOuts,
       new URL(signedIn.tokenEndpoint),
@@ -243,6 +336,7 @@ export class PageSignIn {
         refresh_token: signedIn.refreshToken,
         client_id: signedIn.clientId,
       },
+      signedIn.subject,
     );
     if (tokens.refreshToken !== undefined) {
       this.#keep({
@@ -254,12 +348,8 @@ export class PageSignIn {
   }
 
   /**
-   * Signs out on this tab: forgets the tokens, revokes the refresh token where it came
-   * from (RFC 7009), and then ends the user pool's own session in the browser, so that
-   * the next sign-in there asks the person again: the page goes to the user pool's
-   * sign-out page, which sends it back to {@link PageSignIn.redirect}. The deployment
-   * lists that address among its `pageRedirects`. The person's sign-ins in other
-   * browsers hold.
+   * Clears this tab’s credentials, revokes the refresh token when supported and
+   * sends the browser to the provider’s logout endpoint when available.
    *
    * The tokens are forgotten first, whatever becomes of the rest. A sign-out that
    * cannot send the page to the sign-out page fails with `sign-out incomplete`, and
@@ -273,27 +363,55 @@ export class PageSignIn {
     this.#held = undefined;
     this.#keep({});
     const reasons: string[] = [];
-    if (signedIn !== undefined) {
-      const failed =
-        signedIn.revocationEndpoint === undefined
-          ? `${this.broker} names no revocation_endpoint`
-          : await revoke(
-              signedIn.revocationEndpoint,
-              signedIn.refreshToken,
-              signedIn.clientId,
-            );
-      if (failed !== undefined) reasons.push(failed);
-    }
-    let page: URL;
+    let page: URL | undefined;
     try {
-      page = await this.#signOutPage(signedIn?.tokenEndpoint);
+      const server = await readServer(new URL(this.broker));
+      if (
+        signedIn &&
+        server.provider.kind !== "entra" &&
+        ((signedIn.provider === server.provider.kind &&
+          signedIn.issuer === server.issuer) ||
+          (signedIn.provider === undefined &&
+            server.provider.kind === "cognito"))
+      ) {
+        const failed =
+          signedIn.revocationEndpoint === undefined
+            ? `${this.broker} names no revocation_endpoint`
+            : await revoke(
+                signedIn.revocationEndpoint,
+                signedIn.refreshToken,
+                signedIn.clientId,
+              );
+        if (failed !== undefined) reasons.push(failed);
+      }
+      if (
+        signedIn &&
+        (server.provider.kind !== "cognito" ||
+          signedIn.binding !== undefined) &&
+        (signedIn.binding !== this.#binding(server) ||
+          signedIn.tokenEndpoint !== server.token.href ||
+          signedIn.revocationEndpoint !== server.revocation?.href ||
+          signedIn.clientId !== server.clientId)
+      ) {
+        throw new Error("the broker's sign-in is another one now");
+      }
+      if (signedIn && signedIn.tokenEndpoint !== server.token.href) {
+        throw new Error("the broker's sign-in is another one now");
+      }
+      page = this.#signOutPage(server, signedIn);
     } catch (error) {
       reasons.push(
         `the browser's sign-in may still hold: ${(error as Error).message}`,
       );
       throw new TunnelError("sign-out incomplete", reasons.join("; "));
     }
-    if (reasons.length > 0) this.#keep({ incomplete: reasons.join("; ") });
+    if (!page) {
+      if (reasons.length)
+        throw new TunnelError("sign-out incomplete", reasons.join("; "));
+      return;
+    }
+    if (reasons.length > 0)
+      this.#keep({ ...this.#kept(), incomplete: reasons.join("; ") });
     location.assign(page.href);
   }
 
@@ -301,10 +419,24 @@ export class PageSignIn {
    * The user pool's sign-out page, which sends the browser back to the page: that of
    * the user pool the tab signed in at, when it signed in at one.
    */
-  async #signOutPage(signedInAt: string | undefined): Promise<URL> {
-    const server = await this.#serverOf();
-    if (signedInAt !== undefined && signedInAt !== server.token.href) {
-      throw new Error("the broker's sign-in is another one now");
+  #signOutPage(server: Server, signedIn: Kept["signedIn"]): URL | undefined {
+    if (server.provider.kind === "entra") {
+      const page = new URL(server.provider.settings.logout);
+      page.searchParams.set("post_logout_redirect_uri", this.#redirect(server));
+      page.searchParams.set("client_id", server.clientId);
+      return page;
+    }
+    if (server.provider.kind === "oidc") {
+      if (!signedIn || !server.logout) return undefined;
+      const page = new URL(server.logout);
+      const state = base64url(random(16));
+      page.search = new URLSearchParams({
+        client_id: server.clientId,
+        post_logout_redirect_uri: this.redirect,
+        state,
+      }).toString();
+      this.#keep({ logout: { state, redirect: this.redirect } });
+      return page;
     }
     if (server.logout === undefined) {
       throw new Error(`${this.broker} names no logout_endpoint`);
@@ -326,7 +458,12 @@ export class PageSignIn {
     endpoint: URL,
     server: Server,
     form: Record<string, string>,
-  ): Promise<{ accessToken: string; refreshToken: string | undefined }> {
+    expectedSubject?: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string | undefined;
+    subject?: string;
+  }> {
     const asked = Date.now();
     let answer: Response;
     let body: Record<string, unknown>;
@@ -334,7 +471,14 @@ export class PageSignIn {
       answer = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(form),
+        body: new URLSearchParams(
+          server.provider.kind === "entra"
+            ? { ...form, scope: entraScopes(server.provider.settings) }
+            : form,
+        ),
+        redirect: "error",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(PATIENCE),
       });
       body = (await answer.json().catch(() => ({}))) ?? {};
@@ -346,6 +490,26 @@ export class PageSignIn {
     }
     if (!answer.ok) {
       const error = typeof body.error === "string" ? body.error : "";
+      if (
+        server.provider.kind === "entra" &&
+        form.grant_type === "refresh_token" &&
+        [
+          "invalid_grant",
+          "interaction_required",
+          "login_required",
+          "consent_required",
+        ].includes(error)
+      ) {
+        const kept = this.#kept();
+        if (
+          kept.signedIn?.refreshToken === form.refresh_token &&
+          signOuts === this.#signOuts
+        ) {
+          delete kept.signedIn;
+          this.#held = undefined;
+          this.#keep(kept);
+        }
+      }
       throw new TunnelError(
         "sign-in needed",
         words(error || `answered ${answer.status}`),
@@ -358,32 +522,76 @@ export class PageSignIn {
     if (
       typeof token !== "string" ||
       type.toLowerCase() !== "bearer" ||
-      (typeof body.scope === "string" && !scopes.includes(server.scope))
+      (typeof body.scope === "string" &&
+        !scopes.includes(server.scope) &&
+        !(
+          server.provider.kind === "entra" &&
+          scopes.includes(server.provider.settings.permission)
+        ))
     ) {
       throw new TunnelError(
         "sign-in needed",
         `${endpoint} gave no access token that the broker takes`,
       );
     }
+    const checked = await verifiedIdentity(server, token, this.broker);
+    if (
+      checked &&
+      form.grant_type === "refresh_token" &&
+      checked.subject !== expectedSubject
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the renewed token belongs to another person",
+      );
+    }
+    if (
+      checked &&
+      form.grant_type === "authorization_code" &&
+      (typeof body.refresh_token !== "string" || !body.refresh_token)
+    ) {
+      throw new TunnelError(
+        "sign-in needed",
+        "the sign-in has no refresh token",
+      );
+    }
     if (signOuts !== this.#signOuts) {
       throw new TunnelError("sign-in needed", "the tab signed out meanwhile");
     }
     const lasts = (Number(body.expires_in) || 0) * 1000;
-    this.#held = { token, renew: asked + lasts - EARLY };
+    this.#held = {
+      token,
+      renew: Math.min(asked + lasts, checked?.expires ?? Infinity) - EARLY,
+    };
     const refresh = body.refresh_token;
     return {
       accessToken: token,
+      subject: checked?.subject,
       refreshToken: typeof refresh === "string" ? refresh : undefined,
     };
   }
 
-  #serverOf(): Promise<Server> {
-    this.#server ??= readServer(new URL(this.broker));
-    // One that could not be read is asked for again next time.
-    this.#server.catch(() => {
-      this.#server = undefined;
-    });
-    return this.#server;
+  #redirect(server: Server): string {
+    return server.provider.kind === "entra"
+      ? entraRedirect(server.provider.settings, this.redirect)
+      : this.redirect;
+  }
+
+  #binding(server: Server): string {
+    // Public settings only. A verifier or refresh token belongs to this transaction
+    // even when the tab reloads and discovers a different provider at the broker.
+    return JSON.stringify([
+      this.broker,
+      this.redirect,
+      server.issuer,
+      server.clientId,
+      server.scope,
+      server.authorization,
+      server.token,
+      server.revocation,
+      server.logout,
+      server.provider,
+    ]);
   }
 
   #kept(): Kept {
@@ -396,6 +604,7 @@ export class PageSignIn {
 
   #keep(kept: Kept): void {
     if (
+      kept.logout === undefined &&
       kept.pending === undefined &&
       kept.signedIn === undefined &&
       kept.incomplete === undefined
@@ -405,99 +614,6 @@ export class PageSignIn {
       this.#storage.setItem(this.#key, JSON.stringify(kept));
     }
   }
-}
-
-/**
- * Reads the broker's metadata document and checks that the server it describes can be
- * used safely, as the Rust client does: every address is `https`, unless the broker is
- * on this machine; the endpoints are of one origin, as a user pool's are; and it takes
- * the code grant of a public client with the S256 challenge.
- */
-async function readServer(broker: URL): Promise<Server> {
-  const url = `${broker.origin}/.well-known/zae-tunnel`;
-  const wrong = (why: string) =>
-    new TunnelError("broker unreachable", `${url}: ${why}`);
-  let document: {
-    client_id?: unknown;
-    scope?: unknown;
-    authorization_server?: Record<string, unknown>;
-  };
-  try {
-    const answer = await fetch(url, { signal: AbortSignal.timeout(PATIENCE) });
-    if (!answer.ok) throw new Error(`answered ${answer.status}`);
-    document = await answer.json();
-  } catch (error) {
-    throw wrong(words((error as Error).message));
-  }
-  const { client_id, scope } = document;
-  const metadata = document.authorization_server ?? {};
-  for (const [name, value] of [
-    ["client_id", client_id],
-    ["scope", scope],
-  ] as const) {
-    if (typeof value !== "string" || !/^\S+$/.test(value)) {
-      throw wrong(`${name} is not one word`);
-    }
-  }
-  const address = (name: string): URL => {
-    const text = metadata[name];
-    let url: URL | undefined;
-    try {
-      url = typeof text === "string" ? new URL(text) : undefined;
-    } catch {}
-    const safe =
-      url !== undefined &&
-      (url.protocol === "https:" ||
-        (isThisMachine(broker) &&
-          isThisMachine(new URL(`http://${url.host}`))));
-    if (!safe) throw wrong(`${name} is not an https URL`);
-    return url as URL;
-  };
-  const authorization = address("authorization_endpoint");
-  if (authorization.search !== "" || authorization.hash !== "") {
-    throw wrong("authorization_endpoint has more than a path");
-  }
-  const token = address("token_endpoint");
-  if (authorization.origin !== token.origin) {
-    throw wrong(
-      "authorization_endpoint and token_endpoint are not of one server",
-    );
-  }
-  // A member that is null names nothing, as serde reads it for the Rust client
-  // (crates/zae-tunnel-client/src/sign_in/server.rs).
-  const revocation =
-    metadata.revocation_endpoint == null
-      ? undefined
-      : address("revocation_endpoint");
-  if (revocation !== undefined && revocation.origin !== token.origin) {
-    throw wrong("revocation_endpoint and token_endpoint are not of one server");
-  }
-  const logout =
-    metadata.logout_endpoint == null ? undefined : address("logout_endpoint");
-  if (logout !== undefined && logout.origin !== token.origin) {
-    throw wrong("logout_endpoint and token_endpoint are not of one server");
-  }
-  if (logout !== undefined && (logout.search !== "" || logout.hash !== "")) {
-    throw wrong("logout_endpoint has more than a path");
-  }
-  for (const [name, needed] of [
-    ["response_types_supported", "code"],
-    ["token_endpoint_auth_methods_supported", "none"],
-    ["code_challenge_methods_supported", "S256"],
-  ]) {
-    const supported = metadata[name];
-    if (!Array.isArray(supported) || !supported.includes(needed)) {
-      throw wrong(`${name} has no ${needed}`);
-    }
-  }
-  return {
-    clientId: client_id as string,
-    scope: scope as string,
-    authorization,
-    token,
-    revocation,
-    logout,
-  };
 }
 
 /**
@@ -515,6 +631,9 @@ async function revoke(
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token, client_id: clientId }),
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
       signal: AbortSignal.timeout(PATIENCE),
     });
   } catch (error) {
@@ -523,15 +642,19 @@ async function revoke(
   return answer.ok ? undefined : `${endpoint} answered ${answer.status}`;
 }
 
-function random(length: number): Uint8Array {
-  return crypto.getRandomValues(new Uint8Array(length));
+/** Remove protocol parameters without re-encoding any registered query string. */
+function clearAnswer(here: URL, names: string[]) {
+  here.search = here.search
+    .slice(1)
+    .split("&")
+    .filter((part) => {
+      const name = new URLSearchParams(part).keys().next().value;
+      return name !== undefined && !names.includes(name);
+    })
+    .join("&");
+  history.replaceState(history.state, "", here.href);
 }
 
-function base64url(bytes: Uint8Array): string {
-  let text = "";
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
+function random(length: number): Uint8Array {
+  return crypto.getRandomValues(new Uint8Array(length));
 }

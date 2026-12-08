@@ -46,9 +46,16 @@ pub(super) struct Callback {
 
 impl Callback {
     /// Listens on a port the system picks.
-    pub(super) async fn listen() -> io::Result<Callback> {
+    pub(super) async fn listen(redirect: super::server::Redirect) -> io::Result<Callback> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let redirect = format!("http://{}/callback", listener.local_addr()?);
+        // Each provider registers its own loopback path. Entra allows a varying port
+        // on localhost. The listener itself is always on the loopback interface.
+        let (host, path) = match redirect {
+            super::server::Redirect::Legacy => ("127.0.0.1", "/callback"),
+            super::server::Redirect::Oidc => ("127.0.0.1", "/oidc/callback"),
+            super::server::Redirect::Entra => ("localhost", "/entra/callback"),
+        };
+        let redirect = format!("http://{host}:{}{path}", listener.local_addr()?.port());
         let redirect = Url::parse(&redirect).map_err(io::Error::other)?;
         Ok(Callback { listener, redirect })
     }
@@ -60,9 +67,14 @@ impl Callback {
     /// Waits for the answer that carries the state. Anything else that comes is told
     /// so and changes nothing, because any program and any page on the machine can
     /// ask for this address.
-    pub(super) async fn answer(self, state: &str) -> Answer {
+    pub(super) async fn answer(self, state: &str, issuer: &str, require_issuer: bool) -> Answer {
         let awaited = Arc::new(Mutex::new(Some(state.to_owned())));
-        wait(self.listener, move |request| accept(request, &awaited)).await
+        let path = self.redirect.path().to_owned();
+        let issuer = issuer.to_owned();
+        wait(self.listener, move |request| {
+            accept(request, &awaited, &issuer, require_issuer, &path)
+        })
+        .await
     }
 }
 
@@ -170,8 +182,14 @@ async fn serve<T>(
 }
 
 /// The answer a request brings, with its page, or what to tell whoever asked.
-fn accept(request: &Request<Incoming>, awaited: &Awaited) -> Accepted<Answer> {
-    if request.method() != Method::GET || request.uri().path() != "/callback" {
+fn accept(
+    request: &Request<Incoming>,
+    awaited: &Awaited,
+    issuer: &str,
+    require_issuer: bool,
+    path: &str,
+) -> Accepted<Answer> {
+    if request.method() != Method::GET || request.uri().path() != path {
         return Err((StatusCode::NOT_FOUND, "Nothing is here."));
     }
     let not_it = (
@@ -192,7 +210,16 @@ fn accept(request: &Request<Incoming>, awaited: &Awaited) -> Accepted<Answer> {
     };
     let (code, error) = (one("code")?, one("error")?);
     let (description, state) = (one("error_description")?, one("state")?);
+    let returned_issuer = one("iss")?;
     let answer = match (code, error) {
+        _ if returned_issuer
+            .as_deref()
+            .map_or(require_issuer, |actual| actual != issuer) =>
+        {
+            Err(Error::SignInNeeded(
+                "authorization response issuer does not match".into(),
+            ))
+        }
         (Some(code), None) if !code.is_empty() => Ok(code),
         (None, Some(error)) => Err(Error::SignInNeeded(words(&error, description.as_deref()))),
         _ => return Err(not_it),

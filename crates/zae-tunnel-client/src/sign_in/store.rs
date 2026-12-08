@@ -8,6 +8,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
+use zae_tunnel_types::Entra;
 
 use crate::{Error, broker::Broker};
 
@@ -15,13 +16,26 @@ use crate::{Error, broker::Broker};
 /// addresses as its metadata document said them last.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Kept {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) oidc: Option<KeptOidc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) subject: Option<String>,
     pub(super) issuer: String,
     pub(super) token_endpoint: String,
     pub(super) client_id: String,
     pub(super) refresh_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) entra: Option<Entra>,
     /// A sign-in of an earlier release has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) addresses: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct KeptOidc {
+    pub(super) claims: zae_tunnel_types::OidcClaims,
+    pub(super) scope: String,
+    pub(super) revocation_endpoint: Option<String>,
 }
 
 /// The one file of one broker.

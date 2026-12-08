@@ -4,6 +4,7 @@ mod stand_in;
 
 use std::time::Duration;
 
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use stand_in::{Deployment, files, get, get_with, merge, sign_in_at, sign_out_at, try_get};
 use tempfile::TempDir;
@@ -148,6 +149,13 @@ async fn the_sign_in_is_for_the_broker_and_says_so_in_one_form_of_its_url() {
         result.unwrap();
 
         let mut resources = parameters(&address);
+        let state = resources.iter().find(|(name, _)| name == "state").unwrap();
+        let (origin, nonce) = state.1.split_once('.').unwrap();
+        assert_eq!(
+            BASE64_URL_SAFE_NO_PAD.decode(origin).unwrap(),
+            deployment.url.as_bytes()
+        );
+        assert!(!nonce.is_empty());
         resources.retain(|(name, _)| name == "resource");
         assert_eq!(resources, [("resource".into(), deployment.url.clone())]);
         // Only there: a renewal is for what the sign-in was for.
@@ -2083,4 +2091,135 @@ async fn a_sign_in_that_cannot_be_kept_is_no_sign_in() {
     assert!(error.to_string().contains("a-file"), "{error}");
     machine.sign_in.access_token().await.unwrap_err();
     assert_eq!(deployment.state().refresh_tokens, [""; 0]);
+}
+
+#[tokio::test]
+async fn oidc_sign_in_requires_the_issuer_response_and_a_signed_access_token_for_this_broker() {
+    let provider = Deployment::start().await;
+    provider.external();
+    let hostile = Deployment::start().await;
+    hostile.state().document = provider.state().document.clone();
+    let machine = Machine::new(&hostile);
+
+    // The real provider is permitted to issue only for its registered API.
+    // A hostile broker can copy its entire document, including an extra audience field.
+    hostile.state().document["audience"] = json!(provider.url);
+    provider.state().claims["aud"] = json!(provider.url);
+    assert!(matches!(
+        machine.sign_in().await,
+        Err(Error::SignInNeeded(_))
+    ));
+    assert!(hostile.state().brought.is_empty());
+    assert!(files(machine.folder.path()).is_empty());
+
+    let machine = Machine::new(&provider);
+    let browser = async |address: String| {
+        let callback = sign_in_at(&address).await;
+        let mut callback = Url::parse(&callback).unwrap();
+        let query: Vec<_> = callback
+            .query_pairs()
+            .into_owned()
+            .filter(|(k, _)| k != "iss")
+            .collect();
+        callback.set_query(None);
+        callback.query_pairs_mut().extend_pairs(query);
+        get(callback.as_str()).await
+    };
+    let before = provider.state().token_requests.len();
+    assert!(matches!(
+        machine.sign_in_with(browser).await.0,
+        Err(Error::SignInNeeded(_))
+    ));
+    assert_eq!(provider.state().token_requests.len(), before);
+
+    let valid = provider.state().claims.clone();
+    for (key, value) in [
+        ("uid", Value::Null),
+        ("uid", json!(42)),
+        ("uid", json!("not-a-uuid")),
+        ("azp", json!("another-client")),
+        ("typ", json!("ID")),
+        ("scope", json!("openid")),
+        ("iss", json!(hostile.url)),
+        ("aud", json!([provider.url, hostile.url])),
+        ("exp", json!(1)),
+        ("nbf", json!(4_102_444_800_u64)),
+    ] {
+        provider.state().claims[key] = value;
+        assert!(
+            matches!(machine.sign_in().await, Err(Error::SignInNeeded(_))),
+            "{key}"
+        );
+        provider.state().claims = valid.clone();
+    }
+    provider.state().other_key = true;
+    assert!(matches!(
+        machine.sign_in().await,
+        Err(Error::SignInNeeded(_))
+    ));
+    assert!(files(machine.folder.path()).is_empty());
+}
+
+#[tokio::test]
+async fn oidc_discovery_and_refresh_stay_bound_to_the_original_provider() {
+    const DISCOVERY: &str = "/realm/.well-known/openid-configuration";
+    let provider = Deployment::start().await;
+    provider.external();
+    let machine = Machine::new(&provider);
+    let original: Value = serde_json::from_str(&provider.state().answers[DISCOVERY].2).unwrap();
+    let change = |key: &str, value: &str| {
+        let mut doc = original.clone();
+        doc[key] = json!(value);
+        provider.state().answers.get_mut(DISCOVERY).unwrap().2 = doc.to_string();
+    };
+    change("issuer", "https://another.example/realm");
+    assert!(machine.no_sign_in().await.to_string().contains("issuer"));
+    change("jwks_uri", "https://another.example/keys");
+    assert!(machine.no_sign_in().await.to_string().contains("jwks_uri"));
+    provider.state().answers.get_mut(DISCOVERY).unwrap().2 = original.to_string();
+    machine.sign_in().await.unwrap();
+
+    for field in ["token_endpoint", "revocation_endpoint"] {
+        change(field, &format!("{}/realm/changed", provider.url));
+        assert!(machine.another_run(&provider).access_token().await.is_err());
+        assert_eq!(provider.state().token_requests.len(), 1);
+        assert!(!provider.state().asked.iter().any(|p| p == "/realm/changed"));
+    }
+    assert!(
+        machine
+            .sign_in
+            .sign_out(|_| panic!("no OIDC logout page"))
+            .await
+            .is_err()
+    );
+    assert!(provider.state().revocations.is_empty());
+    assert!(!provider.state().asked.iter().any(|p| p == "/realm/changed"));
+}
+
+#[tokio::test]
+async fn a_document_with_conflicting_authentication_modes_cannot_start_oauth() {
+    let deployment = Deployment::start().await;
+    let machine = Machine::new(&deployment);
+    deployment.state().document["authentication"] = json!("aws_iam");
+    assert!(
+        machine
+            .no_sign_in()
+            .await
+            .to_string()
+            .contains("multiple sign-in providers")
+    );
+
+    deployment.external();
+    deployment.state().document["entra"] = json!({
+        "tenant_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "api_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "client_id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+    });
+    assert!(
+        machine
+            .no_sign_in()
+            .await
+            .to_string()
+            .contains("multiple sign-in providers")
+    );
 }

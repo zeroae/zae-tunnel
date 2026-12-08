@@ -62,10 +62,18 @@ test("a deployment accepts the agent of its own release", () => {
   );
 });
 
-test("the program and the client hold nothing that reads AWS credentials", () => {
+test("the program and client built without IAM hold nothing that reads AWS credentials", () => {
   for (const crate of ["zae-tunnel", "zae-tunnel-client"]) {
     const tree = run(
-      ...["cargo", "tree", "--locked", "--package", crate, "--all-features"],
+      ...[
+        "cargo",
+        "tree",
+        "--locked",
+        "--package",
+        crate,
+        "--no-default-features",
+      ],
+      ...(crate === "zae-tunnel-client" ? ["--features", "sign-in"] : []),
       ...["--edges", "normal,build", "--target", "all", "--prefix", "none"],
     );
     const names = tree.split("\n").map((line) => line.split(" ")[0]);

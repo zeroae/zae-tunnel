@@ -161,13 +161,18 @@ impl<'a> Listening<'a> {
         self.signing_in.retain(|(it, _, _)| saved.contains(it));
         // Before they are tried, so that a sign-in meanwhile is tried at the next look.
         let sign_ins = sign_ins(self.folder);
-        let signed_out = self.close_signed_out().await;
+        let brokers = auth::Brokers::read(self.folder).ok();
+        let signed_out = self.close_signed_out(brokers.as_ref()).await;
         let mut listened = Vec::new();
         for it in &saved {
             let waits = self.signing_in.iter().find(|(each, _, _)| each == it);
+            // AWS can refresh a profile without changing any zae-tunnel file.
+            let iam = brokers
+                .as_ref()
+                .is_some_and(|b| b.iam.contains(&auth::url(&it.broker)));
             let state = if self.open.iter().any(|(open, _)| open == it) {
                 State::Listening
-            } else if let Some((_, _, why)) = waits.filter(|(_, at, _)| *at == sign_ins) {
+            } else if let Some((_, _, why)) = waits.filter(|(_, at, _)| *at == sign_ins && !iam) {
                 State::SignInNeeded(why.clone())
             } else if let Some(why) = signed_out(&it.broker) {
                 // Not with a sign-in that is left behind, nor with its client's token.
@@ -213,8 +218,11 @@ impl<'a> Listening<'a> {
     /// listener of it is not to be opened, where it was signed out of: neither with a
     /// sign-in that a sign-out could not remove, nor with a client's token. While the list
     /// of brokers cannot be read, those that are open stay so, and any may open.
-    async fn close_signed_out(&mut self) -> impl Fn(&str) -> Option<String> + use<> {
-        let signed_in = auth::Brokers::read(self.folder).ok().map(|it| it.signed_in);
+    async fn close_signed_out(
+        &mut self,
+        brokers: Option<&auth::Brokers>,
+    ) -> impl Fn(&str) -> Option<String> + use<> {
+        let signed_in = brokers.map(|it| it.signed_in.clone());
         let why = move |broker: &str| {
             let url = auth::url(broker);
             let out = signed_in.as_ref().is_some_and(|all| !all.contains(&url));

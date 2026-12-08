@@ -31,6 +31,13 @@ pub use zae_tunnel_native::CONFIRMING;
 /// its sign-ins among it, in place of its own.
 pub const CONFIG_DIR: &str = "ZAE_TUNNEL_CONFIG_DIR";
 
+/// The authentication method a broker advertised and accepted at login.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoginMethod {
+    Browser,
+    Iam,
+}
+
 /// The folder that the command line keeps everything in: the one [`CONFIG_DIR`] names,
 /// when it is set and not empty, or else `zae-tunnel` in the user's local configuration
 /// folder, which on Windows is the local profile's and does not leave the machine. `None`
@@ -88,7 +95,11 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is checked
 ///
-/// A sign-in holds only when the user pool's keys verify its access token, and the
+/// Entra sign-in requests the delegated permission derived from this broker origin.
+/// Microsoft's signature binds that permission to the API, tenant and public client.
+/// Entra logout forgets the local tokens. The Microsoft browser session can continue.
+///
+/// For the other browser flows, a sign-in holds only when the issuer's keys verify its access token, and the
 /// token is for our client and for this broker alone, and carries our scope. The
 /// sign-in asks for the broker's URL as RFC 8707's `resource`, and the token names it
 /// as its audience. So one that another deployment's sign-in gave for this broker is
@@ -141,6 +152,37 @@ impl SignIn {
         })))
     }
 
+    /// Reads the selected broker's public metadata, then signs in using its advertised
+    /// method. Browser sign-in uses the advertised provider. IAM verifies a signed whoami call.
+    pub async fn login(&self, open: impl FnOnce(&str)) -> Result<LoginMethod, Error> {
+        let inner = &self.0;
+        let url = inner.broker.join(zae_tunnel_native::DOCUMENT);
+        let document = inner.http.get(&url).await?;
+        let metadata: serde_json::Value = serde_json::from_slice(&document)
+            .map_err(|_| Error::BrokerUnreachable(format!("{url}: invalid broker metadata")))?;
+        match metadata.get("authentication") {
+            None => {
+                let server = Server::from_document(&inner.http, &inner.broker, &document).await?;
+                self.browser_login(server, open).await?;
+                Ok(LoginMethod::Browser)
+            }
+            Some(value) if value.as_str() == Some("aws_iam") => {
+                #[cfg(feature = "iam")]
+                {
+                    let caller =
+                        crate::caller::Caller::iam(inner.broker.as_str(), Some(&metadata))?;
+                    crate::Client::from_caller(caller).iam_principal().await?;
+                    Ok(LoginMethod::Iam)
+                }
+                #[cfg(not(feature = "iam"))]
+                Err(Error::SignInNeeded("this build has no IAM support".into()))
+            }
+            Some(_) => Err(Error::SignInNeeded(
+                "unknown broker authentication method".into(),
+            )),
+        }
+    }
+
     /// Signs a person in. `open` is called once, with the address to open in their
     /// browser, and must not wait for them: the browser comes back to this process,
     /// and then the call returns.
@@ -152,16 +194,30 @@ impl SignIn {
     /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let mut server = Server::read(&inner.http, &inner.broker).await?;
-        let callback = Callback::listen()
+        let server = inner.read_server().await?;
+        self.browser_login(server, open).await
+    }
+
+    async fn browser_login(
+        &self,
+        mut server: Server,
+        open: impl FnOnce(&str),
+    ) -> Result<(), Error> {
+        let inner = &*self.0;
+        let external = server.oidc.is_some();
+        let callback = Callback::listen(server.redirect())
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;
         let redirect = callback.redirect().clone();
         let (address, state, verifier) = server.authorize(&redirect);
         open(address.as_str());
         // While the person signs in.
+        let issuer = server.issuer.clone();
         let confirmed = server.confirm(&inner.http);
-        let (code, ()) = tokio::join!(callback.answer(state.secret()), confirmed);
+        let (code, ()) = tokio::join!(
+            callback.answer(state.secret(), &issuer, external),
+            confirmed
+        );
         let code = code?;
         let tokens = server
             .exchange(&inner.http, code, &redirect, verifier)
@@ -169,10 +225,13 @@ impl SignIn {
         let Some(refresh_token) = tokens.refresh.clone() else {
             return Err(Error::SignInNeeded("there is no refresh token".into()));
         };
-        let kept = server.kept(refresh_token);
+        let mut kept = server.kept(refresh_token, None);
         let checked = server.check(&inner.http, &tokens).await;
         let put = match checked {
-            Ok(()) => inner.put(&kept, tokens).await,
+            Ok(subject) => {
+                kept.subject = subject;
+                inner.put(&kept, tokens).await
+            }
             Err(error) => Err(error),
         };
         let old = match put {
@@ -204,6 +263,11 @@ impl SignIn {
         Ok(kept.map(|kept| kept.addresses).unwrap_or_default())
     }
 
+    /// The mapped external subject verified at sign-in and on renewal.
+    pub fn external_subject(&self) -> Result<Option<String>, Error> {
+        Ok(self.0.store.read()?.and_then(|kept| kept.subject))
+    }
+
     /// A current access token: the one held, or a renewed one when that is about to
     /// expire. Callers at the same time share one renewal. Nobody is asked anything.
     pub async fn access_token(&self) -> Result<AccessToken, Error> {
@@ -224,13 +288,32 @@ impl SignIn {
         renewal.await
     }
 
+    /// Removes local browser credentials after the broker switches to IAM. No
+    /// previously issued token is disclosed to the new authentication service.
+    pub fn forget_browser_credentials(&self) -> Result<(), Error> {
+        let (removed, unlisted) = self.0.take_local();
+        let mut errors = unlisted.into_iter().collect::<Vec<_>>();
+        errors.extend(
+            removed
+                .into_iter()
+                .filter_map(|taken| taken.removed.err())
+                .map(|e| e.to_string()),
+        );
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::SignOutIncomplete(errors.join("; ")))
+        }
+    }
+
     /// Signs out on this machine: removes the file, forgets the access token and
     /// revokes the refresh token (RFC 7009), where the broker's metadata document says.
     /// Then it ends the user pool's own session in the browser, so that the next
     /// sign-in there asks the person again: `open` is called once, with the address of
     /// the user pool's sign-out page to open in their browser, and must not wait for
     /// them. The sign-out page sends the browser back to this process. The person's
-    /// sign-ins on other machines and in other browsers hold.
+    /// sign-ins on other machines and in other browsers hold. With an external OpenID
+    /// provider only the CLI refresh token is revoked. The browser stays signed in.
     ///
     /// The file is removed first, whatever becomes of the revocation and of the
     /// browser. A revocation that failed is [`Error::SignOutIncomplete`], and so is a
@@ -243,34 +326,29 @@ impl SignIn {
     /// Another program's renewal says it to whoever asked that program for a token.
     pub async fn sign_out(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let (taken, unlisted) = {
-            let mut held = inner.held();
-            *held = Held::None;
-            let abandoned = inner.store.abandoned();
-            let unlisted = abandoned.as_ref().err().map(ToString::to_string);
-            let abandoned = abandoned.unwrap_or_default();
-            let mut taken: Vec<_> = abandoned.iter().map(|it| inner.store.take_at(it)).collect();
-            taken.push(inner.store.take());
-            (taken, unlisted)
-        };
+        let (taken, unlisted) = inner.take_local();
         let signed_in = taken
             .last()
             .and_then(|it| it.kept.as_ref().ok().cloned().flatten());
-        // Read once, so that a broker that does not answer is waited for once.
-        let server = Server::read(&inner.http, &inner.broker).await;
+        // Cognito revocation and browser logout share one metadata read. An Entra
+        // sign-in can be removed without contacting either server.
+        let server = tokio::sync::OnceCell::new();
         let late = async { inner.renewing.lock().await.take() };
         let (reasons, late) = tokio::join!(inner.revoke_all(taken, &server), late);
         let mut reasons = reasons;
         reasons.extend(unlisted.map(|why| format!("the sign-ins cannot be listed: {why}")));
         reasons.extend(late.map(|error| may_still_hold(&error)));
-        let browser = inner
-            .sign_out_of_browser(&server, signed_in.as_ref(), open)
-            .await;
-        reasons.extend(
-            browser
-                .err()
-                .map(|why| format!("the browser's sign-in may still hold: {why}")),
-        );
+        if signed_in.as_ref().is_none_or(|kept| kept.entra.is_none()) {
+            let server = server.get_or_init(|| inner.read_server()).await;
+            let browser = inner
+                .sign_out_of_browser(server, signed_in.as_ref(), open)
+                .await;
+            reasons.extend(
+                browser
+                    .err()
+                    .map(|why| format!("the browser's sign-in may still hold: {why}")),
+            );
+        }
         if reasons.is_empty() {
             return Ok(());
         }
@@ -299,6 +377,21 @@ impl SignIn {
 }
 
 impl Inner {
+    fn take_local(&self) -> (Vec<Taken>, Option<String>) {
+        let mut held = self.held();
+        *held = Held::None;
+        let abandoned = self.store.abandoned();
+        let unlisted = abandoned.as_ref().err().map(ToString::to_string);
+        let abandoned = abandoned.unwrap_or_default();
+        let mut taken: Vec<_> = abandoned.iter().map(|it| self.store.take_at(it)).collect();
+        taken.push(self.store.take());
+        (taken, unlisted)
+    }
+
+    async fn read_server(&self) -> Result<Server, Error> {
+        Server::read(&self.http, &self.broker).await
+    }
+
     fn held(&self) -> MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -347,6 +440,9 @@ impl Inner {
             None => server.as_ref().map_err(Clone::clone),
         };
         let server = server.map_err(|error| error.to_string())?;
+        if server.uses_entra() || server.oidc.is_some() {
+            return Ok(());
+        }
         if server.signed_out().is_empty() {
             let broker = self.broker.as_str();
             return Err(format!("{broker} names no post_logout_redirect_uris"));
@@ -367,16 +463,24 @@ impl Inner {
 
     /// Revokes the refresh token of each sign-in that was taken away, and says what
     /// could not be done.
-    async fn revoke_all(&self, taken: Vec<Taken>, server: &Result<Server, Error>) -> Vec<String> {
+    async fn revoke_all(
+        &self,
+        taken: Vec<Taken>,
+        server: &tokio::sync::OnceCell<Result<Server, Error>>,
+    ) -> Vec<String> {
         let mut reasons = Vec::new();
         for Taken { kept, removed } in taken {
             let removed = removed.err();
             reasons.extend(removed.map(|error| format!("the sign-in cannot be removed: {error}")));
             let revoked = match kept {
-                Ok(Some(kept)) => match came_from(server, &kept) {
-                    Ok(server) => server.revoke(&self.http, &kept.refresh_token).await,
-                    Err(error) => Err(error),
-                },
+                Ok(Some(kept)) if kept.entra.is_some() => Ok(()),
+                Ok(Some(kept)) => {
+                    let metadata = server.get_or_init(|| self.read_server()).await;
+                    match came_from(metadata, &kept) {
+                        Ok(server) => server.revoke(&self.http, &kept.refresh_token).await,
+                        Err(error) => Err(error),
+                    }
+                }
                 Ok(None) => Ok(()),
                 Err(error) => Err(error),
             };
@@ -387,13 +491,16 @@ impl Inner {
 
     /// The authorization server, when it is the one the sign-in came from.
     async fn server(&self, kept: &Kept) -> Result<Server, Error> {
-        let server = Server::read(&self.http, &self.broker).await;
+        let server = self.read_server().await;
         came_from(&server, kept)?;
         server
     }
 
     /// Revokes the refresh token that was kept.
     async fn revoke(&self, kept: &Kept) -> Result<(), Error> {
+        if kept.entra.is_some() {
+            return Ok(());
+        }
         let server = self.server(kept).await?;
         server.revoke(&self.http, &kept.refresh_token).await
     }
@@ -416,7 +523,10 @@ impl Inner {
             match renewed {
                 Ok(tokens) => {
                     let token = tokens.refresh.clone();
-                    let new = server.kept(token.unwrap_or_else(|| kept.refresh_token.clone()));
+                    let new = server.kept(
+                        token.unwrap_or_else(|| kept.refresh_token.clone()),
+                        kept.subject.clone(),
+                    );
                     // Kept before the check, which can fail when the old one no longer
                     // holds.
                     let replaced = self.replace(&kept, &new);
@@ -426,7 +536,11 @@ impl Inner {
                         let checked = server.check(&self.http, &tokens).await;
                         let mut held = self.held();
                         if self.store.read()?.as_ref() == Some(&new) {
-                            checked?;
+                            if checked? != kept.subject {
+                                return Err(Error::SignInNeeded(
+                                    "the renewed token names a different owner".into(),
+                                ));
+                            }
                             let access = tokens.access.clone();
                             *held = Held::Token(tokens.into());
                             return Ok(access);
@@ -453,7 +567,7 @@ impl Inner {
                     }
                 }
                 Err(error) => {
-                    if matches!(self.store.read(), Ok(None)) {
+                    if !server.uses_entra() && matches!(self.store.read(), Ok(None)) {
                         // Signed out in the meantime, and the server may have given a
                         // new one that was not read.
                         *renewing = Some(error.clone());

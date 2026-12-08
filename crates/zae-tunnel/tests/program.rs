@@ -3169,3 +3169,92 @@ async fn the_help_says_what_the_commands_do() {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
 }
+
+#[tokio::test]
+async fn oidc_login_whoami_list_and_logout_with_an_existing_provider() {
+    let provider = Deployment::start().await;
+    provider.external();
+    let home = tempfile::tempdir().unwrap();
+    let login = sign_in(home.path(), &provider.url).await;
+    assert!(login.succeeded, "{login:?}");
+
+    let who = run(home.path(), &["auth", "whoami"]).await;
+    assert!(
+        who.stdout.contains("1bc3acf6-5ac0-4416-a361-c2092c4a2580"),
+        "{who:?}"
+    );
+    let created = run(home.path(), &["create", "desk"]).await;
+    assert!(created.succeeded, "{created:?}");
+    let listed = run(home.path(), &["list", &provider.url]).await;
+    assert!(listed.succeeded, "{listed:?}");
+    assert!(!provider.state().brought.is_empty());
+    provider.state().claims["uid"] = json!("bcbeed47-bbad-4901-a3ae-076b3330d383");
+    let changed = run(home.path(), &["list", &provider.url]).await;
+    assert!(!changed.succeeded, "{changed:?}");
+
+    let out = run(home.path(), &["auth", "logout", &provider.url]).await;
+    assert!(out.succeeded, "{out:?}");
+    assert_eq!(provider.state().revocations.len(), 1);
+    assert!(provider.state().logouts.is_empty());
+}
+
+#[tokio::test]
+async fn an_existing_iam_broker_can_switch_to_browser_sign_in_at_the_same_address() {
+    let broker = Deployment::start().await;
+    let home = TempDir::new().unwrap();
+    let registry = home.path().join("brokers.json");
+    let state = json!({"default":broker.url, "signed_in":[broker.url], "iam":[broker.url]});
+    std::fs::write(&registry, state.to_string()).unwrap();
+    let login = sign_in_with(program(home.path(), &["auth", "login"])).await;
+    assert!(login.succeeded, "{login:?}");
+    let now: serde_json::Value = serde_json::from_slice(&std::fs::read(registry).unwrap()).unwrap();
+    assert_eq!(now["default"], broker.url);
+    assert!(now.get("iam").is_none());
+    let who = run(home.path(), &["auth", "whoami"]).await;
+    assert!(who.succeeded, "{who:?}");
+}
+
+#[cfg(feature = "iam")]
+#[tokio::test]
+async fn iam_login_fails_closed_without_credentials_and_never_opens_the_browser() {
+    let home = TempDir::new().unwrap();
+    let output = program(
+        home.path(),
+        &[
+            "auth",
+            "login",
+            "--iam",
+            "abcde12345.execute-api.us-east-1.amazonaws.com",
+        ],
+    )
+    .env("AWS_EC2_METADATA_DISABLED", "true")
+    .env("AWS_SHARED_CREDENTIALS_FILE", home.path().join("absent"))
+    .env("AWS_CONFIG_FILE", home.path().join("absent"))
+    .output()
+    .await
+    .unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(error.contains("AWS credentials are unavailable"), "{error}");
+    assert!(!error.contains("browser"), "{error}");
+    assert!(!home.path().join("brokers.json").exists());
+}
+
+#[cfg(all(feature = "iam", target_os = "linux"))]
+#[test]
+fn iam_bare_hostname_login_and_signed_operations_use_the_selected_https_origin() {
+    // Embed the harness so the archived test binary can also run away from the checkout.
+    let output = std::process::Command::new("python3")
+        .args([
+            "-c",
+            include_str!("fixtures/iam_login.py"),
+            env!("CARGO_BIN_EXE_zae-tunnel"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

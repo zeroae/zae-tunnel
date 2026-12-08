@@ -14,6 +14,11 @@ use crate::{Asked, ServiceName, Services, SessionId, TunnelId, TunnelName, servi
 pub struct Owner(String);
 
 impl Owner {
+    /// A person in one Entra directory, independent of their display name or app-specific subject.
+    pub(crate) fn entra(tenant: uuid::Uuid, object: uuid::Uuid) -> Owner {
+        Owner(format!("entra:{tenant}:{object}"))
+    }
+
     /// A person, by their Cognito user id.
     pub fn user(id: &str) -> Owner {
         Owner(format!("user:{id}"))

@@ -128,8 +128,9 @@
 //! Two tunnels of one full name registered on a machine are each named with the start of
 //! its id after it, as `tunnel.example.com/desk@3f2a91c0`.
 //!
-//! - `zae-tunnel auth login [BROKER]` signs a person in through their browser. It prints
-//!   the address it opens, so a browser that does not open can be given it by hand. The
+//! - `zae-tunnel auth login [BROKER]` reads the broker's sign-in method. For browser
+//!   sign-in it opens and prints the provider's URL. For AWS IAM it uses existing AWS
+//!   credentials and verifies the caller with a signed request. The
 //!   first broker signed in to on a machine becomes the default broker, and so does one
 //!   signed in to while there is no default. With no broker it signs in again to the
 //!   default broker.
@@ -139,11 +140,11 @@
 //!   does not hold, or when nobody is signed in.
 //! - `zae-tunnel auth switch <BROKER>` makes a broker that somebody is signed in to the
 //!   default.
-//! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine, and revokes
-//!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
-//!   that the next sign-in there asks for the password again, and waits up to two
-//!   minutes for the browser to come back. When any of that fails, as with no network,
-//!   it says so and the sign-in is removed all the same. Sign-ins on other machines
+//! - `zae-tunnel auth logout [BROKER]` removes the local sign-in. Entra and AWS manage
+//!   their upstream credentials. For generic OIDC, the CLI revokes its refresh token.
+//!   For Cognito and GitHub, it revokes its refresh token and opens the sign-out page.
+//!   If revocation or browser sign-out fails, the CLI reports the error after removing
+//!   the local sign-in. Sign-ins on other machines
 //!   and in other browsers hold. With no broker it signs out of the default broker, and
 //!   with `--all` out of every one. Signing out of the default broker leaves no default:
 //!   while somebody is signed in to another, `auth login` and `auth logout` with no
@@ -704,7 +705,11 @@ fn minutes(seconds: u64) -> String {
 /// The client of whoever is signed in to the broker that a person named.
 fn client(broker: &str) -> Result<Client, String> {
     let broker = auth::url(broker);
-    let sign_in = auth::sign_in(&broker, &folder()?)?;
+    let folder = folder()?;
+    if auth::Brokers::read(&folder)?.iam.contains(&broker) {
+        return auth::iam_client(&broker).map_err(|error| error.to_string());
+    }
+    let sign_in = auth::sign_in(&broker, &folder)?;
     let client = Client::new(&broker, move || {
         let sign_in = sign_in.clone();
         async move { sign_in.access_token().await }
