@@ -8,11 +8,20 @@ use std::process::{Command, ExitCode};
 use stand_in::{Deployment, get, sign_in_at};
 
 fn main() -> ExitCode {
+    // Test runners list the harness before they execute it as a test or a browser.
+    let mut args = std::env::args().skip(1);
+    let first = args.next();
+    if first.as_deref() == Some("--list") {
+        if !args.any(|arg| arg == "--ignored") {
+            println!("the_program_opens_the_address_in_a_browser: test");
+        }
+        return ExitCode::SUCCESS;
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    match std::env::args().nth(1) {
+    match first {
         Some(address) if address.starts_with("http://") => {
             runtime.block_on(async { get(&sign_in_at(&address).await).await });
         }
