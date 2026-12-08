@@ -35,7 +35,10 @@ impl Caller {
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
         let claim = |name: &str| token.and_then(|token| token.claims.get(name));
         let owner = match provider {
-            Provider::Entra(entra) => entra.owner(|name| claim(name).map(String::as_str)),
+            Provider::Entra(entra) => entra
+                .owner(&address(request).ok_or(Refusal::SignInNeeded)?, |name| {
+                    claim(name).map(String::as_str)
+                }),
             Provider::Cognito { client_id, .. } => {
                 let ours = claim("client_id") == Some(client_id)
                     && claim("token_use").is_some_and(|value| value == "access");

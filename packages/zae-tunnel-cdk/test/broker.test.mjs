@@ -1509,7 +1509,20 @@ test("Entra uses only its tenant, API audience and delegated scope, with no Cogn
     apiId: "22222222-2222-4222-8222-222222222222",
     clientId: "33333333-3333-4333-8333-333333333333",
   };
-  const { resources } = deployment({ props: { entra } });
+  const primary = "tunnel.zeroae.com";
+  const longHost = ["long".repeat(15), "alias".repeat(11), "example"].join(".");
+  const { resources } = deployment({
+    props: {
+      entra,
+      domains: [primary, longHost].map((domainName) => ({
+        domainName,
+        certificate: certificate(domainName),
+      })),
+    },
+  });
+  const api = Object.keys(resources).find(
+    (id) => resources[id].Type === "AWS::ApiGatewayV2::Api",
+  );
   assert.ok(
     Object.values(resources).every(
       ({ Type }) => !Type.startsWith("AWS::Cognito::"),
@@ -1526,7 +1539,27 @@ test("Entra uses only its tenant, API audience and delegated scope, with no Cogn
   for (const route of routes) {
     if (route.RouteKey.endsWith("/{proxy+}")) {
       assert.equal(route.AuthorizationType, "JWT");
-      assert.deepEqual(route.AuthorizationScopes, ["broker"]);
+      assert.deepEqual(route.AuthorizationScopes, [
+        {
+          "Fn::Join": [
+            "",
+            [
+              "broker.",
+              {
+                "Fn::Select": [
+                  2,
+                  {
+                    "Fn::Split": ["/", { "Fn::GetAtt": [api, "ApiEndpoint"] }],
+                  },
+                ],
+              },
+            ],
+          ],
+        },
+        "broker.tunnel.zeroae.com",
+        "broker_" +
+          createHash("sha256").update(`https://${longHost}`).digest("hex"),
+      ]);
     } else {
       assert.equal(
         route.AuthorizationType,

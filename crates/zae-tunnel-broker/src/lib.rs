@@ -7,9 +7,9 @@
 //! # The metadata document
 //!
 //! `GET /.well-known/zae-tunnel` needs no token. From it a client that knows
-//! only the broker's URL reads how to sign in with Cognito. An Entra deployment also
-//! publishes its `entra` registration. Native clients compare it with their local
-//! origin-to-registration mapping (docs/reference/construct.md) before sign-in.
+//! only the broker's URL reads how to sign in. An Entra deployment publishes its
+//! registration and the delegated permission for the requested origin. Native clients
+//! derive that permission independently (docs/reference/construct.md).
 //! The default Cognito document follows.
 //!
 //! ```json
@@ -894,13 +894,13 @@ impl Broker {
                     "addresses": addresses,
                     "entra": entra,
                     "client_id": entra.client_id,
-                    "scope": entra.scope(),
+                    "scope": entra.scope(asked),
                     "authorization_server": {
                         "issuer": entra.issuer(),
                         "authorization_endpoint": entra.authorization_endpoint(),
                         "token_endpoint": entra.token_endpoint(),
                         "jwks_uri": entra.jwks_uri(),
-                        "scopes_supported": entra.request_scopes(),
+                        "scopes_supported": entra.request_scopes(asked),
                         "response_types_supported": ["code"],
                         "grant_types_supported": ["authorization_code", "refresh_token"],
                         "token_endpoint_auth_methods_supported": ["none"],

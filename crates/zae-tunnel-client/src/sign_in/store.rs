@@ -54,25 +54,6 @@ impl Store {
         }
     }
 
-    /// A public API GUID has no broker host in it. Only the operator's local mapping
-    /// can authorize acquiring its token for this origin (ADR 0005).
-    pub(super) fn entra(&self, broker: &Broker) -> Result<Option<Entra>, Error> {
-        let path = self.folder.join("entra.json");
-        let wrong = |why: String| Error::SignInNeeded(format!("{}: {why}", path.display()));
-        let data = match fs::read(&path) {
-            Ok(data) => data,
-            Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-            {
-                return Ok(None);
-            }
-            Err(error) => return Err(wrong(error.to_string())),
-        };
-        let mut brokers: std::collections::BTreeMap<String, Entra> = serde_json::from_slice(&data)
-            .map_err(|_| wrong("invalid Entra registration map".into()))?;
-        Ok(brokers.remove(broker.as_str()))
-    }
-
     /// What is kept, if anything is.
     pub(super) fn read(&self) -> Result<Option<Kept>, Error> {
         self.read_at(&self.file)

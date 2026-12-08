@@ -112,7 +112,7 @@ async def main(broker: str, tunnel: str, service: str) -> int:
     return 0
 ```
 
-**Microsoft Entra ID.** Native sign-in reads the trusted broker registration from its sign-in directory. Node and browser apps supply a token callback for their configured broker. See the [Entra client setup](reference/construct.md#entra).
+**Microsoft Entra ID.** Native sign-in derives the required API permission from the broker URL. Node and browser apps supply a token callback for their configured broker. See the [Entra client setup](reference/construct.md#entra).
 
 **A Cognito page.** `PageSignIn` signs the page's person in with an ordinary redirect: it sends the person to the deployment's sign-in page, which sends them back to the page, so the page never sees their password. The page sends its person away when they ask to sign in:
 

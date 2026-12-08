@@ -895,17 +895,18 @@ async fn entra_delegated_calls_are_owned_by_the_directory_and_object_id() {
     deployment.sign_in_with(Provider::Entra(entra.clone()));
     let doc = deployment.open("GET", "/.well-known/zae-tunnel").await.body;
     assert_eq!(doc["entra"], json!(entra));
-    assert_eq!(doc["scope"], entra.scope());
+    assert_eq!(doc["scope"], entra.scope("https://broker.example"));
     assert_eq!(doc["authorization_server"]["issuer"], entra.issuer());
 
     let mut claims = json!({
         "iss": entra.issuer(), "tid": entra.tenant_id, "ver": "2.0",
-        "aud": entra.api_id, "azp": entra.client_id, "scp": "read broker",
+        "aud": entra.api_id, "azp": entra.client_id, "scp": "profile broker.broker.example",
         "oid": ALICE, "preferred_username": "one@example.com", "sub": "pairwise-id"
     });
     let call = |method, claims: &Value| {
         let mut e = event("ignored", method, "/tunnels", r#"{"name":"home"}"#);
-        e["requestContext"]["authorizer"]["jwt"] = json!({"claims": claims, "scopes": ["broker"]});
+        e["requestContext"]["authorizer"]["jwt"] =
+            json!({"claims": claims, "scopes": ["broker.broker.example"]});
         e
     };
     let registered = deployment.event(&call("POST", &claims)).await;
@@ -937,7 +938,10 @@ async fn entra_delegated_calls_are_owned_by_the_directory_and_object_id() {
         ("aud", json!(entra.client_id)),
         ("azp", json!(ALICE)),
         ("ver", json!("1.0")),
-        ("scp", json!("broker.all")),
+        ("scp", json!("broker.broker.example broker.evil.example")),
+        ("scp", json!("broker.broker.example read")),
+        ("scp", json!("broker.evil.example")),
+        ("scp", json!("broker")),
         ("oid", json!("")),
         ("idtyp", json!("app")),
     ] {

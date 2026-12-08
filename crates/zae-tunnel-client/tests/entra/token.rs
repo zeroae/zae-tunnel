@@ -21,7 +21,7 @@ async fn exchanges_and_renews_only_for_the_registered_entra_api() {
         .as_secs()
         + 3600;
     let claims = json!({"iss": entra.issuer(), "ver": "2.0", "tid": entra.tenant_id,
-        "aud": entra.api_id, "azp": entra.client_id, "scp": "broker", "exp": expires,
+        "aud": entra.api_id, "azp": entra.client_id, "scp": "broker.broker.example", "exp": expires,
         "oid": "dddddddd-dddd-dddd-dddd-dddddddddddd"});
     let key = EncodingKey::from_rsa_der(include_bytes!("../stand_in/pool-key.der"));
     let mut jwk = Jwk::from_encoding_key(&key, Algorithm::RS256).unwrap();
@@ -34,7 +34,7 @@ async fn exchanges_and_renews_only_for_the_registered_entra_api() {
     let access = sign(&claims);
     let id = sign(&json!({"iss": entra.issuer(), "aud": entra.client_id, "exp": expires}));
     let token = json!({"token_type": "Bearer", "access_token": access, "id_token": id,
-        "scope": entra.scope(), "refresh_token": "refresh", "expires_in": 3600});
+        "scope": entra.scope("https://broker.example"), "refresh_token": "refresh", "expires_in": 3600});
     let (forms, mut received) = tokio::sync::mpsc::channel(2);
     let routes = Router::new()
         .route(
@@ -64,7 +64,7 @@ async fn exchanges_and_renews_only_for_the_registered_entra_api() {
     let server = Server {
         broker: "https://broker.example".into(),
         issuer: entra.issuer(),
-        scope: entra.scope(),
+        scope: entra.scope("https://broker.example"),
         client_id: entra.client_id.to_string(),
         entra: Some(entra.clone()),
         authorization_endpoint: url.join("authorize").unwrap(),
@@ -91,7 +91,10 @@ async fn exchanges_and_renews_only_for_the_registered_entra_api() {
     assert!(!form.contains_key("client_secret"));
     assert_eq!(
         form["scope"],
-        format!("{} openid profile offline_access", entra.scope())
+        format!(
+            "{} openid profile offline_access",
+            entra.scope("https://broker.example")
+        )
     );
     server.check(&http, &tokens).await.unwrap();
     let mut renewed = server
@@ -103,7 +106,10 @@ async fn exchanges_and_renews_only_for_the_registered_entra_api() {
     assert_eq!(form["refresh_token"], "refresh");
     assert_eq!(
         form["scope"],
-        format!("{} openid profile offline_access", entra.scope())
+        format!(
+            "{} openid profile offline_access",
+            entra.scope("https://broker.example")
+        )
     );
     server.check(&http, &renewed).await.unwrap();
     renewed.access = AccessToken::new(&id);

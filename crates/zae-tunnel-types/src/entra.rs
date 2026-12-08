@@ -1,5 +1,6 @@
 //! The Entra v2 resource and its one public client (docs/reference/construct.md).
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::Owner;
@@ -13,7 +14,20 @@ pub struct Entra {
 }
 
 impl Entra {
-    pub const SCOPE: &str = "broker";
+    /// The delegated permission for a canonical HTTPS broker origin (ADR 0005).
+    pub fn permission(origin: &str) -> String {
+        if let Some(host) = origin.strip_prefix("https://") {
+            let permission = format!("broker.{host}");
+            if permission.len() <= 120 {
+                return permission;
+            }
+        }
+        let hash: String = Sha256::digest(origin.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("broker_{hash}")
+    }
 
     fn authority(&self) -> String {
         format!("https://login.microsoftonline.com/{}", self.tenant_id)
@@ -35,15 +49,15 @@ impl Entra {
         format!("{}/discovery/v2.0/keys", self.authority())
     }
 
-    pub fn scope(&self) -> String {
-        format!("api://{}/{}", self.api_id, Self::SCOPE)
+    pub fn scope(&self, origin: &str) -> String {
+        format!("api://{}/{}", self.api_id, Self::permission(origin))
     }
 
     /// Request profile for tid and oid, and offline_access for renewal (Microsoft's
     /// access-token claims reference, linked in docs/reference/construct.md).
-    pub fn request_scopes(&self) -> [String; 4] {
+    pub fn request_scopes(&self, origin: &str) -> [String; 4] {
         [
-            self.scope(),
+            self.scope(origin),
             "openid".into(),
             "profile".into(),
             "offline_access".into(),
@@ -52,7 +66,11 @@ impl Entra {
 
     /// The user in a signed delegated access token. API Gateway or the native client
     /// verifies the signature and time claims before calling this.
-    pub fn owner<'a>(&self, claim: impl Fn(&str) -> Option<&'a str>) -> Option<Owner> {
+    pub fn owner<'a>(
+        &self,
+        origin: &str,
+        claim: impl Fn(&str) -> Option<&'a str>,
+    ) -> Option<Owner> {
         if self.api_id == self.client_id
             || claim("iss")? != self.issuer()
             || claim("ver")? != "2.0"
@@ -60,8 +78,15 @@ impl Entra {
             || claim("aud")? != self.api_id.to_string()
             || claim("azp")? != self.client_id.to_string()
             || claim("idtyp") == Some("app")
-            || !claim("scp")?.split(' ').any(|s| s == Self::SCOPE)
         {
+            return None;
+        }
+        // The bearer must confer no API permission beyond the origin it is sent to.
+        let permission = Self::permission(origin);
+        let mut api_scopes = claim("scp")?
+            .split_ascii_whitespace()
+            .filter(|s| !matches!(*s, "openid" | "profile" | "offline_access"));
+        if api_scopes.next() != Some(permission.as_str()) || api_scopes.next().is_some() {
             return None;
         }
         let oid = claim("oid")?.parse().ok()?;

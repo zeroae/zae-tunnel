@@ -256,7 +256,7 @@ export class Broker extends Construct {
       ...domains.map(({ domainName }) => address(domainName)),
     ];
     const signIn = props.entra
-      ? entraSignIn(props.entra, props)
+      ? entraSignIn(props.entra, props, addresses)
       : this.signIn(name, addresses, props, keep, removalPolicy);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
@@ -675,7 +675,11 @@ export class Broker extends Construct {
   }
 }
 
-function entraSignIn(registration: EntraSignIn, props: BrokerProps) {
+function entraSignIn(
+  registration: EntraSignIn,
+  props: BrokerProps,
+  addresses: string[],
+) {
   const guid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   for (const id of [
@@ -703,7 +707,16 @@ function entraSignIn(registration: EntraSignIn, props: BrokerProps) {
   return {
     issuer: `https://login.microsoftonline.com/${tenant_id}/v2.0`,
     audiences: [api_id],
-    scopes: ["broker"],
+    scopes: addresses.map((origin) => {
+      // The execute-api host is assigned at deployment. Its DNS name fits the
+      // Entra permission limit (docs/reference/construct.md).
+      if (Token.isUnresolved(origin))
+        return `broker.${Fn.select(2, Fn.split("/", origin))}`;
+      const scope = `broker.${new URL(origin).host}`;
+      return scope.length <= 120
+        ? scope
+        : `broker_${createHash("sha256").update(origin).digest("hex")}`;
+    }),
     environment: {
       ZAE_TUNNEL_ENTRA: JSON.stringify({ tenant_id, api_id, client_id }),
     },

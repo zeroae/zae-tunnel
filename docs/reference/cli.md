@@ -231,9 +231,9 @@ Arguments:
 
 #### `zae-tunnel auth logout`
 
-Sign out of a broker on this machine, and revoke the sign-in
+Sign out of a broker on this machine
 
-It also opens the sign-out page in your browser, so that the next sign-in there asks for your password again. Sign-ins on other machines and in other browsers hold.
+Cognito also revokes the sign-in and opens its browser sign-out page. With Microsoft Entra the browser session continues.
 
 ```text
 Usage: zae-tunnel auth logout [OPTIONS] [BROKER]

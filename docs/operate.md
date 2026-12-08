@@ -22,7 +22,7 @@ new CfnOutput(stack, "BrokerUrl", { value: broker.url });
 npx cdk deploy zae-tunnel-home
 ```
 
-With the default Cognito sign-in, the broker's URL is the one value that a person or a program is given: `zae-tunnel auth login` takes it, and so does every client. The rest they read from the broker itself.
+With Cognito or Entra, the broker's URL is all the native client needs: `zae-tunnel auth login` takes it, and so does every client. The rest they read from the broker itself.
 
 For a Microsoft Entra deployment, follow the [registration, deployment and CLI setup](reference/construct.md#entra).
 

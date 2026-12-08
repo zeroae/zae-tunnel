@@ -3,10 +3,10 @@
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use zae_tunnel_types::{
-    CountedCode, FurtherGrant, GrantRequest, Host, Kept, KnownSession, LocalTarget, NotACode,
-    NotAHost, NotAName, NotAServiceName, NotATarget, Owner, Protocol, PublicKey, RegistrationCode,
-    Reported, ResumedSession, Service, ServiceName, Services, ServicesError, SessionId,
-    SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId, TunnelName,
+    CountedCode, Entra, FurtherGrant, GrantRequest, Host, Kept, KnownSession, LocalTarget,
+    NotACode, NotAHost, NotAName, NotAServiceName, NotATarget, Owner, Protocol, PublicKey,
+    RegistrationCode, Reported, ResumedSession, Service, ServiceName, Services, ServicesError,
+    SessionId, SessionRecord, SessionRequest, StartedSession, Target, Tunnel, TunnelId, TunnelName,
     TunnelRecord, TunnelReport,
 };
 
@@ -695,4 +695,21 @@ fn a_change_or_an_answer_of_a_later_release_is_skipped_where_changes_are_read() 
     };
     assert_eq!(ids(&answer.asked), ["c"]);
     assert_eq!(ids(&tunnel.asked), ["c"]);
+}
+
+#[test]
+fn permissions_for_custom_domains_and_long_aliases_match_the_construct() {
+    assert_eq!(
+        Entra::permission("https://tunnel.zeroae.com"),
+        "broker.tunnel.zeroae.com"
+    );
+    let origin = format!(
+        "https://{}.{}.example",
+        "long".repeat(15),
+        "alias".repeat(11)
+    );
+    assert_eq!(
+        Entra::permission(&origin),
+        "broker_dfaf093faacbc5f364ffc2736315a60e3495bc9e0e79cc0413b5d076a5fbcfde"
+    );
 }

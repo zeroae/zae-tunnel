@@ -28,6 +28,7 @@ const LIST = [
 // What each path of a control prints: every file the table names, and a file under each
 // of its folders. A row that fails names a control the table misses or puts elsewhere.
 const PATHS = [
+  ["crates/zae-tunnel-types/Cargo.toml", "access-decisions sign-in"],
   ["crates/zae-tunnel-types/src/entra.rs", "access-decisions sign-in"],
   ["crates/zae-tunnel-broker/src/main.rs", "sign-in"],
   ["crates/zae-tunnel-broker/src/lib.rs", "access-decisions sign-in"],

@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl tar gzip sha256sum gpg dpkg-deb
+      - run: scripts/check-toolset.sh git curl tar gzip sha256sum gpg dpkg-deb python3 openssl
       - run: scripts/ci/install-nextest.sh
       # Every hash partition can contain broker tests that launch the AWS emulator.
       - run: scripts/install-aws-emulator.sh

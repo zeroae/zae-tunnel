@@ -88,10 +88,9 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is checked
 ///
-/// Entra sign-in requires the operator's registration for this broker origin in
-/// `entra.json` in the sign-in folder. The tenant, API and public client IDs pin the
-/// endpoints and token audience. Entra logout forgets local tokens and reports
-/// `SignOutIncomplete` for remote revocation and browser sign-out.
+/// Entra sign-in requests the delegated permission derived from this broker origin.
+/// Microsoft's signature binds that permission to the API, tenant and public client.
+/// Entra logout forgets the local tokens. The Microsoft browser session can continue.
 ///
 /// For Cognito, a sign-in holds only when the user pool's keys verify its access token, and the
 /// token is for our client and for this broker alone, and carries our scope. The
@@ -229,8 +228,8 @@ impl SignIn {
         renewal.await
     }
 
-    /// Signs out on this machine: removes the file, forgets the access token and
-    /// revokes the refresh token (RFC 7009), where the broker's metadata document says.
+    /// Signs out on this machine by removing the file and forgetting the access token.
+    /// For Cognito it also revokes the refresh token (RFC 7009), where the broker's metadata document says.
     /// Then it ends the user pool's own session in the browser, so that the next
     /// sign-in there asks the person again: `open` is called once, with the address of
     /// the user pool's sign-out page to open in their browser, and must not wait for
@@ -261,21 +260,25 @@ impl SignIn {
         let signed_in = taken
             .last()
             .and_then(|it| it.kept.as_ref().ok().cloned().flatten());
-        // Read once, so that a broker that does not answer is waited for once.
-        let server = inner.read_server().await;
+        // Cognito revocation and browser logout share one metadata read. An Entra
+        // sign-in can be removed without contacting either server.
+        let server = tokio::sync::OnceCell::new();
         let late = async { inner.renewing.lock().await.take() };
         let (reasons, late) = tokio::join!(inner.revoke_all(taken, &server), late);
         let mut reasons = reasons;
         reasons.extend(unlisted.map(|why| format!("the sign-ins cannot be listed: {why}")));
         reasons.extend(late.map(|error| may_still_hold(&error)));
-        let browser = inner
-            .sign_out_of_browser(&server, signed_in.as_ref(), open)
-            .await;
-        reasons.extend(
-            browser
-                .err()
-                .map(|why| format!("the browser's sign-in may still hold: {why}")),
-        );
+        if signed_in.as_ref().is_none_or(|kept| kept.entra.is_none()) {
+            let server = server.get_or_init(|| inner.read_server()).await;
+            let browser = inner
+                .sign_out_of_browser(server, signed_in.as_ref(), open)
+                .await;
+            reasons.extend(
+                browser
+                    .err()
+                    .map(|why| format!("the browser's sign-in may still hold: {why}")),
+            );
+        }
         if reasons.is_empty() {
             return Ok(());
         }
@@ -305,7 +308,7 @@ impl SignIn {
 
 impl Inner {
     async fn read_server(&self) -> Result<Server, Error> {
-        Server::read(&self.http, &self.broker, self.store.entra(&self.broker)?).await
+        Server::read(&self.http, &self.broker).await
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -356,6 +359,9 @@ impl Inner {
             None => server.as_ref().map_err(Clone::clone),
         };
         let server = server.map_err(|error| error.to_string())?;
+        if server.uses_entra() {
+            return Ok(());
+        }
         if server.signed_out().is_empty() {
             let broker = self.broker.as_str();
             return Err(format!("{broker} names no post_logout_redirect_uris"));
@@ -376,16 +382,24 @@ impl Inner {
 
     /// Revokes the refresh token of each sign-in that was taken away, and says what
     /// could not be done.
-    async fn revoke_all(&self, taken: Vec<Taken>, server: &Result<Server, Error>) -> Vec<String> {
+    async fn revoke_all(
+        &self,
+        taken: Vec<Taken>,
+        server: &tokio::sync::OnceCell<Result<Server, Error>>,
+    ) -> Vec<String> {
         let mut reasons = Vec::new();
         for Taken { kept, removed } in taken {
             let removed = removed.err();
             reasons.extend(removed.map(|error| format!("the sign-in cannot be removed: {error}")));
             let revoked = match kept {
-                Ok(Some(kept)) => match came_from(server, &kept) {
-                    Ok(server) => server.revoke(&self.http, &kept.refresh_token).await,
-                    Err(error) => Err(error),
-                },
+                Ok(Some(kept)) if kept.entra.is_some() => Ok(()),
+                Ok(Some(kept)) => {
+                    let metadata = server.get_or_init(|| self.read_server()).await;
+                    match came_from(metadata, &kept) {
+                        Ok(server) => server.revoke(&self.http, &kept.refresh_token).await,
+                        Err(error) => Err(error),
+                    }
+                }
                 Ok(None) => Ok(()),
                 Err(error) => Err(error),
             };
@@ -403,6 +417,9 @@ impl Inner {
 
     /// Revokes the refresh token that was kept.
     async fn revoke(&self, kept: &Kept) -> Result<(), Error> {
+        if kept.entra.is_some() {
+            return Ok(());
+        }
         let server = self.server(kept).await?;
         server.revoke(&self.http, &kept.refresh_token).await
     }
@@ -462,7 +479,7 @@ impl Inner {
                     }
                 }
                 Err(error) => {
-                    if matches!(self.store.read(), Ok(None)) {
+                    if !server.uses_entra() && matches!(self.store.read(), Ok(None)) {
                         // Signed out in the meantime, and the server may have given a
                         // new one that was not read.
                         *renewing = Some(error.clone());
