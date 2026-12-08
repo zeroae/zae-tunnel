@@ -71,3 +71,5 @@ A pull request runs each of these (`.github/workflows/checks.yml`), so a review 
 | A release and nothing else archives a handbook, and only its job writes to `gh-pages` (ADR 0008)        | `scripts/repository.test.mjs`, "a release and nothing else archives a handbook, and only its job writes to gh-pages"                            |
 | Nothing is handed to GitHub Pages while the repository is private (ADR 0008)                            | `scripts/repository.test.mjs`, "the steps that hand the archive to GitHub Pages run only when the repository is public"                         |
 | Every line of the security controls' table matches a control's file (`scripts/ci/security-paths.sh`)    | `scripts/security-paths.test.mjs`, "every line of the table still matches a tracked file that is a control's code"                              |
+
+On Linux, the CLI shard runs the Rust tests for command references. The repository test “every Linux Rust test archive is uploaded and run by a worker” checks that the shard is present. The Windows and macOS workflow steps run the same tests through `cargo test --workspace --locked` when those runners are enabled.
