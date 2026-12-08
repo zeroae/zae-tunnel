@@ -703,6 +703,16 @@ fn permissions_for_custom_domains_and_long_aliases_match_the_construct() {
         Entra::permission("https://tunnel.zeroae.com"),
         "broker.tunnel.zeroae.com"
     );
+    let at_limit = format!("{}.example", "a".repeat(49));
+    assert_eq!(
+        Entra::permission(&format!("https://{at_limit}")),
+        format!("broker.{at_limit}")
+    );
+    let over_limit = format!("https://a{at_limit}");
+    assert_eq!(
+        Entra::permission(&over_limit),
+        "broker_X06IJTPJ8h2IkV9IPTFqqXJ8iYX6cZW8QoKlk-2Spe4"
+    );
     let origin = format!(
         "https://{}.{}.example",
         "long".repeat(15),
@@ -710,6 +720,6 @@ fn permissions_for_custom_domains_and_long_aliases_match_the_construct() {
     );
     assert_eq!(
         Entra::permission(&origin),
-        "broker_dfaf093faacbc5f364ffc2736315a60e3495bc9e0e79cc0413b5d076a5fbcfde"
+        "broker_368JP6rLxfNk_8JzYxWmDjSVvJ4OecwEE7XQdqX7z94"
     );
 }
