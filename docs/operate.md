@@ -6,7 +6,7 @@ A deployment of zae-tunnel is one broker, with everything it runs on, in your ow
 
 A deployment is made by `Broker`, the CDK construct of `@zeroae/zae-tunnel-cdk`, in a CDK app of your own. It works with no settings, on AWS's own addresses:
 
-```ts
+```ts title="examples/cdk/home.ts"
 import { Broker } from "@zeroae/zae-tunnel-cdk";
 import { App, CfnOutput, Stack } from "aws-cdk-lib";
 
@@ -44,6 +44,25 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 
 With no domain name, the broker answers at AWS's own address, as `https://abcde12345.execute-api.us-east-1.amazonaws.com`, and a tunnel's full name begins with that host. A domain name of your own gives tunnels short full names, as `tunnel.example.com/desk`. [`domains`](reference/construct.md#domains) takes up to 9 names, each with its certificate in the broker's region. The construct makes neither the certificates nor the DNS records: its property `domainNames` has each name in API Gateway, in the order of `domains`, to point a record at, as in a Route 53 alias record. The first name is in the broker's URL. AWS's own address stays open too, so a name added later strands nobody who was given that one; a name that is removed takes the tokens for it with it. Sign-in stays on Cognito's own address.
 
+```ts title="examples/cdk/domains.ts"
+const broker = new Broker(stack, "home", {
+  domains: [{ domainName: "tunnel.example.com", certificate }],
+});
+const [domain] = broker.domainNames;
+new ARecord(stack, "Record", {
+  zone,
+  recordName: "tunnel.example.com",
+  target: RecordTarget.fromAlias(
+    new ApiGatewayv2DomainProperties(
+      domain.regionalDomainName,
+      domain.regionalHostedZoneId,
+    ),
+  ),
+});
+```
+
+A token for any of the broker's addresses is taken at all of them.
+
 ## Settings, by what they are for
 
 Every setting is optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed. Each name below links to its default and its limits.
@@ -80,12 +99,18 @@ A page in a browser that reaches a tunnel needs two settings, and no page may ca
 
 Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`, and neither takes a wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the redirect names; an origin names its port.
 
-```ts
+```ts title="examples/cdk/page-origins.ts"
 new Broker(stack, "home", {
   pageRedirects: ["https://app.example.com/"],
   pageOrigins: ["https://app.example.com"],
 });
 ```
+
+### A page's own sign-in
+
+`PageSignIn`, of the npm package, does what follows for a page ([Write a client](client.md#sign-in)). A page that signs its person in by itself asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL ([Reference: construct](reference/construct.md#what-the-broker-answers)), and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience.
+
+To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`, and then sends the browser to the `logout_endpoint` with `client_id` and, as `logout_uri`, one of its `pageRedirects`, exactly as it is listed (`PageSignIn` sends its own `redirect`): that ends the user pool's own sign-in in the browser, so the next sign-in there asks the person again, and the user pool sends the browser back to that address.
 
 ## IAM names and the permissions boundary
 
@@ -96,7 +121,7 @@ By default CloudFormation names the two roles and their two managed policies, af
 
 A role's name has at most 64 characters, and the construct does not check it: IAM refuses a longer one when you deploy. `PowerUserPB-zae-tunnel-home-broker-us-east-1` is 44 characters, so with that format an id of 24 characters fits in `us-east-1`, and fewer in a region with a longer name.
 
-```ts
+```ts title="examples/cdk/iam-names.ts"
 new Broker(stack, "home", {
   roleNameFormat: "PowerUserPB-{name}",
   policyNameFormat: "PowerUserPB-{name}",

@@ -42,20 +42,20 @@ test("a provider change at the same broker cannot take a verifier or a refresh t
   const grants = [];
   const metadata = {
     issuer,
-    authorization_endpoint: issuer + "/oauth2/authorize",
-    token_endpoint: issuer + "/oauth2/token",
-    revocation_endpoint: issuer + "/oauth2/revoke",
-    logout_endpoint: issuer + "/logout",
-    jwks_uri: issuer + "/.well-known/jwks.json",
+    authorization_endpoint: `${issuer}/oauth2/authorize`,
+    token_endpoint: `${issuer}/oauth2/token`,
+    revocation_endpoint: `${issuer}/oauth2/revoke`,
+    logout_endpoint: `${issuer}/logout`,
+    jwks_uri: `${issuer}/.well-known/jwks.json`,
     response_types_supported: ["code"],
     token_endpoint_auth_methods_supported: ["none"],
     code_challenge_methods_supported: ["S256"],
   };
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (String(url) === broker + "/.well-known/zae-tunnel") {
+    if (String(url) === `${broker}/.well-known/zae-tunnel`) {
       return Response.json({
         client_id: "public",
-        scope: broker + "/broker",
+        scope: `${broker}/broker`,
         authorization_server: metadata,
         ...(github && { github_app: true }),
       });
