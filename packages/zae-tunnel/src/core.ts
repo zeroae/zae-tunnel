@@ -4,6 +4,28 @@
 
 import { TunnelError } from "./errors.js";
 
+/** The module's file: on disk in Node, fetched in a page. */
+const CORE = new URL("./core.wasm", import.meta.url);
+
+// Held once, as the module loads, so that whatever replaces `crypto.getRandomValues` or
+// `Date.now` later does not choose the core's keys or its clock (security review,
+// docs/research/2026-12-08-security-review-before-the-first-release.md, finding 7).
+// Node's comes from `node:crypto`, not from the global object.
+const source: Crypto =
+  CORE.protocol === "file:"
+    ? ((await import("node:crypto")).webcrypto as Crypto)
+    : crypto;
+const fill = source.getRandomValues.bind(source);
+const clock = Date.now.bind(Date);
+
+// The core draws each key in one draw of 32 bytes (crates/zae-tunnel-core/src/tunnel/
+// noise.rs), which a working source gives all the same once in 2^248; a shorter draw, an
+// id or a WebSocket's mask, can be by chance.
+const KEY_BYTES = 32;
+
+/** Whether a draw of a key's length came back as one byte over and over. */
+let uniform = false;
+
 /** What the module exports. */
 interface Exports {
   memory: WebAssembly.Memory;
@@ -67,25 +89,23 @@ export function module(): Promise<Exports> {
 }
 
 async function load(): Promise<Exports> {
-  const url = new URL("./core.wasm", import.meta.url);
   const bytes =
-    url.protocol === "file:"
-      ? await (await import("node:fs/promises")).readFile(url)
-      : new Uint8Array(await (await fetch(url)).arrayBuffer());
+    CORE.protocol === "file:"
+      ? await (await import("node:fs/promises")).readFile(CORE)
+      : new Uint8Array(await (await fetch(CORE)).arrayBuffer());
   let memory: WebAssembly.Memory | undefined;
   const imports = {
     zae: {
       random(at: number, length: number) {
+        const buffer = (memory as WebAssembly.Memory).buffer;
         // getRandomValues gives at most 65,536 bytes at once.
         for (let done = 0; done < length; done += 65_536) {
           const part = Math.min(65_536, length - done);
-          crypto.getRandomValues(
-            new Uint8Array(
-              (memory as WebAssembly.Memory).buffer,
-              at + done,
-              part,
-            ),
-          );
+          fill(new Uint8Array(buffer, at + done, part));
+        }
+        const drawn = new Uint8Array(buffer, at, length);
+        if (length >= KEY_BYTES && drawn.every((byte) => byte === drawn[0])) {
+          uniform = true;
         }
       },
     },
@@ -97,7 +117,7 @@ async function load(): Promise<Exports> {
 }
 
 /** The time, as the core takes it. */
-export const now = (): number => Date.now();
+export const now = (): number => clock();
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -199,14 +219,32 @@ export class Core {
   /** A core in the client's role. */
   static async client(): Promise<Core> {
     const wasm = await module();
-    return new Core(wasm, wasm.zt_client());
+    return Core.#made(wasm, () => wasm.zt_client());
   }
 
   /** A core in the agent's role. */
   static async agent(role: AgentRole): Promise<Core> {
     const wasm = await module();
-    const core = wasm.zt_agent(give(wasm, JSON.stringify(role)));
-    if (core === 0) throw new Error("no agent's core can be made of that");
+    return Core.#made(wasm, () => {
+      const core = wasm.zt_agent(give(wasm, JSON.stringify(role)));
+      if (core === 0) throw new Error("no agent's core can be made of that");
+      return core;
+    });
+  }
+
+  /**
+   * The core that `make` makes, unless the source of randomness gave it a key of one
+   * byte over and over, as a source replaced by one that fills a constant does.
+   */
+  static #made(wasm: Exports, make: () => number): Core {
+    uniform = false;
+    const core = make();
+    if (uniform) {
+      wasm.zt_free(core);
+      throw new Error(
+        "the source of randomness gave a key of one byte over and over: no core is made of it",
+      );
+    }
     return new Core(wasm, core);
   }
 
