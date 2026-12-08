@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -1753,4 +1754,56 @@ test("a release's checks build no dry run beside the release's own build", () =>
 test("with no runner of ours, the packages job runs on arm64 Linux, which builds the broker's Lambda for itself", () => {
   const { packages } = releaseBuild().jobs;
   assert.match(packages["runs-on"], /\|\| 'ubuntu-24\.04-arm' \}\}$/);
+});
+
+test("the release builds the wheel from inside the repository, where rust-toolchain.toml names the toolchain", (t) => {
+  // A copy of the script in a repository of stand-ins: a runner has no default
+  // toolchain, and rustup takes the pinned one only below rust-toolchain.toml.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-program-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const repository = join(folder, "repository");
+  const bin = join(folder, "bin");
+  const out = join(folder, "out");
+  const target = "x86_64-unknown-linux-gnu";
+  for (const path of [
+    "scripts/ci",
+    `target/${target}/release`,
+    "crates/zae-tunnel-python",
+  ])
+    mkdirSync(join(repository, path), { recursive: true });
+  mkdirSync(bin);
+  copyFileSync(
+    join(root, "scripts/ci/release-program.sh"),
+    join(repository, "scripts/ci/release-program.sh"),
+  );
+  writeFileSync(join(repository, "Cargo.toml"), 'version = "1.2.3"\n');
+  writeFileSync(join(repository, "LICENSE"), "");
+  writeFileSync(join(repository, "rust-toolchain.toml"), "");
+  writeFileSync(join(repository, `target/${target}/release/zae-tunnel`), "");
+  writeFileSync(
+    join(repository, "scripts/python-venv.sh"),
+    `python_venv() { venv_bin=${JSON.stringify(bin)}; }\n`,
+  );
+  // Each Rust tool says where it ran.
+  for (const tool of ["cargo", "maturin"])
+    writeFileSync(
+      join(bin, tool),
+      `#!/usr/bin/env bash\necho "${tool} $PWD" >>${JSON.stringify(join(folder, "ran"))}\n`,
+      { mode: 0o755 },
+    );
+  const ran = spawnSync(
+    "bash",
+    [join(repository, "scripts/ci/release-program.sh"), target, out],
+    {
+      cwd: repository,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(
+    readFileSync(join(folder, "ran"), "utf8").trim().split("\n"),
+    [`cargo ${repository}`, `maturin ${repository}`],
+  );
+  assert.ok(readdirSync(out).includes(`zae-tunnel-1.2.3-${target}.tar.gz`));
 });

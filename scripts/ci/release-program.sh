@@ -28,6 +28,7 @@ cargo build --release --locked --manifest-path "$root/Cargo.toml" -p zae-tunnel 
 python_venv "$root/target/python-release"
 
 mkdir -p "$folder"
+folder="$(cd "$folder" && pwd)"
 cd "$folder"
 # Relative names alone, which Windows' own Python reads as Git's bash wrote them.
 rm -rf "$name"
@@ -40,5 +41,8 @@ else
 fi
 rm -rf "$name"
 
+# From the repository, since rustup takes the pinned toolchain only below
+# rust-toolchain.toml, and a runner has no default one to fall back on.
+cd "$root"
 "$venv_bin/maturin" build --release --locked --target "$target" \
-  --manifest-path "$root/crates/zae-tunnel-python/Cargo.toml" --out .
+  --manifest-path crates/zae-tunnel-python/Cargo.toml --out "$folder"
