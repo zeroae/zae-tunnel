@@ -526,14 +526,11 @@ test("every nextest partition runs from the workspace archive", () => {
   assert.equal(workers.needs, "rust");
   assert.deepEqual(workers.strategy.matrix.shard, [1, 2, 3, 4]);
   const execute = workers.steps.find(
-    ({ run }) => run === "scripts/ci/run-nextest-shard.sh",
+    ({ run }) =>
+      run ===
+      'cargo-nextest nextest run --archive-file rust-tests.tar.zst --extract-to . --extract-overwrite --partition "$PARTITION"',
   );
   assert.equal(execute.env.PARTITION, "hash:${{ matrix.shard }}/4");
-  assert.ok(
-    read(execute.run).includes(
-      'nextest run --archive-file rust-tests.tar.zst --extract-to . --extract-overwrite --partition "$PARTITION"',
-    ),
-  );
 });
 
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
