@@ -62,7 +62,7 @@ What the promise does not cover:
 zae-tunnel service set desk web --plain-access on
 ```
 
-While it is on for a service, AWS can read and alter what a plain session carries to it, and whoever your AWS account lets start a session to the device reaches its target, with no grant from the broker. So does whoever holds the address and token of a session that the broker started to the tunnel, AWS included, while that service is the tunnel's only one with plain access: the deployment's session document leads to it. It is off until a person at the device turns it on, and nothing else turns it on: the broker has no way to, and is not told of it. [Use the command line](command-line.md#plain-access) has the rest.
+While it is on for a service, AWS can read and alter what a plain session carries to it, and whoever your AWS account lets start a session to the device reaches its target, with no grant from the broker. So does whoever holds the address and token of a session that the broker started to the tunnel, AWS included, while that service is the tunnel's only one with plain access: the deployment's session document leads to it. It is off until a person at the device turns it on, and nothing else turns it on: the broker has no way to. The broker learns of it only from a device's answer to a change of a service that the broker handed on: the device refuses another target for a service that has plain access, with the reason `plain_access` and words that name the service, and the broker keeps that answer on the tunnel's record for its owner to read, as it keeps every answer. [Use the command line](command-line.md#plain-access) has the rest.
 
 ## A copied key
 
