@@ -107,10 +107,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rust-tests
-      - run: scripts/ci/run-nextest-shard.sh
+      # Tests embed the producer's checkout, child binary and temporary directory paths.
+      - name: Verify the archive and prepare the test directory
+        run: |
+          test "$PWD" = "$BUILD_ROOT"
+          echo "$EXPECTED_SHA256  rust-tests.tar.zst" | sha256sum --check
+          mkdir -p target/tmp
         env:
           BUILD_ROOT: ${{ needs.rust.outputs.root }}
           EXPECTED_SHA256: ${{ needs.rust.outputs.digest }}
+      - run: >-
+          cargo-nextest nextest run --archive-file rust-tests.tar.zst
+          --extract-to . --extract-overwrite --partition "$PARTITION"
+        env:
           PARTITION: hash:${{ matrix.shard }}/4
           # Allow waiting tests to overlap on the two-vCPU worker.
           NEXTEST_TEST_THREADS: 8
