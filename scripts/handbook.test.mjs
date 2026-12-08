@@ -380,14 +380,65 @@ const unfenced = (text) => {
 };
 
 /**
- * A page's text with its fenced blocks and its spans of code taken out, which hold no
- * link. A span opens with a run of backticks and closes at the next run as long, within
- * its paragraph, as CommonMark has it; an escaped backtick opens none.
+ * A text's spans of code, each as `[start, end]`, scanned as CommonMark does: a run of
+ * backticks opens a span that the next run as long closes, within its paragraph, and a
+ * run that none closes is text. A backslash escapes the next character outside a span,
+ * and nothing inside one.
  */
-const prose = (text) =>
-  unfenced(text)
-    .replace(/\\`/g, "")
-    .replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g, "");
+const codeSpans = (text) => {
+  const spans = [];
+  const run = (at) => {
+    let end = at;
+    while (text[end] === "`") end += 1;
+    return end - at;
+  };
+  for (let at = 0; at < text.length; ) {
+    if (text[at] === "\\") {
+      at += 2;
+      continue;
+    }
+    if (text[at] !== "`") {
+      at += 1;
+      continue;
+    }
+    const opening = run(at);
+    let close = -1;
+    for (let next = at + opening; next < text.length; ) {
+      if (/^\n[ \t]*\n/.test(text.slice(next, next + 80))) break;
+      if (text[next] !== "`") {
+        next += 1;
+        continue;
+      }
+      const length = run(next);
+      if (length === opening) {
+        close = next;
+        break;
+      }
+      next += length;
+    }
+    if (close < 0) {
+      at += opening;
+      continue;
+    }
+    spans.push([at, close + opening]);
+    at = close + opening;
+  }
+  return spans;
+};
+
+/** A text with each of its spans of code put through `inside`, and the rest through `outside`. */
+const bySpans = (text, inside, outside = (part) => part) => {
+  let out = "";
+  let from = 0;
+  for (const [start, end] of codeSpans(text)) {
+    out += outside(text.slice(from, start)) + inside(text.slice(start, end));
+    from = end;
+  }
+  return out + outside(text.slice(from));
+};
+
+/** A page's text with its fenced blocks and its spans of code taken out, which hold no link. */
+const prose = (text) => bySpans(unfenced(text), () => "");
 
 /**
  * The ids of a page's headings, as the site's build gives them (`mkdocs.yml`): an id a
@@ -396,27 +447,37 @@ const prose = (text) =>
  * after an id already taken. A heading in a block of code is none.
  */
 const headingIds = (text) => {
+  // Python-Markdown's heading starts its line, needs no space after its hashes, and is
+  // none in a comment.
   const headings = unfenced(text)
+    .replace(/<!--[\s\S]*?-->/g, "")
     .split("\n")
-    .map(
-      (line) => /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1],
-    )
+    .map((line) => /^#{1,6}(.*?)#*$/.exec(line)?.[1].trim())
     .filter((heading) => heading !== undefined)
     .map((heading) => {
-      const own = /\s*\{:?\s*#([^\s}]+)[^}]*\}$/.exec(heading);
+      const list = /\s*\{:?([^}]*)\}$/.exec(heading);
+      const own = list && /(?:^|\s)#([^\s}]+)/.exec(list[1]);
       return own
         ? { id: own[1] }
-        : { text: heading.replace(/\s*\{:?[^}]*\}$/, "") };
+        : { text: list ? heading.slice(0, list.index) : heading };
     });
   // `toc` takes the ids headings give themselves first, then gives the rest theirs.
   const ids = new Set(headings.map(({ id }) => id).filter(Boolean));
   for (const { text: heading } of headings) {
     if (heading === undefined) continue;
-    // The heading's text as it reads: a link's text, no markup, no tag.
-    const shown = heading
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/<[^>]+>/g, "")
-      .replace(/[`*]/g, "");
+    // The heading's text as it reads: a link's text, no emphasis, tag or entity, and a
+    // span of code's text as it is.
+    const shown = bySpans(
+      heading,
+      (span) => span.replace(/`/g, ""),
+      (part) =>
+        part
+          .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+          .replace(/<[^>]+>/g, "")
+          .replace(/&(?:[a-z]+|#\d+|#x[\da-f]+);/gi, "")
+          .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)\2(?![\w])/g, "$1$3")
+          .replace(/\*/g, ""),
+    );
     let id = shown
       .normalize("NFKD")
       .replace(/\P{ASCII}/gu, "")
@@ -472,8 +533,9 @@ const entryLinkProblems = ({ pages, files, handbook }) => {
     for (const target of targets) {
       // A relative link: no scheme, not an anchor of the page itself.
       if (/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(target)) continue;
-      // A package's page is shown by its registry, which resolves no relative link: it
-      // links to the site (#190, decision 14). Only the root README is read on GitHub.
+      // A package's page links by the site's addresses alone (docs/adr/0008-a-handbook-
+      // holds-what-a-reader-needs-one-version-for-each-release-and-a-test-keeps-true-
+      // what-a-page-copies.md, decision 2): its registry shows it away from the tree.
       if (page !== "README.md") {
         problems.push(
           `${page}: ${target} is a relative link, which a registry does not resolve`,
@@ -512,6 +574,40 @@ test("every link of an entry page to the site names a page and its anchor, and e
       handbook: new Map(handbookPages(files).map((page) => [page, read(page)])),
     }),
     [],
+  );
+});
+
+test("a page's heading ids are those the site's build gives", () => {
+  // What Python-Markdown 3.11.4 with toc, attr_list and pymdownx 13.1.2's superfences,
+  // as mkdocs.yml has them, gave this text, run in target/handbook/venv on 2026-12-07:
+  // an indented line or one in a comment is no heading, `##` needs no space, emphasis
+  // and entities leave their text, a tag in a span of code is text, and an own id may
+  // follow a class.
+  const text = [
+    "# Top",
+    "  ## Indented",
+    "<!-- ## Commented -->",
+    "",
+    "## The _agent_",
+    "## Foo { .cls #bar }",
+    "## A &amp; B",
+    "## Use `<the url>` here",
+    "##NoSpace",
+    "## `session lost`",
+    "## __strong__ word",
+  ].join("\n");
+  assert.deepEqual(
+    [...headingIds(text)].sort(),
+    [
+      "top",
+      "the-agent",
+      "bar",
+      "a-b",
+      "use-the-url-here",
+      "nospace",
+      "session-lost",
+      "strong-word",
+    ].sort(),
   );
 });
 
@@ -574,7 +670,7 @@ test("a link to the site that names no page or an anchor its page lacks, or a re
     "[docs](/docs/)",
   ])
     assert.deepEqual(problems(fine, "README.md"), [], fine);
-  // A registry resolves no relative link on a package's page (decision 14).
+  // A package's page links by the site's addresses alone (ADR 0008, decision 2).
   assert.deepEqual(problems("[a](a.md#top)"), [
     "packages/p/README.md: a.md#top is a relative link, which a registry does not resolve",
   ]);
@@ -584,6 +680,11 @@ test("a link to the site that names no page or an anchor its page lacks, or a re
       "Quote with a \\` and see [setup](nowhere.md) and `cmd`.",
       "README.md",
     ),
+    ["README.md: nowhere.md names no file or folder the tree has"],
+  );
+  // Inside a span of code a backslash escapes nothing, so `C:\` ends where it seems to.
+  assert.deepEqual(
+    problems("Run `C:\\` then [bad](nowhere.md) and `x`.", "README.md"),
     ["README.md: nowhere.md names no file or folder the tree has"],
   );
   assert.deepEqual(problems(`[try](${site}/0.1/try/)`), [

@@ -29,7 +29,7 @@ gh repo clone zeroae/zae-tunnel
 cd zae-tunnel
 ```
 
-Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device: until a release is made, it is built from this checkout. Then check it on each:
+Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device: until a release is made, it is built from a checkout, so a device that is another machine takes a checkout of its own, as above. Then check it on each:
 
 ```sh
 zae-tunnel --version
