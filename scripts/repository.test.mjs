@@ -1138,7 +1138,8 @@ test("a release or a push to main archives a handbook, and only its job writes t
 
   // The token that may write is in a job of its own, which runs none of the
   // checkout's code and none of the packages the build installs: it takes the new
-  // gh-pages from the archive's job as a bundle, into a repository it makes.
+  // gh-pages from the archive's job as a bundle, and clones it, which keeps its
+  // SHA-256 object names.
   const { push } = jobs;
   assert.equal(push.needs, "archive");
   assert.deepEqual(
@@ -1156,9 +1157,8 @@ test("a release or a push to main archives a handbook, and only its job writes t
   assert.equal(
     push.steps[1].run,
     [
-      'git init --quiet "$RUNNER_TEMP/push"',
+      'git clone --quiet --bare "$RUNNER_TEMP/bundle/gh-pages.bundle" "$RUNNER_TEMP/push"',
       'cd "$RUNNER_TEMP/push"',
-      'git fetch --quiet "$RUNNER_TEMP/bundle/gh-pages.bundle" gh-pages:gh-pages',
       "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader",
       `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"`,
       "export GIT_CONFIG_VALUE_0",
