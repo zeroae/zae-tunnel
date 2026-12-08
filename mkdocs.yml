@@ -38,9 +38,11 @@ theme:
 # A new page gets an entry here and a row in the home page's table.
 nav:
   - zae-tunnel: index.md
+  - Use the command line: command-line.md
   - Reference:
       - Commands: reference/cli.md
       - Construct: reference/construct.md
+      - Configuration: reference/config.md
       - Errors: reference/errors.md
   - Develop and release: develop.md
 

@@ -28,3 +28,32 @@ test("the errors reference names every error the client has, and no other", () =
   const named = [...page.matchAll(/^##+ `([^`]+)`$/gm)].map(([, name]) => name);
   assert.deepEqual([...named].sort(), [...names].sort());
 });
+
+test("the configuration reference names every environment variable of the top help, and no other", () => {
+  // Each variable of the top help's environment, as the program's `AFTER` spells it: a
+  // line two spaces in, the variable's name, then its help.
+  const main = read("crates/zae-tunnel/src/main.rs");
+  const after = main.match(/^const AFTER: &str = "\\\n([\s\S]*?)";$/m);
+  assert.ok(after, "the top help's `AFTER` is not found");
+  const environment = after[1].split("\nEnvironment:\n")[1];
+  assert.ok(environment, "the top help has no section Environment");
+  const variables = [...environment.matchAll(/^ {2}(\w+) /gm)].map(
+    ([, name]) => name,
+  );
+  assert.ok(
+    variables.length > 0,
+    "the top help's environment names no variable",
+  );
+
+  // Each variable the page names is a heading of its own, as "### `ZAE_TUNNEL_BROWSER`",
+  // in its section "Environment variables".
+  const page = read("docs/reference/config.md");
+  const section = page
+    .split(/^## /m)
+    .find((part) => part.startsWith("Environment variables\n"));
+  assert.ok(section, "the page has no section Environment variables");
+  const named = [...section.matchAll(/^### `(\w+)`$/gm)].map(
+    ([, name]) => name,
+  );
+  assert.deepEqual(named.toSorted(), variables.toSorted());
+});
