@@ -44,9 +44,20 @@ It also checks `Cargo.lock` against [RustSec's advisories](https://rustsec.org/)
 cargo-audit audit --deny warnings
 ```
 
+It checks `pnpm-lock.yaml` in the same way, against [npm's advisories](https://github.com/advisories?query=ecosystem%3Anpm) on the day it runs, with pnpm's own audit at the version that the root `package.json` pins. That lock holds the dependencies of the npm package, the construct library, the CDK app and the examples. A release runs this check on its tag too, and an advisory of any severity fails it, even when a configuration file sets a higher level. It reads the lock and needs no install:
+
+```sh
+pnpm audit --audit-level low
+```
+
 #### An advisory that does not apply
 
-Update the crate past the advisory when a fixed version exists. When none does and the advisory does not apply to us, accept it in [`.cargo/audit.toml`](https://github.com/zeroae/zae-tunnel/blob/main/.cargo/audit.toml), in the pull request that meets it: add its ID to the `ignore` list, below a comment that says why it does not apply and what would end it. The pull request's review is where that reason is judged. `pnpm test` fails an ID with no reason above it. An accepted ID covers that one advisory only, so a later advisory in the same crate still fails the check. Take the ID out when the crate is updated past it or leaves `Cargo.lock`.
+Update the crate or package past the advisory when a fixed version exists. When none does and the advisory does not apply to us, accept it in the pull request that meets it, below a comment that says why it does not apply and what would end it. The pull request's review is where that reason is judged, and `pnpm test` fails an ID with no reason above it.
+
+- **RustSec:** add its ID (`RUSTSEC-…`) to the `ignore` list of [`.cargo/audit.toml`](https://github.com/zeroae/zae-tunnel/blob/main/.cargo/audit.toml).
+- **npm:** add its GitHub advisory ID (`GHSA-…`, the last part of the link that `pnpm audit` prints under "More info") to `auditConfig.ignoreGhsas` in [`pnpm-workspace.yaml`](https://github.com/zeroae/zae-tunnel/blob/main/pnpm-workspace.yaml), one per line. `pnpm audit --ignore <GHSA>` adds it but writes no reason, so add the comment by hand. Accept no advisory by its CVE, by its severity or as unfixable: `pnpm test` fails any key of `auditConfig` but `ignoreGhsas`.
+
+An accepted ID covers that one advisory only, so a later advisory in the same crate or package still fails the check. Take the ID out when the dependency is updated past it or leaves the lock.
 
 ## Preview and edit the handbook
 

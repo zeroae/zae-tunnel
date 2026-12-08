@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { parse, stringify } from "yaml";
+import { isMap, isSeq, parse, parseDocument, stringify } from "yaml";
 import { FULL_LIST, LONGEST_RUN, RELEASE_GIVE_WAY } from "./examples/full.mjs";
 import { GIVE_WAY } from "./examples/parts.mjs";
 
@@ -2154,6 +2154,69 @@ test("every advisory the check accepts is named by its ID, with why it does not 
     accepted.push(id);
     reason = false;
   }
+  assert.equal(
+    new Set(accepted).size,
+    accepted.length,
+    "an ID is listed twice",
+  );
+});
+
+test("every pull request and every release checks pnpm-lock.yaml against npm's advisories with the pinned pnpm, and an advisory of any severity fails it (#252)", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in checks.on);
+  assert.ok("workflow_call" in checks.on);
+  assert.equal(release().jobs.checks.uses, "./.github/workflows/checks.yml");
+
+  const job = checks.jobs["npm-advisories"];
+  assert.ok(job, "no job checks npm's advisories");
+  // On the tag the release calls the checks on, too.
+  assert.equal(job.if, undefined);
+  // With no version of its own, the action installs the pnpm that package.json pins.
+  const setup = job.steps.findIndex(({ uses }) =>
+    uses?.startsWith("pnpm/action-setup@"),
+  );
+  assert.notEqual(setup, -1, "the job installs no pnpm");
+  assert.equal(job.steps[setup].with?.version, undefined);
+  // On the command line, the level overrides one a configuration file might set.
+  const audit = job.steps.findIndex(
+    ({ run }) => run === "pnpm audit --audit-level low",
+  );
+  assert.ok(
+    audit > setup,
+    "the job does not audit with pnpm, failing on every severity",
+  );
+});
+
+test("every npm advisory the check accepts is named by its GHSA ID, with why it does not apply above it (#252)", () => {
+  const source = read("pnpm-workspace.yaml");
+  const lines = source.split("\n");
+  const lineAt = (offset) => source.slice(0, offset).split("\n").length - 1;
+  const workspace = parseDocument(source);
+  const config = workspace.get("auditConfig");
+  assert.ok(isMap(config), "pnpm-workspace.yaml has no auditConfig");
+  // Only by an advisory's own ID: not by a CVE, a severity or "unfixable".
+  assert.deepEqual(
+    config.items.map(({ key }) => key.value),
+    ["ignoreGhsas"],
+  );
+  const ignored = config.get("ignoreGhsas");
+  assert.ok(isSeq(ignored), "auditConfig.ignoreGhsas is not a list");
+
+  const accepted = ignored.items.map((item) => {
+    const id = item.value;
+    assert.match(
+      String(id),
+      /^GHSA(-[2-9cfghjmpqrvwx]{4}){3}$/,
+      `not a GitHub advisory's ID: ${JSON.stringify(id)}`,
+    );
+    // The line right above the ID is a comment: the last line of its reason.
+    assert.match(
+      lines[lineAt(item.range[0]) - 1] ?? "",
+      /^\s*# \S/,
+      `${id} is accepted with no reason above it`,
+    );
+    return id;
+  });
   assert.equal(
     new Set(accepted).size,
     accepted.length,
