@@ -1,8 +1,10 @@
 // What a page of the handbook copies from the code, kept true (ADR 0008, decision 3).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { parse } from "yaml";
 
 const root = join(import.meta.dirname, "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -27,6 +29,147 @@ test("the errors reference names every error the client has, and no other", () =
   const page = read("docs/reference/errors.md");
   const named = [...page.matchAll(/^##+ `([^`]+)`$/gm)].map(([, name]) => name);
   assert.deepEqual([...named].sort(), [...names].sort());
+});
+
+/**
+ * The files of the tree, as git lists them: those it tracks, and those it would that are
+ * not added yet, so that a new page or example is read before its first commit.
+ */
+const tracked = () =>
+  execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: root, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(Boolean);
+
+/**
+ * The handbook's pages: the Markdown under `docs/` that the site holds, which is all of
+ * it but the folders `exclude_docs` in `mkdocs.yml` leaves out, each written as `/name/`.
+ */
+const handbookPages = (files) => {
+  const excluded = parse(read("mkdocs.yml"))
+    .exclude_docs.split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const folder = /^\/([^/*!]+)\/$/.exec(line)?.[1];
+      assert.ok(
+        folder,
+        `exclude_docs has a line this test cannot read: ${line}`,
+      );
+      return `docs/${folder}/`;
+    });
+  return files.filter(
+    (file) =>
+      file.startsWith("docs/") &&
+      file.endsWith(".md") &&
+      !excluded.some((folder) => file.startsWith(folder)),
+  );
+};
+
+/**
+ * The entry pages: the root README, and the page a registry shows for each package, the
+ * README beside an npm package's `package.json` under `packages/`, and the one a Python
+ * package's `pyproject.toml` names.
+ */
+const entryPages = (files) => [
+  ...files.filter((file) => file === "README.md"),
+  ...files.filter((file) => /^packages\/[^/]+\/README\.md$/.test(file)),
+  ...files
+    .filter((file) => file.endsWith("pyproject.toml"))
+    .map((file) => {
+      const readme = /^readme = "([^"]+)"$/m.exec(read(file))?.[1];
+      assert.ok(readme, `${file} names no readme`);
+      return join(dirname(file), readme);
+    }),
+];
+
+/**
+ * Each fenced block of code of a page: its line, its language, the file its `title`
+ * names, and its lines. A fence opens with three backticks or more, indented as a list
+ * item's may be, and the block ends at a fence of as many or more.
+ */
+const blocks = (text) => {
+  const found = [];
+  const lines = text.split("\n");
+  for (let at = 0; at < lines.length; at += 1) {
+    const open = /^\s*(`{3,})\s*([^\s`]*)(.*)$/.exec(lines[at]);
+    if (!open) continue;
+    const [, fence, language, rest] = open;
+    const end = lines.findIndex(
+      (line, after) =>
+        after > at && new RegExp(`^\\s*\`{${fence.length},}\\s*$`).test(line),
+    );
+    assert.notEqual(end, -1, `the block at line ${at + 1} is never closed`);
+    found.push({
+      line: at + 1,
+      language: language.toLowerCase(),
+      title: /\btitle="([^"]*)"/.exec(rest)?.[1],
+      lines: lines.slice(at + 1, end),
+    });
+    at = end;
+  }
+  return found;
+};
+
+/** A block's lines and a file's, as they are compared: apart from indentation. */
+const unindented = (lines) => lines.map((line) => line.trim());
+
+/** Whether the block's lines are a run of the file's, in order and one after another. */
+const isIn = (block, file) => {
+  const part = unindented(block);
+  const whole = unindented(file);
+  if (part.length === 0) return false;
+  for (let at = 0; at + part.length <= whole.length; at += 1) {
+    if (part.every((line, offset) => whole[at + offset] === line)) return true;
+  }
+  return false;
+};
+
+/** The languages the examples are written in, by a block's name for each, from their files. */
+const EXAMPLE_LANGUAGES = {
+  rs: ["rust", "rs"],
+  mjs: ["js", "javascript", "mjs"],
+  js: ["js", "javascript"],
+  py: ["python", "py"],
+  html: ["html"],
+};
+
+test("every block of example code names the example it is from, and is in it word for word", () => {
+  const files = tracked();
+  const examples = new Set(
+    files.filter((file) => file.startsWith("examples/")),
+  );
+  const languages = new Set(
+    [...examples].flatMap(
+      (file) => EXAMPLE_LANGUAGES[file.split(".").pop()] ?? [],
+    ),
+  );
+  const handbook = handbookPages(files);
+  const wrong = [];
+  for (const page of [...handbook, ...entryPages(files)]) {
+    for (const block of blocks(read(page))) {
+      const where = `${page}:${block.line}`;
+      if (block.title === undefined) {
+        // A block in an example's language on a handbook page is example code, and says
+        // where it is from. The entry pages are held to it by their own ticket (#204).
+        if (handbook.includes(page) && languages.has(block.language))
+          wrong.push(`${where}: a block of ${block.language} names no example`);
+        continue;
+      }
+      if (!examples.has(block.title)) {
+        wrong.push(`${where}: ${block.title} is no file of examples/`);
+        continue;
+      }
+      if (!isIn(block.lines, read(block.title).split("\n")))
+        wrong.push(
+          `${where}: the block is not in ${block.title} word for word`,
+        );
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test("the configuration reference names every environment variable of the top help, and no other", () => {
