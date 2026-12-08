@@ -38,6 +38,7 @@ theme:
 # A new page gets an entry here and a row in the home page's table.
 nav:
   - zae-tunnel: index.md
+  - Your first tunnel: try.md
   - Use the command line: command-line.md
   - Write a client: client.md
   - Self-host and operate: operate.md
