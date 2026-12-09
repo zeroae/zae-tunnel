@@ -4,14 +4,19 @@ zae-tunnel's client for Python, under `asyncio`: it reaches a local port on a de
 
 ## Install
 
-A release publishes the wheel with its GitHub release, one for each platform the release is built for, and to no public registry yet. Download the release's wheels and install the one for your machine, with Python 3.10 or later:
+A release publishes the package to PyPI. Install it with Python 3.10 or later:
 
 ```sh
-gh release download vX.Y.Z --repo zeroae/zae-tunnel --pattern 'zae_tunnel-*.whl' --dir wheels
-pip install --no-index --find-links wheels zae-tunnel
+pip install zae-tunnel
 ```
 
-where `vX.Y.Z` is the release's tag, `v` and its version. [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how to build the package from a checkout before the first release.
+PyPI has a wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64. Elsewhere `pip` builds the package from its source distribution, which needs a Rust toolchain ([Reference: tested platforms](https://zeroae.github.io/zae-tunnel/reference/support/)). A pre-release, such as `1.1.0rc1`, is one that a plain install never takes. Install one with `--pre`, or by its version:
+
+```sh
+pip install --pre zae-tunnel
+```
+
+[Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how to build the package from a checkout before the first release.
 
 ## An example
 
