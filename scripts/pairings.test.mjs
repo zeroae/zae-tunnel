@@ -583,18 +583,9 @@ test("the pairings build with no token, and hold AWS's credentials only for what
   assert.deepEqual(run.needs, ["pins", "build"]);
   assert.deepEqual(run.permissions, { contents: "read", "id-token": "write" });
   assert.equal(run.environment, undefined);
-  // Docker and AWS's agent, on a machine that AWS cannot take back, and the programs
-  // built for its architecture. The rest on the repository's runners while it has them.
-  for (const job of [build, run]) assert.equal(job["runs-on"], "ubuntu-latest");
-  for (const [name, kind] of [
-    ["pins", "ci-fargate-spot"],
-    ["report", "ci-fargate"],
-  ]) {
-    assert.equal(
-      workflow().jobs[name]["runs-on"],
-      `\${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","${kind}","ci-cpu-2","arm64","ci-job-{0}-{1}-${name}-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}`,
-    );
-  }
+  // Docker and AWS's agent, and the programs built for the run's machine.
+  for (const job of Object.values(workflow().jobs))
+    assert.equal(job["runs-on"], "ubuntu-latest");
   assert.doesNotMatch(
     JSON.stringify(run),
     /\b(cargo|pnpm|npm|rustup)\b|install-rust/,

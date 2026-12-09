@@ -241,6 +241,16 @@ function callersOf(name) {
     );
 }
 
+// Whether a job holds `actions: write` alone, and only the workflow's own lines use
+// it: no action and no called workflow (#254). The token reaches the repository's
+// artifacts and runs, and can start a workflow by `workflow_dispatch`, as deploy-test.yml
+// starts the examples, which hold AWS's role; anyone who can push a branch here can start
+// one already. A pull request from a fork gets a read-only token whatever a job asks for.
+const actionsOnly = (job) =>
+  isDeepStrictEqual(job.permissions, { actions: "write" }) &&
+  job.uses === undefined &&
+  (job.steps ?? []).every(({ uses }) => uses === undefined);
+
 // What a workflow holds that a check on a pull request may not. Only a workflow
 // no pull request can start may hold a credential, so a trigger not known to be
 // safe counts as a pull request's.
@@ -254,7 +264,9 @@ function credentialProblems(text, callers) {
   }
   for (const [name, job] of Object.entries(workflow.jobs)) {
     for (const key of ["permissions", "environment", "secrets"]) {
-      if (key in job) problems.push(`its job ${name} sets ${key}`);
+      if (key in job && !(key === "permissions" && actionsOnly(job))) {
+        problems.push(`its job ${name} sets ${key}`);
+      }
     }
   }
   const texts = [];
@@ -373,6 +385,39 @@ for (const [allowed, name, text, callers = []] of [
     false,
     "permissions on a job",
     checks({}, { permissions: { contents: "write" } }),
+  ],
+  [
+    true,
+    "a job that holds actions: write and runs only its own lines",
+    checks({}, { permissions: { actions: "write" }, steps: [{ run: "gh" }] }),
+  ],
+  [
+    false,
+    "a job that holds actions: write and runs an action",
+    checks(
+      {},
+      {
+        permissions: { actions: "write" },
+        steps: [{ uses: "actions/checkout@v7" }],
+      },
+    ),
+  ],
+  [
+    false,
+    "a job that holds actions: write and calls a workflow",
+    checks(
+      {},
+      {
+        permissions: { actions: "write" },
+        steps: undefined,
+        uses: "./.github/workflows/x.yml",
+      },
+    ),
+  ],
+  [
+    false,
+    "a job that holds actions: write and another permission",
+    checks({}, { permissions: { actions: "write", contents: "read" } }),
   ],
   [false, "an environment", checks({}, { environment: "test" })],
   [false, "inherited secrets", checks({}, { secrets: "inherit" })],
@@ -664,6 +709,154 @@ test("every nextest partition runs from the workspace archive", () => {
   assert.equal(execute.env.PARTITION, "hash:${{ matrix.shard }}/4");
 });
 
+// A stand-in for `gh api`: it writes each call it is asked as "METHOD path" to
+// $GH_CALLS, lists the artifacts of run 42 of zeroae/zae-tunnel and no other path,
+// and gives the list through jq when asked for `--jq`, as gh does. A flag it does not
+// know fails it.
+const GH_API = `#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = api ] || { echo "the stand-in knows only gh api" >&2; exit 1; }
+shift
+method=GET path= filter=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X|--method) method=$2; shift 2 ;;
+    -q|--jq) filter=$2; shift 2 ;;
+    --paginate) shift ;;
+    -*) echo "the stand-in does not know $1" >&2; exit 1 ;;
+    *) path=$1; shift ;;
+  esac
+done
+echo "$method $path" >> "$GH_CALLS"
+case "$method $path" in
+  "GET repos/zeroae/zae-tunnel/actions/runs/42/artifacts") answer=$GH_ARTIFACTS ;;
+  "DELETE repos/zeroae/zae-tunnel/actions/artifacts/"*) exit 0 ;;
+  *) echo "HTTP 404: Not Found ($path)" >&2; exit 1 ;;
+esac
+if [ -n "$filter" ]; then jq -r "$filter" <<<"$answer"; else echo "$answer"; fi
+`;
+
+test("each run deletes its Rust test archive once its workers are done, passed or failed, and nothing else (#254)", (t) => {
+  const { jobs } = parse(read(".github/workflows/checks.yml"));
+  // A run cancelled before its workers are done keeps the archive a day.
+  const upload = jobs.rust.steps.find(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.equal(upload.with.name, "rust-tests");
+  assert.equal(upload.with["retention-days"], 1);
+
+  // The one job that holds a permission of its own; every other job has the
+  // workflow's `contents: read`.
+  const holders = Object.entries(jobs).filter(([, job]) => job.permissions);
+  assert.deepEqual(
+    holders.map(([name]) => name),
+    ["rust-tests-archive"],
+  );
+  const [[, job]] = holders;
+  assert.deepEqual(job.permissions, { actions: "write" });
+  assert.deepEqual(
+    new Set([job.needs].flat()),
+    new Set(["rust", "rust-tests"]),
+  );
+  // Whether the workers passed or not; which runs can delete is a table below.
+  assert.match(job.if, /^\$\{\{ always\(\) && /);
+  assert.equal(job.steps.length, 1);
+  const [step] = job.steps;
+  assert.deepEqual(step.env, { GH_TOKEN: "${{ github.token }}" });
+  assert.equal(step.shell, "bash");
+
+  // The step, run as GitHub runs a step whose shell is bash, against the stand-in.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-archive-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, "gh"), GH_API, { mode: 0o755 });
+  writeFileSync(join(folder, "step.sh"), step.run);
+  const calls = join(folder, "calls");
+  writeFileSync(calls, "");
+  const artifacts = [
+    "rust-tests",
+    "rust-tests-2",
+    "zae-tunnel-handbook",
+    "dry-run-x86_64-unknown-linux-gnu",
+    "old-rust-tests",
+  ].map((name, index) => ({ id: 100 + index, name }));
+  const done = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-eo", "pipefail", join(folder, "step.sh")],
+    {
+      cwd: folder,
+      encoding: "utf8",
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        GH_CALLS: calls,
+        GH_ARTIFACTS: JSON.stringify({ total_count: 5, artifacts }),
+        GH_TOKEN: "a token",
+        GITHUB_REPOSITORY: "zeroae/zae-tunnel",
+        GITHUB_RUN_ID: "42",
+      },
+    },
+  );
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), [
+    "GET repos/zeroae/zae-tunnel/actions/runs/42/artifacts",
+    "DELETE repos/zeroae/zae-tunnel/actions/artifacts/100",
+    "DELETE repos/zeroae/zae-tunnel/actions/artifacts/101",
+  ]);
+
+  // A list that fails fails the step, rather than deleting nothing in silence.
+  const refused = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-eo", "pipefail", join(folder, "step.sh")],
+    {
+      cwd: folder,
+      encoding: "utf8",
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        GH_CALLS: calls,
+        GH_ARTIFACTS: "{}",
+        GITHUB_REPOSITORY: "zeroae/zae-tunnel",
+        GITHUB_RUN_ID: "43",
+      },
+    },
+  );
+  assert.notEqual(refused.status, 0);
+});
+
+// A pull request from a fork, now that the repository is public, gets a read-only token
+// whatever a job asks for, so its run cannot delete its archive and keeps it its one day.
+for (const [deletes, name, github] of [
+  [true, "a push to main", { event_name: "push" }],
+  [true, "a release's call on its tag", { event_name: "push" }],
+  [
+    true,
+    "a pull request from a branch of the repository",
+    {
+      event_name: "pull_request",
+      repository: "zeroae/zae-tunnel",
+      event: {
+        pull_request: { head: { repo: { full_name: "zeroae/zae-tunnel" } } },
+      },
+    },
+  ],
+  [
+    false,
+    "a pull request from a fork",
+    {
+      event_name: "pull_request",
+      repository: "zeroae/zae-tunnel",
+      event: {
+        pull_request: { head: { repo: { full_name: "someone/zae-tunnel" } } },
+      },
+    },
+  ],
+]) {
+  test(`${name} ${deletes ? "deletes" : "leaves"} its Rust test archive (#254)`, () => {
+    const job = parse(read(".github/workflows/checks.yml")).jobs[
+      "rust-tests-archive"
+    ];
+    assert.equal(evaluate(job.if, { github }), deletes);
+  });
+}
+
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
   const { examples } = deployTest().jobs;
 
@@ -761,7 +954,6 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   );
   assert.equal(defaults.run.shell, "bash");
   assert.deepEqual(Object.keys(jobs), ["build", "run"]);
-  assert.doesNotMatch(jobs.run["runs-on"], /spot/);
 });
 
 test("the examples' run builds with no token, and holds AWS's credentials only for what was built", () => {
@@ -873,10 +1065,10 @@ test("the deploy holds what signing in to AWS needs and no more, and no stored k
   assert.doesNotMatch(text, /aws-(access|secret)/i);
   // The role's ARN holds the account's id, and only a secret is masked in the log.
   // A variable shows there before the sign-in masks anything.
-  const allowed = /\bsecrets\.AWS_DEPLOY_ROLE_ARN\b|\bvars\.ZAE_CI_RUNNER\b/g;
+  const allowed = /\bsecrets\.AWS_DEPLOY_ROLE_ARN\b/g;
   assert.deepEqual(
     new Set(text.match(allowed)),
-    new Set(["secrets.AWS_DEPLOY_ROLE_ARN", "vars.ZAE_CI_RUNNER"]),
+    new Set(["secrets.AWS_DEPLOY_ROLE_ARN"]),
   );
   // However else one is written: in brackets, with spaces or inherited.
   assert.doesNotMatch(text.replace(allowed, ""), /\b(secrets|vars)\b/i);
@@ -926,14 +1118,12 @@ test("what the build hands to the deploy stays out of the checkout", () => {
   assert.equal(down.path, "${{ runner.temp }}/build");
 });
 
-test("one deploy runs at a time, and none is cancelled or cut off", () => {
-  const { concurrency, jobs } = deployTest();
+test("one deploy runs at a time, and none is cancelled", () => {
+  const { concurrency } = deployTest();
 
   assert.equal(concurrency["cancel-in-progress"], false);
   // One group, whatever the run.
   assert.match(concurrency.group, /^[a-z-]+$/);
-  // Never Spot, which AWS takes back.
-  assert.doesNotMatch(jobs.deploy["runs-on"], /spot/);
 });
 
 test("the deploy is of the test deployment only, by the CDK app's own CLI, from what was built", () => {
@@ -1005,11 +1195,8 @@ test("every pull request builds the handbook strictly and keeps the built site",
   assert.ok(handbook, "no job builds the handbook");
   assert.equal(handbook.if, undefined);
   assert.equal(handbook.permissions, undefined);
-  // On the runners the other checks use.
-  assert.match(
-    handbook["runs-on"],
-    /^\$\{\{ vars\.ZAE_CI_RUNNER && .*-handbook-.* \|\| 'ubuntu-latest' \}\}$/,
-  );
+  // On the runner the other Linux checks use.
+  assert.equal(handbook["runs-on"], "ubuntu-latest");
 
   const steps = handbook.steps;
   const build = steps.findIndex(
@@ -1407,24 +1594,11 @@ test("the release builds the program and the Python wheel for four platforms, an
     "${{ fromJSON(inputs.targets) }}",
   );
   assert.equal(program.strategy["fail-fast"], false);
-  for (const [target, machine] of [
-    ["x86_64-pc-windows-msvc", "'windows-latest'"],
-    ["aarch64-apple-darwin", "'macos-latest'"],
-  ]) {
-    const kind = target.split("-")[1] === "pc" ? "windows" : "apple";
-    assert.ok(
-      program["runs-on"].startsWith("${{ ") &&
-        program["runs-on"].includes(
-          `contains(matrix.target, '${kind}') && ${machine}`,
-        ),
-      target,
-    );
-  }
-  // Linux on our runners, x64 or arm64 as the target is, with the call in the job's
-  // label, since two calls in one run would otherwise give two jobs one label.
-  assert.match(
-    program["runs-on"],
-    /"\{3\}","ci-job-\{0\}-\{1\}-program-\{2\}-\{4\}"\]', github\.run_id, github\.run_attempt, strategy\.job-index, startsWith\(matrix\.target, 'x86_64'\) && 'x64' \|\| 'arm64', inputs\.call\)\)/,
+  assert.deepEqual(
+    PLATFORMS.map((target) =>
+      evaluate(program["runs-on"], { matrix: { target } }),
+    ),
+    ["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"],
   );
   const built = program.steps.find(({ run }) =>
     run?.startsWith("scripts/ci/release-program.sh"),
@@ -1449,10 +1623,7 @@ test("the release builds the program and the Python wheel for four platforms, an
   // The two npm packages, packed with the declared version, and the assembly of both
   // deployments from the same build of the broker's Lambda, on arm64 Linux, which builds
   // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
-  assert.match(
-    packages["runs-on"],
-    /"arm64","ci-job-\{0\}-\{1\}-packages-\{2\}-\{3\}"\]'.*inputs\.call\)\)/,
-  );
+  assert.equal(packages["runs-on"], "ubuntu-24.04-arm");
   const runs = packages.steps.flatMap(({ run }) => run ?? []);
   const synth = runs.indexOf(
     "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet",
@@ -1482,18 +1653,227 @@ test("the release builds the program and the Python wheel for four platforms, an
   ]);
 });
 
-test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
+// GitHub's standard runners, free for a public repository (#256): no self-hosted runner
+// takes a public repository's jobs, since a fork's pull request must never reach one.
+const GITHUB_RUNNERS = new Set([
+  "ubuntu-latest",
+  "ubuntu-24.04-arm",
+  "windows-latest",
+  "macos-latest",
+]);
+
+/**
+ * What a `${{ }}` expression comes to, or the text itself when it is not one: `matrix`,
+ * `inputs`, `vars` and `github` as the run has them. It reads GitHub's operators and
+ * literals, and its functions `contains`, `startsWith`, `format`, `fromJSON` and `always`.
+ */
+function evaluate(
+  template,
+  { matrix = {}, inputs = {}, vars = {}, github: event = {} } = {},
+) {
+  const expression = /^\$\{\{\s*(.*?)\s*\}\}$/s.exec(template)?.[1];
+  if (expression === undefined) return template;
+  const js = expression.replace(
+    /'[^']*'|([=!])=|\b(matrix|inputs|vars|github|strategy)\.([\w-]+)/g,
+    (whole, operator, context, name) =>
+      operator
+        ? `${operator}==`
+        : context
+          ? `${context}[${JSON.stringify(name)}]`
+          : whole,
+  );
+  const text = (value) => String(value).toLowerCase();
+  const functions = {
+    contains: (within, part) =>
+      Array.isArray(within)
+        ? within.includes(part)
+        : text(within).includes(text(part)),
+    startsWith: (whole, start) => text(whole).startsWith(text(start)),
+    format: (shape, ...values) =>
+      shape.replace(/\{(\d+)\}/g, (_, at) => String(values[at])),
+    fromJSON: (json) => JSON.parse(json),
+    always: () => true,
+  };
+  const github = { run_id: "1", run_attempt: "1", ...event };
+  const strategy = { "job-index": 0 };
+  return new Function(
+    "matrix",
+    "inputs",
+    "vars",
+    "github",
+    "strategy",
+    ...Object.keys(functions),
+    `return (${js});`,
+  )(matrix, inputs, vars, github, strategy, ...Object.values(functions));
+}
+
+/** Every combination of the values that `axes` gives each of its names a list of. */
+const combinations = (axes) =>
+  Object.entries(axes).reduce(
+    (made, [name, values]) =>
+      made.flatMap((each) =>
+        values.map((value) => ({ ...each, [name]: value })),
+      ),
+    [{}],
+  );
+
+/**
+ * The runs a job of a workflow can have: each option of the workflow's inputs, or none
+ * given, as on a push or a schedule; each platform as the release build's targets; and
+ * each entry of the job's matrix.
+ */
+function runsOf(workflow, job) {
+  // An input may be declared under more than one trigger, with its options under one.
+  const options = {};
+  for (const trigger of ["workflow_dispatch", "workflow_call"]) {
+    for (const [name, input] of Object.entries(
+      workflow.on?.[trigger]?.inputs ?? {},
+    )) {
+      options[name] = [
+        ...new Set([...(options[name] ?? []), ...(input.options ?? [])]),
+      ];
+    }
+  }
+  const given = Object.fromEntries(
+    Object.entries(options).flatMap(([name, values]) =>
+      name === "targets"
+        ? [[name, [JSON.stringify(PLATFORMS)]]]
+        : values.length
+          ? [[name, [...values, undefined]]]
+          : [],
+    ),
+  );
+  return combinations(given).flatMap((inputs) => {
+    const axes = Object.fromEntries(
+      Object.entries(job.strategy?.matrix ?? {}).map(([name, values]) => [
+        name,
+        typeof values === "string" ? evaluate(values, { inputs }) : values,
+      ]),
+    );
+    return combinations(axes).map((matrix) => ({ matrix, inputs }));
+  });
+}
+
+test("the runs of a job take each option an input has under any trigger that declares it", () => {
+  // examples.yml declares `system` under both triggers, and only the dispatch's has options.
+  const workflow = {
+    on: {
+      workflow_dispatch: {
+        inputs: { system: { type: "choice", options: ["linux", "windows"] } },
+      },
+      workflow_call: { inputs: { system: { type: "string" } } },
+    },
+  };
+  assert.deepEqual(
+    runsOf(workflow, {}).map(({ inputs }) => inputs.system),
+    ["linux", "windows", undefined],
+  );
+});
+
+const LEVELS = { none: 0, read: 1, write: 2 };
+
+// What a job may do with the token: its own permissions, else its workflow's.
+const grantOf = (workflow, job) =>
+  job.permissions ?? workflow.permissions ?? {};
+
+test("a job that calls a workflow here grants every permission the called workflow's jobs ask for", () => {
+  let calls = 0;
+  for (const file of workflows) {
+    const workflow = parse(read(`.github/workflows/${file}`));
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      const called = /^\.\/\.github\/workflows\/(.+)$/.exec(
+        job.uses ?? "",
+      )?.[1];
+      if (!called) continue;
+      calls += 1;
+      const granted = grantOf(workflow, job);
+      const target = parse(read(`.github/workflows/${called}`));
+      for (const [inner, innerJob] of Object.entries(target.jobs)) {
+        for (const [scope, level] of Object.entries(
+          grantOf(target, innerJob),
+        )) {
+          assert.ok(
+            LEVELS[granted[scope] ?? "none"] >= LEVELS[level],
+            `${file}: ${name} grants ${scope}: ${granted[scope] ?? "none"}, but ${called}'s ${inner} asks for ${level}`,
+          );
+        }
+      }
+    }
+  }
+  assert.ok(calls > 0);
+});
+
+test("every job of every workflow runs on one of GitHub's standard runners, whatever the repository's variables say", () => {
+  const anyVariable = new Proxy({}, { get: () => "true" });
+  let judged = 0;
+  for (const file of workflows) {
+    const workflow = parse(read(`.github/workflows/${file}`));
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      // A call runs the called workflow's jobs, which are judged in their own file.
+      if (job.uses) continue;
+      for (const run of runsOf(workflow, job)) {
+        for (const vars of [{}, anyVariable]) {
+          const runner = evaluate(job["runs-on"], { ...run, vars });
+          assert.ok(
+            GITHUB_RUNNERS.has(runner),
+            `${file}: ${name} runs on ${JSON.stringify(runner)} in ${JSON.stringify(run)}`,
+          );
+          judged += 1;
+        }
+      }
+    }
+  }
+  assert.ok(judged > 0);
+});
+
+test("every pull request runs the workspace's tests on Windows and macOS, as rust (windows) and rust (macos), and the Linux workers wait for Linux's build alone", () => {
+  const { on, jobs } = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in on);
+  // What GitHub names a job's run: its name, or its id and its matrix entry.
+  const nameOf = (id, job, matrix) =>
+    job.name
+      ? job.name.replace(/\$\{\{.*?\}\}/g, (part) => evaluate(part, { matrix }))
+      : Object.keys(matrix).length
+        ? `${id} (${Object.values(matrix).join(", ")})`
+        : id;
+  const runs = Object.entries(jobs).flatMap(([id, job]) =>
+    job.uses ? [] : runsOf({}, job).map(({ matrix }) => ({ id, job, matrix })),
+  );
+  for (const system of ["windows", "macos"]) {
+    const name = `rust (${system})`;
+    const found = runs.filter(
+      (it) => nameOf(it.id, it.job, it.matrix) === name,
+    );
+    assert.equal(found.length, 1, `no single run of the checks is ${name}`);
+    const [{ job, matrix }] = found;
+    assert.equal(job.if, undefined, `a pull request does not start ${name}`);
+    assert.equal(evaluate(job["runs-on"], { matrix }), `${system}-latest`);
+    const steps = job.steps.filter(
+      (step) =>
+        step.if === undefined || evaluate(`\${{ ${step.if} }}`, { matrix }),
+    );
+    const runOf = (command) => steps.find(({ run }) => run === command);
+    assert.ok(runOf("cargo test --workspace --locked"), name);
+    // The agent's install, for the runner's user, as a LaunchAgent or the Run key.
+    const install = runOf(
+      "cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture",
+    );
+    assert.equal(install?.env?.ZAE_TUNNEL_TEST_INSTALL, 1, name);
+  }
+  // The workers run the archive that Linux's build makes, and wait for nothing else.
+  const producer = jobs[jobs["rust-tests"].needs];
+  assert.ok(producer, "the workers need no single job");
+  for (const run of runsOf({}, producer))
+    assert.equal(evaluate(producer["runs-on"], run), "ubuntu-latest");
+});
+
+test("every pull request runs a dry run of the release build, for every platform the release builds", () => {
   const checks = parse(read(".github/workflows/checks.yml"));
   assert.ok("pull_request" in checks.on);
   const dryRun = checks.jobs["release-build"];
   assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
   assert.equal(dryRun.with.call, "dry-run");
-  // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
-  // pull request (#180). The release builds them.
-  assert.deepEqual(
-    JSON.parse(dryRun.with.targets),
-    PLATFORMS.filter((target) => target.includes("-linux-")),
-  );
+  assert.deepEqual(JSON.parse(dryRun.with.targets), PLATFORMS);
   // Whatever calls the build may hold no credential, as a pull request's checks do.
   const callers = callersOf("release-build.yml").map(
     (text) => parse(text).name,
@@ -1694,9 +2074,7 @@ test("the real deployment is deployed by a release and nothing else, from what t
   });
   // With an environment the job's token is not the one the role lets in.
   assert.equal(deploy.environment, undefined);
-  // Never Spot, which AWS takes back mid-deploy, and one deploy at a time, never cancelled.
-  assert.doesNotMatch(deploy["runs-on"], /spot/);
-  assert.match(deploy["runs-on"], /-deploy-\{2\}"\]'/);
+  // One deploy at a time, never cancelled.
   assert.deepEqual(deploy.concurrency, {
     group: "deploy-real",
     "cancel-in-progress": false,
@@ -1781,8 +2159,6 @@ test("before its examples, a release deploys to the test deployment the build it
     group: deployTest().concurrency.group,
     "cancel-in-progress": false,
   });
-  assert.doesNotMatch(ours["runs-on"], /spot/);
-  assert.match(ours["runs-on"], /-test-deployment-\{2\}"\]'/);
   assert.deepEqual(ours.permissions, {
     contents: "read",
     "id-token": "write",
@@ -2404,7 +2780,7 @@ test("a release's checks build no dry run beside the release's own build", () =>
   );
 });
 
-test("before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
+test("on every pull request and before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
   const { jobs } = parse(read(".github/workflows/checks.yml"));
   const job = jobs["native-on-windows"];
   assert.ok(
@@ -2418,8 +2794,7 @@ test("before a release, the native crate's tests of its files run on Windows, it
     runs.join("\n"),
   );
   // The release calls the checks on its tag, and publishes nothing before they pass
-  // (release.yml). A pull request does not start the job: this account cannot start a
-  // GitHub-hosted runner for one (#180).
+  // (release.yml).
   assert.equal(release().jobs.checks.uses, "./.github/workflows/checks.yml");
   assert.equal(
     job["continue-on-error"],
@@ -2429,17 +2804,8 @@ test("before a release, the native crate's tests of its files run on Windows, it
   for (const step of job.steps) {
     assert.equal(step["continue-on-error"], undefined, JSON.stringify(step));
   }
-  const [tag] = releaseCalls("201");
-  assert.equal(judge(job.if, tag), true);
-  const pullRequest = {
-    github: { ref: "refs/pull/1/merge", event_name: "pull_request" },
-  };
-  assert.equal(judge(job.if, pullRequest), false);
-});
-
-test("with no runner of ours, the packages job runs on arm64 Linux, which builds the broker's Lambda for itself", () => {
-  const { packages } = releaseBuild().jobs;
-  assert.match(packages["runs-on"], /\|\| 'ubuntu-24\.04-arm' \}\}$/);
+  // A pull request, a push to main and a release's tag each start it.
+  assert.equal(job.if, undefined);
 });
 
 test("the release builds the wheel from inside the repository, where rust-toolchain.toml names the toolchain", (t) => {

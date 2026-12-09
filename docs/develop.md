@@ -12,7 +12,7 @@ Run each from the checkout's root.
 | Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) | `scripts/test-python.sh`             |
 | Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       | the Rust lints cover its native part |
 
-`pnpm build` needs `cargo` too: the construct's package builds the broker's Lambda for arm64 and holds it, which takes `clang` anywhere but on arm64 Linux. `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow. One file of them runs on its own with `node --test scripts/<file>.test.mjs`.
+`pnpm build` needs `cargo` too: the construct's package builds the broker's Lambda for arm64 and holds it, which takes `clang` anywhere but on arm64 Linux. `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; one of them runs a workflow's step against a stand-in for `gh`, which needs `jq`. One file of them runs on its own with `node --test scripts/<file>.test.mjs`.
 
 The Python package is built by maturin, and needs `python3` with `venv`. Its tests run under `unittest`, against a stand-in for a broker and a device (`crates/zae-tunnel/examples/stand_in.rs`), with no AWS.
 
@@ -36,7 +36,9 @@ scripts/test-agent-install.sh
 
 ### On a pull request
 
-A pull request runs all of the above on Linux, with no AWS and no credentials, and builds this handbook strictly ([`checks.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/checks.yml)).
+A pull request runs all of the above on Linux, with no AWS and no credentials, and builds this handbook strictly ([`checks.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/checks.yml)). It runs the workspace's tests, but the broker's, and the agent's install test on Windows and macOS too, and the native crate's tests of its files on Windows.
+
+Every job of every workflow runs on GitHub's standard runners, which are free for a public repository: Linux on `ubuntu-latest`, which is x86-64, and the release build's arm64 Linux parts on `ubuntu-24.04-arm`; Windows on `windows-latest` and macOS on `macos-latest`. This has been so since 2026-12-08, when the repository became public, and main's checks of that day ran on `ubuntu-latest`. Before, from 2026-12-03 to 2026-12-08, the Linux jobs ran on zeroae/ci-runner's arm64 runners, which take no public repository's jobs, since a fork's pull request must never reach a self-hosted runner. From 2026-12-06 GitHub started none of the repository's jobs on its own runners until the repository became public, and the checks left Windows and macOS out ([#180](https://github.com/zeroae/zae-tunnel/issues/180)) until [#256](https://github.com/zeroae/zae-tunnel/issues/256). [Reference: tested platforms](reference/support.md) says what has tested each platform, and when.
 
 It also checks `Cargo.lock` against [RustSec's advisories](https://rustsec.org/), as they stand on the day it runs, with a pinned `cargo-audit` ([`scripts/ci/install-cargo-audit.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/install-cargo-audit.sh)). A release runs the same check on its tag. A vulnerability fails it, and so does a warning: a crate left unmaintained, an unsound one or a yanked version. So a new advisory fails the next pull request even when that pull request changes no dependency. To run it yourself, with `cargo-audit` installed:
 
@@ -129,7 +131,7 @@ The release goes on only while each step passes, so a failure publishes and depl
 5. The binaries and the wheels go on the tag's GitHub release, which is public, as the repository is, and `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` to GitHub Packages. Nothing goes to crates.io, the public npm registry or PyPI yet ([#257](https://github.com/zeroae/zae-tunnel/issues/257)). A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, and takes the npm tag `next`.
 6. The release's handbook is added to the archive, as the next section says.
 
-Every pull request runs the release build as a dry run, for the two Linux platforms: Windows and macOS need GitHub's own runners, which a pull request does not start for now ([#180](https://github.com/zeroae/zae-tunnel/issues/180)). The release runs Windows and macOS on GitHub's runners, so they have to be available to it.
+Every pull request runs the release build as a dry run, for the same four platforms, on the same runners.
 
 ### The maintainer's one-time steps on the registries
 
