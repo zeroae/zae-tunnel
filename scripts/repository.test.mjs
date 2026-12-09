@@ -1573,6 +1573,47 @@ test("every job of every workflow runs on one of GitHub's standard runners, what
   assert.ok(judged > 0);
 });
 
+test("every pull request runs the workspace's tests on Windows and macOS, as rust (windows) and rust (macos), and the Linux workers wait for Linux's build alone", () => {
+  const { on, jobs } = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in on);
+  // What GitHub names a job's run: its name, or its id and its matrix entry.
+  const nameOf = (id, job, matrix) =>
+    job.name
+      ? job.name.replace(/\$\{\{.*?\}\}/g, (part) => evaluate(part, { matrix }))
+      : Object.keys(matrix).length
+        ? `${id} (${Object.values(matrix).join(", ")})`
+        : id;
+  const runs = Object.entries(jobs).flatMap(([id, job]) =>
+    job.uses ? [] : runsOf({}, job).map(({ matrix }) => ({ id, job, matrix })),
+  );
+  for (const system of ["windows", "macos"]) {
+    const name = `rust (${system})`;
+    const found = runs.filter(
+      (it) => nameOf(it.id, it.job, it.matrix) === name,
+    );
+    assert.equal(found.length, 1, `no single run of the checks is ${name}`);
+    const [{ job, matrix }] = found;
+    assert.equal(job.if, undefined, `a pull request does not start ${name}`);
+    assert.equal(evaluate(job["runs-on"], { matrix }), `${system}-latest`);
+    const steps = job.steps.filter(
+      (step) =>
+        step.if === undefined || evaluate(`\${{ ${step.if} }}`, { matrix }),
+    );
+    const runOf = (command) => steps.find(({ run }) => run === command);
+    assert.ok(runOf("cargo test --workspace --locked"), name);
+    // The agent's install, for the runner's user, as a LaunchAgent or the Run key.
+    const install = runOf(
+      "cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture",
+    );
+    assert.equal(install?.env?.ZAE_TUNNEL_TEST_INSTALL, 1, name);
+  }
+  // The workers run the archive that Linux's build makes, and wait for nothing else.
+  const producer = jobs[jobs["rust-tests"].needs];
+  assert.ok(producer, "the workers need no single job");
+  for (const run of runsOf({}, producer))
+    assert.equal(evaluate(producer["runs-on"], run), "ubuntu-latest");
+});
+
 test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
   const checks = parse(read(".github/workflows/checks.yml"));
   assert.ok("pull_request" in checks.on);

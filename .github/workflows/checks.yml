@@ -17,31 +17,25 @@ permissions:
   contents: read
 
 jobs:
-  # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180).
-  # When they return, give them their own job so the Linux workers depend only on
-  # their producer and its archive digest.
+  # The workspace's tests on Linux, built once into an archive that the four workers run.
   rust:
+    name: rust (linux)
     outputs:
       digest: ${{ steps.pack.outputs.digest }}
       root: ${{ steps.pack.outputs.root }}
     env:
       # Smaller test binaries build faster. Backtraces keep file and line, but debuggers lose local variables.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [linux]
     defaults:
       run:
         shell: bash
-    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc tar gzip sha256sum
+      - run: scripts/check-toolset.sh git curl cc tar gzip sha256sum
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
@@ -50,19 +44,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked
       # The npm package runs these crates as WebAssembly.
-      - if: matrix.os == 'linux'
-        run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
-      - if: matrix.os == 'linux'
-        run: scripts/ci/install-nextest.sh
-      - if: matrix.os == 'linux'
-        id: pack
+      - run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
+      - run: scripts/ci/install-nextest.sh
+      - id: pack
         run: |
           cargo nextest archive --workspace --locked --zstd-level 1 --archive-file rust-tests.tar.zst
           echo "digest=$(sha256sum rust-tests.tar.zst | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "root=$PWD" >> "$GITHUB_OUTPUT"
       # A retry after the archive expires needs the producer to run again.
-      - if: matrix.os == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-tests
           path: rust-tests.tar.zst
@@ -72,16 +62,42 @@ jobs:
           if-no-files-found: error
       # These checks reuse the producer's target directory. On the measured warm run
       # they added nine seconds before the workers could start.
-      - if: matrix.os == 'linux'
-        run: cargo test --workspace --locked --doc
-      - if: matrix.os != 'linux'
-        run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --doc
       # An app whose people are signed in already leaves our sign-in out.
-      - if: matrix.os == 'linux'
-        run: cargo test -p zae-tunnel-client --no-default-features --locked
-      # It installs the agent for the runner's user. Linux has a job of its own.
-      - if: matrix.os != 'linux'
-        run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
+      - run: cargo test -p zae-tunnel-client --no-default-features --locked
+
+  # The workspace's tests on Windows and macOS, each built and run on a machine of its own
+  # kind: all but the broker's, which need AWS's emulator and are built on Linux alone. A
+  # job apart from Linux's, so that the Linux workers wait for their producer alone.
+  rust-windows-and-macos:
+    name: rust (${{ matrix.os }})
+    env:
+      # Smaller test binaries build faster. Backtraces keep file and line, but debuggers lose local variables.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, macos]
+    defaults:
+      run:
+        shell: bash
+    runs-on: ${{ format('{0}-latest', matrix.os) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/install-rust.sh
+      # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
+      # A pull request reads main's and saves none, so the caches stay few.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+      # It installs the agent for the runner's user: as a LaunchAgent on macOS, and as a
+      # value of the Run key on Windows. Linux has a job of its own.
+      - run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
         env:
           ZAE_TUNNEL_TEST_INSTALL: 1
 
