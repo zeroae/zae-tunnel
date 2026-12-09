@@ -15,7 +15,7 @@ Every piece of Rust, JavaScript, Python and HTML on this page is from an example
 
 ## Install
 
-A release publishes the npm package to the public npm registry. The Rust crate and the Python package are on no public registry yet: neither crates.io nor PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
+A release publishes the Rust crate to crates.io and the npm package to the public npm registry. The Python package is on no public registry yet: not on PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
 
 **Node and a page.** Install the package from the public npm registry, which asks for no token and no `.npmrc`:
 
@@ -46,13 +46,13 @@ pip install --no-index --find-links wheels zae-tunnel
 
 where `vX.Y.Z` is the release's tag, `v` and its version.
 
-**Rust.** The crate is in no registry, so a program takes it from the repository, at the release's tag, in its `Cargo.toml`:
+**Rust.** A program takes the crate from crates.io at the release's version, in its `Cargo.toml`, with Rust 1.99 or later:
 
 ```toml
-zae-tunnel-client = { git = "https://github.com/zeroae/zae-tunnel", tag = "vX.Y.Z" }
+zae-tunnel-client = "X.Y.Z"
 ```
 
-Cargo fetches it from the public repository, with no credentials.
+where `X.Y.Z` is the release's version. Each crate of a release asks for the others at exactly that version, so Cargo builds the client only with the parts it was tested with. Cargo takes a pre-release only when it is named, as `zae-tunnel-client = "0.2.0-rc.1"`.
 
 No release has been made yet ([#91](https://github.com/zeroae/zae-tunnel/issues/91)), so none of the above is there to install. Until one is, take each client from a checkout, built as [Develop and release](develop.md) says:
 

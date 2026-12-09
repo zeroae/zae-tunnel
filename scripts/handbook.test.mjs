@@ -264,6 +264,39 @@ test("the walk installs the program as the command-line page says, and shows the
   assert.match(page, /\]\(assets\/diagrams\/registration(-dark)?\.svg#/);
 });
 
+test("the command-line page installs the program from crates.io beside the GitHub release's binaries, and the client page the Rust client at a version, each by its manifest's name and with no git address (#257, decision 25)", () => {
+  const name = (path) =>
+    /^\[package\]\nname = "([^"]+)"$/m.exec(read(path))?.[1];
+  const program = name("crates/zae-tunnel/Cargo.toml");
+  const client = name("crates/zae-tunnel-client/Cargo.toml");
+  assert.ok(program && client, "a manifest names no package");
+
+  // `cargo install <crate>`, not of a path in a checkout.
+  const cli = section("docs/command-line.md", "Install");
+  const installed = [...cli.matchAll(/^cargo install ([a-z][\w-]*)/gm)];
+  assert.ok(
+    installed.length,
+    "the command-line page installs nothing from crates.io",
+  );
+  for (const [shown, crate] of installed)
+    assert.equal(crate, program, `the command-line page runs ${shown}`);
+  assert.match(cli, /^gh release download /m);
+
+  // A dependency at the release's version, from crates.io.
+  const rust = section("docs/client.md", "Install");
+  const required = [...rust.matchAll(/^([\w-]+) = "X\.Y\.Z"$/gm)];
+  assert.ok(required.length, "the client page takes no crate at a version");
+  for (const [shown, crate] of required)
+    assert.equal(crate, client, `the client page asks for ${shown}`);
+  assert.doesNotMatch(rust, /\bgit = /);
+
+  // The Rust that builds them, as the root manifest declares it.
+  const rustVersion = /^rust-version = "([^"]+)"$/m.exec(read("Cargo.toml"))[1];
+  for (const page of [cli, rust])
+    for (const [shown, named] of page.matchAll(/\bRust ([\d.]+) or later/g))
+      assert.equal(named, rustVersion, `a page asks for ${shown}`);
+});
+
 test("the walk names the version the repository declares, and the pnpm it pins", () => {
   // The version is declared once, in the root Cargo.toml, and pnpm's in package.json's
   // `packageManager`: the walk's tarball and its `npx pnpm@` follow them.
