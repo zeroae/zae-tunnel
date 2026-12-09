@@ -55,50 +55,42 @@ def main():
     redirect_unversioned(default)
 
 
-# mike's own files at the branch's root, beside a folder for each version and alias.
-MIKE_FILES = {".nojekyll", "index.html", "versions.json"}
-
-
 def redirect_unversioned(default):
     """Preserve unversioned deep links from the repository and registry READMEs: each
     opens that page of the version an address with no version opens. They are files
     of gh-pages, committed beside mike's own; each run writes them again, so a page
-    that the default version no longer has loses its address."""
+    that the default version no longer has loses its address. Every address is a
+    folder at the branch's root, so a file there, mike's own or one such as the CNAME
+    that Pages commits for a custom domain, is kept."""
     published = json.loads(subprocess.check_output(["mike", "list", "--json"]))
-    keep = MIKE_FILES | {name for item in published
-                         for name in [item["version"], *item["aliases"]]}
-    folder = Path(tempfile.mkdtemp(prefix="gh-pages-"))
-    site = folder / "site"
-    run("git", "worktree", "add", "--quiet", str(site), "gh-pages")
-    try:
-        for entry in site.iterdir():
-            if entry.name == ".git" or entry.name in keep:
-                continue
-            if entry.is_dir():
-                shutil.rmtree(entry)
-            else:
-                entry.unlink()
-        for page in (site / default).rglob("index.html"):
-            relative = page.relative_to(site / default)
-            if relative == Path("index.html"):
-                continue
-            redirect = site / relative
-            redirect.parent.mkdir(parents=True, exist_ok=True)
-            url = os.path.relpath(page.parent, redirect.parent) + "/"
-            redirect.write_text(
-                '<!doctype html><meta charset="utf-8">'
-                f'<script>location.replace({json.dumps(url)}+location.search+location.hash)</script>'
-                f'<meta http-equiv="refresh" content="0;url={html.escape(url, quote=True)}">'
-                f'<a href="{html.escape(url, quote=True)}">Open the current handbook</a>\n'
-            )
-        run("git", "-C", str(site), "add", "--all")
-        unchanged = subprocess.run(["git", "-C", str(site), "diff", "--cached", "--quiet"])
-        if unchanged.returncode != 0:
-            run("git", "-C", str(site), "commit", "--quiet", "-m",
-                f"Point the addresses with no version at {default}")
-    finally:
-        run("git", "worktree", "remove", "--force", str(site))
-        shutil.rmtree(folder, ignore_errors=True)
+    keep = {name for item in published for name in [item["version"], *item["aliases"]]}
+    with tempfile.TemporaryDirectory(prefix="gh-pages-") as folder:
+        site = Path(folder) / "site"
+        run("git", "worktree", "add", "--quiet", str(site), "gh-pages")
+        try:
+            for entry in site.iterdir():
+                if entry.is_dir() and entry.name != ".git" and entry.name not in keep:
+                    shutil.rmtree(entry)
+            for page in (site / default).rglob("index.html"):
+                relative = page.relative_to(site / default)
+                if relative == Path("index.html"):
+                    continue
+                redirect = site / relative
+                redirect.parent.mkdir(parents=True, exist_ok=True)
+                url = os.path.relpath(page.parent, redirect.parent) + "/"
+                redirect.write_text(
+                    '<!doctype html><meta charset="utf-8">'
+                    f'<script>location.replace({json.dumps(url)}+location.search+location.hash)</script>'
+                    f'<meta http-equiv="refresh" content="0;url={html.escape(url, quote=True)}">'
+                    f'<a href="{html.escape(url, quote=True)}">Open the current handbook</a>\n'
+                )
+            run("git", "-C", str(site), "add", "--all")
+            staged = subprocess.run(["git", "-C", str(site), "diff", "--cached", "--quiet"])
+            if staged.returncode != 0:
+                run("git", "-C", str(site), "commit", "--quiet", "-m",
+                    f"Point the addresses with no version at {default}")
+        finally:
+            run("git", "worktree", "remove", "--force", str(site))
 
 if __name__ == "__main__":
     main()

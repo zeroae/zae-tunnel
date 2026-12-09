@@ -49,7 +49,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: scripts/check-toolset.sh git python3 tar
+      - run: scripts/check-toolset.sh git python3
       # The release's or main's handbook builds strictly, and the build leaves the pins
       # installed for the script.
       - run: scripts/build-handbook.sh

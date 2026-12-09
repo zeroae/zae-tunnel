@@ -248,17 +248,20 @@ class TheBranchHoldsTheAddressesWithNoVersion(unittest.TestCase):
     def test_a_page_that_is_gone_loses_its_address_with_no_version(self):
         # The addresses with no version are files of gh-pages itself, so a page that
         # the newest handbook no longer has leaves no stale one behind, and the
-        # versions, the aliases and mike's own files are kept (#273).
+        # versions, the aliases and every file at the root are kept (#273).
         folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
         self.addCleanup(shutil.rmtree, folder)
         archive = Archive(folder)
         archive.release("1.0.0")
         archive.plant("gone/index.html", "a page no handbook has any more\n")
+        # A file at the root is not one the script writes, such as the CNAME Pages
+        # commits for a custom domain, and is kept.
+        archive.plant("CNAME", "docs.example.com\n")
         archive.main()
         paths = archive.paths()
         self.assertFalse("gone/index.html" in paths, "a stale address is kept")
         self.assertIn("develop/index.html", paths)
-        for kept in (".nojekyll", "index.html", "versions.json", "1.0.0/index.html",
+        for kept in ("CNAME", ".nojekyll", "index.html", "versions.json", "1.0.0/index.html",
                      "1.0/index.html", "latest/index.html", "dev/index.html"):
             self.assertIn(kept, paths)
 
