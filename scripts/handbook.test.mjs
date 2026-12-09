@@ -469,6 +469,13 @@ test("the README installs what a release publishes from its registry, by the nam
     );
 });
 
+test("the tested-platforms page lists no registry under what is not there yet (#257, decision 26)", () => {
+  assert.doesNotMatch(
+    section("docs/reference/support.md", "What is not there yet"),
+    /crates\.io|npm registry|PyPI|GitHub Packages|public registr/i,
+  );
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
