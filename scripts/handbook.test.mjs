@@ -545,7 +545,17 @@ test("SECURITY.md says which release gets fixes, now that one exists, and where 
 test("the tested-platforms page says which list of the examples a release runs on which system, as release.yml calls them (#279)", () => {
   const calls = Object.values(parse(read(".github/workflows/release.yml")).jobs)
     .filter((job) => job.uses === "./.github/workflows/examples.yml")
-    .map((job) => [job.with.system, job.with.list]);
+    // `all` runs every system at once, the list asked for on Linux and the subset on
+    // the others, which take no full list (examples.yml, its run's LIST).
+    .flatMap(({ with: { system, list } }) =>
+      system === "all"
+        ? [
+            ["linux", list],
+            ["windows", "subset"],
+            ["macos", "subset"],
+          ]
+        : [[system, list]],
+    );
   assert.ok(calls.length, "a release runs none of the examples");
   const page = section("docs/reference/support.md", "Platforms");
   assert.match(page, /`\.github\/workflows\/release\.yml`/);
