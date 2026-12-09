@@ -17,7 +17,7 @@ import { test } from "node:test";
 import { parse } from "yaml";
 import { extract } from "./upstream-drift/extract.mjs";
 import { readUpstreams } from "./upstream-drift/read.mjs";
-import { upstreams } from "./upstream-drift/upstreams.mjs";
+import { PINS, upstreams } from "./upstream-drift/upstreams.mjs";
 
 const fixtures = join(import.meta.dirname, "upstream-drift/fixtures");
 
@@ -175,7 +175,7 @@ const root = join(import.meta.dirname, "..");
 
 test("each upstream's version is pinned in one place, with the manifest at that version", () => {
   for (const [name, { files }] of Object.entries(upstreams)) {
-    const file = (it) => readFileSync(join(root, "upstream", name, it), "utf8");
+    const file = (it) => readFileSync(join(root, PINS, name, it), "utf8");
     assert.match(file("version.txt"), /^\d+\.\d+\.\d+\.\d+\n$/);
     const manifest = file("manifest.txt");
     for (const { path, names } of files) {
@@ -442,8 +442,8 @@ function aRepository(t) {
     "aws-client": ["1.2.1.0", "c\n"],
   };
   for (const [name, [version, manifest]] of Object.entries(pins)) {
-    write(join(checkout, "upstream", name, "version.txt"), `${version}\n`);
-    write(join(checkout, "upstream", name, "manifest.txt"), manifest);
+    write(join(checkout, PINS, name, "version.txt"), `${version}\n`);
+    write(join(checkout, PINS, name, "manifest.txt"), manifest);
   }
   write(join(checkout, "README.md"), "It is here.\n");
   git("add", ".");
@@ -511,8 +511,8 @@ test("a proposal opens a pull request, with the new pin and manifest and the dif
   assert.equal(
     repository.github("diff", "--stat=99", "main", BRANCH),
     [
-      "upstream/aws-agent/manifest.txt | 2 +-",
-      " upstream/aws-agent/version.txt  | 2 +-",
+      `${PINS}/aws-agent/manifest.txt | 2 +-`,
+      ` ${PINS}/aws-agent/version.txt  | 2 +-`,
       " 2 files changed, 2 insertions(+), 2 deletions(-)",
     ].join("\n"),
   );
@@ -577,7 +577,7 @@ test("a later proposal replaces the one that is open, from main as it is now", (
     repository.github("rev-parse", "main"),
   );
   assert.equal(
-    repository.github("show", `${BRANCH}:upstream/aws-agent/version.txt`),
+    repository.github("show", `${BRANCH}:${PINS}/aws-agent/version.txt`),
     "3.3.3.0",
   );
   assert.equal(writes.length, 1);

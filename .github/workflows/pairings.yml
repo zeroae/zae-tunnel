@@ -65,8 +65,8 @@ jobs:
           AWS_AGENT: ${{ needs.pins.outputs.aws-agent }}
           AWS_CLIENT: ${{ needs.pins.outputs.aws-client }}
         run: |
-          printf '%s\n' "$AWS_AGENT" >upstream/aws-agent/version.txt
-          printf '%s\n' "$AWS_CLIENT" >upstream/aws-client/version.txt
+          printf '%s\n' "$AWS_AGENT" >crates/zae-tunnel-core/upstream/aws-agent/version.txt
+          printf '%s\n' "$AWS_CLIENT" >crates/zae-tunnel-core/upstream/aws-client/version.txt
       - run: cargo build --release --locked -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-pairing
       # One file, since an artifact keeps no file's mode.
       - run: |

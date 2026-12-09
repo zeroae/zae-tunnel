@@ -1,7 +1,7 @@
 use semver::Version;
 
-/// What `upstream/aws-agent/version.txt` pins, which a build reads.
-const PINNED: &str = include_str!("../../../upstream/aws-agent/version.txt").trim_ascii();
+/// What the core's `upstream/aws-agent/version.txt` pins, which a build reads.
+const PINNED: &str = zae_tunnel_core::AWS_AGENT_VERSION;
 
 /// The version that the agent reports, in the numbering of AWS's agent: the version of
 /// AWS's agent that this one was last checked against. AWS's service takes no port
@@ -9,7 +9,7 @@ const PINNED: &str = include_str!("../../../upstream/aws-agent/version.txt").tri
 pub const AGENT_VERSION: &str = {
     assert!(
         is_version(PINNED.as_bytes()),
-        "upstream/aws-agent/version.txt holds four numbers with dots between them"
+        "the core's upstream/aws-agent/version.txt holds four numbers with dots between them"
     );
     PINNED
 };

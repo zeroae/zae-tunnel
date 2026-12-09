@@ -12,8 +12,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -1829,6 +1829,104 @@ test("the release builds the program and the Python wheel for four platforms, an
       "if-no-files-found": "error",
     },
   ]);
+});
+
+test("the release build packs the crates, builds each from its archive, and keeps the archives for the release's later jobs (#257)", () => {
+  const { crates } = releaseBuild().jobs;
+  assert.ok(crates, "no job of the release build packs the crates");
+  assert.equal(crates["runs-on"], "ubuntu-latest");
+  const runs = crates.steps.flatMap(({ run }) => run ?? []);
+  assert.ok(
+    runs.includes('scripts/ci/release-crates.sh "$RUNNER_TEMP/crates"'),
+    runs.join("\n"),
+  );
+  assert.deepEqual(
+    crates.steps
+      .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with),
+    [
+      {
+        name: "${{ inputs.call }}-crates",
+        path: "${{ runner.temp }}/crates/",
+        "if-no-files-found": "error",
+      },
+    ],
+  );
+  for (const step of crates.steps)
+    assert.equal(step["continue-on-error"], undefined, JSON.stringify(step));
+});
+
+test("the crates' archives are kept only when every crate builds from its own, and the workspace's other members are not packed (#257)", (t) => {
+  // A workspace of stand-ins: a crate that another asks for at exactly the version, and a
+  // member that is not published.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-crates-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const repository = join(folder, "repository");
+  const crate = (path, manifest, lib = "") => {
+    mkdirSync(join(repository, path, "src"), { recursive: true });
+    writeFileSync(
+      join(repository, path, "Cargo.toml"),
+      `[package]\nversion = "1.2.3"\nedition = "2024"\nlicense = "MIT"\ndescription = "d"\n${manifest}`,
+    );
+    writeFileSync(join(repository, path, "src/lib.rs"), lib);
+  };
+  mkdirSync(join(repository, "scripts/ci"), { recursive: true });
+  for (const path of ["scripts/ci/release-crates.sh", "rust-toolchain.toml"])
+    copyFileSync(join(root, path), join(repository, path));
+  writeFileSync(
+    join(repository, "Cargo.toml"),
+    '[workspace]\nmembers = ["crates/*", "example"]\nresolver = "3"\n',
+  );
+  crate("crates/low", 'name = "low"\n', "pub fn low() -> u8 {\n    1\n}\n");
+  crate(
+    "crates/high",
+    'name = "high"\n[dependencies]\nlow = { path = "../low", version = "=1.2.3" }\n',
+    "pub fn high() -> u8 {\n    low::low()\n}\n",
+  );
+  crate("example", 'name = "example"\npublish = false\n');
+  const env = { ...process.env, CARGO_NET_OFFLINE: "true" };
+  execFileSync("cargo", ["generate-lockfile"], { cwd: repository, env });
+  const pack = (out) =>
+    spawnSync("bash", ["scripts/ci/release-crates.sh", out], {
+      cwd: repository,
+      env,
+      encoding: "utf8",
+    });
+
+  const kept = join(folder, "kept");
+  const packed = pack(kept);
+  assert.equal(packed.status, 0, packed.stderr);
+  assert.deepEqual(readdirSync(kept).sort(), [
+    "high-1.2.3.crate",
+    "low-1.2.3.crate",
+  ]);
+
+  // A crate changed at the same version is built as it is now, not as an earlier run
+  // packed it: Cargo takes a crate of a registry, as it takes the archives, never to change.
+  writeFileSync(join(repository, "crates/low/src/lib.rs"), "");
+  const changed = pack(join(folder, "changed"));
+  assert.notEqual(
+    changed.status,
+    0,
+    "high built against the low of the first run",
+  );
+  assert.match(changed.stderr, /cannot find function `low`/);
+
+  // A crate that reads a file from above its folder packs, and does not build.
+  writeFileSync(
+    join(repository, "crates/low/src/lib.rs"),
+    "pub fn low() -> u8 {\n    1\n}\n",
+  );
+  writeFileSync(join(repository, "outside.txt"), "");
+  writeFileSync(
+    join(repository, "crates/high/src/lib.rs"),
+    'pub const OUTSIDE: &str = include_str!("../../../outside.txt");\n',
+  );
+  const refused = join(folder, "refused");
+  const broken = pack(refused);
+  assert.notEqual(broken.status, 0, broken.stderr);
+  assert.match(broken.stderr, /outside\.txt/);
+  assert.deepEqual(readdirSync(folder).includes("refused"), false);
 });
 
 // GitHub's standard runners, free for a public repository (#256): no self-hosted runner

@@ -37,9 +37,9 @@ use crate::{
     shared::person_of,
 };
 
-/// What `upstream/aws-client/version.txt` pins, which a build reads: the version of AWS's
-/// client that this one was last checked against, and reports as its own.
-const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
+/// What the core's `upstream/aws-client/version.txt` pins, which a build reads: the
+/// version of AWS's client that this one was last checked against, and reports as its own.
+const VERSION: &str = zae_tunnel_core::AWS_CLIENT_VERSION;
 
 /// How long the broker may take to end a session.
 const TERMINATING: Duration = Duration::from_secs(5);
