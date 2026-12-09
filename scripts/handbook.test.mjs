@@ -438,6 +438,82 @@ test("every page installs the Python package from PyPI by the name its pyproject
   }
 });
 
+test("the README installs what a release publishes from its registry, by the names the manifests have: the program and the Rust client from crates.io, the npm packages from the public npm registry and the Python package from PyPI (#257, decision 25)", () => {
+  const crate = (path) =>
+    /^\[package\]\nname = "([^"]+)"$/m.exec(read(path))?.[1];
+  const program = crate("crates/zae-tunnel/Cargo.toml");
+  const client = crate("crates/zae-tunnel-client/Cargo.toml");
+  const npm = ["zae-tunnel", "zae-tunnel-cdk"].map(
+    (name) => JSON.parse(read(`packages/${name}/package.json`)).name,
+  );
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+
+  const install = section("README.md", "Install");
+  const lines = blocks(install).flatMap((block) =>
+    block.lines.map((line) => `${block.language}: ${line.trim()}`),
+  );
+  for (const wanted of [
+    `sh: cargo install ${program} --locked`,
+    `toml: ${client} = "X.Y.Z"`,
+    ...npm.map((name) => `sh: npm install ${name}`),
+    `sh: pip install ${python}`,
+  ])
+    assert.ok(lines.includes(wanted), `the README does not show ${wanted}`);
+  // And where to read on, for the binaries, a pre-release and the clients' other ways.
+  for (const page of ["command-line/#install", "client/#install"])
+    assert.ok(
+      install.includes(`(https://zeroae.github.io/zae-tunnel/${page})`),
+      `the README's install does not link to ${page}`,
+    );
+});
+
+test("the tested-platforms page lists no registry under what is not there yet (#257, decision 26)", () => {
+  assert.doesNotMatch(
+    section("docs/reference/support.md", "What is not there yet"),
+    /crates\.io|npm registry|PyPI|GitHub Packages|public registr/i,
+  );
+});
+
+test("the developer page withdraws a release on each registry by the names the manifests have: a yank of every crate, a deprecation of each npm package, and PyPI's yank (#257, decision 20)", () => {
+  const files = treeFiles();
+  const crates = files
+    .filter((file) => /^crates\/[^/]+\/Cargo\.toml$/.test(file))
+    .map((file) => /^\[package\]\nname = "([^"]+)"$/m.exec(read(file))[1]);
+  const npm = files
+    .filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))
+    .map((file) => JSON.parse(read(file)))
+    .filter((manifest) => manifest.publishConfig?.access === "public")
+    .map((manifest) => manifest.name);
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+
+  const page = read("docs/develop.md");
+  const shell = blocks(page)
+    .filter((block) => block.language === "sh")
+    .flatMap((block) => block.lines);
+  // Every crate at once, since each asks for the others at exactly its version.
+  const yanked = shell
+    .filter((line) => /^\s*cargo yank\b/.test(line))
+    .flatMap((line) => [...line.matchAll(/\bzae-tunnel[\w-]*(?=@X\.Y\.Z)/g)])
+    .map(([name]) => name);
+  assert.deepEqual(
+    [...yanked].sort(),
+    [...crates].sort(),
+    "the developer page does not yank every crate of crates/, and no other",
+  );
+  const deprecated = shell
+    .filter((line) => /^\s*npm deprecate\b/.test(line))
+    .map((line) => /(@zeroae\/[a-z0-9-]+)@X\.Y\.Z/.exec(line)?.[1]);
+  assert.deepEqual(deprecated.sort(), [...npm].sort());
+  assert.ok(
+    page.includes(`https://pypi.org/manage/project/${python}/releases/`),
+    `the developer page does not link to ${python}'s releases on PyPI`,
+  );
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
