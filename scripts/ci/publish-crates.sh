@@ -8,8 +8,9 @@
 # <folder> holds the archives that the release build packed and built each crate from
 # (scripts/ci/release-crates.sh). `cargo publish` packs a crate again, so this packs them
 # first, with no build, so that no build script runs beside the token, and publishes none
-# unless every crate's packed contents are those of its archive (#257, decision 16). Cargo
-# waits after each until crates.io serves it, so the next finds it there.
+# unless every crate's packed contents are those of its archive (#257, decision 16). One
+# `cargo publish` uploads them all, packed together as they were packed for that check,
+# each after what it is built on, once crates.io serves that.
 #
 # It needs curl, jq, tar and diff.
 set -euo pipefail
@@ -24,7 +25,7 @@ shift
 
 metadata="$(cargo metadata --format-version 1 --no-deps --locked --manifest-path "$root/Cargo.toml")"
 target="$(jq -r .target_directory <<<"$metadata")/publish-crates"
-version() { jq -r --arg name "$1" '.packages[] | select(.name == $name) | .version' <<<"$metadata"; }
+declared() { jq -r --arg name "$1" '.packages[] | select(.name == $name) | .version' <<<"$metadata"; }
 
 packages=()
 for crate in "$@"; do packages+=("--package=$crate"); done
@@ -37,7 +38,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 differ=0
 for crate in "$@"; do
-  file="$crate-$(version "$crate").crate"
+  file="$crate-$(declared "$crate").crate"
   mkdir -p "$work/packed" "$work/built"
   tar -xzf "$target/package/$file" -C "$work/packed"
   if [[ ! -f "$folder/$file" ]]; then
@@ -55,15 +56,17 @@ done
 
 # Run again after it stopped partway, each crate that crates.io has at this version is
 # skipped, since a registry refuses a version twice, and the rest are published.
+missing=()
 for crate in "$@"; do
-  version="$(version "$crate")"
+  version="$(declared "$crate")"
   status="$(curl -sS -o /dev/null -w '%{http_code}' -A "$AGENT" "$CRATES_IO/api/v1/crates/$crate/$version")"
   case "$status" in
     200) echo "$crate $version is on crates.io already." ;;
-    404) cargo publish --no-verify --locked --manifest-path "$root/Cargo.toml" "--package=$crate" ;;
+    404) missing+=("--package=$crate") ;;
     *)
       echo "::error::crates.io answered $status when asked for $crate $version." >&2
       exit 1
       ;;
   esac
 done
+((${#missing[@]} == 0)) || cargo publish --no-verify --locked --manifest-path "$root/Cargo.toml" "${missing[@]}"

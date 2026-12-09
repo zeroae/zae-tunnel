@@ -3150,15 +3150,19 @@ function standInCrates(t) {
   );
   return {
     repository,
-    // The crates the stand-in published, in order, each packed again with no build.
-    published: (stdout) =>
-      stdout
+    // The crates the stand-in published, in order, packed again with no build, by one
+    // `cargo publish`, which packs them together as the check packed them, and uploads
+    // each after what it is built on.
+    published: (stdout) => {
+      const lines = stdout
         .split("\n")
-        .filter((line) => line.startsWith("cargo|publish|"))
-        .map((line) => {
-          assert.match(line, /\|--no-verify\|/);
-          return /\|--package=([^|]+)\|/.exec(line)[1];
-        }),
+        .filter((line) => line.startsWith("cargo|publish|"));
+      assert.ok(lines.length <= 1, `more than one cargo publish:\n${stdout}`);
+      return lines.flatMap((line) => {
+        assert.match(line, /\|--no-verify\|/);
+        return [...line.matchAll(/\|--package=([^|]+)/g)].map(([, name]) => name);
+      });
+    },
     write: (path, text) => writeFileSync(join(repository, path), text),
     run: (script, args, there = "") =>
       spawnSync("bash", [script, ...args], {
