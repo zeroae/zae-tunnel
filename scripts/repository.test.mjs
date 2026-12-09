@@ -241,6 +241,15 @@ function callersOf(name) {
     );
 }
 
+// Whether a job holds `actions: write` alone, and only the workflow's own lines use
+// it: no action and no called workflow. The token reaches the run's artifacts and
+// runs, and no AWS (#254); a pull request from a fork gets a read-only token whatever
+// a job asks for.
+const actionsOnly = (job) =>
+  isDeepStrictEqual(job.permissions, { actions: "write" }) &&
+  job.uses === undefined &&
+  (job.steps ?? []).every(({ uses }) => uses === undefined);
+
 // What a workflow holds that a check on a pull request may not. Only a workflow
 // no pull request can start may hold a credential, so a trigger not known to be
 // safe counts as a pull request's.
@@ -254,7 +263,9 @@ function credentialProblems(text, callers) {
   }
   for (const [name, job] of Object.entries(workflow.jobs)) {
     for (const key of ["permissions", "environment", "secrets"]) {
-      if (key in job) problems.push(`its job ${name} sets ${key}`);
+      if (key in job && !(key === "permissions" && actionsOnly(job))) {
+        problems.push(`its job ${name} sets ${key}`);
+      }
     }
   }
   const texts = [];
@@ -373,6 +384,39 @@ for (const [allowed, name, text, callers = []] of [
     false,
     "permissions on a job",
     checks({}, { permissions: { contents: "write" } }),
+  ],
+  [
+    true,
+    "a job that holds actions: write and runs only its own lines",
+    checks({}, { permissions: { actions: "write" }, steps: [{ run: "gh" }] }),
+  ],
+  [
+    false,
+    "a job that holds actions: write and runs an action",
+    checks(
+      {},
+      {
+        permissions: { actions: "write" },
+        steps: [{ uses: "actions/checkout@v7" }],
+      },
+    ),
+  ],
+  [
+    false,
+    "a job that holds actions: write and calls a workflow",
+    checks(
+      {},
+      {
+        permissions: { actions: "write" },
+        steps: undefined,
+        uses: "./.github/workflows/x.yml",
+      },
+    ),
+  ],
+  [
+    false,
+    "a job that holds actions: write and another permission",
+    checks({}, { permissions: { actions: "write", contents: "read" } }),
   ],
   [false, "an environment", checks({}, { environment: "test" })],
   [false, "inherited secrets", checks({}, { secrets: "inherit" })],
@@ -662,6 +706,117 @@ test("every nextest partition runs from the workspace archive", () => {
       'cargo-nextest nextest run --archive-file rust-tests.tar.zst --extract-to . --extract-overwrite --partition "$PARTITION"',
   );
   assert.equal(execute.env.PARTITION, "hash:${{ matrix.shard }}/4");
+});
+
+// A stand-in for `gh api`: it writes each call it is asked as "METHOD path" to
+// $GH_CALLS, lists the artifacts of run 42 of zeroae/zae-tunnel and no other path,
+// and gives the list through jq when asked for `--jq`, as gh does. A flag it does not
+// know fails it.
+const GH_API = `#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = api ] || { echo "the stand-in knows only gh api" >&2; exit 1; }
+shift
+method=GET path= filter=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X|--method) method=$2; shift 2 ;;
+    -q|--jq) filter=$2; shift 2 ;;
+    --paginate) shift ;;
+    -*) echo "the stand-in does not know $1" >&2; exit 1 ;;
+    *) path=$1; shift ;;
+  esac
+done
+echo "$method $path" >> "$GH_CALLS"
+case "$method $path" in
+  "GET repos/zeroae/zae-tunnel/actions/runs/42/artifacts") answer=$GH_ARTIFACTS ;;
+  "DELETE repos/zeroae/zae-tunnel/actions/artifacts/"*) exit 0 ;;
+  *) echo "HTTP 404: Not Found ($path)" >&2; exit 1 ;;
+esac
+if [ -n "$filter" ]; then jq -r "$filter" <<<"$answer"; else echo "$answer"; fi
+`;
+
+test("each run deletes its Rust test archive once its workers are done, passed or failed, and nothing else (#254)", (t) => {
+  const { jobs } = parse(read(".github/workflows/checks.yml"));
+  // A run cancelled before its workers are done keeps the archive a day.
+  const upload = jobs.rust.steps.find(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.equal(upload.with.name, "rust-tests");
+  assert.equal(upload.with["retention-days"], 1);
+
+  // The one job that holds a permission of its own; every other job has the
+  // workflow's `contents: read`.
+  const holders = Object.entries(jobs).filter(([, job]) => job.permissions);
+  assert.deepEqual(
+    holders.map(([name]) => name),
+    ["rust-tests-archive"],
+  );
+  const [[, job]] = holders;
+  assert.deepEqual(job.permissions, { actions: "write" });
+  assert.deepEqual(
+    new Set([job.needs].flat()),
+    new Set(["rust", "rust-tests"]),
+  );
+  assert.equal(job.if, "${{ always() }}");
+  assert.equal(job.steps.length, 1);
+  const [step] = job.steps;
+  assert.deepEqual(step.env, { GH_TOKEN: "${{ github.token }}" });
+  assert.equal(step.shell, "bash");
+
+  // The step, run as GitHub runs a step whose shell is bash, against the stand-in.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-archive-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, "gh"), GH_API, { mode: 0o755 });
+  writeFileSync(join(folder, "step.sh"), step.run);
+  const calls = join(folder, "calls");
+  writeFileSync(calls, "");
+  const artifacts = [
+    "rust-tests",
+    "rust-tests-2",
+    "zae-tunnel-handbook",
+    "dry-run-x86_64-unknown-linux-gnu",
+    "old-rust-tests",
+  ].map((name, index) => ({ id: 100 + index, name }));
+  const done = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-eo", "pipefail", join(folder, "step.sh")],
+    {
+      cwd: folder,
+      encoding: "utf8",
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        GH_CALLS: calls,
+        GH_ARTIFACTS: JSON.stringify({ total_count: 5, artifacts }),
+        GH_TOKEN: "a token",
+        GITHUB_REPOSITORY: "zeroae/zae-tunnel",
+        GITHUB_RUN_ID: "42",
+      },
+    },
+  );
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), [
+    "GET repos/zeroae/zae-tunnel/actions/runs/42/artifacts",
+    "DELETE repos/zeroae/zae-tunnel/actions/artifacts/100",
+    "DELETE repos/zeroae/zae-tunnel/actions/artifacts/101",
+  ]);
+
+  // A list that fails fails the step, rather than deleting nothing in silence.
+  const refused = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-eo", "pipefail", join(folder, "step.sh")],
+    {
+      cwd: folder,
+      encoding: "utf8",
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        GH_CALLS: calls,
+        GH_ARTIFACTS: "{}",
+        GITHUB_REPOSITORY: "zeroae/zae-tunnel",
+        GITHUB_RUN_ID: "43",
+      },
+    },
+  );
+  assert.notEqual(refused.status, 0);
 });
 
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {

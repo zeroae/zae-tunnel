@@ -12,7 +12,7 @@ Run each from the checkout's root.
 | Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) | `scripts/test-python.sh`             |
 | Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       | the Rust lints cover its native part |
 
-`pnpm build` needs `cargo` too: the construct's package builds the broker's Lambda for arm64 and holds it, which takes `clang` anywhere but on arm64 Linux. `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow. One file of them runs on its own with `node --test scripts/<file>.test.mjs`.
+`pnpm build` needs `cargo` too: the construct's package builds the broker's Lambda for arm64 and holds it, which takes `clang` anywhere but on arm64 Linux. `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; one of them runs a workflow's step against a stand-in for `gh`, which needs `jq`. One file of them runs on its own with `node --test scripts/<file>.test.mjs`.
 
 The Python package is built by maturin, and needs `python3` with `venv`. Its tests run under `unittest`, against a stand-in for a broker and a device (`crates/zae-tunnel/examples/stand_in.rs`), with no AWS.
 
