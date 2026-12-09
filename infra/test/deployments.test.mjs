@@ -339,7 +339,7 @@ test("a role of the test deployment's alone may start the sessions that its brok
   });
 });
 
-test("the run of the examples signs in as a user of the test deployment's alone, whom nobody is sent a message for", () => {
+test("the runs of the examples sign in as users of the test deployment's alone, one for each system, whom nobody is sent a message for", () => {
   const users = (name) =>
     Object.values(template(name).Resources).filter(
       ({ Type }) => Type === "AWS::Cognito::UserPoolUser",
@@ -350,21 +350,39 @@ test("the run of the examples signs in as a user of the test deployment's alone,
   );
 
   assert.equal(users("zae-tunnel-real").length, 0);
-  const [user] = users("zae-tunnel-test");
-  assert.deepEqual(user.Properties, {
-    UserPoolId: { Ref: pool },
-    Username: "examples@example.invalid",
-    UserAttributes: [
-      { Name: "email", Value: "examples@example.invalid" },
-      { Name: "email_verified", Value: "true" },
-    ],
-    MessageAction: "SUPPRESS",
-  });
-  assert.equal(Outputs.ExamplesUser.Value, "examples@example.invalid");
+  // So that runs on Linux, Windows and macOS go at once (scripts/examples/parts.mjs,
+  // `examplesUser`, which reads these outputs).
+  const examples = users("zae-tunnel-test").filter(({ Properties }) =>
+    Properties.Username.startsWith("examples"),
+  );
+  const systems = { Linux: "linux", Windows: "windows", Macos: "macos" };
+  assert.equal(examples.length, Object.keys(systems).length);
+  for (const [output, system] of Object.entries(systems)) {
+    const username = `examples-${system}@example.invalid`;
+    const user = examples.find(
+      ({ Properties }) => Properties.Username === username,
+    );
+    assert.deepEqual(
+      user?.Properties,
+      {
+        UserPoolId: { Ref: pool },
+        Username: username,
+        UserAttributes: [
+          { Name: "email", Value: username },
+          { Name: "email_verified", Value: "true" },
+        ],
+        MessageAction: "SUPPRESS",
+      },
+      username,
+    );
+    assert.equal(Outputs[`ExamplesUser${output}`].Value, username);
+  }
+  // The one user that every system's run shared is gone.
+  assert.equal(Outputs.ExamplesUser, undefined);
   assert.deepEqual(Outputs.ExamplesUserPoolId.Value, { Ref: pool });
 });
 
-test("the run's role is GitHub Actions' on main and on a release's tag alone, and may set the test user's password, read what it checks, and start a session as its broker may and end one its broker started", () => {
+test("the run's role is GitHub Actions' on main and on a release's tag alone, and may set its test users' passwords, read what it checks, and start a session as its broker may and end one its broker started", () => {
   const { Resources, Outputs } = template("zae-tunnel-test");
   const named = (type, name) =>
     Object.entries(Resources).find(
@@ -531,12 +549,17 @@ test("the pairings' run signs in as a user of its own, and is told its user and 
     "PowerUserPB-zae-tunnel-test-pairings-node-us-east-1",
   );
 
-  // Not the examples' user, whose tunnels the examples' run removes.
+  // Not the examples' users, whose tunnels the examples' runs remove.
   assert.deepEqual(
     users.map(({ Username }) => Username),
-    ["examples@example.invalid", "pairings@example.invalid"],
+    [
+      "examples-linux@example.invalid",
+      "examples-windows@example.invalid",
+      "examples-macos@example.invalid",
+      "pairings@example.invalid",
+    ],
   );
-  assert.deepEqual(users[1], {
+  assert.deepEqual(users[3], {
     UserPoolId: { Ref: pool },
     Username: "pairings@example.invalid",
     UserAttributes: [

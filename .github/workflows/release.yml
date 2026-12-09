@@ -111,43 +111,19 @@ jobs:
 
   # Before anything is published or deployed, the examples against the test deployment
   # as the release deployed it: the full list on Linux, and the short subset on Windows
-  # and macOS (docs/develop.md, "Release"). One after another, since they share the test
-  # user and its tunnels, and a third run queued in one concurrency group would cancel
-  # the second. None shares a group with main's runs, and each gives way to another
-  # run's tunnel for as long as that run can take (examples.yml).
-  examples-linux:
+  # and macOS (docs/develop.md, "Release"). The programs for the three are built at once,
+  # then the three run at once, each as its system's own test user (examples.yml). None
+  # shares a group with main's runs, and each gives way to another run's tunnel for as
+  # long as that run can take.
+  examples:
     needs: test-deployment
     uses: ./.github/workflows/examples.yml
     permissions:
       contents: read
       id-token: write
     with:
-      system: linux
+      system: all
       list: full
-    secrets:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-
-  examples-windows:
-    needs: examples-linux
-    uses: ./.github/workflows/examples.yml
-    permissions:
-      contents: read
-      id-token: write
-    with:
-      system: windows
-      list: subset
-    secrets:
-      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-
-  examples-macos:
-    needs: examples-windows
-    uses: ./.github/workflows/examples.yml
-    permissions:
-      contents: read
-      id-token: write
-    with:
-      system: macos
-      list: subset
     secrets:
       AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
 
@@ -158,7 +134,7 @@ jobs:
   # the test deployment's ask for a token for it. Before anything is published, so that
   # a failed deploy publishes nothing.
   deploy:
-    needs: [build, test-deployment, examples-macos]
+    needs: [build, test-deployment, examples]
     permissions:
       contents: read
       id-token: write
@@ -427,7 +403,7 @@ jobs:
         version,
         checks,
         build,
-        examples-macos,
+        examples,
         deploy,
         github-release,
         npm,
@@ -452,9 +428,7 @@ jobs:
         checks,
         build,
         test-deployment,
-        examples-linux,
-        examples-windows,
-        examples-macos,
+        examples,
         deploy,
         github-release,
         npm,

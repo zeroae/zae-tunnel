@@ -30,10 +30,19 @@ import {
   workflowPrincipal,
 } from "./github-actions.ts";
 
-/** The user that the run of the examples signs in as. No message is sent to it. */
-const EXAMPLES_USER = "examples@example.invalid";
+/**
+ * The users that the runs of the examples sign in as, one for each system, by the name of
+ * its output, so that runs on Linux, Windows and macOS go at once: a run gives its user a
+ * fresh password, and waits for the user's other tunnels (scripts/examples/parts.mjs,
+ * `examplesUser`). No message is sent to any.
+ */
+const EXAMPLES_USERS = {
+  Linux: "examples-linux@example.invalid",
+  Windows: "examples-windows@example.invalid",
+  Macos: "examples-macos@example.invalid",
+};
 
-/** The user that the pairings' run signs in as, so that it and the examples' run
+/** The user that the pairings' run signs in as, so that it and the examples' runs
  * never remove each other's tunnels. No message is sent to it. */
 const PAIRINGS_USER = "pairings@example.invalid";
 
@@ -147,9 +156,9 @@ function sessionStarts(stack: Stack, broker: Broker): PolicyStatement[] {
 }
 
 /**
- * What the run of the examples needs: a user of the test deployment's to sign in as, and
- * a role that GitHub Actions assumes on `main`, with which the run gives that user a
- * fresh password and checks what AWS lists. The full list (#88) also acts as the
+ * What the runs of the examples need: a user of the test deployment's for each system to
+ * sign in as, and a role that GitHub Actions assumes on `main`, with which a run gives
+ * its system's user a fresh password and checks what AWS lists. The full list (#88) also acts as the
  * account's own credentials do: it starts a session as the broker may, the stranger's,
  * and ends one that the broker started, and no other.
  */
@@ -157,7 +166,9 @@ function examples(stack: Stack, broker: Broker) {
   const pool = broker.node.findChild("UserPool") as UserPool;
   const brokerRole = broker.node.findChild("BrokerRole") as Role;
   const scope = new Construct(stack, "Examples");
-  testUser(scope, pool, EXAMPLES_USER);
+  for (const [system, username] of Object.entries(EXAMPLES_USERS)) {
+    testUser(new Construct(scope, system), pool, username);
+  }
   // A run of the examples' workflow on main, which deploy-test.yml starts after each
   // deploy. The deploy role lets in no job of this workflow, whose programs
   // dependencies built.
@@ -174,7 +185,8 @@ function examples(stack: Stack, broker: Broker) {
     new ManagedPolicy(scope, "Policy", {
       managedPolicyName: name,
       statements: [
-        // IAM names no user of a pool: the test pool has no other that a run needs.
+        // Each system's user: IAM names no user of a pool, so it lets in the pairings'
+        // too, whose password no run of the examples sets.
         new PolicyStatement({
           actions: ["cognito-idp:AdminSetUserPassword"],
           resources: [pool.userPoolArn],
@@ -207,7 +219,9 @@ function examples(stack: Stack, broker: Broker) {
   );
   const document = broker.node.findChild("SessionDocument") as CfnDocument;
   new CfnOutput(stack, "SessionDocument", { value: document.ref });
-  new CfnOutput(stack, "ExamplesUser", { value: EXAMPLES_USER });
+  for (const [system, username] of Object.entries(EXAMPLES_USERS)) {
+    new CfnOutput(stack, `ExamplesUser${system}`, { value: username });
+  }
   new CfnOutput(stack, "ExamplesUserPoolId", { value: pool.userPoolId });
 }
 

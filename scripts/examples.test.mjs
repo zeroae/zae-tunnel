@@ -2,11 +2,12 @@
 // deployment. The run itself is proven by the workflow, after each merge to `main`.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { sessions, terminateSession } from "./examples/aws.mjs";
 import {
   checksOf,
   FULL_LIST,
@@ -18,6 +19,7 @@ import {
 import {
   CLOCK_SKEW,
   content,
+  examplesUser,
   GIVE_WAY,
   holdRecord,
   makeRoom,
@@ -315,6 +317,118 @@ test("a tunnel that another run removed first is gone all the same", async () =>
 
   assert.deepEqual(seen.removed, []);
   assert.equal(seen.waited, 0);
+});
+
+/**
+ * A stand-in for the test deployment as runs of the examples meet it: its outputs
+ * (infra/deployments.ts), the pool that takes a fresh password for a user and signs in
+ * with the last one, and the broker, which lists each user's tunnels alone. Each call
+ * gives way to whatever else runs, as a call to AWS does.
+ */
+function testDeployment() {
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  const passwords = new Map();
+  const tunnels = new Map();
+  const of = (user) =>
+    tunnels.get(user) ?? tunnels.set(user, new Set()).get(user);
+  let fresh = 0;
+  return {
+    outputs: {
+      ExamplesUserPoolId: "us-east-1_test",
+      ExamplesUserLinux: "examples-linux@example.invalid",
+      ExamplesUserWindows: "examples-windows@example.invalid",
+      ExamplesUserMacos: "examples-macos@example.invalid",
+    },
+    tunnels,
+    freshPassword: async (user) => {
+      await turn();
+      fresh += 1;
+      passwords.set(user, `password-${fresh}`);
+      return `password-${fresh}`;
+    },
+    signIn: async (user, password) => {
+      await turn();
+      if (passwords.get(user) !== password)
+        throw new Error(`${user}: Incorrect username or password.`);
+    },
+    list: async (user) => {
+      await turn();
+      return [...of(user)];
+    },
+    create: async (user, name) => {
+      await turn();
+      of(user).add(name);
+    },
+    remove: async (user, name) => {
+      await turn();
+      of(user).delete(name);
+    },
+  };
+}
+
+/**
+ * Steps 1 to 3 of a run of the examples (scripts/examples/run.mjs) on a platform, against
+ * the stand-in: it signs in as its system's user, makes room, and registers its tunnel.
+ */
+async function runOn(platform, deployment, clock) {
+  const said = [];
+  const user = examplesUser(deployment.outputs, platform);
+  const password = await deployment.freshPassword(user);
+  await deployment.signIn(user, password);
+  const started = clock.now;
+  const name = await makeRoom({
+    kind: "run",
+    tunnels: () => deployment.list(user),
+    remove: (left) => deployment.remove(user, left),
+    longestRun: LONGEST_RUN,
+    giveUpAfter: GIVE_WAY,
+    log: (line) => said.push(line),
+    now: () => clock.now,
+    wait: async (ms) => {
+      clock.now += ms;
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+  await deployment.create(user, name);
+  return { user, name, waited: clock.now - started, said };
+}
+
+test("runs of the examples on Linux, Windows and macOS at once each sign in as their own system's user, and none waits for another", async () => {
+  const deployment = testDeployment();
+  const clock = { now: Date.parse("2026-12-09T12:00:00Z") };
+
+  const runs = await Promise.all(
+    ["linux", "win32", "darwin"].map((platform) =>
+      runOn(platform, deployment, clock),
+    ),
+  );
+
+  assert.deepEqual(
+    runs.map(({ user }) => user),
+    [
+      "examples-linux@example.invalid",
+      "examples-windows@example.invalid",
+      "examples-macos@example.invalid",
+    ],
+  );
+  for (const run of runs) {
+    assert.equal(run.waited, 0, run.user);
+    assert.deepEqual(run.said, [], run.user);
+    // Its tunnel is there, and the only one its user has: no run removed another's.
+    assert.deepEqual([...deployment.tunnels.get(run.user)], [run.name]);
+  }
+});
+
+test("a run on a system the test deployment holds no user for, or against a deployment older than its users, stops before it signs in", () => {
+  const { outputs } = testDeployment();
+  assert.throws(
+    () => examplesUser(outputs, "freebsd"),
+    /^Error: the examples run on linux, windows or macos, and this is freebsd$/,
+  );
+  assert.throws(
+    () => examplesUser({ ExamplesUser: "examples@example.invalid" }, "linux"),
+    /^Error: the test deployment has no output ExamplesUserLinux: deploy it from this commit first$/,
+  );
 });
 
 test("a run's tunnel is named for the time it started", () => {
@@ -725,6 +839,98 @@ test("the cap's check reports what failed first, and waits for every holder", as
 
   assert.equal(holders.length, 3);
   assert.ok(holders.every((holder) => holder.ended && holder.waited));
+});
+
+/**
+ * A stand-in for AWS's command line in the account the runs share: `ssm describe-sessions`
+ * answers with the sessions of the state and the node it is asked for, and
+ * `ssm terminate-session` ends one. The account's sessions, of every run's node, are in
+ * a file that the test changes as sessions start.
+ */
+function awsAccount(t) {
+  const bin = mkdtempSync(join(tmpdir(), "zae-tunnel-aws-"));
+  const file = join(bin, "sessions.json");
+  const account = { sessions: [], terminated: [] };
+  const save = () => writeFileSync(file, JSON.stringify(account));
+  save();
+  writeFileSync(
+    join(bin, "aws"),
+    `#!${process.execPath}
+const { readFileSync, writeFileSync } = require("node:fs");
+const file = ${JSON.stringify(file)};
+const account = JSON.parse(readFileSync(file, "utf8"));
+const args = process.argv.slice(2);
+const after = (option) => args[args.indexOf(option) + 1];
+if (args[1] === "describe-sessions") {
+  const target = args.find((arg) => arg.startsWith("key=Target,value="))?.split("value=")[1];
+  const found = account.sessions.filter(
+    (it) => it.state === after("--state") && (target === undefined || it.node === target),
+  );
+  console.log(JSON.stringify({ Sessions: found.map((it) => ({ SessionId: it.id })) }));
+} else if (args[1] === "terminate-session") {
+  const session = account.sessions.find((it) => it.id === after("--session-id"));
+  session.state = "History";
+  account.terminated.push(session.id);
+  writeFileSync(file, JSON.stringify(account));
+  console.log("{}");
+} else process.exit(2);
+`,
+    { mode: 0o755 },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => {
+    process.env.PATH = path;
+    rmSync(bin, { recursive: true, force: true });
+  });
+  return {
+    start(node, id) {
+      account.sessions = JSON.parse(readFileSync(file, "utf8")).sessions;
+      account.sessions.push({ node, id, state: "Active" });
+      save();
+    },
+    terminated: () => JSON.parse(readFileSync(file, "utf8")).terminated,
+  };
+}
+
+test("a run ends from outside only its own run's session, and counts only its own, while another run's sessions start beside it", {
+  skip:
+    process.platform === "win32" &&
+    "the stand-in for AWS's command line is a script",
+}, async (t) => {
+  const account = awsAccount(t);
+  const since = new Date(Date.parse("2026-12-09T12:00:00Z"));
+  // Another run's, on its own node, before and while this one's check runs.
+  account.start("mi-windows", "windows-run-1");
+  const it = {
+    broker: "https://broker.example",
+    tunnel: "run-linux",
+    node: "mi-linux",
+    since,
+    log: () => {},
+    sessions,
+    terminateSession,
+    startRust: (label) => {
+      account.start("mi-windows", "windows-run-2");
+      account.start("mi-linux", "linux-run-lost");
+      return fakeProgram(label);
+    },
+  };
+
+  await check("lost").run(it, 60_000);
+
+  assert.deepEqual(account.terminated(), ["linux-run-lost"]);
+  const counted = async (node) =>
+    new Set([
+      ...(await sessions(node, since, "Active")),
+      ...(await sessions(node, since, "History")),
+    ]);
+  const [linux, windows] = await Promise.all([
+    counted("mi-linux"),
+    counted("mi-windows"),
+  ]);
+  assert.deepEqual([...linux], ["linux-run-lost"]);
+  assert.deepEqual([...windows].sort(), ["windows-run-1", "windows-run-2"]);
 });
 
 test("the stranger's check passes only when the device says it let nobody in", async () => {
