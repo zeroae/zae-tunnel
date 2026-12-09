@@ -604,8 +604,8 @@ test("the developer page says what each registry shows of where a release's pack
     ),
     `the developer page does not read ${python}'s attestations from PyPI's integrity API`,
   );
-  // What the attestation names, said after the job's own environment is.
-  const names = pypi.slice(pypi.indexOf("attestation names"));
+  // What PyPI's record of the publisher names, said after the job's own environment is.
+  const names = pypi.slice(pypi.indexOf("record of that publisher names"));
   assert.ok(
     names.includes("`release.yml`") &&
       names.includes(`the environment \`${jobs.pypi.environment}\``),
