@@ -159,6 +159,16 @@ test("every package is packed with the declared version, the licence and its hol
       );
     }
   }
+  // The two the release publishes pass its check as the public npm registry gets them.
+  const published = ["zae-tunnel", "zae-tunnel-cdk"].map((name) =>
+    join(packed, `zeroae-${name}-${declaredVersion}.tgz`),
+  );
+  const checked = spawnSync(
+    process.execPath,
+    [join(root, "scripts/ci/check-npm-tarballs.mjs"), ...published],
+    { encoding: "utf8" },
+  );
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
 
 test("a package packed with another of ours asks for the declared version of it", (t) => {
@@ -1700,6 +1710,11 @@ test("the release builds the program and the Python wheel for four platforms, an
     synth !== -1 && synth < pack,
     "no synth of the real deployment before the packing",
   );
+  // Each tarball checked as the public npm registry will get it, before it is kept.
+  assert.equal(
+    runs[pack + 1],
+    'node scripts/ci/check-npm-tarballs.mjs "$RUNNER_TEMP"/npm/*.tgz',
+  );
   assert.deepEqual(kept(packages), [
     {
       name: "${{ inputs.call }}-npm",
@@ -2666,6 +2681,107 @@ test("a wheel whose platform tag PyPI would not take, or a Linux wheel with no m
   }
   const unnamed = check("zae_tunnel-cp310-abi3-win_amd64.whl");
   assert.equal(unnamed.status, 1, unnamed.stdout);
+});
+
+test("the release build refuses an npm tarball that is not public, names a registry of GitHub's, or carries another version than the declared one", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-npm-check-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // A tarball as npm packs it, under `package/`, of a manifest and a README, each in a
+  // folder of its own.
+  let packed = 0;
+  const pack = (file, manifest, readme = "# A package\n") => {
+    packed += 1;
+    const tree = join(folder, String(packed));
+    mkdirSync(join(tree, "package"), { recursive: true });
+    writeFileSync(
+      join(tree, "package/package.json"),
+      JSON.stringify(manifest, null, 2),
+    );
+    writeFileSync(join(tree, "package/README.md"), readme);
+    run("tar", "-czf", join(tree, file), "-C", tree, "package");
+    return join(tree, file);
+  };
+  const check = (...tarballs) =>
+    spawnSync(
+      process.execPath,
+      [join(root, "scripts/ci/check-npm-tarballs.mjs"), ...tarballs],
+      { encoding: "utf8" },
+    );
+  const manifest = (name, changes = {}) => ({
+    name: `@zeroae/${name}`,
+    version: declaredVersion,
+    publishConfig: { access: "public" },
+    ...changes,
+  });
+  const fine = pack(
+    `zeroae-zae-tunnel-${declaredVersion}.tgz`,
+    manifest("zae-tunnel"),
+  );
+  const taken = check(
+    fine,
+    pack(
+      `zeroae-zae-tunnel-cdk-${declaredVersion}.tgz`,
+      manifest("zae-tunnel-cdk"),
+    ),
+  );
+  assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+
+  const github = "https://npm.pkg.github.com";
+  const refused = {
+    "no access": manifest("zae-tunnel", { publishConfig: undefined }),
+    restricted: manifest("zae-tunnel", {
+      publishConfig: { access: "restricted" },
+    }),
+    "GitHub's registry": manifest("zae-tunnel", {
+      publishConfig: { access: "public", registry: github },
+    }),
+    "another registry": manifest("zae-tunnel", {
+      publishConfig: { access: "public", registry: "https://example.com" },
+    }),
+    "another version": manifest("zae-tunnel", { version: "0.0.0" }),
+  };
+  for (const [what, changed] of Object.entries(refused)) {
+    const tarball = pack(
+      `zeroae-zae-tunnel-${declaredVersion}.tgz`,
+      JSON.parse(JSON.stringify(changed)),
+    );
+    const result = check(tarball);
+    assert.equal(result.status, 1, `${what}: ${result.stdout}`);
+    assert.match(result.stdout, /^::error::.*zeroae-zae-tunnel-/m, what);
+  }
+  // A file that tells a reader to install from GitHub's registry.
+  const told = check(
+    pack(
+      `zeroae-zae-tunnel-${declaredVersion}.tgz`,
+      manifest("zae-tunnel"),
+      `@zeroae:registry=${github}\n`,
+    ),
+  );
+  assert.equal(told.status, 1, told.stdout);
+  assert.match(told.stdout, /^::error::.*README\.md.*npm\.pkg\.github\.com/m);
+  // A tarball whose name is not the one the release publishes it by.
+  const misnamed = check(
+    pack(
+      `zeroae-zae-tunnel-cdk-${declaredVersion}.tgz`,
+      manifest("zae-tunnel"),
+    ),
+  );
+  assert.equal(misnamed.status, 1, misnamed.stdout);
+  // Each problem is told, and only the bad tarball's.
+  const both = check(
+    fine,
+    pack(
+      "zeroae-zae-tunnel-cdk-0.0.0.tgz",
+      manifest("zae-tunnel-cdk", {
+        version: "0.0.0",
+        publishConfig: undefined,
+      }),
+    ),
+  );
+  assert.equal(both.status, 1);
+  assert.equal(both.stdout.match(/^::error::/gm)?.length, 2, both.stdout);
+  assert.doesNotMatch(both.stdout, new RegExp(fine.replaceAll(".", "\\.")));
+  assert.notEqual(check().status, 0);
 });
 
 test("a pre-release is marked as one on its GitHub release and on the public npm registry", (t) => {

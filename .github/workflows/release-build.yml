@@ -4,7 +4,8 @@ name: Release build
 # Python wheel for each platform (scripts/ci/release-program.sh), the Python package's
 # source distribution, the two npm packages, and the assembly of both deployments from
 # the same build of the broker's Lambda. The wheels and the source distribution are
-# checked as PyPI would take them (scripts/ci/check-python-dist.sh). The
+# checked as PyPI would take them (scripts/ci/check-python-dist.sh), and the npm tarballs
+# as the public npm registry will (scripts/ci/check-npm-tarballs.mjs). The
 # release calls it with every platform (release.yml), and every pull request does too,
 # as a dry run (checks.yml).
 on:
@@ -114,6 +115,7 @@ jobs:
       - run: pnpm --filter '@zeroae/zae-tunnel-infra...' run build
       - run: pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet
       - run: pnpm --filter @zeroae/zae-tunnel --filter @zeroae/zae-tunnel-cdk pack --pack-destination "$RUNNER_TEMP/npm"
+      - run: node scripts/ci/check-npm-tarballs.mjs "$RUNNER_TEMP"/npm/*.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.call }}-npm
