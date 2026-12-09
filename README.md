@@ -10,6 +10,37 @@ Every session is encrypted between the client and the device's agent, so AWS's s
 
 The solid lines carry a tunnel's traffic, encrypted between the client and the agent, which passes each stream on, in plain, to a service on the device's `127.0.0.1`. The dashed lines carry sign-in and grants: the client signs its person in with the broker and asks it for a session, and the agent checks the broker's grant before it passes a stream on.
 
+## Install
+
+A release publishes every part at one version, each to the registry of its language. The program, which is the command line at both ends, comes from crates.io, with Rust 1.99 or later:
+
+```sh
+cargo install zae-tunnel --locked
+```
+
+A release also puts the program's binary for each platform it is built for on its GitHub release, for a machine with no Rust: [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/#install) says how to install it from there.
+
+The client for Node and a page comes from the public npm registry, with no token, and the client for Python from PyPI:
+
+```sh
+npm install @zeroae/zae-tunnel
+pip install zae-tunnel
+```
+
+The client for Rust comes from crates.io, at the release's version, `X.Y.Z`, in your `Cargo.toml`:
+
+```toml
+zae-tunnel-client = "X.Y.Z"
+```
+
+The construct that deploys a broker in your AWS account comes from the public npm registry:
+
+```sh
+npm install @zeroae/zae-tunnel-cdk
+```
+
+A pre-release is one on every registry, so a plain install never takes it. [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/#install) and [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) say how to install one, and, since no release has been made yet, how to build each part from a checkout until one is.
+
 ## Where to start
 
 The handbook has a page for each task. Its addresses are the site's, which GitHub Pages serves: one handbook for each release, and `main`'s as `dev`. An address with no version opens the newest stable release's, or `main`'s until the first stable release.

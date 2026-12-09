@@ -438,6 +438,37 @@ test("every page installs the Python package from PyPI by the name its pyproject
   }
 });
 
+test("the README installs what a release publishes from its registry, by the names the manifests have: the program and the Rust client from crates.io, the npm packages from the public npm registry and the Python package from PyPI (#257, decision 25)", () => {
+  const crate = (path) =>
+    /^\[package\]\nname = "([^"]+)"$/m.exec(read(path))?.[1];
+  const program = crate("crates/zae-tunnel/Cargo.toml");
+  const client = crate("crates/zae-tunnel-client/Cargo.toml");
+  const npm = ["zae-tunnel", "zae-tunnel-cdk"].map(
+    (name) => JSON.parse(read(`packages/${name}/package.json`)).name,
+  );
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+
+  const install = section("README.md", "Install");
+  const lines = blocks(install).flatMap((block) =>
+    block.lines.map((line) => `${block.language}: ${line.trim()}`),
+  );
+  for (const wanted of [
+    `sh: cargo install ${program} --locked`,
+    `toml: ${client} = "X.Y.Z"`,
+    ...npm.map((name) => `sh: npm install ${name}`),
+    `sh: pip install ${python}`,
+  ])
+    assert.ok(lines.includes(wanted), `the README does not show ${wanted}`);
+  // And where to read on, for the binaries, a pre-release and the clients' other ways.
+  for (const page of ["command-line/#install", "client/#install"])
+    assert.ok(
+      install.includes(`(https://zeroae.github.io/zae-tunnel/${page})`),
+      `the README's install does not link to ${page}`,
+    );
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
