@@ -584,25 +584,31 @@ test("the developer page says what each registry shows of where a release's pack
     page.indexOf("\n## Release\n"),
     page.indexOf("\n### Finish a release that stopped partway\n"),
   );
-  const shows = release.slice(
-    release.indexOf("Each registry then shows"),
-    release.indexOf("\n7. "),
-  );
-  assert.match(shows, /\*\*crates\.io\*\*[^\n]*`trustpub_data`/);
+  // Each registry's bullet, under the step that publishes to it.
+  const bullet = (name) =>
+    new RegExp(`^ *- \\*\\*${name}\\*\\*, the job [^\\n]*`, "m").exec(
+      release,
+    )?.[0] ?? "";
   assert.match(
-    shows,
-    /\*\*The public npm registry\*\*[^\n]*provenance[^\n]*`npm audit signatures`/,
+    bullet("crates\\.io"),
+    /shows where it was built[^\n]*`trustpub_data`/,
   );
-  const pypi = /\*\*PyPI\*\*[^\n]*/.exec(shows)?.[0] ?? "";
+  assert.match(
+    bullet("The public npm registry"),
+    /shows where it was built[^\n]*provenance[^\n]*`npm audit signatures`/,
+  );
+  const pypi = bullet("PyPI");
   assert.ok(
     pypi.includes(
       `https://pypi.org/integrity/${python}/<version>/<file>/provenance`,
     ),
     `the developer page does not read ${python}'s attestations from PyPI's integrity API`,
   );
+  // What the attestation names, said after the job's own environment is.
+  const names = pypi.slice(pypi.indexOf("attestation names"));
   assert.ok(
-    pypi.includes("`release.yml`") &&
-      pypi.includes(`the environment \`${jobs.pypi.environment}\``),
+    names.includes("`release.yml`") &&
+      names.includes(`the environment \`${jobs.pypi.environment}\``),
     "the developer page does not say what PyPI's attestation names",
   );
 });
