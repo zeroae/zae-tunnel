@@ -16,6 +16,14 @@ The words alone are no sign of the refusal. Every page carries, among the words 
 
 **Relied on by** `WRONG_PASSWORD` in `scripts/examples/sign-in.mjs`, which matches the `formError` on a 400, and by the stand-in for managed login, `managedLogin` in `scripts/examples.test.mjs`, which refuses in the same shape. A page that words it otherwise makes the refusal one that is not tried again, as every refusal was before #272.
 
+## After a refusal, the right password at the same address signs in
+
+A sign-in that the page refused can be tried again at the same authorization address, the one `zae-tunnel auth login` printed: the address loaded again, with none of the first attempt's cookies, gives a fresh form, and a post of the user's password there answers with the redirect to the command line's loopback address and a code, which signs the command line in. The refusal leaves nothing on the address that stops the next attempt.
+
+**Measured.** On 2026-12-09 from 20:29:35Z to 20:29:38Z, against the test deployment, by a script of the session's with the owner's leave for its one write, from commit 62e28d8 of #281: it set the password of `examples@example.invalid` once (`freshPassword`, `admin-set-user-password`), started `zae-tunnel auth login`, and signed in at its address through `withFreshPassword` and `signInOnPage`, the run's own path, whose first password was a wrong one. The page refused it as a wrong password, the sign-in was tried again with the user's password at the same address 2 seconds after the set, and the command line printed `Signed in to`; the script then signed out.
+
+**Relied on by** `withFreshPassword` in `scripts/examples/sign-in.mjs`, whose every attempt starts again from the address it was given.
+
 ## Not measured
 
 - What the page answers once the user's sign-ins have failed often enough for Cognito to lock it for a while: the page carries the words `passwordAttemptsExceeded` for it, and the run does not try again on it.
