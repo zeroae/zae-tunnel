@@ -342,10 +342,14 @@ function npm(state, args, files) {
       title: "Authenticate your account at",
       url: "https://www.npmjs.com/auth/cli/0b9c",
     };
+    // While it waits for the browser, npm draws a spinner on stderr, on the same
+    // terminal, and clears it before each line it writes (lib/utils/display.js,
+    // Progress), unless it is run with --no-progress.
+    const spinner = rest.includes("--no-progress") ? "" : "⠋\x1b[1G\x1b[0K";
     return ok(
-      `Press ENTER to open in the browser...\n${JSON.stringify(auth, null, 2)}\n` +
+      `Press ENTER to open in the browser...\n${spinner}${JSON.stringify(auth, null, 2)}\n` +
         state.npm[rest[1]].trust
-          .map((config) => `\n${JSON.stringify(config, null, 2)}`)
+          .map((config) => `\n${spinner}${JSON.stringify(config, null, 2)}`)
           .join("") +
         "\n",
     );
@@ -443,9 +447,10 @@ function gh(state, args, stdin) {
 
 /**
  * Runs a stage of the wizard against the stand-ins, with the maintainer's answers,
- * on a terminal unless `terminal` is false. The terminal is script(1)'s (util-linux:
- * the scripts' tests run on Linux, CLAUDE.md), which takes the answers on its
- * standard input and echoes none of them, so a token typed is not on screen.
+ * on a terminal unless `terminal` is false. The terminal is util-linux's script(1),
+ * so these tests run on Linux (docs/develop.md, "Building and testing"), and it
+ * takes the answers on its standard input and echoes none of them, so a token
+ * typed is not on screen.
  *
  * Each answer is typed once the wizard asks, as the maintainer types it: every
  * prompt of the wizard ends in a space and no newline. Typed ahead, an answer would
@@ -473,7 +478,17 @@ async function runWizard(
   const [program, args] = terminal
     ? [
         "script",
-        ["-qe", "-E", "never", "-c", `bash '${wizard}' ${stage}`, "/dev/null"],
+        [
+          "-qe",
+          "-E",
+          "never",
+          "-c",
+          // A maintainer's login shell need not be bash (fish, zsh), and
+          // util-linux's script runs its command through $SHELL: the wizard's is
+          // one that runs nothing, so a script(1) of its own that leans on it fails.
+          `SHELL=/bin/false bash '${wizard}' ${stage}`,
+          "/dev/null",
+        ],
       ]
     : ["bash", [wizard, stage]];
   const child = spawn(program, args, {
@@ -492,15 +507,27 @@ async function runWizard(
   let said = "";
   const typed = answers.map((answer) => `${answer}\n`);
   child.stdin.on("error", () => {});
-  const hear = (chunk) => {
-    said += chunk;
+  // A terminal's output can arrive cut anywhere, such as after a space inside the
+  // JSON a stand-in prints, so an answer waits until the wizard has said nothing
+  // more for a moment, as at a prompt.
+  let quiet;
+  const type = () => {
     if (!said.endsWith(" ") || child.stdin.writableEnded) return;
     if (typed.length) child.stdin.write(typed.shift());
     else child.stdin.end();
   };
+  const hear = (chunk) => {
+    said += chunk;
+    clearTimeout(quiet);
+    quiet = setTimeout(type, 50);
+  };
   child.stdout.on("data", hear);
   child.stderr.on("data", hear);
+  // A wizard that waits for an answer it was not given fails the test, not hangs it.
+  const stuck = setTimeout(() => child.kill(), 60_000);
   const status = await new Promise((resolve) => child.on("close", resolve));
+  clearTimeout(quiet);
+  clearTimeout(stuck);
   return { status, said, home, temp };
 }
 

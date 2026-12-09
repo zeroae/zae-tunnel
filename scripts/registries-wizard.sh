@@ -206,8 +206,8 @@ finish() {
 #
 # Each stage reads what the registries and GitHub show first, does only what is
 # missing, and ends by saying what is still missing. It needs bash, curl, jq,
-# cargo, npm and gh, signed in to GitHub as someone who can administer the
-# repository. Exit 0: nothing is missing; 1: something is; 2: a read or a step
+# cargo, npm, gh and script(1), signed in to GitHub as someone who can administer
+# the repository. Exit 0: nothing is missing; 1: something is; 2: a read or a step
 # failed; 3: a name is held by someone else.
 #
 # Run it on a terminal: npm asks for its second factor, a passkey through its web
@@ -778,7 +778,10 @@ report() {
 npm_trusts_us() {
   local log
   log="$WORK/trust-${1//\//-}.log"
-  on_terminal "$log" npm trust list "$1" --json --registry "$NPM_REGISTRY/" || return 1
+  # --no-progress: on a terminal npm draws a spinner while it waits for the
+  # browser, and clears it with escape codes at the start of each line it writes
+  # (npm 11.21.3, lib/utils/display.js, Progress), which no "{" line would match.
+  on_terminal "$log" npm trust list "$1" --json --no-progress --registry "$NPM_REGISTRY/" || return 1
   # The log is what the terminal showed, with lines ending in CR: npm's prompt to
   # open the browser and the address as JSON (npm 11.21.3, lib/utils/open-url.js),
   # then the objects, each a "{" line to a "}" line.
@@ -790,12 +793,15 @@ npm_trusts_us() {
 
 # on_terminal LOG COMMAND... runs the command on a pseudo-terminal of script(1),
 # which shows the maintainer its output and keeps a copy in LOG. util-linux's
-# script, on Linux, takes the command as one line; BSD's, on macOS, as words.
+# script, on Linux, takes the command as one line and runs it with $SHELL -c
+# (script(1), -c), so SHELL is this bash, which reads the line as it was quoted
+# here and no startup file of the maintainer's own shell; BSD's, on macOS, takes
+# the command as words.
 on_terminal() {
   local log="$1"
   shift
   if [[ "$(uname -s)" == Linux ]]; then
-    script -q -e -c "$(printf '%q ' "$@")" "$log"
+    SHELL="$BASH" script -q -e -c "$(printf '%q ' "$@")" "$log"
   else
     script -q "$log" "$@"
   fi

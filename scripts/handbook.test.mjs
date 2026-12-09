@@ -763,7 +763,7 @@ const codeSpans = (text) => {
     while (text[end] === "`") end += 1;
     return end - at;
   };
-  for (let at = 0; at < text.length;) {
+  for (let at = 0; at < text.length; ) {
     if (text[at] === "\\") {
       at += 2;
       continue;
@@ -774,7 +774,7 @@ const codeSpans = (text) => {
     }
     const opening = run(at);
     let close = -1;
-    for (let next = at + opening; next < text.length;) {
+    for (let next = at + opening; next < text.length; ) {
       if (/^\n[ \t]*\n/.test(text.slice(next, next + 80))) break;
       if (text[next] !== "`") {
         next += 1;
