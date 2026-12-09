@@ -58,6 +58,15 @@ if (program === "cargo" && args[0] === "publish") {
   read(manifest); read(join(dirname(manifest), "README.md")); read(join(dirname(manifest), "src/lib.rs"));
 }
 if (program === "npm" && args[0] === "publish") { read("package.json"); read("README.md"); }
+// npm asks for the second factor on these calls (#274: npm's debug logs gave
+// 401 EOTP for trust and access, and #266 for publish), and asks only when both
+// stdin and stdout are terminals: off one, it fails with EOTP (npm 11.21.3,
+// lib/utils/auth.js, otplease).
+if (program === "npm" && ["publish", "trust", "access"].includes(args[0])
+    && !(process.stdin.isTTY && process.stdout.isTTY)) {
+  process.stderr.write("npm error code EOTP\\nnpm error This operation requires a one-time password from your authenticator.\\n");
+  process.exit(1);
+}
 const stdin = args.includes("--input") ? readFileSync(0, "utf8") : "";
 (async () => {
   const answer = await fetch(process.env.STAND_IN + "/run", {
@@ -325,11 +334,20 @@ function npm(state, args, files) {
     return ok();
   }
   if (command === "trust" && rest[0] === "list") {
-    // One object for each, as npm 11.21.3's trust list --json prints them.
+    // On a terminal, npm 11.21.3 asks the maintainer to open the browser for the
+    // second factor, prints where as JSON once they press Enter, then one object
+    // for each trusted publisher (lib/utils/open-url.js, lib/utils/display.js,
+    // lib/trust-cmd.js).
+    const auth = {
+      title: "Authenticate your account at",
+      url: "https://www.npmjs.com/auth/cli/0b9c",
+    };
     return ok(
-      state.npm[rest[1]].trust
-        .map((config) => `\n${JSON.stringify(config, null, 2)}`)
-        .join("") + "\n",
+      `Press ENTER to open in the browser...\n${JSON.stringify(auth, null, 2)}\n` +
+        state.npm[rest[1]].trust
+          .map((config) => `\n${JSON.stringify(config, null, 2)}`)
+          .join("") +
+        "\n",
     );
   }
   if (command === "trust" && rest[0] === "github") {
@@ -423,8 +441,24 @@ function gh(state, args, stdin) {
   );
 }
 
-/** Runs a stage of the wizard against the stand-ins, with the maintainer's answers. */
-async function runWizard(t, state, stage, answers, env = {}) {
+/**
+ * Runs a stage of the wizard against the stand-ins, with the maintainer's answers,
+ * on a terminal unless `terminal` is false. The terminal is script(1)'s (util-linux:
+ * the scripts' tests run on Linux, CLAUDE.md), which takes the answers on its
+ * standard input and echoes none of them, so a token typed is not on screen.
+ *
+ * Each answer is typed once the wizard asks, as the maintainer types it: every
+ * prompt of the wizard ends in a space and no newline. Typed ahead, an answer would
+ * go to whatever reads the terminal first, such as the script(1) the wizard runs
+ * npm under (npm_trusts_us).
+ */
+async function runWizard(
+  t,
+  state,
+  stage,
+  answers,
+  { terminal = true, env = {} } = {},
+) {
   const server = await serve(state);
   t.after(server.close);
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-wizard-"));
@@ -436,7 +470,13 @@ async function runWizard(t, state, stage, answers, env = {}) {
   writeFileSync(join(bin, "stand-in"), STAND_IN, { mode: 0o755 });
   for (const program of ["cargo", "npm", "gh", "wslview"])
     symlinkSync(join(bin, "stand-in"), join(bin, program));
-  const child = spawn("bash", [wizard, stage], {
+  const [program, args] = terminal
+    ? [
+        "script",
+        ["-qe", "-E", "never", "-c", `bash '${wizard}' ${stage}`, "/dev/null"],
+      ]
+    : ["bash", [wizard, stage]];
+  const child = spawn(program, args, {
     cwd: home,
     env: {
       PATH: `${bin}:${process.env.PATH}`,
@@ -446,19 +486,20 @@ async function runWizard(t, state, stage, answers, env = {}) {
       ZAE_WIZARD_CRATES_IO: `${server.url}/crates`,
       ZAE_WIZARD_NPM_REGISTRY: `${server.url}/npm`,
       ZAE_WIZARD_PYPI: `${server.url}/pypi`,
-      // The tests' stand-in for a terminal, which npm's second factor needs.
-      ZAE_WIZARD_TERMINAL: "1",
       ...env,
     },
   });
   let said = "";
-  child.stdout.on("data", (chunk) => {
+  const typed = answers.map((answer) => `${answer}\n`);
+  child.stdin.on("error", () => {});
+  const hear = (chunk) => {
     said += chunk;
-  });
-  child.stderr.on("data", (chunk) => {
-    said += chunk;
-  });
-  child.stdin.end(answers.map((answer) => `${answer}\n`).join(""));
+    if (!said.endsWith(" ") || child.stdin.writableEnded) return;
+    if (typed.length) child.stdin.write(typed.shift());
+    else child.stdin.end();
+  };
+  child.stdout.on("data", hear);
+  child.stderr.on("data", hear);
   const status = await new Promise((resolve) => child.on("close", resolve));
   return { status, said, home, temp };
 }
@@ -724,7 +765,7 @@ test("crates.io's limit on new crates makes the wizard wait, and it holds every 
   // Ten minutes become 300 ms, and the wizard's wait 0.4 s.
   const state = aWorld({ newCrates: 5, refillMs: 300 });
   const { status, said } = await runWizard(t, state, "hold-names", STAGE_ONE, {
-    ZAE_WIZARD_NEW_CRATE_WAIT: "0.4",
+    env: { ZAE_WIZARD_NEW_CRATE_WAIT: "0.4" },
   });
 
   assert.equal(status, 0, said);
@@ -744,7 +785,7 @@ const STAGE_TWO = ["", "", "y", ""];
 test("stage two sets each npm package's trusted publisher and refuses tokens, and says the two days", async (t) => {
   const state = aWorld();
   state.npm = heldPackages();
-  const { status, said } = await runWizard(
+  const { status, said, temp } = await runWizard(
     t,
     state,
     "before-first-release",
@@ -753,6 +794,8 @@ test("stage two sets each npm package's trusted publisher and refuses tokens, an
 
   assert.equal(status, 0, said);
   assert.match(said, /within 2 days/);
+  // The wizard's folder, which holds the logs of npm's terminal, goes when it ends.
+  assert.deepEqual(readdirSync(temp), [], "the wizard left its folder behind");
   for (const name of PACKAGES) {
     assert.deepEqual(
       state.npm[name].trust.map(
@@ -941,7 +984,7 @@ test("off a terminal, a stage that signs in to npm stops before it changes anyth
   // npm publish fails with EOTP.
   const one = aWorld();
   const first = await runWizard(t, one, "hold-names", STAGE_ONE, {
-    ZAE_WIZARD_TERMINAL: "",
+    terminal: false,
   });
   assert.equal(first.status, 2, first.said);
   assert.match(first.said, /on a terminal/);
@@ -966,9 +1009,7 @@ test("off a terminal, a stage that signs in to npm stops before it changes anyth
     two,
     "before-first-release",
     ["", "", "y"],
-    {
-      ZAE_WIZARD_TERMINAL: "",
-    },
+    { terminal: false },
   );
   assert.equal(second.status, 2, second.said);
   assert.match(second.said, /on a terminal/);
