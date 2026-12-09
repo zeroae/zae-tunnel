@@ -529,6 +529,19 @@ test("no page of the handbook, no entry page and not SECURITY.md says that no re
   assert.deepEqual(found, []);
 });
 
+test("SECURITY.md says which release gets fixes, now that one exists, and where the releases are listed (#279)", () => {
+  const supported = read("SECURITY.md")
+    .split(/^## /m)
+    .find((section) => section.startsWith("What is supported\n"));
+  assert.ok(supported, "SECURITY.md has no section What is supported");
+  for (const said of [
+    /The newest release gets fixes: a fix goes to `main` and comes out in the next release/,
+    /an older release gets none/,
+    /\(https:\/\/github\.com\/zeroae\/zae-tunnel\/releases\)/,
+  ])
+    assert.match(supported, said);
+});
+
 test("the tested-platforms page says which list of the examples a release runs on which system, as release.yml calls them (#279)", () => {
   const calls = Object.values(parse(read(".github/workflows/release.yml")).jobs)
     .filter((job) => job.uses === "./.github/workflows/examples.yml")
