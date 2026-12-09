@@ -557,6 +557,14 @@ test("the tested-platforms page says which list of the examples a release runs o
         : [[system, list]],
     );
   assert.ok(calls.length, "a release runs none of the examples");
+  // The reading of `all` above holds while examples.yml gives the full list to Linux alone.
+  const examples = parse(read(".github/workflows/examples.yml")).jobs;
+  for (const job of ["build", "run"])
+    assert.match(
+      String(examples[job].env?.LIST),
+      /^\$\{\{ matrix\.system == 'linux' && \([^)]*\) && 'full' \|\| 'subset' \}\}$/,
+      `examples.yml's ${job} no longer gives the full list to Linux alone`,
+    );
   const page = section("docs/reference/support.md", "Platforms");
   assert.match(page, /`\.github\/workflows\/release\.yml`/);
   // The systems a sentence names after "their full list on" and "their short subset on".
