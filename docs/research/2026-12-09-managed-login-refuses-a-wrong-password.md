@@ -1,0 +1,21 @@
+# How managed login refuses a wrong password, measured
+
+What Cognito's managed login page answers when a sign-in's password is not the user's, for ticket #272: a run of the examples sets its test user's password just before each sign-in, and tries again with a fresh one when the page refuses it because another run of the same system set its own in between (`withFreshPassword` in `scripts/examples/sign-in.mjs`). The run tells that refusal from any other by what this note records. Measured AWS behaviour goes in `docs/research/2026-12-04-aws-session-behaviour.md`, or in a dated note beside it; this one is about Cognito, not sessions.
+
+## The post answers 400, and the page's data names the form's error
+
+The sign-in form's post (`codeOnPage` in `scripts/examples/sign-in.mjs`) with a wrong password answers `400`, `text/html; charset=utf-8`, with the sign-in page again. In the page's data, the route's action holds the form's error: `"actionData":{"routes/login":{"formError":"Invalid input: Incorrect username or password.","errors":{},"defaultValues":{}}}`. The page shows the same words in its error alert.
+
+A user that does not exist draws the same answer: `400`, a page of the same length, and the same `formError`.
+
+The words alone are no sign of the refusal. Every page carries, among the words of each error it may show, `"invalidUserNameOrPassword":"Incorrect username or password."`, the refusal's among them; so does a page that refuses for any other reason.
+
+**Measured.** On 2026-12-09 from 19:00Z to 19:06Z, against the test deployment, `zae-tunnel-test` in `us-east-1`, with managed login's newer version, by a script of the session's that started `zae-tunnel auth login` (commit ffcba62 of #281) against the deployment's broker and posted the form as `codeOnPage` does. Three sign-in addresses: two posts of a wrong password for the user `examples@example.invalid` at one address, both refused alike, which also shows that a second load of the same address gives a fresh form; one wrong password for that user at another; one for `nobody-here@example.invalid`, a user the pool does not hold, at a third. The run read no page but these, signed nobody in and changed nothing.
+
+**Beyond AWS's documentation.** The developer guide's [managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html) pages describe the page to a person and say nothing of its status codes or the data it carries.
+
+**Relied on by** `WRONG_PASSWORD` in `scripts/examples/sign-in.mjs`, which matches the `formError` on a 400, and by the stand-in for managed login, `managedLogin` in `scripts/examples.test.mjs`, which refuses in the same shape. A page that words it otherwise makes the refusal one that is not tried again, as every refusal was before #272.
+
+## Not measured
+
+- What the page answers once the user's sign-ins have failed often enough for Cognito to lock it for a while: the page carries the words `passwordAttemptsExceeded` for it, and the run does not try again on it.

@@ -65,14 +65,19 @@ const body = async (request) => {
 /**
  * A stand-in for managed login, in the shape the test deployment's had on 2026-12-04,
  * and for the command line's loopback address, which keeps the codes it is given. The
- * user's password is `password`, or what it gives when it is a function, and a post
- * with another is refused with the page `refusal`.
+ * user's password is `password`, or what it gives when it is a function. A post with
+ * another is refused as the test deployment refused a wrong password on 2026-12-09
+ * (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md): a 400 whose page's data holds
+ * the form's error, `refusal`. Every page holds the words of each error the page may
+ * show, the wrong password's among them, as the real one's do.
  */
 async function managedLogin(
   t,
   password,
-  { refusal = "<p>Incorrect username or password.</p>" } = {},
+  { refusal = "Invalid input: Incorrect username or password." } = {},
 ) {
+  const page = (data) =>
+    `<html><script>window.__context = {"i18nStrings":{"errors":{"serviceErrors":{"invalidUserNameOrPassword":"Incorrect username or password."}}}${data}};</script>`;
   const current = typeof password === "function" ? password : () => password;
   const codes = [];
   const loopback = await serve(t, (request, response) => {
@@ -92,7 +97,7 @@ async function managedLogin(
     if (request.method === "GET" && path === "/login") {
       const action = `/login${query(request.url)}`.replaceAll("&", "&amp;");
       return response.end(
-        `<html><form method="post" action="${action}" id="primary-form" novalidate="">` +
+        `${page("")}<form method="post" action="${action}" id="primary-form" novalidate="">` +
           '<input type="hidden" name="csrf" value="a+b/c="/>' +
           '<input name="username" type="email" value=""/>' +
           '<input name="password" type="password" value=""/>' +
@@ -107,7 +112,14 @@ async function managedLogin(
         form.get("username") === "run@example.invalid" &&
         form.get("password") === current() &&
         new URL(request.url, "http://x").searchParams.get("state") === "s";
-      if (!fair) return response.end(refusal);
+      if (!fair) {
+        response.writeHead(400);
+        return response.end(
+          page(
+            `,"actionData":{"routes/login":{"formError":${JSON.stringify(refusal)},"errors":{},"defaultValues":{}}}`,
+          ),
+        );
+      }
       response.writeHead(302, {
         location: `${loopback}/callback?code=the-code&state=s`,
       });
@@ -150,7 +162,7 @@ test("a refused sign-in fails, and does not show the page's words", async (t) =>
     (error) =>
       error instanceof PasswordRefused &&
       String(error) ===
-        "Error: the sign-in was refused: the page answered 200, that the password is wrong",
+        "Error: the sign-in was refused: the page answered 400, that the password is wrong",
   );
   assert.deepEqual(codes, []);
 });
@@ -179,7 +191,7 @@ test("on the hosted page, a sign-in refused as the wrong password because anothe
 
   sets = 0;
   const other = await managedLogin(t, () => "never this run's", {
-    refusal: "<p>The sign-in failed for another reason.</p>",
+    refusal: "Invalid input: The sign-in failed for another reason.",
   });
 
   await assert.rejects(
@@ -189,7 +201,7 @@ test("on the hosted page, a sign-in refused as the wrong password because anothe
         signInOnPage(other.address, "run@example.invalid", password),
       { log: () => {} },
     ),
-    /^Error: the sign-in was refused: the page answered 200, not a redirect to this machine$/,
+    /^Error: the sign-in was refused: the page answered 400, not a redirect to this machine$/,
   );
   assert.equal(sets, 1);
   assert.deepEqual(other.codes, []);

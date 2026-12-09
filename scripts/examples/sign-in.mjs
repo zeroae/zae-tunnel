@@ -13,11 +13,14 @@ import { start } from "./parts.mjs";
 const PATIENCE = 30_000;
 
 /**
- * What the page says when the password is not the user's. The words are not measured on
- * the hosted page: one that words it otherwise makes the refusal one that is not tried
- * again (`withFreshPassword`), as every refusal was before.
+ * The form's error in the page's data when the password is not the user's, on a post
+ * that answers 400 (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md).
+ * The words alone are no sign: every page carries them among the errors it may show. A
+ * page that words it otherwise makes the refusal one that is not tried again
+ * (`withFreshPassword`).
  */
-const WRONG_PASSWORD = /Incorrect username or password\./;
+const WRONG_PASSWORD =
+  /"formError":"Invalid input: Incorrect username or password\."/;
 
 /**
  * Signs `username` in at `address`, the authorization request that the command line
@@ -92,9 +95,9 @@ export async function codeOnPage(address, username, password) {
     !loopback.includes(back.hostname)
   ) {
     // Not the page's text: it may hold the name that was tried.
-    if (posted.status === 200 && WRONG_PASSWORD.test(await posted.text())) {
+    if (posted.status === 400 && WRONG_PASSWORD.test(await posted.text())) {
       throw new PasswordRefused(
-        "the sign-in was refused: the page answered 200, that the password is wrong",
+        "the sign-in was refused: the page answered 400, that the password is wrong",
       );
     }
     throw new Error(
