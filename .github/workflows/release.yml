@@ -1,9 +1,9 @@
 name: Release
 
 # A `v*` tag releases everything at the one version that the root Cargo.toml declares
-# (#91; spec #51, decisions 77 and 78): the program's binaries and the Python wheels go to
-# the GitHub release, the two npm packages to GitHub Packages, and the crates to crates.io
-# (#257).
+# (#91; spec #51, decisions 77 and 78). The program's binaries and the Python wheels go
+# to the GitHub release, the two npm packages to the public npm registry, and the crates
+# to crates.io (#257).
 on:
   push:
     tags: ["v*"]
@@ -251,38 +251,46 @@ jobs:
             gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}" "$RUNNER_TEMP"/release/*
           fi
 
-  # The two npm packages, to GitHub Packages and no other registry, from the tarballs
-  # the build packed, with no install script run.
+  # The two npm packages, to the public npm registry and no other, from the tarballs the
+  # build packed, with no install script run. The release signs in as itself (ADR 0010):
+  # npm trusts this workflow in the environment `npm`, which only a `v*` tag enters, and
+  # takes the identity token in place of a token of its own; it makes the provenance
+  # statement by itself. On GitHub's own runner, since npm takes no other. After the
+  # GitHub release, so that what can still stop a release has passed (#257, decision 18).
   npm:
-    needs: [version, deploy]
+    needs: [version, deploy, github-release]
+    environment: npm
     permissions:
-      contents: read
-      packages: write
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          registry-url: https://npm.pkg.github.com
-          scope: "@zeroae"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-npm
           path: ${{ runner.temp }}/npm
       # npm refuses a pre-release with no tag of its own, and `latest` stays on the newest
-      # release that is not one.
+      # release that is not one. npm signs in with the identity token from 11.5.1 on
+      # (https://docs.npmjs.com/trusted-publishers), and an older one would ask for a token.
       - env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          TRUSTED_NPM: 11.5.1
         run: |
+          have="$(npm --version)"
+          if ! printf '%s\n' "$TRUSTED_NPM" "$have" | sort --version-sort --check=quiet; then
+            echo "::error::npm $have is older than $TRUSTED_NPM, the first that publishes as the release itself."
+            exit 1
+          fi
           dist_tag=()
           if [[ "$VERSION" == *-* ]]; then dist_tag=(--tag next); fi
           # Run again after the second failed, the first is there, and a registry refuses
           # a version twice (scripts/repository.test.mjs runs this step again with stand-ins).
-          published() { [[ "$(npm view "@zeroae/$1@$VERSION" version --registry https://npm.pkg.github.com 2>/dev/null)" == "$VERSION" ]]; }
-          published zae-tunnel || npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
-          published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://npm.pkg.github.com "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
+          published() { [[ "$(npm view "@zeroae/$1@$VERSION" version --registry https://registry.npmjs.org 2>/dev/null)" == "$VERSION" ]]; }
+          published zae-tunnel || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
+          published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
 
   # The twelve crates, to crates.io, signed in as the release itself with the identity
   # GitHub gives this job in the environment crates.io, which lets in v* tags alone; no
@@ -328,7 +336,16 @@ jobs:
   # repository is public.
   handbook:
     needs:
-      [version, checks, build, examples-macos, deploy, github-release, npm, crates-io]
+      [
+        version,
+        checks,
+        build,
+        examples-macos,
+        deploy,
+        github-release,
+        npm,
+        crates-io,
+      ]
     uses: ./.github/workflows/handbook.yml
     permissions:
       contents: write

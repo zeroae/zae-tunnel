@@ -15,17 +15,18 @@ Every piece of Rust, JavaScript, Python and HTML on this page is from an example
 
 ## Install
 
-A release publishes the Rust client to crates.io, and the others to no public registry yet: neither the public npm registry nor PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
+A release publishes the Rust crate to crates.io and the npm package to the public npm registry. The Python package is on no public registry yet: not on PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
 
-**Node and a page.** The npm package is published to GitHub Packages. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope `read:packages`, of any GitHub account. Put the registry line and the token in the `.npmrc` of your project, with the token in an environment variable rather than in the file:
-
-```ini
-@zeroae:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+**Node and a page.** Install the package from the public npm registry, which asks for no token and no `.npmrc`:
 
 ```sh
 npm install @zeroae/zae-tunnel
+```
+
+A pre-release is under the tag `next`, which a plain install never takes. Install one by the tag, or by its version:
+
+```sh
+npm install @zeroae/zae-tunnel@next
 ```
 
 It needs Node 22.4 or later. A bundler takes the browser build for a page by itself, from the package's `browser` export. A page with no bundler serves the package's `dist` beside it and maps the name to it:
