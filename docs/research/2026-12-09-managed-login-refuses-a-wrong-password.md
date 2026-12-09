@@ -22,7 +22,17 @@ A sign-in that the page refused can be tried again at the same authorization add
 
 **Measured.** On 2026-12-09 from 20:29:35Z to 20:29:38Z, against the test deployment, by a script of the session's with the owner's leave for its one write, from commit 62e28d8 of #281: it set the password of `examples@example.invalid` once (`freshPassword`, `admin-set-user-password`), started `zae-tunnel auth login`, and signed in at its address through `withFreshPassword` and `signInOnPage`, the run's own path, whose first password was a wrong one. The page refused it as a wrong password, the sign-in was tried again with the user's password at the same address 2 seconds after the set, and the command line printed `Signed in to`; the script then signed out.
 
+The address measured is the command line's. The browser example's page hands `codeOnPage` an authorization request of the same form, to the same pool's `/oauth2/authorize`, with a state and a PKCE challenge of its own: a retry at it is not measured, and one it refuses is no wrong password, so the run fails at once, as before #272.
+
 **Relied on by** `withFreshPassword` in `scripts/examples/sign-in.mjs`, whose every attempt starts again from the address it was given.
+
+## A password takes effect at once
+
+A post of a password made the moment `admin-set-user-password` returned signs in: the set takes effect before the next request, with no wait. `codeOnPage` sets the password once the form is loaded and posts it straight after (`withFreshPassword`).
+
+**Measured.** On 2026-12-09 from 20:41:14Z to 20:41:22Z, against the test deployment, by a script of the session's with the owner's leave for its three writes, from commit 834a3e9 of #281: three times, a fresh `zae-tunnel auth login`, and `signInOnPage` at its address with a setter that set the password of `examples@example.invalid` (`freshPassword`), with no retry. Each post went out as the set returned, its answer came 438 to 509 ms later, each was the redirect with a code, and each command line printed `Signed in to`; the script signed each out.
+
+**Relied on by** `codeOnPage` in `scripts/examples/sign-in.mjs`, which posts with no wait after its setter returns.
 
 ## Not measured
 
