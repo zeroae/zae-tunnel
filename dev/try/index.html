@@ -957,7 +957,7 @@
 <ul>
 <li>An AWS account and a region in it where you may deploy with CDK, and AWS's command line, <code>aws</code>, signed in to that account.</li>
 <li>Node 22.18 or later, with <code>npm</code>, for the CDK app, which is written in TypeScript and run by Node as it is.</li>
-<li>A checkout of the repository, with <code>git</code>, the Rust toolchain by <code>rustup</code>, and, anywhere but on arm64 Linux, <code>clang</code>. No release has been made yet, so the program and the construct are built from the checkout.</li>
+<li>On your own machine and on the device, Rust 1.99 or later by <code>rustup</code>, to install the program from crates.io, or the program's binary from the GitHub release in its place.</li>
 <li>A browser on your own machine, for signing in. The device needs no browser and no sign-in.</li>
 <li><code>python3</code> on the device, for the web server, and <code>curl</code> on your own machine.</li>
 </ul>
@@ -965,14 +965,10 @@
 <p><img alt="A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online." src="../assets/diagrams/registration.svg#gh-light-mode-only" /><img alt="A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online." src="../assets/diagrams/registration-dark.svg#gh-dark-mode-only" /></p>
 <p>The owner makes a tunnel at the broker, signed in, and gets a <strong>registration code</strong> for it: a one-use code that registers that tunnel on a device and signs nobody in. The code is what lets the device in, so the device needs no AWS credentials and no sign-in of its own, and the owner never gives it either. It is a secret while it holds, 10 minutes by default: carry it to the device as you would a password. Once the device is registered, its agent runs the tunnel, and a client reaches the tunnel's services through AWS's session service.</p>
 <h2 id="before-you-start-the-program">Before you start: the program<a class="headerlink" href="#before-you-start-the-program" title="Permanent link">&para;</a></h2>
-<p>Get a checkout, and work from its root until the deployment is up:</p>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/zeroae/zae-tunnel
-<span class="nb">cd</span><span class="w"> </span>zae-tunnel
-</code></pre></div>
-<p>Install the program as <a href="../command-line/#install">Use the command line</a> says, on your own machine and on the device: until a release is made, it is built from a checkout, so a device that is another machine takes a checkout of its own, as above. Then check it on each:</p>
+<p>Install the program as <a href="../command-line/#install">Use the command line</a> says, on your own machine and on the device: from crates.io with <code>cargo</code>, or the binary of the GitHub release for the machine's platform. Then check it on each:</p>
 <div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>--version
 </code></pre></div>
-<p><strong>If it fails:</strong> <code>cargo</code> takes the toolchain that <code>rust-toolchain.toml</code> names, and installs it the first time; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find <code>zae-tunnel</code> afterwards needs <code>~/.cargo/bin</code> on its <code>PATH</code>.</p>
+<p><strong>If it fails:</strong> where <code>cargo install</code> says that your Rust is too old, run <code>rustup update</code>; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find <code>zae-tunnel</code> afterwards needs <code>~/.cargo/bin</code> on its <code>PATH</code>, or the folder you put the binary in.</p>
 <h2 id="1-deploy-a-broker">1. Deploy a broker<a class="headerlink" href="#1-deploy-a-broker" title="Permanent link">&para;</a></h2>
 <p>A deployment is made by the CDK construct <code>Broker</code>, in a CDK app of your own. Make the app in a folder of its own, <code>~/zae-tunnel-try</code> here, with the two libraries the construct is built on and CDK's command line:</p>
 <div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>~/zae-tunnel-try
@@ -988,13 +984,7 @@ npm<span class="w"> </span>install<span class="w"> </span>aws-cdk-lib<span class
 <p>A pre-release is under the tag <code>next</code>, which a plain install never takes:</p>
 <div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@zeroae/zae-tunnel-cdk@next
 </code></pre></div>
-<p>No release has been made yet, so until one is, pack the construct from the checkout into the app's folder, from the checkout's root, and install it from there:</p>
-<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>pnpm@12.25.1<span class="w"> </span>install<span class="w"> </span>--frozen-lockfile
-npx<span class="w"> </span>pnpm@12.25.1<span class="w"> </span>--filter<span class="w"> </span>@zeroae/zae-tunnel-cdk<span class="w"> </span>pack<span class="w"> </span>--pack-destination<span class="w"> </span>~/zae-tunnel-try
-<span class="nb">cd</span><span class="w"> </span>~/zae-tunnel-try
-npm<span class="w"> </span>install<span class="w"> </span>./zeroae-zae-tunnel-cdk-0.1.0.tgz
-</code></pre></div>
-<p>Packing builds the broker's Lambda, which takes a minute or more the first time, and writes <code>zeroae-zae-tunnel-cdk-0.1.0.tgz</code>: the version in its name is the one the root <code>Cargo.toml</code> declares.</p>
+<p>The construct holds the broker's Lambda, built, so the app builds nothing of zae-tunnel.</p>
 <p>Write the app as <code>app.ts</code> in that folder, with your region in place of <code>us-east-1</code>:</p>
 <div class="highlight"><span class="filename">examples/cdk/try.ts</span><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">Broker</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@zeroae/zae-tunnel-cdk"</span><span class="p">;</span>
 <span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">App</span><span class="p">,</span><span class="w"> </span><span class="nx">CfnOutput</span><span class="p">,</span><span class="w"> </span><span class="nx">Stack</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"aws-cdk-lib"</span><span class="p">;</span>
@@ -1020,7 +1010,6 @@ zae-tunnel-try.BrokerUrl = https://abcde12345.execute-api.us-east-1.amazonaws.co
 <p>That URL is the one value you give the program. The steps below call it <code>&lt;the broker's URL&gt;</code>, and its host, <code>abcde12345.execute-api.us-east-1.amazonaws.com</code> here, begins the full name of each of its tunnels.</p>
 <p><strong>If it fails:</strong></p>
 <ul>
-<li><code>pnpm</code> stops before it builds: run it from the checkout's root. A build of the Lambda that stops on <code>clang</code> needs it installed.</li>
 <li><code>cdk</code> says that the environment has not been bootstrapped: run <code>npx cdk bootstrap</code>, in the same account and region.</li>
 <li><code>cdk bootstrap</code> was refused, and <code>CDKToolkit</code> is left as <code>UPDATE_ROLLBACK_FAILED</code>: finish its rollback, which leaves the resource it names as it was, with your region in place of <code>us-east-1</code>, as <code>aws cloudformation continue-update-rollback --region us-east-1 --stack-name CDKToolkit --resources-to-skip &lt;the resource it names&gt;</code>. The stack is then as it was before, and <code>cdk deploy</code> uses it.</li>
 <li><code>cdk</code> cannot find credentials, or they have expired: sign in to AWS again, as you do for <code>aws</code>.</li>
@@ -1138,7 +1127,7 @@ aws<span class="w"> </span>ssm<span class="w"> </span>deregister-managed-instanc
 </code></pre></div>
 <ul>
 <li><strong>CDK's own stack, <code>CDKToolkit</code></strong>, from <code>cdk bootstrap</code>, with its bucket, which holds the Lambda's package. Keep it where anything else in the account and region is deployed with CDK. To remove it, delete the stack in CloudFormation; the stack keeps its bucket, so empty and delete the bucket after.</li>
-<li><strong>On your machines</strong>, the program and its configuration folder (<a href="../reference/config/#the-configuration-folder">Reference: configuration</a>), the app's folder <code>~/zae-tunnel-try</code>, the web server's folder <code>~/zae-tunnel-hello</code>, and the checkout. <code>cargo uninstall zae-tunnel</code> removes the program.</li>
+<li><strong>On your machines</strong>, the program and its configuration folder (<a href="../reference/config/#the-configuration-folder">Reference: configuration</a>), the app's folder <code>~/zae-tunnel-try</code>, and the web server's folder <code>~/zae-tunnel-hello</code>. <code>cargo uninstall zae-tunnel</code> removes the program, where <code>cargo</code> installed it.</li>
 </ul>
 <p><a href="../operate/">Self-host and operate</a> is the page for a deployment you keep, and <a href="../command-line/">Use the command line</a> for the commands day to day.</p>
 

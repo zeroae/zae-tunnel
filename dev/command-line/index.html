@@ -1069,7 +1069,7 @@ tar<span class="w"> </span>-xzf<span class="w"> </span>zae-tunnel-0.1.0-x86_64-u
 <p>Put the program on your <code>PATH</code> as <code>zae-tunnel</code> (<code>zae-tunnel.exe</code> on Windows), and check it:</p>
 <div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>--version
 </code></pre></div>
-<p>No release has been made yet (<a href="https://github.com/zeroae/zae-tunnel/issues/91">#91</a>). Until one is, build the program from a checkout, with the Rust toolchain that <code>rust-toolchain.toml</code> names:</p>
+<p>A change on <code>main</code> that no release has yet is built from a checkout, with the Rust toolchain that <code>rust-toolchain.toml</code> names, from the checkout's root:</p>
 <div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>--locked<span class="w"> </span>--path<span class="w"> </span>crates/zae-tunnel
 </code></pre></div>
 <p>The same program is installed at both ends. A device needs no AWS credentials and no sign-in; it needs to reach AWS's session service and its broker over HTTPS.</p>

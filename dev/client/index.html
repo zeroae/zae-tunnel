@@ -919,7 +919,7 @@
 <div class="highlight"><pre><span></span><code><span class="n">zae-tunnel-client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"X.Y.Z"</span>
 </code></pre></div>
 <p>where <code>X.Y.Z</code> is the release's version. Each crate of a release asks for the others at exactly that version, so Cargo builds the client only with the parts it was tested with. Cargo takes a pre-release only when it is named, as <code>zae-tunnel-client = "0.2.0-rc.1"</code>.</p>
-<p>No release has been made yet (<a href="https://github.com/zeroae/zae-tunnel/issues/91">#91</a>), so none of the above is there to install. Until one is, take each client from a checkout, built as <a href="../develop/">Develop and release</a> says:</p>
+<p>A change on <code>main</code> that no release has yet is taken from a checkout, built as <a href="../develop/">Develop and release</a> says:</p>
 <ul>
 <li>Rust: the crate by its path, <code>zae-tunnel-client = { path = "&lt;checkout&gt;/crates/zae-tunnel-client" }</code>.</li>
 <li>Node and a page: <code>pnpm build</code> in the checkout, then <code>npm install &lt;checkout&gt;/packages/zae-tunnel</code> in your project.</li>
