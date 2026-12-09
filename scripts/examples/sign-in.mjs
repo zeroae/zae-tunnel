@@ -13,8 +13,19 @@ import { start } from "./parts.mjs";
 const PATIENCE = 30_000;
 
 /**
+ * The form's error in the page's data when the password is not the user's, on a post
+ * that answers 400 (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md).
+ * The words alone are no sign: every page carries them among the errors it may show. A
+ * page that words it otherwise makes the refusal one that is not tried again
+ * (`withFreshPassword`).
+ */
+const WRONG_PASSWORD =
+  /"formError":"Invalid input: Incorrect username or password\."/;
+
+/**
  * Signs `username` in at `address`, the authorization request that the command line
- * printed, and hands the code to the command line's loopback address.
+ * printed, and hands the code to the command line's loopback address. `password` is
+ * the password, or what sets one, as `codeOnPage` takes it.
  */
 export async function signInOnPage(address, username, password) {
   const back = await codeOnPage(address, username, password);
@@ -25,7 +36,10 @@ export async function signInOnPage(address, username, password) {
 /**
  * Signs `username` in at `address`, an authorization request, and gives the address on
  * this machine that the sign-in sends the person back to, with the code: the browser
- * example's page takes it there, in the browser.
+ * example's page takes it there, in the browser. `password` is the password, or a
+ * function that sets one and gives it, which is called once the page's form is loaded,
+ * just before the post: another run of the system that shares the user can then beat
+ * the set only in the moment between the two (`withFreshPassword`).
  */
 export async function codeOnPage(address, username, password) {
   const cookies = new Map();
@@ -67,7 +81,7 @@ export async function codeOnPage(address, username, password) {
   const body = new URLSearchParams({
     csrf: attribute(csrf, "value") ?? "",
     username,
-    password,
+    password: typeof password === "function" ? await password() : password,
     cognitoAsfData: "",
   });
   const posted = await ask(new URL(action, url), {
@@ -85,6 +99,11 @@ export async function codeOnPage(address, username, password) {
     !loopback.includes(back.hostname)
   ) {
     // Not the page's text: it may hold the name that was tried.
+    if (posted.status === 400 && WRONG_PASSWORD.test(await posted.text())) {
+      throw new PasswordRefused(
+        "the sign-in was refused: the page answered 400, that the password is wrong",
+      );
+    }
     throw new Error(
       `the sign-in was refused: the page answered ${posted.status}, not a redirect to this machine`,
     );
@@ -151,4 +170,39 @@ function attribute(tag, name) {
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
+}
+
+/**
+ * How many passwords a sign-in sets before it gives up. Another run of the system beats
+ * one only by setting its own in the moment between this one's set and its post, so a
+ * refusal of a third in a row says something else is wrong.
+ */
+export const PASSWORD_ATTEMPTS = 3;
+
+/** The page refused the sign-in because the password is not the user's. */
+export class PasswordRefused extends Error {}
+
+/**
+ * Signs in with a password that `fresh` sets for this sign-in alone: `signIn` is given
+ * `fresh`, and calls it just before it posts the password (`codeOnPage`). Another run of
+ * the system that shares the user may set its own between the two, and the page then
+ * refuses this one as the wrong password: the sign-in is tried again with a fresh one,
+ * up to `PASSWORD_ATTEMPTS` passwords. A refusal for any other reason is thrown at once.
+ */
+export async function withFreshPassword(
+  fresh,
+  signIn,
+  { log = console.error } = {},
+) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await signIn(fresh);
+    } catch (error) {
+      if (!(error instanceof PasswordRefused) || attempt >= PASSWORD_ATTEMPTS)
+        throw error;
+      log(
+        `the page refused the password, which another run of this system may have set since: trying again with another (attempt ${attempt + 1})`,
+      );
+    }
+  }
 }

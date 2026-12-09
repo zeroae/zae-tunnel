@@ -2,25 +2,30 @@ name: The examples
 
 # The examples against the test deployment as it is (scripts/examples/run.mjs). The
 # short subset: deploy-test.yml starts it on Linux after each deploy to main; start it
-# by hand on main for Windows or macOS. The full list, which proves the protocol's
-# limits (scripts/examples/full.mjs): every week, and by hand, on Linux alone. A release
-# calls the full list on Linux and the subset on Windows and macOS on its tag, before it
-# publishes anything (release.yml), and its calls wait longer for another run's tunnel. Its run's role lets in a job of this workflow on main
-# or at a release's tag alone, and the deploy role lets in none: its programs are built
-# from dependencies. Dispatching on another branch checks the build only.
+# by hand on main for Windows, macOS or all three. The full list, which proves the
+# protocol's limits (scripts/examples/full.mjs): every week, and by hand, on Linux
+# alone. A release calls it for all three on its tag, before it publishes anything
+# (release.yml): the full list on Linux and the subset on Windows and macOS, and its
+# runs wait longer for another run's tunnel. In two stages, for one system or three: the
+# programs for each system at once, then the run on each at once, since each system's
+# run signs in as a test user of its own (scripts/examples/parts.mjs, `examplesUser`).
+# Its run's role lets in a job of this workflow on main or at a release's tag alone, and
+# the deploy role lets in none: its programs are built from dependencies. Dispatching on
+# another branch checks the build only.
 on:
   workflow_dispatch:
     inputs:
       system:
-        description: The system it runs on
+        description: The system it runs on, or all three at once
         type: choice
         default: linux
         options:
           - linux
           - windows
           - macos
+          - all
       list:
-        description: The short subset, or the full list, which runs on Linux alone
+        description: The short subset, or the full list, which runs on Linux alone, beside the others' subset with all
         type: choice
         default: subset
         options:
@@ -32,11 +37,11 @@ on:
   workflow_call:
     inputs:
       system:
-        description: "The system it runs on: linux, windows or macos"
+        description: "The system it runs on: linux, windows or macos, or all for the three at once"
         type: string
         default: linux
       list:
-        description: subset, or full, which runs on Linux alone
+        description: subset, or full, which runs on Linux alone, and beside which Windows and macOS run the subset with all
         type: string
         default: subset
     secrets:
@@ -46,33 +51,26 @@ on:
 permissions:
   contents: read
 
-# Main's runs share the test user and its tunnels, one at a time. A release's calls are
-# never in their group, since GitHub cancels the run that waits in a group when another
-# queues there, and a release cancelled before it publishes fails (#91): each gives way
-# to another run's tunnel instead (scripts/examples/full.mjs, `RELEASE_GIVE_WAY`), and
-# its calls run one after another (release.yml). In a call, `github` is the release's.
-# Branch builds can run independently.
-concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'examples' || github.run_id }}
-  cancel-in-progress: false
-
 # Bash on Windows too, as the steps are written.
 defaults:
   run:
     shell: bash
 
-env:
-  LIST: ${{ github.event_name == 'schedule' && 'full' || inputs.list }}
-
 jobs:
-  # The programs, built as the deploy's are: with no token and no secret.
+  # The programs, built as the deploy's are: with no token and no secret. For each system
+  # asked for, at once. A scheduled run has no inputs: it is Linux's full list.
   build:
-    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || 'ubuntu-latest' }}
+    strategy:
+      matrix:
+        system: ${{ fromJSON(inputs.system == 'all' && '["linux","windows","macos"]' || format('["{0}"]', inputs.system || 'linux')) }}
+    runs-on: ${{ matrix.system != 'linux' && format('{0}-latest', matrix.system) || 'ubuntu-latest' }}
+    env:
+      LIST: ${{ matrix.system == 'linux' && (github.event_name == 'schedule' || inputs.list == 'full') && 'full' || 'subset' }}
     timeout-minutes: 45
     steps:
       # Before anything is built for a run that cannot be.
       - name: The full list runs on Linux alone
-        if: (github.event_name == 'schedule' || inputs.list == 'full') && (inputs.system || 'linux') != 'linux'
+        if: inputs.list == 'full' && (inputs.system == 'windows' || inputs.system == 'macos')
         run: |
           echo "::error::The full list runs on Linux alone."
           exit 1
@@ -117,30 +115,45 @@ jobs:
           files=("zae-tunnel$exe" "zae-tunnel-test-app$exe" "zae-tunnel-rust-example$exe")
           if [[ "$LIST" != full ]]; then files+=(node-example browser-example python); fi
           tar -cf examples.tar "${files[@]}"
-      # Named by its system: the release calls this workflow once for each in one run,
-      # whose artifacts are one set, and a run refuses a second artifact of one name
-      # (scripts/repository.test.mjs holds each call's name apart).
+      # Named by its system: the legs of a run share its artifacts, and a run refuses a
+      # second artifact of one name.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: examples-${{ inputs.system || 'linux' }}
+          name: examples-${{ matrix.system }}
           path: target/release/examples.tar
           if-no-files-found: error
           retention-days: 7
 
-  # The run, with the role of the test deployment's that lets in this workflow alone.
+  # The run, with the role of the test deployment's that lets in this workflow alone, on
+  # each system at once, after every system's programs are built. One that fails leaves
+  # the others to finish and remove what they made.
   run:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.system == 'all' && '["linux","windows","macos"]' || format('["{0}"]', inputs.system || 'linux')) }}
+    # Main's runs of a system share its test user and its tunnels, one at a time. A
+    # release's are never in their group, since GitHub cancels the run that waits in a
+    # group when another queues there, and a release cancelled before it publishes fails
+    # (#91): each gives way to another run's tunnel instead (scripts/examples/full.mjs,
+    # `RELEASE_GIVE_WAY`). In a call, `github` is the release's.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('examples-{0}', matrix.system) || format('{0}-{1}', github.run_id, matrix.system) }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
-    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.system != 'linux' && format('{0}-latest', matrix.system) || 'ubuntu-latest' }}
+    env:
+      LIST: ${{ matrix.system == 'linux' && (github.event_name == 'schedule' || inputs.list == 'full') && 'full' || 'subset' }}
     # The browser example moves 100 MB each way, and installs Chromium first. The full
     # list's checks each take no longer than their own time (full.mjs), a run gives way to
     # another run's tunnel for a while first, and the teardown has its time after them. A
     # release's run has 136 minutes more, its give-way (full.mjs, `RELEASE_GIVE_WAY`); its
     # tunnel is named after it, so it lives no longer than a run of main's does.
-    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && (startsWith(github.ref, 'refs/tags/v') && 266 || 130) || (startsWith(github.ref, 'refs/tags/v') && 166 || 30) }}
+    timeout-minutes: ${{ (matrix.system == 'linux' && (github.event_name == 'schedule' || inputs.list == 'full')) && (startsWith(github.ref, 'refs/tags/v') && 266 || 130) || (startsWith(github.ref, 'refs/tags/v') && 166 || 30) }}
     steps:
       - name: The role to run with is set
         env:
@@ -161,7 +174,7 @@ jobs:
       # Not into the checkout, where it could take the place of what runs below.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: examples-${{ inputs.system || 'linux' }}
+          name: examples-${{ matrix.system }}
           path: ${{ runner.temp }}/examples
       - run: |
           cd "$RUNNER_TEMP/examples"
@@ -187,7 +200,7 @@ jobs:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
           mask-aws-account-id: true
-          role-duration-seconds: ${{ (github.event_name == 'schedule' || inputs.list == 'full') && (startsWith(github.ref, 'refs/tags/v') && 15960 || 7800) || (startsWith(github.ref, 'refs/tags/v') && 9960 || 1800) }}
+          role-duration-seconds: ${{ (matrix.system == 'linux' && (github.event_name == 'schedule' || inputs.list == 'full')) && (startsWith(github.ref, 'refs/tags/v') && 15960 || 7800) || (startsWith(github.ref, 'refs/tags/v') && 9960 || 1800) }}
       # A run at a release's tag is a release's call, which gives way for longer.
       - env:
           RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}

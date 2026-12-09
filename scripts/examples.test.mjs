@@ -2,11 +2,12 @@
 // deployment. The run itself is proven by the workflow, after each merge to `main`.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { sessions, terminateSession } from "./examples/aws.mjs";
 import {
   checksOf,
   FULL_LIST,
@@ -18,6 +19,7 @@ import {
 import {
   CLOCK_SKEW,
   content,
+  examplesUser,
   GIVE_WAY,
   holdRecord,
   makeRoom,
@@ -38,8 +40,11 @@ import {
 } from "./examples/parts.mjs";
 import {
   codeOnPage,
+  PASSWORD_ATTEMPTS,
+  PasswordRefused,
   signInOnPage,
   signOutOnPage,
+  withFreshPassword,
 } from "./examples/sign-in.mjs";
 
 /** Serves `handle` on loopback until the test ends. */
@@ -59,9 +64,27 @@ const body = async (request) => {
 
 /**
  * A stand-in for managed login, in the shape the test deployment's had on 2026-12-04,
- * and for the command line's loopback address, which keeps the codes it is given.
+ * and for the command line's loopback address, which keeps the codes it is given. The
+ * user's password is `password`, or what it gives when it is a function. A post with
+ * another is refused as the test deployment refused a wrong password on 2026-12-09
+ * (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md): a 400 whose page's data holds
+ * the form's error, `refusal`. A post that is wrong in anything else, its cookie, its
+ * `csrf`, its user or its state, draws a 400 with no form's error. Every page holds the
+ * words of each error the page may show, the wrong password's among them, as the real
+ * one's do. Each request is added to `seen`, and the post wants the cookie `cookie`.
  */
-async function managedLogin(t, password) {
+async function managedLogin(
+  t,
+  password,
+  {
+    refusal = "Invalid input: Incorrect username or password.",
+    seen = [],
+    cookie = "XSRF-TOKEN=the-cookie",
+  } = {},
+) {
+  const page = (data) =>
+    `<html><script>window.__context = {"i18nStrings":{"errors":{"serviceErrors":{"invalidUserNameOrPassword":"Incorrect username or password."}}}${data}};</script>`;
+  const current = typeof password === "function" ? password : () => password;
   const codes = [];
   const loopback = await serve(t, (request, response) => {
     codes.push(new URL(request.url, "http://x").searchParams.get("code"));
@@ -70,6 +93,7 @@ async function managedLogin(t, password) {
   const query = (url) => new URL(url, "http://x").search;
   const site = await serve(t, async (request, response) => {
     const path = new URL(request.url, "http://x").pathname;
+    seen.push(`${request.method} ${path}`);
     if (request.method === "GET" && path === "/oauth2/authorize") {
       response.writeHead(302, {
         location: `/login${query(request.url)}`,
@@ -80,7 +104,7 @@ async function managedLogin(t, password) {
     if (request.method === "GET" && path === "/login") {
       const action = `/login${query(request.url)}`.replaceAll("&", "&amp;");
       return response.end(
-        `<html><form method="post" action="${action}" id="primary-form" novalidate="">` +
+        `${page("")}<form method="post" action="${action}" id="primary-form" novalidate="">` +
           '<input type="hidden" name="csrf" value="a+b/c="/>' +
           '<input name="username" type="email" value=""/>' +
           '<input name="password" type="password" value=""/>' +
@@ -90,12 +114,22 @@ async function managedLogin(t, password) {
     if (request.method === "POST" && path === "/login") {
       const form = new URLSearchParams(await body(request));
       const fair =
-        request.headers.cookie === "XSRF-TOKEN=the-cookie" &&
+        request.headers.cookie === cookie &&
         form.get("csrf") === "a+b/c=" &&
         form.get("username") === "run@example.invalid" &&
-        form.get("password") === password &&
         new URL(request.url, "http://x").searchParams.get("state") === "s";
-      if (!fair) return response.end("<p>Incorrect username or password.</p>");
+      if (!fair) {
+        response.writeHead(400);
+        return response.end(page(""));
+      }
+      if (form.get("password") !== current()) {
+        response.writeHead(400);
+        return response.end(
+          page(
+            `,"actionData":{"routes/login":{"formError":${JSON.stringify(refusal)},"errors":{},"defaultValues":{}}}`,
+          ),
+        );
+      }
       response.writeHead(302, {
         location: `${loopback}/callback?code=the-code&state=s`,
       });
@@ -135,9 +169,84 @@ test("a refused sign-in fails, and does not show the page's words", async (t) =>
 
   await assert.rejects(
     signInOnPage(address, "run@example.invalid", "another"),
-    /^Error: the sign-in was refused: the page answered 200, not a redirect to this machine$/,
+    (error) =>
+      error instanceof PasswordRefused &&
+      String(error) ===
+        "Error: the sign-in was refused: the page answered 400, that the password is wrong",
   );
   assert.deepEqual(codes, []);
+});
+
+test("a post the page refuses for anything but the password is not taken as a wrong password, and is not tried again (#272)", async (t) => {
+  const { codes, address } = await managedLogin(t, "the password", {
+    cookie: "XSRF-TOKEN=another",
+  });
+
+  await assert.rejects(
+    signInOnPage(address, "run@example.invalid", "the password"),
+    (error) =>
+      !(error instanceof PasswordRefused) &&
+      String(error) ===
+        "Error: the sign-in was refused: the page answered 400, not a redirect to this machine",
+  );
+  assert.deepEqual(codes, []);
+});
+
+test("on the hosted page, a sign-in sets the password once it has the form, just before it posts it, so another run's set can beat it only in that moment (#272)", async (t) => {
+  const seen = [];
+  const { codes, address } = await managedLogin(t, "the password", { seen });
+
+  await signInOnPage(address, "run@example.invalid", async () => {
+    seen.push("set");
+    return "the password";
+  });
+
+  assert.deepEqual(seen, [
+    "GET /oauth2/authorize",
+    "GET /login",
+    "set",
+    "POST /login",
+  ]);
+  assert.deepEqual(codes, ["the-code"]);
+});
+
+test("on the hosted page, a sign-in refused as the wrong password because another run set one since is tried again with a fresh password, and one refused for another reason is not (#272)", async (t) => {
+  let current = "none yet";
+  let sets = 0;
+  const fresh = async () => {
+    sets += 1;
+    current = `password-${sets}`;
+    const mine = current;
+    // The other run's, between this run's first set and its post.
+    if (sets === 1) current = "the other run's";
+    return mine;
+  };
+  const raced = await managedLogin(t, () => current);
+
+  await withFreshPassword(
+    fresh,
+    (set) => signInOnPage(raced.address, "run@example.invalid", set),
+    { log: () => {} },
+  );
+
+  assert.equal(sets, 2);
+  assert.deepEqual(raced.codes, ["the-code"]);
+
+  sets = 0;
+  const other = await managedLogin(t, () => "never this run's", {
+    refusal: "Invalid input: The sign-in failed for another reason.",
+  });
+
+  await assert.rejects(
+    withFreshPassword(
+      fresh,
+      (set) => signInOnPage(other.address, "run@example.invalid", set),
+      { log: () => {} },
+    ),
+    /^Error: the sign-in was refused: the page answered 400, not a redirect to this machine$/,
+  );
+  assert.equal(sets, 1);
+  assert.deepEqual(other.codes, []);
 });
 
 test("the content is the test app's: numbers of eight bytes, least significant first, cut off", () => {
@@ -315,6 +424,214 @@ test("a tunnel that another run removed first is gone all the same", async () =>
 
   assert.deepEqual(seen.removed, []);
   assert.equal(seen.waited, 0);
+});
+
+/**
+ * A stand-in for the test deployment as runs of the examples meet it: its outputs
+ * (infra/deployments.ts), the pool that takes a fresh password for a user and signs in
+ * with the last one, and the broker, which lists each user's tunnels alone. Each call
+ * gives way to whatever else runs, as a call to AWS does.
+ */
+function testDeployment() {
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  const passwords = new Map();
+  const tunnels = new Map();
+  const of = (user) =>
+    tunnels.get(user) ?? tunnels.set(user, new Set()).get(user);
+  let fresh = 0;
+  return {
+    outputs: {
+      ExamplesUserPoolId: "us-east-1_test",
+      ExamplesUserLinux: "examples-linux@example.invalid",
+      ExamplesUserWindows: "examples-windows@example.invalid",
+      ExamplesUserMacos: "examples-macos@example.invalid",
+    },
+    tunnels,
+    freshPassword: async (user) => {
+      await turn();
+      fresh += 1;
+      passwords.set(user, `password-${fresh}`);
+      return `password-${fresh}`;
+    },
+    signIn: async (user, password) => {
+      await turn();
+      if (passwords.get(user) !== password)
+        throw new PasswordRefused(`${user}: Incorrect username or password.`);
+    },
+    list: async (user) => {
+      await turn();
+      return [...of(user)];
+    },
+    create: async (user, name) => {
+      await turn();
+      of(user).add(name);
+    },
+    remove: async (user, name) => {
+      await turn();
+      of(user).delete(name);
+    },
+  };
+}
+
+/**
+ * Steps 1 to 3 of a run of the examples (scripts/examples/run.mjs) on a platform, against
+ * the stand-in: it signs in as its system's user, makes room, and registers its tunnel.
+ */
+async function runOn(platform, deployment, clock) {
+  const said = [];
+  const user = examplesUser(deployment.outputs, platform);
+  await withFreshPassword(
+    () => deployment.freshPassword(user),
+    async (set) => deployment.signIn(user, await set()),
+  );
+  const started = clock.now;
+  const name = await makeRoom({
+    kind: "run",
+    tunnels: () => deployment.list(user),
+    remove: (left) => deployment.remove(user, left),
+    longestRun: LONGEST_RUN,
+    giveUpAfter: GIVE_WAY,
+    log: (line) => said.push(line),
+    now: () => clock.now,
+    wait: async (ms) => {
+      clock.now += ms;
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+  await deployment.create(user, name);
+  return { user, name, waited: clock.now - started, said };
+}
+
+test("runs of the examples on Linux, Windows and macOS at once each sign in as their own system's user, and none waits for another", async () => {
+  const deployment = testDeployment();
+  const clock = { now: Date.parse("2026-12-09T12:00:00Z") };
+
+  const runs = await Promise.all(
+    ["linux", "win32", "darwin"].map((platform) =>
+      runOn(platform, deployment, clock),
+    ),
+  );
+
+  assert.deepEqual(
+    runs.map(({ user }) => user),
+    [
+      "examples-linux@example.invalid",
+      "examples-windows@example.invalid",
+      "examples-macos@example.invalid",
+    ],
+  );
+  for (const run of runs) {
+    assert.equal(run.waited, 0, run.user);
+    assert.deepEqual(run.said, [], run.user);
+    // Its tunnel is there, and the only one its user has: no run removed another's.
+    assert.deepEqual([...deployment.tunnels.get(run.user)], [run.name]);
+  }
+});
+
+test("each sign-in of a run sets the password just before it, so a second run of the same system that sets one between the first run's two sign-ins refuses neither (#272)", async () => {
+  const deployment = testDeployment();
+  const user = examplesUser(deployment.outputs, "linux");
+  // What each run sets the password with, as each is a process of its own.
+  const first = () => deployment.freshPassword(user);
+  const second = () => deployment.freshPassword(user);
+  const signIn = async (set) => deployment.signIn(user, await set());
+
+  // The first run's command line, the second run's while the first goes on, and then
+  // the first run's browser example.
+  await withFreshPassword(first, signIn);
+  await withFreshPassword(second, signIn);
+  await withFreshPassword(first, signIn);
+});
+
+test("a sign-in refused because another run set the password between this one's set and its sign-in is tried again with a fresh password (#272)", async () => {
+  const deployment = testDeployment();
+  const user = examplesUser(deployment.outputs, "linux");
+  let raced = false;
+  const fresh = async () => {
+    const password = await deployment.freshPassword(user);
+    if (!raced) {
+      raced = true;
+      // The other run's, once.
+      await deployment.freshPassword(user);
+    }
+    return password;
+  };
+  const said = [];
+
+  await withFreshPassword(
+    fresh,
+    async (set) => deployment.signIn(user, await set()),
+    {
+      log: (line) => said.push(line),
+    },
+  );
+
+  assert.deepEqual(said, [
+    "the page refused the password, which another run of this system may have set since: trying again with another (attempt 2)",
+  ]);
+});
+
+test("a sign-in that the page refuses as the wrong password each time gives up after a bounded number of passwords (#272)", async () => {
+  let sets = 0;
+  const fresh = async () => {
+    sets += 1;
+    // One past the bound: a sign-in that never gave up would go on for ever.
+    if (sets > PASSWORD_ATTEMPTS + 1) throw new Error("set once too often");
+    return `password-${sets}`;
+  };
+  const said = [];
+
+  await assert.rejects(
+    withFreshPassword(
+      fresh,
+      async (set) => {
+        await set();
+        throw new PasswordRefused("the password is not the user's");
+      },
+      { log: (line) => said.push(line) },
+    ),
+    (error) =>
+      error instanceof PasswordRefused &&
+      error.message === "the password is not the user's",
+  );
+  assert.equal(sets, PASSWORD_ATTEMPTS);
+  assert.equal(said.length, PASSWORD_ATTEMPTS - 1);
+});
+
+test("a sign-in refused for any other reason than the password is not tried again (#272)", async () => {
+  let sets = 0;
+  const said = [];
+
+  await assert.rejects(
+    withFreshPassword(
+      async () => {
+        sets += 1;
+        return `password-${sets}`;
+      },
+      async (set) => {
+        await set();
+        throw new Error(
+          "the sign-in page answered 500 at https://example.invalid/login",
+        );
+      },
+      { log: (line) => said.push(line) },
+    ),
+    /^Error: the sign-in page answered 500 at https:\/\/example\.invalid\/login$/,
+  );
+  assert.equal(sets, 1);
+  assert.deepEqual(said, []);
+});
+
+test("a run on a system the test deployment holds no user for, or against a deployment older than its users, stops before it signs in", () => {
+  const { outputs } = testDeployment();
+  assert.throws(
+    () => examplesUser(outputs, "freebsd"),
+    /^Error: the examples run on linux, windows or macos, and this is freebsd$/,
+  );
+  assert.throws(
+    () => examplesUser({ ExamplesUser: "examples@example.invalid" }, "linux"),
+    /^Error: the test deployment has no output ExamplesUserLinux: deploy it from this commit first$/,
+  );
 });
 
 test("a run's tunnel is named for the time it started", () => {
@@ -725,6 +1042,98 @@ test("the cap's check reports what failed first, and waits for every holder", as
 
   assert.equal(holders.length, 3);
   assert.ok(holders.every((holder) => holder.ended && holder.waited));
+});
+
+/**
+ * A stand-in for AWS's command line in the account the runs share: `ssm describe-sessions`
+ * answers with the sessions of the state and the node it is asked for, and
+ * `ssm terminate-session` ends one. The account's sessions, of every run's node, are in
+ * a file that the test changes as sessions start.
+ */
+function awsAccount(t) {
+  const bin = mkdtempSync(join(tmpdir(), "zae-tunnel-aws-"));
+  const file = join(bin, "sessions.json");
+  const account = { sessions: [], terminated: [] };
+  const save = () => writeFileSync(file, JSON.stringify(account));
+  save();
+  writeFileSync(
+    join(bin, "aws"),
+    `#!${process.execPath}
+const { readFileSync, writeFileSync } = require("node:fs");
+const file = ${JSON.stringify(file)};
+const account = JSON.parse(readFileSync(file, "utf8"));
+const args = process.argv.slice(2);
+const after = (option) => args[args.indexOf(option) + 1];
+if (args[1] === "describe-sessions") {
+  const target = args.find((arg) => arg.startsWith("key=Target,value="))?.split("value=")[1];
+  const found = account.sessions.filter(
+    (it) => it.state === after("--state") && (target === undefined || it.node === target),
+  );
+  console.log(JSON.stringify({ Sessions: found.map((it) => ({ SessionId: it.id })) }));
+} else if (args[1] === "terminate-session") {
+  const session = account.sessions.find((it) => it.id === after("--session-id"));
+  session.state = "History";
+  account.terminated.push(session.id);
+  writeFileSync(file, JSON.stringify(account));
+  console.log("{}");
+} else process.exit(2);
+`,
+    { mode: 0o755 },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => {
+    process.env.PATH = path;
+    rmSync(bin, { recursive: true, force: true });
+  });
+  return {
+    start(node, id) {
+      account.sessions = JSON.parse(readFileSync(file, "utf8")).sessions;
+      account.sessions.push({ node, id, state: "Active" });
+      save();
+    },
+    terminated: () => JSON.parse(readFileSync(file, "utf8")).terminated,
+  };
+}
+
+test("a run ends from outside only its own run's session, and counts only its own, while another run's sessions start beside it", {
+  skip:
+    process.platform === "win32" &&
+    "the stand-in for AWS's command line is a script",
+}, async (t) => {
+  const account = awsAccount(t);
+  const since = new Date(Date.parse("2026-12-09T12:00:00Z"));
+  // Another run's, on its own node, before and while this one's check runs.
+  account.start("mi-windows", "windows-run-1");
+  const it = {
+    broker: "https://broker.example",
+    tunnel: "run-linux",
+    node: "mi-linux",
+    since,
+    log: () => {},
+    sessions,
+    terminateSession,
+    startRust: (label) => {
+      account.start("mi-windows", "windows-run-2");
+      account.start("mi-linux", "linux-run-lost");
+      return fakeProgram(label);
+    },
+  };
+
+  await check("lost").run(it, 60_000);
+
+  assert.deepEqual(account.terminated(), ["linux-run-lost"]);
+  const counted = async (node) =>
+    new Set([
+      ...(await sessions(node, since, "Active")),
+      ...(await sessions(node, since, "History")),
+    ]);
+  const [linux, windows] = await Promise.all([
+    counted("mi-linux"),
+    counted("mi-windows"),
+  ]);
+  assert.deepEqual([...linux], ["linux-run-lost"]);
+  assert.deepEqual([...windows].sort(), ["windows-run-1", "windows-run-2"]);
 });
 
 test("the stranger's check passes only when the device says it let nobody in", async () => {

@@ -206,6 +206,36 @@ function startedAt(name) {
   return time === undefined ? NaN : parseInt(time, 36);
 }
 
+/** The systems the examples run on, by Node's names for them. */
+const SYSTEMS = { linux: "linux", win32: "windows", darwin: "macos" };
+
+/**
+ * The test user that a run on `platform` signs in as: its system's own, which the test
+ * deployment holds and names in its outputs (infra/deployments.ts), so that runs on
+ * Linux, Windows and macOS go at once, as a release runs them. Two runs of one system,
+ * as `main`'s and a release's, share a user: the later one waits for the earlier one's
+ * tunnels (`makeRoom`). Each sign-in of a run sets the password just before it, so the
+ * other run's set refuses one of its sign-ins only when it lands between that sign-in's
+ * set and its post: the page refuses it as the wrong password
+ * (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md), and the sign-in
+ * is tried again with a fresh one (`withFreshPassword` in ./sign-in.mjs).
+ */
+export function examplesUser(outputs, platform = process.platform) {
+  const system = SYSTEMS[platform];
+  if (!system)
+    throw new Error(
+      `the examples run on ${Object.values(SYSTEMS)
+        .join(", ")
+        .replace(/, (?=[^,]*$)/, " or ")}, and this is ${platform}`,
+    );
+  const key = `ExamplesUser${system[0].toUpperCase()}${system.slice(1)}`;
+  if (!outputs[key])
+    throw new Error(
+      `the test deployment has no output ${key}: deploy it from this commit first`,
+    );
+  return outputs[key];
+}
+
 /** The names of the tunnels that `zae-tunnel list BROKER --json` lists. */
 export function tunnelNames(output) {
   return JSON.parse(output).tunnels.map((tunnel) => tunnel.name);

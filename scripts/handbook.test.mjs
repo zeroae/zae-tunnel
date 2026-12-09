@@ -545,8 +545,26 @@ test("SECURITY.md says which release gets fixes, now that one exists, and where 
 test("the tested-platforms page says which list of the examples a release runs on which system, as release.yml calls them (#279)", () => {
   const calls = Object.values(parse(read(".github/workflows/release.yml")).jobs)
     .filter((job) => job.uses === "./.github/workflows/examples.yml")
-    .map((job) => [job.with.system, job.with.list]);
+    // `all` runs every system at once, the list asked for on Linux and the subset on
+    // the others, which take no full list (examples.yml, its run's LIST).
+    .flatMap(({ with: { system, list } }) =>
+      system === "all"
+        ? [
+            ["linux", list],
+            ["windows", "subset"],
+            ["macos", "subset"],
+          ]
+        : [[system, list]],
+    );
   assert.ok(calls.length, "a release runs none of the examples");
+  // The reading of `all` above holds while examples.yml gives the full list to Linux alone.
+  const examples = parse(read(".github/workflows/examples.yml")).jobs;
+  for (const job of ["build", "run"])
+    assert.match(
+      String(examples[job].env?.LIST),
+      /^\$\{\{ matrix\.system == 'linux' && \([^)]*\binputs\.list == 'full'[^)]*\) && 'full' \|\| 'subset' \}\}$/,
+      `examples.yml's ${job} no longer gives the full list to Linux alone, when it is asked for`,
+    );
   const page = section("docs/reference/support.md", "Platforms");
   assert.match(page, /`\.github\/workflows\/release\.yml`/);
   // The systems a sentence names after "their full list on" and "their short subset on".

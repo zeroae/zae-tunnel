@@ -15,12 +15,18 @@
 // command line is signed in as the role the workflow assumes, or as a person of the
 // account by hand. The run:
 //
-// 1. gives the test user a fresh password and signs in with it, on the hosted page;
+// 1. signs in as its system's test user on the hosted page, with a password it sets for
+//    that sign-in alone, just before it, as the browser example's sign-in does later:
+//    each system has a user of its own, so that runs on Linux, Windows and macOS go at
+//    once, and two runs of one system that overlap refuse none of each other's sign-ins
+//    but one whose set the other's beats, which is tried again (`examplesUser`,
+//    `withFreshPassword` in ./sign-in.mjs, and how the page refuses a wrong password:
+//    docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md);
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
-//    waits for another run that goes on: runs share the test user (`makeRoom`). A
-//    release's run (`--release`) waits as long as that run can take, since it shares
-//    no concurrency group with `main`'s runs (.github/workflows/examples.yml, and
-//    `RELEASE_GIVE_WAY` in ./full.mjs);
+//    waits for another run that goes on: runs of one system share its user
+//    (`makeRoom`). A release's run (`--release`) waits as long as that run can take,
+//    since it shares no concurrency group with `main`'s runs
+//    (.github/workflows/examples.yml, and `RELEASE_GIVE_WAY` in ./full.mjs);
 // 3. registers a fresh tunnel, with the agent as an ordinary process here, and adds
 //    services at the test app's parts;
 // 4. runs the Rust example's short subset; the Python example (examples/python), which
@@ -67,6 +73,7 @@ import {
 import {
   answersEcho,
   content,
+  examplesUser,
   makeRoom,
   refuseNew,
   report,
@@ -81,7 +88,12 @@ import {
   tunnelNames,
   withoutAws,
 } from "./parts.mjs";
-import { codeOnPage, signInOnPage, signOut } from "./sign-in.mjs";
+import {
+  codeOnPage,
+  signInOnPage,
+  signOut,
+  withFreshPassword,
+} from "./sign-in.mjs";
 
 const STACK = "zae-tunnel-test";
 
@@ -171,11 +183,10 @@ async function main(argv) {
     const broker = outputs.BrokerUrl;
     log(`the broker: ${broker}`);
 
-    // 1. Sign in.
-    const password = await freshPassword(
-      outputs.ExamplesUserPoolId,
-      outputs.ExamplesUser,
-    );
+    // 1. Sign in, as this system's own user.
+    const user = examplesUser(outputs);
+    log(`signing in as ${user}`);
+    const fresh = () => freshPassword(outputs.ExamplesUserPoolId, user);
     const signingIn = start(
       "sign-in",
       program("zae-tunnel"),
@@ -189,7 +200,9 @@ async function main(argv) {
       },
     );
     const address = await signingIn.line(/^https:\/\//, 30_000);
-    await signInOnPage(address, outputs.ExamplesUser, password);
+    await withFreshPassword(fresh, (set) => signInOnPage(address, user, set), {
+      log,
+    });
     await signingIn.line(/^Signed in to /, 30_000);
     await signingIn.stop();
     teardown.add("signing out", () =>
@@ -429,7 +442,11 @@ async function main(argv) {
             bytes: BROWSER_BYTES,
             // The page's sign-in, as a person on the hosted page does.
             signIn: (address) =>
-              codeOnPage(address, outputs.ExamplesUser, password),
+              withFreshPassword(
+                fresh,
+                (set) => codeOnPage(address, user, set),
+                { log },
+              ),
             log,
           });
           record.browserReceivedBytesPerSecond = result.receivedBytesPerSecond;

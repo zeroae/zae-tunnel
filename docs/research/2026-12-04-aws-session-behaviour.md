@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. Fact 11 was measured there on 2026-12-03, and again on 2026-12-07 from 21:58Z to 22:24Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it.
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. Fact 11 was measured there on 2026-12-03, and again on 2026-12-07 from 21:58Z to 22:24Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it: how Cognito's managed login refuses a wrong password is in [2026-12-09-managed-login-refuses-a-wrong-password.md](2026-12-09-managed-login-refuses-a-wrong-password.md).
 
 ## 1. AWS keeps a session live while the agent holds its data channel
 

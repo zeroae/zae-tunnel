@@ -774,7 +774,12 @@ test("main's deploy of the test deployment starts on a push to main, and again w
       run: 'gh workflow run deploy-test.yml --repo "$GITHUB_REPOSITORY" --ref main',
     },
   ]);
-  assert.deepEqual(Object.keys(jobs), ["build", "deploy", "examples"]);
+  assert.deepEqual(Object.keys(jobs), [
+    "build",
+    "deploy",
+    "deploy-role",
+    "examples",
+  ]);
   assert.equal(jobs.deploy.needs, "build");
 });
 
@@ -783,28 +788,54 @@ const steps = (job) =>
   job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]);
 
 /**
- * What a workflow's `${{ }}` expression comes to in a run: `github` and `inputs` as GitHub
- * gives them. It reads the operators the examples' workflow uses: `==`, `!=`, `&&`, `||`,
- * parentheses, `startsWith` and literals, whose `&&` and `||` give an operand, as GitHub's
- * do. Anything else fails.
+ * What a workflow's `${{ }}` expression comes to in a run: `github`, `inputs` and `matrix`
+ * as GitHub gives them. It reads the operators the examples' workflow uses: `==`, `!=`,
+ * `&&`, `||`, parentheses, `startsWith`, `format`, `fromJSON` and literals, whose `&&` and
+ * `||` give an operand, as GitHub's do. Anything else fails.
  */
-function judge(template, { github, inputs = {} }) {
+function judge(template, { github, inputs = {}, matrix = {} }) {
   const expression = /^\$\{\{\s*(.*?)\s*\}\}$/.exec(template)?.[1];
   assert.ok(expression, `not one expression: ${template}`);
   const words = expression
     .replace(/'[^']*'/g, "")
     .match(/[A-Za-z_][\w.-]*/g)
-    ?.filter((word) => !/^(github|inputs)\.[\w-]+$|^startsWith$/.test(word));
+    ?.filter(
+      (word) =>
+        !/^(github|inputs|matrix)\.[\w-]+$|^(startsWith|format|fromJSON)$/.test(
+          word,
+        ),
+    );
   assert.deepEqual(words ?? [], [], `cannot judge ${expression}`);
   const js = expression.replace(/([=!])=/g, "$1==");
   const startsWith = (text, start) =>
     String(text).toLowerCase().startsWith(String(start).toLowerCase());
-  return new Function("github", "inputs", "startsWith", `return (${js});`)(
-    github,
-    inputs,
-    startsWith,
-  );
+  const format = (shape, ...values) =>
+    shape.replace(/\{(\d+)\}/g, (_, at) => String(values[at]));
+  return new Function(
+    "github",
+    "inputs",
+    "matrix",
+    "startsWith",
+    "format",
+    "fromJSON",
+    `return (${js});`,
+  )(github, inputs, matrix, startsWith, format, JSON.parse);
 }
+
+/**
+ * The legs of a job of the examples' workflow in a run: one for each system its matrix
+ * gives, each with the run's `github` and `inputs`.
+ */
+const legsOf = (job, run) =>
+  judge(job.strategy.matrix.system, run).map((system) => ({
+    ...run,
+    matrix: { system },
+  }));
+
+/** Whether a leg of the examples' workflow runs the full list. */
+const fullList = ({ github, inputs, matrix }) =>
+  matrix.system === "linux" &&
+  (github.event_name === "schedule" || inputs.list === "full");
 
 /** The runs of the examples' workflow that `main` starts: after a deploy, by hand, every week. */
 const MAIN_RUNS = [
@@ -818,6 +849,10 @@ const MAIN_RUNS = [
   },
   {
     event_name: "workflow_dispatch",
+    inputs: { system: "all", list: "subset" },
+  },
+  {
+    event_name: "workflow_dispatch",
     inputs: { system: "linux", list: "full" },
   },
   { event_name: "schedule", inputs: {} },
@@ -826,16 +861,14 @@ const MAIN_RUNS = [
   inputs,
 }));
 
-/** A release's calls of the examples' workflow, which its tag's push started, in run `run`. */
-const releaseCalls = (run, tag = "v1.2.3") =>
-  [
-    { system: "linux", list: "full" },
-    { system: "windows", list: "subset" },
-    { system: "macos", list: "subset" },
-  ].map((inputs) => ({
-    github: { ref: `refs/tags/${tag}`, event_name: "push", run_id: run },
-    inputs,
-  }));
+/**
+ * A release's call of the examples' workflow, which its tag's push started, in run `run`,
+ * as release.yml calls it (the test of the release's examples holds it to that).
+ */
+const releaseCall = (run, tag = "v1.2.3") => ({
+  github: { ref: `refs/tags/${tag}`, event_name: "push", run_id: run },
+  inputs: { system: "all", list: "full" },
+});
 
 test("Deploy builds infra and the CDK package it synthesizes", () => {
   const builds = steps(deployTest().jobs.build).filter((step) =>
@@ -1058,7 +1091,7 @@ test("after each deploy, the deploy starts the examples' own workflow, and holds
   ]);
 });
 
-test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS, or every week, one at a time", () => {
+test("the examples' run is started by hand or by the deploy, on Linux, Windows or macOS or all three at once, or every week, one run of a system at a time", () => {
   const { on, permissions, concurrency, defaults, env, jobs } = examplesRun();
 
   // A run started by the deploy's GitHub token: of all events, only this one starts
@@ -1069,29 +1102,50 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
     "workflow_call",
   ]);
   const { system, list } = on.workflow_dispatch.inputs;
-  assert.deepEqual(system.options, ["linux", "windows", "macos"]);
+  assert.deepEqual(system.options, ["linux", "windows", "macos", "all"]);
   assert.equal(system.default, "linux");
   assert.deepEqual(list.options, ["subset", "full"]);
   assert.equal(list.default, "subset");
   assert.equal(on.schedule.length, 1);
   // A day of the week, once a week.
   assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
-  // A scheduled run has no inputs: it runs the full list, on Linux.
-  assert.equal(
-    env.LIST,
-    "${{ github.event_name == 'schedule' && 'full' || inputs.list }}",
-  );
+  assert.equal(env?.LIST, undefined);
+  // The systems each job runs on: the one asked for, or all three at once. A scheduled
+  // run has no inputs: it runs the full list, on Linux. The full list runs on Linux
+  // alone, and beside it, with all three, Windows and macOS run the short subset.
+  const runs = MAIN_RUNS.flatMap((run) => legsOf(jobs.build, run));
   for (const job of [jobs.build, jobs.run]) {
-    assert.match(
-      job["runs-on"],
-      /^\$\{\{ \(inputs\.system \|\| 'linux'\) != 'linux' && /,
+    assert.deepEqual(job.strategy.matrix, jobs.build.strategy.matrix);
+    assert.deepEqual(
+      MAIN_RUNS.flatMap((run) => legsOf(job, run)),
+      runs,
     );
+    for (const leg of runs) {
+      assert.equal(
+        judge(job.env.LIST, leg),
+        fullList(leg) ? "full" : "subset",
+        JSON.stringify(leg),
+      );
+      assert.equal(
+        judge(job["runs-on"], leg),
+        leg.matrix.system === "linux"
+          ? "ubuntu-latest"
+          : `${leg.matrix.system}-latest`,
+      );
+    }
   }
-  // Before anything is built for a run that cannot be.
+  assert.deepEqual(
+    MAIN_RUNS.map((run) =>
+      legsOf(jobs.build, run).map(({ matrix }) => matrix.system),
+    ),
+    [["linux"], ["macos"], ["linux", "windows", "macos"], ["linux"], ["linux"]],
+  );
+  // Before anything is built for a run that cannot be: the full list on Windows or
+  // macOS alone.
   const linuxAlone = jobs.build.steps[0];
   assert.equal(
     linuxAlone.if,
-    "(github.event_name == 'schedule' || inputs.list == 'full') && (inputs.system || 'linux') != 'linux'",
+    "inputs.list == 'full' && (inputs.system == 'windows' || inputs.system == 'macos')",
   );
   assert.match(linuxAlone.run, /exit 1/);
   // Long enough for every check of the full list, each within its own time, those in
@@ -1099,15 +1153,13 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   // and 20 minutes to set up and tear down, so that a slow check fails before GitHub
   // cuts off the teardown. A tunnel older than the job is one that a run left. The short subset has 30, for
   // the browser example's 100 MB each way and its Chromium.
-  const minutesOf = (run) => judge(jobs.run["timeout-minutes"], run);
-  const full = minutesOf(MAIN_RUNS.at(-1));
-  for (const run of MAIN_RUNS)
+  const minutesOf = (leg) => judge(jobs.run["timeout-minutes"], leg);
+  const full = minutesOf(legsOf(jobs.run, MAIN_RUNS.at(-1))[0]);
+  for (const leg of MAIN_RUNS.flatMap((run) => legsOf(jobs.run, run)))
     assert.equal(
-      minutesOf(run),
-      run.github.event_name === "schedule" || run.inputs.list === "full"
-        ? full
-        : 30,
-      JSON.stringify(run),
+      minutesOf(leg),
+      fullList(leg) ? full : 30,
+      JSON.stringify(leg),
     );
   const sum = (checks) =>
     checks.reduce((total, { minutes }) => total + minutes, 0);
@@ -1126,20 +1178,19 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
     );
   assert.equal(LONGEST_RUN, Number(full) * 60_000);
   assert.deepEqual(permissions, { contents: "read" });
-  // Main's runs, one at a time: one that waits gives way to a newer one; none that runs
-  // is cut off. A branch's build runs by itself.
-  assert.equal(concurrency["cancel-in-progress"], false);
-  for (const run of MAIN_RUNS)
+  // Main's runs of a system, one at a time, since they share its test user: one that
+  // waits gives way to a newer one; none that runs is cut off. Runs of different systems
+  // go at once, as do the builds. A branch's build runs by itself.
+  assert.equal(concurrency, undefined);
+  assert.equal(jobs.build.concurrency, undefined);
+  const group = jobs.run.concurrency;
+  assert.equal(group["cancel-in-progress"], false);
+  for (const leg of MAIN_RUNS.flatMap((run) => legsOf(jobs.run, run)))
     assert.equal(
-      judge(concurrency.group, run),
-      "examples",
-      JSON.stringify(run),
+      judge(group.group, leg),
+      `examples-${leg.matrix.system}`,
+      JSON.stringify(leg),
     );
-  const branch = { ref: "refs/heads/work", event_name: "workflow_dispatch" };
-  assert.equal(
-    judge(concurrency.group, { github: { ...branch, run_id: "7" } }),
-    "7",
-  );
   assert.equal(defaults.run.shell, "bash");
   assert.deepEqual(Object.keys(jobs), ["build", "run"]);
 });
@@ -1195,7 +1246,9 @@ test("the run's AWS credentials last as long as its job, and no longer", () => {
   // A release's run calls AWS after it has given way, which may take longer than the
   // hour a role's session has by default. The role allows the longest job: 266 minutes,
   // the release's full list (infra/test/deployments.test.mjs holds the role to it).
-  const runs = [...MAIN_RUNS, ...releaseCalls("201")];
+  const runs = [...MAIN_RUNS, releaseCall("201")].flatMap((each) =>
+    legsOf(run, each),
+  );
   const minutes = runs.map((each) => judge(run["timeout-minutes"], each));
   for (const [index, each] of runs.entries())
     assert.equal(
@@ -1333,7 +1386,10 @@ test("the run fails when a step fails, and when the live broker does not show th
     ...job.steps,
   ])) {
     assert.equal(step["continue-on-error"], undefined);
-    assert.equal(step.if, undefined);
+    // But the step that says why the deploy role's check could not sign in, which runs
+    // only once the job has failed, and fails too (#275).
+    if (step.if !== "failure() && steps.sign-in.outcome == 'failure'")
+      assert.equal(step.if, undefined);
     assert.doesNotMatch(step.run ?? "", /\|/, step.run);
   }
   assert.match(
@@ -1838,11 +1894,12 @@ test("the release builds the program and the Python wheel for four platforms, an
 
   // The two npm packages, packed with the declared version, and the assembly of both
   // deployments from the same build of the broker's Lambda, on arm64 Linux, which builds
-  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
+  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs), with the deploy role's
+  // stack, which the release checks (#275).
   assert.equal(packages["runs-on"], "ubuntu-24.04-arm");
   const runs = packages.steps.flatMap(({ run }) => run ?? []);
   const synth = runs.indexOf(
-    "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet",
+    "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test zae-tunnel-github-actions --quiet",
   );
   const pack = runs.indexOf(
     'pnpm --filter @zeroae/zae-tunnel --filter @zeroae/zae-tunnel-cdk pack --pack-destination "$RUNNER_TEMP/npm"',
@@ -2269,43 +2326,67 @@ const OUTWARD = [
   "handbook",
 ];
 
-test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, one run at a time", () => {
+test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, the three built at once and then run at once", () => {
   const { jobs } = release();
-  const runs = [
-    ["examples-linux", "linux", "full", "test-deployment"],
-    ["examples-windows", "windows", "subset", "examples-linux"],
-    ["examples-macos", "macos", "subset", "examples-windows"],
-  ];
-  for (const [name, system, list, after] of runs) {
-    const job = jobs[name];
-    assert.equal(job.uses, "./.github/workflows/examples.yml", name);
-    assert.deepEqual(job.with, { system, list }, name);
-    // Each after the last: they share the test user and its tunnels, and a third
-    // queued in one concurrency group would cancel the second.
-    assert.equal(job.needs, after, name);
+  const calls = Object.entries(jobs).filter(
+    ([, job]) => job.uses === "./.github/workflows/examples.yml",
+  );
+  // One call, after the test deployment that its runs run against.
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["examples"],
+  );
+  const [[, call]] = calls;
+  assert.deepEqual(call.with, releaseCall("201").inputs);
+  assert.equal(call.needs, "test-deployment");
+  assert.deepEqual(call.permissions, { contents: "read", "id-token": "write" });
+  assert.deepEqual(call.secrets, {
+    AWS_DEPLOY_ROLE_ARN: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+  });
+
+  // In two stages: the programs for the three systems, at once, then the three runs, at
+  // once, each after every build, since a job that needs a matrix waits for all its legs.
+  // A run that fails leaves the others to finish and remove what they made.
+  const { build, run } = examplesRun().jobs;
+  for (const job of [build, run]) {
     assert.deepEqual(
-      job.permissions,
-      { contents: "read", "id-token": "write" },
-      name,
+      legsOf(job, releaseCall("201")).map((leg) => [
+        leg.matrix.system,
+        judge(job.env.LIST, leg),
+      ]),
+      [
+        ["linux", "full"],
+        ["windows", "subset"],
+        ["macos", "subset"],
+      ],
     );
-    assert.deepEqual(
-      job.secrets,
-      { AWS_DEPLOY_ROLE_ARN: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}" },
-      name,
-    );
+    assert.equal(job.strategy["max-parallel"], undefined);
   }
+  assert.equal(run.needs, "build");
+  assert.equal(run.strategy["fail-fast"], false);
+  // Each leg's programs are its own artifact, which its run takes.
+  const upload = build.steps.find(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  ).with;
+  const download = run.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  ).with;
+  assert.equal(upload.name, "examples-${{ matrix.system }}");
+  assert.equal(download.name, upload.name);
 
   // The examples' workflow is the one a deploy to main starts, called with its inputs,
   // and it runs against the test deployment on a release's tag as on main.
   const { on, jobs: examples } = examplesRun();
   assert.deepEqual(on.workflow_call.inputs, {
     system: {
-      description: "The system it runs on: linux, windows or macos",
+      description:
+        "The system it runs on: linux, windows or macos, or all for the three at once",
       type: "string",
       default: "linux",
     },
     list: {
-      description: "subset, or full, which runs on Linux alone",
+      description:
+        "subset, or full, which runs on Linux alone, and beside which Windows and macOS run the subset with all",
       type: "string",
       default: "subset",
     },
@@ -2320,37 +2401,41 @@ test("before anything is published or deployed, the full list passes on Linux an
 });
 
 test("a release's call of the examples is never cancelled by a run of main's, and gives way to another run for as long as that run can take", (t) => {
-  const { concurrency, jobs } = examplesRun();
+  const { jobs } = examplesRun();
+  const { group } = jobs.run.concurrency;
 
   // GitHub cancels the run that waits in a group when another queues in it: no run of
-  // main's is ever in a group of a release's call. A release's calls run one after
-  // another (release.yml), and two releases hold each other apart by the test user's
-  // tunnels alone.
+  // main's is ever in a group of a release's, and no leg of a release's call in another
+  // leg's. Two releases hold each other apart by each system's test user's tunnels alone.
+  const legs = (run) => legsOf(jobs.run, run);
   const groupsOfMain = new Set(
-    MAIN_RUNS.map((run) => judge(concurrency.group, run)),
+    MAIN_RUNS.flatMap(legs).map((leg) => judge(group, leg)),
   );
-  const calls = [...releaseCalls("201"), ...releaseCalls("202", "v1.2.4")];
-  for (const call of calls)
-    assert.ok(
-      !groupsOfMain.has(judge(concurrency.group, call)),
-      JSON.stringify(call),
-    );
-  assert.notEqual(
-    judge(concurrency.group, calls[0]),
-    judge(concurrency.group, calls[3]),
+  const calls = [releaseCall("201"), releaseCall("202", "v1.2.4")].flatMap(
+    legs,
+  );
+  for (const leg of calls)
+    assert.ok(!groupsOfMain.has(judge(group, leg)), JSON.stringify(leg));
+  assert.equal(
+    new Set(calls.map((leg) => judge(group, leg))).size,
+    calls.length,
   );
 
   // Its run gives way for as long as another run can take (scripts/examples/full.mjs),
   // within its job's time: the list's own, which holds a run of main's (see the test
   // of the examples' run above), and that give-way beside it.
   const step = jobs.run.steps.at(-1);
-  const minutesOf = (run) => judge(jobs.run["timeout-minutes"], run);
-  const listMinutes = { full: minutesOf(MAIN_RUNS.at(-1)), subset: 30 };
-  for (const call of calls) {
+  const minutesOf = (leg) => judge(jobs.run["timeout-minutes"], leg);
+  const listMinutes = {
+    full: minutesOf(legs(MAIN_RUNS.at(-1))[0]),
+    subset: 30,
+  };
+  for (const leg of calls) {
     assert.equal(
-      minutesOf(call),
-      listMinutes[call.inputs.list] + RELEASE_GIVE_WAY / 60_000,
-      JSON.stringify(call),
+      minutesOf(leg),
+      listMinutes[fullList(leg) ? "full" : "subset"] +
+        RELEASE_GIVE_WAY / 60_000,
+      JSON.stringify(leg),
     );
   }
 
@@ -2378,7 +2463,7 @@ test("a release's call of the examples is never cancelled by a run of main's, an
     assert.equal(bash.status, 0, bash.stderr);
     return bash.stdout;
   };
-  const [linux, windows] = releaseCalls("201");
+  const [linux, windows] = legs(releaseCall("201"));
   assert.equal(
     argumentsOf(linux, "full"),
     "scripts/examples/run.mjs --full --release /runner/examples\n",
@@ -2388,11 +2473,11 @@ test("a release's call of the examples is never cancelled by a run of main's, an
     "scripts/examples/run.mjs --release /runner/examples\n",
   );
   assert.equal(
-    argumentsOf(MAIN_RUNS[0], "subset"),
+    argumentsOf(legs(MAIN_RUNS[0])[0], "subset"),
     "scripts/examples/run.mjs /runner/examples\n",
   );
   assert.equal(
-    argumentsOf(MAIN_RUNS.at(-1), "full"),
+    argumentsOf(legs(MAIN_RUNS.at(-1))[0], "full"),
     "scripts/examples/run.mjs --full /runner/examples\n",
   );
 });
@@ -2403,10 +2488,9 @@ test("a release publishes and deploys only after its checks, its build and every
     "version",
     "checks",
     "build",
+    "deploy-role",
     "test-deployment",
-    "examples-linux",
-    "examples-windows",
-    "examples-macos",
+    "examples",
   ];
   // And, after all of them, the job that starts main's deploy of the test deployment
   // again (#248), which publishes and deploys nothing itself.
@@ -2496,8 +2580,9 @@ test("the real deployment is deployed by a release and nothing else, from what t
     "mask-aws-account-id": true,
   });
 
-  // Of the release's own jobs, only the two deploys ask for a token for AWS: the role
-  // lets in the release's workflow, so another job of it could deploy too. A workflow
+  // Of the release's own jobs, only the two deploys ask for a token for AWS, and the
+  // check of the role's own stack, which reads it before them (#275): the role lets in
+  // the release's workflow, so another job of it could deploy too. A workflow
   // it calls is let in by its own file (infra/). A job in an environment, as a
   // registry's is (ADR 0010), has the environment in its token's subject, which the
   // role does not let in (infra/github-actions.ts).
@@ -2509,7 +2594,120 @@ test("the real deployment is deployed by a release and nothing else, from what t
         job.environment === undefined,
     )
     .map(([name]) => name);
-  assert.deepEqual(ownTokens, ["test-deployment", "deploy"]);
+  assert.deepEqual(ownTokens, ["deploy-role", "test-deployment", "deploy"]);
+});
+
+// The deploy role's stack is deployed by hand (infra/README.md), and a change of
+// infra/github-actions.ts that nobody deployed showed only when a release could not sign
+// in (#268). A job signs in as the role and compares its stack with what the build made
+// of github-actions.ts (infra/check-deploy-role.ts, and infra/test for the check itself);
+// when the role does not let it in, it reads nothing, and says which stack to deploy.
+const DEPLOY_ROLE_STACK = "zae-tunnel-github-actions";
+const DEPLOY_ROLE_COMMAND = `pnpm --filter ./infra run cdk deploy ${DEPLOY_ROLE_STACK} --profile <your profile>`;
+
+/** That a job checks the deploy role's stack, against the assembly in `artifact`. */
+function checksDeployRole(job, artifact) {
+  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
+  // With an environment the job's token is not the one the role lets in.
+  assert.equal(job.environment, undefined);
+  // It builds nothing and installs nothing: the whole list, so that a step more is a
+  // decision.
+  assert.deepEqual(
+    job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]),
+    [
+      deployTest().jobs.deploy.steps[0].run,
+      "actions/checkout",
+      "actions/setup-node",
+      "actions/download-artifact",
+      "aws-actions/configure-aws-credentials",
+      job.steps.find(({ if: when }) => when)?.run,
+      "scripts/check-toolset.sh aws",
+      'node infra/check-deploy-role.ts "$RUNNER_TEMP/build/infra/cdk.out"',
+    ],
+  );
+  assert.deepEqual(job.steps[0].env, {
+    ROLE: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+  });
+  const download = job.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(download.with, {
+    name: artifact,
+    path: "${{ runner.temp }}/build",
+  });
+  const signIn = job.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  );
+  assert.deepEqual(signIn.with, {
+    "role-to-assume": "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+    "aws-region": "us-east-1",
+    "mask-aws-account-id": true,
+  });
+
+  // A role that does not let the job in is one deployed before a change that lets it
+  // in, as #268's: the step after the sign-in says so, when the sign-in alone failed.
+  const report = job.steps[job.steps.indexOf(signIn) + 1];
+  assert.equal(
+    report.if,
+    `failure() && steps.${signIn.id}.outcome == 'failure'`,
+  );
+  const bash = spawnSync("bash", ["-eo", "pipefail", "-c", report.run], {
+    env: { PATH: process.env.PATH },
+    encoding: "utf8",
+  });
+  assert.equal(bash.status, 1, bash.stderr);
+  assert.equal(
+    bash.stdout,
+    `::error::This workflow could not sign in as the deploy role, which the stack ${DEPLOY_ROLE_STACK} holds. It is deployed by hand, and a change of infra/github-actions.ts that lets this workflow in takes effect only once it is deployed again, as infra/README.md says: ${DEPLOY_ROLE_COMMAND}\n`,
+  );
+}
+
+test("a release checks the deploy role's stack before any job that signs in as the role, and names the stack when it is out of date (#275)", () => {
+  const { jobs } = release();
+  const ours = jobs["deploy-role"];
+  assert.ok(ours, "the release does not check the deploy role's stack");
+  checksDeployRole(ours, `${jobs.build.with.call}-assembly`);
+  // Against what the release built of github-actions.ts.
+  assert.deepEqual([ours.needs].flat(), ["build"]);
+  const runs = releaseBuild().jobs.packages.steps.flatMap(
+    ({ run }) => run ?? [],
+  );
+  assert.ok(
+    runs.some(
+      (run) =>
+        /^pnpm --filter \.\/infra run cdk synth .* --quiet$/.test(run) &&
+        run.split(" ").includes(DEPLOY_ROLE_STACK),
+    ),
+    runs.join("\n"),
+  );
+
+  // Every other job that is handed the role waits for it, so that a stale role fails
+  // first, and says why.
+  const signsIn = Object.entries(jobs)
+    .filter(([name]) => name !== "deploy-role")
+    .filter(([, job]) => JSON.stringify(job).includes("AWS_DEPLOY_ROLE_ARN"))
+    .map(([name]) => name);
+  assert.ok(signsIn.includes("test-deployment"), signsIn.join());
+  for (const name of signsIn)
+    assert.ok(before(jobs, name).has("deploy-role"), name);
+});
+
+test("after a merge, main's deploy checks the deploy role's stack, and names it when it is out of date (#275)", () => {
+  const { jobs } = deployTest();
+  const ours = jobs["deploy-role"];
+  assert.ok(ours, "main's deploy does not check the deploy role's stack");
+  checksDeployRole(
+    ours,
+    jobs.build.steps.find(({ uses }) =>
+      uses?.startsWith("actions/upload-artifact@"),
+    ).with.name,
+  );
+  // Beside the test deployment's deploy, which it does not hold up.
+  assert.equal(ours.needs, "build");
+  const synth = steps(jobs.build).find((run) =>
+    /^pnpm --filter \.\/infra run cdk synth /.test(run),
+  );
+  assert.ok(synth.split(" ").includes(DEPLOY_ROLE_STACK), synth);
 });
 
 test("before its examples, a release deploys to the test deployment the build it deploys to the real one (#248)", () => {
@@ -2534,10 +2732,14 @@ test("before its examples, a release deploys to the test deployment the build it
 
   const { jobs } = release();
   const ours = jobs["test-deployment"];
-  // After the checks, and before the first run of the examples, whose runs follow one
-  // another, so that each of them runs against it.
-  assert.deepEqual([ours.needs].flat().sort(), ["build", "checks"]);
-  assert.equal(jobs["examples-linux"].needs, "test-deployment");
+  // After the checks, and before the examples, so that each of their runs runs against it.
+  // And after the check of the deploy role's stack (#275).
+  assert.deepEqual([ours.needs].flat().sort(), [
+    "build",
+    "checks",
+    "deploy-role",
+  ]);
+  assert.equal(jobs.examples.needs, "test-deployment");
   // In the group of main's deploy, so that one waits for the other, never cancelled, as
   // CloudFormation refuses a second update of a stack under way.
   assert.deepEqual(ours.concurrency, {
@@ -2581,13 +2783,13 @@ test("before its examples, a release deploys to the test deployment the build it
   }
   assert.deepEqual(ours.steps[0].env, deploy.steps[0].env);
 
-  // The release build's assembly holds both deployments.
+  // The release build's assembly holds both deployments, and the deploy role's stack.
   const runs = releaseBuild().jobs.packages.steps.flatMap(
     ({ run }) => run ?? [],
   );
   assert.ok(
     runs.includes(
-      "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet",
+      "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test zae-tunnel-github-actions --quiet",
     ),
     runs.join("\n"),
   );
@@ -2643,12 +2845,12 @@ test("a release whose test deployment shows another build when its examples end 
     `url=${url}\n`,
   );
 
-  // The real deploy waits for it and for the last run of the examples, and before it
+  // The real deploy waits for it and for every run of the examples, and before it
   // signs in, checks that the test deployment still shows the release's build: a deploy
   // of main's since would have run the examples against another. Every job that
   // publishes waits for the real deploy.
   assert.ok(before(jobs, "deploy").has("test-deployment"));
-  assert.ok(before(jobs, "deploy").has("examples-macos"));
+  assert.ok(before(jobs, "deploy").has("examples"));
   assert.ok([deploy.needs].flat().includes("test-deployment"));
   for (const name of OUTWARD.filter((it) => it !== "deploy")) {
     assert.ok(before(jobs, name).has("deploy"), name);
@@ -3495,50 +3697,66 @@ test("the release's last step adds its handbook to the archive, after everything
   assert.deepEqual(asked, { contents: "write" });
 });
 
-// The value of an artifact's name for one call of its workflow: each `${{ inputs.<n> }}`
-// or `${{ inputs.<n> || '<default>' }}` read from the call's `with`. Any other expression
-// fails, since it cannot be judged here.
-function nameFor(template, given) {
-  return template.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression) => {
-    const match = /^inputs\.([\w-]+)(?:\s*\|\|\s*'([^']*)')?$/.exec(expression);
-    assert.ok(match, `cannot judge ${expression} in ${template}`);
-    return String(given[match[1]] ?? match[2] ?? "");
-  });
-}
+/**
+ * The legs of a job of a workflow that a call gives `inputs`: one for each combination of
+ * its matrix's values, each as the call's inputs make it.
+ */
+const legsOfCall = (job, inputs) =>
+  combinations(
+    Object.fromEntries(
+      Object.entries(job.strategy?.matrix ?? {}).map(([name, values]) => [
+        name,
+        typeof values === "string" ? evaluate(values, { inputs }) : values,
+      ]),
+    ),
+  );
 
-test("a workflow that the release calls more than once names every artifact by its call, and downloads its own", () => {
-  const calls = {};
-  for (const job of Object.values(release().jobs)) {
+test("every artifact of a release's run has a name of its own, across the workflows it calls and the legs of their jobs, and each call downloads its own", () => {
+  const names = [];
+  let legs = 0;
+  for (const [name, job] of Object.entries(release().jobs)) {
     if (!job.uses) continue;
-    calls[job.uses] = [...(calls[job.uses] ?? []), job.with ?? {}];
-  }
-  const twice = Object.entries(calls).filter(([, given]) => given.length > 1);
-  assert.ok(twice.length > 0, "the release calls no workflow twice");
-  for (const [uses, given] of twice) {
-    const steps = Object.values(parse(read(uses.slice(2))).jobs).flatMap(
-      (job) => job.steps ?? [],
+    const called = parse(read(job.uses.slice(2)));
+    const inputs = Object.fromEntries(
+      Object.entries(called.on.workflow_call?.inputs ?? {}).map(
+        ([input, { default: value }]) => [input, job.with?.[input] ?? value],
+      ),
     );
-    const named = (action) =>
-      steps
-        .filter((step) => step.uses?.startsWith(`actions/${action}@`))
-        .map((step) => step.with.name)
-        .filter(Boolean);
-    const uploaded = named("upload-artifact");
-    // Artifacts are the run's, and a run refuses a second one of the same name.
-    for (const template of uploaded) {
-      const names = given.map((one) => nameFor(template, one));
-      assert.equal(
-        new Set(names).size,
-        names.length,
-        `${uses}: ${template} gives ${names}`,
-      );
+    const uploaded = new Set();
+    const downloaded = [];
+    for (const inner of Object.values(called.jobs)) {
+      for (const matrix of legsOfCall(inner, inputs)) {
+        legs += 1;
+        for (const step of inner.steps ?? []) {
+          const artifact = /^actions\/(upload|download)-artifact@/.exec(
+            step.uses ?? "",
+          )?.[1];
+          if (!artifact || !step.with?.name) continue;
+          const value = step.with.name.replace(/\$\{\{.*?\}\}/g, (part) =>
+            evaluate(part, { matrix, inputs }),
+          );
+          // A run refuses a second artifact of one name.
+          if (artifact === "upload") {
+            names.push(value);
+            uploaded.add(value);
+          } else downloaded.push(value);
+        }
+      }
     }
-    for (const template of named("download-artifact"))
+    for (const value of downloaded)
       assert.ok(
-        uploaded.includes(template),
-        `${uses} downloads ${template}, which none of its calls uploads`,
+        uploaded.has(value),
+        `${name} downloads ${value}, which its call does not upload`,
       );
   }
+  assert.ok(legs > 0);
+  assert.deepEqual(
+    names.filter((value, index) => names.indexOf(value) !== index),
+    [],
+  );
+  // The examples' programs, one artifact for each system.
+  for (const system of ["linux", "windows", "macos"])
+    assert.ok(names.includes(`examples-${system}`), system);
 });
 
 test("a release whose publishing failed partway finishes when its job runs again", (t) => {
