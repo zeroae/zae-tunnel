@@ -1,11 +1,13 @@
 """The versioning script on a throwaway repository (#190, decision 24).
 
-Each release, and main's handbook as `dev` (ADR 0009), is added as the archive's job
-adds it (.github/workflows/handbook.yml):
-in a fresh clone of the repository, whose gh-pages branch the script writes and the
-clone pushes. The repository's origin is a folder that the test throws away, so
-nothing is pushed anywhere else. What a release is named by, and where an address
-with no version leads, are read from the gh-pages branch that a reader is served.
+Each release, and main's handbook as `dev` (ADR 0009), is added by the steps of
+.github/workflows/handbook.yml, read from it and run as they are: the archive's step
+in a fresh clone of the repository, which writes gh-pages and bundles it, and the
+push job's step, which pushes the bundle. The repository's origin is a folder that
+the test throws away, with SHA-256 object names as the repository has, and the push
+to GitHub is turned to it, so nothing is pushed anywhere else. What a release is
+named by, and where an address with no version leads, are read from the gh-pages
+branch that a reader is served.
 
 Run by scripts/test-handbook-versions.sh, in the handbook's virtual environment.
 """
@@ -19,8 +21,11 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "scripts" / "version_handbook.py"
+WORKFLOW = ROOT / ".github" / "workflows" / "handbook.yml"
+REPOSITORY = "zeroae/zae-tunnel"
 
 # Git and mike see none of the person's own settings, and commit as a stand-in.
 ENV = {
@@ -35,11 +40,19 @@ ENV = {
 }
 
 
-def run(*command, cwd):
-    done = subprocess.run(command, cwd=cwd, env=ENV, capture_output=True, text=True)
+def run(*command, cwd, env=ENV):
+    done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
     if done.returncode != 0:
         raise AssertionError(f"{command} exited {done.returncode}:\n{done.stderr}")
     return done.stdout
+
+
+def named(job, name):
+    """The step of the job with that name, from handbook.yml."""
+    for step in job["steps"]:
+        if step.get("name") == name:
+            return step
+    raise AssertionError(f"handbook.yml has no step named {name!r}")
 
 
 class Archive:
@@ -49,7 +62,15 @@ class Archive:
         self.folder = folder
         self.origin = folder / "origin.git"
         run("git", "init", "--quiet", "--bare", "--initial-branch=main",
-            str(self.origin), cwd=folder)
+            "--object-format=sha256", str(self.origin), cwd=folder)
+        # The push job's push to GitHub reaches the origin instead.
+        config = folder / "gitconfig"
+        config.write_text(f'[url "{self.origin}"]\n'
+                          f'\tinsteadOf = https://github.com/{REPOSITORY}\n')
+        self.env = {**ENV, "GIT_CONFIG_GLOBAL": str(config)}
+        jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+        self.archive_step = named(jobs["archive"], "Add the handbook to the archive")
+        self.push_step = named(jobs["push"], "Push the archive")
         # The checkout as a commit would hold it, since the build reads files outside
         # docs/ too, such as the hooks that mkdocs.yml names.
         source = folder / "source"
@@ -59,21 +80,53 @@ class Archive:
             if (ROOT / name).is_file():
                 (source / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, source / name)
-        run("git", "init", "--quiet", "--initial-branch=main", cwd=source)
+        run("git", "init", "--quiet", "--initial-branch=main", "--object-format=sha256",
+            cwd=source)
         run("git", "add", ".", cwd=source)
         run("git", "commit", "--quiet", "-m", "the handbook", cwd=source)
         run("git", "push", "--quiet", str(self.origin), "main", cwd=source)
 
+    def step(self, step, cwd, temp, **env):
+        """Runs a step's script as GitHub runs it, with the step's own variables.
+
+        A variable that GitHub works out (`${{ ... }}`) is the caller's to give.
+        """
+        given = {name: value for name, value in step.get("env", {}).items()
+                 if "${{" not in str(value)}
+        missing = set(step.get("env", {})) - set(given) - set(env)
+        if missing:
+            raise AssertionError(f"{step['name']} needs {sorted(missing)} given")
+        done = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]], cwd=cwd,
+            env={**self.env, **given, **env, "RUNNER_TEMP": str(temp)},
+            capture_output=True, text=True)
+        if done.returncode != 0:
+            raise AssertionError(f"{step['name']} exited {done.returncode}:\n"
+                                 f"{done.stdout}{done.stderr}")
+
     def release(self, version):
-        """Adds a release as its job does, and returns what goes to GitHub Pages."""
+        """Adds a release as its jobs do, and returns what goes to GitHub Pages."""
         # A folder of its own each time, since main's handbook is added more than once.
-        clone = Path(tempfile.mkdtemp(prefix=f"release-{version}-", dir=self.folder))
-        site = clone.with_name(clone.name.replace("release-", "site-", 1))
-        clone.rmdir()
-        run("git", "clone", "--quiet", str(self.origin), str(clone), cwd=self.folder)
-        run(sys.executable, str(SCRIPT), version, str(site), cwd=clone)
-        run("git", "push", "--quiet", "origin", "gh-pages", cwd=clone)
-        return site
+        temp = Path(tempfile.mkdtemp(prefix=f"release-{version}-", dir=self.folder))
+        clone = temp / "checkout"
+        # Not hard links into the origin, which a push's gc may be repacking.
+        run("git", "clone", "--quiet", "--no-local", str(self.origin), str(clone),
+            cwd=self.folder, env=self.env)
+        self.step(self.archive_step, clone, temp, VERSION=version)
+        self.push(temp)
+        return temp / "handbook"
+
+    def push(self, temp):
+        """Runs the push job on the bundle that an archive job left in `temp`."""
+        # As the artifact's download leaves it for the push job.
+        (temp / "bundle").mkdir()
+        (temp / "gh-pages.bundle").rename(temp / "bundle" / "gh-pages.bundle")
+        self.step(self.push_step, temp, temp, GH_TOKEN="stand-in",
+                  REPOSITORY=REPOSITORY)
+
+    def refs(self):
+        return run("git", "--git-dir", str(self.origin), "for-each-ref",
+                   "--format=%(refname)", cwd=self.folder).split()
 
     def main(self):
         """Adds main's handbook as a push to main does."""
@@ -174,6 +227,24 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
             archive.names(),
             {"1.0.1": ["1.0", "latest"], "1.0.0": [], "1.0.0-rc.1": [], "dev": []},
         )
+
+
+class ThePushWritesOnlyTheBranch(unittest.TestCase):
+    def test_a_bundle_whose_gh_pages_is_a_tag(self):
+        # The push job's token writes gh-pages and nothing else, whatever the archive
+        # job, which runs the checkout's code, put in the bundle (ADR 0009, decision 1).
+        folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
+        self.addCleanup(shutil.rmtree, folder)
+        archive = Archive(folder)
+        temp = folder / "tagged"
+        run("git", "clone", "--quiet", "--no-local", str(archive.origin),
+            str(temp / "checkout"), cwd=folder, env=archive.env)
+        run("git", "tag", "gh-pages", cwd=temp / "checkout")
+        run("git", "bundle", "create", "--quiet", str(temp / "gh-pages.bundle"),
+            "refs/tags/gh-pages", cwd=temp / "checkout")
+        with self.assertRaises(AssertionError):
+            archive.push(temp)
+        self.assertEqual(archive.refs(), ["refs/heads/main"])
 
 
 if __name__ == "__main__":

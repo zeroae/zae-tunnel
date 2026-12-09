@@ -69,8 +69,10 @@ jobs:
 
   # The token that may write is in a job of its own, which runs none of the checkout's
   # code and none of the packages the build installs, so none of them can read it or
-  # turn the push elsewhere. It takes the new gh-pages as a bundle, into a repository
-  # it makes, and pushes it without force.
+  # turn the push elsewhere. It takes the new gh-pages as a bundle, clones it, and
+  # pushes its gh-pages branch without force, by its full name, so that a tag of that
+  # name in the bundle is never pushed. A clone takes the bundle's SHA-256 object
+  # names, where a `git init` would make a SHA-1 repository that cannot fetch it.
   push:
     needs: archive
     runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-push-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
@@ -88,13 +90,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          git init --quiet "$RUNNER_TEMP/push"
+          git clone --quiet --bare "$RUNNER_TEMP/bundle/gh-pages.bundle" "$RUNNER_TEMP/push"
           cd "$RUNNER_TEMP/push"
-          git fetch --quiet "$RUNNER_TEMP/bundle/gh-pages.bundle" gh-pages:gh-pages
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
-          git push "https://github.com/$REPOSITORY" gh-pages || {
+          git push "https://github.com/$REPOSITORY" refs/heads/gh-pages:refs/heads/gh-pages || {
             echo "::error::gh-pages moved since the archive job read it: run the archive job again, not only the failed jobs."
             exit 1
           }
