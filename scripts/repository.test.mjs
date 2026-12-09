@@ -2952,7 +2952,7 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
     `pypi-attestations sign "\${upload[@]}"`,
   ]);
   assert.deepEqual(pypi.steps[4].run.match(/twine upload .*$/gm), [
-    `twine upload --non-interactive --skip-existing --attestations --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
+    `twine upload --non-interactive --skip-existing --attestations --repository-url ${PYPI_UPLOAD} "\${upload[@]}" "\${attestations[@]}"`,
   ]);
   for (const gate of ["version", "deploy", "github-release"])
     assert.ok(before(jobs, "pypi").has(gate), `pypi does not wait for ${gate}`);
@@ -3656,8 +3656,10 @@ test("the PyPI job signs and uploads the wheels and the source distribution that
   // the files of the project's JSON page (PEP 691), a pypi-attestations that prints what
   // it was given and writes each file's attestation beside it, as the real one does
   // (pypi_attestations/_cli.py, 0.0.32: `<file>.publish.attestation`), or fails when told
-  // to, and a twine that prints what it was given and fails for a file with no
-  // attestation beside it, since `--attestations` uploads those it finds there.
+  // to, and a twine that prints what it was given and, as twine 7.0.0 does with
+  // `--attestations`, takes a file's attestations only from the files it is given
+  // (`*.*.attestation` whose name starts with the file's, twine/commands/__init__.py,
+  // `_split_inputs`), and refuses a file with none.
   const bin = join(folder, "bin");
   mkdirSync(bin);
   writeFileSync(
@@ -3696,8 +3698,12 @@ for file in "$@"; do echo attested >"$file.publish.attestation"; done
     `#!/usr/bin/env bash
 printf '%s|' twine "$@"; echo
 for file in "$@"; do
-  [[ "$file" != -* && -f "$file" && ! -f "$file.publish.attestation" ]] || continue
-  echo "twine: no attestation for $file" >&2; exit 7
+  [[ "$file" != -* && "$file" != *.*.attestation && -f "$file" ]] || continue
+  given=""
+  for other in "$@"; do
+    [[ "$other" != "$file.publish.attestation" || ! -f "$other" ]] || given=1
+  done
+  [[ -n "$given" ]] || { echo "twine: $file has no associated attestations" >&2; exit 7; }
 done
 `,
     { mode: 0o755 },
@@ -3734,16 +3740,20 @@ done
     );
     const prefix = `twine|upload|--non-interactive|--skip-existing|--attestations|--repository-url|${PYPI_UPLOAD}|`;
     assert.ok(lines[0].startsWith(prefix), lines[0]);
-    assert.equal(
-      signs[0].slice("pypi-attestations|sign|".length),
-      lines[0].slice(prefix.length),
+    const given = lines[0].slice(prefix.length).split("|").slice(0, -1);
+    const files = given.filter((path) => !path.endsWith(".attestation"));
+    // The files signed are the files uploaded, each with its own attestation and no other.
+    assert.deepEqual(
+      signs[0].slice("pypi-attestations|sign|".length).split("|").slice(0, -1),
+      files,
       run.stdout,
     );
-    return lines[0]
-      .split("|")
-      .slice(7, -1)
-      .map((path) => path.replace(`${runner}/`, ""))
-      .sort();
+    assert.deepEqual(
+      given.filter((path) => path.endsWith(".attestation")).sort(),
+      files.map((path) => `${path}.publish.attestation`).sort(),
+      run.stdout,
+    );
+    return files.map((path) => path.replace(`${runner}/`, "")).sort();
   };
   const every = [...wheels.map((name) => `release/${name}`), `sdist/${sdist}`];
 

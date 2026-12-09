@@ -386,7 +386,10 @@ jobs:
       # file PyPI answers it has already. Each file to upload is signed first, with the
       # job's identity (sigstore takes it from the runner, for the audience `sigstore`),
       # into `<file>.publish.attestation` beside it, and twine uploads that with the file.
-      # PyPI takes an attestation only with its file, so a file already there keeps none.
+      # twine attaches only the attestations it is given among its files, and refuses a
+      # file with none (twine 7.0.0, `_split_inputs` in twine/commands/__init__.py, read
+      # on 2026-12-09), so each is named. PyPI takes an attestation only with its file,
+      # so a file already there keeps none.
       - run: |
           status="$(curl --silent --show-error --location --header 'Accept: application/vnd.pypi.simple.v1+json' --output "$RUNNER_TEMP/pypi.json" --write-out '%{http_code}' https://pypi.org/simple/zae-tunnel/)"
           case "$status" in
@@ -407,7 +410,11 @@ jobs:
           done
           if [[ ${#upload[@]} -gt 0 ]]; then
             pypi-attestations sign "${upload[@]}"
-            twine upload --non-interactive --skip-existing --attestations --repository-url https://upload.pypi.org/legacy/ "${upload[@]}"
+            attestations=()
+            for file in "${upload[@]}"; do
+              attestations+=("$file.publish.attestation")
+            done
+            twine upload --non-interactive --skip-existing --attestations --repository-url https://upload.pypi.org/legacy/ "${upload[@]}" "${attestations[@]}"
           fi
 
   # Last, after everything above has passed: the release's handbook, added to the
