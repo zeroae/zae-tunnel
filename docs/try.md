@@ -39,23 +39,39 @@ zae-tunnel --version
 
 ## 1. Deploy a broker
 
-A deployment is made by the CDK construct `Broker`, in a CDK app of your own. No release has published the construct yet, so pack it from the checkout into the folder of your app, `~/zae-tunnel-try` here:
+A deployment is made by the CDK construct `Broker`, in a CDK app of your own. Make the app in a folder of its own, `~/zae-tunnel-try` here, with the two libraries the construct is built on and CDK's command line:
 
 ```sh
-npx pnpm@12.25.1 install --frozen-lockfile
 mkdir ~/zae-tunnel-try
-npx pnpm@12.25.1 --filter @zeroae/zae-tunnel-cdk pack --pack-destination ~/zae-tunnel-try
-```
-
-Packing builds the broker's Lambda, which takes a minute or more the first time, and writes `zeroae-zae-tunnel-cdk-0.1.0.tgz`: the version in its name is the one the root `Cargo.toml` declares. Then make the app beside it, with the construct, the two libraries it is built on, and CDK's command line:
-
-```sh
 cd ~/zae-tunnel-try
 npm init -y
 npm pkg set type=module
-npm install ./zeroae-zae-tunnel-cdk-0.1.0.tgz aws-cdk-lib constructs aws-cdk
+npm install aws-cdk-lib constructs aws-cdk
 echo '{ "app": "node app.ts" }' > cdk.json
 ```
+
+Then install the construct in it. A release publishes the construct to the public npm registry, which asks for no token and no `.npmrc`:
+
+```sh
+npm install @zeroae/zae-tunnel-cdk
+```
+
+A pre-release is under the tag `next`, which a plain install never takes:
+
+```sh
+npm install @zeroae/zae-tunnel-cdk@next
+```
+
+No release has been made yet, so until one is, pack the construct from the checkout into the app's folder, from the checkout's root, and install it from there:
+
+```sh
+npx pnpm@12.25.1 install --frozen-lockfile
+npx pnpm@12.25.1 --filter @zeroae/zae-tunnel-cdk pack --pack-destination ~/zae-tunnel-try
+cd ~/zae-tunnel-try
+npm install ./zeroae-zae-tunnel-cdk-0.1.0.tgz
+```
+
+Packing builds the broker's Lambda, which takes a minute or more the first time, and writes `zeroae-zae-tunnel-cdk-0.1.0.tgz`: the version in its name is the one the root `Cargo.toml` declares.
 
 Write the app as `app.ts` in that folder, with your region in place of `us-east-1`:
 

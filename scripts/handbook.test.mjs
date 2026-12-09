@@ -293,6 +293,65 @@ test("the walk names the version the repository declares, and the pnpm it pins",
     );
 });
 
+test("every page installs the npm packages from the public npm registry, by the names the manifests have, with no token, and says how a pre-release is installed (#257, decision 25)", () => {
+  const files = treeFiles();
+  // The packages a release publishes: those whose manifest makes them public.
+  const published = files
+    .filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))
+    .map((file) => JSON.parse(read(file)))
+    .filter((manifest) => manifest.publishConfig?.access === "public")
+    .map((manifest) => manifest.name);
+  assert.deepEqual(published.sort(), [
+    "@zeroae/zae-tunnel",
+    "@zeroae/zae-tunnel-cdk",
+  ]);
+  // What each page installs, from a block of shell, by its name and any tag or version.
+  const installed = new Map();
+  for (const page of [...handbookPages(files), ...entryPages(files)]) {
+    const text = read(page);
+    assert.doesNotMatch(
+      text,
+      /npm\.pkg\.github\.com|_authToken|read:packages|GitHub Packages/,
+      `${page} tells a reader to install from GitHub's registry`,
+    );
+    for (const block of blocks(text)) {
+      if (!["sh", "shell", "bash", "console"].includes(block.language))
+        continue;
+      for (const line of block.lines) {
+        if (!/\bnpm (install|i)\b/.test(line)) continue;
+        for (const [, name, tag] of line.matchAll(
+          /(?<=\s)(@zeroae\/[a-z0-9-]+)(?:@(\S+))?/g,
+        )) {
+          assert.ok(
+            published.includes(name),
+            `${page} installs ${name}, which no release publishes`,
+          );
+          installed.set(page, [
+            ...(installed.get(page) ?? []),
+            tag ? `${name}@${tag}` : name,
+          ]);
+        }
+      }
+    }
+  }
+  // Each page that says where a package is installed from, the release and its
+  // pre-release, under the tag `next` that the release gives one.
+  for (const [page, name] of [
+    ["docs/client.md", "@zeroae/zae-tunnel"],
+    ["packages/zae-tunnel/README.md", "@zeroae/zae-tunnel"],
+    ["docs/reference/construct.md", "@zeroae/zae-tunnel-cdk"],
+    ["packages/zae-tunnel-cdk/README.md", "@zeroae/zae-tunnel-cdk"],
+    ["docs/try.md", "@zeroae/zae-tunnel-cdk"],
+  ]) {
+    const shown = installed.get(page) ?? [];
+    assert.ok(shown.includes(name), `${page} does not install ${name}`);
+    assert.ok(
+      shown.includes(`${name}@next`),
+      `${page} does not say how a pre-release of ${name} is installed`,
+    );
+  }
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.

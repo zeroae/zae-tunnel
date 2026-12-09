@@ -5,7 +5,7 @@
   "license": "MIT",
   "author": "Zero A.E., LLC",
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "repository": {
     "type": "git",
