@@ -2,7 +2,8 @@ name: Release
 
 # A `v*` tag releases everything at the one version that the root Cargo.toml declares
 # (#91; spec #51, decisions 77 and 78). The program's binaries and the Python wheels go
-# to the GitHub release, and the two npm packages to the public npm registry (#257).
+# to the GitHub release, the two npm packages to the public npm registry, and the wheels
+# and the Python package's source distribution to PyPI (#257).
 on:
   push:
     tags: ["v*"]
@@ -291,13 +292,82 @@ jobs:
           published zae-tunnel || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
           published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
 
+  # The Python package's four wheels and its source distribution, to PyPI and no other
+  # index, from the files the build made and checked. The release signs in as itself
+  # (ADR 0010): PyPI trusts this workflow, not one it calls, in the environment `pypi`,
+  # which only a `v*` tag enters, and twine takes the identity token when it is given no
+  # token. On GitHub's own runner, and after the GitHub release, as the npm job (#257,
+  # decisions 14, 15 and 18).
+  pypi:
+    needs: [deploy, github-release]
+    environment: pypi
+    permissions:
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The program's artifacts hold its archives beside the wheels, and only the wheels
+      # are taken from them below.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-program-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-sdist
+          path: ${{ runner.temp }}/sdist
+      # twine of the version that checked the files (scripts/ci/check-python-dist.sh), from
+      # wheels alone, so that installing it builds and runs nothing beside the token.
+      - env:
+          TWINE: 7.0.0
+        run: |
+          python3 -m venv "$RUNNER_TEMP/twine"
+          "$RUNNER_TEMP/twine/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary :all: "twine==$TWINE"
+          echo "$RUNNER_TEMP/twine/bin" >>"$GITHUB_PATH"
+      # PyPI never takes a file's name twice (https://pypi.org/help/#file-name-reuse), so a
+      # run again after one stopped partway uploads only the files its index of the project
+      # does not list (PEP 691; scripts/repository.test.mjs runs this step again with
+      # stand-ins). Before the first upload the project does not exist, and it answers 404.
+      - run: |
+          status="$(curl --silent --show-error --location --header 'Accept: application/vnd.pypi.simple.v1+json' --output "$RUNNER_TEMP/pypi.json" --write-out '%{http_code}' https://pypi.org/simple/zae-tunnel/)"
+          case "$status" in
+            200) there="$(jq -r '.files[].filename' "$RUNNER_TEMP/pypi.json")" ;;
+            404) there="" ;;
+            *)
+              echo "::error::PyPI answered $status when asked which files of zae-tunnel it has."
+              exit 1
+              ;;
+          esac
+          upload=()
+          for file in "$RUNNER_TEMP"/release/*.whl "$RUNNER_TEMP"/sdist/*.tar.gz; do
+            if grep --quiet --line-regexp --fixed-strings "$(basename "$file")" <<<"$there"; then
+              echo "$(basename "$file") is on PyPI already."
+            else
+              upload+=("$file")
+            fi
+          done
+          if [[ ${#upload[@]} -gt 0 ]]; then
+            twine upload --non-interactive --repository-url https://upload.pypi.org/legacy/ "${upload[@]}"
+          fi
+
   # Last, after everything above has passed: the release's handbook, added to the
   # archive (handbook.yml). A release that fails archives none (ADR 0008, decision 5).
   # It grants what the archive's jobs ask for: the push to the archive's branch, and
   # the two steps that hand the archive to GitHub Pages, which run only when the
   # repository is public.
   handbook:
-    needs: [version, checks, build, examples-macos, deploy, github-release, npm]
+    needs:
+      [
+        version,
+        checks,
+        build,
+        examples-macos,
+        deploy,
+        github-release,
+        npm,
+        pypi,
+      ]
     uses: ./.github/workflows/handbook.yml
     permissions:
       contents: write
@@ -324,6 +394,7 @@ jobs:
         deploy,
         github-release,
         npm,
+        pypi,
         handbook,
       ]
     if: ${{ always() && needs.test-deployment.result != 'skipped' }}
