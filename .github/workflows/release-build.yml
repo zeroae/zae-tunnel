@@ -3,8 +3,8 @@ name: Release build
 # What a release publishes, built with no token and no secret: the program and the
 # Python wheel for each platform (scripts/ci/release-program.sh), the two npm packages,
 # and the assembly of both deployments from the same build of the broker's Lambda. The
-# release calls it with every platform (release.yml), and every pull request with those
-# its runners have, as a dry run (checks.yml).
+# release calls it with every platform (release.yml), and every pull request does too,
+# as a dry run (checks.yml).
 on:
   workflow_call:
     inputs:

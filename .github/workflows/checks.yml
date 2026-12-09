@@ -281,13 +281,12 @@ jobs:
       - run: pnpm --filter @zeroae/zae-tunnel exec playwright-core install --with-deps chromium-headless-shell
       - run: pnpm test
 
-  # A dry run of the release build (release-build.yml), on the platforms our runners
-  # have. Windows and macOS need GitHub-hosted runners, which this account cannot start
-  # for a pull request (#180): when they return, add their targets here. Not when the
-  # release calls these checks on its tag, since the release builds every target itself.
+  # A dry run of the release build (release-build.yml), for every platform the release
+  # builds. Not when the release calls these checks on its tag, since the release builds
+  # every target itself.
   release-build:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     uses: ./.github/workflows/release-build.yml
     with:
       call: dry-run
-      targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu"]'
+      targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'

@@ -1614,18 +1614,13 @@ test("every pull request runs the workspace's tests on Windows and macOS, as rus
     assert.equal(evaluate(producer["runs-on"], run), "ubuntu-latest");
 });
 
-test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
+test("every pull request runs a dry run of the release build, for every platform the release builds", () => {
   const checks = parse(read(".github/workflows/checks.yml"));
   assert.ok("pull_request" in checks.on);
   const dryRun = checks.jobs["release-build"];
   assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
   assert.equal(dryRun.with.call, "dry-run");
-  // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
-  // pull request (#180). The release builds them.
-  assert.deepEqual(
-    JSON.parse(dryRun.with.targets),
-    PLATFORMS.filter((target) => target.includes("-linux-")),
-  );
+  assert.deepEqual(JSON.parse(dryRun.with.targets), PLATFORMS);
   // Whatever calls the build may hold no credential, as a pull request's checks do.
   const callers = callersOf("release-build.yml").map(
     (text) => parse(text).name,
