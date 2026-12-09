@@ -1566,6 +1566,67 @@ test("a v* tag of the declared version starts the release, and another tag stops
   }
 });
 
+test("a pre-release named other than -alpha.N, -beta.N or -rc.N stops the release before anything is built (#257, decision 10)", (t) => {
+  // A copy of the check in a repository whose Cargo.toml declares each version, since
+  // the tree declares one that is not a pre-release.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-prerelease-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  mkdirSync(join(folder, "scripts/ci"), { recursive: true });
+  copyFileSync(
+    join(root, "scripts/ci/release-version.sh"),
+    join(folder, "scripts/ci/release-version.sh"),
+  );
+  const check = (version) => {
+    writeFileSync(join(folder, "Cargo.toml"), `version = "${version}"\n`);
+    const output = join(folder, "output");
+    writeFileSync(output, "");
+    const bash = spawnSync(
+      "bash",
+      [join(folder, "scripts/ci/release-version.sh"), `v${version}`],
+      {
+        env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+        encoding: "utf8",
+      },
+    );
+    return { ...bash, written: readFileSync(output, "utf8") };
+  };
+  // What semantic versioning and Python's version scheme both read as a pre-release.
+  for (const version of [
+    "1.2.3",
+    "1.2.3-alpha.1",
+    "1.2.3-beta.2",
+    "1.2.3-rc.1",
+    "1.2.3-rc.10",
+    "0.1.0-alpha.0",
+  ]) {
+    const taken = check(version);
+    assert.equal(taken.status, 0, `${version}: ${taken.stdout}${taken.stderr}`);
+    assert.equal(taken.written, `version=${version}\n`);
+  }
+  for (const version of [
+    "1.2.3-pre.1",
+    "1.2.3-rc1",
+    "1.2.3-rc",
+    "1.2.3-RC.1",
+    "1.2.3-alpha.1.2",
+    "1.2.3-dev.1",
+    "1.2.3+build.1",
+    "1.2.3-rc.1+build.1",
+    "1.2",
+    "01.2.3",
+  ]) {
+    const refused = check(version);
+    assert.equal(refused.status, 1, version);
+    assert.match(
+      refused.stdout,
+      new RegExp(
+        `^::error::.*${version.replaceAll(".", "\\.").replaceAll("+", "\\+")}.*-alpha\\.N, -beta\\.N or -rc\\.N`,
+      ),
+    );
+    assert.equal(refused.written, "", version);
+  }
+});
+
 const releaseBuild = () => parse(read(".github/workflows/release-build.yml"));
 // The platforms of the program and the wheel (spec #51, decision 79).
 const PLATFORMS = [
@@ -1651,6 +1712,58 @@ test("the release builds the program and the Python wheel for four platforms, an
       "if-no-files-found": "error",
     },
   ]);
+});
+
+test("the release build makes the Python package's source distribution, tests a wheel built from it alone, and checks it and every wheel as PyPI would (#257, decision 9)", () => {
+  const { program, ...jobs } = releaseBuild().jobs;
+  const runs = (job) => job.steps.map(({ run }) => run);
+  const at = (job, run) => {
+    const index = runs(job).indexOf(run);
+    assert.notEqual(index, -1, `${run} is not a step: ${runs(job).join("\n")}`);
+    return index;
+  };
+  const kept = (job) =>
+    job.steps.findIndex(({ uses }) =>
+      uses?.startsWith("actions/upload-artifact@"),
+    );
+
+  // Each platform's wheel, checked on the machine that built it, before it is kept.
+  const built = at(
+    program,
+    'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"',
+  );
+  const wheels = at(
+    program,
+    'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/release/*.whl',
+  );
+  assert.ok(built < wheels && wheels < kept(program));
+
+  // One source distribution, on Linux on x86-64, built and checked before it is kept.
+  const sdist = jobs["python-sdist"];
+  assert.ok(sdist, "no job of the release build makes the source distribution");
+  assert.equal(sdist["runs-on"], "ubuntu-latest");
+  assert.equal(sdist.strategy, undefined);
+  assert.ok(runs(sdist).includes("scripts/install-rust.sh"));
+  const order = [
+    'scripts/ci/release-sdist.sh "$RUNNER_TEMP/sdist"',
+    'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
+    'scripts/ci/test-python-sdist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
+  ].map((run) => at(sdist, run));
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
+  assert.ok(order.at(-1) < kept(sdist));
+  assert.deepEqual(sdist.steps[kept(sdist)].with, {
+    name: "${{ inputs.call }}-sdist",
+    path: "${{ runner.temp }}/sdist/",
+    "if-no-files-found": "error",
+  });
+  // The GitHub release gets what it got before, the binaries and the wheels (#257,
+  // decision 11): the source distribution is no artifact of the program's.
+  const github = release().jobs["github-release"].steps[0].with.pattern;
+  assert.equal(github, "release-program-*");
+  assert.ok(!"release-sdist".startsWith(github.slice(0, -1)));
 });
 
 // GitHub's standard runners, free for a public repository (#256): no self-hosted runner
@@ -2489,6 +2602,54 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
       );
     }
   }
+});
+
+test("a wheel whose platform tag PyPI would not take, or a Linux wheel with no manylinux tag, fails the release build (#257, decision 9)", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-wheel-tags-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // The check reads a wheel's tags from its name, as PyPI does.
+  const check = (...names) => {
+    for (const name of names) writeFileSync(join(folder, name), "");
+    return spawnSync(
+      "python3",
+      [
+        "-I",
+        join(root, "scripts/ci/check_wheel_tags.py"),
+        ...names.map((name) => join(folder, name)),
+      ],
+      { encoding: "utf8" },
+    );
+  };
+  const wheel = (platform) => `zae_tunnel-1.2.3-cp310-abi3-${platform}.whl`;
+  const taken = check(
+    wheel("manylinux_2_34_x86_64"),
+    wheel("manylinux_2_34_aarch64"),
+    wheel("manylinux_2_17_x86_64.manylinux2014_x86_64"),
+    wheel("macosx_11_0_arm64"),
+    wheel("win_amd64"),
+    "zae_tunnel-1.2.3rc1-cp310-abi3-manylinux_2_34_x86_64.whl",
+    "zae_tunnel-1.2.3.tar.gz",
+  );
+  assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+  for (const platform of [
+    "linux_x86_64",
+    "linux_aarch64",
+    "musllinux_1_2_x86_64",
+    "manylinux_2_34_x86_64.linux_x86_64",
+    "macosx_11_0_arm",
+    "win_x64",
+    "manylinux_2_34",
+  ]) {
+    const refused = check(wheel(platform), wheel("win_amd64"));
+    assert.equal(refused.status, 1, platform);
+    assert.match(
+      refused.stdout,
+      new RegExp(`^::error::.*${wheel(platform).replaceAll(".", "\\.")}`, "m"),
+    );
+    assert.doesNotMatch(refused.stdout, /win_amd64/, platform);
+  }
+  const unnamed = check("zae_tunnel-cp310-abi3-win_amd64.whl");
+  assert.equal(unnamed.status, 1, unnamed.stdout);
 });
 
 test("a pre-release is marked as one on its GitHub release and in GitHub Packages", (t) => {
