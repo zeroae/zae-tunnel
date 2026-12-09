@@ -2549,6 +2549,54 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   }
 });
 
+test("a wheel whose platform tag PyPI would not take, or a Linux wheel with no manylinux tag, fails the release build (#257, decision 9)", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-wheel-tags-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // The check reads a wheel's tags from its name, as PyPI does.
+  const check = (...names) => {
+    for (const name of names) writeFileSync(join(folder, name), "");
+    return spawnSync(
+      "python3",
+      [
+        "-I",
+        join(root, "scripts/ci/check_wheel_tags.py"),
+        ...names.map((name) => join(folder, name)),
+      ],
+      { encoding: "utf8" },
+    );
+  };
+  const wheel = (platform) => `zae_tunnel-1.2.3-cp310-abi3-${platform}.whl`;
+  const taken = check(
+    wheel("manylinux_2_34_x86_64"),
+    wheel("manylinux_2_34_aarch64"),
+    wheel("manylinux_2_17_x86_64.manylinux2014_x86_64"),
+    wheel("macosx_11_0_arm64"),
+    wheel("win_amd64"),
+    "zae_tunnel-1.2.3rc1-cp310-abi3-manylinux_2_34_x86_64.whl",
+    "zae_tunnel-1.2.3.tar.gz",
+  );
+  assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+  for (const platform of [
+    "linux_x86_64",
+    "linux_aarch64",
+    "musllinux_1_2_x86_64",
+    "manylinux_2_34_x86_64.linux_x86_64",
+    "macosx_11_0_arm",
+    "win_x64",
+    "manylinux_2_34",
+  ]) {
+    const refused = check(wheel(platform), wheel("win_amd64"));
+    assert.equal(refused.status, 1, platform);
+    assert.match(
+      refused.stdout,
+      new RegExp(`^::error::.*${wheel(platform).replaceAll(".", "\\.")}`, "m"),
+    );
+    assert.doesNotMatch(refused.stdout, /win_amd64/, platform);
+  }
+  const unnamed = check("zae_tunnel-cp310-abi3-win_amd64.whl");
+  assert.equal(unnamed.status, 1, unnamed.stdout);
+});
+
 test("a pre-release is marked as one on its GitHub release and in GitHub Packages", (t) => {
   const { jobs } = release();
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-prerelease-"));
