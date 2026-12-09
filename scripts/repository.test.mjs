@@ -242,9 +242,10 @@ function callersOf(name) {
 }
 
 // Whether a job holds `actions: write` alone, and only the workflow's own lines use
-// it: no action and no called workflow. The token reaches the run's artifacts and
-// runs, and no AWS (#254); a pull request from a fork gets a read-only token whatever
-// a job asks for.
+// it: no action and no called workflow (#254). The token reaches the repository's
+// artifacts and runs, and can start a workflow by `workflow_dispatch`, as deploy-test.yml
+// starts the examples, which hold AWS's role; anyone who can push a branch here can start
+// one already. A pull request from a fork gets a read-only token whatever a job asks for.
 const actionsOnly = (job) =>
   isDeepStrictEqual(job.permissions, { actions: "write" }) &&
   job.uses === undefined &&
@@ -757,7 +758,8 @@ test("each run deletes its Rust test archive once its workers are done, passed o
     new Set([job.needs].flat()),
     new Set(["rust", "rust-tests"]),
   );
-  assert.equal(job.if, "${{ always() }}");
+  // Whether the workers passed or not; which runs can delete is a table below.
+  assert.match(job.if, /^\$\{\{ always\(\) && /);
   assert.equal(job.steps.length, 1);
   const [step] = job.steps;
   assert.deepEqual(step.env, { GH_TOKEN: "${{ github.token }}" });
@@ -818,6 +820,42 @@ test("each run deletes its Rust test archive once its workers are done, passed o
   );
   assert.notEqual(refused.status, 0);
 });
+
+// A pull request from a fork, now that the repository is public, gets a read-only token
+// whatever a job asks for, so its run cannot delete its archive and keeps it its one day.
+for (const [deletes, name, github] of [
+  [true, "a push to main", { event_name: "push" }],
+  [true, "a release's call on its tag", { event_name: "push" }],
+  [
+    true,
+    "a pull request from a branch of the repository",
+    {
+      event_name: "pull_request",
+      repository: "zeroae/zae-tunnel",
+      event: {
+        pull_request: { head: { repo: { full_name: "zeroae/zae-tunnel" } } },
+      },
+    },
+  ],
+  [
+    false,
+    "a pull request from a fork",
+    {
+      event_name: "pull_request",
+      repository: "zeroae/zae-tunnel",
+      event: {
+        pull_request: { head: { repo: { full_name: "someone/zae-tunnel" } } },
+      },
+    },
+  ],
+]) {
+  test(`${name} ${deletes ? "deletes" : "leaves"} its Rust test archive (#254)`, () => {
+    const job = parse(read(".github/workflows/checks.yml")).jobs[
+      "rust-tests-archive"
+    ];
+    assert.equal(evaluate(job.if, { github }), deletes);
+  });
+}
 
 test("after each deploy, the deploy starts the examples' own workflow, and holds no token for AWS to do it", () => {
   const { examples } = deployTest().jobs;
@@ -1626,10 +1664,13 @@ const GITHUB_RUNNERS = new Set([
 
 /**
  * What a `${{ }}` expression comes to, or the text itself when it is not one: `matrix`,
- * `inputs` and `vars` as the run has them. It reads GitHub's operators and literals, and
- * its functions `contains`, `startsWith`, `format` and `fromJSON`.
+ * `inputs`, `vars` and `github` as the run has them. It reads GitHub's operators and
+ * literals, and its functions `contains`, `startsWith`, `format`, `fromJSON` and `always`.
  */
-function evaluate(template, { matrix = {}, inputs = {}, vars = {} } = {}) {
+function evaluate(
+  template,
+  { matrix = {}, inputs = {}, vars = {}, github: event = {} } = {},
+) {
   const expression = /^\$\{\{\s*(.*?)\s*\}\}$/s.exec(template)?.[1];
   if (expression === undefined) return template;
   const js = expression.replace(
@@ -1651,8 +1692,9 @@ function evaluate(template, { matrix = {}, inputs = {}, vars = {} } = {}) {
     format: (shape, ...values) =>
       shape.replace(/\{(\d+)\}/g, (_, at) => String(values[at])),
     fromJSON: (json) => JSON.parse(json),
+    always: () => true,
   };
-  const github = { run_id: "1", run_attempt: "1" };
+  const github = { run_id: "1", run_attempt: "1", ...event };
   const strategy = { "job-index": 0 };
   return new Function(
     "matrix",
@@ -1681,16 +1723,23 @@ const combinations = (axes) =>
  * each entry of the job's matrix.
  */
 function runsOf(workflow, job) {
-  const declared = {
-    ...workflow.on?.workflow_dispatch?.inputs,
-    ...workflow.on?.workflow_call?.inputs,
-  };
+  // An input may be declared under more than one trigger, with its options under one.
+  const options = {};
+  for (const trigger of ["workflow_dispatch", "workflow_call"]) {
+    for (const [name, input] of Object.entries(
+      workflow.on?.[trigger]?.inputs ?? {},
+    )) {
+      options[name] = [
+        ...new Set([...(options[name] ?? []), ...(input.options ?? [])]),
+      ];
+    }
+  }
   const given = Object.fromEntries(
-    Object.entries(declared).flatMap(([name, { options }]) =>
+    Object.entries(options).flatMap(([name, values]) =>
       name === "targets"
         ? [[name, [JSON.stringify(PLATFORMS)]]]
-        : options
-          ? [[name, [...options, undefined]]]
+        : values.length
+          ? [[name, [...values, undefined]]]
           : [],
     ),
   );
@@ -1704,6 +1753,55 @@ function runsOf(workflow, job) {
     return combinations(axes).map((matrix) => ({ matrix, inputs }));
   });
 }
+
+test("the runs of a job take each option an input has under any trigger that declares it", () => {
+  // examples.yml declares `system` under both triggers, and only the dispatch's has options.
+  const workflow = {
+    on: {
+      workflow_dispatch: {
+        inputs: { system: { type: "choice", options: ["linux", "windows"] } },
+      },
+      workflow_call: { inputs: { system: { type: "string" } } },
+    },
+  };
+  assert.deepEqual(
+    runsOf(workflow, {}).map(({ inputs }) => inputs.system),
+    ["linux", "windows", undefined],
+  );
+});
+
+const LEVELS = { none: 0, read: 1, write: 2 };
+
+// What a job may do with the token: its own permissions, else its workflow's.
+const grantOf = (workflow, job) =>
+  job.permissions ?? workflow.permissions ?? {};
+
+test("a job that calls a workflow here grants every permission the called workflow's jobs ask for", () => {
+  let calls = 0;
+  for (const file of workflows) {
+    const workflow = parse(read(`.github/workflows/${file}`));
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      const called = /^\.\/\.github\/workflows\/(.+)$/.exec(
+        job.uses ?? "",
+      )?.[1];
+      if (!called) continue;
+      calls += 1;
+      const granted = grantOf(workflow, job);
+      const target = parse(read(`.github/workflows/${called}`));
+      for (const [inner, innerJob] of Object.entries(target.jobs)) {
+        for (const [scope, level] of Object.entries(
+          grantOf(target, innerJob),
+        )) {
+          assert.ok(
+            LEVELS[granted[scope] ?? "none"] >= LEVELS[level],
+            `${file}: ${name} grants ${scope}: ${granted[scope] ?? "none"}, but ${called}'s ${inner} asks for ${level}`,
+          );
+        }
+      }
+    }
+  }
+  assert.ok(calls > 0);
+});
 
 test("every job of every workflow runs on one of GitHub's standard runners, whatever the repository's variables say", () => {
   const anyVariable = new Proxy({}, { get: () => "true" });

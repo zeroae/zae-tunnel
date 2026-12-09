@@ -144,11 +144,12 @@ jobs:
   # The workers' archive is about 0.7 GB, and the account's artifact storage has a quota,
   # which 65 archives kept for the default retention filled (#254). Once every worker is
   # done, passed or failed, the run deletes its own: only this job holds `actions: write`,
-  # and it runs nothing but these lines. A run in which this job never runs keeps the
-  # archive for its one day.
+  # and it runs nothing but these lines. A pull request from a fork gets a read-only token
+  # whatever a job asks for, so it does not try. A run in which this job never runs keeps
+  # the archive for its one day.
   rust-tests-archive:
     needs: [rust, rust-tests]
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

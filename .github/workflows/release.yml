@@ -26,9 +26,14 @@ jobs:
       - id: version
         run: scripts/ci/release-version.sh "$GITHUB_REF_NAME"
 
-  # Every check a pull request runs, on the tag, which may be on any commit.
+  # Every check a pull request runs, on the tag, which may be on any commit. A called
+  # workflow's jobs get no more than its caller grants, and the checks delete their own
+  # test archive (#254).
   checks:
     needs: version
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/checks.yml
 
   # What the release publishes, built with no token (release-build.yml).
