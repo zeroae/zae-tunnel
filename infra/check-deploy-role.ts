@@ -49,30 +49,33 @@ const expected: Template = JSON.parse(
   readFileSync(join(assembly, `${STACK}.template.json`), "utf8"),
 );
 
-const account = aws([
-  "sts",
-  "get-caller-identity",
-  "--query",
-  "Account",
-  "--output",
-  "text",
-]);
-const [key, secret, token] = aws([
-  "sts",
-  "assume-role",
-  "--role-arn",
-  `arn:aws:iam::${account}:role/cdk-hnb659fds-deploy-role-${account}-${region}`,
-  "--role-session-name",
-  "zae-tunnel-deploy-role-check",
-  "--duration-seconds",
-  "900",
-  "--query",
-  "Credentials.[AccessKeyId,SecretAccessKey,SessionToken]",
-  "--output",
-  "text",
-]).split("\t");
+// Each call is in the try: the policy that lets this role assume CDK's is the stack's
+// own, so a stale stack can refuse the assume as well as the read.
+let account = "";
 let body: unknown;
 try {
+  account = aws([
+    "sts",
+    "get-caller-identity",
+    "--query",
+    "Account",
+    "--output",
+    "text",
+  ]);
+  const [key, secret, token] = aws([
+    "sts",
+    "assume-role",
+    "--role-arn",
+    `arn:aws:iam::${account}:role/cdk-hnb659fds-deploy-role-${account}-${region}`,
+    "--role-session-name",
+    "zae-tunnel-deploy-role-check",
+    "--duration-seconds",
+    "900",
+    "--query",
+    "Credentials.[AccessKeyId,SecretAccessKey,SessionToken]",
+    "--output",
+    "text",
+  ]).split("\t");
   body = JSON.parse(
     aws(
       [
@@ -100,8 +103,9 @@ try {
 } catch {
   fail("could not be read");
 }
-// The command line gives a JSON template as itself, and any other as its text.
-const live: Template = typeof body === "string" ? JSON.parse(body) : body;
+// The command line decodes a JSON template, as a deploy by CDK leaves it, and gives any
+// other as its text, which then differs on every resource.
+const live = (body && typeof body === "object" ? body : {}) as Template;
 
 /**
  * A template's references to the account, its partition and its region, and the joins

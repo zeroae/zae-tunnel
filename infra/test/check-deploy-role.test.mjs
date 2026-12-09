@@ -41,9 +41,9 @@ function synthesized(folder, account) {
 /**
  * Runs the check on an assembly that a build made, against a stand-in of AWS's command
  * line that prints what it was given and answers `live` as the stack's template, or that
- * there is no such stack.
+ * there is no such stack; with `refuse`, CDK's deploy role refuses to be assumed.
  */
-async function check(t, live) {
+async function check(t, live, { refuse = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-deploy-role-"));
   t.after(() => rmSync(folder, { recursive: true }));
   const assembly = join(folder, "cdk.out");
@@ -58,6 +58,10 @@ echo "$*" >>"$STAND_IN_LOG"
 case "$1 $2" in
   "sts get-caller-identity") echo ${ACCOUNT} ;;
   "sts assume-role")
+    if [[ -n "$STAND_IN_REFUSE" ]]; then
+      echo "An error occurred (AccessDenied) when calling the AssumeRole operation: not authorized to perform sts:AssumeRole" >&2
+      exit 254
+    fi
     [[ "$*" == *"--role-arn arn:aws:iam::${ACCOUNT}:role/cdk-hnb659fds-deploy-role-${ACCOUNT}-us-east-1 "* ]] || exit 3
     printf 'the-key\\tthe-secret\\tthe-token\\n' ;;
   "cloudformation get-template")
@@ -83,6 +87,7 @@ esac
           AWS_REGION: "us-east-1",
           STAND_IN_LOG: join(folder, "log"),
           STAND_IN_LIVE: join(folder, "live.json"),
+          ...(refuse ? { STAND_IN_REFUSE: "1" } : {}),
         },
       },
       (error, stdout, stderr) =>
@@ -113,8 +118,8 @@ test("the stack as a deploy by hand left it is what infra/github-actions.ts make
   );
 });
 
-// #268: the stack was last deployed before #247 let in the release's workflow, and
-// nothing showed it until the release's tag.
+// The role's trust without the statement that lets in a release, as a deploy by hand
+// from before infra/github-actions.ts had it leaves the stack.
 test("a stack deployed before a change to its role fails the check, which names the stack, the resource and the deploy command", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-deployed-"));
   t.after(() => rmSync(folder, { recursive: true }));
@@ -148,4 +153,31 @@ test("a stack that cannot be read, as one never deployed, fails the check, which
   );
   // And AWS's own answer, beside it.
   assert.match(text, /Stack with id zae-tunnel-github-actions does not exist/);
+});
+
+// The policy that lets the GitHub Actions role assume CDK's roles is the stack's own
+// (infra/github-actions.ts), so a stale stack can refuse that too.
+test("a stack whose role may not assume CDK's deploy role fails the check, which names the stack and the deploy command", async (t) => {
+  const { code, text } = await check(t, undefined, { refuse: true });
+  assert.equal(code, 1, text);
+  assert.match(
+    text,
+    new RegExp(
+      `^::error::The stack ${STACK}, which is deployed by hand, could not be read\\. Deploy it, as infra/README\\.md says: ${DEPLOY.replace(/[|<>.]/g, "\\$&")}$`,
+      "m",
+    ),
+  );
+  assert.match(text, /not authorized to perform sts:AssumeRole/);
+});
+
+// AWS's command line decodes a JSON template and leaves any other, as YAML, as its text.
+test("a stack whose template is not JSON fails the check, which names the stack and the deploy command", async (t) => {
+  const { code, text } = await check(t, "Resources: {}\n");
+  assert.equal(code, 1, text);
+  assert.match(
+    text,
+    new RegExp(
+      `^::error::The stack ${STACK}, which is deployed by hand, is not what infra/github-actions\\.ts makes \\(the resource `,
+    ),
+  );
 });

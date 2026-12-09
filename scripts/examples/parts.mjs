@@ -212,10 +212,10 @@ const SYSTEMS = { linux: "linux", win32: "windows", darwin: "macos" };
 /**
  * The test user that a run on `platform` signs in as: its system's own, which the test
  * deployment holds and names in its outputs (infra/deployments.ts), so that runs on
- * Linux, Windows and macOS go at once, as a release runs them. Each run gives its user a
- * fresh password, which would refuse another run's sign-in as the same user, and waits
- * for the user's other tunnels (`makeRoom`): two runs of one system, as `main`'s and a
- * release's, still wait for each other.
+ * Linux, Windows and macOS go at once, as a release runs them. Two runs of one system,
+ * as `main`'s and a release's, share a user: the later one waits for the earlier one's
+ * tunnels (`makeRoom`), but gives the user a fresh password before it waits, which
+ * refuses any later sign-in of the earlier run, as the browser example's.
  */
 export function examplesUser(outputs, platform = process.platform) {
   const system = SYSTEMS[platform];
