@@ -814,6 +814,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-maintainers-one-time-steps-on-the-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The maintainer's one-time steps on the registries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-a-tag-and-a-merge-do-for-the-handbook" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1015,6 +1026,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-maintainers-one-time-steps-on-the-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The maintainer's one-time steps on the registries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-a-tag-and-a-merge-do-for-the-handbook" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1164,6 +1186,15 @@
 <li>The release's handbook is added to the archive, as the next section says.</li>
 </ol>
 <p>Every pull request runs the release build as a dry run, for the two Linux platforms: Windows and macOS need GitHub's own runners, which a pull request does not start for now (<a href="https://github.com/zeroae/zae-tunnel/issues/180">#180</a>). The release runs Windows and macOS on GitHub's runners, so they have to be available to it.</p>
+<h3 id="the-maintainers-one-time-steps-on-the-registries">The maintainer's one-time steps on the registries<a class="headerlink" href="#the-maintainers-one-time-steps-on-the-registries" title="Permanent link">&para;</a></h3>
+<p>A release will sign in to crates.io, the public npm registry and PyPI as itself, with no token kept anywhere (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md">ADR 0010</a>). Before it can, the maintainer takes some steps once, on the registries and on GitHub, which <a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh"><code>scripts/registries-wizard.sh</code></a> walks them through, in two stages, from their own machine. It needs <code>curl</code>, <code>jq</code>, <code>cargo</code>, <code>npm</code> and <code>gh</code>, signed in as someone who can administer the repository.</p>
+<div class="highlight"><pre><span></span><code>scripts/registries-wizard.sh<span class="w"> </span>hold-names
+</code></pre></div>
+<p>Stage one holds the names. It publishes a placeholder, version <code>0.0.0</code>, of every crate of <code>crates/</code> and both npm packages, with a token of the maintainer's own that it keeps in no file, and asks them to revoke it after. It sets each crate's trusted publisher and makes the crate refuse tokens, walks the maintainer through PyPI's pending publisher, and makes the GitHub environments <code>crates.io</code>, <code>npm</code> and <code>pypi</code>, each letting in <code>v*</code> tags and nothing else. crates.io takes five new crates at once and then one every ten minutes, so a first run that holds every crate takes about seventy minutes, and the wizard waits them out. A name that someone else holds stops it, and goes back to the project's owner.</p>
+<div class="highlight"><pre><span></span><code>scripts/registries-wizard.sh<span class="w"> </span>before-first-release
+</code></pre></div>
+<p>Stage two sets each npm package's trusted publisher, and makes the package refuse tokens. npm drops a trusted publisher that has not published within two days, so run it in the two days before the first release's tag.</p>
+<p>Each stage reads first what the registries and GitHub show, does only what is missing, and ends by saying what still is, so run it again until it says nothing is. A new crate under <code>crates/</code> needs its placeholder and trusted publisher before the release that first holds it, or that release fails at crates.io: run stage one again once the crate is on <code>main</code>.</p>
 <h3 id="what-a-tag-and-a-merge-do-for-the-handbook">What a tag and a merge do for the handbook<a class="headerlink" href="#what-a-tag-and-a-merge-do-for-the-handbook" title="Permanent link">&para;</a></h3>
 <p>A <code>v*</code> tag starts a release, and the release's last step, after its own gates have passed, calls the archive's job (<a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/handbook.yml"><code>handbook.yml</code></a>) with the release's version. The job builds that release's handbook strictly and adds it to the archive, the <code>gh-pages</code> branch, with countersign's versioning script, <code>scripts/version_handbook.py</code>. A release <code>X.Y.Z</code> is archived under its own name, <code>X.Y</code> follows the newest patch of its series, and <code>latest</code> the newest stable release. A pre-release, such as <code>1.1.0-rc.1</code>, gets its own name and neither of the others. A release that fails archives nothing.</p>
 <p>Every push to <code>main</code> runs the same job on <code>main</code>, which adds <code>main</code>'s handbook as <code>dev</code> and replaces the <code>dev</code> before it (ADR 0009). An address with no version opens <code>latest</code>, or <code>dev</code> until the first stable release. No other job writes to <code>gh-pages</code>.</p>
