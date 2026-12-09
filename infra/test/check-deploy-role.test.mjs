@@ -41,9 +41,10 @@ function synthesized(folder, account) {
 /**
  * Runs the check on an assembly that a build made, against a stand-in of AWS's command
  * line that prints what it was given and answers `live` as the stack's template, or that
- * there is no such stack; with `refuse`, CDK's deploy role refuses to be assumed.
+ * there is no such stack; with `refuse`, CDK's deploy role refuses to be assumed, and
+ * with `signedOut`, the job has no credentials at all.
  */
-async function check(t, live, { refuse = false } = {}) {
+async function check(t, live, { refuse = false, signedOut = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-deploy-role-"));
   t.after(() => rmSync(folder, { recursive: true }));
   const assembly = join(folder, "cdk.out");
@@ -56,7 +57,12 @@ async function check(t, live, { refuse = false } = {}) {
     `#!/usr/bin/env bash
 echo "$*" >>"$STAND_IN_LOG"
 case "$1 $2" in
-  "sts get-caller-identity") echo ${ACCOUNT} ;;
+  "sts get-caller-identity")
+    if [[ -n "$STAND_IN_SIGNED_OUT" ]]; then
+      echo "Unable to locate credentials." >&2
+      exit 253
+    fi
+    echo ${ACCOUNT} ;;
   "sts assume-role")
     if [[ -n "$STAND_IN_REFUSE" ]]; then
       echo "An error occurred (AccessDenied) when calling the AssumeRole operation: not authorized to perform sts:AssumeRole" >&2
@@ -88,6 +94,7 @@ esac
           STAND_IN_LOG: join(folder, "log"),
           STAND_IN_LIVE: join(folder, "live.json"),
           ...(refuse ? { STAND_IN_REFUSE: "1" } : {}),
+          ...(signedOut ? { STAND_IN_SIGNED_OUT: "1" } : {}),
         },
       },
       (error, stdout, stderr) =>
@@ -177,7 +184,16 @@ test("a stack whose template is not JSON fails the check, which names the stack 
   assert.match(
     text,
     new RegExp(
-      `^::error::The stack ${STACK}, which is deployed by hand, is not what infra/github-actions\\.ts makes \\(the resource `,
+      `^::error::The stack ${STACK}, which is deployed by hand, is not what infra/github-actions\\.ts makes \\(the resource .*\\)\\. Deploy it, as infra/README\\.md says: ${DEPLOY.replace(/[|<>.]/g, "\\$&")}$`,
+      "m",
     ),
   );
+});
+
+// A job with no credentials of its own has nothing to say about the stack.
+test("a job with no credentials fails the check without blaming the stack", async (t) => {
+  const { code, text } = await check(t, undefined, { signedOut: true });
+  assert.notEqual(code, 0, text);
+  assert.match(text, /Unable to locate credentials/);
+  assert.doesNotMatch(text, /::error::The stack/);
 });

@@ -49,19 +49,19 @@ const expected: Template = JSON.parse(
   readFileSync(join(assembly, `${STACK}.template.json`), "utf8"),
 );
 
-// Each call is in the try: the policy that lets this role assume CDK's is the stack's
-// own, so a stale stack can refuse the assume as well as the read.
-let account = "";
+// Who the job is says nothing of the stack, and fails only with the job's own sign-in.
+const account = aws([
+  "sts",
+  "get-caller-identity",
+  "--query",
+  "Account",
+  "--output",
+  "text",
+]);
+// The assume is in the try with the read: the policy that lets this role assume CDK's
+// is the stack's own, so a stale stack can refuse either.
 let body: unknown;
 try {
-  account = aws([
-    "sts",
-    "get-caller-identity",
-    "--query",
-    "Account",
-    "--output",
-    "text",
-  ]);
   const [key, secret, token] = aws([
     "sts",
     "assume-role",
