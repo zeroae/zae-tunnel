@@ -1566,6 +1566,64 @@ test("a v* tag of the declared version starts the release, and another tag stops
   }
 });
 
+test("a pre-release named other than -alpha.N, -beta.N or -rc.N stops the release before anything is built (#257, decision 10)", (t) => {
+  // A copy of the check in a repository whose Cargo.toml declares each version, since
+  // the tree declares one that is not a pre-release.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-prerelease-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  mkdirSync(join(folder, "scripts/ci"), { recursive: true });
+  copyFileSync(
+    join(root, "scripts/ci/release-version.sh"),
+    join(folder, "scripts/ci/release-version.sh"),
+  );
+  const check = (version) => {
+    writeFileSync(join(folder, "Cargo.toml"), `version = "${version}"\n`);
+    const output = join(folder, "output");
+    writeFileSync(output, "");
+    const bash = spawnSync(
+      "bash",
+      [join(folder, "scripts/ci/release-version.sh"), `v${version}`],
+      { env: { PATH: process.env.PATH, GITHUB_OUTPUT: output }, encoding: "utf8" },
+    );
+    return { ...bash, written: readFileSync(output, "utf8") };
+  };
+  // What semantic versioning and Python's version scheme both read as a pre-release.
+  for (const version of [
+    "1.2.3",
+    "1.2.3-alpha.1",
+    "1.2.3-beta.2",
+    "1.2.3-rc.1",
+    "1.2.3-rc.10",
+    "0.1.0-alpha.0",
+  ]) {
+    const taken = check(version);
+    assert.equal(taken.status, 0, `${version}: ${taken.stdout}${taken.stderr}`);
+    assert.equal(taken.written, `version=${version}\n`);
+  }
+  for (const version of [
+    "1.2.3-pre.1",
+    "1.2.3-rc1",
+    "1.2.3-rc",
+    "1.2.3-RC.1",
+    "1.2.3-alpha.1.2",
+    "1.2.3-dev.1",
+    "1.2.3+build.1",
+    "1.2.3-rc.1+build.1",
+    "1.2",
+    "01.2.3",
+  ]) {
+    const refused = check(version);
+    assert.equal(refused.status, 1, version);
+    assert.match(
+      refused.stdout,
+      new RegExp(
+        `^::error::.*${version.replaceAll(".", "\\.").replaceAll("+", "\\+")}.*-alpha\\.N, -beta\\.N or -rc\\.N`,
+      ),
+    );
+    assert.equal(refused.written, "", version);
+  }
+});
+
 const releaseBuild = () => parse(read(".github/workflows/release-build.yml"));
 // The platforms of the program and the wheel (spec #51, decision 79).
 const PLATFORMS = [
