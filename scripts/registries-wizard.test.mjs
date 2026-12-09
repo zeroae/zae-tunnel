@@ -935,7 +935,7 @@ test("an environment that exists is narrowed on its settings page, never written
   ]);
 });
 
-test("off a terminal, the wizard stops before npm's sign-in, says how to keep a log, and changes nothing on npm", async (t) => {
+test("off a terminal, a stage that signs in to npm stops before it changes anything, and says how to keep a log", async (t) => {
   // npm asks for its second factor, a passkey through its web page, only when both
   // stdin and stdout are terminals (npm 11.8, lib/utils/auth.js, otplease): piped,
   // npm publish fails with EOTP.
@@ -952,6 +952,12 @@ test("off a terminal, the wizard stops before npm's sign-in, says how to keep a 
     "the wizard ran npm off a terminal",
   );
   assert.deepEqual(Object.keys(one.npm), []);
+  // It stops before anything else too, so nothing is done twice on the run again.
+  assert.deepEqual(
+    one.writes,
+    [],
+    "the wizard changed something off a terminal",
+  );
 
   const two = aWorld();
   two.npm = heldPackages();
@@ -980,6 +986,7 @@ test("a package the wizard published in this run is held, though npm does not sh
   assert.equal(status, 0, said);
   assert.match(said, /Nothing is missing/);
   assert.match(said, /npm takes a few minutes to show/);
+  assert.match(said, /wait a few minutes before stage two/);
 });
 
 test("a step that fails ends the wizard with exit 2, and it still cleans up", async (t) => {

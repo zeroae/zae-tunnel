@@ -435,14 +435,19 @@ environment_rules() {
 
 # ── npm's sign-in, in a file the wizard removes ───────────────────────────
 
+# A stage that will sign in to npm stops first when it is not on a terminal, before
+# it changes anything (the header says why).
+need_terminal() {
+  [[ "${ZAE_WIZARD_TERMINAL:-}" == 1 ]] || [[ -t 0 && -t 1 ]] && return 0
+  warn "npm asks for your second factor only on a terminal, and this is not one."
+  say "Run the wizard on a terminal. To keep a log, run it under script(1):"
+  note "  script -q -c \"$0 $STAGE_NAME\" wizard.log   # Linux"
+  note "  script -q wizard.log $0 $STAGE_NAME       # macOS"
+  exit 2
+}
+
 npm_sign_in() {
-  if [[ "${ZAE_WIZARD_TERMINAL:-}" != 1 ]] && ! [[ -t 0 && -t 1 ]]; then
-    warn "npm asks for your second factor only on a terminal, and this is not one."
-    say "Run the wizard on a terminal. To keep a log, run it under script(1):"
-    note "  script -q -c \"scripts/registries-wizard.sh ${STAGE_NAME}\" wizard.log   # Linux"
-    note "  script -q wizard.log scripts/registries-wizard.sh ${STAGE_NAME}       # macOS"
-    exit 2
-  fi
+  need_terminal
   export NPM_CONFIG_USERCONFIG="$WORK/npmrc"
   (umask 077 && : >"$NPM_CONFIG_USERCONFIG")
   step "npm signs you in through your browser, and asks for your second factor."
@@ -529,6 +534,7 @@ read_crates
 read_npm
 read_pypi
 read_environments
+(( ${#NPM_ABSENT[@]} == 0 )) || need_terminal
 say "crates.io: ${#CRATES_ABSENT[@]} crate(s) to hold, ${#CRATES_TAKING_TOKENS[@]} still taking tokens."
 say "npm: ${#NPM_ABSENT[@]} package(s) to hold."
 say "GitHub: ${#ENVS_MISSING[@]} environment(s) to make, ${#ENVS_TOO_WIDE[@]} to narrow."
@@ -743,7 +749,7 @@ report_hold_names() {
     note "crates.io's trusted publishers were not read: that takes a token."
   note "PyPI's publisher is as you said: PyPI shows it only to you."
   (( ${#processing[@]} == 0 )) ||
-    note "npm takes a few minutes to show what this run published: ${processing[*]}."
+    note "npm takes a few minutes to show what this run published: ${processing[*]}; wait a few minutes before stage two."
   note "Stage two, before-first-release, is for the two days before the first release."
   report ${missing[@]+"${missing[@]}"}
 }
@@ -781,6 +787,7 @@ _clear
 printf '\n%s%s  zae-tunnel: npm'"'"'s trusted publishers, before the first release%s\n\n' "$BOLD" "$BLUE" "$RESET"
 say "Stage two of two. It sets each npm package's trusted publisher and makes it"
 say "refuse tokens. Run it at most two days before the first release's tag."
+need_terminal
 pause "Ready to start?"
 
 stage "What npm shows"
