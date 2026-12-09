@@ -3791,6 +3791,27 @@ done
   assert.match(refused.stdout, /^::error::PyPI answered 503 /m);
 });
 
+test("every pull request's dry run of the release build installs pypi-attestations from its list, as the release's PyPI job does, on the same runner, so a list that would not install fails before a tag (#276)", () => {
+  const job = releaseBuild().jobs["python-sdist"];
+  const { pypi } = release().jobs;
+  assert.equal(job["runs-on"], pypi["runs-on"]);
+  const install = job.steps.find(({ run }) =>
+    ATTESTATIONS_INSTALL.test(run ?? ""),
+  );
+  assert.ok(
+    install,
+    "the dry run does not install pypi-attestations from its list",
+  );
+  assert.match(install.run, /pypi-attestations"? --version$/m);
+  // Installed as the release installs it: a virtual environment of python3's.
+  const venv = (run) => /python3 -m venv "([^"]+)"/.exec(run)?.[1];
+  assert.ok(venv(install.run), install.run);
+  assert.ok(
+    pypi.steps.some(({ run }) => venv(run ?? "")),
+    "the PyPI job installs into no virtual environment",
+  );
+});
+
 test("twine and pypi-attestations, and everything each needs, are installed by their hashes from a list each, so a release runs nothing beside PyPI's identity that the repository did not name (#257, decision 16; #276)", () => {
   for (const [list, tool] of [
     [TWINE_LIST, "twine"],

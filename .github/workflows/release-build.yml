@@ -108,6 +108,14 @@ jobs:
       - run: scripts/ci/release-sdist.sh "$RUNNER_TEMP/sdist"
       - run: scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/sdist/*.tar.gz
       - run: scripts/ci/test-python-sdist.sh "$RUNNER_TEMP"/sdist/*.tar.gz
+      # The tool the release's PyPI job signs each file with, installed as that job
+      # installs it and on the runner it runs on (release.yml), so that a list that
+      # would not install fails here and not after a tag has published elsewhere (#276).
+      # Signing needs the release's identity, which a pull request does not have.
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/attestations"
+          "$RUNNER_TEMP/attestations/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r scripts/ci/pypi-attestations.txt
+          "$RUNNER_TEMP/attestations/bin/pypi-attestations" --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.call }}-sdist
