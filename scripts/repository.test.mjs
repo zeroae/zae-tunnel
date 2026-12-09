@@ -1711,6 +1711,47 @@ test("the release builds the program and the Python wheel for four platforms, an
   ]);
 });
 
+test("the release build makes the Python package's source distribution, tests a wheel built from it alone, and checks it and every wheel as PyPI would (#257, decision 9)", () => {
+  const { program, ...jobs } = releaseBuild().jobs;
+  const runs = (job) => job.steps.map(({ run }) => run);
+  const at = (job, run) => {
+    const index = runs(job).indexOf(run);
+    assert.notEqual(index, -1, `${run} is not a step: ${runs(job).join("\n")}`);
+    return index;
+  };
+  const kept = (job) =>
+    job.steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+
+  // Each platform's wheel, checked on the machine that built it, before it is kept.
+  const built = at(program, 'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"');
+  const wheels = at(program, 'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/release/*.whl');
+  assert.ok(built < wheels && wheels < kept(program));
+
+  // One source distribution, on Linux on x86-64, built and checked before it is kept.
+  const sdist = jobs["python-sdist"];
+  assert.ok(sdist, "no job of the release build makes the source distribution");
+  assert.equal(sdist["runs-on"], "ubuntu-latest");
+  assert.equal(sdist.strategy, undefined);
+  assert.ok(runs(sdist).includes("scripts/install-rust.sh"));
+  const order = [
+    'scripts/ci/release-sdist.sh "$RUNNER_TEMP/sdist"',
+    'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
+    'scripts/ci/test-python-sdist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
+  ].map((run) => at(sdist, run));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.ok(order.at(-1) < kept(sdist));
+  assert.deepEqual(sdist.steps[kept(sdist)].with, {
+    name: "${{ inputs.call }}-sdist",
+    path: "${{ runner.temp }}/sdist/",
+    "if-no-files-found": "error",
+  });
+  // The GitHub release gets what it got before, the binaries and the wheels (#257,
+  // decision 11): the source distribution is no artifact of the program's.
+  const github = release().jobs["github-release"].steps[0].with.pattern;
+  assert.equal(github, "release-program-*");
+  assert.ok(!"release-sdist".startsWith(github.slice(0, -1)));
+});
+
 // GitHub's standard runners, free for a public repository (#256): no self-hosted runner
 // takes a public repository's jobs, since a fork's pull request must never reach one.
 const GITHUB_RUNNERS = new Set([
