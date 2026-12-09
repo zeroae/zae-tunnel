@@ -1,0 +1,1743 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/0.1.0/reference/cli/">
+      
+      
+        <link rel="prev" href="../../architecture/">
+      
+      
+        <link rel="next" href="../construct/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Commands - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#reference-commands" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Commands
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../try/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../command-line/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#tunnels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tunnels
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Tunnels">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel list
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-show" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel show
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-create" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel create
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-delete" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel delete
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel connect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-disconnect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel disconnect
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#command-groups" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Command groups
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Command groups">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="zae-tunnel service">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-add" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service add
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service set
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-remove" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service remove
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-allow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service allow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-disallow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service disallow
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="zae-tunnel auth">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-login" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth login
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-logout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth logout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-whoami" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth whoami
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-switch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth switch
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="zae-tunnel agent">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent install
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-uninstall" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent uninstall
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent status
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent set
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Environment
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#tunnels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tunnels
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Tunnels">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel list
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-show" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel show
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-create" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel create
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-delete" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel delete
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel connect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-disconnect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel disconnect
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#command-groups" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Command groups
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Command groups">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="zae-tunnel service">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-add" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service add
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service set
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-remove" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service remove
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-allow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service allow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-service-disallow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel service disallow
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="zae-tunnel auth">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-login" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth login
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-logout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth logout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-whoami" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth whoami
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-switch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth switch
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="zae-tunnel agent">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent install
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-uninstall" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent uninstall
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent status
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-agent-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel agent set
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Environment
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="reference-commands">Reference: commands<a class="headerlink" href="#reference-commands" title="Permanent link">&para;</a></h1>
+<!-- A test renders this page from the program's commands: crates/zae-tunnel/src/reference.rs. -->
+
+<p>Every command of <code>zae-tunnel</code> and each of its options, in the words of the program's own help, in the order of its top help. Each command takes <code>--help</code> too, which prints what its part of this page says. This page is rendered from the program's commands, so a change to it is a change to their help: <a href="../../develop/#the-command-reference">Develop and release</a> says how to write it again.</p>
+<p>Reaches a local port on a device through a tunnel in your own AWS account</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel &lt;COMMAND&gt;
+</code></pre></div>
+<h2 id="tunnels">Tunnels<a class="headerlink" href="#tunnels" title="Permanent link">&para;</a></h2>
+<h3 id="zae-tunnel-list"><code>zae-tunnel list</code><a class="headerlink" href="#zae-tunnel-list" title="Permanent link">&para;</a></h3>
+<p>List your tunnels at every broker, and those registered on this machine</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel list [OPTIONS] [BROKER]
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>[BROKER]</code>: The broker's host or URL, for its tunnels alone</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--json</code>: Print them as one JSON document</li>
+</ul>
+<h3 id="zae-tunnel-show"><code>zae-tunnel show</code><a class="headerlink" href="#zae-tunnel-show" title="Permanent link">&para;</a></h3>
+<p>Show one tunnel in full: its services and their targets</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel show [OPTIONS] &lt;TUNNEL&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--json</code>: Print it as one JSON document</li>
+</ul>
+<h3 id="zae-tunnel-create"><code>zae-tunnel create</code><a class="headerlink" href="#zae-tunnel-create" title="Permanent link">&para;</a></h3>
+<p>Make a tunnel, and register it on a device with a one-use code, or here at once</p>
+<p>With a name, it makes the tunnel at its broker, as you, and prints its code. With --here too, it registers the tunnel on this machine in the same run, and the code is never shown. With no name, it asks for a code and registers its tunnel on this machine, which needs no sign-in. The code is not shown as it is pasted. Where the standard input is no terminal, its first line is the code.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel create [OPTIONS] [TUNNEL]
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>[TUNNEL]</code>: The tunnel to make, as [BROKER/]TUNNEL: its name is up to 63 lower case letters and digits, with single hyphens between them. None registers one here</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--here</code>: Register it on this machine too, in the same run, with a code that nobody sees</li>
+</ul>
+<h3 id="zae-tunnel-delete"><code>zae-tunnel delete</code><a class="headerlink" href="#zae-tunnel-delete" title="Permanent link">&para;</a></h3>
+<p>Remove a tunnel: on its device, or through its broker anywhere else</p>
+<p>On the device it is registered on, it tells the tunnel's broker with the device's own key, which needs no sign-in, and removes the tunnel's keys. Anywhere else it asks the tunnel's broker, as you. Either way the broker ends the tunnel's sessions and frees its name.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel delete &lt;TUNNEL&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+</ul>
+<h3 id="zae-tunnel-connect"><code>zae-tunnel connect</code><a class="headerlink" href="#zae-tunnel-connect" title="Permanent link">&para;</a></h3>
+<p>Open ports of this machine that lead to a tunnel's services, or save them</p>
+<p>It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel connect [OPTIONS] &lt;TUNNEL&gt; [SERVICE[:PORT]]...
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>[SERVICE[:PORT]]...</code>: A service, at a port that the system picks, or at its own as SERVICE:PORT. None is every service of the tunnel</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--address &lt;ADDRESS&gt;</code>: The address to listen at. At any but a loopback address, whoever reaches this machine over the network can use the ports too [default: 127.0.0.1]</li>
+<li><code>--rate-cap &lt;BYTES&gt;</code>: The most bytes a second to send to the tunnel's device, over all connections together</li>
+<li><code>--save</code>: Save the listeners, each named as SERVICE:PORT, for the agent of this machine to open whenever it runs, and return</li>
+</ul>
+<h3 id="zae-tunnel-disconnect"><code>zae-tunnel disconnect</code><a class="headerlink" href="#zae-tunnel-disconnect" title="Permanent link">&para;</a></h3>
+<p>Forget the saved listeners of a tunnel's services, and close their ports</p>
+<p>The agent of this machine closes their ports within seconds.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel disconnect &lt;TUNNEL&gt; [SERVICE]...
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>[SERVICE]...</code>: A service whose saved listener to forget. None is every one of the tunnel's</li>
+</ul>
+<h2 id="command-groups">Command groups<a class="headerlink" href="#command-groups" title="Permanent link">&para;</a></h2>
+<h3 id="zae-tunnel-service"><code>zae-tunnel service</code><a class="headerlink" href="#zae-tunnel-service" title="Permanent link">&para;</a></h3>
+<p>Decide what the tunnels of this machine lead to</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel service &lt;COMMAND&gt;
+</code></pre></div>
+<h4 id="zae-tunnel-service-add"><code>zae-tunnel service add</code><a class="headerlink" href="#zae-tunnel-service-add" title="Permanent link">&para;</a></h4>
+<p>Add a service to a tunnel: at once on the machine it is registered on, or through its broker from elsewhere</p>
+<p>From elsewhere, the tunnel's device decides: it adds a service only to a target that someone at it allowed with <code>zae-tunnel service allow</code>, and of a name that the tunnel has not. Plain access is turned on with <code>zae-tunnel service set</code>, at the device alone.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel service add &lt;TUNNEL&gt; &lt;NAME&gt; &lt;TARGET&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>&lt;NAME&gt;</code>: The service's name: up to 63 lower case letters and digits, with single hyphens between them</li>
+<li><code>&lt;TARGET&gt;</code>: Where it leads: a port of this machine, or a host and a port, as in 8080, localhost:3000, 192.168.1.10:22 or [::1]:8080</li>
+</ul>
+<h4 id="zae-tunnel-service-set"><code>zae-tunnel service set</code><a class="headerlink" href="#zae-tunnel-service-set" title="Permanent link">&para;</a></h4>
+<p>Change a service of a tunnel: at once on the machine it is registered on, or through its broker from elsewhere</p>
+<p>On this machine it changes the service's target, its plain access, or both. From elsewhere, the tunnel's device decides: it changes only a service that was added from elsewhere, to a target that someone at it allowed with <code>zae-tunnel service allow</code>, and plain access is set at the device alone.</p>
+<p>Plain access skips the encryption and the grant. A plain session is what AWS's own client opens, as with <code>aws ssm start-session</code>. While plain access to a service is on, AWS can read and alter what such a session carries to it, and whoever your AWS account lets start a session to this machine reaches its target. It is off until you turn it on here, and off again for a service that is removed. Nothing else turns it on.</p>
+<p>A session that the deployment's own session document starts leads to the one service with plain access. Where several have it, a session names one by its target: <code>portNumber</code>, and <code>host</code> where that is not this machine, as in AWS's documents AWS-StartPortForwardingSession and AWS-StartPortForwardingSessionToRemoteHost.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel service set [OPTIONS] &lt;TUNNEL&gt; &lt;NAME&gt; [TARGET]
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>&lt;NAME&gt;</code>: The service's name: up to 63 lower case letters and digits, with single hyphens between them</li>
+<li><code>[TARGET]</code>: Where it leads: a port of this machine, or a host and a port, as in 8080, localhost:3000, 192.168.1.10:22 or [::1]:8080</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--plain-access &lt;on|off&gt;</code>: Turn plain access to it on or off, which skips the encryption and the grant [possible values: on, off]</li>
+</ul>
+<h4 id="zae-tunnel-service-remove"><code>zae-tunnel service remove</code><a class="headerlink" href="#zae-tunnel-service-remove" title="Permanent link">&para;</a></h4>
+<p>Remove a service from a tunnel: at once on the machine it is registered on, or through its broker from elsewhere</p>
+<p>From elsewhere, the tunnel's device decides: it removes only a service that was added from elsewhere. What was set on the device is removed there alone.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel service remove &lt;TUNNEL&gt; &lt;NAME&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>&lt;NAME&gt;</code>: The service's name: up to 63 lower case letters and digits, with single hyphens between them</li>
+</ul>
+<h4 id="zae-tunnel-service-allow"><code>zae-tunnel service allow</code><a class="headerlink" href="#zae-tunnel-service-allow" title="Permanent link">&para;</a></h4>
+<p>Let the owner of a tunnel of this machine add a service to a target from elsewhere</p>
+<p>The owner, signed in on another machine, may then add a service of this target to the tunnel through its broker. Nothing else can be added from elsewhere: there is no target to add to until one is allowed here.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel service allow &lt;TUNNEL&gt; &lt;TARGET&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>&lt;TARGET&gt;</code>: Where it leads: a port of this machine, or a host and a port, as in 8080, localhost:3000, 192.168.1.10:22 or [::1]:8080</li>
+</ul>
+<h4 id="zae-tunnel-service-disallow"><code>zae-tunnel service disallow</code><a class="headerlink" href="#zae-tunnel-service-disallow" title="Permanent link">&para;</a></h4>
+<p>Let the owner of a tunnel of this machine add no service to a target from elsewhere</p>
+<p>The services that were added from elsewhere and lead to it are removed, and the agent stops serving them at its next look. One that was set on this machine stays.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel service disallow &lt;TUNNEL&gt; &lt;TARGET&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+<li><code>&lt;TARGET&gt;</code>: Where it leads: a port of this machine, or a host and a port, as in 8080, localhost:3000, 192.168.1.10:22 or [::1]:8080</li>
+</ul>
+<h3 id="zae-tunnel-auth"><code>zae-tunnel auth</code><a class="headerlink" href="#zae-tunnel-auth" title="Permanent link">&para;</a></h3>
+<p>Sign in to brokers and out of them, and choose the default</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth &lt;COMMAND&gt;
+</code></pre></div>
+<h4 id="zae-tunnel-auth-login"><code>zae-tunnel auth login</code><a class="headerlink" href="#zae-tunnel-auth-login" title="Permanent link">&para;</a></h4>
+<p>Sign in to a broker through your browser</p>
+<p>The first broker you sign in to on this machine becomes the default broker, and so does one you sign in to while there is no default.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth login [BROKER]
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>[BROKER]</code>: The broker's host, as in tunnel.example.com, or its URL. Without it: the default broker, again</li>
+</ul>
+<h4 id="zae-tunnel-auth-logout"><code>zae-tunnel auth logout</code><a class="headerlink" href="#zae-tunnel-auth-logout" title="Permanent link">&para;</a></h4>
+<p>Sign out of a broker on this machine, and revoke the sign-in</p>
+<p>It also opens the sign-out page in your browser, so that the next sign-in there asks for your password again. Sign-ins on other machines and in other browsers hold.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth logout [OPTIONS] [BROKER]
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>[BROKER]</code>: The broker's host or URL. Without it: the default broker</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--all</code>: Sign out of every broker</li>
+</ul>
+<h4 id="zae-tunnel-auth-whoami"><code>zae-tunnel auth whoami</code><a class="headerlink" href="#zae-tunnel-auth-whoami" title="Permanent link">&para;</a></h4>
+<p>List the brokers of this machine, who is signed in to each, and the default</p>
+<p>It renews each sign-in, to say whether it still works, and asks nothing.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth whoami [OPTIONS]
+</code></pre></div>
+<p>Options:</p>
+<ul>
+<li><code>--json</code>: Print them as one JSON document</li>
+</ul>
+<h4 id="zae-tunnel-auth-switch"><code>zae-tunnel auth switch</code><a class="headerlink" href="#zae-tunnel-auth-switch" title="Permanent link">&para;</a></h4>
+<p>Make a broker that you are signed in to the default</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth switch &lt;BROKER&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;BROKER&gt;</code>: The broker's host or URL</li>
+</ul>
+<h3 id="zae-tunnel-agent"><code>zae-tunnel agent</code><a class="headerlink" href="#zae-tunnel-agent" title="Permanent link">&para;</a></h3>
+<p>The agent of this machine, which runs its tunnels and saved listeners</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel agent &lt;COMMAND&gt;
+</code></pre></div>
+<h4 id="zae-tunnel-agent-run"><code>zae-tunnel agent run</code><a class="headerlink" href="#zae-tunnel-agent-run" title="Permanent link">&para;</a></h4>
+<p>Run the tunnels that are registered on this machine, and its saved listeners, until stopped</p>
+<p>With nothing to serve, it waits, and runs each tunnel that is registered meanwhile, and opens each listener that is saved. A saved listener's session starts at its first connection and ends after 30 minutes with no stream. One whose sign-in no longer holds waits, closed, for <code>zae-tunnel auth login</code>.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel agent run
+</code></pre></div>
+<h4 id="zae-tunnel-agent-install"><code>zae-tunnel agent install</code><a class="headerlink" href="#zae-tunnel-agent-install" title="Permanent link">&para;</a></h4>
+<p>Start the agent now, and whenever you log in</p>
+<p>It starts this program from where it is now. After you move it, or put another release in its place, uninstall and install again.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel agent install
+</code></pre></div>
+<h4 id="zae-tunnel-agent-uninstall"><code>zae-tunnel agent uninstall</code><a class="headerlink" href="#zae-tunnel-agent-uninstall" title="Permanent link">&para;</a></h4>
+<p>Stop the agent that <code>install</code> started, and remove all that it set</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel agent uninstall
+</code></pre></div>
+<h4 id="zae-tunnel-agent-status"><code>zae-tunnel agent status</code><a class="headerlink" href="#zae-tunnel-agent-status" title="Permanent link">&para;</a></h4>
+<p>Say whether the agent runs, whether it is installed, and what it serves</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel agent status
+</code></pre></div>
+<h4 id="zae-tunnel-agent-set"><code>zae-tunnel agent set</code><a class="headerlink" href="#zae-tunnel-agent-set" title="Permanent link">&para;</a></h4>
+<p>Set what the agent of this machine sends</p>
+<p>The agent that runs takes it up within seconds, in its open sessions too.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel agent set --rate-cap &lt;BYTES|off&gt;
+</code></pre></div>
+<p>Options:</p>
+<ul>
+<li><code>--rate-cap &lt;BYTES|off&gt;</code>: The most bytes a second that the agent sends in each session, over all of the session's connections together, or off for no limit</li>
+</ul>
+<h2 id="options">Options<a class="headerlink" href="#options" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>-h, --help</code>: Print help</li>
+<li><code>-V, --version</code>: Print version</li>
+</ul>
+<h2 id="names">Names<a class="headerlink" href="#names" title="Permanent link">&para;</a></h2>
+<p>A tunnel is named [BROKER/]TUNNEL, as in tunnel.example.com/desk. A broker is named by its host, as in tunnel.example.com, or by its URL. The first broker you sign in to on a machine is the default broker, until <code>auth switch</code> chooses another, and <code>auth login</code> and <code>auth logout</code> with no broker named are for it.</p>
+<p>A bare name, as desk, is the default broker's. On a machine that nobody is signed in on, it is the one tunnel of that name registered there. Where that is not one tunnel, the error gives the full names to choose from.</p>
+<p>Where two tunnels of one full name are registered on a machine, as two people's, or one deleted elsewhere beside a new one of its name, each is named with the start of its id after it, as in tunnel.example.com/desk@3f2a91c0: the fewest characters that tell the two apart, and at least 8. <code>list</code> and the error for the name alone give each in that form.</p>
+<h2 id="environment">Environment<a class="headerlink" href="#environment" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>ZAE_TUNNEL_CONFIG_DIR</code>: The folder that sign-ins and tunnels are kept in, in place of the user's own configuration folder</li>
+<li><code>ZAE_TUNNEL_BROWSER</code>: The program run with the address to open, in place of the default browser</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../../architecture/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Architecture and trust">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Architecture and trust
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../construct/" class="md-footer__link md-footer__link--next" aria-label="Next: Construct">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Construct
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
