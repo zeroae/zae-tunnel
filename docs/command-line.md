@@ -35,7 +35,7 @@ Put the program on your `PATH` as `zae-tunnel` (`zae-tunnel.exe` on Windows), an
 zae-tunnel --version
 ```
 
-No release has been made yet ([#91](https://github.com/zeroae/zae-tunnel/issues/91)). Until one is, build the program from a checkout, with the Rust toolchain that `rust-toolchain.toml` names:
+A change on `main` that no release has yet is built from a checkout, with the Rust toolchain that `rust-toolchain.toml` names, from the checkout's root:
 
 ```sh
 cargo install --locked --path crates/zae-tunnel

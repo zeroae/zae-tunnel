@@ -10,7 +10,7 @@ The deployment costs about $1 a month while it stands, for its signing key, and 
 
 - An AWS account and a region in it where you may deploy with CDK, and AWS's command line, `aws`, signed in to that account.
 - Node 22.18 or later, with `npm`, for the CDK app, which is written in TypeScript and run by Node as it is.
-- A checkout of the repository, with `git`, the Rust toolchain by `rustup`, and, anywhere but on arm64 Linux, `clang`. No release has been made yet, so the program and the construct are built from the checkout.
+- On your own machine and on the device, Rust 1.99 or later by `rustup`, to install the program from crates.io, or the program's binary from the GitHub release in its place.
 - A browser on your own machine, for signing in. The device needs no browser and no sign-in.
 - `python3` on the device, for the web server, and `curl` on your own machine.
 
@@ -22,20 +22,13 @@ The owner makes a tunnel at the broker, signed in, and gets a **registration cod
 
 ## Before you start: the program
 
-Get a checkout, and work from its root until the deployment is up:
-
-```sh
-git clone https://github.com/zeroae/zae-tunnel
-cd zae-tunnel
-```
-
-Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device: until a release is made, it is built from a checkout, so a device that is another machine takes a checkout of its own, as above. Then check it on each:
+Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device: from crates.io with `cargo`, or the binary of the GitHub release for the machine's platform. Then check it on each:
 
 ```sh
 zae-tunnel --version
 ```
 
-**If it fails:** `cargo` takes the toolchain that `rust-toolchain.toml` names, and installs it the first time; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find `zae-tunnel` afterwards needs `~/.cargo/bin` on its `PATH`.
+**If it fails:** where `cargo install` says that your Rust is too old, run `rustup update`; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find `zae-tunnel` afterwards needs `~/.cargo/bin` on its `PATH`, or the folder you put the binary in.
 
 ## 1. Deploy a broker
 
@@ -62,16 +55,7 @@ A pre-release is under the tag `next`, which a plain install never takes:
 npm install @zeroae/zae-tunnel-cdk@next
 ```
 
-No release has been made yet, so until one is, pack the construct from the checkout into the app's folder, from the checkout's root, and install it from there:
-
-```sh
-npx pnpm@12.25.1 install --frozen-lockfile
-npx pnpm@12.25.1 --filter @zeroae/zae-tunnel-cdk pack --pack-destination ~/zae-tunnel-try
-cd ~/zae-tunnel-try
-npm install ./zeroae-zae-tunnel-cdk-0.1.0.tgz
-```
-
-Packing builds the broker's Lambda, which takes a minute or more the first time, and writes `zeroae-zae-tunnel-cdk-0.1.0.tgz`: the version in its name is the one the root `Cargo.toml` declares.
+The construct holds the broker's Lambda, built, so the app builds nothing of zae-tunnel.
 
 Write the app as `app.ts` in that folder, with your region in place of `us-east-1`:
 
@@ -112,7 +96,6 @@ That URL is the one value you give the program. The steps below call it `<the br
 
 **If it fails:**
 
-- `pnpm` stops before it builds: run it from the checkout's root. A build of the Lambda that stops on `clang` needs it installed.
 - `cdk` says that the environment has not been bootstrapped: run `npx cdk bootstrap`, in the same account and region.
 - `cdk bootstrap` was refused, and `CDKToolkit` is left as `UPDATE_ROLLBACK_FAILED`: finish its rollback, which leaves the resource it names as it was, with your region in place of `us-east-1`, as `aws cloudformation continue-update-rollback --region us-east-1 --stack-name CDKToolkit --resources-to-skip <the resource it names>`. The stack is then as it was before, and `cdk deploy` uses it.
 - `cdk` cannot find credentials, or they have expired: sign in to AWS again, as you do for `aws`.
@@ -281,6 +264,6 @@ What may stay behind:
   ```
 
 - **CDK's own stack, `CDKToolkit`**, from `cdk bootstrap`, with its bucket, which holds the Lambda's package. Keep it where anything else in the account and region is deployed with CDK. To remove it, delete the stack in CloudFormation; the stack keeps its bucket, so empty and delete the bucket after.
-- **On your machines**, the program and its configuration folder ([Reference: configuration](reference/config.md#the-configuration-folder)), the app's folder `~/zae-tunnel-try`, the web server's folder `~/zae-tunnel-hello`, and the checkout. `cargo uninstall zae-tunnel` removes the program.
+- **On your machines**, the program and its configuration folder ([Reference: configuration](reference/config.md#the-configuration-folder)), the app's folder `~/zae-tunnel-try`, and the web server's folder `~/zae-tunnel-hello`. `cargo uninstall zae-tunnel` removes the program, where `cargo` installed it.
 
 [Self-host and operate](operate.md) is the page for a deployment you keep, and [Use the command line](command-line.md) for the commands day to day.
