@@ -418,8 +418,7 @@ read_environments() {
 }
 
 # What lets a ref into an environment, on one line: "custom" and each rule, as
-# the github-pages environment has them (docs/develop.md, "What a tag and a
-# merge do for the handbook").
+# GitHub's API gives them.
 environment_rules() {
   local policy rules
   policy=$(gh api "repos/$REPOSITORY/environments/$1" \

@@ -1447,7 +1447,6 @@ test("every pull request runs the versioning script on a branch it throws away, 
 });
 
 const archive = () => parse(read(".github/workflows/handbook.yml"));
-const PUBLIC = "github.event.repository.visibility == 'public'";
 
 test("a release or a push to main archives a handbook, and only its job writes to gh-pages", () => {
   const { on, permissions, concurrency, jobs } = archive();
@@ -1486,7 +1485,7 @@ test("a release or a push to main archives a handbook, and only its job writes t
     [
       "git config user.name 'github-actions[bot]'",
       "git config user.email '41898282+github-actions[bot]@users.noreply.github.com'",
-      'PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"',
+      'PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION"',
       'git bundle create "$RUNNER_TEMP/gh-pages.bundle" gh-pages',
       "",
     ].join("\n"),
@@ -1557,60 +1556,28 @@ test("a release or a push to main archives a handbook, and only its job writes t
   }
 });
 
-test("the steps that hand the archive to GitHub Pages run only when the repository is public", () => {
-  const pages = [];
+test("no workflow deploys to GitHub Pages, and none asks for pages: write", () => {
+  // Pages serves the gh-pages branch itself, which the archive's push job writes, so
+  // no workflow hands it anything: a deployment's version was the workflow's commit,
+  // and a release's tag, a commit main had already deployed, was served as main's
+  // (#273; ADR 0009, decision 5).
+  const found = [];
   for (const name of workflows) {
-    for (const [jobName, job] of Object.entries(
-      parse(read(`.github/workflows/${name}`)).jobs,
-    )) {
+    const { permissions, jobs } = parse(read(`.github/workflows/${name}`));
+    if (permissions?.pages) found.push(`${name}: pages: ${permissions.pages}`);
+    for (const [jobName, job] of Object.entries(jobs)) {
+      if (job.permissions?.pages)
+        found.push(`${name}: ${jobName}: pages: ${job.permissions.pages}`);
+      const environment = job.environment?.name ?? job.environment;
+      if (environment === "github-pages")
+        found.push(`${name}: ${jobName}: environment github-pages`);
       for (const step of job.steps ?? []) {
-        if (/^actions\/(upload-pages-artifact|deploy-pages)@/.test(step.uses)) {
-          pages.push([name, jobName, step, job]);
-        }
+        if (/^actions\/[\w-]*pages[\w-]*@/.test(step.uses ?? ""))
+          found.push(`${name}: ${jobName}: ${step.uses.split("@")[0]}`);
       }
     }
   }
-  // Both are written (#190, decision 26), and both are in the archive's workflow.
-  assert.deepEqual(
-    pages.map(([name, jobName, { uses }]) => [
-      name,
-      jobName,
-      uses.split("@")[0],
-    ]),
-    [
-      ["handbook.yml", "archive", "actions/upload-pages-artifact"],
-      ["handbook.yml", "pages", "actions/deploy-pages"],
-    ],
-  );
-  for (const [name, jobName, step, job] of pages) {
-    assert.ok(
-      step.if === PUBLIC || job.if === PUBLIC,
-      `${name}: ${jobName} runs ${step.uses} while the repository is private`,
-    );
-  }
-
-  const { archive: archiveJob, pages: pagesJob } = archive().jobs;
-  // What the versioning script wrote is what is handed over.
-  assert.deepEqual(pages[0][2].with, { path: "${{ runner.temp }}/handbook" });
-  assert.equal(
-    archiveJob.steps.findIndex(({ uses }) => uses === pages[0][2].uses),
-    archiveJob.steps.length - 1,
-  );
-  assert.deepEqual(pagesJob.needs, ["archive", "push"]);
-  // Runs of every ref deploy in the order they pushed: each archive holds the one
-  // before it, so a pending deployment that a later one cancels loses nothing.
-  assert.deepEqual(pagesJob.concurrency, {
-    group: "handbook-pages",
-    "cancel-in-progress": false,
-  });
-  assert.deepEqual(pagesJob.permissions, {
-    pages: "write",
-    "id-token": "write",
-  });
-  assert.deepEqual(pagesJob.environment, {
-    name: "github-pages",
-    url: "${{ steps.deployment.outputs.page_url }}",
-  });
+  assert.deepEqual(found, []);
 });
 
 test("the examples' run has the Python package that the build made, and runs its example", () => {
@@ -3509,17 +3476,12 @@ test("the release's last step adds its handbook to the archive, after everything
   for (const name of others)
     assert.ok(!before(jobs, name).has("handbook"), name);
   // What the archive's jobs ask for, which a caller grants or GitHub refuses the run:
-  // the push to gh-pages, and the two Pages steps, which run only when the repository
-  // is public (handbook.yml).
+  // the push to gh-pages, which Pages serves (handbook.yml), and nothing else.
   const asked = {};
   for (const job of Object.values(archive().jobs))
     Object.assign(asked, job.permissions);
   assert.deepEqual(handbook.permissions, asked);
-  assert.deepEqual(asked, {
-    contents: "write",
-    pages: "write",
-    "id-token": "write",
-  });
+  assert.deepEqual(asked, { contents: "write" });
 });
 
 // The value of an artifact's name for one call of its workflow: each `${{ inputs.<n> }}`

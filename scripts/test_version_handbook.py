@@ -7,7 +7,7 @@ push job's step, which pushes the bundle. The repository's origin is a folder th
 the test throws away, with SHA-256 object names as the repository has, and the push
 to GitHub is turned to it, so nothing is pushed anywhere else. What a release is
 named by, and where an address with no version leads, are read from the gh-pages
-branch that a reader is served.
+branch that a reader is served, since GitHub Pages serves that branch itself (#273).
 
 Run by scripts/test-handbook-versions.sh, in the handbook's virtual environment.
 """
@@ -105,7 +105,7 @@ class Archive:
                                  f"{done.stdout}{done.stderr}")
 
     def release(self, version):
-        """Adds a release as its jobs do, and returns what goes to GitHub Pages."""
+        """Adds a release as its jobs do."""
         # A folder of its own each time, since main's handbook is added more than once.
         temp = Path(tempfile.mkdtemp(prefix=f"release-{version}-", dir=self.folder))
         clone = temp / "checkout"
@@ -114,7 +114,6 @@ class Archive:
             cwd=self.folder, env=self.env)
         self.step(self.archive_step, clone, temp, VERSION=version)
         self.push(temp)
-        return temp / "handbook"
 
     def push(self, temp):
         """Runs the push job on the bundle that an archive job left in `temp`."""
@@ -130,7 +129,23 @@ class Archive:
 
     def main(self):
         """Adds main's handbook as a push to main does."""
-        return self.release("dev")
+        self.release("dev")
+
+    def plant(self, path, text):
+        """Commits a file to the origin's gh-pages, as an earlier run might have left it."""
+        temp = Path(tempfile.mkdtemp(prefix="plant-", dir=self.folder))
+        run("git", "clone", "--quiet", "--no-local", "--branch", "gh-pages",
+            str(self.origin), str(temp), cwd=self.folder, env=self.env)
+        (temp / path).parent.mkdir(parents=True, exist_ok=True)
+        (temp / path).write_text(text)
+        run("git", "add", path, cwd=temp)
+        run("git", "commit", "--quiet", "-m", f"plant {path}", cwd=temp)
+        run("git", "push", "--quiet", "origin", "gh-pages", cwd=temp, env=self.env)
+
+    def paths(self):
+        """Every file gh-pages holds."""
+        return set(run("git", "--git-dir", str(self.origin), "ls-tree", "-r",
+                       "--name-only", "gh-pages", cwd=self.folder).split())
 
     def show(self, path):
         return run("git", "--git-dir", str(self.origin), "show", f"gh-pages:{path}",
@@ -155,12 +170,12 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
     def test_a_sequence_of_releases(self):
         archive = self.archive
 
-        site = archive.release("1.0.0")
+        archive.release("1.0.0")
         self.assertEqual(archive.names(), {"1.0.0": ["1.0", "latest"]})
         self.assertNoVersionOpens("latest")
         # A page's address with no version, as a README links to it, opens that page
         # of the latest handbook.
-        self.assertIn('"../latest/develop/"', (site / "develop" / "index.html").read_text())
+        self.assertIn('"../latest/develop/"', archive.show("develop/index.html"))
 
         archive.release("1.0.1")
         self.assertEqual(archive.names(), {"1.0.1": ["1.0", "latest"], "1.0.0": []})
@@ -192,10 +207,10 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
 
         # Before the first release, an address with no version opens main's handbook,
         # and so does a page's address with no version.
-        site = archive.main()
+        archive.main()
         self.assertEqual(archive.names(), {"dev": []})
         self.assertNoVersionOpens("dev")
-        self.assertIn('"../dev/develop/"', (site / "develop" / "index.html").read_text())
+        self.assertIn('"../dev/develop/"', archive.show("develop/index.html"))
 
         # A pre-release takes neither from it.
         archive.release("1.0.0-rc.1")
@@ -203,30 +218,49 @@ class TheArchiveNamesEachRelease(unittest.TestCase):
         self.assertNoVersionOpens("dev")
 
         # The first stable release does, and keeps them when main changes again.
-        site = archive.release("1.0.0")
+        archive.release("1.0.0")
         self.assertEqual(
             archive.names(),
             {"1.0.0": ["1.0", "latest"], "1.0.0-rc.1": [], "dev": []},
         )
         self.assertNoVersionOpens("latest")
-        self.assertIn('"../latest/develop/"', (site / "develop" / "index.html").read_text())
+        self.assertIn('"../latest/develop/"', archive.show("develop/index.html"))
 
-        site = archive.main()
+        archive.main()
         self.assertEqual(
             archive.names(),
             {"1.0.0": ["1.0", "latest"], "1.0.0-rc.1": [], "dev": []},
         )
         self.assertNoVersionOpens("latest")
-        self.assertIn('"../latest/develop/"', (site / "develop" / "index.html").read_text())
-        # Every version the archive holds is handed to Pages, main's too.
+        self.assertIn('"../latest/develop/"', archive.show("develop/index.html"))
+        # Every version the archive holds stays on the branch Pages serves, main's too.
         for version in ("dev", "1.0.0", "1.0.0-rc.1"):
-            self.assertTrue((site / version / "index.html").is_file(), version)
+            self.assertIn(f"{version}/index.html", archive.paths())
 
         archive.release("1.0.1")
         self.assertEqual(
             archive.names(),
             {"1.0.1": ["1.0", "latest"], "1.0.0": [], "1.0.0-rc.1": [], "dev": []},
         )
+
+
+class TheBranchHoldsTheAddressesWithNoVersion(unittest.TestCase):
+    def test_a_page_that_is_gone_loses_its_address_with_no_version(self):
+        # The addresses with no version are files of gh-pages itself, so a page that
+        # the newest handbook no longer has leaves no stale one behind, and the
+        # versions, the aliases and mike's own files are kept (#273).
+        folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
+        self.addCleanup(shutil.rmtree, folder)
+        archive = Archive(folder)
+        archive.release("1.0.0")
+        archive.plant("gone/index.html", "a page no handbook has any more\n")
+        archive.main()
+        paths = archive.paths()
+        self.assertFalse("gone/index.html" in paths, "a stale address is kept")
+        self.assertIn("develop/index.html", paths)
+        for kept in (".nojekyll", "index.html", "versions.json", "1.0.0/index.html",
+                     "1.0/index.html", "latest/index.html", "dev/index.html"):
+            self.assertIn(kept, paths)
 
 
 class ThePushWritesOnlyTheBranch(unittest.TestCase):
