@@ -1583,7 +1583,10 @@ test("a pre-release named other than -alpha.N, -beta.N or -rc.N stops the releas
     const bash = spawnSync(
       "bash",
       [join(folder, "scripts/ci/release-version.sh"), `v${version}`],
-      { env: { PATH: process.env.PATH, GITHUB_OUTPUT: output }, encoding: "utf8" },
+      {
+        env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+        encoding: "utf8",
+      },
     );
     return { ...bash, written: readFileSync(output, "utf8") };
   };
@@ -1720,11 +1723,19 @@ test("the release build makes the Python package's source distribution, tests a 
     return index;
   };
   const kept = (job) =>
-    job.steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+    job.steps.findIndex(({ uses }) =>
+      uses?.startsWith("actions/upload-artifact@"),
+    );
 
   // Each platform's wheel, checked on the machine that built it, before it is kept.
-  const built = at(program, 'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"');
-  const wheels = at(program, 'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/release/*.whl');
+  const built = at(
+    program,
+    'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"',
+  );
+  const wheels = at(
+    program,
+    'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/release/*.whl',
+  );
   assert.ok(built < wheels && wheels < kept(program));
 
   // One source distribution, on Linux on x86-64, built and checked before it is kept.
@@ -1738,7 +1749,10 @@ test("the release build makes the Python package's source distribution, tests a 
     'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
     'scripts/ci/test-python-sdist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
   ].map((run) => at(sdist, run));
-  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
   assert.ok(order.at(-1) < kept(sdist));
   assert.deepEqual(sdist.steps[kept(sdist)].with, {
     name: "${{ inputs.call }}-sdist",
