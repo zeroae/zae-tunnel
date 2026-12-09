@@ -40,8 +40,11 @@ import {
 } from "./examples/parts.mjs";
 import {
   codeOnPage,
+  PASSWORD_ATTEMPTS,
+  PasswordRefused,
   signInOnPage,
   signOutOnPage,
+  withFreshPassword,
 } from "./examples/sign-in.mjs";
 
 /** Serves `handle` on loopback until the test ends. */
@@ -61,9 +64,16 @@ const body = async (request) => {
 
 /**
  * A stand-in for managed login, in the shape the test deployment's had on 2026-12-04,
- * and for the command line's loopback address, which keeps the codes it is given.
+ * and for the command line's loopback address, which keeps the codes it is given. The
+ * user's password is `password`, or what it gives when it is a function, and a post
+ * with another is refused with the page `refusal`.
  */
-async function managedLogin(t, password) {
+async function managedLogin(
+  t,
+  password,
+  { refusal = "<p>Incorrect username or password.</p>" } = {},
+) {
+  const current = typeof password === "function" ? password : () => password;
   const codes = [];
   const loopback = await serve(t, (request, response) => {
     codes.push(new URL(request.url, "http://x").searchParams.get("code"));
@@ -95,9 +105,9 @@ async function managedLogin(t, password) {
         request.headers.cookie === "XSRF-TOKEN=the-cookie" &&
         form.get("csrf") === "a+b/c=" &&
         form.get("username") === "run@example.invalid" &&
-        form.get("password") === password &&
+        form.get("password") === current() &&
         new URL(request.url, "http://x").searchParams.get("state") === "s";
-      if (!fair) return response.end("<p>Incorrect username or password.</p>");
+      if (!fair) return response.end(refusal);
       response.writeHead(302, {
         location: `${loopback}/callback?code=the-code&state=s`,
       });
@@ -137,9 +147,52 @@ test("a refused sign-in fails, and does not show the page's words", async (t) =>
 
   await assert.rejects(
     signInOnPage(address, "run@example.invalid", "another"),
-    /^Error: the sign-in was refused: the page answered 200, not a redirect to this machine$/,
+    (error) =>
+      error instanceof PasswordRefused &&
+      String(error) ===
+        "Error: the sign-in was refused: the page answered 200, that the password is wrong",
   );
   assert.deepEqual(codes, []);
+});
+
+test("on the hosted page, a sign-in refused as the wrong password because another run set one since is tried again with a fresh password, and one refused for another reason is not (#272)", async (t) => {
+  let current = "none yet";
+  let sets = 0;
+  const fresh = async () => {
+    sets += 1;
+    current = `password-${sets}`;
+    const mine = current;
+    // The other run's, between this run's first set and its post.
+    if (sets === 1) current = "the other run's";
+    return mine;
+  };
+  const raced = await managedLogin(t, () => current);
+
+  await withFreshPassword(
+    fresh,
+    (password) => signInOnPage(raced.address, "run@example.invalid", password),
+    { log: () => {} },
+  );
+
+  assert.equal(sets, 2);
+  assert.deepEqual(raced.codes, ["the-code"]);
+
+  sets = 0;
+  const other = await managedLogin(t, () => "never this run's", {
+    refusal: "<p>The sign-in failed for another reason.</p>",
+  });
+
+  await assert.rejects(
+    withFreshPassword(
+      fresh,
+      (password) =>
+        signInOnPage(other.address, "run@example.invalid", password),
+      { log: () => {} },
+    ),
+    /^Error: the sign-in was refused: the page answered 200, not a redirect to this machine$/,
+  );
+  assert.equal(sets, 1);
+  assert.deepEqual(other.codes, []);
 });
 
 test("the content is the test app's: numbers of eight bytes, least significant first, cut off", () => {
@@ -349,7 +402,7 @@ function testDeployment() {
     signIn: async (user, password) => {
       await turn();
       if (passwords.get(user) !== password)
-        throw new Error(`${user}: Incorrect username or password.`);
+        throw new PasswordRefused(`${user}: Incorrect username or password.`);
     },
     list: async (user) => {
       await turn();
@@ -373,8 +426,10 @@ function testDeployment() {
 async function runOn(platform, deployment, clock) {
   const said = [];
   const user = examplesUser(deployment.outputs, platform);
-  const password = await deployment.freshPassword(user);
-  await deployment.signIn(user, password);
+  await withFreshPassword(
+    () => deployment.freshPassword(user),
+    (password) => deployment.signIn(user, password),
+  );
   const started = clock.now;
   const name = await makeRoom({
     kind: "run",
@@ -417,6 +472,98 @@ test("runs of the examples on Linux, Windows and macOS at once each sign in as t
     // Its tunnel is there, and the only one its user has: no run removed another's.
     assert.deepEqual([...deployment.tunnels.get(run.user)], [run.name]);
   }
+});
+
+test("each sign-in of a run sets the password just before it, so a second run of the same system that sets one between the first run's two sign-ins refuses neither (#272)", async () => {
+  const deployment = testDeployment();
+  const user = examplesUser(deployment.outputs, "linux");
+  // What each run sets the password with, as each is a process of its own.
+  const first = () => deployment.freshPassword(user);
+  const second = () => deployment.freshPassword(user);
+  const signIn = (password) => deployment.signIn(user, password);
+
+  // The first run's command line, the second run's while the first goes on, and then
+  // the first run's browser example.
+  await withFreshPassword(first, signIn);
+  await withFreshPassword(second, signIn);
+  await withFreshPassword(first, signIn);
+});
+
+test("a sign-in refused because another run set the password between this one's set and its sign-in is tried again with a fresh password (#272)", async () => {
+  const deployment = testDeployment();
+  const user = examplesUser(deployment.outputs, "linux");
+  let raced = false;
+  const fresh = async () => {
+    const password = await deployment.freshPassword(user);
+    if (!raced) {
+      raced = true;
+      // The other run's, once.
+      await deployment.freshPassword(user);
+    }
+    return password;
+  };
+  const said = [];
+
+  await withFreshPassword(
+    fresh,
+    (password) => deployment.signIn(user, password),
+    {
+      log: (line) => said.push(line),
+    },
+  );
+
+  assert.deepEqual(said, [
+    "the page refused the password, which another run of this system may have set since: trying again with another (attempt 2)",
+  ]);
+});
+
+test("a sign-in that the page refuses as the wrong password each time gives up after a bounded number of passwords (#272)", async () => {
+  let sets = 0;
+  const fresh = async () => {
+    sets += 1;
+    // One past the bound: a sign-in that never gave up would go on for ever.
+    if (sets > PASSWORD_ATTEMPTS + 1) throw new Error("set once too often");
+    return `password-${sets}`;
+  };
+  const said = [];
+
+  await assert.rejects(
+    withFreshPassword(
+      fresh,
+      async () => {
+        throw new PasswordRefused("the password is not the user's");
+      },
+      { log: (line) => said.push(line) },
+    ),
+    (error) =>
+      error instanceof PasswordRefused &&
+      error.message === "the password is not the user's",
+  );
+  assert.equal(sets, PASSWORD_ATTEMPTS);
+  assert.equal(said.length, PASSWORD_ATTEMPTS - 1);
+});
+
+test("a sign-in refused for any other reason than the password is not tried again (#272)", async () => {
+  let sets = 0;
+  const said = [];
+
+  await assert.rejects(
+    withFreshPassword(
+      async () => {
+        sets += 1;
+        return `password-${sets}`;
+      },
+      async () => {
+        throw new Error(
+          "the sign-in page answered 500 at https://example.invalid/login",
+        );
+      },
+      { log: (line) => said.push(line) },
+    ),
+    /^Error: the sign-in page answered 500 at https:\/\/example\.invalid\/login$/,
+  );
+  assert.equal(sets, 1);
+  assert.deepEqual(said, []);
 });
 
 test("a run on a system the test deployment holds no user for, or against a deployment older than its users, stops before it signs in", () => {

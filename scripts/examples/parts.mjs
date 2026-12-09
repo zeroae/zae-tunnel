@@ -214,8 +214,10 @@ const SYSTEMS = { linux: "linux", win32: "windows", darwin: "macos" };
  * deployment holds and names in its outputs (infra/deployments.ts), so that runs on
  * Linux, Windows and macOS go at once, as a release runs them. Two runs of one system,
  * as `main`'s and a release's, share a user: the later one waits for the earlier one's
- * tunnels (`makeRoom`), but gives the user a fresh password before it waits, which
- * refuses any later sign-in of the earlier run, as the browser example's.
+ * tunnels (`makeRoom`). Each sign-in of a run sets the password just before it, so the
+ * other run's set refuses one of its sign-ins only when it lands between that sign-in's
+ * set and its post: the page refuses it as the wrong password, and the sign-in is tried
+ * again with a fresh one (`withFreshPassword` in ./sign-in.mjs).
  */
 export function examplesUser(outputs, platform = process.platform) {
   const system = SYSTEMS[platform];

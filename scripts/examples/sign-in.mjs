@@ -13,6 +13,13 @@ import { start } from "./parts.mjs";
 const PATIENCE = 30_000;
 
 /**
+ * What the page says when the password is not the user's. The words are not measured on
+ * the hosted page: one that words it otherwise makes the refusal one that is not tried
+ * again (`withFreshPassword`), as every refusal was before.
+ */
+const WRONG_PASSWORD = /Incorrect username or password\./;
+
+/**
  * Signs `username` in at `address`, the authorization request that the command line
  * printed, and hands the code to the command line's loopback address.
  */
@@ -85,6 +92,11 @@ export async function codeOnPage(address, username, password) {
     !loopback.includes(back.hostname)
   ) {
     // Not the page's text: it may hold the name that was tried.
+    if (posted.status === 200 && WRONG_PASSWORD.test(await posted.text())) {
+      throw new PasswordRefused(
+        "the sign-in was refused: the page answered 200, that the password is wrong",
+      );
+    }
     throw new Error(
       `the sign-in was refused: the page answered ${posted.status}, not a redirect to this machine`,
     );
@@ -151,4 +163,39 @@ function attribute(tag, name) {
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
+}
+
+/**
+ * How many passwords a sign-in sets before it gives up. Another run of the system beats
+ * one only by setting its own in the moment between this one's set and its post, so a
+ * refusal of a third in a row says something else is wrong.
+ */
+export const PASSWORD_ATTEMPTS = 3;
+
+/** The page refused the sign-in because the password is not the user's. */
+export class PasswordRefused extends Error {}
+
+/**
+ * Signs in with a password that `fresh` sets for this sign-in alone, just before it.
+ * Another run of the system that shares the user may set its own between the two, and
+ * the page then refuses this one as the wrong password: the sign-in is tried again with
+ * a fresh one, up to `PASSWORD_ATTEMPTS` passwords. A refusal for any other reason is
+ * thrown at once.
+ */
+export async function withFreshPassword(
+  fresh,
+  signIn,
+  { log = console.error } = {},
+) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await signIn(await fresh());
+    } catch (error) {
+      if (!(error instanceof PasswordRefused) || attempt >= PASSWORD_ATTEMPTS)
+        throw error;
+      log(
+        `the page refused the password, which another run of this system may have set since: trying again with another (attempt ${attempt + 1})`,
+      );
+    }
+  }
 }
