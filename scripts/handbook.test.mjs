@@ -562,8 +562,8 @@ test("the tested-platforms page says which list of the examples a release runs o
   for (const job of ["build", "run"])
     assert.match(
       String(examples[job].env?.LIST),
-      /^\$\{\{ matrix\.system == 'linux' && \([^)]*\) && 'full' \|\| 'subset' \}\}$/,
-      `examples.yml's ${job} no longer gives the full list to Linux alone`,
+      /^\$\{\{ matrix\.system == 'linux' && \([^)]*\binputs\.list == 'full'[^)]*\) && 'full' \|\| 'subset' \}\}$/,
+      `examples.yml's ${job} no longer gives the full list to Linux alone, when it is asked for`,
     );
   const page = section("docs/reference/support.md", "Platforms");
   assert.match(page, /`\.github\/workflows\/release\.yml`/);
