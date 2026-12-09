@@ -116,7 +116,7 @@ Two pages are for people who work on the repository, and stay beside what they a
 
 ## Release
 
-No release has been made yet. A release is a `v*` tag of the one version that the root `Cargo.toml` declares, and [`release.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml) makes it. To cut one, merge the change of the version to `main`, run the full list on your own machine with the two speed numbers enforced, as [the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples) says, and push the tag:
+No release has been made yet. A release is a `v*` tag of the one version that the root `Cargo.toml` declares, and [`release.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml) makes it. To cut one, merge the change of the version to `main` (in `[workspace.package]` and in each line of `[workspace.dependencies]`, where the crates ask for each other at exactly it; `pnpm test` fails until they agree), run the full list on your own machine with the two speed numbers enforced, as [the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples) says, and push the tag:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
