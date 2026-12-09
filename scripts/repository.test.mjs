@@ -2293,7 +2293,14 @@ test("every pull request runs a dry run of the release build, for every platform
 });
 
 // The jobs of the release that publish or deploy.
-const OUTWARD = ["deploy", "github-release", "npm", "crates-io", "handbook"];
+const OUTWARD = [
+  "deploy",
+  "github-release",
+  "npm",
+  "crates-io",
+  "pypi",
+  "handbook",
+];
 
 test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, one run at a time", () => {
   const { jobs } = release();
@@ -2819,8 +2826,9 @@ esac
 });
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
+const PYPI_UPLOAD = "https://upload.pypi.org/legacy/";
 
-test("the binaries and wheels go to the release's GitHub release, the npm packages to the public npm registry, and nothing elsewhere", () => {
+test("the binaries and wheels go to the release's GitHub release, the npm packages to the public npm registry, the wheels and the source distribution to PyPI, and nothing elsewhere", () => {
   const { jobs } = release();
   const { build } = jobs;
 
@@ -2887,6 +2895,47 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   for (const gate of ["version", "deploy", "github-release"])
     assert.ok(before(jobs, "npm").has(gate), `npm does not wait for ${gate}`);
 
+  // PyPI, signed in to as the release itself, as npm is (ADR 0010): the four wheels the
+  // build made beside the binaries, and the source distribution, uploaded by twine of
+  // the version that checked them (scripts/ci/check-python-dist.sh), which takes the
+  // identity token when it is given no token.
+  const { pypi } = jobs;
+  assert.equal(pypi.environment, "pypi");
+  assert.equal(pypi["runs-on"], "ubuntu-latest");
+  assert.deepEqual(pypi.permissions, { "id-token": "write" });
+  assert.doesNotMatch(
+    JSON.stringify(pypi),
+    /secrets\.|github\.token|TWINE_(USERNAME|PASSWORD)|--(username|password)/,
+  );
+  assert.deepEqual(
+    pypi.steps.map(({ uses }) => uses?.split("@")[0]),
+    [
+      "actions/download-artifact",
+      "actions/download-artifact",
+      undefined,
+      undefined,
+    ],
+  );
+  assert.deepEqual(pypi.steps[0].with, {
+    pattern: `${build.with.call}-program-*`,
+    "merge-multiple": true,
+    path: "${{ runner.temp }}/release",
+  });
+  assert.deepEqual(pypi.steps[1].with, {
+    name: `${build.with.call}-sdist`,
+    path: "${{ runner.temp }}/sdist",
+  });
+  const checked = /"twine==([^"]+)"/.exec(
+    read("scripts/ci/check-python-dist.sh"),
+  )[1];
+  assert.deepEqual(pypi.steps[2].env, { TWINE: checked });
+  assert.equal(pypi.steps[3].env, undefined);
+  assert.deepEqual(pypi.steps[3].run.match(/twine upload .*$/gm), [
+    `twine upload --non-interactive --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
+  ]);
+  for (const gate of ["version", "deploy", "github-release"])
+    assert.ok(before(jobs, "pypi").has(gate), `pypi does not wait for ${gate}`);
+
   // Each package is public, however it is published, and names no registry of its own.
   for (const name of ["zae-tunnel", "zae-tunnel-cdk"]) {
     const manifest = JSON.parse(read(`packages/${name}/package.json`));
@@ -2904,12 +2953,13 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   );
   assert.deepEqual(crates, ["release.yml: crates-io"]);
   // No workflow runs `cargo publish` itself, publishes to any other registry, names
-  // GitHub's npm registry, or asks to write packages.
+  // GitHub's npm registry, or asks to write packages, and only the release's PyPI job
+  // uploads with twine, to PyPI.
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     assert.doesNotMatch(
       text,
-      /cargo publish|maturin (publish|upload)|twine|gh-action-pypi-publish|pnpm publish|npm\.pkg\.github\.com|packages: *write/,
+      /cargo publish|maturin (publish|upload)|gh-action-pypi-publish|test\.pypi\.org|pnpm publish|npm\.pkg\.github\.com|packages: *write/,
       name,
     );
     for (const line of text.match(/npm publish.*/g) ?? []) {
@@ -2918,7 +2968,15 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
         `${name}: ${line}`,
       );
     }
+    if (name !== "release.yml") assert.doesNotMatch(text, /twine/, name);
   }
+  const twine = Object.entries(jobs).filter(([, job]) =>
+    JSON.stringify(job).includes("twine"),
+  );
+  assert.deepEqual(
+    twine.map(([job]) => job),
+    ["pypi"],
+  );
 });
 
 // The order of decision 4 of #257: each layer is built only on those before it.
@@ -3506,6 +3564,117 @@ test("a release whose publishing failed partway finishes when its job runs again
     .filter((line) => line.startsWith("npm|publish|"));
   assert.equal(published.length, 1, npm.stdout);
   assert.match(published[0], /zeroae-zae-tunnel-cdk-1\.2\.3\.tgz\|$/);
+});
+
+test("the PyPI job uploads the wheels and the source distribution that PyPI does not list, and run again after it stopped partway, only the rest (#257, decision 19)", (t) => {
+  const step = release().jobs.pypi.steps[3];
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-pypi-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // What the build made: each platform's wheel beside its program's archive, and the
+  // source distribution (scripts/ci/release-program.sh, scripts/ci/release-sdist.sh).
+  const runner = join(folder, "runner");
+  const wheels = [
+    "manylinux_2_28_x86_64",
+    "manylinux_2_28_aarch64",
+    "macosx_11_0_arm64",
+    "win_amd64",
+  ].map((platform) => `zae_tunnel-1.2.3-cp310-abi3-${platform}.whl`);
+  const sdist = "zae_tunnel-1.2.3.tar.gz";
+  mkdirSync(join(runner, "release"), { recursive: true });
+  mkdirSync(join(runner, "sdist"));
+  for (const name of [
+    ...wheels,
+    "zae-tunnel-1.2.3-x86_64-unknown-linux-gnu.tar.gz",
+    "zae-tunnel-1.2.3-x86_64-pc-windows-msvc.zip",
+  ])
+    writeFileSync(join(runner, "release", name), "");
+  writeFileSync(join(runner, "sdist", sdist), "");
+
+  // A curl that answers PyPI's index of the project as the stand-in is told to, with
+  // the files of the project's JSON page (PEP 691), and a twine that prints what it
+  // was given.
+  const bin = join(folder, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "curl"),
+    `#!/usr/bin/env bash
+out="" url="" json=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --output) out="$2"; shift ;;
+    --header) [[ "$2" != "Accept: application/vnd.pypi.simple.v1+json" ]] || json=1; shift ;;
+    --write-out) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+[[ "$url" == https://pypi.org/simple/zae-tunnel/ && -n "$json" ]] || { echo "curl: $url" >&2; exit 9; }
+[[ -z "$STAND_IN_FILES" ]] || printf '{"meta":{"api-version":"1.1"},"name":"zae-tunnel","files":[%s]}' "$STAND_IN_FILES" >"$out"
+printf '%s' "$STAND_IN_STATUS"
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(bin, "twine"),
+    `#!/usr/bin/env bash\nprintf '%s|' twine "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  const upload = (status, there = []) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: runner,
+        STAND_IN_STATUS: String(status),
+        STAND_IN_FILES: there
+          .map((filename) => JSON.stringify({ filename, url: filename }))
+          .join(","),
+      },
+      encoding: "utf8",
+    });
+  const uploaded = (run) => {
+    const lines = run.stdout.match(/^twine\|.*$/gm) ?? [];
+    assert.ok(lines.length <= 1, run.stdout);
+    if (lines.length === 0) return [];
+    assert.ok(
+      lines[0].startsWith(
+        `twine|upload|--non-interactive|--repository-url|${PYPI_UPLOAD}|`,
+      ),
+      lines[0],
+    );
+    return lines[0]
+      .split("|")
+      .slice(5, -1)
+      .map((path) => path.replace(`${runner}/`, ""))
+      .sort();
+  };
+  const every = [...wheels.map((name) => `release/${name}`), `sdist/${sdist}`];
+
+  // The first run: the project is not on PyPI yet, and every file goes, and no archive
+  // of the program.
+  const first = upload(404);
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(uploaded(first), every.sort());
+
+  // Run again after it stopped with the source distribution and one wheel there, as
+  // they are listed, beside an older release's: the rest go.
+  const again = upload(200, ["zae_tunnel-1.2.2.tar.gz", sdist, wheels[1]]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(
+    uploaded(again),
+    [wheels[0], wheels[2], wheels[3]].map((name) => `release/${name}`).sort(),
+  );
+
+  // With every file there, nothing is uploaded, and the job passes.
+  const done = upload(200, [...wheels, sdist]);
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual(uploaded(done), []);
+
+  // PyPI answers neither: the job stops before it uploads anything.
+  const refused = upload(503);
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.deepEqual(uploaded(refused), []);
+  assert.match(refused.stdout, /^::error::PyPI answered 503 /m);
 });
 
 test("every pull request and every release checks Cargo.lock against RustSec's advisories, and a warning fails it too (#241)", () => {

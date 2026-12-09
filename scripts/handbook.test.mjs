@@ -385,6 +385,59 @@ test("every page installs the npm packages from the public npm registry, by the 
   }
 });
 
+test("every page installs the Python package from PyPI by the name its pyproject.toml has, with no folder of downloaded wheels, and says how a pre-release is installed (#257, decision 25)", () => {
+  const files = treeFiles();
+  const published = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+  // What each page installs of ours with pip, from a block of shell: the name, and
+  // whether pip is let take a pre-release.
+  const installed = new Map();
+  for (const page of [...handbookPages(files), ...entryPages(files)]) {
+    const text = read(page);
+    assert.doesNotMatch(
+      text,
+      /--find-links|--no-index|zae_tunnel-\*\.whl/,
+      `${page} installs the Python package from a folder of downloaded wheels`,
+    );
+    for (const block of blocks(text)) {
+      if (!["sh", "shell", "bash", "console"].includes(block.language))
+        continue;
+      for (const line of block.lines) {
+        if (!/\bpip install\b/.test(line)) continue;
+        const words = line.split(/\s+/);
+        for (const word of words.filter((word) =>
+          /^zae[-_]tunnel/.test(word),
+        )) {
+          const name = word.split(/[=<>!~]/)[0];
+          assert.equal(
+            name,
+            published,
+            `${page} installs ${word}, which no release publishes`,
+          );
+          installed.set(page, [
+            ...(installed.get(page) ?? []),
+            words.includes("--pre") ? `--pre ${name}` : name,
+          ]);
+        }
+      }
+    }
+  }
+  // Each page that says where the package is installed from, the release and its
+  // pre-release, which pip takes only when it is asked to (PEP 440).
+  for (const page of ["docs/client.md", "crates/zae-tunnel-python/README.md"]) {
+    const shown = installed.get(page) ?? [];
+    assert.ok(
+      shown.includes(published),
+      `${page} does not install ${published}`,
+    );
+    assert.ok(
+      shown.includes(`--pre ${published}`),
+      `${page} does not say how a pre-release of ${published} is installed`,
+    );
+  }
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
