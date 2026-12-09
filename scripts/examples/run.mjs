@@ -15,9 +15,11 @@
 // command line is signed in as the role the workflow assumes, or as a person of the
 // account by hand. The run:
 //
-// 1. gives its system's test user a fresh password and signs in with it, on the hosted
-//    page: each system has a user of its own, so that runs on Linux, Windows and macOS
-//    go at once (`examplesUser`);
+// 1. signs in as its system's test user on the hosted page, with a password it sets for
+//    that sign-in alone, just before it, as the browser example's sign-in does later:
+//    each system has a user of its own, so that runs on Linux, Windows and macOS go at
+//    once, and two runs of one system that overlap refuse none of each other's sign-ins
+//    (`examplesUser`, and `withFreshPassword` in ./sign-in.mjs);
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
 //    waits for another run that goes on: runs of one system share its user
 //    (`makeRoom`). A release's run (`--release`) waits as long as that run can take,
@@ -84,7 +86,12 @@ import {
   tunnelNames,
   withoutAws,
 } from "./parts.mjs";
-import { codeOnPage, signInOnPage, signOut } from "./sign-in.mjs";
+import {
+  codeOnPage,
+  signInOnPage,
+  signOut,
+  withFreshPassword,
+} from "./sign-in.mjs";
 
 const STACK = "zae-tunnel-test";
 
@@ -177,7 +184,7 @@ async function main(argv) {
     // 1. Sign in, as this system's own user.
     const user = examplesUser(outputs);
     log(`signing in as ${user}`);
-    const password = await freshPassword(outputs.ExamplesUserPoolId, user);
+    const fresh = () => freshPassword(outputs.ExamplesUserPoolId, user);
     const signingIn = start(
       "sign-in",
       program("zae-tunnel"),
@@ -191,7 +198,11 @@ async function main(argv) {
       },
     );
     const address = await signingIn.line(/^https:\/\//, 30_000);
-    await signInOnPage(address, user, password);
+    await withFreshPassword(
+      fresh,
+      (password) => signInOnPage(address, user, password),
+      { log },
+    );
     await signingIn.line(/^Signed in to /, 30_000);
     await signingIn.stop();
     teardown.add("signing out", () =>
@@ -430,7 +441,12 @@ async function main(argv) {
             service: "http",
             bytes: BROWSER_BYTES,
             // The page's sign-in, as a person on the hosted page does.
-            signIn: (address) => codeOnPage(address, user, password),
+            signIn: (address) =>
+              withFreshPassword(
+                fresh,
+                (password) => codeOnPage(address, user, password),
+                { log },
+              ),
             log,
           });
           record.browserReceivedBytesPerSecond = result.receivedBytesPerSecond;
