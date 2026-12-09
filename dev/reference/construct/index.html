@@ -1208,12 +1208,11 @@
 <h1 id="reference-construct">Reference: construct<a class="headerlink" href="#reference-construct" title="Permanent link">&para;</a></h1>
 <p><code>@zeroae/zae-tunnel-cdk</code> is a CDK construct, <code>Broker</code>, that deploys one zae-tunnel broker into your own AWS account: one deployment. This page has every setting of the construct, with its default and its limits, and what the construct creates.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<p>A release publishes the construct to GitHub Packages, and to no public registry yet. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope <code>read:packages</code>, of any GitHub account. Put the registry line and the token in the <code>.npmrc</code> of your CDK app, with the token in an environment variable rather than in the file:</p>
-<div class="highlight"><pre><span></span><code><span class="na">@zeroae</span><span class="o">:</span><span class="s">registry=https://npm.pkg.github.com</span>
-<span class="na">//npm.pkg.github.com/</span><span class="o">:</span><span class="s">_authToken=${GITHUB_TOKEN}</span>
-</code></pre></div>
-<p>Then install the construct beside the two libraries it is built on, <code>aws-cdk-lib</code> 2.278.0 or later and <code>constructs</code> 10.8.1 or later:</p>
+<p>A release publishes the construct to the public npm registry, which asks for no token and no <code>.npmrc</code>. Install it in your CDK app beside the two libraries it is built on, <code>aws-cdk-lib</code> 2.278.0 or later and <code>constructs</code> 10.8.1 or later:</p>
 <div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@zeroae/zae-tunnel-cdk<span class="w"> </span>aws-cdk-lib<span class="w"> </span>constructs
+</code></pre></div>
+<p>A pre-release is under the tag <code>next</code>, which a plain install never takes. Install one by the tag, or by its version:</p>
+<div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@zeroae/zae-tunnel-cdk@next<span class="w"> </span>aws-cdk-lib<span class="w"> </span>constructs
 </code></pre></div>
 <p>The broker's Lambda is in the package, ready built.</p>
 <h2 id="the-deployments-id">The deployment's id<a class="headerlink" href="#the-deployments-id" title="Permanent link">&para;</a></h2>

@@ -806,12 +806,12 @@
 </tr>
 </tbody>
 </table>
+<p>The Python package has a wheel for each of the four platforms, for Python 3.10 and later, and each Linux wheel carries a <code>manylinux</code> tag, which names the oldest glibc it runs on. Elsewhere, <code>pip</code> builds the package from its source distribution, given a Rust toolchain of version 1.99 or later. Since <a href="https://github.com/zeroae/zae-tunnel/issues/263">#263</a>, the release build's dry run builds the source distribution on every pull request on GitHub's Ubuntu runner on x86-64 (<code>ubuntu-latest</code>), builds a wheel from it alone there, in a folder outside the checkout, with Rust 1.99.0 and the crates its lock file names, and runs the Python package's tests against that wheel. No other platform has built the package from its source distribution.</p>
 <p>The Python package's tests have run on Linux alone, on arm64 until 2026-12-08 and on x86-64 since, so its wheel for macOS and Windows is <strong>untested</strong>. The npm packages' tests have run on Linux alone. On macOS and Windows nothing has run against AWS: what the examples prove there is untested. <code>examples.yml</code> can run their short subset on Windows or macOS when it is started by hand, and has not been.</p>
 <h2 id="what-is-not-there-yet">What is not there yet<a class="headerlink" href="#what-is-not-there-yet" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Signing in on a machine without a browser.</strong> <code>auth login</code> signs a person in in a browser on the same machine, which comes back to the program on the machine's loopback, so a machine with no browser cannot sign in, and cannot connect as a client. A device needs no sign-in: a tunnel is registered there with a registration code made on a machine that has a browser (<a href="../../command-line/#make-a-tunnel">Make a tunnel</a>). The owner decided that the device authorization grant comes later, when someone needs it (<a href="https://github.com/zeroae/zae-tunnel/issues/34">#34</a>); no issue is open for building it.</li>
 <li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). A person you remove from the user pool moves nothing over what is open for longer than a grant lives, an hour by default (<a href="../../operate/#settings-by-what-they-are-for">Settings, by what they are for</a>). Removing a tunnel ends its sessions at once.</li>
-<li><strong>crates.io, the public npm registry and PyPI</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/257">#257</a>). A release puts the program's binaries and the Python wheels on its GitHub release, and the npm packages on GitHub Packages, and nothing on a public registry.</li>
 </ul>
 
 
