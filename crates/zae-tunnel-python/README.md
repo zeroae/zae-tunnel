@@ -16,7 +16,7 @@ PyPI has a wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x8
 pip install --pre zae-tunnel
 ```
 
-[Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how to build the package from a checkout before the first release.
+[Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how to build the package from a checkout for a change that no release has yet.
 
 ## An example
 

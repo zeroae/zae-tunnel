@@ -57,7 +57,7 @@ zae-tunnel-client = "X.Y.Z"
 
 where `X.Y.Z` is the release's version. Each crate of a release asks for the others at exactly that version, so Cargo builds the client only with the parts it was tested with. Cargo takes a pre-release only when it is named, as `zae-tunnel-client = "0.2.0-rc.1"`.
 
-No release has been made yet ([#91](https://github.com/zeroae/zae-tunnel/issues/91)), so none of the above is there to install. Until one is, take each client from a checkout, built as [Develop and release](develop.md) says:
+A change on `main` that no release has yet is taken from a checkout, built as [Develop and release](develop.md) says:
 
 - Rust: the crate by its path, `zae-tunnel-client = { path = "<checkout>/crates/zae-tunnel-client" }`.
 - Node and a page: `pnpm build` in the checkout, then `npm install <checkout>/packages/zae-tunnel` in your project.
