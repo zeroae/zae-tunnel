@@ -17,6 +17,6 @@ bytes = "1"
 data-encoding = { version = "2", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-zae-tunnel-core = { path = "../zae-tunnel-core" }
-zae-tunnel-http = { path = "../zae-tunnel-http" }
-zae-tunnel-types = { path = "../zae-tunnel-types" }
+zae-tunnel-core = { workspace = true }
+zae-tunnel-http = { workspace = true }
+zae-tunnel-types = { workspace = true }

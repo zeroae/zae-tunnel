@@ -32,8 +32,8 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # no setting of the Lambda's turns it on.
 tracing = { version = "0.1", default-features = false, features = ["max_level_info"] }
 uuid = { version = "1.29.3", features = ["v4"] }
-zae-tunnel-grant = { path = "../zae-tunnel-grant" }
-zae-tunnel-types = { path = "../zae-tunnel-types" }
+zae-tunnel-grant = { workspace = true }
+zae-tunnel-types = { workspace = true }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }

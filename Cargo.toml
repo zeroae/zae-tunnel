@@ -12,8 +12,22 @@ rust-version = "1.99"
 license = "MIT"
 authors = ["Zero A.E., LLC"]
 repository = "https://github.com/zeroae/zae-tunnel"
-# Nothing goes to a public registry before #257 plans it.
-publish = false
+# Every crate of crates/ goes to crates.io, and to no other registry; the examples and
+# the test app go nowhere (#257, decisions 2 and 3; scripts/repository.test.mjs).
+publish = ["crates-io"]
+
+# The crates of crates/ as each other's dependencies: a published crate asks for the
+# others at exactly the declared version, so that Cargo never mixes parts of two
+# releases (#257, decision 5). The version is the declared one, and a test holds each the
+# same (scripts/repository.test.mjs).
+[workspace.dependencies]
+zae-tunnel-agent = { path = "crates/zae-tunnel-agent", version = "=0.1.0" }
+zae-tunnel-client = { path = "crates/zae-tunnel-client", version = "=0.1.0" }
+zae-tunnel-core = { path = "crates/zae-tunnel-core", version = "=0.1.0" }
+zae-tunnel-grant = { path = "crates/zae-tunnel-grant", version = "=0.1.0" }
+zae-tunnel-http = { path = "crates/zae-tunnel-http", version = "=0.1.0" }
+zae-tunnel-native = { path = "crates/zae-tunnel-native", version = "=0.1.0" }
+zae-tunnel-types = { path = "crates/zae-tunnel-types", version = "=0.1.0" }
 
 # The session's cipher, built unoptimized, moves about a megabyte a second on one core, so a
 # test that carries tens of megabytes outlasts its patience on a pull request's runners.

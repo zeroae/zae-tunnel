@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -39,7 +40,7 @@ test("every crate takes its version, licence and author from the workspace", () 
   assert.notEqual(packages.length, 0);
   for (const crate of packages) {
     const manifest = readFileSync(crate.manifest_path, "utf8");
-    for (const key of ["version", "license", "authors", "publish"]) {
+    for (const key of ["version", "license", "authors"]) {
       assert.match(
         manifest,
         new RegExp(`^${key}\\.workspace = true$`, "m"),
@@ -50,6 +51,149 @@ test("every crate takes its version, licence and author from the workspace", () 
     assert.equal(crate.license, "MIT", crate.name);
     assert.deepEqual(crate.authors, ["Zero A.E., LLC"], crate.name);
   }
+});
+
+// What goes to crates.io (#257, decisions 2 and 3): every crate of crates/, named here so
+// that a new crate goes there only when someone decides it does, and its name is held.
+const PUBLISHED_CRATES = [
+  "zae-tunnel",
+  "zae-tunnel-agent",
+  "zae-tunnel-broker",
+  "zae-tunnel-client",
+  "zae-tunnel-core",
+  "zae-tunnel-grant",
+  "zae-tunnel-http",
+  "zae-tunnel-native",
+  "zae-tunnel-pairing",
+  "zae-tunnel-python",
+  "zae-tunnel-types",
+  "zae-tunnel-wasm",
+];
+
+test("the twelve crates of crates/ go to crates.io and nothing else of the workspace does, and what a published crate is built on in the workspace is published too (#257)", () => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  const crates = resolve(root, "crates");
+  const inCrates = packages
+    .filter(({ manifest_path }) => resolve(manifest_path, "../..") === crates)
+    .map(({ name }) => name);
+  assert.deepEqual(inCrates.sort(), PUBLISHED_CRATES);
+
+  // crates.io and no other registry, or none at all.
+  const published = new Set();
+  for (const { name, publish } of packages) {
+    if (PUBLISHED_CRATES.includes(name)) {
+      assert.deepEqual(publish, ["crates-io"], name);
+      published.add(name);
+    } else {
+      assert.deepEqual(publish, [], `${name} is published`);
+    }
+  }
+  // What a published crate is built on, its normal and build dependencies; Cargo drops
+  // from the archive a dev-dependency that names no version, as the examples' do.
+  const members = new Set(packages.map(({ name }) => name));
+  for (const { name, dependencies } of packages.filter((crate) =>
+    published.has(crate.name),
+  )) {
+    for (const dependency of dependencies.filter(({ name }) =>
+      members.has(name),
+    )) {
+      if (dependency.kind === "dev" && dependency.req === "*") continue;
+      assert.ok(
+        published.has(dependency.name),
+        `${name} is built on ${dependency.name}, which is not published`,
+      );
+    }
+  }
+});
+
+test("a published crate asks for the workspace's others at exactly the declared version, which the root manifest states alone, and which the tag check, the npm packages and the build read (#257)", (t) => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  const members = new Set(packages.map(({ name }) => name));
+  for (const { name, dependencies } of packages.filter((crate) =>
+    PUBLISHED_CRATES.includes(crate.name),
+  )) {
+    for (const dependency of dependencies.filter(
+      (dependency) =>
+        members.has(dependency.name) &&
+        !(dependency.kind === "dev" && dependency.req === "*"),
+    )) {
+      assert.equal(
+        dependency.req,
+        `=${declaredVersion}`,
+        `${name} asks for ${dependency.name} ${dependency.req}`,
+      );
+    }
+  }
+
+  // Each version the root manifest states is the declared one, and no member states one
+  // of a crate of the workspace: each takes it from the root's.
+  const manifest = read("Cargo.toml");
+  const stated = [...manifest.matchAll(/(?<![\w-])version = "=?([^"]+)"/g)];
+  assert.ok(
+    stated.length > 1,
+    "the root manifest states no version of a crate",
+  );
+  for (const [whole, version] of stated)
+    assert.equal(version, declaredVersion, whole);
+  for (const { name, manifest_path } of packages) {
+    assert.doesNotMatch(
+      readFileSync(manifest_path, "utf8"),
+      /^zae-tunnel[\w-]* = .*\bversion\b/m,
+      name,
+    );
+  }
+
+  // What reads it: the tag check, the npm packages' stamping and the build of the
+  // program, each from a copy of the root manifest as it is.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-version-readers-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const output = join(folder, "output");
+  writeFileSync(output, "");
+  const tagged = spawnSync(
+    join(root, "scripts/ci/release-version.sh"),
+    [`v${declaredVersion}`],
+    { cwd: root, env: { PATH: process.env.PATH, GITHUB_OUTPUT: output } },
+  );
+  assert.equal(tagged.status, 0, String(tagged.stdout));
+  assert.equal(readFileSync(output, "utf8"), `version=${declaredVersion}\n`);
+
+  const pnpmfile = createRequire(import.meta.url)(join(root, ".pnpmfile.cjs"));
+  assert.equal(
+    pnpmfile.hooks.beforePacking({ version: "0.0.0" }).version,
+    declaredVersion,
+  );
+
+  const repository = join(folder, "repository");
+  const bin = join(folder, "bin");
+  const target = "x86_64-unknown-linux-gnu";
+  for (const path of ["scripts/ci", `target/${target}/release`, bin])
+    mkdirSync(resolve(repository, path), { recursive: true });
+  for (const path of ["scripts/ci/release-program.sh", "Cargo.toml", "LICENSE"])
+    copyFileSync(join(root, path), join(repository, path));
+  writeFileSync(join(repository, `target/${target}/release/zae-tunnel`), "");
+  writeFileSync(
+    join(repository, "scripts/python-venv.sh"),
+    `python_venv() { venv_bin=${JSON.stringify(bin)}; }\n`,
+  );
+  for (const tool of ["cargo", "maturin"])
+    writeFileSync(join(bin, tool), "#!/usr/bin/env bash\n", { mode: 0o755 });
+  const built = spawnSync(
+    "bash",
+    [join(repository, "scripts/ci/release-program.sh"), target, "out"],
+    {
+      cwd: repository,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(built.status, 0, built.stderr);
+  assert.deepEqual(readdirSync(join(repository, "out")), [
+    `zae-tunnel-${declaredVersion}-${target}.tar.gz`,
+  ]);
 });
 
 test("a deployment accepts the agent of its own release", () => {
@@ -2473,8 +2617,9 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
       name,
     );
   }
-  // No crate is published (Cargo.toml), and no workflow publishes to a public registry.
-  assert.match(read("Cargo.toml"), /^publish = false$/m);
+  // A crate may go to crates.io and no other registry (Cargo.toml), and no workflow
+  // publishes to a public registry.
+  assert.match(read("Cargo.toml"), /^publish = \["crates-io"\]$/m);
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     assert.doesNotMatch(
