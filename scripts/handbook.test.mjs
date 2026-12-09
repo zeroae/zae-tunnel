@@ -80,14 +80,19 @@ const handbookPages = (files) => {
 
 /**
  * The entry pages: the root README, and the page a registry shows for each package, the
- * README beside an npm package's `package.json` under `packages/`, and the one a Python
- * package's `pyproject.toml` names.
+ * README beside an npm package's `package.json` under `packages/`, the one a Python
+ * package's `pyproject.toml` names, and the one each crate of `crates/` names, which
+ * crates.io shows (#257).
  */
 const entryPages = (files) => [
   ...files.filter((file) => file === "README.md"),
   ...files.filter((file) => /^packages\/[^/]+\/README\.md$/.test(file)),
   ...files
-    .filter((file) => file.endsWith("pyproject.toml"))
+    .filter(
+      (file) =>
+        file.endsWith("pyproject.toml") ||
+        /^crates\/[^/]+\/Cargo\.toml$/.test(file),
+    )
     .map((file) => {
       const readme = /^readme = "([^"]+)"$/m.exec(read(file))?.[1];
       assert.ok(readme, `${file} names no readme`);

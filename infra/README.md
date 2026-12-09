@@ -308,7 +308,7 @@ The stranger's check needs AWS's command line, and stands in for AWS's plugin it
 
 ## The pairings
 
-[`pairings.yml`](../.github/workflows/pairings.yml) runs our session layer with AWS's agent and client against the real service, with [`scripts/pairings/run.mjs`](../scripts/pairings/run.mjs): our client with AWS's agent, AWS's client with our agent, and ours with ours. [`upstream/README.md`](../upstream/README.md) says when it runs and what it reports. Its run is on a runner of GitHub's, which runs AWS's agent in Docker.
+[`pairings.yml`](../.github/workflows/pairings.yml) runs our session layer with AWS's agent and client against the real service, with [`scripts/pairings/run.mjs`](../scripts/pairings/run.mjs): our client with AWS's agent, AWS's client with our agent, and ours with ours. [`crates/zae-tunnel-core/upstream/README.md`](../crates/zae-tunnel-core/upstream/README.md) says when it runs and what it reports. Its run is on a runner of GitHub's, which runs AWS's agent in Docker.
 
 The test deployment holds what it needs, and the construct holds none of it:
 
@@ -323,7 +323,7 @@ To run it from a machine with Linux and Docker, with the AWS credentials of a pe
 ```sh
 cargo build --release -p zae-tunnel -p zae-tunnel-test-app -p zae-tunnel-pairing
 AWS_PROFILE=<your profile> node scripts/pairings/run.mjs target/release /tmp/pairings \
-  "$(cat upstream/aws-agent/version.txt)" "$(cat upstream/aws-client/version.txt)"
+  "$(cat crates/zae-tunnel-core/upstream/aws-agent/version.txt)" "$(cat crates/zae-tunnel-core/upstream/aws-client/version.txt)"
 ```
 
 ## The real deployment

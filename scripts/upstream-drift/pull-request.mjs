@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOT, github, output, owner } from "./github.mjs";
 import { inWords, marker, readProposal } from "./proposal.mjs";
+import { PINS } from "./upstreams.mjs";
 
 const BRANCH = "upstream/drift";
 const EMAIL = `41898282+${BOT}@users.noreply.github.com`;
@@ -29,7 +30,7 @@ const title = `chore(upstream): ${changes
   .map((it) => `${it.title} is pinned at ${it.to}`)
   .join(" and ")}`;
 const body = `${marker(changes)}
-A newer version is out than the one that is pinned in \`upstream/\`. This pull request pins it, with the wire manifest at that version. The version that our agent reports is the one pinned for AWS's agent.
+A newer version is out than the one that is pinned in \`${PINS}/\`. This pull request pins it, with the wire manifest at that version. The version that our agent reports is the one pinned for AWS's agent.
 
 ${changes.map(inWords).join("\n")}
 The workflow \`upstream-drift.yml\` opened this with its own token, so the checks wait: somebody with write access presses **Approve workflows to run**. What our code needs to follow the change goes on this branch. The workflow leaves a branch alone that holds a commit of somebody else's.
@@ -50,7 +51,7 @@ function commit() {
     for (const { name, files } of changes) {
       for (const [file, input] of Object.entries(files)) {
         const blob = git(["hash-object", "-w", "--stdin"], { input });
-        const entry = `100644,${blob},upstream/${name}/${file}`;
+        const entry = `100644,${blob},${PINS}/${name}/${file}`;
         git(["update-index", "--add", "--cacheinfo", entry], { env });
       }
     }
@@ -83,7 +84,7 @@ function ours(head) {
 /** Puts the proposal on the branch, if it is not what is there already. */
 function push(head) {
   const proposed = commit();
-  const tree = (of) => git(["rev-parse", `${of}:upstream`]);
+  const tree = (of) => git(["rev-parse", `${of}:${PINS}`]);
   if (head && tree(head) === tree(proposed)) return false;
   if (head && !merged(head) && !ours(head)) {
     throw new Error(

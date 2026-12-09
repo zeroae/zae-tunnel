@@ -7,10 +7,9 @@
 # build of it with --locked stops (scripts/ci/test-python-sdist.sh). Cargo cuts it from
 # what the checkout fetched, and every crate it keeps is at the version, source and
 # checksum the workspace's locks. (A kept crate's list of dependencies loses those that
-# only the crates left out turn on.) It adds two files maturin leaves out: the licence at
+# only the crates left out turn on.) It adds the licence, which maturin leaves out, at
 # the top, where its PKG-INFO names it and a build of it looks for it (maturin packs it
-# only beside the binding's crate), and the version of AWS's client that the client
-# names itself by, which it reads from outside its folder (crates/zae-tunnel-client/src/session.rs).
+# only beside the binding's crate).
 #
 #   scripts/ci/release-sdist.sh <folder>
 set -euo pipefail
@@ -38,9 +37,9 @@ tar -xzf "$built" -C "$work/unpacked"
 )
 
 # The archive maturin made, with the cut lock file in place of the whole one, and the
-# two files it leaves out.
+# licence at the top.
 "$venv_bin/python" -I - "$built" "$work/unpacked/$name/Cargo.lock" "$root" "$folder/$name.tar.gz" \
-  LICENSE upstream/aws-client/version.txt <<'EOF'
+  LICENSE <<'EOF'
 import gzip, io, pathlib, sys, tarfile, tomllib
 
 built, cut, root, out, *outside = sys.argv[1:]
