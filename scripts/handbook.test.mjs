@@ -476,6 +476,44 @@ test("the tested-platforms page lists no registry under what is not there yet (#
   );
 });
 
+test("the developer page withdraws a release on each registry by the names the manifests have: a yank of every crate, a deprecation of each npm package, and PyPI's yank (#257, decision 20)", () => {
+  const files = treeFiles();
+  const crates = files
+    .filter((file) => /^crates\/[^/]+\/Cargo\.toml$/.test(file))
+    .map((file) => /^\[package\]\nname = "([^"]+)"$/m.exec(read(file))[1]);
+  const npm = files
+    .filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))
+    .map((file) => JSON.parse(read(file)))
+    .filter((manifest) => manifest.publishConfig?.access === "public")
+    .map((manifest) => manifest.name);
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+
+  const page = read("docs/develop.md");
+  const shell = blocks(page)
+    .filter((block) => block.language === "sh")
+    .flatMap((block) => block.lines);
+  // Every crate at once, since each asks for the others at exactly its version.
+  const yanked = shell
+    .filter((line) => /^\s*cargo yank\b/.test(line))
+    .flatMap((line) => [...line.matchAll(/\bzae-tunnel[\w-]*(?=@X\.Y\.Z)/g)])
+    .map(([name]) => name);
+  assert.deepEqual(
+    [...yanked].sort(),
+    [...crates].sort(),
+    "the developer page does not yank every crate of crates/, and no other",
+  );
+  const deprecated = shell
+    .filter((line) => /^\s*npm deprecate\b/.test(line))
+    .map((line) => /(@zeroae\/[a-z0-9-]+)@X\.Y\.Z/.exec(line)?.[1]);
+  assert.deepEqual(deprecated.sort(), [...npm].sort());
+  assert.ok(
+    page.includes(`https://pypi.org/manage/project/${python}/releases/`),
+    `the developer page does not link to ${python}'s releases on PyPI`,
+  );
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.

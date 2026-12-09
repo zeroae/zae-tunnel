@@ -128,10 +128,61 @@ The release goes on only while each step passes, so a failure publishes and depl
 2. Every check that a pull request runs, on the tag, and the release build ([`release-build.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml)): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the Python package's source distribution, from which a wheel built outside the checkout, with a Rust toolchain and nothing else of the repository, must pass the package's tests, each wheel and the source distribution checked as PyPI would take them ([`scripts/ci/check-python-dist.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/check-python-dist.sh)), the archive of each crate of `crates/` for crates.io, each built from its archive as the registry would receive it ([`scripts/ci/release-crates.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/release-crates.sh)), the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the assembly of both deployments, the real one and the test one, with that same Lambda.
 3. The test deployment is deployed from the release's own assembly, the build of the broker that the real deployment gets, and the examples run against it: the full list on Linux, then the short subset on Windows and on macOS. The test deployment keeps that build until the release ends, when `main`'s newest is deployed to it again ([`deploy-test.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/deploy-test.yml)), since the release's deploy cancels one of `main`'s that waits for it.
 4. The real deployment is deployed, which nothing else does, once the test deployment is still as the release deployed it: it shows the release's build, and its stack has not changed since. A merge to `main` that deployed it while the examples ran stops the release. Run it again with "Re-run all jobs", which deploys the test deployment and runs the examples again; "Re-run failed jobs" would check the same changed test deployment and stop again.
-5. The binaries and the wheels go on the tag's GitHub release, which is public, as the repository is. Then `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk` go to the public npm registry, from the tarballs the release build packed and checked, signed in as the release itself in the environment `npm` ([ADR 0010](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md)); run again, the job skips a package whose version is there. Once the GitHub release is made, the crates of `crates/` go to crates.io too, each after what it is built on, signed in as the release itself in the environment `crates.io`, and only when each packs the contents of the archive the release build packed and built ([`scripts/ci/publish-crates.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/publish-crates.sh)); run again, the job skips a crate whose version is there. Beside them, the four wheels and the source distribution go to PyPI, as the release build made and checked them, signed in as the release itself in the environment `pypi`; run again, the job uploads only the files PyPI does not list ([#257](https://github.com/zeroae/zae-tunnel/issues/257)). A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release on GitHub, takes the npm tag `next`, and is one on PyPI too, as `1.1.0rc1`.
-6. The release's handbook is added to the archive, as the next section says.
+5. The binaries and the wheels go on the tag's GitHub release, which is public, as the repository is. A version with a hyphen, such as `1.1.0-rc.1`, is a pre-release there.
+6. Then the three registries, side by side. Each is a job of the release itself, on GitHub's own runner, signed in as the release in a GitHub environment of its own, which only a `v*` tag enters, with no token kept anywhere ([ADR 0010](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md)). Each publishes the files the release build made and checked, and runs none of the release's code:
+   - **crates.io**, the job `crates-io` in the environment `crates.io`: the crates of `crates/`, each after what it is built on, and only when each packs the contents of the archive the release build packed and built ([`scripts/ci/publish-crates.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/publish-crates.sh)). Cargo takes a pre-release only when it is named.
+   - **The public npm registry**, the job `npm` in the environment `npm`: `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk`, from the tarballs the release build packed, with no install script run. A pre-release takes the tag `next`, and `latest` stays on the newest release that is not one.
+   - **PyPI**, the job `pypi` in the environment `pypi`: the four wheels and the source distribution. A pre-release is one there too, as `1.1.0rc1`, which `pip` takes only when it is asked to.
+
+   One that fails stops neither of the others. Each job asks its registry first and skips a crate, a package or a file that is there at the release's version, so a job run again finishes what it started.
+
+7. Once all three have passed, the release's handbook, which tells a reader to install from the registries, is added to the archive, as [the section below](#what-a-tag-and-a-merge-do-for-the-handbook) says.
 
 Every pull request runs the release build as a dry run, for the same four platforms, on the same runners.
+
+### Finish a release that stopped partway
+
+The registries come last, after the checks, the examples, the real deployment and the GitHub release, so a release that fails before them has published to none of them. A registry can still refuse the release: its trusted publisher is set wrong, it is down, or it refuses a file. Then the release stops with some of its packages published: the deployment is updated, the GitHub release is made, the registries whose jobs passed have the version, the failed job's registry has some of it or none, and the handbook is not archived.
+
+Finish it at the same version. Put right what the failed job's log names, which for a sign-in is a registry's setting that [`scripts/registries-wizard.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh) checks and sets, then open the release's run and choose "Re-run failed jobs". That runs the failed job again, and the handbook's archive once it passes; the deploy, the GitHub release and the jobs that passed are not run again. The job skips what its registry has, publishes the rest from the same files, and the handbook follows. GitHub re-runs a run up to 30 days after it started, and the job takes the files the build made, which GitHub keeps as long as the repository keeps a run's artifacts. On the first release, npm drops a trusted publisher that has not published within two days of the wizard's second stage: when that much time has passed, delete it on the package's settings page and run the stage again first.
+
+When the cause is in what the release built, such as a crate that crates.io refuses, no run again finishes that version: release the next one, with the fix. The registries that took the version keep it, as below.
+
+### Put right a bad release
+
+A version on a registry is never replaced. crates.io never deletes a version, npm never takes a version again once it has had it, and PyPI never takes a file's name twice, so a version once published means those files for good. A bad release is put right by the next version, released as any other. A bug that the next version fixes needs nothing more.
+
+When a version is unsafe to install, or does not work for anyone who installs it, such as one with a vulnerability or a part that fails at its first use, also withdraw it on each registry, by hand, once the version that puts it right is out, so that a plain install takes that one. Withdrawing keeps the files: a project that has locked the version still installs it, and it says why it was withdrawn.
+
+On crates.io, yank every crate of the version, since each asks for the others at exactly that version and one yanked leaves the others unusable. `cargo yank` signs in with a token of your own, made on crates.io with the scope `yank` for the zae-tunnel crates alone and revoked after; give it in `CARGO_REGISTRY_TOKEN`, since `cargo login` keeps it in a file:
+
+```sh
+cargo yank zae-tunnel@X.Y.Z
+cargo yank zae-tunnel-python@X.Y.Z
+cargo yank zae-tunnel-pairing@X.Y.Z
+cargo yank zae-tunnel-client@X.Y.Z
+cargo yank zae-tunnel-agent@X.Y.Z
+cargo yank zae-tunnel-wasm@X.Y.Z
+cargo yank zae-tunnel-broker@X.Y.Z
+cargo yank zae-tunnel-native@X.Y.Z
+cargo yank zae-tunnel-http@X.Y.Z
+cargo yank zae-tunnel-core@X.Y.Z
+cargo yank zae-tunnel-types@X.Y.Z
+cargo yank zae-tunnel-grant@X.Y.Z
+```
+
+Cargo then takes the version only for a project whose `Cargo.lock` names it already. `cargo yank --undo` takes a yank back.
+
+On the public npm registry, deprecate both packages at the version, signed in with `npm login` and your second factor, and `npm logout` after. Each install of the version then prints the message, which says why and which version to take. Do not unpublish: npm refuses it for most versions, and would never take the version again anyway.
+
+```sh
+npm deprecate @zeroae/zae-tunnel@X.Y.Z "X.Y.Z <why>; install X.Y.W"
+npm deprecate @zeroae/zae-tunnel-cdk@X.Y.Z "X.Y.Z <why>; install X.Y.W"
+```
+
+When the version was `latest` and nothing has replaced it yet, also point `latest` back at the version before it, with `npm dist-tag add @zeroae/zae-tunnel@<that version> latest`, and the same for `@zeroae/zae-tunnel-cdk`.
+
+On PyPI, yank the release on [the project's releases](https://pypi.org/manage/project/zae-tunnel/releases/): the release's "Options", then "Yank", with the reason. `pip` then takes the version only when a requirement names it exactly, with `==`.
 
 ### The maintainer's one-time steps on the registries
 
