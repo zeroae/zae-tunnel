@@ -256,7 +256,7 @@ The agent prints a line for each: `let nobody into a session` or `a plain sessio
 
 ## The role GitHub Actions deploys with
 
-GitHub Actions signs in with a token of its own, and no AWS key is stored. Two jobs may assume the role `PowerUserPB-zae-tunnel-github-actions-deploy`, each by a statement of its own that checks the token's subject, for a ref of this repository's, and its `job_workflow_ref`, for a workflow's file at that ref: a job of [`deploy-test.yml`](../.github/workflows/deploy-test.yml) on `main`, and a job of [`release.yml`](../.github/workflows/release.yml) at a `v*` tag, which deploys the test deployment before the release's examples and the real deployment after them. A pull request, another branch, another tag, a job that names a GitHub environment and another workflow may not, such as the examples' run, whose programs are built from dependencies, or a workflow that the release calls, which the token names by its own file. Of the release's own jobs, only those two deploys ask for a token.
+GitHub Actions signs in with a token of its own, and no AWS key is stored. Two jobs may assume the role `PowerUserPB-zae-tunnel-github-actions-deploy`, each by a statement of its own that checks the token's subject, for a ref of this repository's, and its `job_workflow_ref`, for a workflow's file at that ref: a job of [`deploy-test.yml`](../.github/workflows/deploy-test.yml) on `main`, and a job of [`release.yml`](../.github/workflows/release.yml) at a `v*` tag, which deploys the test deployment before the release's examples and the real deployment after them. A pull request, another branch, another tag, a job that names a GitHub environment and another workflow may not, such as the examples' run, whose programs are built from dependencies, or a workflow that the release calls, which the token names by its own file. Of the release's own jobs, only those two deploys ask for a token, and the check of the role's own stack below, which deploys nothing.
 
 **Whoever may push to `main` or push a `v*` tag may change any stack in the account.** A `v*` tag may be on any commit, reviewed or not. The role may only assume two of the roles that `cdk bootstrap` made, but through them CloudFormation does what it is told. Only the owner may push today. Protect `main` and `v*` tags with rulesets when the repository's plan has them, and before anyone else gets write access.
 
@@ -270,6 +270,8 @@ gh secret set AWS_DEPLOY_ROLE_ARN --repo zeroae/zae-tunnel --body "<DeployRoleAr
 ```
 
 While the secret is unset, every deploy fails and says so. The boundary has to allow `sts:AssumeRole` on the two roles.
+
+A job `deploy-role` finds it out of date: in [`deploy-test.yml`](../.github/workflows/deploy-test.yml), after each merge to `main`, beside the test deployment's deploy, and in [`release.yml`](../.github/workflows/release.yml), before any job that signs in as the role. It signs in as the role, reads the stack as CDK's deploy role and compares its resources and outputs with what the run's build made of `github-actions.ts` ([`check-deploy-role.ts`](check-deploy-role.ts)), and fails when they differ, naming the stack and the command above. A role that does not let the job in, as one deployed before a change that lets in the release (#268), cannot be read, and the job names the stack and the command then too.
 
 The role knows this repository by the ids in its token's subject, so one that is made again or moved to another owner needs a new subject in `github-actions.ts`:
 
