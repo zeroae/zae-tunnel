@@ -206,7 +206,7 @@ finish() {
 #
 # Each stage reads what the registries and GitHub show first, does only what is
 # missing, and ends by saying what is still missing. It needs bash, curl, jq,
-# git, cargo, npm and gh, signed in to GitHub as someone who can administer the
+# cargo, npm and gh, signed in to GitHub as someone who can administer the
 # repository. Exit 0: nothing is missing; 1: something is; 2: a read or a step
 # failed; 3: a name is held by someone else.
 #
@@ -237,8 +237,13 @@ ENV_FILE=/dev/null
 WORK=$(mktemp -d)
 CRATES_IO_TOKEN=""
 NPM_SIGNED_IN=0
+NPM_USER=""
 trap _cleanup EXIT
 trap 'exit 130' INT TERM
+# A command that fails outside a test is a step that failed: exit 2, as the
+# header says, and never 1, which says only that something is still missing.
+set -o errtrace
+trap 'exit 2' ERR
 
 case "${1:-}" in
   hold-names) hold_names ;;
@@ -250,7 +255,8 @@ esac
 }
 
 _cleanup() {
-  if [[ "$NPM_SIGNED_IN" == 1 ]]; then npm_sign_out; fi
+  trap - ERR
+  if [[ "$NPM_SIGNED_IN" == 1 ]]; then npm_sign_out || true; fi
   CRATES_IO_TOKEN=""
   rm -rf "$WORK"
 }
@@ -316,11 +322,11 @@ read_github_login() {
   }
 }
 
-# CRATES_ABSENT: no crate of that name yet. CRATES_OPEN: ours, and it still
+# CRATES_ABSENT: no crate of that name yet. CRATES_TAKING_TOKENS: ours, and it still
 # takes a token. A crate held by someone else stops the wizard.
 read_crates() {
   local name
-  CRATES_ABSENT=(); CRATES_OPEN=()
+  CRATES_ABSENT=(); CRATES_TAKING_TOKENS=()
   for name in $(crate_names); do
     get "$CRATES_IO/api/v1/crates/$name"
     case "$STATUS" in
@@ -336,7 +342,7 @@ read_crates() {
                          or (.login | ascii_downcase | startswith("github:" + $org + ":")))' \
           <<<"$BODY" >/dev/null ||
           held_elsewhere "crates.io" "$name" "owners: $(jq -r '[.users[].login] | join(", ")' <<<"$BODY")"
-        if [[ "$open" == true ]]; then CRATES_OPEN+=("$name"); fi ;;
+        if [[ "$open" == true ]]; then CRATES_TAKING_TOKENS+=("$name"); fi ;;
       *) cannot_read "$CRATES_IO/api/v1/crates/$name" ;;
     esac
   done
@@ -387,15 +393,15 @@ read_pypi() {
   esac
 }
 
-# ENVS_MISSING: no such environment. ENVS_OPEN: it lets in more than v* tags.
+# ENVS_MISSING: no such environment. ENVS_TOO_WIDE: it lets in more than v* tags.
 read_environments() {
   local names env
-  ENVS_MISSING=(); ENVS_OPEN=()
+  ENVS_MISSING=(); ENVS_TOO_WIDE=()
   names=$(gh api "repos/$REPOSITORY/environments" --jq '.environments[].name') ||
     { warn "couldn't read the repository's environments"; exit 2; }
   for env in crates.io npm pypi; do
     if ! grep -qxF "$env" <<<"$names"; then ENVS_MISSING+=("$env"); continue; fi
-    [[ "$(environment_rules "$env")" == "custom tag:v*" ]] || ENVS_OPEN+=("$env")
+    [[ "$(environment_rules "$env")" == "custom tag:v*" ]] || ENVS_TOO_WIDE+=("$env")
   done
 }
 
@@ -433,7 +439,11 @@ npm_sign_out() {
   NPM_SIGNED_IN=0
   rm -f "$NPM_CONFIG_USERCONFIG"
   say "Your npm session's token is revoked. Check that no token of this session is left:"
-  open_url "https://www.npmjs.com/settings/$NPM_USER/tokens"
+  if [[ -n "$NPM_USER" ]]; then
+    open_url "https://www.npmjs.com/settings/$NPM_USER/tokens"
+  else
+    step "on npmjs.com, your avatar → Access Tokens."
+  fi
 }
 
 # ── Placeholders ──────────────────────────────────────────────────────────
@@ -500,14 +510,14 @@ read_crates
 read_npm
 read_pypi
 read_environments
-say "crates.io: ${#CRATES_ABSENT[@]} crate(s) to hold, ${#CRATES_OPEN[@]} still taking tokens."
+say "crates.io: ${#CRATES_ABSENT[@]} crate(s) to hold, ${#CRATES_TAKING_TOKENS[@]} still taking tokens."
 say "npm: ${#NPM_ABSENT[@]} package(s) to hold."
-say "GitHub: ${#ENVS_MISSING[@]} environment(s) to make, ${#ENVS_OPEN[@]} to narrow."
+say "GitHub: ${#ENVS_MISSING[@]} environment(s) to make, ${#ENVS_TOO_WIDE[@]} to narrow."
 pause
 
 stage "crates.io: a token of your own, for this run only"
 CRATES_TRUST_READ=0
-if (( ${#CRATES_ABSENT[@]} + ${#CRATES_OPEN[@]} == 0 )); then
+if (( ${#CRATES_ABSENT[@]} + ${#CRATES_TAKING_TOKENS[@]} == 0 )); then
   say "Every crate is held and refuses tokens. A token is needed only to read the"
   say "trusted publishers back; press Enter with no token to skip that."
 else
@@ -555,18 +565,24 @@ fi
 pause
 
 stage "crates.io: each crate's trusted publisher, and no tokens"
-CRATES_UNTRUSTED=()
+CRATES_UNTRUSTED=(); CRATES_TRUSTED=()
+read_crates
 if [[ -z "$CRATES_IO_TOKEN" ]]; then
   say "Skipped: no token to read or set the trusted publishers with."
 else
   for name in $(crate_names); do
-    get "$CRATES_IO/api/v1/crates/$name"
-    [[ "$STATUS" == 200 ]] || continue
-    if crate_trusts_us "$name"; then continue; fi
+    if printf '%s\n' ${CRATES_ABSENT[@]+"${CRATES_ABSENT[@]}"} | grep -qxF "$name"; then continue; fi
+    trusts=0; crate_trusts_us "$name" || trusts=$?
+    if (( trusts == 0 )); then CRATES_TRUSTED+=("$name"); continue; fi
+    if (( trusts == 2 )); then
+      warn "crates.io did not list $name's trusted publishers (HTTP $STATUS): it is left as it is."
+      CRATES_UNTRUSTED+=("$name"); continue
+    fi
     send_with_token POST "$CRATES_IO/api/v1/trusted_publishing/github_configs" \
       "$(jq -nc --arg crate "$name" --arg owner "${REPOSITORY%/*}" --arg repo "${REPOSITORY#*/}" --arg file "$WORKFLOW" \
         '{github_config: {crate: $crate, repository_owner: $owner, repository_name: $repo, workflow_filename: $file, environment: "crates.io"}}')"
     if [[ "$STATUS" == 200 ]]; then
+      CRATES_TRUSTED+=("$name")
       printf '  %s✓ trusted%s %s → %s, %s, crates.io\n' "$GREEN" "$RESET" "$name" "$REPOSITORY" "$WORKFLOW"
     else
       warn "crates.io refused to set $name's trusted publisher (HTTP $STATUS). Set it in its settings:"
@@ -574,15 +590,14 @@ else
       step "Trusted Publishing → Add → GitHub: owner ${REPOSITORY%/*}, repository ${REPOSITORY#*/},"
       step "workflow $WORKFLOW, environment crates.io. Save."
       pause "Press Enter once it is saved."
-      crate_trusts_us "$name" || CRATES_UNTRUSTED+=("$name")
+      if crate_trusts_us "$name"; then CRATES_TRUSTED+=("$name"); else CRATES_UNTRUSTED+=("$name"); fi
     fi
   done
 fi
-# Only once a crate trusts the release does it refuse tokens, or nothing could
-# publish it (#257, decision 17).
-read_crates
-for name in ${CRATES_OPEN[@]+"${CRATES_OPEN[@]}"}; do
-  if [[ -z "$CRATES_IO_TOKEN" ]] || printf '%s\n' ${CRATES_UNTRUSTED[@]+"${CRATES_UNTRUSTED[@]}"} | grep -qxF "$name"; then continue; fi
+# Only a crate that crates.io shows trusting the release refuses tokens, or
+# nothing could publish it (#257, decision 17).
+for name in ${CRATES_TAKING_TOKENS[@]+"${CRATES_TAKING_TOKENS[@]}"}; do
+  if ! printf '%s\n' ${CRATES_TRUSTED[@]+"${CRATES_TRUSTED[@]}"} | grep -qxF "$name"; then continue; fi
   send_with_token PATCH "$CRATES_IO/api/v1/crates/$name" '{"crate":{"trustpub_only":true}}'
   if [[ "$STATUS" == 200 ]]; then
     printf '  %s✓ refuses tokens%s %s\n' "$GREEN" "$RESET" "$name"
@@ -608,7 +623,7 @@ fi
 
 stage "npm: a placeholder of each package"
 if (( ${#NPM_ABSENT[@]} == 0 )); then
-  say "Nothing to do: both packages are held."
+  say "Nothing to do: every package is held."
 else
   say "Each placeholder is version 0.0.0, published as a public package:"
   for name in ${NPM_ABSENT[@]+"${NPM_ABSENT[@]}"}; do note "  $name"; done
@@ -628,11 +643,14 @@ else
 fi
 pause
 
-stage "PyPI: a pending publisher for $PYPI_PROJECT"
+stage "PyPI: a trusted publisher for $PYPI_PROJECT"
 PYPI_CONFIRMED=0
 if [[ "$PYPI_EXISTS" == 1 ]]; then
-  say "Nothing to do: PyPI has $PYPI_PROJECT, so its publisher is the project's own."
-  PYPI_CONFIRMED=1
+  say "PyPI has $PYPI_PROJECT, so its trusted publisher is the project's own, which"
+  say "PyPI shows only to its owners. Check it on the project's publishing page:"
+  open_url "$PYPI/manage/project/$PYPI_PROJECT/settings/publishing/"
+  step "It lists GitHub: ${REPOSITORY}, workflow $WORKFLOW, environment pypi. Add it if not."
+  if confirm "Does the page list that publisher?"; then PYPI_CONFIRMED=1; fi
 else
   say "PyPI shows a pending publisher only to you, so the wizard can't read it."
   open_url "$PYPI/manage/account/publishing/"
@@ -643,10 +661,20 @@ else
 fi
 
 stage "GitHub: the environments crates.io, npm and pypi"
-for env in ${ENVS_MISSING[@]+"${ENVS_MISSING[@]}"} ${ENVS_OPEN[@]+"${ENVS_OPEN[@]}"}; do
-  if [[ "$(environment_rules "$env" 2>/dev/null)" != custom* ]]; then
-    gh api -X PUT "repos/$REPOSITORY/environments/$env" --input - >/dev/null \
-      <<<'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+# A new environment is made with rules of its own. One that exists is changed
+# on its settings page, since a write of its policy would also set what it does
+# not name, such as its reviewers.
+for env in ${ENVS_MISSING[@]+"${ENVS_MISSING[@]}"}; do
+  gh api -X PUT "repos/$REPOSITORY/environments/$env" --input - >/dev/null \
+    <<<'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+done
+for env in ${ENVS_MISSING[@]+"${ENVS_MISSING[@]}"} ${ENVS_TOO_WIDE[@]+"${ENVS_TOO_WIDE[@]}"}; do
+  if [[ "$(environment_rules "$env")" != custom* ]]; then
+    warn "Environment $env lets in any branch, or protected ones. Narrow it on its page:"
+    open_url "https://github.com/$REPOSITORY/settings/environments"
+    step "$env → Deployment branches and tags → Selected branches and tags. Save."
+    pause "Press Enter once it is saved."
+    [[ "$(environment_rules "$env")" == custom* ]] || continue
   fi
   rules=$(gh api "repos/$REPOSITORY/environments/$env/deployment-branch-policies" \
     --jq '.branch_policies[] | "\(.id) \(.type):\(.name)"')
@@ -661,7 +689,7 @@ for env in ${ENVS_MISSING[@]+"${ENVS_MISSING[@]}"} ${ENVS_OPEN[@]+"${ENVS_OPEN[@
   done 3<<<"$rules"
   printf '  %s✓ environment%s %s\n' "$GREEN" "$RESET" "$env"
 done
-(( ${#ENVS_MISSING[@]} + ${#ENVS_OPEN[@]} )) || say "Nothing to do: each lets in v* tags and nothing else."
+(( ${#ENVS_MISSING[@]} + ${#ENVS_TOO_WIDE[@]} )) || say "Nothing to do: each lets in v* tags and nothing else."
 
 report_hold_names
 }
@@ -673,17 +701,20 @@ report_hold_names() {
   read_environments
   for name in ${CRATES_ABSENT[@]+"${CRATES_ABSENT[@]}"}; do missing+=("crates.io: $name has no placeholder"); done
   for name in ${CRATES_UNTRUSTED[@]+"${CRATES_UNTRUSTED[@]}"}; do missing+=("crates.io: $name does not trust the release workflow"); done
-  for name in ${CRATES_OPEN[@]+"${CRATES_OPEN[@]}"}; do missing+=("crates.io: $name still takes tokens"); done
+  for name in ${CRATES_TAKING_TOKENS[@]+"${CRATES_TAKING_TOKENS[@]}"}; do missing+=("crates.io: $name still takes tokens"); done
   for name in ${NPM_ABSENT[@]+"${NPM_ABSENT[@]}"}; do missing+=("npm: $name has no placeholder"); done
-  [[ "$PYPI_CONFIRMED" == 1 ]] || missing+=("PyPI: no pending publisher for $PYPI_PROJECT")
+  if [[ "$PYPI_CONFIRMED" != 1 && "$PYPI_EXISTS" == 1 ]]; then
+    missing+=("PyPI: $PYPI_PROJECT does not trust the release workflow")
+  elif [[ "$PYPI_CONFIRMED" != 1 ]]; then
+    missing+=("PyPI: no pending publisher for $PYPI_PROJECT")
+  fi
   for env in ${ENVS_MISSING[@]+"${ENVS_MISSING[@]}"}; do missing+=("GitHub: no environment $env"); done
-  for env in ${ENVS_OPEN[@]+"${ENVS_OPEN[@]}"}; do missing+=("GitHub: environment $env lets in more than v* tags"); done
+  for env in ${ENVS_TOO_WIDE[@]+"${ENVS_TOO_WIDE[@]}"}; do missing+=("GitHub: environment $env lets in more than v* tags"); done
   _clear
   printf '\n%s  Stage one: holding the names%s\n' "$BOLD" "$RESET"
   [[ "$CRATES_TRUST_READ" == 1 ]] ||
     note "crates.io's trusted publishers were not read: that takes a token."
-  [[ "$PYPI_EXISTS" == 1 ]] ||
-    note "PyPI's pending publisher is as you said: PyPI shows it only to you."
+  note "PyPI's publisher is as you said: PyPI shows it only to you."
   note "Stage two, before-first-release, is for the two days before the first release."
   report ${missing[@]+"${missing[@]}"}
 }
@@ -735,7 +766,7 @@ if [[ "$(printf '%s\n11.15.0\n' "$version" | sort -V | head -n1)" != 11.15.0 ]];
   warn "npm $version has no npm trust: install 11.15.0 or later (npm install -g npm@latest)."
   exit 2
 fi
-say "Both packages are held, and npm $version can set their trusted publishers."
+say "Every package is held, and npm $version can set their trusted publishers."
 pause
 
 stage "npm: the two days"
@@ -748,7 +779,7 @@ if ! confirm "Will the first release's tag be pushed within two days?"; then
 fi
 
 stage "npm: each package's trusted publisher, and no tokens"
-NPM_OPEN=()
+NPM_TAKING_TOKENS=()
 npm_sign_in
 for name in $(npm_names); do
   if npm_trusts_us "$name"; then
@@ -763,7 +794,7 @@ for name in $(npm_names); do
   if npm access set mfa=publish "$name" --registry "$NPM_REGISTRY/" >/dev/null; then
     printf '  %s✓ refuses tokens%s %s\n' "$GREEN" "$RESET" "$name"
   else
-    NPM_OPEN+=("$name")
+    NPM_TAKING_TOKENS+=("$name")
     warn "npm refused to make $name refuse tokens."
   fi
 done
@@ -776,7 +807,7 @@ pause
 
 local missing=()
 for name in ${NPM_UNTRUSTED[@]+"${NPM_UNTRUSTED[@]}"}; do missing+=("npm: $name does not trust the release workflow"); done
-for name in ${NPM_OPEN[@]+"${NPM_OPEN[@]}"}; do missing+=("npm: $name still takes tokens"); done
+for name in ${NPM_TAKING_TOKENS[@]+"${NPM_TAKING_TOKENS[@]}"}; do missing+=("npm: $name still takes tokens"); done
 _clear
 printf '\n%s  Stage two: npm'"'"'s trusted publishers%s\n' "$BOLD" "$RESET"
 note "Each trusted publisher lapses unless the release publishes within 2 days."

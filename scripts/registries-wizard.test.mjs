@@ -88,6 +88,9 @@ function aWorld(changes = {}) {
     refillMs: 0,
     refilled: Date.now(),
     refuseTrustpubOnly: [],
+    // crates whose trusted publishers crates.io fails to list
+    failConfigReads: [],
+    whoamiFails: false,
     // name → { versions, trust, mfa }
     npm: {},
     npmSignedIn: false,
@@ -194,7 +197,10 @@ function serve(state) {
           errors: [{ detail: "this action requires authentication" }],
         });
       if (req.method === "GET") {
-        const configs = state.crates[url.searchParams.get("crate")].configs;
+        const name = url.searchParams.get("crate");
+        if (state.failConfigReads.includes(name))
+          return json(res, 500, { errors: [{ detail: "internal error" }] });
+        const configs = state.crates[name].configs;
         return json(res, 200, {
           github_configs: configs,
           meta: { total: configs.length, next_page: null },
@@ -296,7 +302,10 @@ function npm(state, args, files) {
     return ok();
   }
   if (!state.npmSignedIn) return fail("npm error code ENEEDAUTH");
-  if (command === "whoami") return ok("maintainer\n");
+  if (command === "whoami")
+    return state.whoamiFails
+      ? fail("npm error code ECONNRESET")
+      : ok("maintainer\n");
   if (command === "publish") {
     const manifest = JSON.parse(files["package.json"]);
     if (
@@ -588,7 +597,7 @@ test("run again, stage one skips what is done and says nothing is missing", asyn
   assert.equal(status, 0, said);
   assert.deepEqual(state.writes, []);
   assert.match(said, /Nothing to do: every crate is held/);
-  assert.match(said, /Nothing to do: both packages are held/);
+  assert.match(said, /Nothing to do: every package is held/);
   assert.match(said, /Nothing to do: each lets in v\* tags and nothing else/);
   assert.match(said, /Nothing is missing/);
 });
@@ -814,4 +823,126 @@ test("stage two waits for stage one's placeholders, and for a tag within two day
     ),
   );
   assert.equal(publishes(notYet).length, 0);
+});
+
+/** The lines of the report's "still missing:" list. */
+const stillMissing = (said) =>
+  said
+    .slice(said.indexOf("still missing:"))
+    .split("\n")
+    .filter((line) => line.trim().startsWith("- "))
+    .map((line) => line.trim().slice(2));
+
+/** A world where stage one has nothing left to do. */
+function aWorldHeld(changes = {}) {
+  const state = aWorld({ envs: ourEnvironments(), ...changes });
+  state.crates = heldCrates(state);
+  state.npm = heldPackages();
+  return state;
+}
+
+test("a PyPI project of ours that does not trust the release is still missing", async (t) => {
+  const state = aWorldHeld({
+    pypi: {
+      info: { name: "zae-tunnel" },
+      ownership: {
+        roles: [{ role: "Owner", user: "maintainer" }],
+        organization: null,
+      },
+    },
+  });
+  // Start; PyPI's zae-tunnel is ours; go on, the token, go on four times; its
+  // publishing page does not list the release.
+  const { status, said } = await runWizard(t, state, "hold-names", [
+    "",
+    "y",
+    "",
+    TOKEN,
+    "",
+    "",
+    "",
+    "",
+    "n",
+  ]);
+
+  assert.equal(status, 1, said);
+  assert.ok(
+    state.opened.some((url) =>
+      url.endsWith("/pypi/manage/project/zae-tunnel/settings/publishing/"),
+    ),
+  );
+  assert.deepEqual(stillMissing(said), [
+    "PyPI: zae-tunnel does not trust the release workflow",
+  ]);
+});
+
+test("a crate whose trusted publishers crates.io does not list keeps taking tokens", async (t) => {
+  const state = aWorldHeld({ failConfigReads: ["zae-tunnel-http"] });
+  for (const crate of Object.values(state.crates)) crate.trustpub_only = false;
+  const { status, said } = await runWizard(t, state, "hold-names", [
+    "",
+    "",
+    TOKEN,
+    "",
+    "",
+    "",
+    "",
+    "y",
+  ]);
+
+  assert.equal(status, 1, said);
+  assert.equal(state.crates["zae-tunnel-http"].trustpub_only, false);
+  assert.ok(
+    !state.writes.includes("crates.io: zae-tunnel-http trusted publisher"),
+  );
+  for (const name of CRATES.filter((name) => name !== "zae-tunnel-http"))
+    assert.equal(state.crates[name].trustpub_only, true, name);
+  assert.deepEqual(stillMissing(said), [
+    "crates.io: zae-tunnel-http does not trust the release workflow",
+    "crates.io: zae-tunnel-http still takes tokens",
+  ]);
+});
+
+test("an environment that exists is narrowed on its settings page, never written over", async (t) => {
+  const state = aWorldHeld();
+  state.envs.npm = { custom: false, rules: [] };
+  // Stage one's answers, then: Enter once the environment's page is saved.
+  const { status, said } = await runWizard(t, state, "hold-names", [
+    "",
+    "",
+    TOKEN,
+    "",
+    "",
+    "",
+    "",
+    "y",
+    "",
+  ]);
+
+  assert.equal(status, 1, said);
+  assert.deepEqual(state.writes, []);
+  assert.ok(
+    state.opened.includes(
+      `https://github.com/${REPOSITORY}/settings/environments`,
+    ),
+  );
+  assert.deepEqual(stillMissing(said), [
+    "GitHub: environment npm lets in more than v* tags",
+  ]);
+});
+
+test("a step that fails ends the wizard with exit 2, and it still cleans up", async (t) => {
+  const state = aWorld({ whoamiFails: true });
+  state.npm = heldPackages();
+  const { status, said, temp } = await runWizard(
+    t,
+    state,
+    "before-first-release",
+    ["", "", "y"],
+  );
+
+  assert.equal(status, 2, said);
+  assert.doesNotMatch(said, /unbound variable/);
+  assert.deepEqual(readdirSync(temp), [], "the wizard left its folder behind");
+  assert.equal(state.npmSignedIn, false);
 });
