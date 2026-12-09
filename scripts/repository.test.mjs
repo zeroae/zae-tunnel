@@ -2828,7 +2828,7 @@ esac
 const NPM_REGISTRY = "https://registry.npmjs.org";
 const PYPI_UPLOAD = "https://upload.pypi.org/legacy/";
 
-test("the binaries and wheels go to the release's GitHub release, the npm packages to the public npm registry, the wheels and the source distribution to PyPI, and nothing elsewhere", () => {
+test("the binaries and wheels go to the release's GitHub release, then the crates to crates.io, the npm packages to the public npm registry, the wheels and the source distribution to PyPI, and nothing to any other registry (#257)", () => {
   const { jobs } = release();
   const { build } = jobs;
 
@@ -2935,6 +2935,39 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
   ]);
   for (const gate of ["version", "deploy", "github-release"])
     assert.ok(before(jobs, "pypi").has(gate), `pypi does not wait for ${gate}`);
+
+  // The three registries side by side, each in an environment of its own, after the
+  // GitHub release, and the handbook's archive, which tells a reader to install from
+  // them, after all three (#257, decision 18).
+  const registries = { "crates-io": "crates.io", npm: "npm", pypi: "pypi" };
+  for (const [name, environment] of Object.entries(registries)) {
+    assert.equal(jobs[name].environment, environment, name);
+    assert.ok(
+      before(jobs, name).has("github-release"),
+      `${name} does not wait for the GitHub release`,
+    );
+    assert.ok(
+      before(jobs, "handbook").has(name),
+      `the handbook does not wait for ${name}`,
+    );
+    for (const other of Object.keys(registries))
+      assert.ok(!before(jobs, name).has(other), `${name} waits for ${other}`);
+  }
+  // No step of any workflow that publishes reads a secret, nor does its job or its
+  // workflow give it one: each registry takes the release's identity (ADR 0010).
+  const publishes =
+    /npm publish|twine upload|publish-crates\.sh|cargo publish|gh release (create|upload)/;
+  for (const name of workflows) {
+    const workflow = parse(read(`.github/workflows/${name}`));
+    for (const [jobName, job] of Object.entries(workflow.jobs))
+      for (const step of job.steps ?? [])
+        if (publishes.test(step.run ?? ""))
+          assert.doesNotMatch(
+            JSON.stringify([workflow.env, job.env, step]),
+            /secrets\./,
+            `${name}: ${jobName} publishes with a secret`,
+          );
+  }
 
   // Each package is public, however it is published, and names no registry of its own.
   for (const name of ["zae-tunnel", "zae-tunnel-cdk"]) {
