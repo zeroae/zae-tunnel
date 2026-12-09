@@ -2827,10 +2827,14 @@ esac
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 const PYPI_UPLOAD = "https://upload.pypi.org/legacy/";
-// The list of twine and all it needs, each by its hashes, and how a job installs from it.
+// The list of twine and all it needs, each by its hashes, and how a job installs from it;
+// and the same of pypi-attestations, which signs each file before twine uploads it.
 const TWINE_LIST = "scripts/ci/twine.txt";
 const TWINE_INSTALL =
   /pip install [^\n]*--require-hashes [^\n]*--only-binary :all: [^\n]*-r "?[^\s"]*scripts\/ci\/twine\.txt"?/;
+const ATTESTATIONS_LIST = "scripts/ci/pypi-attestations.txt";
+const ATTESTATIONS_INSTALL =
+  /pip install [^\n]*--require-hashes [^\n]*--only-binary :all: [^\n]*-r "?[^\s"]*scripts\/ci\/pypi-attestations\.txt"?/;
 
 test("the binaries and wheels go to the release's GitHub release, then the crates to crates.io, the npm packages to the public npm registry, the wheels and the source distribution to PyPI, and nothing to any other registry (#257)", () => {
   const { jobs } = release();
@@ -2902,7 +2906,8 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
   // PyPI, signed in to as the release itself, as npm is (ADR 0010): the four wheels the
   // build made beside the binaries, and the source distribution, uploaded by twine of
   // the version that checked them (scripts/ci/check-python-dist.sh), which takes the
-  // identity token when it is given no token.
+  // identity token when it is given no token, each with the attestation that
+  // pypi-attestations signed with the same identity (#276).
   const { pypi } = jobs;
   assert.equal(pypi.environment, "pypi");
   assert.equal(pypi["runs-on"], "ubuntu-latest");
@@ -2921,9 +2926,10 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
       undefined,
     ],
   );
-  // Of the repository, only the list twine is installed from: none of its code.
+  // Of the repository, only the lists twine and pypi-attestations are installed from:
+  // none of its code.
   assert.deepEqual(pypi.steps[0].with, {
-    "sparse-checkout": TWINE_LIST,
+    "sparse-checkout": `${TWINE_LIST}\n${ATTESTATIONS_LIST}\n`,
     "sparse-checkout-cone-mode": false,
     "persist-credentials": false,
   });
@@ -2937,11 +2943,16 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
     path: "${{ runner.temp }}/sdist",
   });
   // twine, and all it needs, from that list by hash: what checked the files uploads them.
+  // pypi-attestations from its own list by hash, as twine is.
   assert.match(pypi.steps[3].run, TWINE_INSTALL);
+  assert.match(pypi.steps[3].run, ATTESTATIONS_INSTALL);
   assert.match(read("scripts/ci/check-python-dist.sh"), TWINE_INSTALL);
   assert.equal(pypi.steps[4].env, undefined);
+  assert.deepEqual(pypi.steps[4].run.match(/pypi-attestations sign .*$/gm), [
+    `pypi-attestations sign "\${upload[@]}"`,
+  ]);
   assert.deepEqual(pypi.steps[4].run.match(/twine upload .*$/gm), [
-    `twine upload --non-interactive --skip-existing --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
+    `twine upload --non-interactive --skip-existing --attestations --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
   ]);
   for (const gate of ["version", "deploy", "github-release"])
     assert.ok(before(jobs, "pypi").has(gate), `pypi does not wait for ${gate}`);
@@ -3615,7 +3626,7 @@ test("a release whose publishing failed partway finishes when its job runs again
   assert.match(published[0], /zeroae-zae-tunnel-cdk-1\.2\.3\.tgz\|$/);
 });
 
-test("the PyPI job uploads the wheels and the source distribution that PyPI does not list, and run again after it stopped partway, only the rest (#257, decision 19)", (t) => {
+test("the PyPI job signs and uploads the wheels and the source distribution that PyPI does not list, each with its attestation, and run again after it stopped partway, only the rest (#257, decision 19; #276)", (t) => {
   const step = release().jobs.pypi.steps.find(({ run }) =>
     run?.includes("twine upload"),
   );
@@ -3642,8 +3653,11 @@ test("the PyPI job uploads the wheels and the source distribution that PyPI does
   writeFileSync(join(runner, "sdist", sdist), "");
 
   // A curl that answers PyPI's index of the project as the stand-in is told to, with
-  // the files of the project's JSON page (PEP 691), and a twine that prints what it
-  // was given.
+  // the files of the project's JSON page (PEP 691), a pypi-attestations that prints what
+  // it was given and writes each file's attestation beside it, as the real one does
+  // (pypi_attestations/_cli.py, 0.0.32: `<file>.publish.attestation`), or fails when told
+  // to, and a twine that prints what it was given and fails for a file with no
+  // attestation beside it, since `--attestations` uploads those it finds there.
   const bin = join(folder, "bin");
   mkdirSync(bin);
   writeFileSync(
@@ -3667,15 +3681,38 @@ printf '%s' "$STAND_IN_STATUS"
     { mode: 0o755 },
   );
   writeFileSync(
-    join(bin, "twine"),
-    `#!/usr/bin/env bash\nprintf '%s|' twine "$@"; echo\n`,
+    join(bin, "pypi-attestations"),
+    `#!/usr/bin/env bash
+printf '%s|' pypi-attestations "$@"; echo
+[[ -z "$STAND_IN_SIGN_FAILS" ]] || { echo "Failed to sign" >&2; exit 1; }
+[[ "$1" == sign ]] || exit 9
+shift
+for file in "$@"; do echo attested >"$file.publish.attestation"; done
+`,
     { mode: 0o755 },
   );
-  const upload = (status, there = []) =>
-    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+  writeFileSync(
+    join(bin, "twine"),
+    `#!/usr/bin/env bash
+printf '%s|' twine "$@"; echo
+for file in "$@"; do
+  [[ "$file" != -* && -f "$file" && ! -f "$file.publish.attestation" ]] || continue
+  echo "twine: no attestation for $file" >&2; exit 7
+done
+`,
+    { mode: 0o755 },
+  );
+  const upload = (status, there = [], signFails = "") => {
+    // A fresh runner each run, as GitHub gives a job run again: no attestation is left.
+    for (const kind of ["release", "sdist"])
+      for (const name of readdirSync(join(runner, kind)))
+        if (name.endsWith(".publish.attestation"))
+          rmSync(join(runner, kind, name));
+    return spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         RUNNER_TEMP: runner,
+        STAND_IN_SIGN_FAILS: signFails,
         STAND_IN_STATUS: String(status),
         STAND_IN_FILES: there
           .map((filename) => JSON.stringify({ filename, url: filename }))
@@ -3683,19 +3720,28 @@ printf '%s' "$STAND_IN_STATUS"
       },
       encoding: "utf8",
     });
+  };
+  // What twine uploaded, after pypi-attestations signed exactly those files.
   const uploaded = (run) => {
+    const signs = run.stdout.match(/^pypi-attestations\|.*$/gm) ?? [];
     const lines = run.stdout.match(/^twine\|.*$/gm) ?? [];
     assert.ok(lines.length <= 1, run.stdout);
     if (lines.length === 0) return [];
+    assert.equal(signs.length, 1, run.stdout);
     assert.ok(
-      lines[0].startsWith(
-        `twine|upload|--non-interactive|--skip-existing|--repository-url|${PYPI_UPLOAD}|`,
-      ),
-      lines[0],
+      run.stdout.indexOf(signs[0]) < run.stdout.indexOf(lines[0]),
+      run.stdout,
+    );
+    const prefix = `twine|upload|--non-interactive|--skip-existing|--attestations|--repository-url|${PYPI_UPLOAD}|`;
+    assert.ok(lines[0].startsWith(prefix), lines[0]);
+    assert.equal(
+      signs[0].slice("pypi-attestations|sign|".length),
+      lines[0].slice(prefix.length),
+      run.stdout,
     );
     return lines[0]
       .split("|")
-      .slice(6, -1)
+      .slice(7, -1)
       .map((path) => path.replace(`${runner}/`, ""))
       .sort();
   };
@@ -3716,10 +3762,17 @@ printf '%s' "$STAND_IN_STATUS"
     [wheels[0], wheels[2], wheels[3]].map((name) => `release/${name}`).sort(),
   );
 
-  // With every file there, nothing is uploaded, and the job passes.
+  // With every file there, nothing is signed or uploaded, and the job passes.
   const done = upload(200, [...wheels, sdist]);
   assert.equal(done.status, 0, done.stderr);
   assert.deepEqual(uploaded(done), []);
+  assert.doesNotMatch(done.stdout, /^pypi-attestations\|/m);
+
+  // A file that cannot be signed is not uploaded: the job stops before twine, and a
+  // run again signs and uploads it, as above.
+  const unsigned = upload(404, [], "1");
+  assert.equal(unsigned.status, 1, unsigned.stdout);
+  assert.doesNotMatch(unsigned.stdout, /^twine\|/m);
 
   // PyPI answers neither: the job stops before it uploads anything.
   const refused = upload(503);
@@ -3728,19 +3781,24 @@ printf '%s' "$STAND_IN_STATUS"
   assert.match(refused.stdout, /^::error::PyPI answered 503 /m);
 });
 
-test("twine, and everything it needs, is installed by its hashes from one list, so a release runs nothing beside PyPI's identity that the repository did not name (#257, decision 16)", () => {
-  const lines = read(TWINE_LIST)
-    .replace(/\\\n/g, " ")
-    .split("\n")
-    .filter((line) => line.trim() && !line.trim().startsWith("#"));
-  const names = [];
-  for (const line of lines) {
-    const pin = /^([A-Za-z0-9._-]+)==(\S+)/.exec(line.trim());
-    assert.ok(pin, `${TWINE_LIST} names ${line.trim()} at no exact version`);
-    assert.match(line, /--hash=sha256:[0-9a-f]{64}/, `${pin[1]} has no hash`);
-    names.push(pin[1]);
+test("twine and pypi-attestations, and everything each needs, are installed by their hashes from a list each, so a release runs nothing beside PyPI's identity that the repository did not name (#257, decision 16; #276)", () => {
+  for (const [list, tool] of [
+    [TWINE_LIST, "twine"],
+    [ATTESTATIONS_LIST, "pypi-attestations"],
+  ]) {
+    const lines = read(list)
+      .replace(/\\\n/g, " ")
+      .split("\n")
+      .filter((line) => line.trim() && !line.trim().startsWith("#"));
+    const names = [];
+    for (const line of lines) {
+      const pin = /^([A-Za-z0-9._-]+)==(\S+)/.exec(line.trim());
+      assert.ok(pin, `${list} names ${line.trim()} at no exact version`);
+      assert.match(line, /--hash=sha256:[0-9a-f]{64}/, `${pin[1]} has no hash`);
+      names.push(pin[1]);
+    }
+    assert.ok(names.includes(tool), `${list} does not name ${tool}`);
   }
-  assert.ok(names.includes("twine"), `${TWINE_LIST} does not name twine`);
 });
 
 test("every pull request and every release checks Cargo.lock against RustSec's advisories, and a warning fails it too (#241)", () => {

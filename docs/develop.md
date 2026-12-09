@@ -116,7 +116,7 @@ Two pages are for people who work on the repository, and stay beside what they a
 
 ## Release
 
-No release has been made yet. A release is a `v*` tag of the one version that the root `Cargo.toml` declares, and [`release.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml) makes it. To cut one, merge the change of the version to `main` (in `[workspace.package]` and in each line of `[workspace.dependencies]`, where the crates ask for each other at exactly it; `pnpm test` fails until they agree), run the full list on your own machine with the two speed numbers enforced, as [the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples) says, and push the tag:
+A release is a `v*` tag of the one version that the root `Cargo.toml` declares, and [`release.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml) makes it. To cut one, merge the change of the version to `main` (in `[workspace.package]` and in each line of `[workspace.dependencies]`, where the crates ask for each other at exactly it; `pnpm test` fails until they agree), run the full list on your own machine with the two speed numbers enforced, as [the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples) says, and push the tag:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
@@ -132,9 +132,14 @@ The release goes on only while each step passes, so a failure publishes and depl
 6. Then the three registries, side by side. Each is a job of the release itself, on GitHub's own runner, signed in as the release in a GitHub environment of its own, which only a `v*` tag enters, with no token kept anywhere ([ADR 0010](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md)). Each publishes the files the release build made and checked, and runs none of the release's code:
    - **crates.io**, the job `crates-io` in the environment `crates.io`: the crates of `crates/`, each after what it is built on, and only when each packs the contents of the archive the release build packed and built ([`scripts/ci/publish-crates.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/publish-crates.sh)). Cargo takes a pre-release only when it is named.
    - **The public npm registry**, the job `npm` in the environment `npm`: `@zeroae/zae-tunnel` and `@zeroae/zae-tunnel-cdk`, from the tarballs the release build packed, with no install script run. A pre-release takes the tag `next`, and `latest` stays on the newest release that is not one.
-   - **PyPI**, the job `pypi` in the environment `pypi`: the four wheels and the source distribution. A pre-release is one there too, as `1.1.0rc1`, which `pip` takes only when it is asked to.
+   - **PyPI**, the job `pypi` in the environment `pypi`: the four wheels and the source distribution, each with a publish attestation ([PEP 740](https://peps.python.org/pep-0740/)) that the job signs with the release's identity just before it uploads the file, using `pypi-attestations` installed by its hashes from [`scripts/ci/pypi-attestations.txt`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/pypi-attestations.txt). A pre-release is one there too, as `1.1.0rc1`, which `pip` takes only when it is asked to.
 
    One that fails stops neither of the others. Each job asks its registry first and skips a crate, a package or a file that is there at the release's version, so a job run again finishes what it started.
+
+   Each registry then shows that the release's run published what it holds, and no person did:
+   - **crates.io**: each crate's version carries the trusted publisher's record, `trustpub_data`, with the repository, the run's id and the commit, and names no one as `published_by` (`https://crates.io/api/v1/crates/<crate>/<version>`).
+   - **The public npm registry**: each version's publisher is "GitHub Actions", and it carries a publish attestation and a SLSA provenance statement, both in Sigstore's public log. The package's page shows the provenance, and `npm audit signatures`, in a project that installed the package, verifies both.
+   - **PyPI**: each file's attestation names the repository, `release.yml` and the environment `pypi`, as `https://pypi.org/integrity/zae-tunnel/<version>/<file>/provenance` shows; the file's page on PyPI shows it too. The files of `0.1.0` carry none, since the job did not sign them yet, and PyPI takes an attestation only with its file.
 
 7. Once all three have passed, the release's handbook, which tells a reader to install from the registries, is added to the archive, as [the section below](#what-a-tag-and-a-merge-do-for-the-handbook) says.
 

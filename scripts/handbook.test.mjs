@@ -574,6 +574,39 @@ test("the developer page withdraws a release on each registry by the names the m
   );
 });
 
+test("the developer page says what each registry shows of where a release's package was built, PyPI's attestation by the package's name and the release's environment (#276)", () => {
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+  const { jobs } = parse(read(".github/workflows/release.yml"));
+  const page = read("docs/develop.md");
+  const release = page.slice(
+    page.indexOf("\n## Release\n"),
+    page.indexOf("\n### Finish a release that stopped partway\n"),
+  );
+  const shows = release.slice(
+    release.indexOf("Each registry then shows"),
+    release.indexOf("\n7. "),
+  );
+  assert.match(shows, /\*\*crates\.io\*\*[^\n]*`trustpub_data`/);
+  assert.match(
+    shows,
+    /\*\*The public npm registry\*\*[^\n]*provenance[^\n]*`npm audit signatures`/,
+  );
+  const pypi = /\*\*PyPI\*\*[^\n]*/.exec(shows)?.[0] ?? "";
+  assert.ok(
+    pypi.includes(
+      `https://pypi.org/integrity/${python}/<version>/<file>/provenance`,
+    ),
+    `the developer page does not read ${python}'s attestations from PyPI's integrity API`,
+  );
+  assert.ok(
+    pypi.includes("`release.yml`") &&
+      pypi.includes(`the environment \`${jobs.pypi.environment}\``),
+    "the developer page does not say what PyPI's attestation names",
+  );
+});
+
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {
   // GitHub takes an owner's and a repository's names in any case, over http and at www
   // too, so each of those spellings is a link into the repository; a path's case counts.
