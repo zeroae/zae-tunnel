@@ -342,9 +342,10 @@ function npm(state, args, files) {
       title: "Authenticate your account at",
       url: "https://www.npmjs.com/auth/cli/0b9c",
     };
-    // While it waits for the browser, npm draws a spinner on stderr, on the same
-    // terminal, and clears it before each line it writes (lib/utils/display.js,
-    // Progress), unless it is run with --no-progress.
+    // While it waits for the browser, npm draws a spinner on stderr, and clears it
+    // before each line it writes (lib/utils/display.js, Progress), unless it is run
+    // with --no-progress. Both streams reach the one terminal and its log, so the
+    // stand-in prints the spinner with the rest.
     const spinner = rest.includes("--no-progress") ? "" : "⠋\x1b[1G\x1b[0K";
     return ok(
       `Press ENTER to open in the browser...\n${spinner}${JSON.stringify(auth, null, 2)}\n` +

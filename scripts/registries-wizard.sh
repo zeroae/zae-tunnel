@@ -795,8 +795,8 @@ npm_trusts_us() {
 # which shows the maintainer its output and keeps a copy in LOG. util-linux's
 # script, on Linux, takes the command as one line and runs it with $SHELL -c
 # (script(1), -c), so SHELL is this bash, which reads the line as it was quoted
-# here and no startup file of the maintainer's own shell; BSD's, on macOS, takes
-# the command as words.
+# here and none of the maintainer's own shell's startup files, only the BASH_ENV
+# that the wizard's bash read too; BSD's, on macOS, takes the command as words.
 on_terminal() {
   local log="$1"
   shift
