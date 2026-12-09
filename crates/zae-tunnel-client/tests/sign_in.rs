@@ -1507,10 +1507,18 @@ async fn a_sign_out_waits_for_a_renewal_that_hangs_no_longer_than_its_request_ma
             signed_out.expect("the sign-out does not end")
         },
         async {
+            deployment.asked(TOKEN, 2).await;
+            // The renewal's request is sent by now, so its time limit ends by then.
+            let renewal_ends = tokio::time::Instant::now() + Duration::from_secs(30);
             deployment.asked(REVOKE, 1).await;
             tokio::time::sleep(Duration::from_millis(200)).await;
-            // Nothing is to be done but to wait, and the clock runs to what is next.
+            // Nothing is to be done but to wait for that limit, so the clock is run on
+            // to it. It runs as it does again for what comes after: a clock that stays
+            // paused runs on to the next timer whenever a socket keeps the runtime waiting,
+            // and that timer is the test's own.
             tokio::time::pause();
+            tokio::time::advance(renewal_ends - tokio::time::Instant::now()).await;
+            tokio::time::resume();
         }
     );
 
