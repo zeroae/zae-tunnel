@@ -774,7 +774,12 @@ test("main's deploy of the test deployment starts on a push to main, and again w
       run: 'gh workflow run deploy-test.yml --repo "$GITHUB_REPOSITORY" --ref main',
     },
   ]);
-  assert.deepEqual(Object.keys(jobs), ["build", "deploy", "examples"]);
+  assert.deepEqual(Object.keys(jobs), [
+    "build",
+    "deploy",
+    "deploy-role",
+    "examples",
+  ]);
   assert.equal(jobs.deploy.needs, "build");
 });
 
@@ -1381,7 +1386,10 @@ test("the run fails when a step fails, and when the live broker does not show th
     ...job.steps,
   ])) {
     assert.equal(step["continue-on-error"], undefined);
-    assert.equal(step.if, undefined);
+    // But the step that says why the deploy role's check could not sign in, which runs
+    // only once the job has failed, and fails too (#275).
+    if (step.if !== "failure() && steps.sign-in.outcome == 'failure'")
+      assert.equal(step.if, undefined);
     assert.doesNotMatch(step.run ?? "", /\|/, step.run);
   }
   assert.match(
@@ -1886,11 +1894,12 @@ test("the release builds the program and the Python wheel for four platforms, an
 
   // The two npm packages, packed with the declared version, and the assembly of both
   // deployments from the same build of the broker's Lambda, on arm64 Linux, which builds
-  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
+  // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs), with the deploy role's
+  // stack, which the release checks (#275).
   assert.equal(packages["runs-on"], "ubuntu-24.04-arm");
   const runs = packages.steps.flatMap(({ run }) => run ?? []);
   const synth = runs.indexOf(
-    "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet",
+    "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test zae-tunnel-github-actions --quiet",
   );
   const pack = runs.indexOf(
     'pnpm --filter @zeroae/zae-tunnel --filter @zeroae/zae-tunnel-cdk pack --pack-destination "$RUNNER_TEMP/npm"',
@@ -2475,7 +2484,14 @@ test("a release's call of the examples is never cancelled by a run of main's, an
 
 test("a release publishes and deploys only after its checks, its build and every run of the examples have passed", () => {
   const { jobs } = release();
-  const gates = ["version", "checks", "build", "test-deployment", "examples"];
+  const gates = [
+    "version",
+    "checks",
+    "build",
+    "deploy-role",
+    "test-deployment",
+    "examples",
+  ];
   // And, after all of them, the job that starts main's deploy of the test deployment
   // again (#248), which publishes and deploys nothing itself.
   assert.deepEqual(
@@ -2564,8 +2580,9 @@ test("the real deployment is deployed by a release and nothing else, from what t
     "mask-aws-account-id": true,
   });
 
-  // Of the release's own jobs, only the two deploys ask for a token for AWS: the role
-  // lets in the release's workflow, so another job of it could deploy too. A workflow
+  // Of the release's own jobs, only the two deploys ask for a token for AWS, and the
+  // check of the role's own stack, which reads it before them (#275): the role lets in
+  // the release's workflow, so another job of it could deploy too. A workflow
   // it calls is let in by its own file (infra/). A job in an environment, as a
   // registry's is (ADR 0010), has the environment in its token's subject, which the
   // role does not let in (infra/github-actions.ts).
@@ -2577,7 +2594,120 @@ test("the real deployment is deployed by a release and nothing else, from what t
         job.environment === undefined,
     )
     .map(([name]) => name);
-  assert.deepEqual(ownTokens, ["test-deployment", "deploy"]);
+  assert.deepEqual(ownTokens, ["deploy-role", "test-deployment", "deploy"]);
+});
+
+// The deploy role's stack is deployed by hand (infra/README.md), and a change of
+// infra/github-actions.ts that nobody deployed showed only when a release could not sign
+// in (#268). A job signs in as the role and compares its stack with what the build made
+// of github-actions.ts (infra/check-deploy-role.ts, and infra/test for the check itself);
+// when the role does not let it in, it reads nothing, and says which stack to deploy.
+const DEPLOY_ROLE_STACK = "zae-tunnel-github-actions";
+const DEPLOY_ROLE_COMMAND = `pnpm --filter ./infra run cdk deploy ${DEPLOY_ROLE_STACK} --profile <your profile>`;
+
+/** That a job checks the deploy role's stack, against the assembly in `artifact`. */
+function checksDeployRole(job, artifact) {
+  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
+  // With an environment the job's token is not the one the role lets in.
+  assert.equal(job.environment, undefined);
+  // It builds nothing and installs nothing: the whole list, so that a step more is a
+  // decision.
+  assert.deepEqual(
+    job.steps.map(({ run, uses }) => run ?? uses.split("@")[0]),
+    [
+      deployTest().jobs.deploy.steps[0].run,
+      "actions/checkout",
+      "actions/setup-node",
+      "actions/download-artifact",
+      "aws-actions/configure-aws-credentials",
+      job.steps.find(({ if: when }) => when)?.run,
+      "scripts/check-toolset.sh aws",
+      'node infra/check-deploy-role.ts "$RUNNER_TEMP/build/infra/cdk.out"',
+    ],
+  );
+  assert.deepEqual(job.steps[0].env, {
+    ROLE: "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+  });
+  const download = job.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(download.with, {
+    name: artifact,
+    path: "${{ runner.temp }}/build",
+  });
+  const signIn = job.steps.find(({ uses }) =>
+    uses?.startsWith("aws-actions/configure-aws-credentials@"),
+  );
+  assert.deepEqual(signIn.with, {
+    "role-to-assume": "${{ secrets.AWS_DEPLOY_ROLE_ARN }}",
+    "aws-region": "us-east-1",
+    "mask-aws-account-id": true,
+  });
+
+  // A role that does not let the job in is one deployed before a change that lets it
+  // in, as #268's: the step after the sign-in says so, when the sign-in alone failed.
+  const report = job.steps[job.steps.indexOf(signIn) + 1];
+  assert.equal(
+    report.if,
+    `failure() && steps.${signIn.id}.outcome == 'failure'`,
+  );
+  const bash = spawnSync("bash", ["-eo", "pipefail", "-c", report.run], {
+    env: { PATH: process.env.PATH },
+    encoding: "utf8",
+  });
+  assert.equal(bash.status, 1, bash.stderr);
+  assert.equal(
+    bash.stdout,
+    `::error::This workflow could not sign in as the deploy role, which the stack ${DEPLOY_ROLE_STACK} holds. It is deployed by hand, and a change of infra/github-actions.ts that lets this workflow in takes effect only once it is deployed again, as infra/README.md says: ${DEPLOY_ROLE_COMMAND}\n`,
+  );
+}
+
+test("a release checks the deploy role's stack before any job that signs in as the role, and names the stack when it is out of date (#275)", () => {
+  const { jobs } = release();
+  const ours = jobs["deploy-role"];
+  assert.ok(ours, "the release does not check the deploy role's stack");
+  checksDeployRole(ours, `${jobs.build.with.call}-assembly`);
+  // Against what the release built of github-actions.ts.
+  assert.deepEqual([ours.needs].flat(), ["build"]);
+  const runs = releaseBuild().jobs.packages.steps.flatMap(
+    ({ run }) => run ?? [],
+  );
+  assert.ok(
+    runs.some(
+      (run) =>
+        /^pnpm --filter \.\/infra run cdk synth .* --quiet$/.test(run) &&
+        run.split(" ").includes(DEPLOY_ROLE_STACK),
+    ),
+    runs.join("\n"),
+  );
+
+  // Every other job that is handed the role waits for it, so that a stale role fails
+  // first, and says why.
+  const signsIn = Object.entries(jobs)
+    .filter(([name]) => name !== "deploy-role")
+    .filter(([, job]) => JSON.stringify(job).includes("AWS_DEPLOY_ROLE_ARN"))
+    .map(([name]) => name);
+  assert.ok(signsIn.includes("test-deployment"), signsIn.join());
+  for (const name of signsIn)
+    assert.ok(before(jobs, name).has("deploy-role"), name);
+});
+
+test("after a merge, main's deploy checks the deploy role's stack, and names it when it is out of date (#275)", () => {
+  const { jobs } = deployTest();
+  const ours = jobs["deploy-role"];
+  assert.ok(ours, "main's deploy does not check the deploy role's stack");
+  checksDeployRole(
+    ours,
+    jobs.build.steps.find(({ uses }) =>
+      uses?.startsWith("actions/upload-artifact@"),
+    ).with.name,
+  );
+  // Beside the test deployment's deploy, which it does not hold up.
+  assert.equal(ours.needs, "build");
+  const synth = steps(jobs.build).find((run) =>
+    /^pnpm --filter \.\/infra run cdk synth /.test(run),
+  );
+  assert.ok(synth.split(" ").includes(DEPLOY_ROLE_STACK), synth);
 });
 
 test("before its examples, a release deploys to the test deployment the build it deploys to the real one (#248)", () => {
@@ -2603,7 +2733,12 @@ test("before its examples, a release deploys to the test deployment the build it
   const { jobs } = release();
   const ours = jobs["test-deployment"];
   // After the checks, and before the examples, so that each of their runs runs against it.
-  assert.deepEqual([ours.needs].flat().sort(), ["build", "checks"]);
+  // And after the check of the deploy role's stack (#275).
+  assert.deepEqual([ours.needs].flat().sort(), [
+    "build",
+    "checks",
+    "deploy-role",
+  ]);
   assert.equal(jobs.examples.needs, "test-deployment");
   // In the group of main's deploy, so that one waits for the other, never cancelled, as
   // CloudFormation refuses a second update of a stack under way.
@@ -2648,13 +2783,13 @@ test("before its examples, a release deploys to the test deployment the build it
   }
   assert.deepEqual(ours.steps[0].env, deploy.steps[0].env);
 
-  // The release build's assembly holds both deployments.
+  // The release build's assembly holds both deployments, and the deploy role's stack.
   const runs = releaseBuild().jobs.packages.steps.flatMap(
     ({ run }) => run ?? [],
   );
   assert.ok(
     runs.includes(
-      "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet",
+      "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test zae-tunnel-github-actions --quiet",
     ),
     runs.join("\n"),
   );
