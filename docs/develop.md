@@ -137,6 +137,7 @@ The release goes on only while each step passes, so a failure publishes and depl
    One that fails stops neither of the others. Each job asks its registry first and skips a crate, a package or a file that is there at the release's version, so a job run again finishes what it started.
 
    Each registry then shows that the release's run published what it holds, and no person did:
+
    - **crates.io**: each crate's version carries the trusted publisher's record, `trustpub_data`, with the repository, the run's id and the commit, and names no one as `published_by` (`https://crates.io/api/v1/crates/<crate>/<version>`).
    - **The public npm registry**: each version's publisher is "GitHub Actions", and it carries a publish attestation and a SLSA provenance statement, both in Sigstore's public log. The package's page shows the provenance, and `npm audit signatures`, in a project that installed the package, verifies both.
    - **PyPI**: each file's attestation names the repository, `release.yml` and the environment `pypi`, as `https://pypi.org/integrity/zae-tunnel/<version>/<file>/provenance` shows; the file's page on PyPI shows it too. The files of `0.1.0` carry none, since the job did not sign them yet, and PyPI takes an attestation only with its file.
