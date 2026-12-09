@@ -16,7 +16,7 @@ A pre-release is under the tag `next`, which a plain install never takes:
 npm install @zeroae/zae-tunnel@next
 ```
 
-It needs Node 22.4 or later. A bundler takes the browser build for a page by itself. [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how a page with no bundler loads it, and how to take the package from a checkout before the first release.
+It needs Node 22.4 or later. A bundler takes the browser build for a page by itself. [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how a page with no bundler loads it, and how to take the package from a checkout for a change that no release has yet.
 
 ## An example
 

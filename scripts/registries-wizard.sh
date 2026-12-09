@@ -206,8 +206,8 @@ finish() {
 #
 # Each stage reads what the registries and GitHub show first, does only what is
 # missing, and ends by saying what is still missing. It needs bash, curl, jq,
-# cargo, npm and gh, signed in to GitHub as someone who can administer the
-# repository. Exit 0: nothing is missing; 1: something is; 2: a read or a step
+# cargo, npm, gh and script(1), signed in to GitHub as someone who can administer
+# the repository. Exit 0: nothing is missing; 1: something is; 2: a read or a step
 # failed; 3: a name is held by someone else.
 #
 # Run it on a terminal: npm asks for its second factor, a passkey through its web
@@ -220,9 +220,9 @@ finish() {
 #
 # ZAE_WIZARD_CRATES_IO, ZAE_WIZARD_NPM_REGISTRY and ZAE_WIZARD_PYPI move the
 # wizard's reads to a stand-in, and ZAE_WIZARD_NEW_CRATE_WAIT shortens its wait
-# for crates.io's limit, and ZAE_WIZARD_TERMINAL=1 stands in for a terminal, for
-# scripts/registries-wizard.test.mjs: cargo, npm and gh are stood in there too,
-# since each writes to its own registry.
+# for crates.io's limit, for scripts/registries-wizard.test.mjs: cargo, npm and
+# gh are stood in there too, since each writes to its own registry, and the test
+# runs the wizard on script(1)'s terminal, where its npm refuses any call off one.
 
 run_wizard() {
 
@@ -437,7 +437,7 @@ environment_rules() {
 # A stage that will sign in to npm stops first when it is not on a terminal, before
 # it changes anything (the header says why).
 need_terminal() {
-  [[ "${ZAE_WIZARD_TERMINAL:-}" == 1 ]] || [[ -t 0 && -t 1 ]] && return 0
+  [[ -t 0 && -t 1 ]] && return 0
   warn "npm asks for your second factor only on a terminal, and this is not one."
   say "Run the wizard on a terminal. To keep a log, run it under script(1):"
   note "  script -q -c \"$0 $STAGE_NAME\" wizard.log   # Linux"
@@ -772,12 +772,39 @@ report() {
 
 # Whether npm holds our trusted publisher for a package: the repository, the
 # release workflow and the environment npm, allowed to run npm publish (ADR
-# 0010). npm trust list prints one JSON object for each.
+# 0010). npm trust list prints one JSON object for each, and asks for the second
+# factor, so it runs on a terminal of its own whose log the wizard's folder holds:
+# to a pipe or a file, npm fails with EOTP instead of asking (the header, #274).
 npm_trusts_us() {
-  npm trust list "$1" --json --registry "$NPM_REGISTRY/" | jq -se \
+  local log
+  log="$WORK/trust-${1//\//-}.log"
+  # --no-progress: on a terminal npm draws a spinner while it waits for the
+  # browser, and clears it with escape codes at the start of each line it writes
+  # (npm 11.21.3, lib/utils/display.js, Progress), which no "{" line would match.
+  on_terminal "$log" npm trust list "$1" --json --no-progress --registry "$NPM_REGISTRY/" || return 1
+  # The log is what the terminal showed, with lines ending in CR: npm's prompt to
+  # open the browser and the address as JSON (npm 11.21.3, lib/utils/open-url.js),
+  # then the objects, each a "{" line to a "}" line.
+  tr -d '\r' <"$log" | awk '/^\{$/,/^\}$/' | jq -se \
     --arg repo "$REPOSITORY" --arg file "$WORKFLOW" \
     'any(.[]; .type == "github" and .repository == $repo and .file == $file
               and .environment == "npm" and (.permissions // [] | index("createPackage")))' >/dev/null
+}
+
+# on_terminal LOG COMMAND... runs the command on a pseudo-terminal of script(1),
+# which shows the maintainer its output and keeps a copy in LOG. util-linux's
+# script, on Linux, takes the command as one line and runs it with $SHELL -c
+# (script(1), -c), so SHELL is this bash, which reads the line as it was quoted
+# here and none of the maintainer's own shell's startup files, only the BASH_ENV
+# that the wizard's bash read too; BSD's, on macOS, takes the command as words.
+on_terminal() {
+  local log="$1"
+  shift
+  if [[ "$(uname -s)" == Linux ]]; then
+    SHELL="$BASH" script -q -e -c "$(printf '%q ' "$@")" "$log"
+  else
+    script -q "$log" "$@"
+  fi
 }
 
 before_first_release() {
@@ -825,8 +852,9 @@ for name in $(npm_names); do
   fi
   # npm shows this setting only on the package's settings page, so it is set on
   # every run. mfa=publish is "Require two-factor authentication and disallow
-  # tokens" (libnpmaccess 10.0.3, setMfa).
-  if npm access set mfa=publish "$name" --registry "$NPM_REGISTRY/" >/dev/null; then
+  # tokens" (libnpmaccess 10.0.3, setMfa). Its output stays on the terminal, or
+  # npm fails with EOTP instead of asking for the second factor (the header).
+  if npm access set mfa=publish "$name" --registry "$NPM_REGISTRY/"; then
     printf '  %s✓ refuses tokens%s %s\n' "$GREEN" "$RESET" "$name"
   else
     NPM_TAKING_TOKENS+=("$name")

@@ -39,7 +39,7 @@ The construct that deploys a broker in your AWS account comes from the public np
 npm install @zeroae/zae-tunnel-cdk
 ```
 
-A pre-release is one on every registry, so a plain install never takes it. [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/#install) and [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) say how to install one, and, since no release has been made yet, how to build each part from a checkout until one is.
+A pre-release is one on every registry, so a plain install never takes it. [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/#install) and [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) say how to install one, and how to build each part from a checkout for a change that no release has yet.
 
 ## Where to start
 

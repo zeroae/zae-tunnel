@@ -292,7 +292,7 @@ test("the command-line page installs the program from crates.io beside the GitHu
 
   // The Rust that builds them, as the root manifest declares it.
   const rustVersion = /^rust-version = "([^"]+)"$/m.exec(read("Cargo.toml"))[1];
-  for (const page of [cli, rust])
+  for (const page of [cli, rust, read("docs/try.md")])
     for (const [shown, named] of page.matchAll(/\bRust ([\d.]+) or later/g))
       assert.equal(named, rustVersion, `a page asks for ${shown}`);
 });
@@ -357,33 +357,18 @@ test("every page that installs the program from crates.io installs it with --loc
         assert.match(line, /--locked/, `${page}: ${line}`);
 });
 
-test("the walk names the version the repository declares, and the pnpm it pins", () => {
-  // The version is declared once, in the root Cargo.toml, and pnpm's in package.json's
-  // `packageManager`: the walk's tarball and its `npx pnpm@` follow them.
-  const version = /^\[workspace\.package\][^[]*?^version = "([^"]+)"/ms.exec(
-    read("Cargo.toml"),
-  )?.[1];
-  assert.ok(version, "the root Cargo.toml declares no version");
-  const pnpm = JSON.parse(read("package.json")).packageManager.replace(
-    /^pnpm@/,
-    "",
-  );
-  const page = read("docs/try.md");
-  const tarballs = [...page.matchAll(/zeroae-zae-tunnel-cdk-([^\s`]+?)\.tgz/g)];
-  const pins = [...page.matchAll(/\bpnpm@([^\s`]+)/g)];
-  assert.ok(tarballs.length && pins.length, "the walk packs no construct");
-  for (const [shown, named] of tarballs)
-    assert.equal(
-      named,
-      version,
-      `the walk names ${shown}, not the declared version`,
-    );
-  for (const [shown, named] of pins)
-    assert.equal(
-      named,
-      pnpm,
-      `the walk runs ${shown}, not package.json's pnpm`,
-    );
+test("the walk takes the program and the construct from where a release publishes them, and needs no checkout (#279)", () => {
+  // The program as the command-line page installs it (the test above), and the construct
+  // from the public npm registry (the npm packages' test below): nothing from the tree.
+  const found = read("docs/try.md")
+    .split("\n")
+    .map((line, at) => [
+      at + 1,
+      /\bgit clone\b|\bpnpm\b|\.tgz\b|--path\b|\bcheckout\b/i.exec(line)?.[0],
+    ])
+    .filter(([, words]) => words)
+    .map(([line, words]) => `docs/try.md:${line}: ${words}`);
+  assert.deepEqual(found, []);
 });
 
 test("every page installs the npm packages from the public npm registry, by the names the manifests have, with no token, and says how a pre-release is installed (#257, decision 25)", () => {
@@ -527,6 +512,57 @@ test("the README installs what a release publishes from its registry, by the nam
       install.includes(`(https://zeroae.github.io/zae-tunnel/${page})`),
       `the README's install does not link to ${page}`,
     );
+});
+
+test("no page of the handbook, no entry page and not SECURITY.md says that no release has been made, now that 0.1.0 has (#279)", () => {
+  const files = treeFiles();
+  const said =
+    /\bno release (has been|is) made\b|\buntil (a|one) (release )?is made\b|\bbefore the first release\b(?!'s)/i;
+  const pages = [...handbookPages(files), ...entryPages(files), "SECURITY.md"];
+  const found = pages.flatMap((page) =>
+    read(page)
+      .split("\n")
+      .map((line, at) => [page, at + 1, said.exec(line)?.[0]])
+      .filter(([, , words]) => words)
+      .map(([page, line, words]) => `${page}:${line}: ${words}`),
+  );
+  assert.deepEqual(found, []);
+});
+
+test("SECURITY.md says which release gets fixes, now that one exists, and where the releases are listed (#279)", () => {
+  const supported = read("SECURITY.md")
+    .split(/^## /m)
+    .find((section) => section.startsWith("What is supported\n"));
+  assert.ok(supported, "SECURITY.md has no section What is supported");
+  for (const said of [
+    /The newest release gets fixes: a fix goes to `main` and comes out in the next release/,
+    /an older release gets none/,
+    /\(https:\/\/github\.com\/zeroae\/zae-tunnel\/releases\)/,
+  ])
+    assert.match(supported, said);
+});
+
+test("the tested-platforms page says which list of the examples a release runs on which system, as release.yml calls them (#279)", () => {
+  const calls = Object.values(parse(read(".github/workflows/release.yml")).jobs)
+    .filter((job) => job.uses === "./.github/workflows/examples.yml")
+    .map((job) => [job.with.system, job.with.list]);
+  assert.ok(calls.length, "a release runs none of the examples");
+  const page = section("docs/reference/support.md", "Platforms");
+  assert.match(page, /`\.github\/workflows\/release\.yml`/);
+  // The systems a sentence names after "their full list on" and "their short subset on".
+  const said = {
+    full: /\btheir full list on ([^.;:(,]+)/.exec(page)?.[1] ?? "",
+    subset: /\btheir short subset on ([^.;:(,]+)/.exec(page)?.[1] ?? "",
+  };
+  for (const [system, list] of calls)
+    for (const [named, words] of Object.entries(said))
+      assert.equal(
+        new RegExp(`\\b${system}\\b`, "i").test(words),
+        named === list,
+        named === list
+          ? `the page does not say that a release runs the ${list} list on ${system}`
+          : `the page says that a release runs the ${named} list on ${system}, not the ${list}`,
+      );
 });
 
 test("the tested-platforms page lists no registry under what is not there yet (#257, decision 26)", () => {
