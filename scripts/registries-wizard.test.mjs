@@ -216,7 +216,8 @@ function serve(state) {
       return json(res, 200, { github_config: config });
     }
     if (packageAt) {
-      return state.npm[packageAt[1]]
+      // npm takes minutes to show a package just published, when it lags.
+      return state.npm[packageAt[1]] && !state.npm[packageAt[1]].processing
         ? json(res, 200, { name: packageAt[1] })
         : json(res, 404, { error: "Not found" });
     }
@@ -318,6 +319,7 @@ function npm(state, args, files) {
       trust: [],
       mfa: null,
       files,
+      processing: Boolean(state.npmLags),
     };
     state.writes.push(`npm: publish ${manifest.name} ${manifest.version}`);
     return ok();
@@ -444,6 +446,8 @@ async function runWizard(t, state, stage, answers, env = {}) {
       ZAE_WIZARD_CRATES_IO: `${server.url}/crates`,
       ZAE_WIZARD_NPM_REGISTRY: `${server.url}/npm`,
       ZAE_WIZARD_PYPI: `${server.url}/pypi`,
+      // The tests' stand-in for a terminal, which npm's second factor needs.
+      ZAE_WIZARD_TERMINAL: "1",
       ...env,
     },
   });
@@ -929,6 +933,53 @@ test("an environment that exists is narrowed on its settings page, never written
   assert.deepEqual(stillMissing(said), [
     "GitHub: environment npm lets in more than v* tags",
   ]);
+});
+
+test("off a terminal, the wizard stops before npm's sign-in, says how to keep a log, and changes nothing on npm", async (t) => {
+  // npm asks for its second factor, a passkey through its web page, only when both
+  // stdin and stdout are terminals (npm 11.8, lib/utils/auth.js, otplease): piped,
+  // npm publish fails with EOTP.
+  const one = aWorld();
+  const first = await runWizard(t, one, "hold-names", STAGE_ONE, {
+    ZAE_WIZARD_TERMINAL: "",
+  });
+  assert.equal(first.status, 2, first.said);
+  assert.match(first.said, /on a terminal/);
+  assert.match(first.said, /script -q -c/);
+  assert.equal(
+    one.calls.filter((call) => call.program === "npm").length,
+    0,
+    "the wizard ran npm off a terminal",
+  );
+  assert.deepEqual(Object.keys(one.npm), []);
+
+  const two = aWorld();
+  two.npm = heldPackages();
+  const second = await runWizard(
+    t,
+    two,
+    "before-first-release",
+    ["", "", "y"],
+    {
+      ZAE_WIZARD_TERMINAL: "",
+    },
+  );
+  assert.equal(second.status, 2, second.said);
+  assert.match(second.said, /on a terminal/);
+  assert.ok(
+    !two.calls.some(
+      (call) => call.program === "npm" && call.args[0] !== "--version",
+    ),
+    "the wizard signed in to npm off a terminal",
+  );
+});
+
+test("a package the wizard published in this run is held, though npm does not show it yet", async (t) => {
+  const state = aWorld({ npmLags: true });
+  const { status, said } = await runWizard(t, state, "hold-names", STAGE_ONE);
+  assert.equal(status, 0, said);
+  assert.match(said, /Nothing is missing/);
+  assert.match(said, /npm takes a few minutes to show/);
 });
 
 test("a step that fails ends the wizard with exit 2, and it still cleans up", async (t) => {

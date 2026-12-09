@@ -186,7 +186,7 @@ On PyPI, yank the release on [the project's releases](https://pypi.org/manage/pr
 
 ### The maintainer's one-time steps on the registries
 
-A release will sign in to crates.io, the public npm registry and PyPI as itself, with no token kept anywhere ([ADR 0010](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md)). Before it can, the maintainer takes some steps once, on the registries and on GitHub, which [`scripts/registries-wizard.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh) walks them through, in two stages, from their own machine. It needs `curl`, `jq`, `cargo`, `npm` and `gh`, signed in as someone who can administer the repository.
+A release will sign in to crates.io, the public npm registry and PyPI as itself, with no token kept anywhere ([ADR 0010](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md)). Before it can, the maintainer takes some steps once, on the registries and on GitHub, which [`scripts/registries-wizard.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh) walks them through, in two stages, from their own machine. It needs `curl`, `jq`, `cargo`, `npm` and `gh`, signed in as someone who can administer the repository. Run it on a terminal, not through a pipe: npm asks for its second factor only when its input and output are terminals, and the wizard stops before npm signs in when they are not. To keep a log, run it under `script`, as `script -q -c "scripts/registries-wizard.sh hold-names" wizard.log` on Linux.
 
 ```sh
 scripts/registries-wizard.sh hold-names
