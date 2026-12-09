@@ -397,9 +397,8 @@ jobs:
 
   # Last, after everything above has passed: the release's handbook, added to the
   # archive (handbook.yml). A release that fails archives none (ADR 0008, decision 5).
-  # It grants what the archive's jobs ask for: the push to the archive's branch, and
-  # the two steps that hand the archive to GitHub Pages, which run only when the
-  # repository is public.
+  # It grants what the archive's jobs ask for: the push to the archive's branch, which
+  # GitHub Pages serves (#273).
   handbook:
     needs:
       [
@@ -416,8 +415,6 @@ jobs:
     uses: ./.github/workflows/handbook.yml
     permissions:
       contents: write
-      pages: write
-      id-token: write
     with:
       version: ${{ needs.version.outputs.version }}
 

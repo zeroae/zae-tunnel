@@ -7,6 +7,14 @@ name: Handbook archive
 # is the only workflow that writes to that branch (ADR 0008, decision 5; #190,
 # decisions 24 and 25). A pull request runs the same script on a repository that it
 # throws away (scripts/test-handbook-versions.sh).
+#
+# GitHub Pages serves the gh-pages branch itself, so the push is what publishes: each
+# version the script adds is a new commit of the branch, which Pages builds (ADR 0009,
+# decision 5; #273). Nothing here deploys to Pages. A push made with a workflow's own
+# token starts Pages' build: in zeroae/zae-limiter, whose Pages serves its gh-pages,
+# the push of f5353db1 by github-actions[bot] at 23:12:51Z on 2026-11-09 started
+# "pages build and deployment" at 23:12:54Z, which succeeded (read from its runs on
+# 2026-12-09).
 on:
   workflow_call:
     inputs:
@@ -41,7 +49,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: scripts/check-toolset.sh git python3 tar
+      - run: scripts/check-toolset.sh git python3
       # The release's or main's handbook builds strictly, and the build leaves the pins
       # installed for the script.
       - run: scripts/build-handbook.sh
@@ -52,20 +60,13 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION" "$RUNNER_TEMP/handbook"
+          PATH="$PWD/target/handbook/venv/bin:$PATH" python scripts/version_handbook.py "$VERSION"
           git bundle create "$RUNNER_TEMP/gh-pages.bundle" gh-pages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: handbook-gh-pages
           path: ${{ runner.temp }}/gh-pages.bundle
           if-no-files-found: error
-      # A site that is served is served to everyone on this plan, so nothing is handed
-      # to GitHub Pages while the repository is private (ADR 0008, decision 5; #190,
-      # decision 26).
-      - if: github.event.repository.visibility == 'public'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: ${{ runner.temp }}/handbook
 
   # The token that may write is in a job of its own, which runs none of the checkout's
   # code and none of the packages the build installs, so none of them can read it or
@@ -99,25 +100,3 @@ jobs:
             echo "::error::gh-pages moved since the archive job read it: run the archive job again, not only the failed jobs."
             exit 1
           }
-
-  pages:
-    if: github.event.repository.visibility == 'public'
-    needs: [archive, push]
-    # One group across refs, so that two runs hand their archives to Pages in the order
-    # they pushed them. Each push is fast-forward, so a later archive holds an earlier
-    # one, and a pending deployment that a later one cancels loses nothing (ADR 0009,
-    # decision 5).
-    concurrency:
-      group: handbook-pages
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
