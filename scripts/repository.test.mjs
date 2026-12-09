@@ -2278,7 +2278,7 @@ test("every pull request runs a dry run of the release build, for every platform
 });
 
 // The jobs of the release that publish or deploy.
-const OUTWARD = ["deploy", "github-release", "npm", "handbook"];
+const OUTWARD = ["deploy", "github-release", "npm", "crates-io", "handbook"];
 
 test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, one run at a time", () => {
   const { jobs } = release();
@@ -2509,9 +2509,16 @@ test("the real deployment is deployed by a release and nothing else, from what t
 
   // Of the release's own jobs, only the two deploys ask for a token for AWS: the role
   // lets in the release's workflow, so another job of it could deploy too. A workflow
-  // it calls is let in by its own file (infra/).
+  // it calls is let in by its own file (infra/). A job in an environment has a subject
+  // that names the environment, which the role does not let in (infra/github-actions.ts),
+  // as a registry's job is.
   const ownTokens = Object.entries(release().jobs)
-    .filter(([, job]) => !job.uses && job.permissions?.["id-token"] === "write")
+    .filter(
+      ([, job]) =>
+        !job.uses &&
+        !job.environment &&
+        job.permissions?.["id-token"] === "write",
+    )
     .map(([name]) => name);
   assert.deepEqual(ownTokens, ["test-deployment", "deploy"]);
 });
@@ -2862,9 +2869,19 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
       name,
     );
   }
-  // A crate may go to crates.io and no other registry (Cargo.toml), and no workflow
-  // publishes to a public registry.
+  // A crate may go to crates.io and no other registry (Cargo.toml), and the crates go
+  // there from the release's job of its own and nothing else, which runs no `cargo
+  // publish` of its own (below).
   assert.match(read("Cargo.toml"), /^publish = \["crates-io"\]$/m);
+  const crates = workflows.flatMap((name) =>
+    Object.entries(parse(read(`.github/workflows/${name}`)).jobs)
+      .filter(([, job]) =>
+        (job.steps ?? []).some(({ run }) => run?.includes("publish-crates.sh")),
+      )
+      .map(([job]) => `${name}: ${job}`),
+  );
+  assert.deepEqual(crates, ["release.yml: crates-io"]);
+  // Nothing else of the release's goes to a public registry.
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     assert.doesNotMatch(
@@ -2879,6 +2896,211 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
       );
     }
   }
+});
+
+// The order of decision 4 of #257: each layer is built only on those before it.
+const CRATES_IN_ORDER = [
+  ["zae-tunnel-grant"],
+  ["zae-tunnel-types", "zae-tunnel-core", "zae-tunnel-http"],
+  ["zae-tunnel-native", "zae-tunnel-broker", "zae-tunnel-wasm"],
+  ["zae-tunnel-agent", "zae-tunnel-client", "zae-tunnel-pairing"],
+  ["zae-tunnel", "zae-tunnel-python"],
+].flat();
+
+test("a job of the release itself publishes the twelve crates to crates.io in the order of what each is built on, on GitHub's runner, in the environment crates.io, with the identity token and no secret (#257)", () => {
+  const { jobs } = release();
+  const job = jobs["crates-io"];
+  assert.ok(job, "no job of the release publishes the crates");
+  assert.equal(job.uses, undefined, "the crates' job is a called workflow");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.equal(job.environment, "crates.io");
+  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
+  assert.doesNotMatch(JSON.stringify(job), /secrets\./);
+
+  // After the real deployment and the GitHub release, and before the handbook.
+  for (const gate of ["deploy", "github-release"])
+    assert.ok(
+      before(jobs, "crates-io").has(gate),
+      `it does not wait for ${gate}`,
+    );
+  assert.ok(before(jobs, "handbook").has("crates-io"));
+
+  // It takes the archives the build packed and built, and signs in as itself.
+  const uses = job.steps.map(({ uses }) => uses?.split("@")[0]).filter(Boolean);
+  assert.deepEqual(uses, [
+    "actions/checkout",
+    "actions/download-artifact",
+    "rust-lang/crates-io-auth-action",
+  ]);
+  const download = job.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(download.with, {
+    name: `${jobs.build.with.call}-crates`,
+    path: "${{ runner.temp }}/crates",
+  });
+  const auth = job.steps.find(({ uses }) =>
+    uses?.startsWith("rust-lang/crates-io-auth-action@"),
+  );
+  const publish = job.steps.at(-1);
+  assert.deepEqual(publish.env, {
+    CARGO_REGISTRY_TOKEN: `\${{ steps.${auth.id}.outputs.token }}`,
+  });
+  const [script, folder, ...order] = publish.run.trim().split(/\s+/);
+  assert.equal(script, "scripts/ci/publish-crates.sh");
+  assert.equal(folder, '"$RUNNER_TEMP/crates"');
+  assert.deepEqual(order, CRATES_IN_ORDER);
+
+  // Every crate after what it is built on in the workspace, which crates.io asks to
+  // find there already; Cargo drops a dev-dependency that names no version.
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  for (const { name, dependencies } of packages.filter(({ name }) =>
+    order.includes(name),
+  ))
+    for (const dependency of dependencies)
+      if (order.includes(dependency.name) && dependency.req !== "*")
+        assert.ok(
+          order.indexOf(dependency.name) < order.indexOf(name),
+          `${name} comes before ${dependency.name}, which it is built on`,
+        );
+});
+
+/**
+ * A workspace of stand-ins in a new folder, `low` and `high` that asks for it at exactly
+ * the version, and a member that is not published, with the release's crates scripts;
+ * stand-ins for `cargo publish` and for crates.io's answer to `curl`, which print what
+ * they were given; and `run(script, ...args)`, which runs a script of the stand-in's
+ * with them, offline.
+ */
+function standInCrates(t) {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-crates-io-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const repository = join(folder, "repository");
+  const crate = (path, manifest, lib = "") => {
+    mkdirSync(join(repository, path, "src"), { recursive: true });
+    writeFileSync(
+      join(repository, path, "Cargo.toml"),
+      `[package]\nversion = "1.2.3"\nedition = "2024"\nlicense = "MIT"\ndescription = "d"\n${manifest}`,
+    );
+    writeFileSync(join(repository, path, "src/lib.rs"), lib);
+  };
+  mkdirSync(join(repository, "scripts/ci"), { recursive: true });
+  for (const path of [
+    "scripts/ci/release-crates.sh",
+    "scripts/ci/publish-crates.sh",
+    "rust-toolchain.toml",
+  ])
+    copyFileSync(join(root, path), join(repository, path));
+  writeFileSync(
+    join(repository, "Cargo.toml"),
+    '[workspace]\nmembers = ["crates/*", "example"]\nresolver = "3"\n',
+  );
+  crate("crates/low", 'name = "low"\n', "pub fn low() -> u8 {\n    1\n}\n");
+  crate(
+    "crates/high",
+    'name = "high"\n[dependencies]\nlow = { path = "../low", version = "=1.2.3" }\n',
+    "pub fn high() -> u8 {\n    low::low()\n}\n",
+  );
+  crate("example", 'name = "example"\npublish = false\n');
+  const env = { ...process.env, CARGO_NET_OFFLINE: "true" };
+  execFileSync("cargo", ["generate-lockfile"], { cwd: repository, env });
+
+  // `cargo publish` prints what it was given, and every other command is Cargo's own. The
+  // registry has each crate that THERE names, at any version.
+  const tools = join(folder, "tools");
+  mkdirSync(tools);
+  const cargo = execFileSync("bash", ["-c", "command -v cargo"], {
+    encoding: "utf8",
+  }).trim();
+  writeFileSync(
+    join(tools, "cargo"),
+    `#!/usr/bin/env bash\nif [[ "$1" == publish ]]; then printf '%s|' cargo "$@"; echo; exit 0; fi\nexec ${JSON.stringify(cargo)} "$@"\n`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(tools, "curl"),
+    `#!/usr/bin/env bash\nurl="\${@: -1}"; name="\${url#*/api/v1/crates/}"; name="\${name%%/*}"\nif [[ " $THERE " == *" $name "* ]]; then echo 200; else echo 404; fi\n`,
+    { mode: 0o755 },
+  );
+  return {
+    repository,
+    // The crates the stand-in published, in order, each packed again with no build.
+    published: (stdout) =>
+      stdout
+        .split("\n")
+        .filter((line) => line.startsWith("cargo|publish|"))
+        .map((line) => {
+          assert.match(line, /\|--no-verify\|/);
+          return /\|--package=([^|]+)\|/.exec(line)[1];
+        }),
+    write: (path, text) => writeFileSync(join(repository, path), text),
+    run: (script, args, there = "") =>
+      spawnSync("bash", [script, ...args], {
+        cwd: repository,
+        env: { ...env, PATH: `${tools}:${env.PATH}`, THERE: there },
+        encoding: "utf8",
+      }),
+    archives: join(folder, "archives"),
+  };
+}
+
+test("the crates' job builds nothing, and publishes only crates whose packed contents are those the build packed and built (#257, decision 16)", (t) => {
+  const crates = standInCrates(t);
+  const built = crates.run("scripts/ci/release-crates.sh", [crates.archives]);
+  assert.equal(built.status, 0, built.stderr);
+  rmSync(join(crates.repository, "target"), { recursive: true });
+
+  // The same contents: each is published, in the order given, with no build.
+  const same = crates.run("scripts/ci/publish-crates.sh", [
+    crates.archives,
+    "low",
+    "high",
+  ]);
+  assert.equal(same.status, 0, same.stderr);
+  assert.deepEqual(crates.published(same.stdout), ["low", "high"]);
+  const outputs = execFileSync("find", ["target", "-name", "debug"], {
+    cwd: crates.repository,
+    encoding: "utf8",
+  });
+  assert.equal(outputs, "", "the crates' job built a crate");
+
+  // Others: nothing is published, the first crate's either.
+  crates.write("crates/high/src/lib.rs", "pub fn high() -> u8 {\n    2\n}\n");
+  const other = crates.run("scripts/ci/publish-crates.sh", [
+    crates.archives,
+    "low",
+    "high",
+  ]);
+  assert.notEqual(other.status, 0, other.stdout);
+  assert.doesNotMatch(other.stdout, /cargo\|publish/);
+  assert.match(other.stderr, /high-1\.2\.3.*src\/lib\.rs/s);
+});
+
+test("the crates' job run again after it stopped partway skips each crate whose version crates.io has, and publishes the rest (#257, decision 19)", (t) => {
+  const crates = standInCrates(t);
+  const built = crates.run("scripts/ci/release-crates.sh", [crates.archives]);
+  assert.equal(built.status, 0, built.stderr);
+
+  // A run that stopped after the first: a registry refuses a version twice.
+  const again = crates.run(
+    "scripts/ci/publish-crates.sh",
+    [crates.archives, "low", "high"],
+    "low",
+  );
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(crates.published(again.stdout), ["high"]);
+  assert.match(again.stdout, /low 1\.2\.3 is on crates\.io already/);
+
+  // And one that stopped after the last publishes nothing.
+  const done = crates.run(
+    "scripts/ci/publish-crates.sh",
+    [crates.archives, "low", "high"],
+    "low high",
+  );
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual(crates.published(done.stdout), []);
 });
 
 test("a wheel whose platform tag PyPI would not take, or a Linux wheel with no manylinux tag, fails the release build (#257, decision 9)", (t) => {
