@@ -2827,6 +2827,10 @@ esac
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 const PYPI_UPLOAD = "https://upload.pypi.org/legacy/";
+// The list of twine and all it needs, each by its hashes, and how a job installs from it.
+const TWINE_LIST = "scripts/ci/twine.txt";
+const TWINE_INSTALL =
+  /pip install [^\n]*--require-hashes [^\n]*--only-binary :all: [^\n]*-r "?[^\s"]*scripts\/ci\/twine\.txt"?/;
 
 test("the binaries and wheels go to the release's GitHub release, then the crates to crates.io, the npm packages to the public npm registry, the wheels and the source distribution to PyPI, and nothing to any other registry (#257)", () => {
   const { jobs } = release();
@@ -2910,28 +2914,34 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
   assert.deepEqual(
     pypi.steps.map(({ uses }) => uses?.split("@")[0]),
     [
+      "actions/checkout",
       "actions/download-artifact",
       "actions/download-artifact",
       undefined,
       undefined,
     ],
   );
+  // Of the repository, only the list twine is installed from: none of its code.
   assert.deepEqual(pypi.steps[0].with, {
+    "sparse-checkout": TWINE_LIST,
+    "sparse-checkout-cone-mode": false,
+    "persist-credentials": false,
+  });
+  assert.deepEqual(pypi.steps[1].with, {
     pattern: `${build.with.call}-program-*`,
     "merge-multiple": true,
     path: "${{ runner.temp }}/release",
   });
-  assert.deepEqual(pypi.steps[1].with, {
+  assert.deepEqual(pypi.steps[2].with, {
     name: `${build.with.call}-sdist`,
     path: "${{ runner.temp }}/sdist",
   });
-  const checked = /"twine==([^"]+)"/.exec(
-    read("scripts/ci/check-python-dist.sh"),
-  )[1];
-  assert.deepEqual(pypi.steps[2].env, { TWINE: checked });
-  assert.equal(pypi.steps[3].env, undefined);
-  assert.deepEqual(pypi.steps[3].run.match(/twine upload .*$/gm), [
-    `twine upload --non-interactive --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
+  // twine, and all it needs, from that list by hash: what checked the files uploads them.
+  assert.match(pypi.steps[3].run, TWINE_INSTALL);
+  assert.match(read("scripts/ci/check-python-dist.sh"), TWINE_INSTALL);
+  assert.equal(pypi.steps[4].env, undefined);
+  assert.deepEqual(pypi.steps[4].run.match(/twine upload .*$/gm), [
+    `twine upload --non-interactive --skip-existing --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
   ]);
   for (const gate of ["version", "deploy", "github-release"])
     assert.ok(before(jobs, "pypi").has(gate), `pypi does not wait for ${gate}`);
@@ -3600,7 +3610,9 @@ test("a release whose publishing failed partway finishes when its job runs again
 });
 
 test("the PyPI job uploads the wheels and the source distribution that PyPI does not list, and run again after it stopped partway, only the rest (#257, decision 19)", (t) => {
-  const step = release().jobs.pypi.steps[3];
+  const step = release().jobs.pypi.steps.find(({ run }) =>
+    run?.includes("twine upload"),
+  );
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-pypi-"));
   t.after(() => rmSync(folder, { recursive: true }));
   // What the build made: each platform's wheel beside its program's archive, and the
@@ -3671,13 +3683,13 @@ printf '%s' "$STAND_IN_STATUS"
     if (lines.length === 0) return [];
     assert.ok(
       lines[0].startsWith(
-        `twine|upload|--non-interactive|--repository-url|${PYPI_UPLOAD}|`,
+        `twine|upload|--non-interactive|--skip-existing|--repository-url|${PYPI_UPLOAD}|`,
       ),
       lines[0],
     );
     return lines[0]
       .split("|")
-      .slice(5, -1)
+      .slice(6, -1)
       .map((path) => path.replace(`${runner}/`, ""))
       .sort();
   };
@@ -3708,6 +3720,21 @@ printf '%s' "$STAND_IN_STATUS"
   assert.equal(refused.status, 1, refused.stdout);
   assert.deepEqual(uploaded(refused), []);
   assert.match(refused.stdout, /^::error::PyPI answered 503 /m);
+});
+
+test("twine, and everything it needs, is installed by its hashes from one list, so a release runs nothing beside PyPI's identity that the repository did not name (#257, decision 16)", () => {
+  const lines = read(TWINE_LIST)
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .filter((line) => line.trim() && !line.trim().startsWith("#"));
+  const names = [];
+  for (const line of lines) {
+    const pin = /^([A-Za-z0-9._-]+)==(\S+)/.exec(line.trim());
+    assert.ok(pin, `${TWINE_LIST} names ${line.trim()} at no exact version`);
+    assert.match(line, /--hash=sha256:[0-9a-f]{64}/, `${pin[1]} has no hash`);
+    names.push(pin[1]);
+  }
+  assert.ok(names.includes("twine"), `${TWINE_LIST} does not name twine`);
 });
 
 test("every pull request and every release checks Cargo.lock against RustSec's advisories, and a warning fails it too (#241)", () => {

@@ -16,6 +16,6 @@ fi
 source "$root/scripts/python-venv.sh"
 
 python_venv "$root/target/python-check"
-"$venv_bin/python" -m pip install --quiet --disable-pip-version-check "twine==7.0.0"
+"$venv_bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$root/scripts/ci/twine.txt"
 "$venv_bin/python" -I "$root/scripts/ci/check_wheel_tags.py" "$@"
 "$venv_bin/python" -m twine check --strict "$@"
