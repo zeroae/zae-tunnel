@@ -7,8 +7,10 @@ The one program of [zae-tunnel](https://zeroae.github.io/zae-tunnel/), a tunnel 
 With the Rust toolchain 1.99 or later:
 
 ```sh
-cargo install zae-tunnel
+cargo install zae-tunnel --locked
 ```
+
+`--locked` builds it with the versions of its dependencies that the release was tested with.
 
 A release also puts the program's binary, one for each platform it is built for, on its GitHub release, for a machine with no Rust: [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/#install) says how to install it from there.
 

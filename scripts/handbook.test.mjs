@@ -297,6 +297,66 @@ test("the command-line page installs the program from crates.io beside the GitHu
       assert.equal(named, rustVersion, `a page asks for ${shown}`);
 });
 
+test("a crate's page says the client or the program asks for it only when it does, for every crate of crates/ (#257, decision 6)", () => {
+  const { packages } = JSON.parse(
+    execFileSync(
+      "cargo",
+      ["metadata", "--no-deps", "--locked", "--format-version", "1"],
+      { cwd: root, encoding: "utf8" },
+    ),
+  );
+  const byName = new Map(packages.map((crate) => [crate.name, crate]));
+  // The workspace's crates a crate is built of, however far down.
+  const builtOf = (name, found = new Set()) => {
+    for (const { name: dependency, kind } of byName.get(name).dependencies)
+      if (byName.has(dependency) && kind !== "dev" && !found.has(dependency)) {
+        found.add(dependency);
+        builtOf(dependency, found);
+      }
+    return found;
+  };
+  const client = builtOf("zae-tunnel-client");
+  const program = builtOf("zae-tunnel");
+  const claims = /\b(each|the client|the program) asks for this crate\b/i;
+  const rows = packages
+    .filter(({ manifest_path }) =>
+      /\/crates\/[^/]+\/Cargo\.toml$/.test(manifest_path),
+    )
+    .filter(({ name }) => !["zae-tunnel", "zae-tunnel-client"].includes(name))
+    .map(({ name, manifest_path }) => {
+      const readme = /^readme = "([^"]+)"$/m.exec(
+        readFileSync(manifest_path, "utf8"),
+      )[1];
+      const said = claims.exec(
+        read(join(dirname(manifest_path).slice(root.length + 1), readme)),
+      );
+      const expected =
+        client.has(name) && program.has(name)
+          ? "each"
+          : program.has(name)
+            ? "the program"
+            : client.has(name)
+              ? "the client"
+              : undefined;
+      return [name, said?.[1].toLowerCase(), expected];
+    });
+  assert.equal(rows.length, 10);
+  for (const [name, said, expected] of rows)
+    assert.equal(
+      said,
+      expected,
+      `the page of ${name} says ${said ?? "nobody"} asks for it`,
+    );
+});
+
+test("every page that installs the program from crates.io installs it with --locked, as the release tested it (#257, decision 25)", () => {
+  const files = treeFiles();
+  for (const page of [...handbookPages(files), ...entryPages(files)])
+    for (const [line] of read(page).matchAll(/cargo install [^\n`]*/g))
+      if (!line.includes("--path"))
+        assert.match(line, /--locked/, `${page}: ${line}`);
+});
+
 test("the walk names the version the repository declares, and the pnpm it pins", () => {
   // The version is declared once, in the root Cargo.toml, and pnpm's in package.json's
   // `packageManager`: the walk's tarball and its `npx pnpm@` follow them.

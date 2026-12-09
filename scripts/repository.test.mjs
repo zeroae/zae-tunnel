@@ -3160,7 +3160,9 @@ function standInCrates(t) {
       assert.ok(lines.length <= 1, `more than one cargo publish:\n${stdout}`);
       return lines.flatMap((line) => {
         assert.match(line, /\|--no-verify\|/);
-        return [...line.matchAll(/\|--package=([^|]+)/g)].map(([, name]) => name);
+        return [...line.matchAll(/\|--package=([^|]+)/g)].map(
+          ([, name]) => name,
+        );
       });
     },
     write: (path, text) => writeFileSync(join(repository, path), text),
