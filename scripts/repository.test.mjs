@@ -2233,9 +2233,16 @@ test("the real deployment is deployed by a release and nothing else, from what t
 
   // Of the release's own jobs, only the two deploys ask for a token for AWS: the role
   // lets in the release's workflow, so another job of it could deploy too. A workflow
-  // it calls is let in by its own file (infra/).
+  // it calls is let in by its own file (infra/). A job in an environment, as a
+  // registry's is (ADR 0010), has the environment in its token's subject, which the
+  // role does not let in (infra/github-actions.ts).
   const ownTokens = Object.entries(release().jobs)
-    .filter(([, job]) => !job.uses && job.permissions?.["id-token"] === "write")
+    .filter(
+      ([, job]) =>
+        !job.uses &&
+        job.permissions?.["id-token"] === "write" &&
+        job.environment === undefined,
+    )
     .map(([name]) => name);
   assert.deepEqual(ownTokens, ["test-deployment", "deploy"]);
 });
@@ -2520,9 +2527,9 @@ esac
   assert.equal(same.code, 0, same.text);
 });
 
-const GITHUB_PACKAGES = "https://npm.pkg.github.com";
+const NPM_REGISTRY = "https://registry.npmjs.org";
 
-test("the binaries and wheels go to the release's GitHub release, the npm packages to GitHub Packages, and nothing to a public registry", () => {
+test("the binaries and wheels go to the release's GitHub release, the npm packages to the public npm registry, and nothing elsewhere", () => {
   const { jobs } = release();
   const { build } = jobs;
 
@@ -2550,54 +2557,63 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
     /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
   );
 
-  // GitHub Packages, with the tarballs the build packed, and no install script run.
+  // The public npm registry, signed in to as the release itself (ADR 0010): a job of the
+  // release workflow, on GitHub's own runner, in the environment `npm`, with the identity
+  // token and nothing else, and no secret. It publishes the tarballs the build packed,
+  // with no install script run.
   const { npm } = jobs;
-  assert.deepEqual(npm.permissions, { contents: "read", packages: "write" });
+  assert.equal(npm.environment, "npm");
+  assert.equal(npm["runs-on"], "ubuntu-latest");
+  assert.deepEqual(npm.permissions, { "id-token": "write" });
+  assert.doesNotMatch(
+    JSON.stringify(npm),
+    /secrets\.|github\.token|NODE_AUTH_TOKEN/,
+  );
   assert.deepEqual(
     npm.steps.map(({ uses }) => uses?.split("@")[0]),
     ["actions/setup-node", "actions/download-artifact", undefined],
   );
-  assert.deepEqual(npm.steps[0].with, {
-    "node-version": 26,
-    "registry-url": GITHUB_PACKAGES,
-    scope: "@zeroae",
-  });
+  assert.deepEqual(npm.steps[0].with, { "node-version": 26 });
   assert.deepEqual(npm.steps[1].with, {
     name: `${build.with.call}-npm`,
     path: "${{ runner.temp }}/npm",
   });
-  assert.deepEqual(npm.steps[2].env, {
-    NODE_AUTH_TOKEN: "${{ github.token }}",
-    VERSION: "${{ needs.version.outputs.version }}",
-  });
+  assert.deepEqual(Object.keys(npm.steps[2].env).sort(), [
+    "TRUSTED_NPM",
+    "VERSION",
+  ]);
+  assert.equal(
+    npm.steps[2].env.VERSION,
+    "${{ needs.version.outputs.version }}",
+  );
   const published = npm.steps[2].run.match(/npm publish .*$/gm);
   assert.deepEqual(published, [
-    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
-    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
+    `npm publish --ignore-scripts --registry ${NPM_REGISTRY} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
+    `npm publish --ignore-scripts --registry ${NPM_REGISTRY} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
   ]);
-  assert.ok(before(jobs, "npm").has("version"));
+  // After the real deployment and the GitHub release (#257, decision 18); the handbook
+  // waits for it, as for every other job.
+  for (const gate of ["version", "deploy", "github-release"])
+    assert.ok(before(jobs, "npm").has(gate), `npm does not wait for ${gate}`);
 
-  // Each package goes to GitHub Packages, however it is published.
+  // Each package is public, however it is published, and names no registry of its own.
   for (const name of ["zae-tunnel", "zae-tunnel-cdk"]) {
     const manifest = JSON.parse(read(`packages/${name}/package.json`));
-    assert.deepEqual(
-      manifest.publishConfig,
-      { registry: GITHUB_PACKAGES },
-      name,
-    );
+    assert.deepEqual(manifest.publishConfig, { access: "public" }, name);
   }
-  // No crate is published (Cargo.toml), and no workflow publishes to a public registry.
+  // No crate is published (Cargo.toml). No workflow publishes to any other registry,
+  // names GitHub's npm registry, or asks to write packages.
   assert.match(read("Cargo.toml"), /^publish = false$/m);
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     assert.doesNotMatch(
       text,
-      /cargo publish|maturin (publish|upload)|twine|gh-action-pypi-publish|registry\.npmjs\.org|pnpm publish/,
+      /cargo publish|maturin (publish|upload)|twine|gh-action-pypi-publish|pnpm publish|npm\.pkg\.github\.com|packages: *write/,
       name,
     );
     for (const line of text.match(/npm publish.*/g) ?? []) {
       assert.ok(
-        line.includes(`--registry ${GITHUB_PACKAGES} `),
+        line.includes(`--registry ${NPM_REGISTRY} `),
         `${name}: ${line}`,
       );
     }
@@ -2652,16 +2668,17 @@ test("a wheel whose platform tag PyPI would not take, or a Linux wheel with no m
   assert.equal(unnamed.status, 1, unnamed.stdout);
 });
 
-test("a pre-release is marked as one on its GitHub release and in GitHub Packages", (t) => {
+test("a pre-release is marked as one on its GitHub release and on the public npm registry", (t) => {
   const { jobs } = release();
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-prerelease-"));
   t.after(() => rmSync(folder, { recursive: true }));
-  // Each command that publishes, run with stand-ins that print what they were given.
+  // Each command that publishes, run with stand-ins that print what they were given,
+  // npm's of the version the job needs.
   for (const tool of ["gh", "npm"]) {
     writeFileSync(
       join(folder, tool),
       // Nothing is published yet: each asks the registry first.
-      `#!/usr/bin/env bash\n[[ " $* " != *" view "* ]] || exit 1\nprintf '%s|' ${tool} "$@"; echo\n`,
+      `#!/usr/bin/env bash\n[[ "$1" != --version ]] || { echo "${jobs.npm.steps[2].env.TRUSTED_NPM}"; exit 0; }\n[[ " $* " != *" view "* ]] || exit 1\nprintf '%s|' ${tool} "$@"; echo\n`,
       { mode: 0o755 },
     );
   }
@@ -2693,9 +2710,71 @@ test("a pre-release is marked as one on its GitHub release and in GitHub Package
     const lines = npm.stdout.trim().split("\n");
     assert.equal(lines.length, 2);
     for (const line of lines) {
+      assert.ok(line.includes(`|--registry|${NPM_REGISTRY}|`), line);
       // npm refuses a pre-release with no tag, and `latest` would point at it.
       assert.equal(line.includes("|--tag|next|"), prerelease, line);
     }
+  }
+});
+
+test("the npm job publishes nothing with an npm too old to sign in as the release (#257, decision 15)", (t) => {
+  const step = release().jobs.npm.steps[2];
+  const minimum = step.env.TRUSTED_NPM;
+  const parts = (version) => version.split(".").map(Number);
+  // npm signs in with the identity token from 11.5.1 on
+  // (https://docs.npmjs.com/trusted-publishers).
+  const [major, minor, patch] = parts(minimum);
+  assert.ok(
+    major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))),
+    `the job takes npm ${minimum}, older than trusted publishing needs`,
+  );
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-npm-version-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // An npm of the version asked for, with nothing published yet, that prints each
+  // command it was given.
+  writeFileSync(
+    join(folder, "npm"),
+    `#!/usr/bin/env bash\n[[ "$1" != --version ]] || { echo "$STAND_IN_VERSION"; exit 0; }\n[[ "$1" != view ]] || exit 1\nprintf '%s|' npm "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  const publish = (version) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        VERSION: "1.2.3",
+        TRUSTED_NPM: minimum,
+        STAND_IN_VERSION: version,
+      },
+      encoding: "utf8",
+    });
+  const older = [
+    patch > 0 ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.99`,
+    `${major - 1}.99.99`,
+    "10.9.2",
+  ];
+  for (const version of older) {
+    const refused = publish(version);
+    assert.equal(refused.status, 1, version);
+    assert.doesNotMatch(refused.stdout, /\|publish\|/, version);
+    assert.match(
+      refused.stdout,
+      new RegExp(
+        `^::error::.*${version}.*${minimum.replaceAll(".", "\\.")}`,
+        "m",
+      ),
+    );
+  }
+  // As numbers, not as text: 11.10.0 is newer than 11.5.1.
+  for (const version of [
+    minimum,
+    `${major}.${minor}.${patch + 1}`,
+    `${major}.${minor + 5}.0`,
+    `${major + 1}.0.0`,
+  ]) {
+    const taken = publish(version);
+    assert.equal(taken.status, 0, `${version}: ${taken.stdout}${taken.stderr}`);
+    assert.equal(taken.stdout.match(/^npm\|publish\|/gm)?.length, 2, version);
   }
 });
 
@@ -2779,8 +2858,9 @@ test("a release whose publishing failed partway finishes when its job runs again
   const { jobs } = release();
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-rerun-"));
   t.after(() => rmSync(folder, { recursive: true }));
-  // Stand-ins that say the release, and the first package's version, already exist,
-  // as a run that failed after them leaves them, and print each command they were given.
+  // Stand-ins that say the release, and the first package's version on the public npm
+  // registry, already exist, as a run that failed after them leaves them, and print each
+  // command they were given.
   writeFileSync(
     join(folder, "gh"),
     `#!/usr/bin/env bash\n[[ "$2" != view ]] || exit 0\nprintf '%s|' gh "$@"; echo\n`,
@@ -2788,7 +2868,7 @@ test("a release whose publishing failed partway finishes when its job runs again
   );
   writeFileSync(
     join(folder, "npm"),
-    `#!/usr/bin/env bash\nif [[ "$1" == view ]]; then [[ "$2" != @zeroae/zae-tunnel@* ]] || echo "\${2##*@}"; exit 0; fi\nprintf '%s|' npm "$@"; echo\n`,
+    `#!/usr/bin/env bash\n[[ "$1" != --version ]] || { echo "${jobs.npm.steps[2].env.TRUSTED_NPM}"; exit 0; }\nif [[ "$1" == view ]]; then [[ "$2" != @zeroae/zae-tunnel@* || " $* " != *" --registry ${NPM_REGISTRY} "* ]] || echo "\${2##*@}"; exit 0; fi\nprintf '%s|' npm "$@"; echo\n`,
     { mode: 0o755 },
   );
   const runStep = (step, env) =>
