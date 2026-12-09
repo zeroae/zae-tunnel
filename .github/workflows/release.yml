@@ -333,8 +333,10 @@ jobs:
   # index, from the files the build made and checked. The release signs in as itself
   # (ADR 0010): PyPI trusts this workflow, not one it calls, in the environment `pypi`,
   # which only a `v*` tag enters, and twine takes the identity token when it is given no
-  # token. On GitHub's own runner, and after the GitHub release, as the npm job (#257,
-  # decisions 14, 15 and 18).
+  # token. Each file goes with a publish attestation signed with the same identity
+  # (PEP 740), so that PyPI shows where it was built, as npm and crates.io do (#276):
+  # twine uploads an attestation it is handed and makes none. On GitHub's own runner,
+  # and after the GitHub release, as the npm job (#257, decisions 14, 15 and 18).
   pypi:
     needs: [deploy, github-release]
     environment: pypi
@@ -343,10 +345,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # The list twine is installed from, and nothing else of the repository.
+      # The lists twine and pypi-attestations are installed from, and nothing else of the
+      # repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/ci/twine.txt
+          sparse-checkout: |
+            scripts/ci/twine.txt
+            scripts/ci/pypi-attestations.txt
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # The program's artifacts hold its archives beside the wheels, and only the wheels
@@ -362,17 +367,29 @@ jobs:
           path: ${{ runner.temp }}/sdist
       # twine as it checked the files (scripts/ci/check-python-dist.sh): it and all it needs
       # from wheels the list names by their hashes, so that what runs beside the token is
-      # what the repository named, and installing it builds nothing.
+      # what the repository named, and installing it builds nothing. pypi-attestations,
+      # PyPA's tool that signs a file as PyPI's own upload action does, the same way from
+      # a list of its own, in a folder of its own (scripts/ci/pypi-attestations.txt says
+      # why).
       - run: |
           python3 -m venv "$RUNNER_TEMP/twine"
           "$RUNNER_TEMP/twine/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r scripts/ci/twine.txt
           echo "$RUNNER_TEMP/twine/bin" >>"$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/attestations"
+          "$RUNNER_TEMP/attestations/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r scripts/ci/pypi-attestations.txt
+          echo "$RUNNER_TEMP/attestations/bin" >>"$GITHUB_PATH"
       # PyPI never takes a file's name twice (https://pypi.org/help/#file-name-reuse), so a
       # run again after one stopped partway uploads only the files its index of the project
       # does not list (PEP 691; scripts/repository.test.mjs runs this step again with
       # stand-ins). Before the first upload the project does not exist, and it answers 404.
       # The index is served through a cache that can lag an upload, so twine also skips a
-      # file PyPI answers it has already.
+      # file PyPI answers it has already. Each file to upload is signed first, with the
+      # job's identity (sigstore takes it from the runner, for the audience `sigstore`),
+      # into `<file>.publish.attestation` beside it, and twine uploads that with the file.
+      # twine attaches only the attestations it is given among its files, and refuses a
+      # file with none (twine 7.0.0, `_split_inputs` in twine/commands/__init__.py, read
+      # on 2026-12-09), so each is named. PyPI takes an attestation only with its file,
+      # so a file already there keeps none.
       - run: |
           status="$(curl --silent --show-error --location --header 'Accept: application/vnd.pypi.simple.v1+json' --output "$RUNNER_TEMP/pypi.json" --write-out '%{http_code}' https://pypi.org/simple/zae-tunnel/)"
           case "$status" in
@@ -392,7 +409,12 @@ jobs:
             fi
           done
           if [[ ${#upload[@]} -gt 0 ]]; then
-            twine upload --non-interactive --skip-existing --repository-url https://upload.pypi.org/legacy/ "${upload[@]}"
+            pypi-attestations sign "${upload[@]}"
+            attestations=()
+            for file in "${upload[@]}"; do
+              attestations+=("$file.publish.attestation")
+            done
+            twine upload --non-interactive --skip-existing --attestations --repository-url https://upload.pypi.org/legacy/ "${upload[@]}" "${attestations[@]}"
           fi
 
   # Last, after everything above has passed: the release's handbook, added to the
