@@ -58,7 +58,8 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # and the files and folders that only their user can read, which hold them and the
 # command line's refresh token (the native crate's files.rs).
 # IAM: the construct's roles and policies, our account's (all of infra/), and every
-# workflow, since a workflow holds the token GitHub gives it and may assume a role.
+# workflow, since a workflow holds the token GitHub gives it and may assume a role; and
+# what the release's crates.io job runs with the token crates.io gives it (ADR 0010).
 TABLE='
 access-decisions  crates/zae-tunnel-broker/src/lib.rs
 access-decisions  crates/zae-tunnel-broker/src/caller.rs
@@ -113,6 +114,7 @@ node-credentials  crates/zae-tunnel-native/src/files.rs
 iam               packages/zae-tunnel-cdk/src/broker.ts
 iam               infra/*
 iam               .github/workflows/*
+iam               scripts/ci/publish-crates.sh
 '
 
 NAMES=() GLOBS=()

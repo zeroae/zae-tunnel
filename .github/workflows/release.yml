@@ -2,8 +2,8 @@ name: Release
 
 # A `v*` tag releases everything at the one version that the root Cargo.toml declares
 # (#91; spec #51, decisions 77 and 78). The program's binaries and the Python wheels go
-# to the GitHub release, the two npm packages to the public npm registry, and the wheels
-# and the Python package's source distribution to PyPI (#257).
+# to the GitHub release, the two npm packages to the public npm registry, the crates to
+# crates.io, and the wheels and the Python package's source distribution to PyPI (#257).
 on:
   push:
     tags: ["v*"]
@@ -292,6 +292,43 @@ jobs:
           published zae-tunnel || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
           published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
 
+  # The twelve crates, to crates.io, signed in as the release itself with the identity
+  # GitHub gives this job in the environment crates.io, which lets in v* tags alone; no
+  # registry token is kept anywhere (ADR 0010). On GitHub's own runner, as every job is.
+  # It builds nothing: it packs again with no build, and publishes only a crate whose
+  # packed contents are those the build packed and built (scripts/ci/publish-crates.sh).
+  crates-io:
+    needs: [deploy, github-release]
+    environment: crates.io
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-toolset.sh curl jq tar diff
+      - run: scripts/install-rust.sh
+      # Not into the checkout, where it could take the place of what is packed.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-crates
+          path: ${{ runner.temp }}/crates
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # Each after what it is built on (#257, decision 4).
+      - env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: >-
+          scripts/ci/publish-crates.sh "$RUNNER_TEMP/crates"
+          zae-tunnel-grant
+          zae-tunnel-types zae-tunnel-core zae-tunnel-http
+          zae-tunnel-native zae-tunnel-broker zae-tunnel-wasm
+          zae-tunnel-agent zae-tunnel-client zae-tunnel-pairing
+          zae-tunnel zae-tunnel-python
+
   # The Python package's four wheels and its source distribution, to PyPI and no other
   # index, from the files the build made and checked. The release signs in as itself
   # (ADR 0010): PyPI trusts this workflow, not one it calls, in the environment `pypi`,
@@ -366,6 +403,7 @@ jobs:
         deploy,
         github-release,
         npm,
+        crates-io,
         pypi,
       ]
     uses: ./.github/workflows/handbook.yml
@@ -394,6 +432,7 @@ jobs:
         deploy,
         github-release,
         npm,
+        crates-io,
         pypi,
         handbook,
       ]
