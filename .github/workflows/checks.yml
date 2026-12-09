@@ -16,37 +16,26 @@ concurrency:
 permissions:
   contents: read
 
-# Each job runs on zeroae/ci-runner's runners while the repository variable
-# ZAE_CI_RUNNER is set, and on GitHub-hosted runners while it is unset: on Fargate
-# Spot, which has no Docker daemon, unless it says otherwise. The last label pins
-# the runner to its one job, and names the job by hand because `github.job` is
-# empty inside `runs-on`.
 jobs:
-  # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180).
-  # When they return, give them their own job so the Linux workers depend only on
-  # their producer and its archive digest.
+  # The workspace's tests on Linux, built once into an archive that the four workers run.
   rust:
+    name: rust (linux)
     outputs:
       digest: ${{ steps.pack.outputs.digest }}
       root: ${{ steps.pack.outputs.root }}
     env:
       # Smaller test binaries build faster. Backtraces keep file and line, but debuggers lose local variables.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [linux]
     defaults:
       run:
         shell: bash
-    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.os == 'linux'
-        run: scripts/check-toolset.sh git curl cc tar gzip sha256sum
+      - run: scripts/check-toolset.sh git curl cc tar gzip sha256sum
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
@@ -55,20 +44,16 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked
       # The npm package runs these crates as WebAssembly.
-      - if: matrix.os == 'linux'
-        run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
-      - if: matrix.os == 'linux'
-        run: scripts/ci/install-nextest.sh
-      - if: matrix.os == 'linux'
-        id: pack
+      - run: cargo build -p zae-tunnel-core -p zae-tunnel-http -p zae-tunnel-wasm --target wasm32-unknown-unknown --locked
+      - run: scripts/ci/install-nextest.sh
+      - id: pack
         run: |
           cargo nextest archive --workspace --locked --zstd-level 1 --archive-file rust-tests.tar.zst
           echo "digest=$(sha256sum rust-tests.tar.zst | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "root=$PWD" >> "$GITHUB_OUTPUT"
       # A retry of a worker needs the producer to run again: the archive is deleted once
       # the workers are done (rust-tests-archive), and expires after a day.
-      - if: matrix.os == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-tests
           path: rust-tests.tar.zst
@@ -78,16 +63,42 @@ jobs:
           if-no-files-found: error
       # These checks reuse the producer's target directory. On the measured warm run
       # they added nine seconds before the workers could start.
-      - if: matrix.os == 'linux'
-        run: cargo test --workspace --locked --doc
-      - if: matrix.os != 'linux'
-        run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --doc
       # An app whose people are signed in already leaves our sign-in out.
-      - if: matrix.os == 'linux'
-        run: cargo test -p zae-tunnel-client --no-default-features --locked
-      # It installs the agent for the runner's user. Linux has a job of its own.
-      - if: matrix.os != 'linux'
-        run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
+      - run: cargo test -p zae-tunnel-client --no-default-features --locked
+
+  # The workspace's tests on Windows and macOS, each built and run on a machine of its own
+  # kind: all but the broker's, which need AWS's emulator and are built on Linux alone. A
+  # job apart from Linux's, so that the Linux workers wait for their producer alone.
+  rust-windows-and-macos:
+    name: rust (${{ matrix.os }})
+    env:
+      # Smaller test binaries build faster. Backtraces keep file and line, but debuggers lose local variables.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, macos]
+    defaults:
+      run:
+        shell: bash
+    runs-on: ${{ format('{0}-latest', matrix.os) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/install-rust.sh
+      # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
+      # A pull request reads main's and saves none, so the caches stay few.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+      # It installs the agent for the runner's user: as a LaunchAgent on macOS, and as a
+      # value of the Run key on Windows. Linux has a job of its own.
+      - run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture
         env:
           ZAE_TUNNEL_TEST_INSTALL: 1
 
@@ -97,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-rust-tests-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,22 +138,8 @@ jobs:
           --extract-to . --extract-overwrite --partition "$PARTITION"
         env:
           PARTITION: hash:${{ matrix.shard }}/4
-          # Allow waiting tests to overlap on the two-vCPU worker.
+          # Allow waiting tests to overlap on the runner's four vCPUs.
           NEXTEST_TEST_THREADS: 8
-      # zeroae/ci-runner's functions/launcher.js allocates 8 GiB to a ci-cpu-2 task.
-      # The measured peak includes the tests, their emulators and the archive's page cache.
-      - name: Report worker peak memory
-        if: ${{ always() && vars.ZAE_CI_RUNNER }}
-        run: |
-          if [ -r /sys/fs/cgroup/memory.peak ]; then
-            peak=$(cat /sys/fs/cgroup/memory.peak)
-          elif [ -r /sys/fs/cgroup/memory/memory.max_usage_in_bytes ]; then
-            peak=$(cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes)
-          else
-            echo "Worker peak memory unavailable"
-            exit 0
-          fi
-          echo "Worker peak memory in bytes: $peak"
 
   # The workers' archive is about 0.7 GB, and the account's artifact storage has a quota,
   # which 65 archives kept for the default retention filled (#254). Once every worker is
@@ -167,11 +164,10 @@ jobs:
               gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             done
 
-  # The test needs a systemd user manager, which no runner's own container has: it runs
-  # in one whose first process is systemd, on the host's Docker, so on EC2 and not on
-  # Fargate.
+  # The test needs a systemd user manager: it runs in a container whose first process is
+  # systemd, on the runner's Docker, so that it installs the agent for nobody on the runner.
   agent-install-on-linux:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-agent-install-on-linux-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,12 +184,9 @@ jobs:
 
   # The native crate's tests of its files (`--features files`) on Windows, where its tests
   # of Windows are built: among them that a folder and what is in it are its user's alone
-  # (crates/zae-tunnel-native/src/files.rs). Only when the release calls these checks on its tag, so before anything is
-  # published (release.yml): this account cannot start a GitHub-hosted runner for a pull
-  # request (#180). When it can, drop the `if`, and every pull request runs it. It keeps
-  # no Rust cache, since a cache is saved on main alone, where it does not run.
+  # (crates/zae-tunnel-native/src/files.rs). On every pull request, and when the release
+  # calls these checks on its tag, so before anything is published (release.yml).
   native-on-windows:
-    if: ${{ startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -205,11 +198,16 @@ jobs:
           persist-credentials: false
       - run: scripts/check-toolset.sh git curl
       - run: scripts/install-rust.sh
+      # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
+      # A pull request reads main's and saves none, so the caches stay few.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p zae-tunnel-native --features files --locked
 
   # The Python package's tests, against the stand-in for a deployment and a device.
   python:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-python-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -228,7 +226,7 @@ jobs:
   # to a page that is not there and an anchor that is not there each fail it. The run
   # keeps the built site, for a reviewer to read the pages as a reader will.
   handbook:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-handbook-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -250,7 +248,7 @@ jobs:
   # a crate left unmaintained, fails it too, until .cargo/audit.toml accepts it with a
   # reason (docs/develop.md, "An advisory that does not apply").
   advisories:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-advisories-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -268,7 +266,7 @@ jobs:
   # file. pnpm-workspace.yaml accepts an advisory with a reason (docs/develop.md, "An
   # advisory that does not apply").
   npm-advisories:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-npm-advisories-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -281,7 +279,7 @@ jobs:
       - run: pnpm audit --audit-level low
 
   lint-and-packages:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -307,13 +305,12 @@ jobs:
       - run: pnpm --filter @zeroae/zae-tunnel exec playwright-core install --with-deps chromium-headless-shell
       - run: pnpm test
 
-  # A dry run of the release build (release-build.yml), on the platforms our runners
-  # have. Windows and macOS need GitHub-hosted runners, which this account cannot start
-  # for a pull request (#180): when they return, add their targets here. Not when the
-  # release calls these checks on its tag, since the release builds every target itself.
+  # A dry run of the release build (release-build.yml), for every platform the release
+  # builds. Not when the release calls these checks on its tag, since the release builds
+  # every target itself.
   release-build:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     uses: ./.github/workflows/release-build.yml
     with:
       call: dry-run
-      targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu"]'
+      targets: '["x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'

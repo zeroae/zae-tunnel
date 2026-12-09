@@ -926,8 +926,6 @@ test("the jobs that may write run only our own scripts, with what the first job 
       name: "proposal",
       path: "${{ runner.temp }}/proposal",
     });
-    // Never Spot, which AWS takes back.
-    assert.doesNotMatch(jobs[name]["runs-on"], /spot/);
     assert.equal(
       jobs[name].if,
       "needs.read.outputs.changed == 'true' && github.ref == 'refs/heads/main'",

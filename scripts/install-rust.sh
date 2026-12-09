@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the toolchain rust-toolchain.toml names, and rustup first where the
-# runner has none (zeroae/ci-runner's image).
+# runner has none.
 set -euo pipefail
 
 if ! command -v rustup >/dev/null; then

@@ -67,7 +67,7 @@ env:
 jobs:
   # The programs, built as the deploy's are: with no token and no secret.
   build:
-    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       # Before anything is built for a run that cannot be.
@@ -134,8 +134,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # Not a Spot one, which AWS may take back while the run's tunnel is up.
-    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-run-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ${{ (inputs.system || 'linux') != 'linux' && format('{0}-latest', inputs.system) || 'ubuntu-latest' }}
     # The browser example moves 100 MB each way, and installs Chromium first. The full
     # list's checks each take no longer than their own time (full.mjs), a run gives way to
     # another run's tunnel for a while first, and the teardown has its time after them. A

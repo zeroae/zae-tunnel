@@ -25,7 +25,7 @@ jobs:
   # Everything that runs a dependency's code to build, with no token and no secret.
   # As in checks.yml.
   build:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-build-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,9 +59,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # A runner of ours is launched for this one job and has no AWS role of its own.
-    # It is not a Spot one, which AWS may take back mid-deploy.
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate","ci-cpu-2","arm64","ci-job-{0}-{1}-deploy-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    # GitHub's runner is a fresh machine for this one job and has no AWS role of its own.
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: The role to deploy with is set
@@ -102,7 +101,7 @@ jobs:
     needs: deploy
     permissions:
       actions: write
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-examples-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:

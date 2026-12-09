@@ -3,15 +3,15 @@ name: Release build
 # What a release publishes, built with no token and no secret: the program and the
 # Python wheel for each platform (scripts/ci/release-program.sh), the two npm packages,
 # and the assembly of both deployments from the same build of the broker's Lambda. The
-# release calls it with every platform (release.yml), and every pull request with those
-# its runners have, as a dry run (checks.yml).
+# release calls it with every platform (release.yml), and every pull request does too,
+# as a dry run (checks.yml).
 on:
   workflow_call:
     inputs:
       call:
         description: >-
-          A name for this call, unique in its run, which names its artifacts and is in
-          its jobs' labels: two calls in one run would otherwise give two jobs one label.
+          A name for this call, unique in its run, which names its artifacts: two calls
+          in one run would otherwise give two artifacts one name.
         required: true
         type: string
       targets:
@@ -27,14 +27,14 @@ defaults:
     shell: bash
 
 jobs:
-  # Each platform on a machine of its kind, which builds for itself: Linux on our
-  # runners, x64 or arm64 as the target is, and Windows and macOS on GitHub's.
+  # Each platform on a GitHub runner of its kind, which builds for itself: Linux on x64
+  # or arm64 as the target is, Windows on x64 and macOS on arm64.
   program:
     strategy:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.targets) }}
-    runs-on: ${{ contains(matrix.target, 'windows') && 'windows-latest' || contains(matrix.target, 'apple') && 'macos-latest' || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","{3}","ci-job-{0}-{1}-program-{2}-{4}"]', github.run_id, github.run_attempt, strategy.job-index, startsWith(matrix.target, 'x86_64') && 'x64' || 'arm64', inputs.call)) || startsWith(matrix.target, 'x86_64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ contains(matrix.target, 'windows') && 'windows-latest' || contains(matrix.target, 'apple') && 'macos-latest' || startsWith(matrix.target, 'x86_64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +62,7 @@ jobs:
   # the release deploys the test deployment from it before its examples, and the real
   # one after them (release.yml). On arm64 Linux, whose compiler builds the Lambda's parts in C for itself.
   packages:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-packages-{2}-{3}"]', github.run_id, github.run_attempt, strategy.job-index, inputs.call)) || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

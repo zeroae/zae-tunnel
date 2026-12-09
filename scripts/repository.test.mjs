@@ -916,7 +916,6 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
   );
   assert.equal(defaults.run.shell, "bash");
   assert.deepEqual(Object.keys(jobs), ["build", "run"]);
-  assert.doesNotMatch(jobs.run["runs-on"], /spot/);
 });
 
 test("the examples' run builds with no token, and holds AWS's credentials only for what was built", () => {
@@ -1028,10 +1027,10 @@ test("the deploy holds what signing in to AWS needs and no more, and no stored k
   assert.doesNotMatch(text, /aws-(access|secret)/i);
   // The role's ARN holds the account's id, and only a secret is masked in the log.
   // A variable shows there before the sign-in masks anything.
-  const allowed = /\bsecrets\.AWS_DEPLOY_ROLE_ARN\b|\bvars\.ZAE_CI_RUNNER\b/g;
+  const allowed = /\bsecrets\.AWS_DEPLOY_ROLE_ARN\b/g;
   assert.deepEqual(
     new Set(text.match(allowed)),
-    new Set(["secrets.AWS_DEPLOY_ROLE_ARN", "vars.ZAE_CI_RUNNER"]),
+    new Set(["secrets.AWS_DEPLOY_ROLE_ARN"]),
   );
   // However else one is written: in brackets, with spaces or inherited.
   assert.doesNotMatch(text.replace(allowed, ""), /\b(secrets|vars)\b/i);
@@ -1081,14 +1080,12 @@ test("what the build hands to the deploy stays out of the checkout", () => {
   assert.equal(down.path, "${{ runner.temp }}/build");
 });
 
-test("one deploy runs at a time, and none is cancelled or cut off", () => {
-  const { concurrency, jobs } = deployTest();
+test("one deploy runs at a time, and none is cancelled", () => {
+  const { concurrency } = deployTest();
 
   assert.equal(concurrency["cancel-in-progress"], false);
   // One group, whatever the run.
   assert.match(concurrency.group, /^[a-z-]+$/);
-  // Never Spot, which AWS takes back.
-  assert.doesNotMatch(jobs.deploy["runs-on"], /spot/);
 });
 
 test("the deploy is of the test deployment only, by the CDK app's own CLI, from what was built", () => {
@@ -1160,11 +1157,8 @@ test("every pull request builds the handbook strictly and keeps the built site",
   assert.ok(handbook, "no job builds the handbook");
   assert.equal(handbook.if, undefined);
   assert.equal(handbook.permissions, undefined);
-  // On the runners the other checks use.
-  assert.match(
-    handbook["runs-on"],
-    /^\$\{\{ vars\.ZAE_CI_RUNNER && .*-handbook-.* \|\| 'ubuntu-latest' \}\}$/,
-  );
+  // On the runner the other Linux checks use.
+  assert.equal(handbook["runs-on"], "ubuntu-latest");
 
   const steps = handbook.steps;
   const build = steps.findIndex(
@@ -1562,24 +1556,11 @@ test("the release builds the program and the Python wheel for four platforms, an
     "${{ fromJSON(inputs.targets) }}",
   );
   assert.equal(program.strategy["fail-fast"], false);
-  for (const [target, machine] of [
-    ["x86_64-pc-windows-msvc", "'windows-latest'"],
-    ["aarch64-apple-darwin", "'macos-latest'"],
-  ]) {
-    const kind = target.split("-")[1] === "pc" ? "windows" : "apple";
-    assert.ok(
-      program["runs-on"].startsWith("${{ ") &&
-        program["runs-on"].includes(
-          `contains(matrix.target, '${kind}') && ${machine}`,
-        ),
-      target,
-    );
-  }
-  // Linux on our runners, x64 or arm64 as the target is, with the call in the job's
-  // label, since two calls in one run would otherwise give two jobs one label.
-  assert.match(
-    program["runs-on"],
-    /"\{3\}","ci-job-\{0\}-\{1\}-program-\{2\}-\{4\}"\]', github\.run_id, github\.run_attempt, strategy\.job-index, startsWith\(matrix\.target, 'x86_64'\) && 'x64' \|\| 'arm64', inputs\.call\)\)/,
+  assert.deepEqual(
+    PLATFORMS.map((target) =>
+      evaluate(program["runs-on"], { matrix: { target } }),
+    ),
+    ["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"],
   );
   const built = program.steps.find(({ run }) =>
     run?.startsWith("scripts/ci/release-program.sh"),
@@ -1604,10 +1585,7 @@ test("the release builds the program and the Python wheel for four platforms, an
   // The two npm packages, packed with the declared version, and the assembly of both
   // deployments from the same build of the broker's Lambda, on arm64 Linux, which builds
   // it for itself (packages/zae-tunnel-cdk/build-lambda.mjs).
-  assert.match(
-    packages["runs-on"],
-    /"arm64","ci-job-\{0\}-\{1\}-packages-\{2\}-\{3\}"\]'.*inputs\.call\)\)/,
-  );
+  assert.equal(packages["runs-on"], "ubuntu-24.04-arm");
   const runs = packages.steps.flatMap(({ run }) => run ?? []);
   const synth = runs.indexOf(
     "pnpm --filter ./infra run cdk synth zae-tunnel-real zae-tunnel-test --quiet",
@@ -1637,18 +1615,167 @@ test("the release builds the program and the Python wheel for four platforms, an
   ]);
 });
 
-test("every pull request runs a dry run of the release build, on the platforms its runners have", () => {
+// GitHub's standard runners, free for a public repository (#256): no self-hosted runner
+// takes a public repository's jobs, since a fork's pull request must never reach one.
+const GITHUB_RUNNERS = new Set([
+  "ubuntu-latest",
+  "ubuntu-24.04-arm",
+  "windows-latest",
+  "macos-latest",
+]);
+
+/**
+ * What a `${{ }}` expression comes to, or the text itself when it is not one: `matrix`,
+ * `inputs` and `vars` as the run has them. It reads GitHub's operators and literals, and
+ * its functions `contains`, `startsWith`, `format` and `fromJSON`.
+ */
+function evaluate(template, { matrix = {}, inputs = {}, vars = {} } = {}) {
+  const expression = /^\$\{\{\s*(.*?)\s*\}\}$/s.exec(template)?.[1];
+  if (expression === undefined) return template;
+  const js = expression.replace(
+    /'[^']*'|([=!])=|\b(matrix|inputs|vars|github|strategy)\.([\w-]+)/g,
+    (whole, operator, context, name) =>
+      operator
+        ? `${operator}==`
+        : context
+          ? `${context}[${JSON.stringify(name)}]`
+          : whole,
+  );
+  const text = (value) => String(value).toLowerCase();
+  const functions = {
+    contains: (within, part) =>
+      Array.isArray(within)
+        ? within.includes(part)
+        : text(within).includes(text(part)),
+    startsWith: (whole, start) => text(whole).startsWith(text(start)),
+    format: (shape, ...values) =>
+      shape.replace(/\{(\d+)\}/g, (_, at) => String(values[at])),
+    fromJSON: (json) => JSON.parse(json),
+  };
+  const github = { run_id: "1", run_attempt: "1" };
+  const strategy = { "job-index": 0 };
+  return new Function(
+    "matrix",
+    "inputs",
+    "vars",
+    "github",
+    "strategy",
+    ...Object.keys(functions),
+    `return (${js});`,
+  )(matrix, inputs, vars, github, strategy, ...Object.values(functions));
+}
+
+/** Every combination of the values that `axes` gives each of its names a list of. */
+const combinations = (axes) =>
+  Object.entries(axes).reduce(
+    (made, [name, values]) =>
+      made.flatMap((each) =>
+        values.map((value) => ({ ...each, [name]: value })),
+      ),
+    [{}],
+  );
+
+/**
+ * The runs a job of a workflow can have: each option of the workflow's inputs, or none
+ * given, as on a push or a schedule; each platform as the release build's targets; and
+ * each entry of the job's matrix.
+ */
+function runsOf(workflow, job) {
+  const declared = {
+    ...workflow.on?.workflow_dispatch?.inputs,
+    ...workflow.on?.workflow_call?.inputs,
+  };
+  const given = Object.fromEntries(
+    Object.entries(declared).flatMap(([name, { options }]) =>
+      name === "targets"
+        ? [[name, [JSON.stringify(PLATFORMS)]]]
+        : options
+          ? [[name, [...options, undefined]]]
+          : [],
+    ),
+  );
+  return combinations(given).flatMap((inputs) => {
+    const axes = Object.fromEntries(
+      Object.entries(job.strategy?.matrix ?? {}).map(([name, values]) => [
+        name,
+        typeof values === "string" ? evaluate(values, { inputs }) : values,
+      ]),
+    );
+    return combinations(axes).map((matrix) => ({ matrix, inputs }));
+  });
+}
+
+test("every job of every workflow runs on one of GitHub's standard runners, whatever the repository's variables say", () => {
+  const anyVariable = new Proxy({}, { get: () => "true" });
+  let judged = 0;
+  for (const file of workflows) {
+    const workflow = parse(read(`.github/workflows/${file}`));
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      // A call runs the called workflow's jobs, which are judged in their own file.
+      if (job.uses) continue;
+      for (const run of runsOf(workflow, job)) {
+        for (const vars of [{}, anyVariable]) {
+          const runner = evaluate(job["runs-on"], { ...run, vars });
+          assert.ok(
+            GITHUB_RUNNERS.has(runner),
+            `${file}: ${name} runs on ${JSON.stringify(runner)} in ${JSON.stringify(run)}`,
+          );
+          judged += 1;
+        }
+      }
+    }
+  }
+  assert.ok(judged > 0);
+});
+
+test("every pull request runs the workspace's tests on Windows and macOS, as rust (windows) and rust (macos), and the Linux workers wait for Linux's build alone", () => {
+  const { on, jobs } = parse(read(".github/workflows/checks.yml"));
+  assert.ok("pull_request" in on);
+  // What GitHub names a job's run: its name, or its id and its matrix entry.
+  const nameOf = (id, job, matrix) =>
+    job.name
+      ? job.name.replace(/\$\{\{.*?\}\}/g, (part) => evaluate(part, { matrix }))
+      : Object.keys(matrix).length
+        ? `${id} (${Object.values(matrix).join(", ")})`
+        : id;
+  const runs = Object.entries(jobs).flatMap(([id, job]) =>
+    job.uses ? [] : runsOf({}, job).map(({ matrix }) => ({ id, job, matrix })),
+  );
+  for (const system of ["windows", "macos"]) {
+    const name = `rust (${system})`;
+    const found = runs.filter(
+      (it) => nameOf(it.id, it.job, it.matrix) === name,
+    );
+    assert.equal(found.length, 1, `no single run of the checks is ${name}`);
+    const [{ job, matrix }] = found;
+    assert.equal(job.if, undefined, `a pull request does not start ${name}`);
+    assert.equal(evaluate(job["runs-on"], { matrix }), `${system}-latest`);
+    const steps = job.steps.filter(
+      (step) =>
+        step.if === undefined || evaluate(`\${{ ${step.if} }}`, { matrix }),
+    );
+    const runOf = (command) => steps.find(({ run }) => run === command);
+    assert.ok(runOf("cargo test --workspace --locked"), name);
+    // The agent's install, for the runner's user, as a LaunchAgent or the Run key.
+    const install = runOf(
+      "cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture",
+    );
+    assert.equal(install?.env?.ZAE_TUNNEL_TEST_INSTALL, 1, name);
+  }
+  // The workers run the archive that Linux's build makes, and wait for nothing else.
+  const producer = jobs[jobs["rust-tests"].needs];
+  assert.ok(producer, "the workers need no single job");
+  for (const run of runsOf({}, producer))
+    assert.equal(evaluate(producer["runs-on"], run), "ubuntu-latest");
+});
+
+test("every pull request runs a dry run of the release build, for every platform the release builds", () => {
   const checks = parse(read(".github/workflows/checks.yml"));
   assert.ok("pull_request" in checks.on);
   const dryRun = checks.jobs["release-build"];
   assert.equal(dryRun.uses, "./.github/workflows/release-build.yml");
   assert.equal(dryRun.with.call, "dry-run");
-  // Windows and macOS need GitHub-hosted runners, which this account cannot start for a
-  // pull request (#180). The release builds them.
-  assert.deepEqual(
-    JSON.parse(dryRun.with.targets),
-    PLATFORMS.filter((target) => target.includes("-linux-")),
-  );
+  assert.deepEqual(JSON.parse(dryRun.with.targets), PLATFORMS);
   // Whatever calls the build may hold no credential, as a pull request's checks do.
   const callers = callersOf("release-build.yml").map(
     (text) => parse(text).name,
@@ -1849,9 +1976,7 @@ test("the real deployment is deployed by a release and nothing else, from what t
   });
   // With an environment the job's token is not the one the role lets in.
   assert.equal(deploy.environment, undefined);
-  // Never Spot, which AWS takes back mid-deploy, and one deploy at a time, never cancelled.
-  assert.doesNotMatch(deploy["runs-on"], /spot/);
-  assert.match(deploy["runs-on"], /-deploy-\{2\}"\]'/);
+  // One deploy at a time, never cancelled.
   assert.deepEqual(deploy.concurrency, {
     group: "deploy-real",
     "cancel-in-progress": false,
@@ -1936,8 +2061,6 @@ test("before its examples, a release deploys to the test deployment the build it
     group: deployTest().concurrency.group,
     "cancel-in-progress": false,
   });
-  assert.doesNotMatch(ours["runs-on"], /spot/);
-  assert.match(ours["runs-on"], /-test-deployment-\{2\}"\]'/);
   assert.deepEqual(ours.permissions, {
     contents: "read",
     "id-token": "write",
@@ -2559,7 +2682,7 @@ test("a release's checks build no dry run beside the release's own build", () =>
   );
 });
 
-test("before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
+test("on every pull request and before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
   const { jobs } = parse(read(".github/workflows/checks.yml"));
   const job = jobs["native-on-windows"];
   assert.ok(
@@ -2573,8 +2696,7 @@ test("before a release, the native crate's tests of its files run on Windows, it
     runs.join("\n"),
   );
   // The release calls the checks on its tag, and publishes nothing before they pass
-  // (release.yml). A pull request does not start the job: this account cannot start a
-  // GitHub-hosted runner for one (#180).
+  // (release.yml).
   assert.equal(release().jobs.checks.uses, "./.github/workflows/checks.yml");
   assert.equal(
     job["continue-on-error"],
@@ -2584,17 +2706,8 @@ test("before a release, the native crate's tests of its files run on Windows, it
   for (const step of job.steps) {
     assert.equal(step["continue-on-error"], undefined, JSON.stringify(step));
   }
-  const [tag] = releaseCalls("201");
-  assert.equal(judge(job.if, tag), true);
-  const pullRequest = {
-    github: { ref: "refs/pull/1/merge", event_name: "pull_request" },
-  };
-  assert.equal(judge(job.if, pullRequest), false);
-});
-
-test("with no runner of ours, the packages job runs on arm64 Linux, which builds the broker's Lambda for itself", () => {
-  const { packages } = releaseBuild().jobs;
-  assert.match(packages["runs-on"], /\|\| 'ubuntu-24\.04-arm' \}\}$/);
+  // A pull request, a push to main and a release's tag each start it.
+  assert.equal(job.if, undefined);
 });
 
 test("the release builds the wheel from inside the repository, where rust-toolchain.toml names the toolchain", (t) => {
