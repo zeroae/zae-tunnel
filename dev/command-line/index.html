@@ -1,0 +1,1325 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/dev/command-line/">
+      
+      
+        <link rel="prev" href="../try/">
+      
+      
+        <link rel="next" href="../client/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Use the command line - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#use-the-command-line" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Use the command line
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../try/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sign-in-to-brokers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sign in to brokers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-tunnels-full-name" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A tunnel's full name
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#make-a-tunnel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Make a tunnel
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remove-a-tunnel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove a tunnel
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-devices-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A device's services
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A device&#39;s services">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#on-the-device" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On the device
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-device-allows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a device allows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#from-elsewhere" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From elsewhere
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#connect-to-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connect to services
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#saved-listeners-and-disconnect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saved listeners and disconnect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-agent-of-a-machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The agent of a machine
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plain-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plain access
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sign-in-to-brokers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sign in to brokers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-tunnels-full-name" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A tunnel's full name
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#make-a-tunnel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Make a tunnel
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remove-a-tunnel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove a tunnel
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-devices-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A device's services
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A device&#39;s services">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#on-the-device" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On the device
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-device-allows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a device allows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#from-elsewhere" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From elsewhere
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#connect-to-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connect to services
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#saved-listeners-and-disconnect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saved listeners and disconnect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-agent-of-a-machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The agent of a machine
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plain-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plain access
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="use-the-command-line">Use the command line<a class="headerlink" href="#use-the-command-line" title="Permanent link">&para;</a></h1>
+<p><code>zae-tunnel</code> is one program for both ends of a tunnel: the owner's machine, where you make tunnels and connect to them, and the device, where a tunnel is registered and its agent runs. This page takes the commands in the order you need them. <a href="../reference/cli/">Reference: commands</a> has every command and option in the words of the program's help, and <a href="../reference/config/">Reference: configuration</a> says where the program keeps things on a machine.</p>
+<h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
+<p>A release puts the program's binary, one for each platform it is built for, on its GitHub release at <a href="https://github.com/zeroae/zae-tunnel/releases">github.com/zeroae/zae-tunnel/releases</a>, which anyone can download from, in a browser or with GitHub's own <code>gh</code> signed in to any account. It is on no public registry yet (<a href="https://github.com/zeroae/zae-tunnel/issues/257">#257</a>). With <code>gh</code>:</p>
+<div class="highlight"><pre><span></span><code>gh<span class="w"> </span>release<span class="w"> </span>view<span class="w"> </span>--repo<span class="w"> </span>zeroae/zae-tunnel<span class="w">          </span><span class="c1"># the newest release, and the files it has</span>
+gh<span class="w"> </span>release<span class="w"> </span>download<span class="w"> </span>v0.1.0<span class="w"> </span>--repo<span class="w"> </span>zeroae/zae-tunnel<span class="w"> </span>--pattern<span class="w"> </span><span class="s1">'zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz'</span>
+tar<span class="w"> </span>-xzf<span class="w"> </span>zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+</code></pre></div>
+<p>Each platform has an archive of its own, named by the release's version and the platform's Rust target. It holds a folder of the same name, with the program and its licence:</p>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>File</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux on x86-64</td>
+<td><code>zae-tunnel-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz</code></td>
+</tr>
+<tr>
+<td>Linux on arm64</td>
+<td><code>zae-tunnel-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz</code></td>
+</tr>
+<tr>
+<td>macOS on arm64</td>
+<td><code>zae-tunnel-X.Y.Z-aarch64-apple-darwin.tar.gz</code></td>
+</tr>
+<tr>
+<td>Windows on x86-64</td>
+<td><code>zae-tunnel-X.Y.Z-x86_64-pc-windows-msvc.zip</code></td>
+</tr>
+</tbody>
+</table>
+<p>Put the program on your <code>PATH</code> as <code>zae-tunnel</code> (<code>zae-tunnel.exe</code> on Windows), and check it:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>--version
+</code></pre></div>
+<p>No release has been made yet (<a href="https://github.com/zeroae/zae-tunnel/issues/91">#91</a>). Until one is, build the program from a checkout, with the Rust toolchain that <code>rust-toolchain.toml</code> names:</p>
+<div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>--locked<span class="w"> </span>--path<span class="w"> </span>crates/zae-tunnel
+</code></pre></div>
+<p>The same program is installed at both ends. A device needs no AWS credentials and no sign-in; it needs to reach AWS's session service and its broker over HTTPS.</p>
+<h2 id="sign-in-to-brokers">Sign in to brokers<a class="headerlink" href="#sign-in-to-brokers" title="Permanent link">&para;</a></h2>
+<p>A broker is the part of a deployment that signs people in and grants sessions. It is named by its host, as <code>tunnel.example.com</code>, or by its URL, <code>https://tunnel.example.com</code>: the two name the same broker.</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>tunnel.example.com
+</code></pre></div>
+<p><code>auth login</code> opens the broker's sign-in page in your browser, and prints the address it opens, so that a browser that does not open can be given it by hand. The sign-in is kept on this machine until you sign out.</p>
+<p>You can be signed in to several brokers at once, as one at work and one at home. The first broker you sign in to on a machine is the <strong>default broker</strong>, and so is one you sign in to while there is no default. <code>auth switch</code> makes another the default, and <code>auth whoami</code> lists every broker of the machine, who is signed in to each, and which is the default. It renews each sign-in to say whether it still works, and asks nothing.</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>home.example.net<span class="w">    </span><span class="c1"># a second broker; the first stays the default</span>
+zae-tunnel<span class="w"> </span>auth<span class="w"> </span>whoami
+zae-tunnel<span class="w"> </span>auth<span class="w"> </span>switch<span class="w"> </span>home.example.net<span class="w">   </span><span class="c1"># now the default</span>
+</code></pre></div>
+<p><code>auth login</code> with no broker signs in again to the default broker. <code>auth logout</code> signs out of the default broker, <code>auth logout home.example.net</code> out of that one, and <code>auth logout --all</code> out of every one. It revokes the sign-in and opens the sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. Signing out of the default broker leaves no default: while you are signed in to another, <code>auth login</code> and <code>auth logout</code> with no broker fail and name the brokers left, until <code>auth switch</code> or your next sign-in sets one.</p>
+<h2 id="a-tunnels-full-name">A tunnel's full name<a class="headerlink" href="#a-tunnels-full-name" title="Permanent link">&para;</a></h2>
+<p>A tunnel is named <code>[BROKER/]TUNNEL</code>. Its <strong>full name</strong> is its broker's host and its name, as <code>tunnel.example.com/desk</code>. A bare name, as <code>desk</code>, is the default broker's: with <code>tunnel.example.com</code> the default, <code>zae-tunnel show desk</code> and <code>zae-tunnel show tunnel.example.com/desk</code> are the same command. Type the full name for a tunnel of any other broker.</p>
+<p>On a machine that nobody is signed in on, as a device often is, a bare name is the one tunnel of that name registered there. Where a bare name is not one tunnel, the error gives the full names to choose from.</p>
+<p>Where two tunnels of one full name are registered on one machine, as two people's, or one deleted elsewhere beside a new one of its name, each is named with the start of its id after it, as <code>tunnel.example.com/desk@3f2a91c0</code>. <code>list</code> and the error for the name alone give each in that form.</p>
+<p>A tunnel's name is up to 63 lower case letters and digits, with single hyphens between them, and so is a service's.</p>
+<h2 id="make-a-tunnel">Make a tunnel<a class="headerlink" href="#make-a-tunnel" title="Permanent link">&para;</a></h2>
+<p>An owner makes a tunnel at a broker, and a device registers it with a one-use <strong>registration code</strong>. There are two ways, by where you are.</p>
+<p><strong>With a code</strong>, when you make the tunnel on one machine and register it on another. On your own machine, signed in:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>create<span class="w"> </span>tunnel.example.com/desk
+</code></pre></div>
+<p>It prints the code alone on its standard output, and on its standard error the tunnel's full name and how long the code holds. The code is a secret while it holds: carry it to the device as you would a password. On the device, which needs no sign-in:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>create
+</code></pre></div>
+<p><code>create</code> with no name asks for the code, and does not show it as it is pasted. Where its standard input is no terminal, its first line is the code, as in <code>zae-tunnel create &lt; code.txt</code>. It takes the code as no argument, since a process's arguments are shown to every other user of the machine. The code names the tunnel and its broker, so the device chooses neither.</p>
+<p><strong>With <code>--here</code></strong>, when you are signed in on the device itself:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>create<span class="w"> </span>tunnel.example.com/desk<span class="w"> </span>--here
+</code></pre></div>
+<p>It makes the tunnel and registers it on this machine in the same run, and the code is never shown. Where registering fails after the tunnel was made, it says so and gives the <code>delete</code> that removes it.</p>
+<p>Either way, the tunnel is served once the agent of the device runs: see <a href="#the-agent-of-a-machine">The agent of a machine</a>. <code>zae-tunnel list</code> lists your tunnels at every broker you are signed in to, and those registered on this machine, and says whether each device is online; <code>zae-tunnel show desk</code> gives one tunnel in full.</p>
+<h2 id="remove-a-tunnel">Remove a tunnel<a class="headerlink" href="#remove-a-tunnel" title="Permanent link">&para;</a></h2>
+<p><code>delete</code> removes a tunnel from either end, and says which it did.</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>delete<span class="w"> </span>tunnel.example.com/desk
+</code></pre></div>
+<p><strong>On the device it is registered on</strong>, it tells the tunnel's broker with the device's own key, which needs no sign-in, and then removes the tunnel's keys from the machine. The agent that runs there stops serving it within seconds. Where the broker does not answer, the tunnel is kept, and a second run, or <code>delete</code> on another machine where you are signed in, finishes.</p>
+<p><strong>Anywhere else</strong>, it asks the tunnel's broker, as you. The tunnel's sessions end at once, its device can serve it no more and stops, and its name is free. A tunnel whose code no device has used is removed with its code.</p>
+<p>Either way the broker ends the tunnel's sessions and frees its name.</p>
+<h2 id="a-devices-services">A device's services<a class="headerlink" href="#a-devices-services" title="Permanent link">&para;</a></h2>
+<p>A <strong>service</strong> is what a tunnel leads to: a name, and a target on the device's side, which is a port of the device, as <code>8080</code>, or a host and a port, as <code>localhost:3000</code>, <code>192.168.1.10:22</code> or <code>[::1]:8080</code>. A tunnel has at most 64. The device's own list of a tunnel's services is the one the tunnel is served by.</p>
+<h3 id="on-the-device">On the device<a class="headerlink" href="#on-the-device" title="Permanent link">&para;</a></h3>
+<p>On the device the tunnel is registered on, the <code>service</code> commands change the tunnel at once, with no sign-in:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>service<span class="w"> </span>add<span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span><span class="m">8080</span><span class="w">        </span><span class="c1"># a new service</span>
+zae-tunnel<span class="w"> </span>service<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span><span class="m">3000</span><span class="w">        </span><span class="c1"># another target for it</span>
+zae-tunnel<span class="w"> </span>service<span class="w"> </span>remove<span class="w"> </span>desk<span class="w"> </span>web
+zae-tunnel<span class="w"> </span>show<span class="w"> </span>desk<span class="w">                        </span><span class="c1"># its services, and each one's plain access</span>
+</code></pre></div>
+<p>Each says that it changed the tunnel on this machine, by its full name, and whether an agent runs there to take the change up within seconds. <code>add</code> refuses a name that the tunnel has, and <code>set</code> one that it has not.</p>
+<h3 id="what-a-device-allows">What a device allows<a class="headerlink" href="#what-a-device-allows" title="Permanent link">&para;</a></h3>
+<p>From another machine an owner can add a service only to a target that someone at the device allowed. The list of those targets is empty until a person at the device allows one, and is changed on the device alone:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>service<span class="w"> </span>allow<span class="w"> </span>desk<span class="w"> </span><span class="m">22</span><span class="w">            </span><span class="c1"># the owner may add a service to port 22 from elsewhere</span>
+zae-tunnel<span class="w"> </span>service<span class="w"> </span>disallow<span class="w"> </span>desk<span class="w"> </span><span class="m">22</span><span class="w">         </span><span class="c1"># and no longer</span>
+</code></pre></div>
+<p><code>disallow</code> also removes the services that were added from elsewhere and lead to that target, and the agent stops serving them at its next look. A service that was set on the device stays. <code>zae-tunnel show desk</code> on the device gives the list.</p>
+<h3 id="from-elsewhere">From elsewhere<a class="headerlink" href="#from-elsewhere" title="Permanent link">&para;</a></h3>
+<p>On any other machine, the same commands ask the tunnel's broker for the change, as you, and <strong>the device decides</strong>. It adds a service only to a target that it allows, changes one only to such a target, and changes or removes only a service that was added from elsewhere: what was set on the device is the device's alone to change or remove. Each command waits up to 30 seconds for the device's answer, and gives one of three.</p>
+<p>The device took it:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>service<span class="w"> </span>add<span class="w"> </span>tunnel.example.com/desk<span class="w"> </span>ssh<span class="w"> </span><span class="m">22</span>
+<span class="go">Asked tunnel.example.com to add ssh to tunnel.example.com/desk, to 127.0.0.1:22, and its device took it.</span>
+</code></pre></div>
+<p>The device refused it, and why, with what to run at the device where there is something to run. The command fails:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>service<span class="w"> </span>add<span class="w"> </span>tunnel.example.com/desk<span class="w"> </span>db<span class="w"> </span><span class="m">5432</span>
+<span class="go">Asked tunnel.example.com to add db to tunnel.example.com/desk, to 127.0.0.1:5432, and its device refused it: 127.0.0.1:5432 is not a target that the device allows to be added from elsewhere</span>
+<span class="go">To allow it, at the device: zae-tunnel service allow tunnel.example.com/desk 127.0.0.1:5432</span>
+</code></pre></div>
+<p>The device has not answered, as while it is offline. The change is kept, and the device takes it up when it is next online:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>service<span class="w"> </span><span class="nb">set</span><span class="w"> </span>tunnel.example.com/desk<span class="w"> </span>app<span class="w"> </span><span class="m">3000</span>
+<span class="go">Asked tunnel.example.com to change app of tunnel.example.com/desk to 127.0.0.1:3000. Its device has not answered: it takes it up when it is next online, and zae-tunnel show tunnel.example.com/desk says what it answered.</span>
+</code></pre></div>
+<p><code>zae-tunnel show</code> gives each change you asked from elsewhere, the earliest first, with what the device answered: taken, refused and why, or not answered yet.</p>
+<p>A device may refuse a change for these reasons, each in its own words after "its device refused it:":</p>
+<table>
+<thead>
+<tr>
+<th>The device refuses</th>
+<th>When</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A target that it does not allow</td>
+<td><code>add</code> or <code>set</code> to a target that nobody at the device allowed</td>
+<td>At the device, <code>zae-tunnel service allow</code>, as the answer says</td>
+</tr>
+<tr>
+<td>A name that the tunnel has</td>
+<td><code>add</code> of a service the tunnel has already: set on the device, or added from elsewhere to another target (the same name to the same target, added from elsewhere, is taken)</td>
+<td><code>set</code> it, or pick another name</td>
+</tr>
+<tr>
+<td>A service that the tunnel has not</td>
+<td><code>set</code> or <code>remove</code> of a name the tunnel has no service of</td>
+<td>For <code>set</code>, <code>add</code> it, as the answer says</td>
+</tr>
+<tr>
+<td>A service that was set on the device</td>
+<td><code>set</code> or <code>remove</code> of a service that someone at the device set</td>
+<td>At the device, <code>zae-tunnel service set</code> or <code>service remove</code>, as the answer says</td>
+</tr>
+<tr>
+<td>A change of a service with plain access</td>
+<td><code>set</code> to another target of a service that the device turned plain access on for</td>
+<td>At the device</td>
+</tr>
+<tr>
+<td>A tunnel that is full</td>
+<td><code>add</code> to a tunnel that has 64 services</td>
+<td>Remove one first</td>
+</tr>
+</tbody>
+</table>
+<p>Plain access is never set from elsewhere: <code>--plain-access</code> on another machine is refused before the broker is asked, and the error gives the command to run at the device.</p>
+<h2 id="connect-to-services">Connect to services<a class="headerlink" href="#connect-to-services" title="Permanent link">&para;</a></h2>
+<p><code>connect</code> opens a port of this machine for each service named, or for every service of the tunnel, all in one session, until it is stopped:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>connect<span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span>ssh:2222
+<span class="go">127.0.0.1:40123  web</span>
+<span class="go">127.0.0.1:2222  ssh</span>
+</code></pre></div>
+<p>It prints a line for each port, the address and then its service. Each port is at <code>127.0.0.1</code>, and the system picks it unless it is named, as <code>ssh:2222</code>. Point a program at the port: <code>ssh -p 2222 127.0.0.1</code>, or <code>http://127.0.0.1:40123/</code> in a browser. A service that the tunnel has not fails before anything listens, and the error names those it has.</p>
+<p><strong>Any program on this machine can use a listener's port, whoever runs it, and reaches the app on the tunnel's device as you.</strong> On a machine you share, open a listener only where everyone who can run a program there may reach the app. <code>--address</code> listens at another address for all of them; at any but a loopback address, whoever reaches this machine over the network can use the ports too.</p>
+<p>The session starts at the first connection to any of the ports, and is kept until the command is stopped, through a network that drops for a while or a machine that sleeps. What ends a connection is printed on the standard error, by its error's name (<a href="../reference/errors/">Reference: errors</a>). <code>--rate-cap BYTES</code> is the most bytes a second that it sends to the device, over all of the ports together.</p>
+<h2 id="saved-listeners-and-disconnect">Saved listeners and <code>disconnect</code><a class="headerlink" href="#saved-listeners-and-disconnect" title="Permanent link">&para;</a></h2>
+<p>With <code>--save</code>, <code>connect</code> saves a listener for each service in place of opening it, and returns. The agent of this machine opens the saved listeners whenever it runs, so they come back after a restart. Each service is named with a port of its own:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>connect<span class="w"> </span>desk<span class="w"> </span>web:8080<span class="w"> </span>ssh:2222<span class="w"> </span>--save
+zae-tunnel<span class="w"> </span>disconnect<span class="w"> </span>desk<span class="w"> </span>ssh<span class="w">               </span><span class="c1"># forget the listener of ssh</span>
+zae-tunnel<span class="w"> </span>disconnect<span class="w"> </span>desk<span class="w">                   </span><span class="c1"># forget every one of desk's</span>
+</code></pre></div>
+<p>The agent opens a saved listener within seconds of its saving, as whoever is signed in to the tunnel's broker on this machine; <code>connect --save</code> says so when no agent runs. A saved listener holds no session while nobody uses it: its session starts at its first connection, and ends after 30 minutes with no stream, while its port stays open for the next. <code>--address</code> and <code>--rate-cap</code> are saved with it, and a service saved again has its listener moved. What was said of a listener's port above holds for a saved one: any program on this machine can use it.</p>
+<p>Where the broker has no working sign-in on this machine, as after <code>auth logout</code>, the agent keeps the listener's port closed, and the agent and <code>agent status</code> say "sign-in needed" for it, with the command that signs in again. It opens at the agent's first look after the sign-in, with no restart.</p>
+<p><code>disconnect</code> forgets the saved listeners of the services named, or every one of the tunnel's, and the agent closes their ports within seconds. <code>list</code> marks each service with a saved listener here, and <code>show</code> gives the listener's address.</p>
+<h2 id="the-agent-of-a-machine">The agent of a machine<a class="headerlink" href="#the-agent-of-a-machine" title="Permanent link">&para;</a></h2>
+<p>One agent serves both ends of a machine: the tunnels registered on it, and its saved listeners.</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>agent<span class="w"> </span>run<span class="w">          </span><span class="c1"># in the foreground, until stopped</span>
+zae-tunnel<span class="w"> </span>agent<span class="w"> </span>install<span class="w">      </span><span class="c1"># now, and whenever you log in</span>
+zae-tunnel<span class="w"> </span>agent<span class="w"> </span>status
+zae-tunnel<span class="w"> </span>agent<span class="w"> </span>uninstall
+</code></pre></div>
+<p><code>agent run</code> runs every tunnel registered on this machine, and each that is registered meanwhile, and opens each saved listener. With nothing to serve, it waits. It prints a line for what happens to each tunnel and listener.</p>
+<p><code>agent install</code> starts the agent now and whenever you log in, by the system's own mechanism for one person, with no administrator: a unit of your systemd manager on Linux, a LaunchAgent on macOS, a value of your Run key on Windows. It says what it set and where the agent's log is. It starts the program from where it is now: after you move the program, or put another release in its place, run <code>agent uninstall</code>, and <code>agent install</code> again. <a href="../reference/config/#what-the-agent-installs">Reference: configuration</a> has what it sets on each system.</p>
+<p><code>agent status</code> says whether the agent runs and whether it is installed, the most it sends, each tunnel registered here by its full name with its services, and each saved listener with whether it listens. Of an agent that runs, these are what it serves as it found them at its last look; of none, they are what this machine's files say, which an agent serves when it runs. It asks the agent nothing.</p>
+<p>The agent sends as fast as it can unless a person at the device sets a rate cap: the most bytes a second that it sends in each session, over all of the session's connections together. The agent that runs takes it up within seconds, in its open sessions too.</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>agent<span class="w"> </span><span class="nb">set</span><span class="w"> </span>--rate-cap<span class="w"> </span><span class="m">1000000</span>
+zae-tunnel<span class="w"> </span>agent<span class="w"> </span><span class="nb">set</span><span class="w"> </span>--rate-cap<span class="w"> </span>off
+</code></pre></div>
+<h2 id="plain-access">Plain access<a class="headerlink" href="#plain-access" title="Permanent link">&para;</a></h2>
+<p>A <strong>plain session</strong> is one with no tunnel layer, as AWS's own client opens it, with <code>aws ssm start-session</code>. A device closes every plain session unless a person at it turns plain access on for a service, at the device alone:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>service<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span>--plain-access<span class="w"> </span>on
+zae-tunnel<span class="w"> </span>service<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span>--plain-access<span class="w"> </span>off
+</code></pre></div>
+<p><strong>Plain access skips the encryption and the grant.</strong> While it is on for a service, AWS can read and alter what a plain session carries to it, and whoever your AWS account lets start a session to this machine reaches its target, with no grant from the broker. Turn it on only where everyone your AWS account lets start a session to this machine may reach that target, and what it carries may be read by AWS.</p>
+<p>It is off until you turn it on, and off again for a service that is removed. Nothing else turns it on: the broker has no way to, and no change from elsewhere sets it. The broker learns of it only from your device's answer to a change from elsewhere: the device refuses another target for a service that has plain access, as <a href="#from-elsewhere">From elsewhere</a> lists, and the broker keeps that answer, which names the service, for <code>zae-tunnel show</code> to give. Turned off, it ends the plain sessions that it let in. A session that the deployment's own session document starts leads to the one service with plain access; where several have it, a session names one by its target, as in AWS's documents <code>AWS-StartPortForwardingSession</code> and <code>AWS-StartPortForwardingSessionToRemoteHost</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../try/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Your first tunnel">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Your first tunnel
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../client/" class="md-footer__link md-footer__link--next" aria-label="Next: Write a client">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Write a client
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>

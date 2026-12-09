@@ -1,0 +1,1237 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/dev/try/">
+      
+      
+        <link rel="prev" href="..">
+      
+      
+        <link rel="next" href="../command-line/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Your first tunnel - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#your-first-tunnel" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Your first tunnel
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you need
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-a-registration-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a registration works
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#before-you-start-the-program" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before you start: the program
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-deploy-a-broker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Deploy a broker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-sign-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Sign in
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-make-a-tunnel-and-get-its-registration-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Make a tunnel and get its registration code
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-register-it-on-a-device" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Register it on a device
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-add-a-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Add a service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-connect-from-the-command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Connect from the command line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-remove-what-you-made" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Remove what you made
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../command-line/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you need
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-a-registration-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a registration works
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#before-you-start-the-program" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before you start: the program
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-deploy-a-broker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Deploy a broker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-sign-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Sign in
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-make-a-tunnel-and-get-its-registration-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Make a tunnel and get its registration code
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-register-it-on-a-device" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Register it on a device
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-add-a-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Add a service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-connect-from-the-command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Connect from the command line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-remove-what-you-made" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Remove what you made
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="your-first-tunnel">Your first tunnel<a class="headerlink" href="#your-first-tunnel" title="Permanent link">&para;</a></h1>
+<p>This page takes you from nothing to a working tunnel in your own AWS account, and then removes everything it made. You deploy a broker, sign in to it, make a tunnel named <code>desk</code> and register it on a device, give it a service that leads to a small web server on the device, and fetch a file from that server through the tunnel from the command line.</p>
+<p>One machine can be both ends: your own machine, where you sign in and connect, and the device, where the tunnel is registered and its agent runs. Where a step says <strong>on the device</strong>, run it on the machine the tunnel is to be registered on, which may be the one you are at. Keep a few terminals open on it: the agent, the web server and <code>connect</code> each run until you stop them.</p>
+<p>The deployment costs about $1 a month while it stands, for its signing key, and each session that starts costs $0.05; this walk starts one or two (<a href="../operate/#what-it-costs">What it costs</a>).</p>
+<h2 id="what-you-need">What you need<a class="headerlink" href="#what-you-need" title="Permanent link">&para;</a></h2>
+<ul>
+<li>An AWS account and a region in it where you may deploy with CDK, and AWS's command line, <code>aws</code>, signed in to that account.</li>
+<li>Node 22.18 or later, with <code>npm</code>, for the CDK app, which is written in TypeScript and run by Node as it is.</li>
+<li>A checkout of the repository, with <code>git</code>, the Rust toolchain by <code>rustup</code>, and, anywhere but on arm64 Linux, <code>clang</code>. No release has been made yet, so the program and the construct are built from the checkout.</li>
+<li>A browser on your own machine, for signing in. The device needs no browser and no sign-in.</li>
+<li><code>python3</code> on the device, for the web server, and <code>curl</code> on your own machine.</li>
+</ul>
+<h2 id="how-a-registration-works">How a registration works<a class="headerlink" href="#how-a-registration-works" title="Permanent link">&para;</a></h2>
+<p><img alt="A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online." src="../assets/diagrams/registration.svg#gh-light-mode-only" /><img alt="A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online." src="../assets/diagrams/registration-dark.svg#gh-dark-mode-only" /></p>
+<p>The owner makes a tunnel at the broker, signed in, and gets a <strong>registration code</strong> for it: a one-use code that registers that tunnel on a device and signs nobody in. The code is what lets the device in, so the device needs no AWS credentials and no sign-in of its own, and the owner never gives it either. It is a secret while it holds, 10 minutes by default: carry it to the device as you would a password. Once the device is registered, its agent runs the tunnel, and a client reaches the tunnel's services through AWS's session service.</p>
+<h2 id="before-you-start-the-program">Before you start: the program<a class="headerlink" href="#before-you-start-the-program" title="Permanent link">&para;</a></h2>
+<p>Get a checkout, and work from its root until the deployment is up:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/zeroae/zae-tunnel
+<span class="nb">cd</span><span class="w"> </span>zae-tunnel
+</code></pre></div>
+<p>Install the program as <a href="../command-line/#install">Use the command line</a> says, on your own machine and on the device: until a release is made, it is built from a checkout, so a device that is another machine takes a checkout of its own, as above. Then check it on each:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>--version
+</code></pre></div>
+<p><strong>If it fails:</strong> <code>cargo</code> takes the toolchain that <code>rust-toolchain.toml</code> names, and installs it the first time; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find <code>zae-tunnel</code> afterwards needs <code>~/.cargo/bin</code> on its <code>PATH</code>.</p>
+<h2 id="1-deploy-a-broker">1. Deploy a broker<a class="headerlink" href="#1-deploy-a-broker" title="Permanent link">&para;</a></h2>
+<p>A deployment is made by the CDK construct <code>Broker</code>, in a CDK app of your own. No release has published the construct yet, so pack it from the checkout into the folder of your app, <code>~/zae-tunnel-try</code> here:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>pnpm@12.25.1<span class="w"> </span>install<span class="w"> </span>--frozen-lockfile
+mkdir<span class="w"> </span>~/zae-tunnel-try
+npx<span class="w"> </span>pnpm@12.25.1<span class="w"> </span>--filter<span class="w"> </span>@zeroae/zae-tunnel-cdk<span class="w"> </span>pack<span class="w"> </span>--pack-destination<span class="w"> </span>~/zae-tunnel-try
+</code></pre></div>
+<p>Packing builds the broker's Lambda, which takes a minute or more the first time, and writes <code>zeroae-zae-tunnel-cdk-0.1.0.tgz</code>: the version in its name is the one the root <code>Cargo.toml</code> declares. Then make the app beside it, with the construct, the two libraries it is built on, and CDK's command line:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>~/zae-tunnel-try
+npm<span class="w"> </span>init<span class="w"> </span>-y
+npm<span class="w"> </span>pkg<span class="w"> </span><span class="nb">set</span><span class="w"> </span><span class="nv">type</span><span class="o">=</span>module
+npm<span class="w"> </span>install<span class="w"> </span>./zeroae-zae-tunnel-cdk-0.1.0.tgz<span class="w"> </span>aws-cdk-lib<span class="w"> </span>constructs<span class="w"> </span>aws-cdk
+<span class="nb">echo</span><span class="w"> </span><span class="s1">'{ "app": "node app.ts" }'</span><span class="w"> </span>&gt;<span class="w"> </span>cdk.json
+</code></pre></div>
+<p>Write the app as <code>app.ts</code> in that folder, with your region in place of <code>us-east-1</code>:</p>
+<div class="highlight"><span class="filename">examples/cdk/try.ts</span><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">Broker</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@zeroae/zae-tunnel-cdk"</span><span class="p">;</span>
+<span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">App</span><span class="p">,</span><span class="w"> </span><span class="nx">CfnOutput</span><span class="p">,</span><span class="w"> </span><span class="nx">Stack</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"aws-cdk-lib"</span><span class="p">;</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">app</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">App</span><span class="p">();</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">stack</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Stack</span><span class="p">(</span><span class="nx">app</span><span class="p">,</span><span class="w"> </span><span class="s2">"zae-tunnel-try"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">region</span><span class="o">:</span><span class="w"> </span><span class="s2">"us-east-1"</span><span class="w"> </span><span class="p">},</span>
+<span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">broker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Broker</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"try"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">disposable</span><span class="o">:</span><span class="w"> </span><span class="kt">true</span><span class="w"> </span><span class="p">});</span>
+<span class="ow">new</span><span class="w"> </span><span class="nx">CfnOutput</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"BrokerUrl"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">broker.url</span><span class="w"> </span><span class="p">});</span>
+</code></pre></div>
+<p><code>try</code> is the deployment's id: it is in the name of everything the construct creates, <code>zae-tunnel-try</code>. <a href="../reference/construct/#disposable"><code>disposable: true</code></a> lets the last step delete all of it; a deployment you keep leaves it out, so that its tunnels and people outlive a stack deleted by mistake. Where your account lets you create an IAM role only with a name of a certain form, or only with a permissions boundary, add the three settings that <a href="../operate/#iam-names-and-the-permissions-boundary">IAM names and the permissions boundary</a> gives.</p>
+<p>Deploy it. An account and region need CDK's own stack, <code>CDKToolkit</code>, before their first CDK deploy. Ask whether it is there, with your region in place of <code>us-east-1</code>:</p>
+<div class="highlight"><pre><span></span><code>aws<span class="w"> </span>cloudformation<span class="w"> </span>describe-stacks<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--stack-name<span class="w"> </span>CDKToolkit<span class="w"> </span>--query<span class="w"> </span><span class="s2">"Stacks[0].StackStatus"</span><span class="w"> </span>--output<span class="w"> </span>text
+</code></pre></div>
+<p>Where it says that the stack does not exist, make it with <code>npx cdk bootstrap</code>. Where the stack is there, leave it: <code>cdk bootstrap</code> would update it to the newest version that <code>cdk</code> knows, and in an account that limits IAM the update is refused (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md">measured on 2026-12-07</a>). Then deploy:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>cdk<span class="w"> </span>deploy<span class="w"> </span>zae-tunnel-try
+</code></pre></div>
+<p><code>cdk deploy</code> lists the IAM changes and asks you to confirm them. When it is done, it prints the broker's URL, as here:</p>
+<div class="highlight"><pre><span></span><code>Outputs:
+zae-tunnel-try.BrokerUrl = https://abcde12345.execute-api.us-east-1.amazonaws.com
+</code></pre></div>
+<p>That URL is the one value you give the program. The steps below call it <code>&lt;the broker's URL&gt;</code>, and its host, <code>abcde12345.execute-api.us-east-1.amazonaws.com</code> here, begins the full name of each of its tunnels.</p>
+<p><strong>If it fails:</strong></p>
+<ul>
+<li><code>pnpm</code> stops before it builds: run it from the checkout's root. A build of the Lambda that stops on <code>clang</code> needs it installed.</li>
+<li><code>cdk</code> says that the environment has not been bootstrapped: run <code>npx cdk bootstrap</code>, in the same account and region.</li>
+<li><code>cdk bootstrap</code> was refused, and <code>CDKToolkit</code> is left as <code>UPDATE_ROLLBACK_FAILED</code>: finish its rollback, which leaves the resource it names as it was, with your region in place of <code>us-east-1</code>, as <code>aws cloudformation continue-update-rollback --region us-east-1 --stack-name CDKToolkit --resources-to-skip &lt;the resource it names&gt;</code>. The stack is then as it was before, and <code>cdk deploy</code> uses it.</li>
+<li><code>cdk</code> cannot find credentials, or they have expired: sign in to AWS again, as you do for <code>aws</code>.</li>
+<li>CloudFormation refuses to create a role: your account limits IAM; set the names and the boundary as above.</li>
+<li>CloudFormation says that a resource named <code>zae-tunnel-try</code> exists: another deployment of the id <code>try</code> is in the account and region. Pick another id in <code>app.ts</code>.</li>
+<li>When the first deploy fails, delete the stack with <code>npx cdk destroy zae-tunnel-try</code> and deploy again.</li>
+</ul>
+<h2 id="2-sign-in">2. Sign in<a class="headerlink" href="#2-sign-in" title="Permanent link">&para;</a></h2>
+<p>Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of <code>us-east-1</code>:</p>
+<div class="highlight"><pre><span></span><code>aws<span class="w"> </span>cognito-idp<span class="w"> </span>list-user-pools<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--max-results<span class="w"> </span><span class="m">60</span><span class="w"> </span>--query<span class="w"> </span><span class="s2">"UserPools[?Name=='zae-tunnel-try'].Id"</span><span class="w"> </span>--output<span class="w"> </span>text
+aws<span class="w"> </span>cognito-idp<span class="w"> </span>admin-create-user<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--user-pool-id<span class="w"> </span>&lt;the<span class="w"> </span>pool<span class="err">'</span>s<span class="w"> </span>id&gt;<span class="w"> </span>--username<span class="w"> </span>&lt;your<span class="w"> </span>email<span class="w"> </span>address&gt;<span class="w"> </span>--user-attributes<span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email,Value<span class="o">=</span>&lt;your<span class="w"> </span>email<span class="w"> </span>address&gt;<span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email_verified,Value<span class="o">=</span><span class="nb">true</span><span class="w"> </span>--desired-delivery-mediums<span class="w"> </span>EMAIL
+</code></pre></div>
+<p>Cognito emails you a temporary password. Then sign in, on your own machine:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>&lt;the<span class="w"> </span>broker<span class="err">'</span>s<span class="w"> </span>URL&gt;
+</code></pre></div>
+<p>It opens the broker's sign-in page in your browser. Sign in with your email address and the temporary password, and choose a password of your own. The command says that you are signed in, and that this broker is your <strong>default broker</strong>, so a tunnel's name alone, as <code>desk</code>, is one of this broker's. <code>zae-tunnel auth whoami</code> says who is signed in to each broker of the machine.</p>
+<p><strong>If it fails:</strong></p>
+<ul>
+<li>No email comes: look in your spam folder, or reset the person's password in the Cognito console, under the user pool <code>zae-tunnel-try</code>.</li>
+<li>The browser does not open: <code>auth login</code> prints the address it opens; open it in a browser on the same machine. A machine with no browser cannot sign in yet (<a href="../reference/support/#what-is-not-there-yet">What is not there yet</a>).</li>
+<li>The sign-in page refuses the password: the email address is the one you gave <code>admin-create-user</code>, and the password is the one in Cognito's email, until you choose your own.</li>
+</ul>
+<h2 id="3-make-a-tunnel-and-get-its-registration-code">3. Make a tunnel and get its registration code<a class="headerlink" href="#3-make-a-tunnel-and-get-its-registration-code" title="Permanent link">&para;</a></h2>
+<p>On your own machine, signed in:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>create<span class="w"> </span>desk
+<span class="go">Created abcde12345.execute-api.us-east-1.amazonaws.com/desk through its broker. On its device, run zae-tunnel create and paste this code within 10 minutes. It works once:</span>
+<span class="go">&lt;the registration code&gt;</span>
+</code></pre></div>
+<p>The code is the last line, alone. Copy it.</p>
+<p><strong>If it fails:</strong></p>
+<ul>
+<li>It says that you are signed in to no broker: sign in, as in step 2.</li>
+<li><code>name taken</code>: you have a tunnel named <code>desk</code> at this broker already. Pick another name, and use it in the steps below.</li>
+<li><code>invalid name</code>: a tunnel's name is up to 63 lower case letters and digits, with single hyphens between them.</li>
+</ul>
+<h2 id="4-register-it-on-a-device">4. Register it on a device<a class="headerlink" href="#4-register-it-on-a-device" title="Permanent link">&para;</a></h2>
+<p><strong>On the device</strong>, which needs no sign-in, register the tunnel with the code. <code>create</code> with no name asks for the code, and does not show it as you paste it:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>create
+<span class="go">Paste the registration code (it is not shown):</span>
+<span class="go">Registered abcde12345.execute-api.us-east-1.amazonaws.com/desk on this machine.</span>
+<span class="go">To bring it online: zae-tunnel agent run</span>
+</code></pre></div>
+<p>The device is now a managed node of your AWS account, with the deployment's tag. Start its agent, in a terminal of its own on the device, and leave it running:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>agent<span class="w"> </span>run
+<span class="go">Running the tunnels and saved listeners of this machine. To stop: Ctrl+C</span>
+<span class="go">desk: online</span>
+</code></pre></div>
+<p>The agent prints a line for each thing that happens to the tunnel, after its name. <code>zae-tunnel list</code>, on your own machine, says that <code>desk</code> is online.</p>
+<p><strong>If it fails:</strong></p>
+<ul>
+<li>The code has expired or was used: run <code>zae-tunnel create desk</code> again on your own machine, as its message says, for another code. A code holds for 10 minutes and works once.</li>
+<li>The code is not read as one: paste the whole of the last line that <code>create desk</code> printed, and nothing else.</li>
+<li>The agent says <code>offline</code> with a reason: the device reaches AWS's Systems Manager and session service in the deployment's region, and the broker's URL, over HTTPS. Check its network, and any proxy or firewall on the way.</li>
+<li>The agent says that an agent runs already: one runs for this user already, as one that <code>zae-tunnel agent install</code> started. <code>zae-tunnel agent status</code> says what it serves; it serves <code>desk</code> too, so skip <code>agent run</code>.</li>
+</ul>
+<h2 id="5-add-a-service">5. Add a service<a class="headerlink" href="#5-add-a-service" title="Permanent link">&para;</a></h2>
+<p>A <strong>service</strong> is what a tunnel leads to: a name, and a target on the device's side. On the device, start a small web server on its loopback, at port <code>8080</code>, in a terminal of its own, and leave it running:</p>
+<div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>~/zae-tunnel-hello
+<span class="nb">cd</span><span class="w"> </span>~/zae-tunnel-hello
+<span class="nb">echo</span><span class="w"> </span><span class="s1">'Hello through the tunnel'</span><span class="w"> </span>&gt;<span class="w"> </span>hello.txt
+python3<span class="w"> </span>-m<span class="w"> </span>http.server<span class="w"> </span><span class="m">8080</span><span class="w"> </span>--bind<span class="w"> </span><span class="m">127</span>.0.0.1
+</code></pre></div>
+<p>Then, <strong>on the device</strong>, give the tunnel a service named <code>web</code> that leads to it:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>service<span class="w"> </span>add<span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span><span class="m">8080</span>
+<span class="go">Added web to abcde12345.execute-api.us-east-1.amazonaws.com/desk on this machine, to 127.0.0.1:8080.</span>
+</code></pre></div>
+<p>It says too whether an agent runs to take the change up, which it does within seconds. <code>zae-tunnel show desk</code> lists the tunnel's services.</p>
+<p><strong>If it fails:</strong></p>
+<ul>
+<li>It says that <code>desk</code> is not registered on this machine: run it on the device, where step 4 registered it. From another machine, the device decides what may be added, as <a href="../command-line/#a-devices-services">A device's services</a> says.</li>
+<li>It says that the tunnel has a service <code>web</code> already: <code>zae-tunnel service set desk web 8080</code> changes its target.</li>
+<li>The web server says that the address is in use: something else holds port <code>8080</code>. Start the server at another port, and add the service with that port.</li>
+</ul>
+<h2 id="6-connect-from-the-command-line">6. Connect from the command line<a class="headerlink" href="#6-connect-from-the-command-line" title="Permanent link">&para;</a></h2>
+<p>On your own machine, open a port that leads to the service <code>web</code>, at <code>8081</code>, since the web server holds <code>8080</code> where the device is this machine. Leave it running:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>connect<span class="w"> </span>desk<span class="w"> </span>web:8081
+<span class="go">This port leads to the service web of abcde12345.execute-api.us-east-1.amazonaws.com/desk. Any program on this machine can use it. To stop: Ctrl+C</span>
+<span class="go">127.0.0.1:8081  web</span>
+</code></pre></div>
+<p>Fetch the file through it, from another terminal:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>curl<span class="w"> </span>http://127.0.0.1:8081/hello.txt
+<span class="go">Hello through the tunnel</span>
+</code></pre></div>
+<p>The bytes arrived at the device: the web server's terminal logs the request, as <code>"GET /hello.txt HTTP/1.1" 200</code>, and the agent's terminal says <code>desk: a session is open</code>. The request went from <code>connect</code> to the device's agent through AWS's session service, encrypted between the two, so the session service cannot read or alter it; that promise does not hold against a compromised broker, which vouches for the keys of both ends (<a href="../architecture/#what-the-encryption-promises">What the encryption promises</a>). The agent passed it on, in plain, to the web server on its loopback.</p>
+<p>Any program on your machine can use the port while <code>connect</code> runs, whoever runs it, and reaches the web server as you. <a href="../command-line/#connect-to-services">Connect to services</a> says more.</p>
+<p><strong>If it fails:</strong></p>
+<ul>
+<li><code>tunnel offline</code>: the agent on the device is not running, or does not reach AWS. Check its terminal, and step 4.</li>
+<li><code>no such service</code>: the service is named as on the device; <code>zae-tunnel show desk</code> lists them.</li>
+<li><code>port unavailable</code>: another program holds port <code>8081</code>. Name another, as <code>web:8082</code>, and fetch from that.</li>
+<li><code>sign-in needed</code>: run <code>zae-tunnel auth login &lt;the broker's URL&gt;</code> again.</li>
+<li><code>curl</code> gets no answer, or an empty one: the web server on the device is not running, or not at port <code>8080</code> of <code>127.0.0.1</code>.</li>
+<li>Any other error is named in <a href="../reference/errors/">Reference: errors</a>, with what to do.</li>
+</ul>
+<h2 id="7-remove-what-you-made">7. Remove what you made<a class="headerlink" href="#7-remove-what-you-made" title="Permanent link">&para;</a></h2>
+<p>Stop <code>connect</code> with Ctrl+C. Then, <strong>on the device</strong>, delete the tunnel. There it tells the broker with the device's own key, which ends the tunnel's sessions, frees its name and deregisters the device's managed node in your account:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>delete<span class="w"> </span>desk
+</code></pre></div>
+<p>The agent says that <code>desk</code> is no longer registered on this machine. Stop it, and the web server, with Ctrl+C. Delete the tunnel before the deployment: once the stack is gone, the broker is too, and the device's managed node can only be removed by hand.</p>
+<p>On your own machine, sign out, which revokes your sign-in and opens the broker's sign-out page in your browser:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span><span class="nb">logout</span>
+</code></pre></div>
+<p>Then delete the deployment, from the app's folder, and confirm when <code>cdk</code> asks:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>~/zae-tunnel-try
+npx<span class="w"> </span>cdk<span class="w"> </span>destroy<span class="w"> </span>zae-tunnel-try
+</code></pre></div>
+<p>Since the deployment is disposable, its deletion takes everything the construct made: the user pool with you in it, the table, the API, the Lambda and its logs, the roles and the session document.</p>
+<p>What may stay behind:</p>
+<ul>
+<li><strong>The signing key.</strong> AWS waits 30 days before it deletes a KMS key, at no charge.</li>
+<li><strong>A managed node of a tunnel that was not deleted</strong>, as when <code>delete</code> failed or the stack went first. It stays in Systems Manager's list of managed nodes, with the tag <code>zae-tunnel-deployment</code> and the value <code>try</code>. Find it, and deregister it, with your region in place of <code>us-east-1</code>:</li>
+</ul>
+<div class="highlight"><pre><span></span><code>aws<span class="w"> </span>ssm<span class="w"> </span>describe-instance-information<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--filters<span class="w"> </span><span class="nv">Key</span><span class="o">=</span>tag:zae-tunnel-deployment,Values<span class="o">=</span>try<span class="w"> </span>--query<span class="w"> </span><span class="s2">"InstanceInformationList[].InstanceId"</span><span class="w"> </span>--output<span class="w"> </span>text
+aws<span class="w"> </span>ssm<span class="w"> </span>deregister-managed-instance<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--instance-id<span class="w"> </span>&lt;the<span class="w"> </span>node<span class="err">'</span>s<span class="w"> </span>id&gt;
+</code></pre></div>
+<ul>
+<li><strong>CDK's own stack, <code>CDKToolkit</code></strong>, from <code>cdk bootstrap</code>, with its bucket, which holds the Lambda's package. Keep it where anything else in the account and region is deployed with CDK. To remove it, delete the stack in CloudFormation; the stack keeps its bucket, so empty and delete the bucket after.</li>
+<li><strong>On your machines</strong>, the program and its configuration folder (<a href="../reference/config/#the-configuration-folder">Reference: configuration</a>), the app's folder <code>~/zae-tunnel-try</code>, the web server's folder <code>~/zae-tunnel-hello</code>, and the checkout. <code>cargo uninstall zae-tunnel</code> removes the program.</li>
+</ul>
+<p><a href="../operate/">Self-host and operate</a> is the page for a deployment you keep, and <a href="../command-line/">Use the command line</a> for the commands day to day.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href=".." class="md-footer__link md-footer__link--prev" aria-label="Previous: zae-tunnel">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                zae-tunnel
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../command-line/" class="md-footer__link md-footer__link--next" aria-label="Next: Use the command line">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Use the command line
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
