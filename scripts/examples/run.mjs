@@ -19,7 +19,9 @@
 //    that sign-in alone, just before it, as the browser example's sign-in does later:
 //    each system has a user of its own, so that runs on Linux, Windows and macOS go at
 //    once, and two runs of one system that overlap refuse none of each other's sign-ins
-//    (`examplesUser`, and `withFreshPassword` in ./sign-in.mjs);
+//    but one whose set the other's beats, which is tried again (`examplesUser`,
+//    `withFreshPassword` in ./sign-in.mjs, and how the page refuses a wrong password:
+//    docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md);
 // 2. removes any tunnel that an earlier run left, as one that was stopped mid-way, and
 //    waits for another run that goes on: runs of one system share its user
 //    (`makeRoom`). A release's run (`--release`) waits as long as that run can take,
@@ -198,11 +200,9 @@ async function main(argv) {
       },
     );
     const address = await signingIn.line(/^https:\/\//, 30_000);
-    await withFreshPassword(
-      fresh,
-      (password) => signInOnPage(address, user, password),
-      { log },
-    );
+    await withFreshPassword(fresh, (set) => signInOnPage(address, user, set), {
+      log,
+    });
     await signingIn.line(/^Signed in to /, 30_000);
     await signingIn.stop();
     teardown.add("signing out", () =>
@@ -444,7 +444,7 @@ async function main(argv) {
             signIn: (address) =>
               withFreshPassword(
                 fresh,
-                (password) => codeOnPage(address, user, password),
+                (set) => codeOnPage(address, user, set),
                 { log },
               ),
             log,

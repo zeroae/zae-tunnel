@@ -216,8 +216,9 @@ const SYSTEMS = { linux: "linux", win32: "windows", darwin: "macos" };
  * as `main`'s and a release's, share a user: the later one waits for the earlier one's
  * tunnels (`makeRoom`). Each sign-in of a run sets the password just before it, so the
  * other run's set refuses one of its sign-ins only when it lands between that sign-in's
- * set and its post: the page refuses it as the wrong password, and the sign-in is tried
- * again with a fresh one (`withFreshPassword` in ./sign-in.mjs).
+ * set and its post: the page refuses it as the wrong password
+ * (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md), and the sign-in
+ * is tried again with a fresh one (`withFreshPassword` in ./sign-in.mjs).
  */
 export function examplesUser(outputs, platform = process.platform) {
   const system = SYSTEMS[platform];

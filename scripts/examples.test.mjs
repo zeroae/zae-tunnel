@@ -68,13 +68,19 @@ const body = async (request) => {
  * user's password is `password`, or what it gives when it is a function. A post with
  * another is refused as the test deployment refused a wrong password on 2026-12-09
  * (docs/research/2026-12-09-managed-login-refuses-a-wrong-password.md): a 400 whose page's data holds
- * the form's error, `refusal`. Every page holds the words of each error the page may
- * show, the wrong password's among them, as the real one's do.
+ * the form's error, `refusal`. A post that is wrong in anything else, its cookie, its
+ * `csrf`, its user or its state, draws a 400 with no form's error. Every page holds the
+ * words of each error the page may show, the wrong password's among them, as the real
+ * one's do. Each request is added to `seen`, and the post wants the cookie `cookie`.
  */
 async function managedLogin(
   t,
   password,
-  { refusal = "Invalid input: Incorrect username or password." } = {},
+  {
+    refusal = "Invalid input: Incorrect username or password.",
+    seen = [],
+    cookie = "XSRF-TOKEN=the-cookie",
+  } = {},
 ) {
   const page = (data) =>
     `<html><script>window.__context = {"i18nStrings":{"errors":{"serviceErrors":{"invalidUserNameOrPassword":"Incorrect username or password."}}}${data}};</script>`;
@@ -87,6 +93,7 @@ async function managedLogin(
   const query = (url) => new URL(url, "http://x").search;
   const site = await serve(t, async (request, response) => {
     const path = new URL(request.url, "http://x").pathname;
+    seen.push(`${request.method} ${path}`);
     if (request.method === "GET" && path === "/oauth2/authorize") {
       response.writeHead(302, {
         location: `/login${query(request.url)}`,
@@ -107,12 +114,15 @@ async function managedLogin(
     if (request.method === "POST" && path === "/login") {
       const form = new URLSearchParams(await body(request));
       const fair =
-        request.headers.cookie === "XSRF-TOKEN=the-cookie" &&
+        request.headers.cookie === cookie &&
         form.get("csrf") === "a+b/c=" &&
         form.get("username") === "run@example.invalid" &&
-        form.get("password") === current() &&
         new URL(request.url, "http://x").searchParams.get("state") === "s";
       if (!fair) {
+        response.writeHead(400);
+        return response.end(page(""));
+      }
+      if (form.get("password") !== current()) {
         response.writeHead(400);
         return response.end(
           page(
@@ -167,6 +177,39 @@ test("a refused sign-in fails, and does not show the page's words", async (t) =>
   assert.deepEqual(codes, []);
 });
 
+test("a post the page refuses for anything but the password is not taken as a wrong password, and is not tried again (#272)", async (t) => {
+  const { codes, address } = await managedLogin(t, "the password", {
+    cookie: "XSRF-TOKEN=another",
+  });
+
+  await assert.rejects(
+    signInOnPage(address, "run@example.invalid", "the password"),
+    (error) =>
+      !(error instanceof PasswordRefused) &&
+      String(error) ===
+        "Error: the sign-in was refused: the page answered 400, not a redirect to this machine",
+  );
+  assert.deepEqual(codes, []);
+});
+
+test("on the hosted page, a sign-in sets the password once it has the form, just before it posts it, so another run's set can beat it only in that moment (#272)", async (t) => {
+  const seen = [];
+  const { codes, address } = await managedLogin(t, "the password", { seen });
+
+  await signInOnPage(address, "run@example.invalid", async () => {
+    seen.push("set");
+    return "the password";
+  });
+
+  assert.deepEqual(seen, [
+    "GET /oauth2/authorize",
+    "GET /login",
+    "set",
+    "POST /login",
+  ]);
+  assert.deepEqual(codes, ["the-code"]);
+});
+
 test("on the hosted page, a sign-in refused as the wrong password because another run set one since is tried again with a fresh password, and one refused for another reason is not (#272)", async (t) => {
   let current = "none yet";
   let sets = 0;
@@ -182,7 +225,7 @@ test("on the hosted page, a sign-in refused as the wrong password because anothe
 
   await withFreshPassword(
     fresh,
-    (password) => signInOnPage(raced.address, "run@example.invalid", password),
+    (set) => signInOnPage(raced.address, "run@example.invalid", set),
     { log: () => {} },
   );
 
@@ -197,8 +240,7 @@ test("on the hosted page, a sign-in refused as the wrong password because anothe
   await assert.rejects(
     withFreshPassword(
       fresh,
-      (password) =>
-        signInOnPage(other.address, "run@example.invalid", password),
+      (set) => signInOnPage(other.address, "run@example.invalid", set),
       { log: () => {} },
     ),
     /^Error: the sign-in was refused: the page answered 400, not a redirect to this machine$/,
@@ -440,7 +482,7 @@ async function runOn(platform, deployment, clock) {
   const user = examplesUser(deployment.outputs, platform);
   await withFreshPassword(
     () => deployment.freshPassword(user),
-    (password) => deployment.signIn(user, password),
+    async (set) => deployment.signIn(user, await set()),
   );
   const started = clock.now;
   const name = await makeRoom({
@@ -492,7 +534,7 @@ test("each sign-in of a run sets the password just before it, so a second run of
   // What each run sets the password with, as each is a process of its own.
   const first = () => deployment.freshPassword(user);
   const second = () => deployment.freshPassword(user);
-  const signIn = (password) => deployment.signIn(user, password);
+  const signIn = async (set) => deployment.signIn(user, await set());
 
   // The first run's command line, the second run's while the first goes on, and then
   // the first run's browser example.
@@ -518,7 +560,7 @@ test("a sign-in refused because another run set the password between this one's 
 
   await withFreshPassword(
     fresh,
-    (password) => deployment.signIn(user, password),
+    async (set) => deployment.signIn(user, await set()),
     {
       log: (line) => said.push(line),
     },
@@ -542,7 +584,8 @@ test("a sign-in that the page refuses as the wrong password each time gives up a
   await assert.rejects(
     withFreshPassword(
       fresh,
-      async () => {
+      async (set) => {
+        await set();
         throw new PasswordRefused("the password is not the user's");
       },
       { log: (line) => said.push(line) },
@@ -565,7 +608,8 @@ test("a sign-in refused for any other reason than the password is not tried agai
         sets += 1;
         return `password-${sets}`;
       },
-      async () => {
+      async (set) => {
+        await set();
         throw new Error(
           "the sign-in page answered 500 at https://example.invalid/login",
         );

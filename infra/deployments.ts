@@ -32,9 +32,9 @@ import {
 
 /**
  * The users that the runs of the examples sign in as, one for each system, by the name of
- * its output, so that runs on Linux, Windows and macOS go at once: a run gives its user a
- * fresh password, and waits for the user's other tunnels (scripts/examples/parts.mjs,
- * `examplesUser`). No message is sent to any.
+ * its output, so that runs on Linux, Windows and macOS go at once: each sign-in of a run
+ * gives its user a fresh password, and a run waits for the user's other tunnels
+ * (scripts/examples/parts.mjs, `examplesUser`). No message is sent to any.
  */
 const EXAMPLES_USERS = {
   Linux: "examples-linux@example.invalid",

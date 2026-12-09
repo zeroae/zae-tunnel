@@ -24,7 +24,8 @@ const WRONG_PASSWORD =
 
 /**
  * Signs `username` in at `address`, the authorization request that the command line
- * printed, and hands the code to the command line's loopback address.
+ * printed, and hands the code to the command line's loopback address. `password` is
+ * the password, or what sets one, as `codeOnPage` takes it.
  */
 export async function signInOnPage(address, username, password) {
   const back = await codeOnPage(address, username, password);
@@ -35,7 +36,10 @@ export async function signInOnPage(address, username, password) {
 /**
  * Signs `username` in at `address`, an authorization request, and gives the address on
  * this machine that the sign-in sends the person back to, with the code: the browser
- * example's page takes it there, in the browser.
+ * example's page takes it there, in the browser. `password` is the password, or a
+ * function that sets one and gives it, which is called once the page's form is loaded,
+ * just before the post: another run of the system that shares the user can then beat
+ * the set only in the moment between the two (`withFreshPassword`).
  */
 export async function codeOnPage(address, username, password) {
   const cookies = new Map();
@@ -77,7 +81,7 @@ export async function codeOnPage(address, username, password) {
   const body = new URLSearchParams({
     csrf: attribute(csrf, "value") ?? "",
     username,
-    password,
+    password: typeof password === "function" ? await password() : password,
     cognitoAsfData: "",
   });
   const posted = await ask(new URL(action, url), {
@@ -179,11 +183,11 @@ export const PASSWORD_ATTEMPTS = 3;
 export class PasswordRefused extends Error {}
 
 /**
- * Signs in with a password that `fresh` sets for this sign-in alone, just before it.
- * Another run of the system that shares the user may set its own between the two, and
- * the page then refuses this one as the wrong password: the sign-in is tried again with
- * a fresh one, up to `PASSWORD_ATTEMPTS` passwords. A refusal for any other reason is
- * thrown at once.
+ * Signs in with a password that `fresh` sets for this sign-in alone: `signIn` is given
+ * `fresh`, and calls it just before it posts the password (`codeOnPage`). Another run of
+ * the system that shares the user may set its own between the two, and the page then
+ * refuses this one as the wrong password: the sign-in is tried again with a fresh one,
+ * up to `PASSWORD_ATTEMPTS` passwords. A refusal for any other reason is thrown at once.
  */
 export async function withFreshPassword(
   fresh,
@@ -192,7 +196,7 @@ export async function withFreshPassword(
 ) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await signIn(await fresh());
+      return await signIn(fresh);
     } catch (error) {
       if (!(error instanceof PasswordRefused) || attempt >= PASSWORD_ATTEMPTS)
         throw error;
