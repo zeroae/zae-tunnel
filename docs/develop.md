@@ -131,6 +131,24 @@ The release goes on only while each step passes, so a failure publishes and depl
 
 Every pull request runs the release build as a dry run, for the two Linux platforms: Windows and macOS need GitHub's own runners, which a pull request does not start for now ([#180](https://github.com/zeroae/zae-tunnel/issues/180)). The release runs Windows and macOS on GitHub's runners, so they have to be available to it.
 
+### The maintainer's one-time steps on the registries
+
+A release will sign in to crates.io, the public npm registry and PyPI as itself, with no token kept anywhere ([ADR 0010](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md)). Before it can, the maintainer takes some steps once, on the registries and on GitHub, which [`scripts/registries-wizard.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh) walks them through, in two stages, from their own machine. It needs `curl`, `jq`, `cargo`, `npm` and `gh`, signed in as someone who can administer the repository.
+
+```sh
+scripts/registries-wizard.sh hold-names
+```
+
+Stage one holds the names. It publishes a placeholder, version `0.0.0`, of every crate of `crates/` and both npm packages, with a token of the maintainer's own that it keeps in no file, and asks them to revoke it after. It sets each crate's trusted publisher and makes the crate refuse tokens, walks the maintainer through PyPI's pending publisher, and makes the GitHub environments `crates.io`, `npm` and `pypi`, each letting in `v*` tags and nothing else. crates.io takes five new crates at once and then one every ten minutes, so a first run that holds every crate takes about seventy minutes, and the wizard waits them out. A name that someone else holds stops it, and goes back to the project's owner.
+
+```sh
+scripts/registries-wizard.sh before-first-release
+```
+
+Stage two sets each npm package's trusted publisher, and makes the package refuse tokens. npm drops a trusted publisher that has not published within two days, so run it in the two days before the first release's tag.
+
+Each stage reads first what the registries and GitHub show, does only what is missing, and ends by saying what still is, so run it again until it says nothing is. A new crate under `crates/` needs its placeholder and trusted publisher before the release that first holds it, or that release fails at crates.io: run stage one again once the crate is on `main`.
+
 ### What a tag and a merge do for the handbook
 
 A `v*` tag starts a release, and the release's last step, after its own gates have passed, calls the archive's job ([`handbook.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/handbook.yml)) with the release's version. The job builds that release's handbook strictly and adds it to the archive, the `gh-pages` branch, with countersign's versioning script, `scripts/version_handbook.py`. A release `X.Y.Z` is archived under its own name, `X.Y` follows the newest patch of its series, and `latest` the newest stable release. A pre-release, such as `1.1.0-rc.1`, gets its own name and neither of the others. A release that fails archives nothing.
