@@ -4,15 +4,16 @@ The zae-tunnel client for Node and the browser: it reaches a local port on a dev
 
 ## Install
 
-A release publishes the package to GitHub Packages, and to no public registry yet. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope `read:packages`, of any GitHub account. Put the registry line and the token in the `.npmrc` of your project, with the token in an environment variable rather than in the file:
-
-```ini
-@zeroae:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+Install it from the public npm registry, which asks for no token and no `.npmrc`:
 
 ```sh
 npm install @zeroae/zae-tunnel
+```
+
+A pre-release is under the tag `next`, which a plain install never takes:
+
+```sh
+npm install @zeroae/zae-tunnel@next
 ```
 
 It needs Node 22.4 or later. A bundler takes the browser build for a page by itself. [Write a client](https://zeroae.github.io/zae-tunnel/client/#install) says how a page with no bundler loads it, and how to take the package from a checkout before the first release.
