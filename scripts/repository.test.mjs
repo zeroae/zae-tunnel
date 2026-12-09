@@ -2532,7 +2532,7 @@ test("a release's checks build no dry run beside the release's own build", () =>
   );
 });
 
-test("before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
+test("on every pull request and before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
   const { jobs } = parse(read(".github/workflows/checks.yml"));
   const job = jobs["native-on-windows"];
   assert.ok(
@@ -2546,8 +2546,7 @@ test("before a release, the native crate's tests of its files run on Windows, it
     runs.join("\n"),
   );
   // The release calls the checks on its tag, and publishes nothing before they pass
-  // (release.yml). A pull request does not start the job: this account cannot start a
-  // GitHub-hosted runner for one (#180).
+  // (release.yml).
   assert.equal(release().jobs.checks.uses, "./.github/workflows/checks.yml");
   assert.equal(
     job["continue-on-error"],
@@ -2557,12 +2556,8 @@ test("before a release, the native crate's tests of its files run on Windows, it
   for (const step of job.steps) {
     assert.equal(step["continue-on-error"], undefined, JSON.stringify(step));
   }
-  const [tag] = releaseCalls("201");
-  assert.equal(judge(job.if, tag), true);
-  const pullRequest = {
-    github: { ref: "refs/pull/1/merge", event_name: "pull_request" },
-  };
-  assert.equal(judge(job.if, pullRequest), false);
+  // A pull request, a push to main and a release's tag each start it.
+  assert.equal(job.if, undefined);
 });
 
 test("the release builds the wheel from inside the repository, where rust-toolchain.toml names the toolchain", (t) => {
