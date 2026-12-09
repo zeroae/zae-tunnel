@@ -196,6 +196,40 @@ test("a published crate asks for the workspace's others at exactly the declared 
   ]);
 });
 
+test("a published crate's archive holds its entry page and the licence, and none of its tests (#257)", () => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  for (const crate of packages.filter(({ name }) =>
+    PUBLISHED_CRATES.includes(name),
+  )) {
+    const folder = resolve(crate.manifest_path, "..");
+    assert.ok(crate.readme, `${crate.name} names no entry page`);
+    // The licence beside the crate is a copy of the repository's, as Cargo packs no file
+    // from above the crate's folder.
+    assert.equal(
+      readFileSync(join(folder, "LICENSE"), "utf8"),
+      read("LICENSE"),
+      crate.name,
+    );
+    const files = run(
+      ...["cargo", "package", "--list", "--locked", "--allow-dirty"],
+      ...["--package", crate.name],
+    )
+      .split("\n")
+      .filter(Boolean);
+    for (const file of ["Cargo.toml", crate.readme, "LICENSE"])
+      assert.ok(files.includes(file), `${crate.name} packs no ${file}`);
+    // The tests, and the programs they run, lean on the repository: the test app, the
+    // examples and its scripts, none of which is published.
+    assert.deepEqual(
+      files.filter((file) => /^(tests|examples|benches)\//.test(file)),
+      [],
+      crate.name,
+    );
+  }
+});
+
 test("a deployment accepts the agent of its own release", () => {
   const construct = read("packages/zae-tunnel-cdk/src/broker.ts");
   const [, lowest] = /^const LOWEST_AGENT_VERSION = "(.+)";$/m.exec(construct);

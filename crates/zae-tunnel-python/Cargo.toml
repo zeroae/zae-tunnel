@@ -8,6 +8,9 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
+exclude.workspace = true
+# Its page on crates.io; README.md is its page on PyPI.
+readme = "crates-io.md"
 
 # Only the extension module, which maturin builds. Its tests are in Python, in `tests/`
 # (scripts/test-python.sh), as a test in Rust would have to run Python inside it.
