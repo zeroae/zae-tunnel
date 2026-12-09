@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extract } from "./extract.mjs";
-import { upstreams } from "./upstreams.mjs";
+import { PINS, upstreams } from "./upstreams.mjs";
 
 const VERSION = /^\d{1,9}(\.\d{1,9}){3}$/;
 
@@ -144,7 +144,7 @@ export async function readUpstreams({ upstreams, pins, proposal, log }) {
 }
 
 if (import.meta.main) {
-  const pins = join(import.meta.dirname, "../../upstream");
+  const pins = join(import.meta.dirname, "../..", PINS);
   const [proposal] = process.argv.slice(2);
   if (!proposal)
     throw new Error("name the folder to propose into, or --manifests");

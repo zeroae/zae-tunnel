@@ -133,7 +133,7 @@ pub async fn stranger(started: &Started, tunnel: &str, tunnel_key: &str) -> Resu
 }
 
 /// The version the stranger reports, as our client does: that of AWS's client.
-const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
+const VERSION: &str = zae_tunnel_core::AWS_CLIENT_VERSION;
 
 impl fmt::Display for Met {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

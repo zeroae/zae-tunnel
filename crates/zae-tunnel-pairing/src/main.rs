@@ -11,7 +11,7 @@
 //! client. It holds no credential. It listens on `127.0.0.1`, at a port the system picks,
 //! prints that address on a line, and carries each connection to it over the session, as
 //! AWS's client does for a port forwarding session. It reports the version of AWS's
-//! client that `upstream/aws-client/version.txt` pins.
+//! client that the core's `upstream/aws-client/version.txt` pins.
 //!
 //! It runs until it is stopped, and exits with 1 when the session ends before that: a
 //! session that was lost is not resumed, which needs credentials.
@@ -27,8 +27,8 @@ use zae_tunnel_native::{
     plain::{Driver, Happened, carry},
 };
 
-/// What `upstream/aws-client/version.txt` pins.
-const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
+/// What the core's `upstream/aws-client/version.txt` pins.
+const VERSION: &str = zae_tunnel_core::AWS_CLIENT_VERSION;
 
 /// What AWS answers a session's start. A reader ignores a member it does not know.
 #[derive(Deserialize)]

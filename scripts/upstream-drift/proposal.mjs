@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { upstreams } from "./upstreams.mjs";
+import { PINS, upstreams } from "./upstreams.mjs";
 
 // Of 65536 that GitHub takes, so that two fit with what else is to go in.
 const MOST_CHARACTERS = 20_000;
@@ -19,7 +19,7 @@ function difference(before, after) {
 }
 
 /** What the folder proposes of each upstream, against the pins of the checkout. */
-export function readProposal(folder, pins = "upstream") {
+export function readProposal(folder, pins = PINS) {
   const changes = Object.entries(upstreams)
     .filter(([name]) => existsSync(join(folder, name)))
     .map(([name, { title, repository }]) => {
@@ -70,7 +70,7 @@ function block(diff, file) {
 /** A change in words, with the diff of its manifest. */
 export function inWords({ name, title, repository, from, to, diff }) {
   const manifest = diff
-    ? `Its wire manifest differs:\n\n${block(diff, `upstream/${name}/manifest.txt`)}`
+    ? `Its wire manifest differs:\n\n${block(diff, `${PINS}/${name}/manifest.txt`)}`
     : "Its wire manifest is the same.\n";
   return `${title} ${from} → ${to} ([AWS's source](${repository}/compare/${from}...${to})).\n\n${manifest}`;
 }

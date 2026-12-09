@@ -1,6 +1,10 @@
 // AWS's agent and client: where AWS publishes them, and which of their source files
 // hold what crosses the wire.
 
+// Where the pins are, from the repository's root: in the core, whose build reads the
+// versions, as a crate's archive holds nothing from above its folder (#257).
+export const PINS = "crates/zae-tunnel-core/upstream";
+
 // With `all` a file's every constant and type is in the manifest, and otherwise those in
 // `names` are. Either way a file without one of `names` fails the extraction.
 export const upstreams = {

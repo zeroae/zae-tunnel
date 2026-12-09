@@ -5,7 +5,7 @@
 //   node scripts/pairings/run.mjs <programs> <results> <AWS's agent> <AWS's client>
 //
 // <programs> holds `zae-tunnel`, `zae-tunnel-test-app` and `zae-tunnel-pairing`, built
-// for this machine with those versions pinned in `upstream/`. The run writes
+// for this machine with those versions pinned in `crates/zae-tunnel-core/upstream/`. The run writes
 // `results.json` to <results>. It needs Linux with Docker, and AWS's command line signed
 // in as the role the workflow assumes, or as a person of the account by hand. The run:
 //
