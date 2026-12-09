@@ -16,11 +16,6 @@ concurrency:
 permissions:
   contents: read
 
-# Each job runs on zeroae/ci-runner's runners while the repository variable
-# ZAE_CI_RUNNER is set, and on GitHub-hosted runners while it is unset: on Fargate
-# Spot, which has no Docker daemon, unless it says otherwise. The last label pins
-# the runner to its one job, and names the job by hand because `github.job` is
-# empty inside `runs-on`.
 jobs:
   # Windows and macOS need GitHub-hosted runners, which this account cannot start (#180).
   # When they return, give them their own job so the Linux workers depend only on
@@ -39,7 +34,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-rust-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.os != 'linux' && format('{0}-latest', matrix.os) || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,7 +91,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-rust-tests-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,28 +121,13 @@ jobs:
           --extract-to . --extract-overwrite --partition "$PARTITION"
         env:
           PARTITION: hash:${{ matrix.shard }}/4
-          # Allow waiting tests to overlap on the two-vCPU worker.
+          # Allow waiting tests to overlap on the runner's four vCPUs.
           NEXTEST_TEST_THREADS: 8
-      # zeroae/ci-runner's functions/launcher.js allocates 8 GiB to a ci-cpu-2 task.
-      # The measured peak includes the tests, their emulators and the archive's page cache.
-      - name: Report worker peak memory
-        if: ${{ always() && vars.ZAE_CI_RUNNER }}
-        run: |
-          if [ -r /sys/fs/cgroup/memory.peak ]; then
-            peak=$(cat /sys/fs/cgroup/memory.peak)
-          elif [ -r /sys/fs/cgroup/memory/memory.max_usage_in_bytes ]; then
-            peak=$(cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes)
-          else
-            echo "Worker peak memory unavailable"
-            exit 0
-          fi
-          echo "Worker peak memory in bytes: $peak"
 
-  # The test needs a systemd user manager, which no runner's own container has: it runs
-  # in one whose first process is systemd, on the host's Docker, so on EC2 and not on
-  # Fargate.
+  # The test needs a systemd user manager: it runs in a container whose first process is
+  # systemd, on the runner's Docker, so that it installs the agent for nobody on the runner.
   agent-install-on-linux:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-spot","ci-cpu-4","arm64","ci-job-{0}-{1}-agent-install-on-linux-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,7 +165,7 @@ jobs:
 
   # The Python package's tests, against the stand-in for a deployment and a device.
   python:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-python-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +184,7 @@ jobs:
   # to a page that is not there and an anchor that is not there each fail it. The run
   # keeps the built site, for a reviewer to read the pages as a reader will.
   handbook:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-handbook-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,7 +206,7 @@ jobs:
   # a crate left unmaintained, fails it too, until .cargo/audit.toml accepts it with a
   # reason (docs/develop.md, "An advisory that does not apply").
   advisories:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-advisories-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -244,7 +224,7 @@ jobs:
   # file. pnpm-workspace.yaml accepts an advisory with a reason (docs/develop.md, "An
   # advisory that does not apply").
   npm-advisories:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-npm-advisories-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -257,7 +237,7 @@ jobs:
       - run: pnpm audit --audit-level low
 
   lint-and-packages:
-    runs-on: ${{ vars.ZAE_CI_RUNNER && fromJSON(format('["self-hosted","ci-fargate-spot","ci-cpu-2","arm64","ci-job-{0}-{1}-lint-and-packages-{2}"]', github.run_id, github.run_attempt, strategy.job-index)) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

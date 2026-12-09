@@ -6,11 +6,10 @@
 #   scripts/test-agent-install.sh
 #
 # The test installs the agent as a unit of the person's own systemd, and needs lingering
-# turned off and on. A zeroae/ci-runner job runs in a container that has no systemd and
-# drives its host's Docker, so the test is built here and run there. The container sees
-# only this checkout and its build folder, read-only, each at the path it has here, and
-# runs the test as a user of its own, so nothing is installed for whoever runs this. It
-# needs Docker and `jq`.
+# turned off and on. It is built here and run in the container, which sees only this
+# checkout and its build folder, read-only, each at the path it has here, and runs the
+# test as a user of its own, so nothing is installed for whoever runs this. It needs
+# Docker and `jq`.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
