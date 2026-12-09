@@ -504,7 +504,7 @@ impl Shared {
             request.headers_mut().remove(name);
         }
         let agent = parts.headers.get("user-agent").cloned();
-        let pinned = include_str!("../../../../upstream/aws-agent/version.txt").trim();
+        let pinned = include_str!("../../../zae-tunnel-core/upstream/aws-agent/version.txt").trim();
         if agent.is_none_or(|agent| agent != format!("zae-tunnel-agent/{pinned}").as_str()) {
             state
                 .problems
@@ -834,7 +834,7 @@ impl Inner {
         if self.tokens.get(token).map(String::as_str) != Some(path) {
             self.problems.push(format!("the token is not {path}'s"));
         }
-        let pinned = include_str!("../../../../upstream/aws-agent/version.txt").trim();
+        let pinned = include_str!("../../../zae-tunnel-core/upstream/aws-agent/version.txt").trim();
         if path.starts_with("/v1/control-channel/") && open["AgentVersion"] != pinned {
             self.problems.push("the agent's version is another".into());
         }

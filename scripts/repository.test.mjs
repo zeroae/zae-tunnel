@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -39,7 +40,7 @@ test("every crate takes its version, licence and author from the workspace", () 
   assert.notEqual(packages.length, 0);
   for (const crate of packages) {
     const manifest = readFileSync(crate.manifest_path, "utf8");
-    for (const key of ["version", "license", "authors", "publish"]) {
+    for (const key of ["version", "license", "authors"]) {
       assert.match(
         manifest,
         new RegExp(`^${key}\\.workspace = true$`, "m"),
@@ -49,6 +50,183 @@ test("every crate takes its version, licence and author from the workspace", () 
     assert.equal(crate.version, declaredVersion, crate.name);
     assert.equal(crate.license, "MIT", crate.name);
     assert.deepEqual(crate.authors, ["Zero A.E., LLC"], crate.name);
+  }
+});
+
+// What goes to crates.io (#257, decisions 2 and 3): every crate of crates/, named here so
+// that a new crate goes there only when someone decides it does, and its name is held.
+const PUBLISHED_CRATES = [
+  "zae-tunnel",
+  "zae-tunnel-agent",
+  "zae-tunnel-broker",
+  "zae-tunnel-client",
+  "zae-tunnel-core",
+  "zae-tunnel-grant",
+  "zae-tunnel-http",
+  "zae-tunnel-native",
+  "zae-tunnel-pairing",
+  "zae-tunnel-python",
+  "zae-tunnel-types",
+  "zae-tunnel-wasm",
+];
+
+test("the twelve crates of crates/ go to crates.io and nothing else of the workspace does, and what a published crate is built on in the workspace is published too (#257)", () => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  const crates = resolve(root, "crates");
+  const inCrates = packages
+    .filter(({ manifest_path }) => resolve(manifest_path, "../..") === crates)
+    .map(({ name }) => name);
+  assert.deepEqual(inCrates.sort(), PUBLISHED_CRATES);
+
+  // crates.io and no other registry, or none at all.
+  const published = new Set();
+  for (const { name, publish } of packages) {
+    if (PUBLISHED_CRATES.includes(name)) {
+      assert.deepEqual(publish, ["crates-io"], name);
+      published.add(name);
+    } else {
+      assert.deepEqual(publish, [], `${name} is published`);
+    }
+  }
+  // What a published crate is built on, its normal and build dependencies; Cargo drops
+  // from the archive a dev-dependency that names no version, as the examples' do.
+  const members = new Set(packages.map(({ name }) => name));
+  for (const { name, dependencies } of packages.filter((crate) =>
+    published.has(crate.name),
+  )) {
+    for (const dependency of dependencies.filter(({ name }) =>
+      members.has(name),
+    )) {
+      if (dependency.kind === "dev" && dependency.req === "*") continue;
+      assert.ok(
+        published.has(dependency.name),
+        `${name} is built on ${dependency.name}, which is not published`,
+      );
+    }
+  }
+});
+
+test("a published crate asks for the workspace's others at exactly the declared version, which the root manifest states alone, and which the tag check, the npm packages and the build read (#257)", (t) => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  const members = new Set(packages.map(({ name }) => name));
+  for (const { name, dependencies } of packages.filter((crate) =>
+    PUBLISHED_CRATES.includes(crate.name),
+  )) {
+    for (const dependency of dependencies.filter(
+      (dependency) =>
+        members.has(dependency.name) &&
+        !(dependency.kind === "dev" && dependency.req === "*"),
+    )) {
+      assert.equal(
+        dependency.req,
+        `=${declaredVersion}`,
+        `${name} asks for ${dependency.name} ${dependency.req}`,
+      );
+    }
+  }
+
+  // Each version the root manifest states is the declared one, and no member states one
+  // of a crate of the workspace: each takes it from the root's.
+  const manifest = read("Cargo.toml");
+  const stated = [...manifest.matchAll(/(?<![\w-])version = "=?([^"]+)"/g)];
+  assert.ok(
+    stated.length > 1,
+    "the root manifest states no version of a crate",
+  );
+  for (const [whole, version] of stated)
+    assert.equal(version, declaredVersion, whole);
+  for (const { name, manifest_path } of packages) {
+    assert.doesNotMatch(
+      readFileSync(manifest_path, "utf8"),
+      /^zae-tunnel[\w-]* = .*\bversion\b/m,
+      name,
+    );
+  }
+
+  // What reads it: the tag check, the npm packages' stamping and the build of the
+  // program, each from a copy of the root manifest as it is.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-version-readers-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const output = join(folder, "output");
+  writeFileSync(output, "");
+  const tagged = spawnSync(
+    join(root, "scripts/ci/release-version.sh"),
+    [`v${declaredVersion}`],
+    { cwd: root, env: { PATH: process.env.PATH, GITHUB_OUTPUT: output } },
+  );
+  assert.equal(tagged.status, 0, String(tagged.stdout));
+  assert.equal(readFileSync(output, "utf8"), `version=${declaredVersion}\n`);
+
+  const pnpmfile = createRequire(import.meta.url)(join(root, ".pnpmfile.cjs"));
+  assert.equal(
+    pnpmfile.hooks.beforePacking({ version: "0.0.0" }).version,
+    declaredVersion,
+  );
+
+  const repository = join(folder, "repository");
+  const bin = join(folder, "bin");
+  const target = "x86_64-unknown-linux-gnu";
+  for (const path of ["scripts/ci", `target/${target}/release`, bin])
+    mkdirSync(resolve(repository, path), { recursive: true });
+  for (const path of ["scripts/ci/release-program.sh", "Cargo.toml", "LICENSE"])
+    copyFileSync(join(root, path), join(repository, path));
+  writeFileSync(join(repository, `target/${target}/release/zae-tunnel`), "");
+  writeFileSync(
+    join(repository, "scripts/python-venv.sh"),
+    `python_venv() { venv_bin=${JSON.stringify(bin)}; }\n`,
+  );
+  for (const tool of ["cargo", "maturin"])
+    writeFileSync(join(bin, tool), "#!/usr/bin/env bash\n", { mode: 0o755 });
+  const built = spawnSync(
+    "bash",
+    [join(repository, "scripts/ci/release-program.sh"), target, "out"],
+    {
+      cwd: repository,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(built.status, 0, built.stderr);
+  assert.deepEqual(readdirSync(join(repository, "out")), [
+    `zae-tunnel-${declaredVersion}-${target}.tar.gz`,
+  ]);
+});
+
+test("a published crate's archive holds its entry page and the licence, and none of its tests (#257)", () => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  for (const crate of packages.filter(({ name }) =>
+    PUBLISHED_CRATES.includes(name),
+  )) {
+    const folder = resolve(crate.manifest_path, "..");
+    assert.ok(crate.readme, `${crate.name} names no entry page`);
+    // The licence beside the crate is a copy of the repository's, as Cargo packs no file
+    // from above the crate's folder.
+    assert.equal(
+      readFileSync(join(folder, "LICENSE"), "utf8"),
+      read("LICENSE"),
+      crate.name,
+    );
+    const files = run(
+      ...["cargo", "package", "--list", "--locked", "--allow-dirty"],
+      ...["--package", crate.name],
+    )
+      .split("\n")
+      .filter(Boolean);
+    for (const file of ["Cargo.toml", crate.readme, "LICENSE"])
+      assert.ok(files.includes(file), `${crate.name} packs no ${file}`);
+    // The tests, and the programs they run, lean on the repository: the test app, the
+    // examples and its scripts, none of which is published.
+    assert.deepEqual(
+      files.filter((file) => /^(tests|examples|benches)\//.test(file)),
+      [],
+      crate.name,
+    );
   }
 });
 
@@ -159,6 +337,16 @@ test("every package is packed with the declared version, the licence and its hol
       );
     }
   }
+  // The two the release publishes pass its check as the public npm registry gets them.
+  const published = ["zae-tunnel", "zae-tunnel-cdk"].map((name) =>
+    join(packed, `zeroae-${name}-${declaredVersion}.tgz`),
+  );
+  const checked = spawnSync(
+    process.execPath,
+    [join(root, "scripts/ci/check-npm-tarballs.mjs"), ...published],
+    { encoding: "utf8" },
+  );
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
 
 test("a package packed with another of ours asks for the declared version of it", (t) => {
@@ -1566,6 +1754,67 @@ test("a v* tag of the declared version starts the release, and another tag stops
   }
 });
 
+test("a pre-release named other than -alpha.N, -beta.N or -rc.N stops the release before anything is built (#257, decision 10)", (t) => {
+  // A copy of the check in a repository whose Cargo.toml declares each version, since
+  // the tree declares one that is not a pre-release.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-prerelease-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  mkdirSync(join(folder, "scripts/ci"), { recursive: true });
+  copyFileSync(
+    join(root, "scripts/ci/release-version.sh"),
+    join(folder, "scripts/ci/release-version.sh"),
+  );
+  const check = (version) => {
+    writeFileSync(join(folder, "Cargo.toml"), `version = "${version}"\n`);
+    const output = join(folder, "output");
+    writeFileSync(output, "");
+    const bash = spawnSync(
+      "bash",
+      [join(folder, "scripts/ci/release-version.sh"), `v${version}`],
+      {
+        env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
+        encoding: "utf8",
+      },
+    );
+    return { ...bash, written: readFileSync(output, "utf8") };
+  };
+  // What semantic versioning and Python's version scheme both read as a pre-release.
+  for (const version of [
+    "1.2.3",
+    "1.2.3-alpha.1",
+    "1.2.3-beta.2",
+    "1.2.3-rc.1",
+    "1.2.3-rc.10",
+    "0.1.0-alpha.0",
+  ]) {
+    const taken = check(version);
+    assert.equal(taken.status, 0, `${version}: ${taken.stdout}${taken.stderr}`);
+    assert.equal(taken.written, `version=${version}\n`);
+  }
+  for (const version of [
+    "1.2.3-pre.1",
+    "1.2.3-rc1",
+    "1.2.3-rc",
+    "1.2.3-RC.1",
+    "1.2.3-alpha.1.2",
+    "1.2.3-dev.1",
+    "1.2.3+build.1",
+    "1.2.3-rc.1+build.1",
+    "1.2",
+    "01.2.3",
+  ]) {
+    const refused = check(version);
+    assert.equal(refused.status, 1, version);
+    assert.match(
+      refused.stdout,
+      new RegExp(
+        `^::error::.*${version.replaceAll(".", "\\.").replaceAll("+", "\\+")}.*-alpha\\.N, -beta\\.N or -rc\\.N`,
+      ),
+    );
+    assert.equal(refused.written, "", version);
+  }
+});
+
 const releaseBuild = () => parse(read(".github/workflows/release-build.yml"));
 // The platforms of the program and the wheel (spec #51, decision 79).
 const PLATFORMS = [
@@ -1639,6 +1888,11 @@ test("the release builds the program and the Python wheel for four platforms, an
     synth !== -1 && synth < pack,
     "no synth of the real deployment before the packing",
   );
+  // Each tarball checked as the public npm registry will get it, before it is kept.
+  assert.equal(
+    runs[pack + 1],
+    'node scripts/ci/check-npm-tarballs.mjs "$RUNNER_TEMP"/npm/*.tgz',
+  );
   assert.deepEqual(kept(packages), [
     {
       name: "${{ inputs.call }}-npm",
@@ -1651,6 +1905,156 @@ test("the release builds the program and the Python wheel for four platforms, an
       "if-no-files-found": "error",
     },
   ]);
+});
+
+test("the release build packs the crates, builds each from its archive, and keeps the archives for the release's later jobs (#257)", () => {
+  const { crates } = releaseBuild().jobs;
+  assert.ok(crates, "no job of the release build packs the crates");
+  assert.equal(crates["runs-on"], "ubuntu-latest");
+  const runs = crates.steps.flatMap(({ run }) => run ?? []);
+  assert.ok(
+    runs.includes('scripts/ci/release-crates.sh "$RUNNER_TEMP/crates"'),
+    runs.join("\n"),
+  );
+  assert.deepEqual(
+    crates.steps
+      .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with),
+    [
+      {
+        name: "${{ inputs.call }}-crates",
+        path: "${{ runner.temp }}/crates/",
+        "if-no-files-found": "error",
+      },
+    ],
+  );
+  for (const step of crates.steps)
+    assert.equal(step["continue-on-error"], undefined, JSON.stringify(step));
+});
+
+test("the crates' archives are kept only when every crate builds from its own, and the workspace's other members are not packed (#257)", (t) => {
+  // A workspace of stand-ins: a crate that another asks for at exactly the version, and a
+  // member that is not published.
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-crates-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const repository = join(folder, "repository");
+  const crate = (path, manifest, lib = "") => {
+    mkdirSync(join(repository, path, "src"), { recursive: true });
+    writeFileSync(
+      join(repository, path, "Cargo.toml"),
+      `[package]\nversion = "1.2.3"\nedition = "2024"\nlicense = "MIT"\ndescription = "d"\n${manifest}`,
+    );
+    writeFileSync(join(repository, path, "src/lib.rs"), lib);
+  };
+  mkdirSync(join(repository, "scripts/ci"), { recursive: true });
+  for (const path of ["scripts/ci/release-crates.sh", "rust-toolchain.toml"])
+    copyFileSync(join(root, path), join(repository, path));
+  writeFileSync(
+    join(repository, "Cargo.toml"),
+    '[workspace]\nmembers = ["crates/*", "example"]\nresolver = "3"\n',
+  );
+  crate("crates/low", 'name = "low"\n', "pub fn low() -> u8 {\n    1\n}\n");
+  crate(
+    "crates/high",
+    'name = "high"\n[dependencies]\nlow = { path = "../low", version = "=1.2.3" }\n',
+    "pub fn high() -> u8 {\n    low::low()\n}\n",
+  );
+  crate("example", 'name = "example"\npublish = false\n');
+  const env = { ...process.env, CARGO_NET_OFFLINE: "true" };
+  execFileSync("cargo", ["generate-lockfile"], { cwd: repository, env });
+  const pack = (out) =>
+    spawnSync("bash", ["scripts/ci/release-crates.sh", out], {
+      cwd: repository,
+      env,
+      encoding: "utf8",
+    });
+
+  const kept = join(folder, "kept");
+  const packed = pack(kept);
+  assert.equal(packed.status, 0, packed.stderr);
+  assert.deepEqual(readdirSync(kept).sort(), [
+    "high-1.2.3.crate",
+    "low-1.2.3.crate",
+  ]);
+
+  // A crate changed at the same version is built as it is now, not as an earlier run
+  // packed it: Cargo takes a crate of a registry, as it takes the archives, never to change.
+  writeFileSync(join(repository, "crates/low/src/lib.rs"), "");
+  const changed = pack(join(folder, "changed"));
+  assert.notEqual(
+    changed.status,
+    0,
+    "high built against the low of the first run",
+  );
+  assert.match(changed.stderr, /cannot find function `low`/);
+
+  // A crate that reads a file from above its folder packs, and does not build.
+  writeFileSync(
+    join(repository, "crates/low/src/lib.rs"),
+    "pub fn low() -> u8 {\n    1\n}\n",
+  );
+  writeFileSync(join(repository, "outside.txt"), "");
+  writeFileSync(
+    join(repository, "crates/high/src/lib.rs"),
+    'pub const OUTSIDE: &str = include_str!("../../../outside.txt");\n',
+  );
+  const refused = join(folder, "refused");
+  const broken = pack(refused);
+  assert.notEqual(broken.status, 0, broken.stderr);
+  assert.match(broken.stderr, /outside\.txt/);
+  assert.deepEqual(readdirSync(folder).includes("refused"), false);
+});
+
+test("the release build makes the Python package's source distribution, tests a wheel built from it alone, and checks it and every wheel as PyPI would (#257, decision 9)", () => {
+  const { program, ...jobs } = releaseBuild().jobs;
+  const runs = (job) => job.steps.map(({ run }) => run);
+  const at = (job, run) => {
+    const index = runs(job).indexOf(run);
+    assert.notEqual(index, -1, `${run} is not a step: ${runs(job).join("\n")}`);
+    return index;
+  };
+  const kept = (job) =>
+    job.steps.findIndex(({ uses }) =>
+      uses?.startsWith("actions/upload-artifact@"),
+    );
+
+  // Each platform's wheel, checked on the machine that built it, before it is kept.
+  const built = at(
+    program,
+    'scripts/ci/release-program.sh "$TARGET" "$RUNNER_TEMP/release"',
+  );
+  const wheels = at(
+    program,
+    'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/release/*.whl',
+  );
+  assert.ok(built < wheels && wheels < kept(program));
+
+  // One source distribution, on Linux on x86-64, built and checked before it is kept.
+  const sdist = jobs["python-sdist"];
+  assert.ok(sdist, "no job of the release build makes the source distribution");
+  assert.equal(sdist["runs-on"], "ubuntu-latest");
+  assert.equal(sdist.strategy, undefined);
+  assert.ok(runs(sdist).includes("scripts/install-rust.sh"));
+  const order = [
+    'scripts/ci/release-sdist.sh "$RUNNER_TEMP/sdist"',
+    'scripts/ci/check-python-dist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
+    'scripts/ci/test-python-sdist.sh "$RUNNER_TEMP"/sdist/*.tar.gz',
+  ].map((run) => at(sdist, run));
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
+  assert.ok(order.at(-1) < kept(sdist));
+  assert.deepEqual(sdist.steps[kept(sdist)].with, {
+    name: "${{ inputs.call }}-sdist",
+    path: "${{ runner.temp }}/sdist/",
+    "if-no-files-found": "error",
+  });
+  // The GitHub release gets what it got before, the binaries and the wheels (#257,
+  // decision 11): the source distribution is no artifact of the program's.
+  const github = release().jobs["github-release"].steps[0].with.pattern;
+  assert.equal(github, "release-program-*");
+  assert.ok(!"release-sdist".startsWith(github.slice(0, -1)));
 });
 
 // GitHub's standard runners, free for a public repository (#256): no self-hosted runner
@@ -1889,7 +2293,14 @@ test("every pull request runs a dry run of the release build, for every platform
 });
 
 // The jobs of the release that publish or deploy.
-const OUTWARD = ["deploy", "github-release", "npm", "handbook"];
+const OUTWARD = [
+  "deploy",
+  "github-release",
+  "npm",
+  "crates-io",
+  "pypi",
+  "handbook",
+];
 
 test("before anything is published or deployed, the full list passes on Linux and the short subset on Windows and macOS, one run at a time", () => {
   const { jobs } = release();
@@ -2120,9 +2531,16 @@ test("the real deployment is deployed by a release and nothing else, from what t
 
   // Of the release's own jobs, only the two deploys ask for a token for AWS: the role
   // lets in the release's workflow, so another job of it could deploy too. A workflow
-  // it calls is let in by its own file (infra/).
+  // it calls is let in by its own file (infra/). A job in an environment, as a
+  // registry's is (ADR 0010), has the environment in its token's subject, which the
+  // role does not let in (infra/github-actions.ts).
   const ownTokens = Object.entries(release().jobs)
-    .filter(([, job]) => !job.uses && job.permissions?.["id-token"] === "write")
+    .filter(
+      ([, job]) =>
+        !job.uses &&
+        job.permissions?.["id-token"] === "write" &&
+        job.environment === undefined,
+    )
     .map(([name]) => name);
   assert.deepEqual(ownTokens, ["test-deployment", "deploy"]);
 });
@@ -2407,9 +2825,14 @@ esac
   assert.equal(same.code, 0, same.text);
 });
 
-const GITHUB_PACKAGES = "https://npm.pkg.github.com";
+const NPM_REGISTRY = "https://registry.npmjs.org";
+const PYPI_UPLOAD = "https://upload.pypi.org/legacy/";
+// The list of twine and all it needs, each by its hashes, and how a job installs from it.
+const TWINE_LIST = "scripts/ci/twine.txt";
+const TWINE_INSTALL =
+  /pip install [^\n]*--require-hashes [^\n]*--only-binary :all: [^\n]*-r "?[^\s"]*scripts\/ci\/twine\.txt"?/;
 
-test("the binaries and wheels go to the release's GitHub release, the npm packages to GitHub Packages, and nothing to a public registry", () => {
+test("the binaries and wheels go to the release's GitHub release, then the crates to crates.io, the npm packages to the public npm registry, the wheels and the source distribution to PyPI, and nothing to any other registry (#257)", () => {
   const { jobs } = release();
   const { build } = jobs;
 
@@ -2437,70 +2860,539 @@ test("the binaries and wheels go to the release's GitHub release, the npm packag
     /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
   );
 
-  // GitHub Packages, with the tarballs the build packed, and no install script run.
+  // The public npm registry, signed in to as the release itself (ADR 0010): a job of the
+  // release workflow, on GitHub's own runner, in the environment `npm`, with the identity
+  // token and nothing else, and no secret. It publishes the tarballs the build packed,
+  // with no install script run.
   const { npm } = jobs;
-  assert.deepEqual(npm.permissions, { contents: "read", packages: "write" });
+  assert.equal(npm.environment, "npm");
+  assert.equal(npm["runs-on"], "ubuntu-latest");
+  assert.deepEqual(npm.permissions, { "id-token": "write" });
+  assert.doesNotMatch(
+    JSON.stringify(npm),
+    /secrets\.|github\.token|NODE_AUTH_TOKEN/,
+  );
   assert.deepEqual(
     npm.steps.map(({ uses }) => uses?.split("@")[0]),
     ["actions/setup-node", "actions/download-artifact", undefined],
   );
-  assert.deepEqual(npm.steps[0].with, {
-    "node-version": 26,
-    "registry-url": GITHUB_PACKAGES,
-    scope: "@zeroae",
-  });
+  assert.deepEqual(npm.steps[0].with, { "node-version": 26 });
   assert.deepEqual(npm.steps[1].with, {
     name: `${build.with.call}-npm`,
     path: "${{ runner.temp }}/npm",
   });
-  assert.deepEqual(npm.steps[2].env, {
-    NODE_AUTH_TOKEN: "${{ github.token }}",
-    VERSION: "${{ needs.version.outputs.version }}",
-  });
+  assert.deepEqual(Object.keys(npm.steps[2].env).sort(), [
+    "TRUSTED_NPM",
+    "VERSION",
+  ]);
+  assert.equal(
+    npm.steps[2].env.VERSION,
+    "${{ needs.version.outputs.version }}",
+  );
   const published = npm.steps[2].run.match(/npm publish .*$/gm);
   assert.deepEqual(published, [
-    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
-    `npm publish --ignore-scripts --registry ${GITHUB_PACKAGES} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
+    `npm publish --ignore-scripts --registry ${NPM_REGISTRY} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"`,
+    `npm publish --ignore-scripts --registry ${NPM_REGISTRY} "\${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"`,
   ]);
-  assert.ok(before(jobs, "npm").has("version"));
+  // After the real deployment and the GitHub release (#257, decision 18); the handbook
+  // waits for it, as for every other job.
+  for (const gate of ["version", "deploy", "github-release"])
+    assert.ok(before(jobs, "npm").has(gate), `npm does not wait for ${gate}`);
 
-  // Each package goes to GitHub Packages, however it is published.
+  // PyPI, signed in to as the release itself, as npm is (ADR 0010): the four wheels the
+  // build made beside the binaries, and the source distribution, uploaded by twine of
+  // the version that checked them (scripts/ci/check-python-dist.sh), which takes the
+  // identity token when it is given no token.
+  const { pypi } = jobs;
+  assert.equal(pypi.environment, "pypi");
+  assert.equal(pypi["runs-on"], "ubuntu-latest");
+  assert.deepEqual(pypi.permissions, { "id-token": "write" });
+  assert.doesNotMatch(
+    JSON.stringify(pypi),
+    /secrets\.|github\.token|TWINE_(USERNAME|PASSWORD)|--(username|password)/,
+  );
+  assert.deepEqual(
+    pypi.steps.map(({ uses }) => uses?.split("@")[0]),
+    [
+      "actions/checkout",
+      "actions/download-artifact",
+      "actions/download-artifact",
+      undefined,
+      undefined,
+    ],
+  );
+  // Of the repository, only the list twine is installed from: none of its code.
+  assert.deepEqual(pypi.steps[0].with, {
+    "sparse-checkout": TWINE_LIST,
+    "sparse-checkout-cone-mode": false,
+    "persist-credentials": false,
+  });
+  assert.deepEqual(pypi.steps[1].with, {
+    pattern: `${build.with.call}-program-*`,
+    "merge-multiple": true,
+    path: "${{ runner.temp }}/release",
+  });
+  assert.deepEqual(pypi.steps[2].with, {
+    name: `${build.with.call}-sdist`,
+    path: "${{ runner.temp }}/sdist",
+  });
+  // twine, and all it needs, from that list by hash: what checked the files uploads them.
+  assert.match(pypi.steps[3].run, TWINE_INSTALL);
+  assert.match(read("scripts/ci/check-python-dist.sh"), TWINE_INSTALL);
+  assert.equal(pypi.steps[4].env, undefined);
+  assert.deepEqual(pypi.steps[4].run.match(/twine upload .*$/gm), [
+    `twine upload --non-interactive --skip-existing --repository-url ${PYPI_UPLOAD} "\${upload[@]}"`,
+  ]);
+  for (const gate of ["version", "deploy", "github-release"])
+    assert.ok(before(jobs, "pypi").has(gate), `pypi does not wait for ${gate}`);
+
+  // The three registries side by side, each in an environment of its own, after the
+  // GitHub release, and the handbook's archive, which tells a reader to install from
+  // them, after all three (#257, decision 18).
+  const registries = { "crates-io": "crates.io", npm: "npm", pypi: "pypi" };
+  for (const [name, environment] of Object.entries(registries)) {
+    assert.equal(jobs[name].environment, environment, name);
+    assert.ok(
+      before(jobs, name).has("github-release"),
+      `${name} does not wait for the GitHub release`,
+    );
+    assert.ok(
+      before(jobs, "handbook").has(name),
+      `the handbook does not wait for ${name}`,
+    );
+    for (const other of Object.keys(registries))
+      assert.ok(!before(jobs, name).has(other), `${name} waits for ${other}`);
+  }
+  // No step of any workflow that publishes reads a secret, nor does its job or its
+  // workflow give it one: each registry takes the release's identity (ADR 0010).
+  const publishes =
+    /npm publish|twine upload|publish-crates\.sh|cargo publish|gh release (create|upload)/;
+  for (const name of workflows) {
+    const workflow = parse(read(`.github/workflows/${name}`));
+    for (const [jobName, job] of Object.entries(workflow.jobs))
+      for (const step of job.steps ?? [])
+        if (publishes.test(step.run ?? ""))
+          assert.doesNotMatch(
+            JSON.stringify([workflow.env, job.env, step]),
+            /secrets\./,
+            `${name}: ${jobName} publishes with a secret`,
+          );
+  }
+
+  // Each package is public, however it is published, and names no registry of its own.
   for (const name of ["zae-tunnel", "zae-tunnel-cdk"]) {
     const manifest = JSON.parse(read(`packages/${name}/package.json`));
-    assert.deepEqual(
-      manifest.publishConfig,
-      { registry: GITHUB_PACKAGES },
-      name,
-    );
+    assert.deepEqual(manifest.publishConfig, { access: "public" }, name);
   }
-  // No crate is published (Cargo.toml), and no workflow publishes to a public registry.
-  assert.match(read("Cargo.toml"), /^publish = false$/m);
+  // A crate may go to crates.io and no other registry (Cargo.toml), and the crates go
+  // there from the release's job of its own and nothing else.
+  assert.match(read("Cargo.toml"), /^publish = \["crates-io"\]$/m);
+  const crates = workflows.flatMap((name) =>
+    Object.entries(parse(read(`.github/workflows/${name}`)).jobs)
+      .filter(([, job]) =>
+        (job.steps ?? []).some(({ run }) => run?.includes("publish-crates.sh")),
+      )
+      .map(([job]) => `${name}: ${job}`),
+  );
+  assert.deepEqual(crates, ["release.yml: crates-io"]);
+  // No workflow runs `cargo publish` itself, publishes to any other registry, names
+  // GitHub's npm registry, or asks to write packages, and only the release's PyPI job
+  // uploads with twine, to PyPI.
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     assert.doesNotMatch(
       text,
-      /cargo publish|maturin (publish|upload)|twine|gh-action-pypi-publish|registry\.npmjs\.org|pnpm publish/,
+      /cargo publish|maturin (publish|upload)|gh-action-pypi-publish|test\.pypi\.org|pnpm publish|npm\.pkg\.github\.com|packages: *write/,
       name,
     );
     for (const line of text.match(/npm publish.*/g) ?? []) {
       assert.ok(
-        line.includes(`--registry ${GITHUB_PACKAGES} `),
+        line.includes(`--registry ${NPM_REGISTRY} `),
         `${name}: ${line}`,
       );
     }
+    if (name !== "release.yml") assert.doesNotMatch(text, /twine/, name);
   }
+  const twine = Object.entries(jobs).filter(([, job]) =>
+    JSON.stringify(job).includes("twine"),
+  );
+  assert.deepEqual(
+    twine.map(([job]) => job),
+    ["pypi"],
+  );
 });
 
-test("a pre-release is marked as one on its GitHub release and in GitHub Packages", (t) => {
+// The order of decision 4 of #257: each layer is built only on those before it.
+const CRATES_IN_ORDER = [
+  ["zae-tunnel-grant"],
+  ["zae-tunnel-types", "zae-tunnel-core", "zae-tunnel-http"],
+  ["zae-tunnel-native", "zae-tunnel-broker", "zae-tunnel-wasm"],
+  ["zae-tunnel-agent", "zae-tunnel-client", "zae-tunnel-pairing"],
+  ["zae-tunnel", "zae-tunnel-python"],
+].flat();
+
+test("a job of the release itself publishes the twelve crates to crates.io in the order of what each is built on, on GitHub's runner, in the environment crates.io, with the identity token and no secret (#257)", () => {
+  const { jobs } = release();
+  const job = jobs["crates-io"];
+  assert.ok(job, "no job of the release publishes the crates");
+  assert.equal(job.uses, undefined, "the crates' job is a called workflow");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.equal(job.environment, "crates.io");
+  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
+  assert.doesNotMatch(JSON.stringify(job), /secrets\./);
+
+  // After the real deployment and the GitHub release, and before the handbook.
+  for (const gate of ["deploy", "github-release"])
+    assert.ok(
+      before(jobs, "crates-io").has(gate),
+      `it does not wait for ${gate}`,
+    );
+  assert.ok(before(jobs, "handbook").has("crates-io"));
+
+  // It takes the archives the build packed and built, and signs in as itself.
+  const uses = job.steps.map(({ uses }) => uses?.split("@")[0]).filter(Boolean);
+  assert.deepEqual(uses, [
+    "actions/checkout",
+    "actions/download-artifact",
+    "rust-lang/crates-io-auth-action",
+  ]);
+  const download = job.steps.find(({ uses }) =>
+    uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.deepEqual(download.with, {
+    name: `${jobs.build.with.call}-crates`,
+    path: "${{ runner.temp }}/crates",
+  });
+  const auth = job.steps.find(({ uses }) =>
+    uses?.startsWith("rust-lang/crates-io-auth-action@"),
+  );
+  const publish = job.steps.at(-1);
+  assert.deepEqual(publish.env, {
+    CARGO_REGISTRY_TOKEN: `\${{ steps.${auth.id}.outputs.token }}`,
+  });
+  const [script, folder, ...order] = publish.run.trim().split(/\s+/);
+  assert.equal(script, "scripts/ci/publish-crates.sh");
+  assert.equal(folder, '"$RUNNER_TEMP/crates"');
+  assert.deepEqual(order, CRATES_IN_ORDER);
+
+  // Every crate after what it is built on in the workspace, which crates.io asks to
+  // find there already; Cargo drops a dev-dependency that names no version.
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  for (const { name, dependencies } of packages.filter(({ name }) =>
+    order.includes(name),
+  ))
+    for (const dependency of dependencies)
+      if (order.includes(dependency.name) && dependency.req !== "*")
+        assert.ok(
+          order.indexOf(dependency.name) < order.indexOf(name),
+          `${name} comes before ${dependency.name}, which it is built on`,
+        );
+});
+
+/**
+ * A workspace of stand-ins in a new folder, `low` and `high` that asks for it at exactly
+ * the version, and a member that is not published, with the release's crates scripts;
+ * stand-ins for `cargo publish` and for crates.io's answer to `curl`, which print what
+ * they were given; and `run(script, ...args)`, which runs a script of the stand-in's
+ * with them, offline.
+ */
+function standInCrates(t) {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-crates-io-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const repository = join(folder, "repository");
+  const crate = (path, manifest, lib = "") => {
+    mkdirSync(join(repository, path, "src"), { recursive: true });
+    writeFileSync(
+      join(repository, path, "Cargo.toml"),
+      `[package]\nversion = "1.2.3"\nedition = "2024"\nlicense = "MIT"\ndescription = "d"\n${manifest}`,
+    );
+    writeFileSync(join(repository, path, "src/lib.rs"), lib);
+  };
+  mkdirSync(join(repository, "scripts/ci"), { recursive: true });
+  for (const path of [
+    "scripts/ci/release-crates.sh",
+    "scripts/ci/publish-crates.sh",
+    "rust-toolchain.toml",
+  ])
+    copyFileSync(join(root, path), join(repository, path));
+  writeFileSync(
+    join(repository, "Cargo.toml"),
+    '[workspace]\nmembers = ["crates/*", "example"]\nresolver = "3"\n',
+  );
+  crate("crates/low", 'name = "low"\n', "pub fn low() -> u8 {\n    1\n}\n");
+  crate(
+    "crates/high",
+    'name = "high"\n[dependencies]\nlow = { path = "../low", version = "=1.2.3" }\n',
+    "pub fn high() -> u8 {\n    low::low()\n}\n",
+  );
+  crate("example", 'name = "example"\npublish = false\n');
+  const env = { ...process.env, CARGO_NET_OFFLINE: "true" };
+  execFileSync("cargo", ["generate-lockfile"], { cwd: repository, env });
+
+  // `cargo publish` prints what it was given, and every other command is Cargo's own. The
+  // registry has each crate that THERE names, at any version.
+  const tools = join(folder, "tools");
+  mkdirSync(tools);
+  const cargo = execFileSync("bash", ["-c", "command -v cargo"], {
+    encoding: "utf8",
+  }).trim();
+  writeFileSync(
+    join(tools, "cargo"),
+    `#!/usr/bin/env bash\nif [[ "$1" == publish ]]; then printf '%s|' cargo "$@"; echo; exit 0; fi\nexec ${JSON.stringify(cargo)} "$@"\n`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(tools, "curl"),
+    `#!/usr/bin/env bash\nurl="\${@: -1}"; name="\${url#*/api/v1/crates/}"; name="\${name%%/*}"\nif [[ " $THERE " == *" $name "* ]]; then echo 200; else echo 404; fi\n`,
+    { mode: 0o755 },
+  );
+  return {
+    repository,
+    // The crates the stand-in published, in order, packed again with no build, by one
+    // `cargo publish`, which packs them together as the check packed them, and uploads
+    // each after what it is built on.
+    published: (stdout) => {
+      const lines = stdout
+        .split("\n")
+        .filter((line) => line.startsWith("cargo|publish|"));
+      assert.ok(lines.length <= 1, `more than one cargo publish:\n${stdout}`);
+      return lines.flatMap((line) => {
+        assert.match(line, /\|--no-verify\|/);
+        return [...line.matchAll(/\|--package=([^|]+)/g)].map(
+          ([, name]) => name,
+        );
+      });
+    },
+    write: (path, text) => writeFileSync(join(repository, path), text),
+    run: (script, args, there = "") =>
+      spawnSync("bash", [script, ...args], {
+        cwd: repository,
+        env: { ...env, PATH: `${tools}:${env.PATH}`, THERE: there },
+        encoding: "utf8",
+      }),
+    archives: join(folder, "archives"),
+  };
+}
+
+test("the crates' job builds nothing, and publishes only crates whose packed contents are those the build packed and built (#257, decision 16)", (t) => {
+  const crates = standInCrates(t);
+  const built = crates.run("scripts/ci/release-crates.sh", [crates.archives]);
+  assert.equal(built.status, 0, built.stderr);
+  rmSync(join(crates.repository, "target"), { recursive: true });
+
+  // The same contents: each is published, in the order given, with no build.
+  const same = crates.run("scripts/ci/publish-crates.sh", [
+    crates.archives,
+    "low",
+    "high",
+  ]);
+  assert.equal(same.status, 0, same.stderr);
+  assert.deepEqual(crates.published(same.stdout), ["low", "high"]);
+  const outputs = execFileSync("find", ["target", "-name", "debug"], {
+    cwd: crates.repository,
+    encoding: "utf8",
+  });
+  assert.equal(outputs, "", "the crates' job built a crate");
+
+  // Others: nothing is published, the first crate's either.
+  crates.write("crates/high/src/lib.rs", "pub fn high() -> u8 {\n    2\n}\n");
+  const other = crates.run("scripts/ci/publish-crates.sh", [
+    crates.archives,
+    "low",
+    "high",
+  ]);
+  assert.notEqual(other.status, 0, other.stdout);
+  assert.doesNotMatch(other.stdout, /cargo\|publish/);
+  assert.match(other.stderr, /high-1\.2\.3.*src\/lib\.rs/s);
+});
+
+test("the crates' job run again after it stopped partway skips each crate whose version crates.io has, and publishes the rest (#257, decision 19)", (t) => {
+  const crates = standInCrates(t);
+  const built = crates.run("scripts/ci/release-crates.sh", [crates.archives]);
+  assert.equal(built.status, 0, built.stderr);
+
+  // A run that stopped after the first: a registry refuses a version twice.
+  const again = crates.run(
+    "scripts/ci/publish-crates.sh",
+    [crates.archives, "low", "high"],
+    "low",
+  );
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(crates.published(again.stdout), ["high"]);
+  assert.match(again.stdout, /low 1\.2\.3 is on crates\.io already/);
+
+  // And one that stopped after the last publishes nothing.
+  const done = crates.run(
+    "scripts/ci/publish-crates.sh",
+    [crates.archives, "low", "high"],
+    "low high",
+  );
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual(crates.published(done.stdout), []);
+});
+
+test("a wheel whose platform tag PyPI would not take, or a Linux wheel with no manylinux tag, fails the release build (#257, decision 9)", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-wheel-tags-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // The check reads a wheel's tags from its name, as PyPI does.
+  const check = (...names) => {
+    for (const name of names) writeFileSync(join(folder, name), "");
+    return spawnSync(
+      "python3",
+      [
+        "-I",
+        join(root, "scripts/ci/check_wheel_tags.py"),
+        ...names.map((name) => join(folder, name)),
+      ],
+      { encoding: "utf8" },
+    );
+  };
+  const wheel = (platform) => `zae_tunnel-1.2.3-cp310-abi3-${platform}.whl`;
+  const taken = check(
+    wheel("manylinux_2_34_x86_64"),
+    wheel("manylinux_2_34_aarch64"),
+    wheel("manylinux_2_17_x86_64.manylinux2014_x86_64"),
+    wheel("macosx_11_0_arm64"),
+    wheel("win_amd64"),
+    "zae_tunnel-1.2.3rc1-cp310-abi3-manylinux_2_34_x86_64.whl",
+    "zae_tunnel-1.2.3.tar.gz",
+  );
+  assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+  for (const platform of [
+    "linux_x86_64",
+    "linux_aarch64",
+    "musllinux_1_2_x86_64",
+    "manylinux_2_34_x86_64.linux_x86_64",
+    "macosx_11_0_arm",
+    "win_x64",
+    "manylinux_2_34",
+  ]) {
+    const refused = check(wheel(platform), wheel("win_amd64"));
+    assert.equal(refused.status, 1, platform);
+    assert.match(
+      refused.stdout,
+      new RegExp(`^::error::.*${wheel(platform).replaceAll(".", "\\.")}`, "m"),
+    );
+    assert.doesNotMatch(refused.stdout, /win_amd64/, platform);
+  }
+  const unnamed = check("zae_tunnel-cp310-abi3-win_amd64.whl");
+  assert.equal(unnamed.status, 1, unnamed.stdout);
+});
+
+test("the release build refuses an npm tarball that is not public, names a registry of GitHub's, or carries another version than the declared one", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-npm-check-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // A tarball as npm packs it, under `package/`, of a manifest and a README, each in a
+  // folder of its own.
+  let packed = 0;
+  const pack = (file, manifest, readme = "# A package\n") => {
+    packed += 1;
+    const tree = join(folder, String(packed));
+    mkdirSync(join(tree, "package"), { recursive: true });
+    writeFileSync(
+      join(tree, "package/package.json"),
+      JSON.stringify(manifest, null, 2),
+    );
+    writeFileSync(join(tree, "package/README.md"), readme);
+    run("tar", "-czf", join(tree, file), "-C", tree, "package");
+    return join(tree, file);
+  };
+  const check = (...tarballs) =>
+    spawnSync(
+      process.execPath,
+      [join(root, "scripts/ci/check-npm-tarballs.mjs"), ...tarballs],
+      { encoding: "utf8" },
+    );
+  const manifest = (name, changes = {}) => ({
+    name: `@zeroae/${name}`,
+    version: declaredVersion,
+    publishConfig: { access: "public" },
+    ...changes,
+  });
+  const fine = pack(
+    `zeroae-zae-tunnel-${declaredVersion}.tgz`,
+    manifest("zae-tunnel"),
+  );
+  const taken = check(
+    fine,
+    pack(
+      `zeroae-zae-tunnel-cdk-${declaredVersion}.tgz`,
+      manifest("zae-tunnel-cdk"),
+    ),
+  );
+  assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+
+  const github = "https://npm.pkg.github.com";
+  const refused = {
+    "no access": manifest("zae-tunnel", { publishConfig: undefined }),
+    restricted: manifest("zae-tunnel", {
+      publishConfig: { access: "restricted" },
+    }),
+    "GitHub's registry": manifest("zae-tunnel", {
+      publishConfig: { access: "public", registry: github },
+    }),
+    "another registry": manifest("zae-tunnel", {
+      publishConfig: { access: "public", registry: "https://example.com" },
+    }),
+    "another version": manifest("zae-tunnel", { version: "0.0.0" }),
+  };
+  for (const [what, changed] of Object.entries(refused)) {
+    const tarball = pack(
+      `zeroae-zae-tunnel-${declaredVersion}.tgz`,
+      JSON.parse(JSON.stringify(changed)),
+    );
+    const result = check(tarball);
+    assert.equal(result.status, 1, `${what}: ${result.stdout}`);
+    assert.match(result.stdout, /^::error::.*zeroae-zae-tunnel-/m, what);
+  }
+  // A file that tells a reader to install from GitHub's registry.
+  const told = check(
+    pack(
+      `zeroae-zae-tunnel-${declaredVersion}.tgz`,
+      manifest("zae-tunnel"),
+      `@zeroae:registry=${github}\n`,
+    ),
+  );
+  assert.equal(told.status, 1, told.stdout);
+  assert.match(told.stdout, /^::error::.*README\.md.*npm\.pkg\.github\.com/m);
+  // A tarball whose name is not the one the release publishes it by.
+  const misnamed = check(
+    pack(
+      `zeroae-zae-tunnel-cdk-${declaredVersion}.tgz`,
+      manifest("zae-tunnel"),
+    ),
+  );
+  assert.equal(misnamed.status, 1, misnamed.stdout);
+  // Each problem is told, and only the bad tarball's.
+  const both = check(
+    fine,
+    pack(
+      "zeroae-zae-tunnel-cdk-0.0.0.tgz",
+      manifest("zae-tunnel-cdk", {
+        version: "0.0.0",
+        publishConfig: undefined,
+      }),
+    ),
+  );
+  assert.equal(both.status, 1);
+  assert.equal(both.stdout.match(/^::error::/gm)?.length, 2, both.stdout);
+  assert.doesNotMatch(both.stdout, new RegExp(fine.replaceAll(".", "\\.")));
+  assert.notEqual(check().status, 0);
+});
+
+test("a pre-release is marked as one on its GitHub release and on the public npm registry", (t) => {
   const { jobs } = release();
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-prerelease-"));
   t.after(() => rmSync(folder, { recursive: true }));
-  // Each command that publishes, run with stand-ins that print what they were given.
+  // Each command that publishes, run with stand-ins that print what they were given,
+  // npm's of the version the job needs.
   for (const tool of ["gh", "npm"]) {
     writeFileSync(
       join(folder, tool),
       // Nothing is published yet: each asks the registry first.
-      `#!/usr/bin/env bash\n[[ " $* " != *" view "* ]] || exit 1\nprintf '%s|' ${tool} "$@"; echo\n`,
+      `#!/usr/bin/env bash\n[[ "$1" != --version ]] || { echo "${jobs.npm.steps[2].env.TRUSTED_NPM}"; exit 0; }\n[[ " $* " != *" view "* ]] || exit 1\nprintf '%s|' ${tool} "$@"; echo\n`,
       { mode: 0o755 },
     );
   }
@@ -2532,9 +3424,71 @@ test("a pre-release is marked as one on its GitHub release and in GitHub Package
     const lines = npm.stdout.trim().split("\n");
     assert.equal(lines.length, 2);
     for (const line of lines) {
+      assert.ok(line.includes(`|--registry|${NPM_REGISTRY}|`), line);
       // npm refuses a pre-release with no tag, and `latest` would point at it.
       assert.equal(line.includes("|--tag|next|"), prerelease, line);
     }
+  }
+});
+
+test("the npm job publishes nothing with an npm too old to sign in as the release (#257, decision 15)", (t) => {
+  const step = release().jobs.npm.steps[2];
+  const minimum = step.env.TRUSTED_NPM;
+  const parts = (version) => version.split(".").map(Number);
+  // npm signs in with the identity token from 11.5.1 on
+  // (https://docs.npmjs.com/trusted-publishers).
+  const [major, minor, patch] = parts(minimum);
+  assert.ok(
+    major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))),
+    `the job takes npm ${minimum}, older than trusted publishing needs`,
+  );
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-npm-version-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // An npm of the version asked for, with nothing published yet, that prints each
+  // command it was given.
+  writeFileSync(
+    join(folder, "npm"),
+    `#!/usr/bin/env bash\n[[ "$1" != --version ]] || { echo "$STAND_IN_VERSION"; exit 0; }\n[[ "$1" != view ]] || exit 1\nprintf '%s|' npm "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  const publish = (version) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: "/runner",
+        VERSION: "1.2.3",
+        TRUSTED_NPM: minimum,
+        STAND_IN_VERSION: version,
+      },
+      encoding: "utf8",
+    });
+  const older = [
+    patch > 0 ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.99`,
+    `${major - 1}.99.99`,
+    "10.9.2",
+  ];
+  for (const version of older) {
+    const refused = publish(version);
+    assert.equal(refused.status, 1, version);
+    assert.doesNotMatch(refused.stdout, /\|publish\|/, version);
+    assert.match(
+      refused.stdout,
+      new RegExp(
+        `^::error::.*${version}.*${minimum.replaceAll(".", "\\.")}`,
+        "m",
+      ),
+    );
+  }
+  // As numbers, not as text: 11.10.0 is newer than 11.5.1.
+  for (const version of [
+    minimum,
+    `${major}.${minor}.${patch + 1}`,
+    `${major}.${minor + 5}.0`,
+    `${major + 1}.0.0`,
+  ]) {
+    const taken = publish(version);
+    assert.equal(taken.status, 0, `${version}: ${taken.stdout}${taken.stderr}`);
+    assert.equal(taken.stdout.match(/^npm\|publish\|/gm)?.length, 2, version);
   }
 });
 
@@ -2618,8 +3572,9 @@ test("a release whose publishing failed partway finishes when its job runs again
   const { jobs } = release();
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-rerun-"));
   t.after(() => rmSync(folder, { recursive: true }));
-  // Stand-ins that say the release, and the first package's version, already exist,
-  // as a run that failed after them leaves them, and print each command they were given.
+  // Stand-ins that say the release, and the first package's version on the public npm
+  // registry, already exist, as a run that failed after them leaves them, and print each
+  // command they were given.
   writeFileSync(
     join(folder, "gh"),
     `#!/usr/bin/env bash\n[[ "$2" != view ]] || exit 0\nprintf '%s|' gh "$@"; echo\n`,
@@ -2627,7 +3582,7 @@ test("a release whose publishing failed partway finishes when its job runs again
   );
   writeFileSync(
     join(folder, "npm"),
-    `#!/usr/bin/env bash\nif [[ "$1" == view ]]; then [[ "$2" != @zeroae/zae-tunnel@* ]] || echo "\${2##*@}"; exit 0; fi\nprintf '%s|' npm "$@"; echo\n`,
+    `#!/usr/bin/env bash\n[[ "$1" != --version ]] || { echo "${jobs.npm.steps[2].env.TRUSTED_NPM}"; exit 0; }\nif [[ "$1" == view ]]; then [[ "$2" != @zeroae/zae-tunnel@* || " $* " != *" --registry ${NPM_REGISTRY} "* ]] || echo "\${2##*@}"; exit 0; fi\nprintf '%s|' npm "$@"; echo\n`,
     { mode: 0o755 },
   );
   const runStep = (step, env) =>
@@ -2658,6 +3613,134 @@ test("a release whose publishing failed partway finishes when its job runs again
     .filter((line) => line.startsWith("npm|publish|"));
   assert.equal(published.length, 1, npm.stdout);
   assert.match(published[0], /zeroae-zae-tunnel-cdk-1\.2\.3\.tgz\|$/);
+});
+
+test("the PyPI job uploads the wheels and the source distribution that PyPI does not list, and run again after it stopped partway, only the rest (#257, decision 19)", (t) => {
+  const step = release().jobs.pypi.steps.find(({ run }) =>
+    run?.includes("twine upload"),
+  );
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-pypi-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // What the build made: each platform's wheel beside its program's archive, and the
+  // source distribution (scripts/ci/release-program.sh, scripts/ci/release-sdist.sh).
+  const runner = join(folder, "runner");
+  const wheels = [
+    "manylinux_2_28_x86_64",
+    "manylinux_2_28_aarch64",
+    "macosx_11_0_arm64",
+    "win_amd64",
+  ].map((platform) => `zae_tunnel-1.2.3-cp310-abi3-${platform}.whl`);
+  const sdist = "zae_tunnel-1.2.3.tar.gz";
+  mkdirSync(join(runner, "release"), { recursive: true });
+  mkdirSync(join(runner, "sdist"));
+  for (const name of [
+    ...wheels,
+    "zae-tunnel-1.2.3-x86_64-unknown-linux-gnu.tar.gz",
+    "zae-tunnel-1.2.3-x86_64-pc-windows-msvc.zip",
+  ])
+    writeFileSync(join(runner, "release", name), "");
+  writeFileSync(join(runner, "sdist", sdist), "");
+
+  // A curl that answers PyPI's index of the project as the stand-in is told to, with
+  // the files of the project's JSON page (PEP 691), and a twine that prints what it
+  // was given.
+  const bin = join(folder, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "curl"),
+    `#!/usr/bin/env bash
+out="" url="" json=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --output) out="$2"; shift ;;
+    --header) [[ "$2" != "Accept: application/vnd.pypi.simple.v1+json" ]] || json=1; shift ;;
+    --write-out) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+[[ "$url" == https://pypi.org/simple/zae-tunnel/ && -n "$json" ]] || { echo "curl: $url" >&2; exit 9; }
+[[ -z "$STAND_IN_FILES" ]] || printf '{"meta":{"api-version":"1.1"},"name":"zae-tunnel","files":[%s]}' "$STAND_IN_FILES" >"$out"
+printf '%s' "$STAND_IN_STATUS"
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(bin, "twine"),
+    `#!/usr/bin/env bash\nprintf '%s|' twine "$@"; echo\n`,
+    { mode: 0o755 },
+  );
+  const upload = (status, there = []) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: runner,
+        STAND_IN_STATUS: String(status),
+        STAND_IN_FILES: there
+          .map((filename) => JSON.stringify({ filename, url: filename }))
+          .join(","),
+      },
+      encoding: "utf8",
+    });
+  const uploaded = (run) => {
+    const lines = run.stdout.match(/^twine\|.*$/gm) ?? [];
+    assert.ok(lines.length <= 1, run.stdout);
+    if (lines.length === 0) return [];
+    assert.ok(
+      lines[0].startsWith(
+        `twine|upload|--non-interactive|--skip-existing|--repository-url|${PYPI_UPLOAD}|`,
+      ),
+      lines[0],
+    );
+    return lines[0]
+      .split("|")
+      .slice(6, -1)
+      .map((path) => path.replace(`${runner}/`, ""))
+      .sort();
+  };
+  const every = [...wheels.map((name) => `release/${name}`), `sdist/${sdist}`];
+
+  // The first run: the project is not on PyPI yet, and every file goes, and no archive
+  // of the program.
+  const first = upload(404);
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(uploaded(first), every.sort());
+
+  // Run again after it stopped with the source distribution and one wheel there, as
+  // they are listed, beside an older release's: the rest go.
+  const again = upload(200, ["zae_tunnel-1.2.2.tar.gz", sdist, wheels[1]]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(
+    uploaded(again),
+    [wheels[0], wheels[2], wheels[3]].map((name) => `release/${name}`).sort(),
+  );
+
+  // With every file there, nothing is uploaded, and the job passes.
+  const done = upload(200, [...wheels, sdist]);
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual(uploaded(done), []);
+
+  // PyPI answers neither: the job stops before it uploads anything.
+  const refused = upload(503);
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.deepEqual(uploaded(refused), []);
+  assert.match(refused.stdout, /^::error::PyPI answered 503 /m);
+});
+
+test("twine, and everything it needs, is installed by its hashes from one list, so a release runs nothing beside PyPI's identity that the repository did not name (#257, decision 16)", () => {
+  const lines = read(TWINE_LIST)
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .filter((line) => line.trim() && !line.trim().startsWith("#"));
+  const names = [];
+  for (const line of lines) {
+    const pin = /^([A-Za-z0-9._-]+)==(\S+)/.exec(line.trim());
+    assert.ok(pin, `${TWINE_LIST} names ${line.trim()} at no exact version`);
+    assert.match(line, /--hash=sha256:[0-9a-f]{64}/, `${pin[1]} has no hash`);
+    names.push(pin[1]);
+  }
+  assert.ok(names.includes("twine"), `${TWINE_LIST} does not name twine`);
 });
 
 test("every pull request and every release checks Cargo.lock against RustSec's advisories, and a warning fails it too (#241)", () => {

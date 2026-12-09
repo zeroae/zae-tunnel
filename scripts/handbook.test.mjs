@@ -80,14 +80,19 @@ const handbookPages = (files) => {
 
 /**
  * The entry pages: the root README, and the page a registry shows for each package, the
- * README beside an npm package's `package.json` under `packages/`, and the one a Python
- * package's `pyproject.toml` names.
+ * README beside an npm package's `package.json` under `packages/`, the one a Python
+ * package's `pyproject.toml` names, and the one each crate of `crates/` names, which
+ * crates.io shows (#257).
  */
 const entryPages = (files) => [
   ...files.filter((file) => file === "README.md"),
   ...files.filter((file) => /^packages\/[^/]+\/README\.md$/.test(file)),
   ...files
-    .filter((file) => file.endsWith("pyproject.toml"))
+    .filter(
+      (file) =>
+        file.endsWith("pyproject.toml") ||
+        /^crates\/[^/]+\/Cargo\.toml$/.test(file),
+    )
     .map((file) => {
       const readme = /^readme = "([^"]+)"$/m.exec(read(file))?.[1];
       assert.ok(readme, `${file} names no readme`);
@@ -259,6 +264,99 @@ test("the walk installs the program as the command-line page says, and shows the
   assert.match(page, /\]\(assets\/diagrams\/registration(-dark)?\.svg#/);
 });
 
+test("the command-line page installs the program from crates.io beside the GitHub release's binaries, and the client page the Rust client at a version, each by its manifest's name and with no git address (#257, decision 25)", () => {
+  const name = (path) =>
+    /^\[package\]\nname = "([^"]+)"$/m.exec(read(path))?.[1];
+  const program = name("crates/zae-tunnel/Cargo.toml");
+  const client = name("crates/zae-tunnel-client/Cargo.toml");
+  assert.ok(program && client, "a manifest names no package");
+
+  // `cargo install <crate>`, not of a path in a checkout.
+  const cli = section("docs/command-line.md", "Install");
+  const installed = [...cli.matchAll(/^cargo install ([a-z][\w-]*)/gm)];
+  assert.ok(
+    installed.length,
+    "the command-line page installs nothing from crates.io",
+  );
+  for (const [shown, crate] of installed)
+    assert.equal(crate, program, `the command-line page runs ${shown}`);
+  assert.match(cli, /^gh release download /m);
+
+  // A dependency at the release's version, from crates.io.
+  const rust = section("docs/client.md", "Install");
+  const required = [...rust.matchAll(/^([\w-]+) = "X\.Y\.Z"$/gm)];
+  assert.ok(required.length, "the client page takes no crate at a version");
+  for (const [shown, crate] of required)
+    assert.equal(crate, client, `the client page asks for ${shown}`);
+  assert.doesNotMatch(rust, /\bgit = /);
+
+  // The Rust that builds them, as the root manifest declares it.
+  const rustVersion = /^rust-version = "([^"]+)"$/m.exec(read("Cargo.toml"))[1];
+  for (const page of [cli, rust])
+    for (const [shown, named] of page.matchAll(/\bRust ([\d.]+) or later/g))
+      assert.equal(named, rustVersion, `a page asks for ${shown}`);
+});
+
+test("a crate's page says the client or the program asks for it only when it does, for every crate of crates/ (#257, decision 6)", () => {
+  const { packages } = JSON.parse(
+    execFileSync(
+      "cargo",
+      ["metadata", "--no-deps", "--locked", "--format-version", "1"],
+      { cwd: root, encoding: "utf8" },
+    ),
+  );
+  const byName = new Map(packages.map((crate) => [crate.name, crate]));
+  // The workspace's crates a crate is built of, however far down.
+  const builtOf = (name, found = new Set()) => {
+    for (const { name: dependency, kind } of byName.get(name).dependencies)
+      if (byName.has(dependency) && kind !== "dev" && !found.has(dependency)) {
+        found.add(dependency);
+        builtOf(dependency, found);
+      }
+    return found;
+  };
+  const client = builtOf("zae-tunnel-client");
+  const program = builtOf("zae-tunnel");
+  const claims = /\b(each|the client|the program) asks for this crate\b/i;
+  const rows = packages
+    .filter(({ manifest_path }) =>
+      /\/crates\/[^/]+\/Cargo\.toml$/.test(manifest_path),
+    )
+    .filter(({ name }) => !["zae-tunnel", "zae-tunnel-client"].includes(name))
+    .map(({ name, manifest_path }) => {
+      const readme = /^readme = "([^"]+)"$/m.exec(
+        readFileSync(manifest_path, "utf8"),
+      )[1];
+      const said = claims.exec(
+        read(join(dirname(manifest_path).slice(root.length + 1), readme)),
+      );
+      const expected =
+        client.has(name) && program.has(name)
+          ? "each"
+          : program.has(name)
+            ? "the program"
+            : client.has(name)
+              ? "the client"
+              : undefined;
+      return [name, said?.[1].toLowerCase(), expected];
+    });
+  assert.equal(rows.length, 10);
+  for (const [name, said, expected] of rows)
+    assert.equal(
+      said,
+      expected,
+      `the page of ${name} says ${said ?? "nobody"} asks for it`,
+    );
+});
+
+test("every page that installs the program from crates.io installs it with --locked, as the release tested it (#257, decision 25)", () => {
+  const files = treeFiles();
+  for (const page of [...handbookPages(files), ...entryPages(files)])
+    for (const [line] of read(page).matchAll(/cargo install [^\n`]*/g))
+      if (!line.includes("--path"))
+        assert.match(line, /--locked/, `${page}: ${line}`);
+});
+
 test("the walk names the version the repository declares, and the pnpm it pins", () => {
   // The version is declared once, in the root Cargo.toml, and pnpm's in package.json's
   // `packageManager`: the walk's tarball and its `npx pnpm@` follow them.
@@ -286,6 +384,194 @@ test("the walk names the version the repository declares, and the pnpm it pins",
       pnpm,
       `the walk runs ${shown}, not package.json's pnpm`,
     );
+});
+
+test("every page installs the npm packages from the public npm registry, by the names the manifests have, with no token, and says how a pre-release is installed (#257, decision 25)", () => {
+  const files = treeFiles();
+  // The packages a release publishes: those whose manifest makes them public.
+  const published = files
+    .filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))
+    .map((file) => JSON.parse(read(file)))
+    .filter((manifest) => manifest.publishConfig?.access === "public")
+    .map((manifest) => manifest.name);
+  assert.deepEqual(published.sort(), [
+    "@zeroae/zae-tunnel",
+    "@zeroae/zae-tunnel-cdk",
+  ]);
+  // What each page installs, from a block of shell, by its name and any tag or version.
+  const installed = new Map();
+  for (const page of [...handbookPages(files), ...entryPages(files)]) {
+    const text = read(page);
+    assert.doesNotMatch(
+      text,
+      /npm\.pkg\.github\.com|_authToken|read:packages|GitHub Packages/,
+      `${page} tells a reader to install from GitHub's registry`,
+    );
+    for (const block of blocks(text)) {
+      if (!["sh", "shell", "bash", "console"].includes(block.language))
+        continue;
+      for (const line of block.lines) {
+        if (!/\bnpm (install|i)\b/.test(line)) continue;
+        for (const [, name, tag] of line.matchAll(
+          /(?<=\s)(@zeroae\/[a-z0-9-]+)(?:@(\S+))?/g,
+        )) {
+          assert.ok(
+            published.includes(name),
+            `${page} installs ${name}, which no release publishes`,
+          );
+          installed.set(page, [
+            ...(installed.get(page) ?? []),
+            tag ? `${name}@${tag}` : name,
+          ]);
+        }
+      }
+    }
+  }
+  // Each page that says where a package is installed from, the release and its
+  // pre-release, under the tag `next` that the release gives one.
+  for (const [page, name] of [
+    ["docs/client.md", "@zeroae/zae-tunnel"],
+    ["packages/zae-tunnel/README.md", "@zeroae/zae-tunnel"],
+    ["docs/reference/construct.md", "@zeroae/zae-tunnel-cdk"],
+    ["packages/zae-tunnel-cdk/README.md", "@zeroae/zae-tunnel-cdk"],
+    ["docs/try.md", "@zeroae/zae-tunnel-cdk"],
+  ]) {
+    const shown = installed.get(page) ?? [];
+    assert.ok(shown.includes(name), `${page} does not install ${name}`);
+    assert.ok(
+      shown.includes(`${name}@next`),
+      `${page} does not say how a pre-release of ${name} is installed`,
+    );
+  }
+});
+
+test("every page installs the Python package from PyPI by the name its pyproject.toml has, with no folder of downloaded wheels, and says how a pre-release is installed (#257, decision 25)", () => {
+  const files = treeFiles();
+  const published = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+  // What each page installs of ours with pip, from a block of shell: the name, and
+  // whether pip is let take a pre-release.
+  const installed = new Map();
+  for (const page of [...handbookPages(files), ...entryPages(files)]) {
+    const text = read(page);
+    assert.doesNotMatch(
+      text,
+      /--find-links|--no-index|zae_tunnel-\*\.whl/,
+      `${page} installs the Python package from a folder of downloaded wheels`,
+    );
+    for (const block of blocks(text)) {
+      if (!["sh", "shell", "bash", "console"].includes(block.language))
+        continue;
+      for (const line of block.lines) {
+        if (!/\bpip install\b/.test(line)) continue;
+        const words = line.split(/\s+/);
+        for (const word of words.filter((word) =>
+          /^zae[-_]tunnel/.test(word),
+        )) {
+          const name = word.split(/[=<>!~]/)[0];
+          assert.equal(
+            name,
+            published,
+            `${page} installs ${word}, which no release publishes`,
+          );
+          installed.set(page, [
+            ...(installed.get(page) ?? []),
+            words.includes("--pre") ? `--pre ${name}` : name,
+          ]);
+        }
+      }
+    }
+  }
+  // Each page that says where the package is installed from, the release and its
+  // pre-release, which pip takes only when it is asked to (PEP 440).
+  for (const page of ["docs/client.md", "crates/zae-tunnel-python/README.md"]) {
+    const shown = installed.get(page) ?? [];
+    assert.ok(
+      shown.includes(published),
+      `${page} does not install ${published}`,
+    );
+    assert.ok(
+      shown.includes(`--pre ${published}`),
+      `${page} does not say how a pre-release of ${published} is installed`,
+    );
+  }
+});
+
+test("the README installs what a release publishes from its registry, by the names the manifests have: the program and the Rust client from crates.io, the npm packages from the public npm registry and the Python package from PyPI (#257, decision 25)", () => {
+  const crate = (path) =>
+    /^\[package\]\nname = "([^"]+)"$/m.exec(read(path))?.[1];
+  const program = crate("crates/zae-tunnel/Cargo.toml");
+  const client = crate("crates/zae-tunnel-client/Cargo.toml");
+  const npm = ["zae-tunnel", "zae-tunnel-cdk"].map(
+    (name) => JSON.parse(read(`packages/${name}/package.json`)).name,
+  );
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+
+  const install = section("README.md", "Install");
+  const lines = blocks(install).flatMap((block) =>
+    block.lines.map((line) => `${block.language}: ${line.trim()}`),
+  );
+  for (const wanted of [
+    `sh: cargo install ${program} --locked`,
+    `toml: ${client} = "X.Y.Z"`,
+    ...npm.map((name) => `sh: npm install ${name}`),
+    `sh: pip install ${python}`,
+  ])
+    assert.ok(lines.includes(wanted), `the README does not show ${wanted}`);
+  // And where to read on, for the binaries, a pre-release and the clients' other ways.
+  for (const page of ["command-line/#install", "client/#install"])
+    assert.ok(
+      install.includes(`(https://zeroae.github.io/zae-tunnel/${page})`),
+      `the README's install does not link to ${page}`,
+    );
+});
+
+test("the tested-platforms page lists no registry under what is not there yet (#257, decision 26)", () => {
+  assert.doesNotMatch(
+    section("docs/reference/support.md", "What is not there yet"),
+    /crates\.io|npm registry|PyPI|GitHub Packages|public registr/i,
+  );
+});
+
+test("the developer page withdraws a release on each registry by the names the manifests have: a yank of every crate, a deprecation of each npm package, and PyPI's yank (#257, decision 20)", () => {
+  const files = treeFiles();
+  const crates = files
+    .filter((file) => /^crates\/[^/]+\/Cargo\.toml$/.test(file))
+    .map((file) => /^\[package\]\nname = "([^"]+)"$/m.exec(read(file))[1]);
+  const npm = files
+    .filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))
+    .map((file) => JSON.parse(read(file)))
+    .filter((manifest) => manifest.publishConfig?.access === "public")
+    .map((manifest) => manifest.name);
+  const python = /^name = "([^"]+)"$/m.exec(
+    read("crates/zae-tunnel-python/pyproject.toml"),
+  )[1];
+
+  const page = read("docs/develop.md");
+  const shell = blocks(page)
+    .filter((block) => block.language === "sh")
+    .flatMap((block) => block.lines);
+  // Every crate at once, since each asks for the others at exactly its version.
+  const yanked = shell
+    .filter((line) => /^\s*cargo yank\b/.test(line))
+    .flatMap((line) => [...line.matchAll(/\bzae-tunnel[\w-]*(?=@X\.Y\.Z)/g)])
+    .map(([name]) => name);
+  assert.deepEqual(
+    [...yanked].sort(),
+    [...crates].sort(),
+    "the developer page does not yank every crate of crates/, and no other",
+  );
+  const deprecated = shell
+    .filter((line) => /^\s*npm deprecate\b/.test(line))
+    .map((line) => /(@zeroae\/[a-z0-9-]+)@X\.Y\.Z/.exec(line)?.[1]);
+  assert.deepEqual(deprecated.sort(), [...npm].sort());
+  assert.ok(
+    page.includes(`https://pypi.org/manage/project/${python}/releases/`),
+    `the developer page does not link to ${python}'s releases on PyPI`,
+  );
 });
 
 test("every link of a handbook page into the repository names a file or folder it tracks", () => {

@@ -210,10 +210,19 @@ finish() {
 # repository. Exit 0: nothing is missing; 1: something is; 2: a read or a step
 # failed; 3: a name is held by someone else.
 #
+# Run it on a terminal: npm asks for its second factor, a passkey through its web
+# page, only when both stdin and stdout are terminals (npm 11.8, lib/utils/auth.js,
+# otplease), and piped through tee its publish fails with EOTP (#266). So it stops
+# before npm signs in when either is not one. To keep a log, run it under script(1),
+# which gives it a terminal: `script -q -c "scripts/registries-wizard.sh hold-names"
+# wizard.log` on Linux, `script -q wizard.log scripts/registries-wizard.sh
+# hold-names` on macOS.
+#
 # ZAE_WIZARD_CRATES_IO, ZAE_WIZARD_NPM_REGISTRY and ZAE_WIZARD_PYPI move the
 # wizard's reads to a stand-in, and ZAE_WIZARD_NEW_CRATE_WAIT shortens its wait
-# for crates.io's limit, for scripts/registries-wizard.test.mjs: cargo, npm and
-# gh are stood in there too, since each writes to its own registry.
+# for crates.io's limit, and ZAE_WIZARD_TERMINAL=1 stands in for a terminal, for
+# scripts/registries-wizard.test.mjs: cargo, npm and gh are stood in there too,
+# since each writes to its own registry.
 
 run_wizard() {
 
@@ -238,6 +247,8 @@ WORK=$(mktemp -d)
 CRATES_IO_TOKEN=""
 NPM_SIGNED_IN=0
 NPM_USER=""
+# The packages published in this run: npm takes minutes to show one.
+NPM_PUBLISHED=()
 trap _cleanup EXIT
 trap 'exit 130' INT TERM
 # A command that fails outside a test is a step that failed: exit 2, as the
@@ -245,7 +256,8 @@ trap 'exit 130' INT TERM
 set -o errtrace
 trap 'exit 2' ERR
 
-case "${1:-}" in
+STAGE_NAME="${1:-}"
+case "$STAGE_NAME" in
   hold-names) hold_names ;;
   before-first-release) before_first_release ;;
   *)
@@ -423,7 +435,19 @@ environment_rules() {
 
 # ── npm's sign-in, in a file the wizard removes ───────────────────────────
 
+# A stage that will sign in to npm stops first when it is not on a terminal, before
+# it changes anything (the header says why).
+need_terminal() {
+  [[ "${ZAE_WIZARD_TERMINAL:-}" == 1 ]] || [[ -t 0 && -t 1 ]] && return 0
+  warn "npm asks for your second factor only on a terminal, and this is not one."
+  say "Run the wizard on a terminal. To keep a log, run it under script(1):"
+  note "  script -q -c \"$0 $STAGE_NAME\" wizard.log   # Linux"
+  note "  script -q wizard.log $0 $STAGE_NAME       # macOS"
+  exit 2
+}
+
 npm_sign_in() {
+  need_terminal
   export NPM_CONFIG_USERCONFIG="$WORK/npmrc"
   (umask 077 && : >"$NPM_CONFIG_USERCONFIG")
   step "npm signs you in through your browser, and asks for your second factor."
@@ -510,6 +534,7 @@ read_crates
 read_npm
 read_pypi
 read_environments
+(( ${#NPM_ABSENT[@]} == 0 )) || need_terminal
 say "crates.io: ${#CRATES_ABSENT[@]} crate(s) to hold, ${#CRATES_TAKING_TOKENS[@]} still taking tokens."
 say "npm: ${#NPM_ABSENT[@]} package(s) to hold."
 say "GitHub: ${#ENVS_MISSING[@]} environment(s) to make, ${#ENVS_TOO_WIDE[@]} to narrow."
@@ -633,6 +658,7 @@ else
       folder=$(write_npm_placeholder "$name")
       if (cd "$folder" && npm publish --access public --registry "$NPM_REGISTRY/"); then
         printf '  %s✓ published%s %s 0.0.0\n' "$GREEN" "$RESET" "$name"
+        NPM_PUBLISHED+=("$name")
       else
         warn "npm publish failed for $name."
         break
@@ -702,7 +728,14 @@ report_hold_names() {
   for name in ${CRATES_ABSENT[@]+"${CRATES_ABSENT[@]}"}; do missing+=("crates.io: $name has no placeholder"); done
   for name in ${CRATES_UNTRUSTED[@]+"${CRATES_UNTRUSTED[@]}"}; do missing+=("crates.io: $name does not trust the release workflow"); done
   for name in ${CRATES_TAKING_TOKENS[@]+"${CRATES_TAKING_TOKENS[@]}"}; do missing+=("crates.io: $name still takes tokens"); done
-  for name in ${NPM_ABSENT[@]+"${NPM_ABSENT[@]}"}; do missing+=("npm: $name has no placeholder"); done
+  local processing=()
+  for name in ${NPM_ABSENT[@]+"${NPM_ABSENT[@]}"}; do
+    if [[ " ${NPM_PUBLISHED[*]-} " == *" $name "* ]]; then
+      processing+=("$name")
+    else
+      missing+=("npm: $name has no placeholder")
+    fi
+  done
   if [[ "$PYPI_CONFIRMED" != 1 && "$PYPI_EXISTS" == 1 ]]; then
     missing+=("PyPI: $PYPI_PROJECT does not trust the release workflow")
   elif [[ "$PYPI_CONFIRMED" != 1 ]]; then
@@ -715,6 +748,8 @@ report_hold_names() {
   [[ "$CRATES_TRUST_READ" == 1 ]] ||
     note "crates.io's trusted publishers were not read: that takes a token."
   note "PyPI's publisher is as you said: PyPI shows it only to you."
+  (( ${#processing[@]} == 0 )) ||
+    note "npm takes a few minutes to show what this run published: ${processing[*]}; wait a few minutes before stage two."
   note "Stage two, before-first-release, is for the two days before the first release."
   report ${missing[@]+"${missing[@]}"}
 }
@@ -752,6 +787,7 @@ _clear
 printf '\n%s%s  zae-tunnel: npm'"'"'s trusted publishers, before the first release%s\n\n' "$BOLD" "$BLUE" "$RESET"
 say "Stage two of two. It sets each npm package's trusted publisher and makes it"
 say "refuse tokens. Run it at most two days before the first release's tag."
+need_terminal
 pause "Ready to start?"
 
 stage "What npm shows"

@@ -4,7 +4,15 @@
 
 ## Install
 
-A release puts the program's binary, one for each platform it is built for, on its GitHub release at [github.com/zeroae/zae-tunnel/releases](https://github.com/zeroae/zae-tunnel/releases), which anyone can download from, in a browser or with GitHub's own `gh` signed in to any account. It is on no public registry yet ([#257](https://github.com/zeroae/zae-tunnel/issues/257)). With `gh`:
+With Rust 1.99 or later, install the program from crates.io, where each release publishes it:
+
+```sh
+cargo install zae-tunnel --locked
+```
+
+`--locked` builds it with the versions of its dependencies that the release was tested with. Cargo takes a pre-release only when it is named, as `cargo install zae-tunnel --locked --version 0.2.0-rc.1`.
+
+Without Rust, take the program's binary from the GitHub release. A release puts one for each platform it is built for on its GitHub release at [github.com/zeroae/zae-tunnel/releases](https://github.com/zeroae/zae-tunnel/releases), which anyone can download from, in a browser or with GitHub's own `gh` signed in to any account. With `gh`:
 
 ```sh
 gh release view --repo zeroae/zae-tunnel          # the newest release, and the files it has

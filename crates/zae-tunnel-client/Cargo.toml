@@ -8,6 +8,8 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
+exclude.workspace = true
+readme = "README.md"
 
 [features]
 default = ["sign-in"]
@@ -40,9 +42,9 @@ serde_json = "1"
 tempfile = { version = "3.27.0", optional = true }
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 url = "2.5.9"
-zae-tunnel-core = { path = "../zae-tunnel-core" }
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["broker", "driver"] }
-zae-tunnel-types = { path = "../zae-tunnel-types" }
+zae-tunnel-core = { workspace = true }
+zae-tunnel-native = { workspace = true, features = ["broker", "driver"] }
+zae-tunnel-types = { workspace = true }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }

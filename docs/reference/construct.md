@@ -4,17 +4,16 @@
 
 ## Install
 
-A release publishes the construct to GitHub Packages, and to no public registry yet. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope `read:packages`, of any GitHub account. Put the registry line and the token in the `.npmrc` of your CDK app, with the token in an environment variable rather than in the file:
-
-```ini
-@zeroae:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
-
-Then install the construct beside the two libraries it is built on, `aws-cdk-lib` 2.278.0 or later and `constructs` 10.8.1 or later:
+A release publishes the construct to the public npm registry, which asks for no token and no `.npmrc`. Install it in your CDK app beside the two libraries it is built on, `aws-cdk-lib` 2.278.0 or later and `constructs` 10.8.1 or later:
 
 ```sh
 npm install @zeroae/zae-tunnel-cdk aws-cdk-lib constructs
+```
+
+A pre-release is under the tag `next`, which a plain install never takes. Install one by the tag, or by its version:
+
+```sh
+npm install @zeroae/zae-tunnel-cdk@next aws-cdk-lib constructs
 ```
 
 The broker's Lambda is in the package, ready built.

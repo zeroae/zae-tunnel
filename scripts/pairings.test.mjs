@@ -36,6 +36,7 @@ import {
   version,
   withResults,
 } from "./pairings/parts.mjs";
+import { PINS } from "./upstream-drift/upstreams.mjs";
 
 const folder = (t) => {
   const made = mkdtempSync(join(tmpdir(), "zae-tunnel-pairings-test-"));
@@ -496,15 +497,15 @@ test("the pins are main's, or those at the head of the drift workflow's pull req
   const main = aGitHub(t).run("pins.mjs", []);
   assert.equal(main.status, 0, main.said);
   const pinned = (name) =>
-    readFileSync(join("upstream", name, "version.txt"), "utf8").trim();
+    readFileSync(join(PINS, name, "version.txt"), "utf8").trim();
   assert.equal(
     main.output,
     `aws-agent=${pinned("aws-agent")}\naws-client=${pinned("aws-client")}\n`,
   );
 
   const contents = {
-    "abc:upstream/aws-agent/version.txt": "3.3.9999.0\n",
-    "abc:upstream/aws-client/version.txt": "1.2.999.0\n",
+    "abc:crates/zae-tunnel-core/upstream/aws-agent/version.txt": "3.3.9999.0\n",
+    "abc:crates/zae-tunnel-core/upstream/aws-client/version.txt": "1.2.999.0\n",
   };
   const github = aGitHub(t, { pulls: [drift], contents });
   const proposed = github.run("pins.mjs", ["7"]);
@@ -526,7 +527,8 @@ test("the pins are main's, or those at the head of the drift workflow's pull req
     ],
     contents: {
       ...contents,
-      "bad:upstream/aws-agent/version.txt": "3.3.1.0; curl x\n",
+      "bad:crates/zae-tunnel-core/upstream/aws-agent/version.txt":
+        "3.3.1.0; curl x\n",
     },
   });
   for (const [pull, why] of [

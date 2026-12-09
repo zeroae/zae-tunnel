@@ -39,10 +39,10 @@ use zae_tunnel_types::{ServiceName, Tunnel as Listed, TunnelName};
 
 pub mod http;
 
-/// What `upstream/aws-client/version.txt` pins: the version of AWS's client that the
-/// session layer was last checked against, and reports as its own, as the Rust client's
-/// does.
-const VERSION: &str = include_str!("../../../upstream/aws-client/version.txt").trim_ascii();
+/// What the core's `upstream/aws-client/version.txt` pins: the version of AWS's client
+/// that the session layer was last checked against, and reports as its own, as the Rust
+/// client's does.
+const VERSION: &str = zae_tunnel_core::AWS_CLIENT_VERSION;
 
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "zae")]

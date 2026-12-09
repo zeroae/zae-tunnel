@@ -8,6 +8,8 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
+exclude.workspace = true
+readme = "README.md"
 
 [dependencies]
 base64 = "0.22"
@@ -19,10 +21,10 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "signal", "sync", "time"] }
 url = "2.5.9"
 webbrowser = { version = "1.2.8", features = ["hardened"] }
-zae-tunnel-agent = { path = "../zae-tunnel-agent" }
-zae-tunnel-client = { path = "../zae-tunnel-client" }
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["files"] }
-zae-tunnel-types = { path = "../zae-tunnel-types" }
+zae-tunnel-agent = { workspace = true }
+zae-tunnel-client = { workspace = true }
+zae-tunnel-native = { workspace = true, features = ["files"] }
+zae-tunnel-types = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process"] }
@@ -48,8 +50,8 @@ tempfile = "3.27.0"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 url = "2.5.9"
-zae-tunnel-core = { path = "../zae-tunnel-core" }
-zae-tunnel-native = { path = "../zae-tunnel-native", features = ["driver"] }
+zae-tunnel-core = { workspace = true }
+zae-tunnel-native = { workspace = true, features = ["driver"] }
 zae-tunnel-rust-example = { path = "../../examples/rust" }
 zae-tunnel-test-app = { path = "../../examples/test-app" }
 

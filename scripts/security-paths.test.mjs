@@ -80,6 +80,7 @@ const PATHS = [
   [".github/workflows/deploy-test.yml", "iam"],
   [".github/workflows/checks.yml", "iam"],
   [".github/workflows/a-new-workflow.yml", "iam"],
+  ["scripts/ci/publish-crates.sh", "iam"],
 ];
 
 test("the list names each control, in order, and the table above has a path of each", () => {

@@ -15,17 +15,18 @@ Every piece of Rust, JavaScript, Python and HTML on this page is from an example
 
 ## Install
 
-A release is published to no public registry yet: neither crates.io, nor the public npm registry, nor PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
+A release publishes the Rust crate to crates.io, the npm package to the public npm registry, and the Python package to PyPI ([#257](https://github.com/zeroae/zae-tunnel/issues/257)).
 
-**Node and a page.** The npm package is published to GitHub Packages. GitHub's npm registry asks for a token even to install a public package: a personal access token (classic) with the scope `read:packages`, of any GitHub account. Put the registry line and the token in the `.npmrc` of your project, with the token in an environment variable rather than in the file:
-
-```ini
-@zeroae:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+**Node and a page.** Install the package from the public npm registry, which asks for no token and no `.npmrc`:
 
 ```sh
 npm install @zeroae/zae-tunnel
+```
+
+A pre-release is under the tag `next`, which a plain install never takes. Install one by the tag, or by its version:
+
+```sh
+npm install @zeroae/zae-tunnel@next
 ```
 
 It needs Node 22.4 or later. A bundler takes the browser build for a page by itself, from the package's `browser` export. A page with no bundler serves the package's `dist` beside it and maps the name to it:
@@ -36,22 +37,25 @@ It needs Node 22.4 or later. A bundler takes the browser build for a page by its
 </script>
 ```
 
-**Python.** The wheel is published with the GitHub release, one for each platform the release is built for. Download the release's wheels and install the one for your machine, with Python 3.10 or later:
+**Python.** Install the package from PyPI, with Python 3.10 or later:
 
 ```sh
-gh release download vX.Y.Z --repo zeroae/zae-tunnel --pattern 'zae_tunnel-*.whl' --dir wheels
-pip install --no-index --find-links wheels zae-tunnel
+pip install zae-tunnel
 ```
 
-where `vX.Y.Z` is the release's tag, `v` and its version.
+PyPI has a wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64. Elsewhere `pip` builds the package from its source distribution, which needs a Rust toolchain ([Reference: tested platforms](reference/support.md)). A pre-release, such as `1.1.0rc1`, is one that a plain install never takes. Install one with `--pre`, or by its version:
 
-**Rust.** The crate is in no registry, so a program takes it from the repository, at the release's tag, in its `Cargo.toml`:
+```sh
+pip install --pre zae-tunnel
+```
+
+**Rust.** A program takes the crate from crates.io at the release's version, in its `Cargo.toml`, with Rust 1.99 or later:
 
 ```toml
-zae-tunnel-client = { git = "https://github.com/zeroae/zae-tunnel", tag = "vX.Y.Z" }
+zae-tunnel-client = "X.Y.Z"
 ```
 
-Cargo fetches it from the public repository, with no credentials.
+where `X.Y.Z` is the release's version. Each crate of a release asks for the others at exactly that version, so Cargo builds the client only with the parts it was tested with. Cargo takes a pre-release only when it is named, as `zae-tunnel-client = "0.2.0-rc.1"`.
 
 No release has been made yet ([#91](https://github.com/zeroae/zae-tunnel/issues/91)), so none of the above is there to install. Until one is, take each client from a checkout, built as [Develop and release](develop.md) says:
 

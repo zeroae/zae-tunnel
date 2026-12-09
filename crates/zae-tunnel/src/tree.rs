@@ -167,10 +167,16 @@ fn misnamed<'a>(
             Some(it) => it.is_alphanumeric() || "_-.@".contains(it),
             None => false,
         };
-        let packaged = before[..path_start]
+        // A package's name, as `cargo test -p zae-tunnel` or `cargo install zae-tunnel`.
+        let mut words = before[..path_start]
             .split_whitespace()
-            .next_back()
-            .is_some_and(|it| PACKAGE_OPTIONS.contains(&it));
+            .rev()
+            .map(|it| it.trim_start_matches('`'));
+        let packaged = match (words.next(), words.next()) {
+            (Some("install"), Some("cargo")) => true,
+            (Some(it), _) => PACKAGE_OPTIONS.contains(&it),
+            _ => false,
+        };
         let named = !joined && !packaged && after.starts_with(char::is_whitespace);
         let code = in_code(&before[..path_start], script);
         named
@@ -463,6 +469,8 @@ fn a_command_the_program_has_and_prose_that_names_none_pass() {
         "`zae-tunnel --version`, `zae-tunnel service set --help`",
         "its console window starts `zae-tunnel agent agent` without one",
         "cargo test -p zae-tunnel --test installed --locked -- --ignored",
+        "cargo install zae-tunnel --locked --version 0.2.0-rc.1",
+        "install the program: `cargo install zae-tunnel --locked`, then",
         "<!-- Made by `zae-tunnel agent install`. To undo it: zae-tunnel agent uninstall -->",
         ".ends_with(\"/zae-tunnel agent run\")",
         "zae-tunnel service add home echo <the port of the test app's echo> > out",
