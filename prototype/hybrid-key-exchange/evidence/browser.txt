@@ -1,0 +1,54 @@
+== chromium 159.0.8154.6, headless
+-- today: {
+ "protocol": "Noise_IK_25519_ChaChaPoly_SHA256",
+ "message1": 696,
+ "message2": 48,
+ "handshakeMs": 8.9,
+ "clientKeysSha256": "39f5a0433e27e72b73f3f4a4078f0f0dcc997e70cf345d58d47e15d9e0b68d53",
+ "handshakeHash": "f3fd06a1961ac50763e5a76915a2ab9418729a5ae1664ab85a2b8041332b0f6d",
+ "upSha256": "47b911516b18e1425c1e1aff3dc30fc050e080d6c0b6e134d21a3066aeb24ee6",
+ "upMatches": true,
+ "downSha256": "c6df12d4a30a7627be2e13e9a2883421667f23cfbf29b00c6fabef2c9e9971ce",
+ "downMatches": true,
+ "bytesEachWay": 10000000
+}
+-- hybrid: {
+ "protocol": "Noise_hybridIK_25519+MLKEM768_ChaChaPoly_SHA256",
+ "message1": 4168,
+ "message2": 3424,
+ "handshakeMs": 3.8,
+ "clientKeysSha256": "a5dc313a902018dd77611d6f19e9b286d756f3efe5cfeee55e50fbf77ba124d9",
+ "handshakeHash": "324cc834c908085e070e57b1383c0273b425535343bb642a6712efe61d593502",
+ "upSha256": "d4953bf7f4dee1fc5c93a02f71a1fd2d90686e2502982b631b93059eb4e53127",
+ "upMatches": true,
+ "downSha256": "9b8eb4b016d89e5dce83b5fe451fbca07aec21c5fd210546ac7257c7c13db460",
+ "downMatches": true,
+ "bytesEachWay": 10000000
+}
+-- hybrid, wrong ML-KEM key for the tunnel: {
+ "refused": "the agent closed the connection"
+}
+-- hybrid, the client written on clatter (sizes/clatter) against the same agent: {
+ "protocol": "Noise_hybridIK_25519+MLKEM768_ChaChaPoly_SHA256",
+ "message1": 4168,
+ "message2": 3424,
+ "handshakeMs": 4.9,
+ "clientKeysSha256": "1287c619f3b6220c33639540a8ad2a972e54f8528abb159facfada6f95fd1974",
+ "handshakeHash": "9253ea157fb272e3946d6a57ad6cff1424b57447aadae990b839a25397d82674",
+ "upSha256": "398b73314cc4cde867826922c3e06578c86b6aa72c2c4eb75e58959680d85207",
+ "upMatches": true,
+ "downSha256": "f873f4fc837583e204996587f3d1a21d126b454b390c081cf346971156b6f18e",
+ "downMatches": true,
+ "bytesEachWay": 10000000
+}
+--- agent's log
+agent: Noise_IK_25519_ChaChaPoly_SHA256: message 1 696 bytes, grant 600 bytes, message 2 48 bytes, client keys sha256 39f5a0433e27e72b73f3f4a4078f0f0dcc997e70cf345d58d47e15d9e0b68d53, handshake hash f3fd06a1961ac50763e5a76915a2ab9418729a5ae1664ab85a2b8041332b0f6d
+agent: received 10000000 bytes, sha256 47b911516b18e1425c1e1aff3dc30fc050e080d6c0b6e134d21a3066aeb24ee6
+agent: sending 10000000 bytes, sha256 c6df12d4a30a7627be2e13e9a2883421667f23cfbf29b00c6fabef2c9e9971ce
+agent: Noise_hybridIK_25519+MLKEM768_ChaChaPoly_SHA256: message 1 4168 bytes, grant 600 bytes, message 2 3424 bytes, client keys sha256 a5dc313a902018dd77611d6f19e9b286d756f3efe5cfeee55e50fbf77ba124d9, handshake hash 324cc834c908085e070e57b1383c0273b425535343bb642a6712efe61d593502
+agent: received 10000000 bytes, sha256 d4953bf7f4dee1fc5c93a02f71a1fd2d90686e2502982b631b93059eb4e53127
+agent: sending 10000000 bytes, sha256 9b8eb4b016d89e5dce83b5fe451fbca07aec21c5fd210546ac7257c7c13db460
+agent: refused: decrypt error
+agent: Noise_hybridIK_25519+MLKEM768_ChaChaPoly_SHA256: message 1 4168 bytes, grant 600 bytes, message 2 3424 bytes, client keys sha256 1287c619f3b6220c33639540a8ad2a972e54f8528abb159facfada6f95fd1974, handshake hash 9253ea157fb272e3946d6a57ad6cff1424b57447aadae990b839a25397d82674
+agent: received 10000000 bytes, sha256 398b73314cc4cde867826922c3e06578c86b6aa72c2c4eb75e58959680d85207
+agent: sending 10000000 bytes, sha256 f873f4fc837583e204996587f3d1a21d126b454b390c081cf346971156b6f18e

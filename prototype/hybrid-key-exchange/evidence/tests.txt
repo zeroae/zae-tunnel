@@ -1,0 +1,42 @@
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+.clatter -> snow: messages 4168 and 3424 bytes; handshake hash c884f3f5e8fb8371e738f3f4589326065ef957c6e6048475813f89ba8446fae8
+..snow -> clatter: messages 4168 and 3424 bytes; handshake hash 049300c790b6de6c3b02401e0424b66e45ec322622a161a86ca61d1da923cca2
+.Noise_IK_25519_ChaChaPoly_SHA256
+  message 1 (600-byte payload): 696 bytes; message 2 (empty payload): 48 bytes
+  16 KiB buffer: true; 65535: true
+  random draws, initiator [32], responder [32]
+Noise_hybridIK_25519+MLKEM768_ChaChaPoly_SHA256
+  message 1 (600-byte payload): 4168 bytes; message 2 (empty payload): 3424 bytes
+  16 KiB buffer: true; 65535: true
+  random draws, initiator [32, 32, 64], responder [32, 32, 32, 64]
+.Noise_IK_25519_ChaChaPoly_SHA256
+  message 1 (600-byte payload): 696 bytes; message 2 (empty payload): 48 bytes
+  16 KiB buffer: true; 65535: true
+  random draws, initiator [32], responder [32]
+.
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 1 test
+what the reader holds                                client key  grant answer transport
+everything (control)                                      opens  opens  opens     opens
+every KEM secret, no X25519 result                           no     no     no        no
+every KEM secret, X25519 results but es                      no     no     no        no
+every KEM secret, X25519 results but ss                   opens     no     no        no
+every KEM secret, X25519 results but ee                   opens  opens     no        no
+every KEM secret, X25519 results but se                   opens  opens     no        no
+every X25519 result, no KEM secret                           no     no     no        no
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

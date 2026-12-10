@@ -1,0 +1,7 @@
+12	0	prototype/hybrid-key-exchange/crates/snow/Cargo.toml
+80	1	prototype/hybrid-key-exchange/crates/snow/src/builder.rs
+179	2	prototype/hybrid-key-exchange/crates/snow/src/handshakestate.rs
+11	2	prototype/hybrid-key-exchange/crates/snow/src/params/mod.rs
+65	0	prototype/hybrid-key-exchange/crates/snow/src/params/patterns.rs
+103	3	prototype/hybrid-key-exchange/crates/snow/src/resolvers/default.rs
+44	0	prototype/hybrid-key-exchange/crates/snow/src/types.rs

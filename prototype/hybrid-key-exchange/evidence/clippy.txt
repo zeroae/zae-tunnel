@@ -1,0 +1,19 @@
+# snow 0.10.3 unchanged, features use-chacha20poly1305,use-curve25519,use-sha2,hfs
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.27s
+
+# with our additions, features use-chacha20poly1305,use-curve25519,use-sha2,use-ml-kem-768
+warning: `rs_kem` is shadowed
+   --> crates/snow/src/handshakestate.rs:201:25
+   --> crates/snow/src/handshakestate.rs:197:9
+warning: `peer` is shadowed
+   --> crates/snow/src/handshakestate.rs:233:13
+   --> crates/snow/src/handshakestate.rs:228:14
+warning: `kem` is shadowed
+   --> crates/snow/src/handshakestate.rs:264:13
+   --> crates/snow/src/handshakestate.rs:259:14
+warning: this function has too many lines (125/100)
+   --> crates/snow/src/handshakestate.rs:346:5
+warning: this function has too many lines (124/100)
+   --> crates/snow/src/handshakestate.rs:508:5
+warning: `snow` (lib) generated 5 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.55s

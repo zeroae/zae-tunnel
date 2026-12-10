@@ -1,0 +1,11 @@
+raw public key bytes: X25519 32; ML-KEM-768 1184; a tunnel's or a client's pair 1216
+X25519 JWK (today): 78
+ML-KEM-768 JWK (kty AKP): 1620
+both JWKs: 1698
+RFC 7638 SHA-256 thumbprint of the ML-KEM JWK: 43 characters
+
+                                                             JWT  message 1
+grant, today                                                 518        614
+grant, hybrid protocol, cnf as today (X25519 alone)          538       4106
+grant, hybrid, X25519 in cnf and the ML-KEM JWK beside it   2723       6291
+grant, hybrid, X25519 in cnf and ML-KEM by thumbprint        623       4191
