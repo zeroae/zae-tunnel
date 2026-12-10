@@ -49,6 +49,10 @@ const PATHS = [
   ["crates/zae-tunnel-core/src/tunnel/streams.rs", "grants"],
   ["crates/zae-tunnel-core/Cargo.toml", "grants"],
   ["crates/zae-tunnel-agent/src/remote.rs", "grants node-credentials"],
+  // What a device requires of a tunnel's encryption (ADR 0011, decision 9).
+  ["crates/zae-tunnel/src/encryption.rs", "grants"],
+  ["crates/zae-tunnel-agent/src/encryption.rs", "grants"],
+  ["crates/zae-tunnel-agent/src/agent.rs", "grants"],
 
   ["crates/zae-tunnel-client/src/sign_in/store.rs", "sign-in"],
   ["packages/zae-tunnel/src/sign-in.ts", "sign-in"],
@@ -56,9 +60,9 @@ const PATHS = [
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
   ["crates/zae-tunnel-native/src/confirm.rs", "sign-in"],
 
-  ["crates/zae-tunnel-agent/src/services.rs", "access-decisions plain-access"],
+  ["crates/zae-tunnel-agent/src/services.rs", "access-decisions grants plain-access"],
   ["crates/zae-tunnel-agent/src/plain.rs", "plain-access"],
-  ["crates/zae-tunnel-agent/src/server.rs", "plain-access"],
+  ["crates/zae-tunnel-agent/src/server.rs", "grants plain-access"],
   ["crates/zae-tunnel/src/service.rs", "plain-access"],
   ["crates/zae-tunnel-core/src/arrival.rs", "plain-access"],
   ["crates/zae-tunnel-native/src/plain.rs", "plain-access"],

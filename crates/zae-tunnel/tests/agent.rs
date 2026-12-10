@@ -317,7 +317,8 @@ async fn create_here_makes_a_tunnel_and_registers_it_on_this_machine_with_no_cod
     for secret in secrets.iter().chain([&code]) {
         assert!(!printed.contains(secret), "{secret} is in {printed}");
     }
-    let registered = "which it serves when it runs:\n  broker.example/home\n    no services\n";
+    let registered =
+        "which it serves when it runs:\n  broker.example/home  encryption any\n    no services\n";
     let said = status(&aws, home.path()).await;
     assert!(said.ends_with(registered), "{said}");
 }
@@ -1199,7 +1200,7 @@ fn shown(name: &str, services: &str) -> String {
 fn allowing(name: &str, services: &str, allowed: &str) -> String {
     format!(
         "broker.example/{name}  registered on this machine, its state unknown\n{services}\
-         Targets its owner may add a service to from elsewhere: {allowed}\n"
+         Encryption: any\nTargets its owner may add a service to from elsewhere: {allowed}\n"
     )
 }
 
@@ -1596,7 +1597,7 @@ async fn a_service_command_names_the_tunnel_as_broker_tunnel_and_a_bare_name_is_
         show(&aws, home, "other.example/home").await,
         "other.example/home  registered on this machine, its state unknown\n  \
          ssh  127.0.0.1:2222  plain access off\n\
-         Targets its owner may add a service to from elsewhere: none\n"
+         Encryption: any\nTargets its owner may add a service to from elsewhere: none\n"
     );
     assert_eq!(
         show(&aws, home, "broker.example/home").await,
@@ -1672,8 +1673,9 @@ async fn what_is_no_name_or_no_target_is_refused_with_what_one_is() {
     );
     // None of those at the same time was lost.
     let shown = show(&aws, home, "home").await;
-    // Its name, its services, and the targets that may be added from elsewhere.
-    assert_eq!(shown.lines().count(), 1 + 64 + 1, "{shown}");
+    // Its name, its services, the encryption it requires, and the targets that may be
+    // added from elsewhere.
+    assert_eq!(shown.lines().count(), 1 + 64 + 2, "{shown}");
 }
 
 #[tokio::test]
@@ -1710,6 +1712,63 @@ async fn a_service_that_is_added_or_removed_while_the_agent_runs_is_reported_wit
             .is_some_and(|it| it.body["services"] == json!([]))
     })
     .await;
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
+#[tokio::test]
+async fn set_encryption_while_the_agent_runs_is_taken_up_and_reported_with_no_restart() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    register(&aws, home, TUNNEL, "home").await;
+    let mut agent = Agent::start(&aws, home);
+    agent.until("home: online").await;
+    let reported = |protocols: serde_json::Value| {
+        move |state: &replay::Inner| {
+            let reports = state.asked("POST report");
+            let last = reports.last();
+            last.is_some_and(|it| it.body["protocols"] == protocols)
+        }
+    };
+    let first = "Noise_IK_25519_ChaChaPoly_SHA256";
+    let second = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
+    aws.until("it is reported", reported(json!([first, second])))
+        .await;
+
+    let hybrid = command(&aws, home, &["set", "home", "--encryption", "hybrid"]).await;
+    assert!(hybrid.succeeded && hybrid.stderr.is_empty(), "{hybrid:?}");
+    let hybrid = hybrid.stdout;
+
+    assert!(
+        hybrid.starts_with(
+            "Set broker.example/home on this machine to require the hybrid key exchange: "
+        ),
+        "{hybrid}"
+    );
+    assert!(
+        hybrid.ends_with("\nThe agent that runs on this machine takes it up within seconds.\n"),
+        "{hybrid}"
+    );
+    agent
+        .until("home: requires the hybrid key exchange of every session, as its broker now knows")
+        .await;
+    aws.until("hybrid is reported", reported(json!([second])))
+        .await;
+    let serves = "It serves:\n  broker.example/home  encryption hybrid\n    no services\n";
+    status_when(&aws, home, |said| said.ends_with(serves)).await;
+    let any = command(&aws, home, &["set", "home", "--encryption", "any"]).await;
+    assert!(any.succeeded && any.stderr.is_empty(), "{any:?}");
+    let any = any.stdout;
+    assert!(
+        any.starts_with("Set broker.example/home on this machine to take "),
+        "{any}"
+    );
+    agent
+        .until("home: takes a session of either encryption protocol, as its broker now knows")
+        .await;
+    aws.until("any is reported", reported(json!([first, second])))
+        .await;
     agent.program.kill().await.unwrap();
     aws.assert_as_recorded();
 }
@@ -1921,7 +1980,7 @@ async fn agent_status_says_what_the_agent_serves_once_it_can_write_it() {
     fs::remove_dir(&file).unwrap();
 
     let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
-    let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/home\n    no services\n";
+    let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/home  encryption any\n    no services\n";
     status_until(&aws, home, &format!("{runs}{serves}")).await;
 }
 
@@ -1952,9 +2011,9 @@ async fn agent_status_with_no_agent_running_lists_what_is_registered_here_by_ful
              {NOT_INSTALLED}\
              It sends at most 250000 bytes a second in each session.\n\
              Registered on this machine, which it serves when it runs:\n  \
-             broker.example/desk\n    no services\n  \
-             broker.example/home\n    web  127.0.0.1:8080\n  \
-             other.example/home\n    no services\n"
+             broker.example/desk  encryption any\n    no services\n  \
+             broker.example/home  encryption any\n    web  127.0.0.1:8080\n  \
+             other.example/home  encryption any\n    no services\n"
         )
     );
     assert_eq!(aws.state().asked.len(), asked);
@@ -2004,14 +2063,14 @@ async fn agent_status_says_what_the_running_agent_serves_as_of_its_last_look() {
     agent.until("home: online").await;
     let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
     let capped = "It sends at most 250000 bytes a second in each session.\n";
-    let home_web = "  broker.example/home\n    web  127.0.0.1:8080\n";
+    let home_web = "  broker.example/home  encryption any\n    web  127.0.0.1:8080\n";
 
     status_until(&aws, home, &format!("{runs}{capped}It serves:\n{home_web}")).await;
 
     // What is registered meanwhile, it serves from its next look.
     register(&aws, home, "id-of-desk", "desk").await;
     agent.until("desk: online").await;
-    let desk = "  broker.example/desk\n    no services\n";
+    let desk = "  broker.example/desk  encryption any\n    no services\n";
     status_until(
         &aws,
         home,
@@ -2023,7 +2082,10 @@ async fn agent_status_says_what_the_running_agent_serves_as_of_its_last_look() {
     let file = home.join("tunnels").join(TUNNEL).join("services.json");
     fs::write(&file, "[{").unwrap();
     agent
-        .until_start("home: serves the services it had, if any: ")
+        .until_start(
+            "home: serves the services it had, if any, and requires of their encryption what it \
+             did: ",
+        )
         .await;
     command(&aws, home, &["agent", "set", "--rate-cap", "off"]).await;
     agent.until("this machine: sends with no rate cap").await;
@@ -2084,7 +2146,7 @@ async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_regist
         shown.stdout,
         "broker.example/desk  registered on this machine, its state unknown\n  \
          web  127.0.0.1:8080  plain access on\n\
-         Targets its owner may add a service to from elsewhere: none\n"
+         Encryption: any\nTargets its owner may add a service to from elsewhere: none\n"
     );
     let full = command(&aws, home, &["show", "broker.example/desk"]).await;
     assert_eq!(full.stdout, shown.stdout);
@@ -2100,7 +2162,7 @@ async fn with_nobody_signed_in_a_bare_name_is_the_one_tunnel_of_that_name_regist
     assert_eq!(
         other.stdout,
         "other.example/home  registered on this machine, its state unknown\n  no services\n\
-         Targets its owner may add a service to from elsewhere: none\n"
+         Encryption: any\nTargets its owner may add a service to from elsewhere: none\n"
     );
     let barn = command(&aws, home, &["show", "barn"]).await;
     assert_eq!(barn.stderr, none.replace("home", "barn"));
@@ -2185,7 +2247,7 @@ async fn a_tunnel_is_named_by_any_address_of_its_broker_on_a_device_with_no_sign
 /// What `show` says of a tunnel registered here under `broker.example`, whatever it is
 /// named by.
 const SHOWN_DESK: &str = "broker.example/desk  registered on this machine, its state unknown\n  \
-                          no services\nTargets its owner may add a service to from elsewhere: none\n";
+                          no services\nEncryption: any\nTargets its owner may add a service to from elsewhere: none\n";
 
 #[tokio::test]
 async fn a_device_keeps_an_address_its_code_gives_only_where_that_address_lists_its_broker() {
@@ -2562,7 +2624,7 @@ async fn an_agent_with_a_tunnel_registered_and_saved_listeners_serves_both() {
         &aws,
         home,
         &format!(
-            "{runs}It sends with no rate cap.\nIt serves:\n  broker.example/desk\n    no services\n\
+            "{runs}It sends with no rate cap.\nIt serves:\n  broker.example/desk  encryption any\n    no services\n\
              Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  listening\n"
         ),
     )
@@ -2708,7 +2770,7 @@ async fn a_saved_listener_with_no_working_sign_in_says_so_while_the_tunnels_are_
     assert!(found.await.is_ok(), "online: {online}");
     TcpStream::connect(("127.0.0.1", echo)).await.unwrap_err();
     let runs = format!("The agent of this machine runs.\n{NOT_INSTALLED}");
-    let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/desk\n    no services\n";
+    let serves = "It sends with no rate cap.\nIt serves:\n  broker.example/desk  encryption any\n    no services\n";
     // The status file is written after the line is said.
     let listed =
         format!("Saved on this machine:\n  127.0.0.1:{echo}  echo of {url}/home  sign-in needed: ");

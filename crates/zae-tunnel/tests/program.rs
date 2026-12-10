@@ -788,13 +788,18 @@ fn registered_here(home: &Path, id: &str, name: &str, broker: &str) {
     std::fs::write(folder.join("registration.json"), registration.to_string()).unwrap();
 }
 
+/// What `show` says on a tunnel's device of what it requires of its sessions' encryption,
+/// where nobody set it.
+const ANY: &str = "Encryption: any\n";
+
 /// What `show` says on a tunnel's device of the targets that may be added from elsewhere,
 /// where there are none.
 const NONE_ALLOWED: &str = "Targets its owner may add a service to from elsewhere: none\n";
 
 /// What `show` says elsewhere of what is known at the device alone.
-const AT_THE_DEVICE: &str = "Plain access to its services, and the targets its owner may add a \
-                             service to from elsewhere, are known at its device alone.";
+const AT_THE_DEVICE: &str = "Plain access to its services, the encryption it requires, and the \
+                             targets its owner may add a service to from elsewhere, are known at \
+                             its device alone.";
 
 /// What a run says when it succeeds.
 async fn said(home: &Path, arguments: &[&str]) -> String {
@@ -1471,7 +1476,9 @@ async fn a_tunnel_is_the_same_one_under_any_address_of_its_broker() {
     let shown = said(home.path(), &["show", "desk"]).await;
     assert_eq!(
         shown,
-        format!("{url}/desk  registered on this machine, online\n  no services\n{NONE_ALLOWED}"),
+        format!(
+            "{url}/desk  registered on this machine, online\n  no services\n{ANY}{NONE_ALLOWED}"
+        ),
     );
     for name in [&format!("{url}/desk"), &format!("{custom}/desk")] {
         assert_eq!(said(home.path(), &["show", name]).await, shown, "{name}");
@@ -1661,7 +1668,7 @@ async fn a_record_whose_tunnel_its_broker_no_longer_lists_is_not_a_new_tunnel_of
     assert_eq!(
         shown,
         format!(
-            "{url}/desk  registered on this machine, its state unknown\n  no services\n{NONE_ALLOWED}"
+            "{url}/desk  registered on this machine, its state unknown\n  no services\n{ANY}{NONE_ALLOWED}"
         ),
     );
     assert_eq!(
@@ -1723,7 +1730,7 @@ async fn two_tunnels_of_one_full_name_registered_here_are_each_named_by_the_star
         said(home.path(), &["show", yours_named]).await,
         format!(
             "{yours_named}  registered on this machine, its state unknown\n  no services\n\
-             {NONE_ALLOWED}"
+             {ANY}{NONE_ALLOWED}"
         ),
     );
     let whole = format!("broker.example/desk@{yours}");
@@ -1935,13 +1942,111 @@ async fn show_on_the_tunnel_s_device_adds_each_service_s_plain_access() {
         format!(
             "{url}/desk  registered on this machine, online\n\
              \x20 echo  127.0.0.1:9000  plain access on\n\
-             \x20 web  127.0.0.1:8080  plain access off\n{NONE_ALLOWED}"
+             \x20 web  127.0.0.1:8080  plain access off\n{ANY}{NONE_ALLOWED}"
         ),
     );
     assert_eq!(
         said(home.path(), &["show", &format!("{url}/desk")]).await,
         shown
     );
+}
+
+/// What `set --encryption hybrid` says on a tunnel's device where no agent runs.
+fn hybrid_said(full: &str) -> String {
+    format!(
+        "Set {full} on this machine to require the hybrid key exchange: its sessions are \
+         encrypted with Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 alone, and those of the \
+         other encryption protocol end. A client older than 0.2.0 can no longer reach it.\n\
+         To take either encryption protocol again: zae-tunnel set {full} --encryption any\n\
+         No agent runs on this machine. To serve it: zae-tunnel agent run\n"
+    )
+}
+
+#[tokio::test]
+async fn set_encryption_on_the_tunnel_s_device_changes_it_and_says_what_it_did() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let full = format!("{url}/desk");
+    let shown = |encryption: &str| {
+        format!(
+            "{full}  registered on this machine, online\n  no services\n\
+             Encryption: {encryption}\n{NONE_ALLOWED}"
+        )
+    };
+    // A tunnel that nobody set.
+    assert_eq!(said(home.path(), &["show", "desk"]).await, shown("any"));
+
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+
+    assert_eq!(hybrid, hybrid_said(&full));
+    assert_eq!(said(home.path(), &["show", "desk"]).await, shown("hybrid"));
+    let shown_json = json(home.path(), &["show", "desk", "--json"]).await;
+    assert_eq!(shown_json["encryption"], "hybrid");
+    assert_eq!(
+        said(home.path(), &["set", &full, "--encryption", "hybrid"]).await,
+        format!("{full} requires the hybrid key exchange already.\n")
+    );
+    let any = said(home.path(), &["set", "desk", "--encryption", "any"]).await;
+    assert_eq!(
+        any,
+        format!(
+            "Set {full} on this machine to take a session of either encryption protocol: a \
+             client older than 0.2.0 can reach it again.\n\
+             No agent runs on this machine. To serve it: zae-tunnel agent run\n"
+        )
+    );
+    assert_eq!(
+        said(home.path(), &["set", "desk", "--encryption", "any"]).await,
+        format!("{full} takes either encryption protocol already.\n")
+    );
+    assert_eq!(said(home.path(), &["show", "desk"]).await, shown("any"));
+    // The broker was asked nothing of it: it is told nothing of it but by the agent.
+    assert!(work.state().service_requests.is_empty());
+}
+
+#[tokio::test]
+async fn set_encryption_where_the_tunnel_is_not_registered_changes_nothing_and_names_the_device() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+
+    for word in ["hybrid", "any"] {
+        assert_eq!(
+            refused(home.path(), &["set", "desk", "--encryption", word]).await,
+            format!(
+                "{url}/desk is not registered on this machine: the encryption that a tunnel \
+                 requires is set at the device it is registered on alone, and nothing was asked \
+                 of its broker\n\
+                 At the device: zae-tunnel set {url}/desk --encryption {word}\n"
+            ),
+        );
+    }
+    assert!(work.state().service_requests.is_empty());
+    let shown = said(home.path(), &["show", "desk"]).await;
+    assert!(shown.ends_with(&format!("{AT_THE_DEVICE}\n")), "{shown}");
+    let shown = json(home.path(), &["show", "desk", "--json"]).await;
+    assert_eq!(shown["encryption"], json!(null));
+}
+
+#[tokio::test]
+async fn set_encryption_on_a_list_broken_by_hand_writes_nothing_over_it() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let file = home.path().join("tunnels/id-of-desk/services.json");
+    let broken = r#"{"services":[],"encryption":"post-quantum"}"#;
+    std::fs::write(&file, broken).unwrap();
+
+    let why = refused(home.path(), &["set", "desk", "--encryption", "any"]).await;
+
+    assert!(
+        why.starts_with(&format!("nothing is changed: {}", file.display())),
+        "{why}"
+    );
+    assert!(why.contains("unknown variant `post-quantum`"), "{why}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
 }
 
 /// What a run prints as JSON, which is all that it prints on its standard output.
@@ -2037,17 +2142,20 @@ async fn list_show_and_whoami_print_one_json_document_and_no_other_command_does(
                 },
             ],
             "allowed": [],
+            "encryption": "any",
             "changes": [],
         }),
     );
     // Where its broker is not asked, what was asked from elsewhere is not known.
     let shed = json(home.path(), &["show", "broker.example/shed", "--json"]).await;
     assert_eq!(shed["changes"], json!(null));
-    // Elsewhere, plain access and what may be added from elsewhere are not known.
+    // Elsewhere, plain access, what may be added from elsewhere and the encryption it
+    // requires are not known.
     let home_shown = json(home.path(), &["show", "--json", "home"]).await;
     assert_eq!(home_shown["registered_here"], false);
     assert_eq!(home_shown["services"], json!([]));
     assert_eq!(home_shown["allowed"], json!(null));
+    assert_eq!(home_shown["encryption"], json!(null));
     assert_eq!(
         json(home.path(), &["auth", "whoami", "--json"]).await,
         json!({
@@ -2104,7 +2212,7 @@ async fn a_broker_that_does_not_answer_fails_list_and_the_rest_is_listed() {
         shown.stdout,
         format!(
             "{work_url}/desk  registered on this machine, its state unknown\n  no services\n\
-             {NONE_ALLOWED}"
+             {ANY}{NONE_ALLOWED}"
         ),
     );
     assert!(
@@ -2159,7 +2267,7 @@ async fn a_tunnel_registered_here_that_its_broker_does_not_list_is_shown_from_th
         said(home.path(), &["show", "barn"]).await,
         format!(
             "{url}/barn  registered on this machine, its state unknown\n  no services\n\
-             {NONE_ALLOWED}"
+             {ANY}{NONE_ALLOWED}"
         ),
     );
 }
