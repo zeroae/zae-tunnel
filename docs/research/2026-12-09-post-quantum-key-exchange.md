@@ -29,7 +29,6 @@ On 2026-12-09, in the order the questions were put. Each was put as a question a
 10. **The effort is an epic of its own,** aimed at 0.2.0, started by a prototype ticket, and no 0.1.x release waits for it.
 11. **Only what a tunnel carries is in it.** TLS on the connections to the broker and to AWS is a later issue, with its approach left open. A second, ML-DSA signature on the grant is a later issue too. Cognito's tokens and the node's key are AWS's to change and are recorded [below](#the-signers), with no issue.
 12. **Two words for the glossary:** Encryption protocol, and Hybrid key exchange.
-
 13. **Old brokers.** Any mix of old and new broker, agent and client still opens a session with today's protocol, unless the tunnel requires the hybrid key exchange. An agent lists the new protocol only once its broker has taken the tunnel's ML-KEM half. Where a tunnel requires it and the broker or the client is too old, the client is told which part to upgrade. The reason is in [the code](#what-the-code-does-today): a 0.1.0 broker would grant a protocol whose key it cannot hand over.
 14. **Today's protocol stays.** No date for removing `Noise_IK_25519_ChaChaPoly_SHA256`, and a new tunnel does not require the hybrid key exchange by default; both looked at again at the written review.
 15. **The order.** The prototype, the owner's reaction to it, the ADR, the spec, its tickets. Whether the grant names the client's larger key in full or by its thumbprint is for the prototype.
