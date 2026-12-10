@@ -64,7 +64,10 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
         json!({
             "tunnel": "id-of-home",
             "public_key": {"kty": "OKP", "crv": "X25519", "x": PUBLIC},
-            "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+            "protocols": [
+                "Noise_IK_25519_ChaChaPoly_SHA256",
+                "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            ],
             "services": [],
             "sent": null,
         })

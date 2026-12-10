@@ -304,6 +304,8 @@ fn agent(config: &Value) -> Option<Role> {
         key: SecretKey::new(key.try_into().ok()?),
         grant_keys,
         services: services?,
+        // Every encryption protocol the core speaks, as an agent of this release accepts.
+        protocols: PROTOCOLS.to_vec(),
     })
 }
 

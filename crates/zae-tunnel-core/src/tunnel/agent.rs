@@ -8,7 +8,7 @@ use std::{
 use super::{Error, PROTOCOLS, Stranger};
 use crate::{
     clock::Clock,
-    grant::{Grant, Keys, PublicKey, Refusal},
+    grant::{Grant, Keys, Protocol, PublicKey, Refusal},
 };
 
 /// The most services that a session holds a grant for.
@@ -21,6 +21,8 @@ pub(super) struct Agent {
     pub(super) services: BTreeSet<String>,
     /// The key of the client, once it has said which it is.
     pub(super) client: Option<PublicKey>,
+    /// The encryption protocol of the client's handshake, once it is known.
+    pub(super) protocol: Option<&'static Protocol>,
     /// The services the session holds a grant for.
     grants: BTreeMap<String, Held>,
     /// The services whose grants ran out, and then came fresh, since it was last asked.
@@ -56,6 +58,7 @@ impl Agent {
             grant_keys,
             services,
             client: None,
+            protocol: None,
             grants: BTreeMap::new(),
             renewed: Vec::new(),
         }
@@ -72,10 +75,17 @@ impl Agent {
         if grant.tunnel != self.tunnel {
             return Err(Error::Stranger(Stranger::AnotherTunnel));
         }
+        // A grant for an encryption protocol that the core speaks names the one the
+        // handshake is in, as a client of ours builds it (spec #310, decision 6). One that
+        // the core does not speak is refused with its reason, below.
+        let spoken = PROTOCOLS.contains(&grant.protocol);
+        if spoken && self.protocol != Some(&grant.protocol) {
+            return Err(Error::Stranger(Stranger::AnotherProtocol));
+        }
         if ran_out(grant.expires, clock.date()) {
             return Ok(Some(Refusal::GrantExpired));
         }
-        if !PROTOCOLS.contains(&grant.protocol) {
+        if !spoken {
             return Ok(Some(Refusal::ProtocolUnsupported));
         }
         let held = self.hold(grant, clock);

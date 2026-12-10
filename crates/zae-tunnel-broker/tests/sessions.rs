@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aws_sdk_dynamodb::types::AttributeValue;
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use emulator::{Answer, Deployment, NOISE, TUNNEL_X, jwk};
+use emulator::{Answer, Deployment, HYBRID, NOISE, TUNNEL_X, jwk};
 use faults::{Fault, SECRET};
 use gateway::event;
 use serde_json::{Value, json};
@@ -305,6 +305,38 @@ async fn the_protocol_is_the_first_of_the_tunnels_that_the_client_offers() {
         let protocol = serde_json::to_value(grant.protocol).unwrap();
         assert_eq!(protocol, picked, "{speaks:?} {offers:?}");
     }
+}
+
+#[tokio::test]
+async fn the_second_encryption_protocol_is_matched_and_kept_by_its_name() {
+    let deployment = Deployment::new().await;
+    let node = deployment.node().await;
+    let code = deployment.reported(ALICE, "home", &node).await;
+    let cases: [(&[&str], &[&str], Protocol); 4] = [
+        // An agent of this release, and a client of it or of the one before.
+        (&[NOISE, HYBRID], &[NOISE, HYBRID], Protocol::NoiseIk),
+        (&[NOISE, HYBRID], &[NOISE], Protocol::NoiseIk),
+        // A tunnel that requires the hybrid key exchange, or prefers it.
+        (&[HYBRID], &[NOISE, HYBRID], Protocol::NoiseIkHfs),
+        (&[HYBRID, NOISE], &[NOISE, HYBRID], Protocol::NoiseIkHfs),
+    ];
+    for (speaks, offers, picked) in &cases {
+        deployment.report_protocols(&code, ALICE, speaks).await;
+        let mut request = request("home", "web");
+        request["protocols"] = json!(offers);
+        let answer = start(&deployment, ALICE, &request).await;
+
+        assert_eq!(answer.status, 201, "{answer:?}");
+        let grant = granted(&deployment, &answer).await;
+        assert_eq!(grant.protocol, *picked, "{speaks:?} {offers:?}");
+    }
+    let records = deployment.session_records(ALICE).await;
+    let mut kept: Vec<_> = records.into_iter().map(|record| record.protocol).collect();
+    let mut picked: Vec<_> = cases.into_iter().map(|(_, _, picked)| picked).collect();
+    let name = |protocol: &Protocol| serde_json::to_string(protocol).unwrap();
+    kept.sort_by_key(name);
+    picked.sort_by_key(name);
+    assert_eq!(kept, picked);
 }
 
 #[tokio::test]

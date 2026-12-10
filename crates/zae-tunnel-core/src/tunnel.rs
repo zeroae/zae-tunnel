@@ -117,11 +117,12 @@ use agent::{Agent, GRANTS};
 pub use error::{CallError, Error, Stranger};
 use given::Given;
 pub use noise::SecretKey;
-use noise::{Channel, Drawn, Encryption, Handshake};
+use noise::{Channel, Encryption, Handshake};
 use streams::{Happened, Streams};
 
-/// What a core supports, in either role.
-pub const PROTOCOLS: [Protocol; 1] = [Protocol::NoiseIk];
+/// The encryption protocols a core speaks, in either role, the one it prefers first: what a
+/// client offers, and an agent reports (ADR 0011, decisions 9 and 10).
+pub const PROTOCOLS: [Protocol; 2] = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
 
 /// The least that a message of the channel encrypts where there is as much.
 const PIECE: usize = 64;
@@ -149,6 +150,10 @@ pub enum Role {
         grant_keys: Keys,
         /// The services the tunnel has, by their names.
         services: BTreeSet<String>,
+        /// The encryption protocols the tunnel accepts, the one it prefers first. A client's
+        /// first message is read with each in turn, and one the core does not speak is passed
+        /// over.
+        protocols: Vec<Protocol>,
     },
 }
 
@@ -356,14 +361,17 @@ enum Phase {
     /// The client's, until the session is open and it has a grant.
     Ready {
         key: SecretKey,
-        drawn: Drawn,
-        /// The grant, the key of the tunnel and the encryption protocol the grant names.
-        granted: Option<(String, PublicKey, &'static Encryption)>,
+        /// The grant, and the handshake for the encryption protocol it names.
+        granted: Option<(String, Handshake)>,
     },
     /// The client's, until the agent answers.
     Asked(Handshake),
-    /// The agent's, until the client's first message.
-    Listening(Handshake),
+    /// The agent's, until the client's first message: the tunnel's key and the encryption
+    /// protocols it accepts.
+    Listening {
+        key: SecretKey,
+        protocols: Vec<Protocol>,
+    },
     /// The agent's, until it has the key that the client's grant names.
     Checking {
         handshake: Handshake,
@@ -385,21 +393,15 @@ struct End {
 }
 
 impl End {
+    /// What a handshake draws is drawn once its encryption protocol is known: at the
+    /// client with its grant, and at the agent with the client's first message.
     fn new(role: Role, random: &mut impl FnMut(&mut [u8])) -> End {
-        // The one encryption protocol the core speaks (PROTOCOLS). What a handshake draws
-        // is drawn first, before the client's key.
-        let encryption = &noise::NOISE_IK;
         match role {
             Role::Client { .. } => {
-                let drawn = Drawn::new(random, encryption.client_draws);
                 let key = SecretKey::random(random);
                 End {
                     client_key: Some(key.public()),
-                    phase: Phase::Ready {
-                        key,
-                        drawn,
-                        granted: None,
-                    },
+                    phase: Phase::Ready { key, granted: None },
                     agent: None,
                 }
             }
@@ -408,13 +410,10 @@ impl End {
                 key,
                 grant_keys,
                 services,
+                protocols,
                 ..
             } => End {
-                phase: Phase::Listening(Handshake::agent(
-                    encryption,
-                    &key,
-                    Drawn::new(random, encryption.agent_draws),
-                )),
+                phase: Phase::Listening { key, protocols },
                 client_key: None,
                 agent: Some(Agent::new(tunnel, grant_keys, services)),
             },
@@ -550,7 +549,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 self.session.handle(now, session::Input::Message(message));
             }
             Input::Grant { grant, tunnel_key } => {
-                if let Phase::Ready { granted, .. } = &mut self.phase {
+                if let Phase::Ready { key, granted } = &mut self.phase {
                     let read = usable(grant);
                     let encryption = read
                         .as_ref()
@@ -560,7 +559,9 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                     };
                     let given = Given::new(read.expires, &self.clock);
                     self.grants = BTreeMap::from([(read.service, given)]);
-                    *granted = Some((grant.into(), tunnel_key, encryption));
+                    let random = self.session.random();
+                    let handshake = Handshake::client(encryption, key, random, &tunnel_key);
+                    *granted = Some((grant.into(), handshake));
                     self.ask(now);
                 }
             }
@@ -1051,20 +1052,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         }
         match mem::replace(&mut self.phase, Phase::Ended) {
             Phase::Ready {
-                key,
-                drawn,
-                granted: Some((grant, tunnel_key, encryption)),
-            } => {
-                let mut handshake = Handshake::client(encryption, &key, drawn, &tunnel_key);
-                match handshake.write(grant.as_bytes()) {
-                    Ok(message) => {
-                        self.send(now, &message);
-                        self.phase = Phase::Asked(handshake);
-                    }
-                    Err(snow::Error::Rng) => self.end(Error::TooFewRandomBytes),
-                    Err(_) => self.end(Error::UnusableGrant),
+                granted: Some((grant, mut handshake)),
+                ..
+            } => match handshake.write(grant.as_bytes()) {
+                Ok(message) => {
+                    self.send(now, &message);
+                    self.phase = Phase::Asked(handshake);
                 }
-            }
+                Err(snow::Error::Rng) => self.end(Error::TooFewRandomBytes),
+                Err(_) => self.end(Error::UnusableGrant),
+            },
             phase => self.phase = phase,
         }
     }
@@ -1073,9 +1070,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     fn message(&mut self, now: UnixMillis, message: &[u8]) -> Result<(), Error> {
         let unreadable = |_| Error::Unreadable;
         match mem::replace(&mut self.phase, Phase::Ended) {
-            Phase::Listening(mut handshake) => {
-                let grant = handshake.read(message);
-                let grant = grant.map_err(|_| Error::Stranger(Stranger::FirstMessage))?;
+            Phase::Listening { key, protocols } => {
+                let random = self.session.random();
+                let read = Handshake::agent(&protocols, &key, message, random);
+                let (handshake, grant) = read.ok_or(Error::Stranger(Stranger::FirstMessage))?;
                 if !self.incoming.is_empty() {
                     return Err(Error::Stranger(Stranger::TooSoon));
                 }
@@ -1140,6 +1138,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     ) -> Result<(), Error> {
         let agent = self.agent.as_mut().ok_or(Error::Unreadable)?;
         agent.client = handshake.peer();
+        agent.protocol = Some(handshake.protocol());
         let reason = match agent.admit(&grant, &self.clock) {
             Err(Error::Stranger(Stranger::Grant(Fault::UnknownKey))) if ask => {
                 self.events.push_back(Event::GrantKeysNeeded);
