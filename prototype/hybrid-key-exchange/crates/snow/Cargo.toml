@@ -61,6 +61,12 @@ default-resolver-crypto = [
     "use-getrandom",
 ]
 hfs = []
+hybrid = ["hfs"]
+use-ml-kem-768 = [
+    "ml-kem",
+    "hybrid",
+    "default-resolver",
+]
 nightly = ["subtle/nightly"]
 pqclean_kyber1024 = ["use-pqcrypto-kyber1024"]
 ring-accelerated = [
@@ -174,6 +180,12 @@ default-features = false
 [dependencies.getrandom]
 version = "0.4"
 optional = true
+
+[dependencies.ml-kem]
+version = "0.3.2"
+features = ["alloc", "hazmat", "zeroize"]
+optional = true
+default-features = false
 
 [dependencies.p256]
 version = "0.14"

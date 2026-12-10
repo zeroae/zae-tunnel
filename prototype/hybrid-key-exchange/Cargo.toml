@@ -1,0 +1,11 @@
+# PROTOTYPE (issue #298). A workspace of its own, outside the repository's.
+[workspace]
+members = ["crates/snow", "crates/interop"]
+resolver = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+[profile.dev.package."*"]
+opt-level = 3

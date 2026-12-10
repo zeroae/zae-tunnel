@@ -30,10 +30,12 @@ use chacha20poly1305::{KeyInit as _, aead::AeadInOut as _};
 use aes_gcm::{Aes256Gcm, KeyInit as _, aead::AeadInOut as _};
 
 // PQ
-#[cfg(feature = "use-pqcrypto-kyber1024")]
+#[cfg(any(feature = "use-pqcrypto-kyber1024", feature = "use-ml-kem-768"))]
 use crate::params::KemChoice;
-#[cfg(feature = "use-pqcrypto-kyber1024")]
+#[cfg(any(feature = "use-pqcrypto-kyber1024", feature = "use-ml-kem-768"))]
 use crate::types::Kem;
+#[cfg(all(feature = "use-ml-kem-768", not(feature = "std")))]
+use alloc::vec::Vec;
 #[cfg(feature = "p256")]
 use p256::{self, Sec1Point, elliptic_curve::sec1::ToSec1Point};
 #[cfg(feature = "use-pqcrypto-kyber1024")]
@@ -126,10 +128,15 @@ impl CryptoResolver for DefaultResolver {
         }
     }
 
-    #[cfg(feature = "use-pqcrypto-kyber1024")]
+    #[cfg(any(feature = "use-pqcrypto-kyber1024", feature = "use-ml-kem-768"))]
+    #[allow(unreachable_patterns)]
     fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
         match *choice {
+            #[cfg(feature = "use-pqcrypto-kyber1024")]
             KemChoice::Kyber1024 => Some(Box::new(Kyber1024::default())),
+            #[cfg(feature = "use-ml-kem-768")]
+            KemChoice::MlKem768 => Some(Box::<KemMlKem768>::default()),
+            _ => None,
         }
     }
 }
@@ -701,6 +708,99 @@ impl Kem for Kyber1024 {
         let shared_secret = kyber1024::decapsulate(&kyber_ciphertext, &self.privkey);
         shared_secret_out.copy_from_slice(shared_secret.as_bytes());
         Ok(shared_secret.as_bytes().len())
+    }
+}
+
+/// ML-KEM-768 through `RustCrypto`'s `ml-kem`. The private key is FIPS 203's 64-byte
+/// seed `d || z`, so a key is any 64 random bytes. Every random byte comes from the
+/// `Random` it is handed.
+#[cfg(feature = "use-ml-kem-768")]
+#[derive(Default)]
+struct KemMlKem768 {
+    key: Option<Box<ml_kem::DecapsulationKey<ml_kem::MlKem768>>>,
+    pubkey: Vec<u8>,
+}
+
+#[cfg(feature = "use-ml-kem-768")]
+impl Kem for KemMlKem768 {
+    fn name(&self) -> &'static str {
+        "MLKEM768"
+    }
+
+    fn pub_len(&self) -> usize {
+        1184
+    }
+
+    fn priv_len(&self) -> usize {
+        64
+    }
+
+    fn ciphertext_len(&self) -> usize {
+        1088
+    }
+
+    fn shared_secret_len(&self) -> usize {
+        32
+    }
+
+    fn set(&mut self, privkey: &[u8]) -> Result<(), Error> {
+        use ml_kem::KeyExport;
+        let seed: [u8; 64] = privkey.try_into().map_err(|_| Error::Kem)?;
+        let key = ml_kem::DecapsulationKey::<ml_kem::MlKem768>::from_seed(seed.into());
+        self.pubkey = key.encapsulation_key().to_bytes().to_vec();
+        self.key = Some(Box::new(key));
+        Ok(())
+    }
+
+    fn try_generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
+        let mut seed = [0_u8; 64];
+        rng.try_fill_bytes(&mut seed)?;
+        self.set(&seed)
+    }
+
+    // The `hfs` tokens `e1` and `ekem1` have no way to report a failure here and hand no
+    // randomness to `encapsulate`, so this primitive is for the hybrid handshake alone.
+    fn generate(&mut self, rng: &mut dyn Random) {
+        self.try_generate(rng).expect("the resolver's randomness failed");
+    }
+
+    fn pubkey(&self) -> &[u8] {
+        &self.pubkey
+    }
+
+    fn encapsulate(
+        &self,
+        _pubkey: &[u8],
+        _shared_secret_out: &mut [u8],
+        _ciphertext_out: &mut [u8],
+    ) -> Result<(usize, usize), Error> {
+        Err(Error::Kem)
+    }
+
+    fn encapsulate_with_rng(
+        &self,
+        pubkey: &[u8],
+        rng: &mut dyn Random,
+        shared_secret_out: &mut [u8],
+        ciphertext_out: &mut [u8],
+    ) -> Result<(usize, usize), Error> {
+        use ml_kem::TryKeyInit;
+        let key = ml_kem::EncapsulationKey::<ml_kem::MlKem768>::new_from_slice(pubkey)
+            .map_err(|_| Error::Kem)?;
+        let mut message = [0_u8; 32];
+        rng.try_fill_bytes(&mut message)?;
+        let (ciphertext, shared_secret) = key.encapsulate_deterministic(&message.into());
+        shared_secret_out.copy_from_slice(&shared_secret);
+        ciphertext_out.copy_from_slice(&ciphertext);
+        Ok((shared_secret.len(), ciphertext.len()))
+    }
+
+    fn decapsulate(&self, ciphertext: &[u8], shared_secret_out: &mut [u8]) -> Result<usize, Error> {
+        use ml_kem::Decapsulate;
+        let key = self.key.as_ref().ok_or(Error::Kem)?;
+        let shared_secret = key.decapsulate_slice(ciphertext).map_err(|_| Error::Kem)?;
+        shared_secret_out.copy_from_slice(&shared_secret);
+        Ok(shared_secret.len())
     }
 }
 

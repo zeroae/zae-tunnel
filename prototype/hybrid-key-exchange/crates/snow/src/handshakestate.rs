@@ -45,6 +45,11 @@ pub struct HandshakeState {
     pub(crate) kem: Option<Box<dyn Kem>>,
     #[cfg(feature = "hfs")]
     pub(crate) kem_re: Option<[u8; MAXKEMPUBLEN]>,
+    /// The static KEM key pair of a hybrid pattern; `kem` holds its ephemeral one.
+    #[cfg(feature = "hybrid")]
+    pub(crate) kem_s: Option<Box<dyn Kem>>,
+    #[cfg(feature = "hybrid")]
+    pub(crate) kem_rs: Option<[u8; MAXKEMPUBLEN]>,
     pub(crate) my_turn: bool,
     pub(crate) message_patterns: MessagePatterns,
     pub(crate) pattern_position: usize,
@@ -55,6 +60,8 @@ struct HandshakeCheckpoint {
     re: Toggle<[u8; MAXDHLEN]>,
     #[cfg(feature = "hfs")]
     kem_re: Option<[u8; MAXKEMPUBLEN]>,
+    #[cfg(feature = "hybrid")]
+    kem_rs: Option<[u8; MAXKEMPUBLEN]>,
     symmetric_state: SymmetricStateCheckpoint,
 }
 
@@ -156,6 +163,10 @@ impl HandshakeState {
             kem: None,
             #[cfg(feature = "hfs")]
             kem_re: None,
+            #[cfg(feature = "hybrid")]
+            kem_s: None,
+            #[cfg(feature = "hybrid")]
+            kem_rs: None,
             my_turn: initiator,
             message_patterns: tokens.msg_patterns,
             pattern_position: 0,
@@ -173,6 +184,104 @@ impl HandshakeState {
     #[cfg(feature = "hfs")]
     pub(crate) fn set_kem(&mut self, kem: Box<dyn Kem>) {
         self.kem = Some(kem);
+    }
+
+    /// Take the KEM keys of a hybrid pattern, and mix into the hash the KEM half of the
+    /// responder's pre-message `s`, after the DH half that `new` mixed in. The `s` of a
+    /// hybrid pattern is only ever the responder's here: `hybridIK` alone is taken.
+    #[cfg(feature = "hybrid")]
+    pub(crate) fn set_hybrid(
+        &mut self,
+        kem_e: Box<dyn Kem>,
+        kem_s: Box<dyn Kem>,
+        rs_kem: Option<&[u8]>,
+    ) {
+        if self.initiator {
+            // Present: the builder checked it.
+            if let Some(rs_kem) = rs_kem {
+                let mut key = [0; MAXKEMPUBLEN];
+                key[..rs_kem.len()].copy_from_slice(rs_kem);
+                self.kem_rs = Some(key);
+                self.symmetricstate.mix_hash(rs_kem);
+            }
+        } else {
+            self.symmetricstate.mix_hash(kem_s.pubkey());
+        }
+        self.kem = Some(kem_e);
+        self.kem_s = Some(kem_s);
+    }
+
+    /// The remote party's static KEM public key, in a hybrid pattern, once known.
+    #[cfg(feature = "hybrid")]
+    #[must_use]
+    pub fn get_remote_static_kem(&self) -> Option<&[u8]> {
+        let len = self.kem_s.as_ref()?.pub_len();
+        self.kem_rs.as_ref().map(|key| &key[..len])
+    }
+
+    /// `ekem` and `skem`, writing. `ekem`'s ciphertext goes in the clear and its secret
+    /// into `MixKey`; `skem`'s ciphertext is encrypted once there is a key, and its
+    /// secret goes into `MixKeyAndHash`.
+    #[cfg(feature = "hybrid")]
+    fn write_encapsulation(&mut self, token: Token, message: &mut [u8]) -> Result<usize, Error> {
+        let kem = self.kem.as_ref().ok_or(Error::Kem)?;
+        let (peer, tag_len) = if token == Token::Skem {
+            (&self.kem_rs, if self.symmetricstate.has_key() { TAGLEN } else { 0 })
+        } else {
+            (&self.kem_re, 0)
+        };
+        let peer = peer.as_ref().ok_or(StateProblem::MissingKeyMaterial)?;
+        let written = kem.ciphertext_len() + tag_len;
+        if written > message.len() {
+            return Err(Error::Input);
+        }
+
+        let mut secret_buf = [0; MAXKEMSSLEN];
+        let mut ciphertext_buf = [0; MAXKEMCTLEN];
+        let secret = &mut secret_buf[..kem.shared_secret_len()];
+        let ciphertext = &mut ciphertext_buf[..kem.ciphertext_len()];
+        kem.encapsulate_with_rng(&peer[..kem.pub_len()], &mut *self.rng, secret, ciphertext)?;
+
+        if token == Token::Skem {
+            self.symmetricstate.encrypt_and_mix_hash(ciphertext, message)?;
+            self.symmetricstate.mix_key_and_hash(secret);
+        } else {
+            message[..written].copy_from_slice(ciphertext);
+            self.symmetricstate.mix_hash(ciphertext);
+            self.symmetricstate.mix_key(secret);
+        }
+        Ok(written)
+    }
+
+    /// `ekem` and `skem`, reading. Returns the number of bytes taken from `message`.
+    #[cfg(feature = "hybrid")]
+    fn read_encapsulation(&mut self, token: Token, message: &[u8]) -> Result<usize, Error> {
+        let (kem, tag_len) = if token == Token::Skem {
+            (&self.kem_s, if self.symmetricstate.has_key() { TAGLEN } else { 0 })
+        } else {
+            (&self.kem, 0)
+        };
+        let kem = kem.as_ref().ok_or(Error::Kem)?;
+        let read = kem.ciphertext_len() + tag_len;
+        if message.len() < read {
+            return Err(Error::Input);
+        }
+
+        let mut secret_buf = [0; MAXKEMSSLEN];
+        let secret = &mut secret_buf[..kem.shared_secret_len()];
+        let mut ciphertext_buf = [0; MAXKEMCTLEN];
+        let ciphertext = &mut ciphertext_buf[..kem.ciphertext_len()];
+        if token == Token::Skem {
+            self.symmetricstate.decrypt_and_mix_hash(&message[..read], ciphertext)?;
+            kem.decapsulate(ciphertext, secret)?;
+            self.symmetricstate.mix_key_and_hash(secret);
+        } else {
+            ciphertext.copy_from_slice(&message[..read]);
+            self.symmetricstate.mix_hash(ciphertext);
+            kem.decapsulate(ciphertext, secret)?;
+            self.symmetricstate.mix_key(secret);
+        }
+        Ok(read)
     }
 
     fn dh(&self, token: DhToken) -> Result<[u8; MAXDHLEN], Error> {
@@ -242,7 +351,12 @@ impl HandshakeState {
         }
 
         let mut byte_index = 0;
-        for token in &self.message_patterns[self.pattern_position] {
+        #[cfg(not(feature = "hybrid"))]
+        let tokens = &self.message_patterns[self.pattern_position];
+        // A copy, so that a token may be handled by a method that takes `&mut self`.
+        #[cfg(feature = "hybrid")]
+        let tokens = &self.message_patterns[self.pattern_position].clone();
+        for token in tokens {
             match *token {
                 Token::E => {
                     if byte_index + self.e.pub_len() > message.len() {
@@ -323,6 +437,33 @@ impl HandshakeState {
                     )?;
                     self.symmetricstate.mix_key(&kem_output[..kem.shared_secret_len()]);
                 },
+                #[cfg(feature = "hybrid")]
+                Token::KemE => {
+                    let kem = self.kem.as_mut().ok_or(Error::Kem)?;
+                    if byte_index + kem.pub_len() > message.len() {
+                        return Err(Error::Input);
+                    }
+                    kem.try_generate(&mut *self.rng)?;
+                    let pubkey = kem.pubkey();
+                    message[byte_index..byte_index + pubkey.len()].copy_from_slice(pubkey);
+                    byte_index += pubkey.len();
+                    self.symmetricstate.mix_hash(pubkey);
+                },
+                #[cfg(feature = "hybrid")]
+                Token::KemS => {
+                    let kem = self.kem_s.as_ref().ok_or(StateProblem::MissingKeyMaterial)?;
+                    let tag_len = if self.symmetricstate.has_key() { TAGLEN } else { 0 };
+                    if byte_index + kem.pub_len() + tag_len > message.len() {
+                        return Err(Error::Input);
+                    }
+                    byte_index += self
+                        .symmetricstate
+                        .encrypt_and_mix_hash(kem.pubkey(), &mut message[byte_index..])?;
+                },
+                #[cfg(feature = "hybrid")]
+                token @ (Token::Ekem | Token::Skem) => {
+                    byte_index += self.write_encapsulation(token, &mut message[byte_index..])?;
+                },
             }
         }
 
@@ -376,7 +517,11 @@ impl HandshakeState {
 
         let pub_len = self.e.pub_len();
         let mut ptr = message;
-        for token in &self.message_patterns[self.pattern_position] {
+        #[cfg(not(feature = "hybrid"))]
+        let tokens = &self.message_patterns[self.pattern_position];
+        #[cfg(feature = "hybrid")]
+        let tokens = &self.message_patterns[self.pattern_position].clone();
+        for token in tokens {
             match *token {
                 Token::E => {
                     if ptr.len() < pub_len {
@@ -450,6 +595,32 @@ impl HandshakeState {
                     let kem_output = &mut kem_output_buf[..kem.shared_secret_len()];
                     kem.decapsulate(ciphertext, kem_output)?;
                     self.symmetricstate.mix_key(&kem_output[..kem.shared_secret_len()]);
+                    ptr = &ptr[read_len..];
+                },
+                #[cfg(feature = "hybrid")]
+                token @ (Token::KemE | Token::KemS) => {
+                    let kem = self.kem.as_ref().ok_or(Error::Kem)?;
+                    let encrypted = token == Token::KemS && self.symmetricstate.has_key();
+                    let len = kem.pub_len();
+                    let read_len = len + if encrypted { TAGLEN } else { 0 };
+                    if ptr.len() < read_len {
+                        return Err(Error::Input);
+                    }
+                    let mut key = [0; MAXKEMPUBLEN];
+                    if token == Token::KemE {
+                        key[..len].copy_from_slice(&ptr[..len]);
+                        self.symmetricstate.mix_hash(&key[..len]);
+                        self.kem_re = Some(key);
+                    } else {
+                        self.symmetricstate
+                            .decrypt_and_mix_hash(&ptr[..read_len], &mut key[..len])?;
+                        self.kem_rs = Some(key);
+                    }
+                    ptr = &ptr[read_len..];
+                },
+                #[cfg(feature = "hybrid")]
+                token @ (Token::Ekem | Token::Skem) => {
+                    let read_len = self.read_encapsulation(token, ptr)?;
                     ptr = &ptr[read_len..];
                 },
             }
@@ -565,6 +736,8 @@ impl Checkpoint<HandshakeCheckpoint> for HandshakeState {
             re: self.re,
             #[cfg(feature = "hfs")]
             kem_re: self.kem_re,
+            #[cfg(feature = "hybrid")]
+            kem_rs: self.kem_rs,
             symmetric_state: self.symmetricstate.checkpoint(),
         }
     }
@@ -575,6 +748,10 @@ impl Checkpoint<HandshakeCheckpoint> for HandshakeState {
         #[cfg(feature = "hfs")]
         {
             self.kem_re = checkpoint.kem_re;
+        }
+        #[cfg(feature = "hybrid")]
+        {
+            self.kem_rs = checkpoint.kem_rs;
         }
 
         self.symmetricstate.restore(checkpoint.symmetric_state);

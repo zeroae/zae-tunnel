@@ -216,4 +216,48 @@ pub trait Kem: Send + Sync {
     /// Returns `Error::Kem` if the ciphertext is invalid.
     #[must_use = "returned value includes needed length value for output slice"]
     fn decapsulate(&self, ciphertext: &[u8], shared_secret_out: &mut [u8]) -> Result<usize, Error>;
+
+    // What follows is needed by the hybrid handshake, which has a static KEM key and
+    // takes every random byte from the resolver's `Random`. The defaults keep an
+    // implementation written for `hfs` alone compiling.
+
+    /// The length in bytes of a private key, or 0 where one cannot be set.
+    #[cfg(feature = "hybrid")]
+    fn priv_len(&self) -> usize {
+        0
+    }
+
+    /// Set the private key, and with it the public key.
+    ///
+    /// # Errors
+    /// Returns `Error::Kem` where this primitive takes no static key.
+    #[cfg(feature = "hybrid")]
+    fn set(&mut self, _privkey: &[u8]) -> Result<(), Error> {
+        Err(Error::Kem)
+    }
+
+    /// Generate a new key pair, saying so if the randomness failed.
+    ///
+    /// # Errors
+    /// Returns `Error::Rng` in the event that the provided RNG failed.
+    #[cfg(feature = "hybrid")]
+    fn try_generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
+        self.generate(rng);
+        Ok(())
+    }
+
+    /// `encapsulate`, with its randomness from `rng`.
+    ///
+    /// # Errors
+    /// Returns `Error::Kem` if the public key is invalid, `Error::Rng` if the RNG failed.
+    #[cfg(feature = "hybrid")]
+    fn encapsulate_with_rng(
+        &self,
+        pubkey: &[u8],
+        _rng: &mut dyn Random,
+        shared_secret_out: &mut [u8],
+        ciphertext_out: &mut [u8],
+    ) -> Result<(usize, usize), Error> {
+        self.encapsulate(pubkey, shared_secret_out, ciphertext_out)
+    }
 }

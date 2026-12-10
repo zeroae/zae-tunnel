@@ -98,6 +98,18 @@ pub(crate) enum Token {
     E1,
     #[cfg(feature = "hfs")]
     Ekem1,
+    /// The KEM half of a hybrid `e`: the ephemeral KEM public key, in the clear.
+    #[cfg(feature = "hybrid")]
+    KemE,
+    /// The KEM half of a hybrid `s`: the static KEM public key, encrypted as `s` is.
+    #[cfg(feature = "hybrid")]
+    KemS,
+    /// Encapsulation to the peer's ephemeral KEM key.
+    #[cfg(feature = "hybrid")]
+    Ekem,
+    /// Encapsulation to the peer's static KEM key.
+    #[cfg(feature = "hybrid")]
+    Skem,
 }
 
 #[cfg(feature = "hfs")]
@@ -170,6 +182,11 @@ pub enum HandshakeModifier {
     #[cfg(feature = "hfs")]
     /// Modify the base pattern to use Hybrid-Forward-Secrecy
     Hfs,
+
+    /// Join every DH operation of the base pattern with a KEM operation. Written as a
+    /// `hybrid` prefix of the pattern's name (`hybridIK`), not as a suffix.
+    #[cfg(feature = "hybrid")]
+    Hybrid,
 }
 
 impl FromStr for HandshakeModifier {
@@ -252,6 +269,13 @@ impl HandshakeChoice {
         self.modifiers.list.contains(&HandshakeModifier::Hfs)
     }
 
+    /// Whether the pattern's name has the `hybrid` prefix.
+    #[cfg(feature = "hybrid")]
+    #[must_use]
+    pub fn is_hybrid(&self) -> bool {
+        self.modifiers.list.contains(&HandshakeModifier::Hybrid)
+    }
+
     /// Parse and split a base `HandshakePattern` from its optional modifiers
     fn parse_pattern_and_modifier(s: &str) -> Result<(HandshakePattern, &str), Error> {
         for i in (1..=4).rev() {
@@ -270,6 +294,14 @@ impl FromStr for HandshakeChoice {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        #[cfg(feature = "hybrid")]
+        if let Some(rest) = s.strip_prefix("hybrid") {
+            let (pattern, remainder) = Self::parse_pattern_and_modifier(rest)?;
+            let mut modifiers: HandshakeModifierList = remainder.parse()?;
+            modifiers.list.insert(0, HandshakeModifier::Hybrid);
+            return Ok(HandshakeChoice { pattern, modifiers });
+        }
+
         let (pattern, remainder) = Self::parse_pattern_and_modifier(s)?;
         let modifiers = remainder.parse()?;
 
@@ -505,6 +537,8 @@ impl<'a> TryFrom<&'a HandshakeChoice> for HandshakeTokens {
                 HandshakeModifier::Psk(n) => apply_psk_modifier(&mut patterns, *n)?,
                 #[cfg(feature = "hfs")]
                 HandshakeModifier::Hfs => apply_hfs_modifier(&mut patterns),
+                #[cfg(feature = "hybrid")]
+                HandshakeModifier::Hybrid => apply_hybrid_modifier(&mut patterns, handshake)?,
                 _ => return Err(PatternProblem::UnsupportedModifier.into()),
             }
         }
@@ -590,4 +624,35 @@ fn apply_hfs_modifier(patterns: &mut Patterns) {
         !(e1_insert_idx.is_some() ^ ekem1_insert_idx.is_some()),
         "handshake messages contain one of the ['e1', 'ekem1'] tokens, but not the other",
     );
+}
+
+/// Turn `IK` into `hybridIK`: `e` and `s` carry a KEM key after the DH key, and each
+/// message begins with its encapsulations, `ekem` before `skem` (PQNoise's order).
+///
+/// Only `IK` alone is taken: no other pattern has been checked against another
+/// implementation.
+#[cfg(feature = "hybrid")]
+fn apply_hybrid_modifier(
+    patterns: &mut Patterns,
+    handshake: &HandshakeChoice,
+) -> Result<(), Error> {
+    if handshake.pattern != IK || handshake.modifiers.list.len() != 1 {
+        return Err(PatternProblem::UnsupportedModifier.into());
+    }
+    for msg in &mut patterns.2 {
+        let mut hybrid = Vec::with_capacity(10);
+        for token in msg.drain(..) {
+            hybrid.push(token);
+            match token {
+                E => hybrid.push(KemE),
+                S => hybrid.push(KemS),
+                _ => {},
+            }
+        }
+        *msg = hybrid;
+    }
+    patterns.2[0].insert(0, Skem);
+    patterns.2[1].insert(0, Ekem);
+    patterns.2[1].insert(1, Skem);
+    Ok(())
 }

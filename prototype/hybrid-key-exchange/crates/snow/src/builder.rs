@@ -65,6 +65,10 @@ pub struct Builder<'builder> {
     rs: Option<&'builder [u8]>,
     psks: [Option<&'builder [u8; 32]>; MAX_PSKS],
     plog: Option<&'builder [u8]>,
+    #[cfg(feature = "hybrid")]
+    s_kem: Option<&'builder [u8]>,
+    #[cfg(feature = "hybrid")]
+    rs_kem: Option<&'builder [u8]>,
 }
 
 impl Debug for Builder<'_> {
@@ -97,7 +101,47 @@ impl<'builder> Builder<'builder> {
     /// Create a Builder with a custom crypto resolver.
     #[must_use]
     pub fn with_resolver(params: NoiseParams, resolver: BoxedCryptoResolver) -> Self {
-        Builder { params, resolver, s: None, e_fixed: None, rs: None, plog: None, psks: [None; 10] }
+        Builder {
+            params,
+            resolver,
+            s: None,
+            e_fixed: None,
+            rs: None,
+            plog: None,
+            psks: [None; 10],
+            #[cfg(feature = "hybrid")]
+            s_kem: None,
+            #[cfg(feature = "hybrid")]
+            rs_kem: None,
+        }
+    }
+
+    /// Your static KEM private key, which a hybrid pattern needs beside the DH one.
+    ///
+    /// # Errors
+    /// * `InitError(InitStage::ParameterOverwrite)` if this method has been called previously.
+    #[cfg(feature = "hybrid")]
+    pub fn local_kem_private_key(mut self, key: &'builder [u8]) -> Result<Self, Error> {
+        if self.s_kem.is_some() {
+            Err(InitStage::ParameterOverwrite.into())
+        } else {
+            self.s_kem = Some(key);
+            Ok(self)
+        }
+    }
+
+    /// The responder's static KEM public key, which a hybrid initiator needs.
+    ///
+    /// # Errors
+    /// * `InitError(InitStage::ParameterOverwrite)` if this method has been called previously.
+    #[cfg(feature = "hybrid")]
+    pub fn remote_kem_public_key(mut self, pub_key: &'builder [u8]) -> Result<Self, Error> {
+        if self.rs_kem.is_some() {
+            Err(InitStage::ParameterOverwrite.into())
+        } else {
+            self.rs_kem = Some(pub_key);
+            Ok(self)
+        }
     }
 
     /// Specify a PSK (only used with `NoisePSK` base parameter)
@@ -273,6 +317,9 @@ impl<'builder> Builder<'builder> {
             }
         }
 
+        #[cfg(feature = "hybrid")]
+        let (s_kem, rs_kem) = (self.s_kem, self.rs_kem);
+
         let mut hs = HandshakeState::new(
             rng,
             handshake_cipherstate,
@@ -288,8 +335,40 @@ impl<'builder> Builder<'builder> {
             self.plog.unwrap_or(&[]),
             cipherstates,
         )?;
+        #[cfg(feature = "hybrid")]
+        if hs.params.handshake.is_hybrid() {
+            Self::resolve_hybrid(&*self.resolver, &mut hs, s_kem, rs_kem)?;
+        }
         Self::resolve_kem(self.resolver, &mut hs)?;
         Ok(hs)
+    }
+
+    /// A hybrid pattern has two KEM objects, for the ephemeral and the static key.
+    #[cfg(feature = "hybrid")]
+    fn resolve_hybrid(
+        resolver: &dyn CryptoResolver,
+        hs: &mut HandshakeState,
+        s_kem: Option<&[u8]>,
+        rs_kem: Option<&[u8]>,
+    ) -> Result<(), Error> {
+        let choice = hs.params.kem.ok_or(InitStage::GetKemImpl)?;
+        let kem_e = resolver.resolve_kem(&choice).ok_or(InitStage::GetKemImpl)?;
+        let mut kem_s = resolver.resolve_kem(&choice).ok_or(InitStage::GetKemImpl)?;
+
+        let key = s_kem.ok_or(Prerequisite::LocalPrivateKey)?;
+        if key.len() != kem_s.priv_len() {
+            return Err(InitStage::ValidateKeyLengths.into());
+        }
+        kem_s.set(key)?;
+
+        if hs.initiator && rs_kem.is_none() {
+            return Err(Prerequisite::RemotePublicKey.into());
+        }
+        if matches!(rs_kem, Some(k) if k.len() != kem_s.pub_len()) {
+            return Err(InitStage::ValidateKeyLengths.into());
+        }
+        hs.set_hybrid(kem_e, kem_s, rs_kem);
+        Ok(())
     }
 
     #[cfg(not(feature = "hfs"))]

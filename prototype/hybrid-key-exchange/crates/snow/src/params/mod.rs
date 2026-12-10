@@ -133,6 +133,9 @@ impl FromStr for HashChoice {
 pub enum KemChoice {
     /// The 1024-bit Kyber variant.
     Kyber1024,
+    /// ML-KEM-768 (FIPS 203), used by the hybrid handshake.
+    #[cfg(feature = "hybrid")]
+    MlKem768,
 }
 
 #[cfg(feature = "hfs")]
@@ -143,6 +146,8 @@ impl FromStr for KemChoice {
         use self::KemChoice::*;
         match s {
             "Kyber1024" => Ok(Kyber1024),
+            #[cfg(feature = "hybrid")]
+            "MLKEM768" => Ok(MlKem768),
             _ => Err(PatternProblem::UnsupportedKemType.into()),
         }
     }
@@ -260,8 +265,12 @@ impl FromStr for NoiseParams {
             return Err(PatternProblem::TooManyParameters.into());
         }
 
-        // Validate that a KEM is specified iff the hfs modifier is present
-        if p.handshake.is_hfs() != p.kem.is_some() {
+        // Validate that a KEM is specified iff the hfs modifier or the hybrid prefix is present
+        #[cfg(not(feature = "hybrid"))]
+        let wants_kem = p.handshake.is_hfs();
+        #[cfg(feature = "hybrid")]
+        let wants_kem = p.handshake.is_hfs() || p.handshake.is_hybrid();
+        if wants_kem != p.kem.is_some() {
             return Err(PatternProblem::TooFewParameters.into());
         }
         Ok(p)
