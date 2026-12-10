@@ -2036,7 +2036,12 @@ async fn set_encryption_on_a_list_broken_by_hand_writes_nothing_over_it() {
     let (work, home) = signed_in().await;
     let url = &*work.url;
     registered_here(home.path(), "id-of-desk", "desk", url);
-    let file = home.path().join("tunnels/id-of-desk/services.json");
+    // Joined a part at a time, so that on Windows it is printed as the program prints it.
+    let file = home
+        .path()
+        .join("tunnels")
+        .join("id-of-desk")
+        .join("services.json");
     let broken = r#"{"services":[],"encryption":"post-quantum"}"#;
     std::fs::write(&file, broken).unwrap();
 
