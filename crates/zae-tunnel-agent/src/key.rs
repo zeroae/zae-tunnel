@@ -79,7 +79,7 @@ impl fmt::Debug for NodeKey {
     }
 }
 
-/// The private half of a tunnel's encryption key (ADR 0003). It is a secret, and is not
+/// The private half of a tunnel's encryption key (ADR 0011, decision 4). It is a secret, and is not
 /// in what `Debug` prints.
 pub(crate) struct EncryptionKey([u8; 32]);
 
