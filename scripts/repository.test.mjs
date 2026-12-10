@@ -2437,8 +2437,8 @@ test("a release's call of the examples is never cancelled by a run of main's, an
   );
 
   // Its run gives way for as long as another run can take (scripts/examples/full.mjs),
-  // within its job's time: the list's own, which holds a run of main's (see the test
-  // of the examples' run above), and that give-way beside it.
+  // within its job's time: the list's own, which holds a run of main's
+  // (scripts/examples.test.mjs), and that give-way beside it.
   const step = jobs.run.steps.at(-1);
   const minutesOf = (leg) => judge(jobs.run["timeout-minutes"], leg);
   const listMinutes = {

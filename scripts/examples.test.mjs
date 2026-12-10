@@ -888,17 +888,24 @@ test("the full list's longest run is at least five minutes under its job's time,
   // (scripts/repository.test.mjs holds examples.yml to both). Its longest run: the time it
   // gives way to another run's tunnel, the checks in the foreground one after another,
   // each within its own time, those in the background beside them, and 20 minutes to set
-  // up and tear down, with five to spare.
+  // up and tear down, which took about a minute in each run that
+  // docs/research/2026-12-04-aws-session-behaviour.md (fact 12) records; with five to
+  // spare, as #330 asks.
   const SETUP_AND_TEARDOWN = 20;
   const SPARE = 5;
   const sum = (checks) =>
     checks.reduce((total, { minutes }) => total + minutes, 0);
-  const behind = FULL_LIST.filter((check) => check.background);
-  const before = FULL_LIST.slice(0, FULL_LIST.indexOf(behind[0]));
   const foreground = FULL_LIST.filter((check) => !check.background);
+  // A check in the background starts once the foreground's checks before it are done.
+  const foregroundBefore = (check) =>
+    foreground.filter(
+      (each) => FULL_LIST.indexOf(each) < FULL_LIST.indexOf(check),
+    );
   const longest = Math.max(
     sum(foreground),
-    ...behind.map((check) => sum(before) + check.minutes),
+    ...FULL_LIST.filter((check) => check.background).map(
+      (check) => sum(foregroundBefore(check)) + check.minutes,
+    ),
   );
   const runs = {
     main: { giveWay: GIVE_WAY, job: LONGEST_RUN },

@@ -118,7 +118,7 @@ export const CLOCK_SKEW = 5 * 60_000;
 
 /**
  * How long a run waits for another run's tunnel to go before it gives up. It is within
- * the run's job's time: the full list's is held to it in scripts/repository.test.mjs.
+ * the run's job's time: the full list's is held to it in scripts/examples.test.mjs.
  */
 export const GIVE_WAY = 10 * 60_000;
 

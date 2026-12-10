@@ -74,8 +74,8 @@ export const RELEASE_GIVE_WAY = LONGEST_RUN + CLOCK_SKEW + minutes(1);
 export const FULL_LIST = [
   {
     name: "cap",
-    // Ten sessions started one after another, and their ends: 15 to 27 s in the runs of
-    // 2026-12-07 and 2026-12-09 (#330).
+    // Ten sessions started one after another, and their ends, took at most 29 s
+    // (docs/research/2026-12-04-aws-session-behaviour.md, fact 12).
     minutes: 7,
     title: 'the cap: the eleventh live session gets "cap reached"',
     // The eleventh is refused before one is started.
