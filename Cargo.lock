@@ -3692,7 +3692,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3727,7 +3727,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3752,7 +3752,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-broker"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-dynamodb",
@@ -3785,7 +3785,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3810,7 +3810,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "data-encoding",
@@ -3826,7 +3826,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-grant"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "data-encoding",
  "p256",
@@ -3837,7 +3837,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-http"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "data-encoding",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-native"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3873,7 +3873,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-pairing"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "http",
  "serde",
@@ -3885,7 +3885,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-python"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pyo3",
  "pyo3-async-runtimes",
@@ -3897,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-rust-example"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "dirs",
@@ -3914,7 +3914,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-test-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -3928,7 +3928,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-types"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -3938,7 +3938,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "data-encoding",

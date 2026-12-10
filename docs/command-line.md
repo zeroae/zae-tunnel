@@ -16,8 +16,8 @@ Without Rust, take the program's binary from the GitHub release. A release puts 
 
 ```sh
 gh release view --repo zeroae/zae-tunnel          # the newest release, and the files it has
-gh release download v0.1.0 --repo zeroae/zae-tunnel --pattern 'zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz'
-tar -xzf zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+gh release download v0.1.1 --repo zeroae/zae-tunnel --pattern 'zae-tunnel-0.1.1-x86_64-unknown-linux-gnu.tar.gz'
+tar -xzf zae-tunnel-0.1.1-x86_64-unknown-linux-gnu.tar.gz
 ```
 
 Each platform has an archive of its own, named by the release's version and the platform's Rust target. It holds a folder of the same name, with the program and its licence:
