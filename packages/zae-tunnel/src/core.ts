@@ -207,6 +207,11 @@ export interface AgentRole {
   grant_keys: unknown;
   services: string[];
   properties?: Record<string, string>;
+  /**
+   * The names of the encryption protocols that the tunnel accepts, the one it prefers
+   * first, as its device requires of them: every one the core speaks where there are none.
+   */
+  protocols?: string[];
 }
 
 /** One core, of one session. */
