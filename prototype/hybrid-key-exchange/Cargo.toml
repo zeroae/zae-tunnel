@@ -1,6 +1,7 @@
 # PROTOTYPE (issue #298). A workspace of its own, outside the repository's.
 [workspace]
-members = ["crates/snow", "crates/interop"]
+members = ["crates/snow", "crates/interop", "crates/wasm", "crates/agent"]
+exclude = ["sizes"]
 resolver = "3"
 
 [profile.release]

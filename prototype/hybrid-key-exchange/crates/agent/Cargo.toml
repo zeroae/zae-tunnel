@@ -1,0 +1,12 @@
+# PROTOTYPE. The agent's end, native, over a local WebSocket.
+[package]
+name = "agent"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+interop = { path = "../interop" }
+snow = { path = "../snow", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "use-ml-kem-768"] }
+sha2 = "0.10"
+tungstenite = "0.28"

@@ -1,0 +1,25 @@
+# PROTOTYPE, for size alone: what the client would be if snow were left as it is and
+# clatter spoke the hybrid protocol beside it.
+[package]
+name = "client"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+hybrid = []
+
+[dependencies]
+clatter = { version = "=2.3.0", default-features = false, features = ["alloc", "use-25519", "use-chacha20poly1305", "use-sha", "use-rust-crypto-ml-kem"] }
+rand_core = "0.6"
+snow = { version = "=0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2"] }
+wasm-bindgen = "=0.2.130"
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true

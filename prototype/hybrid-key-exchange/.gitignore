@@ -3,3 +3,6 @@ target/
 node_modules/
 pkg/
 agent.log
+web/pkg/
+web/pkg-clatter/
+sizes/*/target/
