@@ -17,7 +17,7 @@ use tokio::{
 use zae_tunnel_core::{
     grant::{Keys, Refusal},
     session,
-    tunnel::{self, Input, Role},
+    tunnel::{self, Input, PROTOCOLS, Role},
 };
 use zae_tunnel_native::{
     Broker, Connection, LastChannel, NotReopened, Reopened, WebSocket,
@@ -212,6 +212,8 @@ impl Server {
             key: self.key.secret(),
             grant_keys: self.known().keys.clone(),
             services: self.list.names(),
+            // What it reports to the broker (node.rs).
+            protocols: PROTOCOLS.to_vec(),
         }
     }
 

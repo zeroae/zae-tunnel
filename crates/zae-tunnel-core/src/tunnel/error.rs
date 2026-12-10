@@ -72,6 +72,9 @@ pub enum Stranger {
     AnotherKey,
     /// Its grant is for another tunnel.
     AnotherTunnel,
+    /// Its grant names an encryption protocol other than the one its handshake is in: a
+    /// client of ours builds its handshake for the one its grant names.
+    AnotherProtocol,
     /// It sent what does not show that it holds the key its grant names.
     Unconfirmed,
 }
@@ -87,6 +90,9 @@ impl fmt::Display for Stranger {
             }
             Stranger::AnotherKey => write!(formatter, "a grant for another key"),
             Stranger::AnotherTunnel => write!(formatter, "a grant for another tunnel"),
+            Stranger::AnotherProtocol => {
+                write!(formatter, "a grant for another encryption protocol")
+            }
         }
     }
 }

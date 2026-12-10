@@ -2,7 +2,12 @@
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!.claude", "!docs/assets/diagrams/*.svg"]
+    "includes": [
+      "**",
+      "!.claude",
+      "!docs/assets/diagrams/*.svg",
+      "!crates/zae-tunnel-core/tests/vectors/*.json"
+    ]
   },
   "formatter": { "indentStyle": "space" },
   "linter": {

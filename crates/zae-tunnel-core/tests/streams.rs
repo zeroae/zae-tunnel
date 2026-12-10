@@ -365,10 +365,19 @@ fn a_further_grant_that_fails_a_strangers_checks_ends_the_session_without_a_word
         tunnel: "tunnel-2".into(),
         ..expired(cores)
     };
-    let signs: [(&Sign, Stranger); 3] = [
+    // The session is of the first encryption protocol.
+    let another_protocol = |cores: &TwoTunnels| Grant {
+        protocol: Protocol::NoiseIkHfs,
+        ..expired(cores)
+    };
+    let signs: [(&Sign, Stranger); 4] = [
         (
             &|cores| stranger.sign(&expired(cores)),
             Stranger::Grant(Fault::BadSignature),
+        ),
+        (
+            &|cores| broker().sign(&another_protocol(cores)),
+            Stranger::AnotherProtocol,
         ),
         (
             &|cores| broker().sign(&another_key(cores)),

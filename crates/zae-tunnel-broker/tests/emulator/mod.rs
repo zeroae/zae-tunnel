@@ -59,6 +59,10 @@ pub const TUNNEL_X: &str = "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08";
 
 pub const NOISE: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 
+/// The second encryption protocol, which a broker of 0.1.0 already kept and matched as a
+/// name it did not know (spec #310, decision 10).
+pub const HYBRID: &str = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
+
 /// A key as a JWK has it (RFC 8037).
 pub fn jwk(x: &str) -> Value {
     json!({"kty": "OKP", "crv": "X25519", "x": x})

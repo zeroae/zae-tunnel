@@ -98,7 +98,10 @@ test("no session is started before a program connects", async (t) => {
       tunnel: "home",
       service: "echo",
       client_key: asked[0].client_key,
-      protocols: ["Noise_IK_25519_ChaChaPoly_SHA256"],
+      protocols: [
+        "Noise_IK_25519_ChaChaPoly_SHA256",
+        "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+      ],
     },
   ]);
   assert.deepEqual(Object.keys(asked[0].client_key).sort(), [
