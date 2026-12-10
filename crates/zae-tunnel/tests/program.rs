@@ -2028,6 +2028,12 @@ async fn set_encryption_while_an_agent_older_than_0_2_0_runs_says_that_it_does_n
     // `v0.1.1`).
     let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
     assert!(lock.is_some());
+    // Of an agent that has said nothing yet of what it serves, nothing is known but that it
+    // runs.
+    let within = "\nThe agent that runs on this machine takes it up within seconds.\n";
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    assert!(hybrid.ends_with(within), "{hybrid}");
+    said(home.path(), &["set", "desk", "--encryption", "any"]).await;
     let status = json!({
         "rate_cap": null,
         "tunnels": [{"id": "id-of-desk", "broker": url, "name": "desk", "services": []}],
@@ -2050,7 +2056,6 @@ async fn set_encryption_while_an_agent_older_than_0_2_0_runs_says_that_it_does_n
     status["tunnels"][0]["encryption"] = json!("any");
     std::fs::write(&file, status.to_string()).unwrap();
     let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
-    let within = "\nThe agent that runs on this machine takes it up within seconds.\n";
     assert!(hybrid.ends_with(within), "{hybrid}");
     drop(lock);
 }
