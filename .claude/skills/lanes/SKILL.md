@@ -14,7 +14,7 @@ Two files, beside this one, do the work:
 
 ## The plan
 
-The plan is `docs/agents/lanes.json`. `lanes.py` reads it for everything that is this repository's: `repository`, `specs` (each spec whose sub-issues it reads) and `spec` (the spec of a lane that names none), `port`, `workflow` (the name T3 knows the lane workflow by), `provider`, `model`, `effort` and `dryRunModel` (the T3 provider instance and model of each thread), `branchPrefix`, `followUpLabels` (issues read as follow-ups though no spec holds them), `marks` (regular expressions on a ticket's body: `live` draws a dot, `ownerStep` a triangle), `rules` (sentences every coordinator's brief carries) and `steps`.
+The plan is `.claude/lanes.json` in the main checkout, which git ignores: it is the owner's working state, edited often, and an edit needs no pull request. Worktrees share it, since `lanes.py` finds the main checkout from wherever it runs. With no plan yet, copy `.claude/skills/lanes/lanes.example.json` there and edit it. `lanes.py` reads the plan for everything that is this repository's: `repository`, `specs` (each spec whose sub-issues it reads) and `spec` (the spec of a lane that names none), `port`, `workflow` (the name T3 knows the lane workflow by), `provider`, `model`, `effort` and `dryRunModel` (the T3 provider instance and model of each thread), `branchPrefix`, `followUpLabels` (issues read as follow-ups though no spec holds them), `marks` (regular expressions on a ticket's body: `live` draws a dot, `ownerStep` a triangle), `rules` (sentences every coordinator's brief carries) and `steps`.
 
 A lane is `{"id", "title", "tickets", "note"}` with, when they apply, `"spec"`, `"after": [lane ids]` and `"kind"`:
 
@@ -32,7 +32,7 @@ A ticket is in at most one lane. `lanes.py check` holds the plan to these rules 
 2. Put tickets that touch the same files in one lane, since each lane is one pull request; put lanes that share nothing in one step; give a lane `after` when it must wait for another lane though no ticket blocks it. A lane's `note` says in a line why it is shaped so.
 3. For follow-ups from reviews and retros, add a lane of kind `follow-ups`, usually in its own step before the release lane, and add its id to the release lane's `after`.
 4. For a new spec, add its number to `specs`.
-5. Run `lanes.py check` until it passes, then `node --test scripts/lanes.test.mjs`. The plan is a tracked file: its change goes in a pull request, as any other.
+5. Run `lanes.py check` until it passes. The plan is not tracked, so an edit is done when it checks; change `lanes.example.json` only when the plan's shape changes, and run `node --test scripts/lanes.test.mjs` then.
 
 The board is done when `lanes.py status` shows no line `in no lane`, or the owner has said why those tickets wait.
 

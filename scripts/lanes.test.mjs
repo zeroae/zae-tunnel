@@ -1,4 +1,4 @@
-// The lanes skill (.claude/skills/lanes): its plan, docs/agents/lanes.json, checks;
+// The lanes skill (.claude/skills/lanes): its example plan, lanes.example.json, checks;
 // lanes.py draws each lane's state from saved answers of GitHub and of T3's runs, in
 // the shapes `gh api graphql` and `t3 workflow list --json` give, so no test reaches
 // either; and a start's copy of the workflow goes into a T3 home the test makes.
@@ -20,7 +20,7 @@ import { test } from "node:test";
 const root = join(import.meta.dirname, "..");
 const skill = join(root, ".claude/skills/lanes");
 const lanes = join(skill, "lanes.py");
-const repositoryPlan = join(root, "docs/agents/lanes.json");
+const examplePlan = join(skill, "lanes.example.json");
 
 const folder = () => mkdtempSync(join(tmpdir(), "lanes-test-"));
 const python = (args, env = {}) =>
@@ -177,16 +177,20 @@ const saved = (plan = PLAN, github = GITHUB, runs = RUNS) => {
   ];
 };
 
-test("the repository's plan checks, and names every spec its lanes build", () => {
-  const checked = python(["--plan", repositoryPlan, "check"]);
+test("the example plan checks, names every spec its lanes build, and shows each kind of lane", () => {
+  const checked = python(["--plan", examplePlan, "check"]);
   assert.equal(checked.status, 0, checked.stderr);
-  const plan = JSON.parse(readFileSync(repositoryPlan, "utf8"));
+  const plan = JSON.parse(readFileSync(examplePlan, "utf8"));
   const specs = new Set(
     plan.steps.flatMap((step) =>
       step.lanes.map((lane) => lane.spec ?? plan.spec),
     ),
   );
   assert.deepEqual([...specs].sort(), [...plan.specs].sort());
+  const kinds = new Set(
+    plan.steps.flatMap((step) => step.lanes.map((lane) => lane.kind ?? "spec")),
+  );
+  assert.deepEqual([...kinds].sort(), ["follow-ups", "owner", "spec"]);
 });
 
 test("a plan is refused with every problem said: a ticket in two lanes, a lane waiting after no lane, an unknown kind, a spec not listed", () => {

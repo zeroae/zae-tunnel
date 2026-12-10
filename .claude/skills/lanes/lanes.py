@@ -8,8 +8,9 @@
                                  start a lane's run of the lane workflow
   lanes.py triage LANE           start a triage thread on a follow-up lane's untriaged tickets
 
-Every command takes --plan (default: docs/agents/lanes.json of the repository this file
-is in) and --project (the T3 project's folder; default: the main checkout of the
+Every command takes --plan (default: .claude/lanes.json of the main checkout of the
+repository this file is in, which git ignores: each person keeps their own; copy
+lanes.example.json beside this file to start one) and --project (the T3 project's folder; default: the main checkout of the
 repository the plan is in). status, serve and start also take --github-file and
 --runs-file, which read a saved answer of GitHub's query and of `t3 workflow list
 --json` in place of asking them.
@@ -885,7 +886,7 @@ def print_status(board: Board, as_json: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="lanes.py", description="The lanes board of a plan of lanes.")
-    parser.add_argument("--plan", type=Path, default=None, help="the plan file (default: docs/agents/lanes.json)")
+    parser.add_argument("--plan", type=Path, default=None, help="the plan file (default: .claude/lanes.json of the main checkout)")
     parser.add_argument("--project", default=None, help="the T3 project's folder (default: the plan's main checkout)")
     parser.add_argument("--github-file", default=None, help="a saved answer of GitHub's query, read in place of asking")
     parser.add_argument("--runs-file", default=None, help="a saved `t3 workflow list --json`, read in place of asking")
@@ -903,7 +904,11 @@ def main(argv: list[str] | None = None) -> int:
     triaged.add_argument("lane")
     args = parser.parse_args(argv)
 
-    plan_path = (args.plan or HERE.parent.parent.parent / "docs" / "agents" / "lanes.json").resolve()
+    plan_path = (args.plan or Path(checkout_of(HERE / "lanes.py")) / ".claude" / "lanes.json").resolve()
+    if not plan_path.exists():
+        print(f"{plan_path} does not exist. Start a plan from the example: "
+              f"cp {HERE / 'lanes.example.json'} {plan_path}", file=sys.stderr)
+        return 1
     try:
         plan = Plan.read(plan_path)
     except (PlanError, OSError) as error:
