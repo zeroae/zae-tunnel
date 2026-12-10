@@ -75,7 +75,7 @@ export const FULL_LIST = [
   {
     name: "cap",
     // Ten sessions started one after another, and their ends, took at most 29 s
-    // (docs/research/2026-12-04-aws-session-behaviour.md, fact 12).
+    // (docs/research/2026-12-10-how-long-the-full-list-takes.md).
     minutes: 7,
     title: 'the cap: the eleventh live session gets "cap reached"',
     // The eleventh is refused before one is started.

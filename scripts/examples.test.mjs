@@ -889,7 +889,7 @@ test("the full list's longest run is at least five minutes under its job's time,
   // gives way to another run's tunnel, the checks in the foreground one after another,
   // each within its own time, those in the background beside them, and 20 minutes to set
   // up and tear down, which took about a minute in each run that
-  // docs/research/2026-12-04-aws-session-behaviour.md (fact 12) records; with five to
+  // docs/research/2026-12-10-how-long-the-full-list-takes.md records; with five to
   // spare, as #330 asks.
   const SETUP_AND_TEARDOWN = 20;
   const SPARE = 5;

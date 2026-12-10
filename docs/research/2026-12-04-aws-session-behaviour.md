@@ -2,7 +2,7 @@
 
 What we have measured of AWS Systems Manager's sessions, where AWS's documentation says less or nothing. The code that relies on a fact points here, so a reviewer reads it instead of measuring again. Each fact says how and when it was measured, and which AWS page it goes beyond.
 
-Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. Fact 11 was measured there on 2026-12-03, and again on 2026-12-07 from 21:58Z to 22:24Z. Fact 12 is from the examples' runs there from 2026-12-07 to 2026-12-10. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it: how Cognito's managed login refuses a wrong password is in [2026-12-09-managed-login-refuses-a-wrong-password.md](2026-12-09-managed-login-refuses-a-wrong-password.md).
+Every measurement was against the test deployment, `zae-tunnel-test` in `us-east-1`, on 2026-12-04 (US Eastern; the last calls were at 03:45Z on 2026-12-05). Fact 7 was measured there on 2026-12-06, from 02:42Z to 03:08Z and at 04:33Z, fact 8 the same day, from 07:35Z to 08:43Z, fact 9 from 09:13Z to 09:15Z, and fact 10 at 10:07Z. Fact 11 was measured there on 2026-12-03, and again on 2026-12-07 from 21:58Z to 22:24Z. A fact AWS may change is only as good as its date: before building more on one, measure it again and update its entry. Measured AWS behaviour goes in this note, or in a dated note beside it: how Cognito's managed login refuses a wrong password is in [2026-12-09-managed-login-refuses-a-wrong-password.md](2026-12-09-managed-login-refuses-a-wrong-password.md).
 
 ## 1. AWS keeps a session live while the agent holds its data channel
 
@@ -139,31 +139,6 @@ Measured again on 2026-12-07 for pull request #214, against the test deployment,
 **Beyond AWS's documentation.** [`InstanceInformation`](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_InstanceInformation.html) gives `PingStatus` as the "connection status of SSM Agent", one of `Online`, `ConnectionLost` and `Inactive`, the last no longer in use, and `LastPingDateTime` as when the agent last pinged the service. Neither says how soon a node whose agent stopped stops being `Online`, nor that `LastPingDateTime` follows the agent's heartbeat.
 
 **Relied on by** the broker's `online` (`crates/zae-tunnel-broker/src/tunnels.rs`): `GET /tunnels` says a registered tunnel is online where AWS lists its node `Online` with a `LastPingDateTime` no older than `HEARD_WITHIN`, the agent's 5-minute heartbeat and a margin of 2 minutes, and offline where its last ping is older, or AWS lists it otherwise or not at all. So for at most 7 minutes after a device's agent last pinged, where AWS's `PingStatus` takes about 15, the broker still says it is online. A node listed with no `LastPingDateTime` is online where it is `Online`. The broker's tests list a stopped node as `ConnectionLost` (`lose_node` in `crates/zae-tunnel-broker/tests/faults/mod.rs`) and give a node's last ping as `LastPingDateTime` (`ping_node`), checked by `a_device_aws_still_lists_online_is_offline_once_aws_last_heard_from_it_too_long_ago` in `crates/zae-tunnel-broker/tests/tunnels.rs`.
-
-## 12. The full list's checks take a small part of their own times, and the run's setup and teardown about a minute
-
-The full list of the examples (`scripts/examples/full.mjs`) gives each check its own time, past which it fails and the run goes on; its job's time is those times, the give-way and 20 minutes to set up and tear down, with five to spare (`scripts/examples.test.mjs`). What each took, against the test deployment:
-
-| Check      | Its own time | Took         |
-| ---------- | ------------ | ------------ |
-| `cap`      | 7 min        | 15 to 29 s   |
-| `hybrid`   | 1 min        | 7 s          |
-| `rate`     | 35 min       | 16 to 125 s  |
-| `streams`  | 5 min        | 2 to 5 s     |
-| `cut`      | 10 min       | 63 to 73 s   |
-| `renewal`  | 8 min        | 182 to 183 s |
-| `lost`     | 7 min        | 7 to 9 s     |
-| `expired`  | 10 min       | 180 to 182 s |
-| `stranger` | 5 min        | 2 s          |
-| `unknown`  | 7 min        | 3 to 5 s     |
-
-The `cap` check's ten sessions, each started once the one before it was ready, took about 2.5 s each. From the job's start to the agent's `online` took 0.4 to 0.8 minutes, and from the last check to the job's end, the teardown and the count of the sessions, about 10 seconds. Each job took 26 minutes, the quiet stream's 25 minutes and a little more.
-
-**Measured.** The Linux jobs of the full list in `.github/workflows/examples.yml`, on GitHub's `ubuntu-latest`, against the test deployment: runs 47885797739 and 47915499357 on 2026-12-07, 48422097801 on 2026-12-09, and 48632262208 on 2026-12-10, the first with the `hybrid` check (commit 9ba05f7). A check's time is from the `ok:` line of the foreground check before it, or the agent's `online` for the first, to its own `ok:` line, read from the timestamps of `gh run view --log --job <id>`. The ranges are over the four; `hybrid` ran in the last alone. At the time the `cap` check had 12 minutes.
-
-**Beyond AWS's documentation.** Systems Manager's documentation gives no time within which `StartSession` answers or a session's data channel opens.
-
-**Relied on by** the `cap` check's 7 minutes in `scripts/examples/full.mjs`, and the 20 minutes `scripts/examples.test.mjs` gives the run to set up and tear down.
 
 ## Not measured
 
