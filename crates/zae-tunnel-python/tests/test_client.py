@@ -106,6 +106,23 @@ class Encryption(Joined):
             writer.close()
             await asyncio.wait_for(client.close(), PATIENCE)
 
+    async def test_a_tunnel_that_requires_the_hybrid_key_exchange_takes_no_session_without_it(
+        self,
+    ) -> None:
+        self.stand_in.require("hybrid")
+
+        reader, writer = await self.client.connect("home", "echo")
+
+        self.assertEqual(await self.echo(reader, writer, b"hello"), b"hello")
+        self.assertEqual(writer.get_extra_info("encryption"), zae_tunnel.Encryption(HYBRID, hybrid=True))
+        writer.close()
+
+        # A broker that grants the first protocol all the same gets no session from the
+        # tunnel's agent, which accepts the second alone.
+        self.stand_in.grants(FIRST)
+        with self.assertRaises(zae_tunnel.Error):
+            await self.new_client().connect("home", "echo")
+
     async def test_a_tunnel_that_shares_no_encryption_protocol_is_refused_with_which_end_to_update(
         self,
     ) -> None:
