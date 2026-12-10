@@ -3,7 +3,14 @@
 
 import { type Caller, isThisMachine } from "./broker.js";
 import type { Target } from "./client.js";
-import { CallError, Core, type CoreEvent, protocols } from "./core.js";
+import {
+  CallError,
+  Core,
+  type CoreEvent,
+  type Encryption,
+  encryptionOf,
+  protocols,
+} from "./core.js";
 import {
   Driver,
   type DriverStream,
@@ -99,6 +106,7 @@ export class Session {
     const core = await Core.client();
     if (rateCap !== null) core.rateCap(rateCap);
     let started: Started;
+    let encryption: Encryption | undefined;
     try {
       started = await caller.callWith<Started>(token, "POST", "/sessions", {
         tunnel: target.tunnel,
@@ -113,6 +121,9 @@ export class Session {
         );
       }
       core.grant(started.grant, started.tunnel_key);
+      // The core built its handshake for the protocol that the grant names, as it read it.
+      encryption = await encryptionOf(started.grant);
+      if (encryption === undefined) throw unusable();
     } catch (error) {
       core.free();
       if (error instanceof TunnelError) throw error;
@@ -126,30 +137,34 @@ export class Session {
     let open = false;
     /** What happened once the agent let the client in, before there was a session. */
     const early: Happened[] = [];
-    const driver = new Driver(core, (happened) => {
-      if (session !== undefined) return session.#happened(happened);
-      if (open) return early.push(happened);
-      // Before the agent let the client in.
-      switch (happened.type) {
-        case "event":
-          if (happened.event.type === "open") {
-            open = true;
-            letIn.resolve();
-          }
-          return;
-        case "reconnect":
-          return letIn.reject(
-            new TunnelError(
-              "session lost",
-              "the connection closed before the agent answered",
-            ),
-          );
-        case "ended":
-          return letIn.reject(ended(happened.event));
-        case "opened":
-          return happened.stream.reset();
-      }
-    });
+    const driver = new Driver(
+      core,
+      (happened) => {
+        if (session !== undefined) return session.#happened(happened);
+        if (open) return early.push(happened);
+        // Before the agent let the client in.
+        switch (happened.type) {
+          case "event":
+            if (happened.event.type === "open") {
+              open = true;
+              letIn.resolve();
+            }
+            return;
+          case "reconnect":
+            return letIn.reject(
+              new TunnelError(
+                "session lost",
+                "the connection closed before the agent answered",
+              ),
+            );
+          case "ended":
+            return letIn.reject(ended(happened.event));
+          case "opened":
+            return happened.stream.reset();
+        }
+      },
+      encryption,
+    );
     try {
       const socket = await openStream(caller, started.stream_url);
       driver.connect(socket, started.token);

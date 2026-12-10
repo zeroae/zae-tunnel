@@ -18,6 +18,7 @@ export {
   type Service,
   type Tunnel,
 } from "./client.js";
+export type { Encryption } from "./core.js";
 export {
   ERROR_NAMES,
   type ErrorName,

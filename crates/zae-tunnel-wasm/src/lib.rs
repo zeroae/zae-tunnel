@@ -28,7 +28,7 @@ use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 use zae_tunnel_core::{
     Backoff, UnixMillis, WrongClock,
-    grant::{Keys, PublicKey},
+    grant::{Grant, Keys, PublicKey},
     session::{self, Frame},
     tunnel::{
         self, CallError, Event, Input, Output, PROTOCOLS, Read, Role, SecretKey, Settings,
@@ -271,7 +271,10 @@ pub extern "C" fn zt_clock(now: f64) -> i32 {
 
 /// A core in the agent's role, as JSON in the input buffer describes it: `version`,
 /// `instance_id`, `session_id`, `tunnel`, `key` (its 32 bytes, base64url), `grant_keys`
-/// (a JWK set), `services` (their names) and `properties`. Null where that is not so, and
+/// (a JWK set), `services` (their names), `properties`, and `protocols`, the names of the
+/// encryption protocols that its tunnel accepts, the one it prefers first, as its device
+/// requires of them (ADR 0011, decision 9): every one the core speaks where there is none.
+/// Null where that is not so, and
 /// null, with why in the output buffer, where the time the driver passed is refused: an
 /// agent serves no session with such a clock.
 #[unsafe(no_mangle)]
@@ -304,8 +307,10 @@ fn agent(config: &Value) -> Option<Role> {
         key: SecretKey::new(key.try_into().ok()?),
         grant_keys,
         services: services?,
-        // Every encryption protocol the core speaks, as an agent of this release accepts.
-        protocols: PROTOCOLS.to_vec(),
+        protocols: match config.get("protocols") {
+            Some(protocols) => serde_json::from_value(protocols.clone()).ok()?,
+            None => PROTOCOLS.to_vec(),
+        },
     })
 }
 
@@ -622,6 +627,20 @@ pub unsafe extern "C" fn zt_close(core: *mut Core, now: f64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn zt_protocols() {
     output_json(&json!(PROTOCOLS));
+}
+
+/// How a session is encrypted, by the grant in the input buffer that the client's core
+/// built its handshake for, as the Rust client reads it: `{"protocol", "hybrid"}` in the
+/// output buffer, its encryption protocol's name and whether it has a hybrid key
+/// exchange. -1 where the grant cannot be read.
+#[unsafe(no_mangle)]
+pub extern "C" fn zt_encryption(length: usize) -> i32 {
+    let Some(grant) = text(length).and_then(|grant| Grant::read_unchecked(&grant)) else {
+        return -1;
+    };
+    let protocol = grant.protocol;
+    output_json(&json!({"protocol": protocol.name(), "hybrid": protocol.is_hybrid()}));
+    0
 }
 
 /// Checks the names of a tunnel and a service, as JSON in the input buffer:

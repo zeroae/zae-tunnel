@@ -57,6 +57,7 @@ from .errors import (
 
 __all__ = [
     "Client",
+    "Encryption",
     "Listener",
     "Tunnel",
     "Service",
@@ -80,6 +81,28 @@ __all__ = [
 
 #: A function that returns a current access token, as it is or as an awaitable.
 AccessTokenFunction = Callable[[], Union[str, Awaitable[str]]]
+
+
+@dataclass(frozen=True)
+class Encryption:
+    """How a session is encrypted between the client and the tunnel's agent: its encryption
+    protocol, which the broker chose from what both ends have, the agent's preference
+    first. A stream's writer gives it, as ``writer.get_extra_info("encryption")``.
+
+    ``protocol`` is the protocol's name, as ``Noise_IK_25519_ChaChaPoly_SHA256``.
+    ``hybrid`` says whether it has a hybrid key exchange, which keeps what the session
+    carries unreadable to someone who records it and later breaks X25519, for as long as
+    ML-KEM holds (ADR 0011, decision 2). A client has no setting that requires one: a
+    program that needs it reads it before it sends anything, and sends nothing over a
+    session without it. ``str()`` of one is the protocol's name, with ``(hybrid)`` after
+    one that has a hybrid key exchange.
+    """
+
+    protocol: str
+    hybrid: bool
+
+    def __str__(self) -> str:
+        return f"{self.protocol} (hybrid)" if self.hybrid else self.protocol
 
 
 @dataclass(frozen=True)
@@ -190,10 +213,13 @@ class Client:
         a read raises :class:`Refused`. A read, and ``drain``, raise
         :class:`SessionLost` when the session is over. What was written still goes out
         once the writer is closed. ``limit`` is the reader's, as in
-        ``asyncio.open_connection``.
+        ``asyncio.open_connection``. The writer's ``get_extra_info("encryption")`` is the
+        session's :class:`Encryption`.
         """
         native = await self._native.connect(tunnel, service)
-        return open_streams(native, {"peername": (tunnel, service)}, limit)
+        protocol, hybrid = native.encryption
+        extra = {"peername": (tunnel, service), "encryption": Encryption(protocol, hybrid)}
+        return open_streams(native, extra, limit)
 
     async def listen(
         self,

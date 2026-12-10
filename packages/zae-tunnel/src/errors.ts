@@ -79,11 +79,26 @@ export class TunnelError extends Error {
     if (more.retryAfter !== undefined) this.retryAfter = more.retryAfter;
   }
 
-  /** A `refused` error, with the agent's reason. */
+  /**
+   * A `refused` error, with the agent's reason. One for want of a shared encryption
+   * protocol says which end to update.
+   */
   static refused(reason: Refusal): TunnelError {
-    return new TunnelError("refused", reason, { refusal: reason });
+    const words =
+      reason === "protocol unsupported" ? `${reason}: ${UNSHARED}` : reason;
+    return new TunnelError("refused", words, { refusal: reason });
   }
 }
+
+/**
+ * Which end to update, where the client and the tunnel's agent share no encryption
+ * protocol. A client offers each that it has, and has the first, which every agent has
+ * spoken since the first release and stops speaking only where its tunnel requires
+ * another (ADR 0011, decisions 9 and 11). So the tunnel requires one that the client
+ * lacks, as the Rust client says (crates/zae-tunnel-client/src/error.rs).
+ */
+const UNSHARED =
+  "the tunnel requires an encryption protocol that this client does not have: update this client";
 
 /** Whether an error is the client's, of this name. */
 export const isTunnelError = (
