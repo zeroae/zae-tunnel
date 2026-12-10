@@ -1,0 +1,65 @@
+$ cargo test   (in crates/snow)
+     Running unittests src/lib.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/snow-08e863ae41eb9e2d)
+running 28 tests
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/general-3fd5e9891fa68928)
+running 45 tests
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/vectors.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/vectors-6e52dd0abe9d2d26)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test --features hfs   (in crates/snow)
+     Running unittests src/lib.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/snow-37df994a56a79119)
+running 28 tests
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/general-046895b0b1371874)
+running 45 tests
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/vectors.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/vectors-c15c75908f11a756)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test --features hfs,use-pqcrypto-kyber1024   (in crates/snow)
+     Running unittests src/lib.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/snow-7378ee559d9ab882)
+running 30 tests
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/general-d6da75bef4c5bc0f)
+running 48 tests
+test test_NNhfs_sanity_session ... ok
+test test_checkpointing_hfs_failed_read_recovers ... ok
+test test_hfs_write_message_short_buffer_errors_instead_of_panicking ... ok
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/vectors.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/vectors-1389bb9a6c1e4377)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test --features vector-tests,hfs,use-pqcrypto-kyber1024   (in crates/snow)
+     Running unittests src/lib.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/snow-5a1213a8391e5457)
+running 30 tests
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/general-ce64e5d599171d95)
+running 48 tests
+test test_NNhfs_sanity_session ... ok
+test test_checkpointing_hfs_failed_read_recovers ... ok
+test test_hfs_write_message_short_buffer_errors_instead_of_panicking ... ok
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/vectors.rs (/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/debug/deps/vectors-69ec400da79937b4)
+running 3 tests
+test test_vectors_snow_extended ... ok
+test test_vectors_snow ... ok
+test test_vectors_cacophony ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

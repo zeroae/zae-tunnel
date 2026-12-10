@@ -16,6 +16,7 @@ cargo build -q --release -p client --target wasm32-unknown-unknown
 "$tools/wasm-bindgen" --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/client.wasm
 ./sizes.sh | tee evidence/sizes.txt
 node run_demo.mjs | tee evidence/browser.txt
+./interop.sh | tee evidence/interop.txt
 # Where each build's random bytes can come from: no getrandom in the client's tree.
 {
   echo '$ cargo tree -p client --target wasm32-unknown-unknown -e normal -i getrandom'

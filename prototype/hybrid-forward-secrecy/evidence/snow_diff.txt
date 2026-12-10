@@ -1,0 +1,36 @@
+ prototype/hybrid-forward-secrecy/crates/snow/src/params/mod.rs        | 3 +++
+ prototype/hybrid-forward-secrecy/crates/snow/src/resolvers/default.rs | 1 +
+ 2 files changed, 4 insertions(+)
+diff --git a/prototype/hybrid-forward-secrecy/crates/snow/src/params/mod.rs b/prototype/hybrid-forward-secrecy/crates/snow/src/params/mod.rs
+index 8152125..7e40f25 100644
+--- a/prototype/hybrid-forward-secrecy/crates/snow/src/params/mod.rs
++++ b/prototype/hybrid-forward-secrecy/crates/snow/src/params/mod.rs
+@@ -133,6 +133,8 @@ impl FromStr for HashChoice {
+ pub enum KemChoice {
+     /// The 1024-bit Kyber variant.
+     Kyber1024,
++    /// ML-KEM-768 (FIPS 203). The caller's resolver has to supply it.
++    MlKem768,
+ }
+ 
+ #[cfg(feature = "hfs")]
+@@ -143,6 +145,7 @@ impl FromStr for KemChoice {
+         use self::KemChoice::*;
+         match s {
+             "Kyber1024" => Ok(Kyber1024),
++            "MLKEM768" => Ok(MlKem768),
+             _ => Err(PatternProblem::UnsupportedKemType.into()),
+         }
+     }
+diff --git a/prototype/hybrid-forward-secrecy/crates/snow/src/resolvers/default.rs b/prototype/hybrid-forward-secrecy/crates/snow/src/resolvers/default.rs
+index 078e606..2371380 100644
+--- a/prototype/hybrid-forward-secrecy/crates/snow/src/resolvers/default.rs
++++ b/prototype/hybrid-forward-secrecy/crates/snow/src/resolvers/default.rs
+@@ -130,6 +130,7 @@ impl CryptoResolver for DefaultResolver {
+     fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
+         match *choice {
+             KemChoice::Kyber1024 => Some(Box::new(Kyber1024::default())),
++            KemChoice::MlKem768 => None,
+         }
+     }
+ }

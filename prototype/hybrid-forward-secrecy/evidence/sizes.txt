@@ -1,0 +1,11 @@
+build                                                     raw     gzip      -Os -Os gzip
+a-today-snow-0.10.3-unmodified                         117757    42362    91394    37829
+b-hfs-patched-snow-both-protocols                      153214    54815   114933    49181
+b2-hfs-unmodified-snow-both-protocols                  154835    55148   115829    49440
+
+the first prototype's rows, from its evidence/sizes.txt:
+  a-today-snow-0.10.3-unmodified                     117757    42362    91394    37829
+  a2-extended-snow-hybrid-feature-off                117459    42412    90983    37833
+  b-extended-snow-both-protocols                     161150    57514   120394    51267
+  c-clatter-alone-hybrid-only                        120642    42137    83057    37564
+  d-snow-0.10.3-unmodified-and-clatter-beside-it     213638    71010   152888    63170

@@ -1,0 +1,81 @@
+$ cargo tree -p client --target wasm32-unknown-unknown -e normal -i getrandom
+warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
+package:   /home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/crates/snow/Cargo.toml
+workspace: /home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/Cargo.toml
+error: package ID specification `getrandom` did not match any packages
+$ cargo tree -p client --target wasm32-unknown-unknown -e normal
+client v0.0.0 (crates/wasm)
+├── hfs v0.0.0 (crates/hfs)
+│   ├── ml-kem v0.3.7
+│   │   ├── hybrid-array v0.4.16
+│   │   │   ├── ctutils v0.4.9
+│   │   │   │   └── cmov v0.5.4
+│   │   │   ├── typenum v1.20.1
+│   │   │   └── zeroize v1.9.2
+│   │   ├── kem v0.3.0
+│   │   │   ├── crypto-common v0.2.2
+│   │   │   │   ├── hybrid-array v0.4.16 (*)
+│   │   │   │   └── rand_core v0.10.1
+│   │   │   └── rand_core v0.10.1
+│   │   ├── module-lattice v0.2.6
+│   │   │   ├── ctutils v0.4.9 (*)
+│   │   │   ├── hybrid-array v0.4.16 (*)
+│   │   │   ├── num-traits v0.2.19
+│   │   │   └── zeroize v1.9.2
+│   │   ├── rand_core v0.10.1
+│   │   ├── sha3 v0.12.0
+│   │   │   ├── digest v0.11.3
+│   │   │   │   ├── block-buffer v0.12.2
+│   │   │   │   │   └── hybrid-array v0.4.16 (*)
+│   │   │   │   └── crypto-common v0.2.2 (*)
+│   │   │   ├── keccak v0.2.2
+│   │   │   │   └── cfg-if v1.0.5
+│   │   │   └── sponge-cursor v0.1.0
+│   │   ├── shake v0.1.0
+│   │   │   ├── digest v0.11.3 (*)
+│   │   │   ├── keccak v0.2.2 (*)
+│   │   │   └── sponge-cursor v0.1.0
+│   │   └── zeroize v1.9.2
+│   └── snow v0.10.3 (crates/snow)
+│       ├── chacha20poly1305 v0.11.0
+│       │   ├── aead v0.6.1
+│       │   │   ├── crypto-common v0.2.2 (*)
+│       │   │   └── inout v0.2.6
+│       │   │       └── hybrid-array v0.4.16 (*)
+│       │   ├── chacha20 v0.10.2
+│       │   │   ├── cfg-if v1.0.5
+│       │   │   └── cipher v0.5.2
+│       │   │       ├── block-buffer v0.12.2 (*)
+│       │   │       ├── crypto-common v0.2.2 (*)
+│       │   │       └── inout v0.2.6 (*)
+│       │   ├── cipher v0.5.2 (*)
+│       │   └── poly1305 v0.9.1
+│       │       └── universal-hash v0.6.1
+│       │           ├── crypto-common v0.2.2 (*)
+│       │           └── ctutils v0.4.9 (*)
+│       ├── curve25519-dalek v5.1.0
+│       │   ├── cfg-if v1.0.5
+│       │   └── subtle v2.6.1
+│       ├── sha2 v0.11.0
+│       │   ├── cfg-if v1.0.5
+│       │   └── digest v0.11.3 (*)
+│       └── subtle v2.6.1
+├── snow v0.10.3 (crates/snow) (*)
+└── wasm-bindgen v0.2.130
+    ├── cfg-if v1.0.5
+    ├── wasm-bindgen-macro v0.2.130 (proc-macro)
+    │   ├── quote v1.0.47
+    │   │   └── proc-macro2 v1.0.107
+    │   │       └── unicode-ident v1.0.27
+    │   └── wasm-bindgen-macro-support v0.2.130
+    │       ├── bumpalo v3.20.4
+    │       ├── proc-macro2 v1.0.107 (*)
+    │       ├── quote v1.0.47 (*)
+    │       ├── syn v3.0.10
+    │       │   ├── proc-macro2 v1.0.107 (*)
+    │       │   ├── quote v1.0.47 (*)
+    │       │   └── unicode-ident v1.0.27
+    │       └── wasm-bindgen-shared v0.2.130
+    │           └── unicode-ident v1.0.27
+    └── wasm-bindgen-shared v0.2.130
+        └── unicode-ident v1.0.27

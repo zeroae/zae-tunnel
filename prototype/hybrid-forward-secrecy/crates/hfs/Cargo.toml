@@ -21,6 +21,7 @@ ml-kem = { version = "=0.3.7", default-features = false, features = ["alloc", "h
 # For the test's own reading of the transcript, apart from the library.
 chacha20poly1305 = "0.10"
 hmac = "0.12"
+serde_json = "1"
 sha2 = "0.10"
 # The same source over snow from crates.io, to compare the bytes of the two.
 unmodified = { path = "../unmodified" }

@@ -1,0 +1,22 @@
+/home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/target/interop/go.tar.gz: OK
+flynn-ikhfs: https://github.com/NLipatov/noise at 51551ab945a68f16a213449aae87f25855f3f3d7
+pq-noise-artifacts: https://github.com/paschal533/pq-noise-artifacts at 197ea3fb4e6e0400c311fe2dc5d6d0f5c3467148
+go version go1.27.5 linux/arm64
+go: downloading golang.org/x/crypto v0.31.0
+
+running 1 test
+snow as initiator, Go as responder: message 1 1896 bytes (600 of payload), message 2 1158 bytes; handshake hashes equal; transport both ways
+snow as responder, Go as initiator: message 1 1896 bytes (600 of payload), message 2 1152 bytes; handshake hashes equal; transport both ways
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 1 test
+vector 1: messages A, B, C, the handshake hash and both transport keys match
+vector 2: messages A, B, C, the handshake hash and both transport keys match
+vector 3: messages A, B, C, the handshake hash and both transport keys match
+vector 4: messages A, B, C, the handshake hash and both transport keys match
+vector 5: messages A, B, C, the handshake hash and both transport keys match
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

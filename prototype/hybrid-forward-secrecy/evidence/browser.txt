@@ -1,0 +1,38 @@
+== chromium 159.0.8154.6, headless
+-- today: {
+ "protocol": "Noise_IK_25519_ChaChaPoly_SHA256",
+ "message1": 696,
+ "message2": 48,
+ "handshakeMs": 6.1,
+ "clientKeySha256": "c7e0b5b6bf55ba5d2162e0d64fb366f22c645a66081d3b115d118505fa43cd7a",
+ "handshakeHash": "6511b41e2fb6a6dc1c59f5db204a2347bca41a9ffbcc96f7c60896619f539dab",
+ "upSha256": "200efcd616e10037cb683eac24b468659aef550b21052a0df4162be37f078073",
+ "upMatches": true,
+ "downSha256": "5d15a83fd0c7d06336f3ff00907ec66d88622b0fd798b219e8ee1c1848261e2b",
+ "downMatches": true,
+ "bytesEachWay": 10000000
+}
+-- hfs: {
+ "protocol": "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+ "message1": 1896,
+ "message2": 1152,
+ "handshakeMs": 4.1,
+ "clientKeySha256": "343329d2f37e9af0b8c5f1bcc2bc075dedb2a7e72dd51193f6039669ee9ac953",
+ "handshakeHash": "0485c0c77d10779d0d221d8395ebb8cc3cc8113a2ea062aadb780008f22d21f1",
+ "upSha256": "531bdb0cdf2e05df107ffbff016c8400e5791aa3fb23102895def1c5d3fa69b7",
+ "upMatches": true,
+ "downSha256": "b142c13005a7dc4298779ca72b7c457eec7d5d26e927bbe2367813eaa5611f50",
+ "downMatches": true,
+ "bytesEachWay": 10000000
+}
+-- hfs, wrong X25519 key for the tunnel: {
+ "refused": "the agent closed the connection"
+}
+--- agent's log
+agent: Noise_IK_25519_ChaChaPoly_SHA256: message 1 696 bytes, grant 600 bytes, message 2 48 bytes, client key sha256 c7e0b5b6bf55ba5d2162e0d64fb366f22c645a66081d3b115d118505fa43cd7a, draws [32], handshake hash 6511b41e2fb6a6dc1c59f5db204a2347bca41a9ffbcc96f7c60896619f539dab
+agent: received 10000000 bytes, sha256 200efcd616e10037cb683eac24b468659aef550b21052a0df4162be37f078073
+agent: sending 10000000 bytes, sha256 5d15a83fd0c7d06336f3ff00907ec66d88622b0fd798b219e8ee1c1848261e2b
+agent: Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256: message 1 1896 bytes, grant 600 bytes, message 2 1152 bytes, client key sha256 343329d2f37e9af0b8c5f1bcc2bc075dedb2a7e72dd51193f6039669ee9ac953, draws [32, 32], handshake hash 0485c0c77d10779d0d221d8395ebb8cc3cc8113a2ea062aadb780008f22d21f1
+agent: received 10000000 bytes, sha256 531bdb0cdf2e05df107ffbff016c8400e5791aa3fb23102895def1c5d3fa69b7
+agent: sending 10000000 bytes, sha256 b142c13005a7dc4298779ca72b7c457eec7d5d26e927bbe2367813eaa5611f50
+agent: refused: decrypt error
