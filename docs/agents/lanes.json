@@ -1,0 +1,534 @@
+{
+  "repository": "zeroae/zae-tunnel",
+  "port": 47651,
+  "workflow": "zae-tunnel-lane",
+  "service": "zae-tunnel-lanes",
+  "provider": "claudeAgent",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "dryRunModel": "claude-haiku-5-5",
+  "branchPrefix": "e1/",
+  "spec": 51,
+  "specs": [51, 151, 190, 257],
+  "followUpLabels": ["origin:review", "origin:retro"],
+  "marks": {
+    "live": "test deployment|real service|real deployment|against the real",
+    "ownerStep": "^Live step at merge:\\s*(?!none\\b)\\S"
+  },
+  "rules": [
+    "Only the coordinator uses AWS, one ticket at a time, and only against the test deployment; its children never sign in to AWS. Before the first deploy or other write to AWS, pause and ask the owner: other lanes share that deployment, and a merge to main redeploys it.",
+    "A criterion whose proof needs `main` or the owner goes on the `Not run:` line."
+  ],
+  "steps": [
+    {
+      "title": "Foundation",
+      "note": "everything waits on it",
+      "lanes": [
+        {
+          "id": "foundation",
+          "title": "Foundation",
+          "note": "Workspaces and pull request checks",
+          "tickets": [56]
+        }
+      ]
+    },
+    {
+      "title": "Three lanes",
+      "note": "no link between them",
+      "lanes": [
+        {
+          "id": "core",
+          "title": "Core",
+          "note": "Rust with no I/O, no AWS",
+          "tickets": [58, 59, 60, 61, 62, 63, 64]
+        },
+        {
+          "id": "broker",
+          "title": "Broker and construct",
+          "note": "CDK and the broker's Lambda",
+          "tickets": [65, 66, 67, 68, 69]
+        },
+        {
+          "id": "test-app",
+          "title": "Test app and HTTP",
+          "note": "Rust, no AWS",
+          "tickets": [57, 83]
+        }
+      ]
+    },
+    {
+      "title": "Agent and grant",
+      "note": "the first join",
+      "lanes": [
+        {
+          "id": "agent",
+          "title": "Agent and grant",
+          "note": "",
+          "tickets": [70, 71, 72, 73, 82, 89]
+        }
+      ]
+    },
+    {
+      "title": "First path through every part",
+      "note": "one ticket wide",
+      "lanes": [
+        {
+          "id": "first-path",
+          "title": "First path",
+          "note": "",
+          "tickets": [74, 75]
+        }
+      ]
+    },
+    {
+      "title": "Hardening",
+      "note": "one deployment shared by all of it",
+      "lanes": [
+        {
+          "id": "hardening",
+          "title": "Hardening",
+          "note": "",
+          "tickets": [76, 77, 78, 79, 80, 81]
+        }
+      ]
+    },
+    {
+      "title": "The run on every merge",
+      "note": "one ticket wide again",
+      "lanes": [
+        {
+          "id": "merge-run",
+          "title": "The run on every merge",
+          "note": "",
+          "tickets": [84]
+        }
+      ]
+    },
+    {
+      "title": "Four lanes",
+      "note": "no link between them",
+      "lanes": [
+        {
+          "id": "npm",
+          "title": "npm",
+          "note": "Node, then the browser",
+          "tickets": [85, 86]
+        },
+        {
+          "id": "python",
+          "title": "Python",
+          "note": "asyncio wheel",
+          "tickets": [87]
+        },
+        {
+          "id": "limits",
+          "title": "Limits",
+          "note": "",
+          "tickets": [88]
+        },
+        {
+          "id": "pairings",
+          "title": "Pairings and canary",
+          "note": "",
+          "tickets": [90]
+        }
+      ]
+    },
+    {
+      "title": "Follow-ups",
+      "note": "from reviews and retros: one pull request per ticket, in the order given",
+      "lanes": [
+        {
+          "id": "fu-sessions",
+          "kind": "follow-ups",
+          "title": "Sessions that outlive a pause",
+          "note": "owner decisions in #107, #122 and #105; test deployment",
+          "tickets": [107, 122, 118, 105]
+        },
+        {
+          "id": "fu-shared",
+          "kind": "follow-ups",
+          "title": "Shared sessions",
+          "note": "Rust and npm clients",
+          "tickets": [120, 123]
+        },
+        {
+          "id": "fu-surface",
+          "kind": "follow-ups",
+          "title": "npm and Python surface",
+          "note": "fetch redirects, named refusals",
+          "tickets": [121, 106]
+        },
+        {
+          "id": "fu-rate",
+          "kind": "follow-ups",
+          "title": "Rate",
+          "note": "40 MB/s, measured on the owner's machine",
+          "tickets": [119, 129]
+        },
+        {
+          "id": "fu-credentials",
+          "kind": "follow-ups",
+          "title": "Sign-out and node key",
+          "note": "Cognito sign-out; AWS's key change",
+          "tickets": [98, 100]
+        },
+        {
+          "id": "fu-flaky",
+          "kind": "follow-ups",
+          "title": "Flaky tests",
+          "note": "not in E1, needs triage",
+          "tickets": [102, 103, 124, 131]
+        },
+        {
+          "id": "fu-rules",
+          "kind": "follow-ups",
+          "title": "The repository's own rules",
+          "note": "not in E1, needs triage",
+          "tickets": [108, 109, 110]
+        }
+      ]
+    },
+    {
+      "title": "New follow-ups",
+      "note": "apart from each other: crates and the pairings script",
+      "lanes": [
+        {
+          "id": "fu-endings",
+          "kind": "follow-ups",
+          "title": "Session endings",
+          "note": "#170 carries the owner's view from #150; then a stream says why",
+          "tickets": [170, 145]
+        },
+        {
+          "id": "fu-pairings",
+          "kind": "follow-ups",
+          "title": "Pairings cleanup",
+          "note": "two runs side by side",
+          "tickets": [146]
+        }
+      ]
+    },
+    {
+      "title": "Renames",
+      "note": "after the new follow-ups, since a rename touches the whole tree; one pull request each",
+      "lanes": [
+        {
+          "id": "renames",
+          "kind": "follow-ups",
+          "title": "Renames",
+          "note": "#168 also waits on ADR 0007 (#167, draft pull request #169)",
+          "tickets": [149, 168],
+          "after": ["fu-endings", "fu-pairings"]
+        }
+      ]
+    },
+    {
+      "title": "Command line, one lane at a time",
+      "note": "spec #151; each lane waits for the one before, so none of them conflict",
+      "lanes": [
+        {
+          "id": "cli-brokers",
+          "spec": 151,
+          "title": "Brokers and tunnel names",
+          "note": "sign-in to several brokers, [BROKER/]TUNNEL",
+          "tickets": [152, 153],
+          "after": ["renames"]
+        },
+        {
+          "id": "cli-construct",
+          "spec": 151,
+          "title": "Sign-in length",
+          "note": "the construct only, so it runs beside Brokers and tunnel names",
+          "tickets": [166],
+          "after": ["renames"]
+        }
+      ]
+    },
+    {
+      "title": "Agent commands",
+      "note": "",
+      "lanes": [
+        {
+          "id": "cli-agent",
+          "spec": 151,
+          "title": "Agent commands",
+          "note": "run, install, uninstall, set, status",
+          "tickets": [157, 158],
+          "after": ["cli-brokers"]
+        }
+      ]
+    },
+    {
+      "title": "Tunnels",
+      "note": "",
+      "lanes": [
+        {
+          "id": "cli-tunnels",
+          "spec": 151,
+          "title": "Tunnels",
+          "note": "create, delete, --here, a broker's addresses",
+          "tickets": [154, 161, 160],
+          "after": ["cli-agent"]
+        }
+      ]
+    },
+    {
+      "title": "Services",
+      "note": "",
+      "lanes": [
+        {
+          "id": "cli-services",
+          "spec": 151,
+          "title": "Services",
+          "note": "service commands, adding from elsewhere",
+          "tickets": [155, 164, 165],
+          "after": ["cli-tunnels"]
+        }
+      ]
+    },
+    {
+      "title": "Connect and saved listeners",
+      "note": "",
+      "lanes": [
+        {
+          "id": "cli-listeners",
+          "spec": 151,
+          "title": "Connect and saved listeners",
+          "note": "connect and saved listeners",
+          "tickets": [156, 162, 163],
+          "after": ["cli-services"]
+        }
+      ]
+    },
+    {
+      "title": "Pages and scripts",
+      "note": "",
+      "lanes": [
+        {
+          "id": "cli-pages",
+          "spec": 151,
+          "title": "Pages and scripts",
+          "note": "#93's README waits on it",
+          "tickets": [159],
+          "after": ["cli-listeners", "cli-construct"]
+        }
+      ]
+    },
+    {
+      "title": "Command line follow-ups",
+      "note": "from the reviews of #153 and #160; one pull request, beside the handbook",
+      "lanes": [
+        {
+          "id": "cli-followups",
+          "spec": 151,
+          "title": "Command line follow-ups",
+          "note": "list and show say online; match by id; a device's broker addresses",
+          "tickets": [177, 178, 184]
+        }
+      ]
+    },
+    {
+      "title": "Handbook: site and generated references",
+      "note": "spec #190; the tooling, in one pull request",
+      "lanes": [
+        {
+          "id": "hb-site",
+          "spec": 190,
+          "title": "Site and generated references",
+          "note": "site and job, diagrams, the command, errors and construct references, the archive job",
+          "tickets": [192, 193, 194, 196, 198, 205]
+        }
+      ]
+    },
+    {
+      "title": "Handbook: the pages",
+      "note": "writing only; #92's review waits on #195, #199 and #200",
+      "lanes": [
+        {
+          "id": "hb-pages",
+          "spec": 190,
+          "title": "The pages",
+          "note": "command line, clients, operating, trust, tested platforms",
+          "tickets": [195, 197, 199, 200, 202],
+          "after": ["hb-site"]
+        }
+      ]
+    },
+    {
+      "title": "Handbook: walk, mark and entry pages",
+      "note": "the owner's steps",
+      "lanes": [
+        {
+          "id": "hb-finish",
+          "spec": 190,
+          "title": "Walk, mark and entry pages",
+          "note": "#203 stops for the owner's pick; #201 is walked on a throwaway deployment; #204 last",
+          "tickets": [203, 201, 204],
+          "after": ["hb-pages"]
+        }
+      ]
+    },
+    {
+      "title": "More follow-ups",
+      "note": "started 2026-12-08 beside the running handbook lane",
+      "lanes": [
+        {
+          "id": "hb-followups",
+          "kind": "follow-ups",
+          "title": "Handbook follow-ups",
+          "note": "CDK snippets held to a synthesised example; may conflict with #204's package pages",
+          "tickets": [225]
+        },
+        {
+          "id": "ci-suites",
+          "kind": "follow-ups",
+          "title": "CI and test suites",
+          "note": "not in E1; #221 is a measurement and needs triage",
+          "tickets": [220, 221]
+        }
+      ]
+    },
+    {
+      "title": "Release",
+      "note": "after the handbook and the follow-ups",
+      "lanes": [
+        {
+          "id": "release",
+          "title": "Release",
+          "note": "",
+          "tickets": [91, 92],
+          "after": [
+            "fu-sessions",
+            "fu-shared",
+            "fu-surface",
+            "fu-rate",
+            "fu-credentials",
+            "fu-flaky",
+            "fu-rules",
+            "fu-endings",
+            "fu-pairings",
+            "renames",
+            "cli-brokers",
+            "cli-construct",
+            "cli-agent",
+            "cli-tunnels",
+            "cli-services",
+            "cli-listeners",
+            "cli-pages",
+            "cli-followups",
+            "hb-site",
+            "hb-pages",
+            "hb-finish",
+            "hb-followups"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Before the first tag",
+      "note": "from the security review (#92) and the review of #247; after #247 merges, since they touch its files; push the tag only once both are done",
+      "lanes": [
+        {
+          "id": "tag-fixes",
+          "spec": 51,
+          "title": "Security and release fixes",
+          "note": "must fix #236 to #240; with them #241, #245, #246 and #248, which share their files",
+          "tickets": [237, 246, 241, 236, 238, 239, 240, 245, 248],
+          "after": ["release"]
+        },
+        {
+          "id": "tag-hardening",
+          "spec": 51,
+          "title": "Security hardening",
+          "note": "the bindings: randomness and clock taken once, a clock before 1970, a private folder on Windows; #250 and #251 from #249's review",
+          "tickets": [242, 243, 244, 250, 251],
+          "after": ["release"]
+        }
+      ]
+    },
+    {
+      "title": "After going public",
+      "note": "CI beside the registries' first lane",
+      "lanes": [
+        {
+          "id": "ci-public",
+          "spec": 51,
+          "title": "CI after going public",
+          "note": "delete each run's test archive; Windows and macOS on GitHub's runners",
+          "tickets": [254, 256]
+        },
+        {
+          "id": "reg-wizard",
+          "spec": 257,
+          "title": "Registries: wizard and ADR",
+          "note": "first, so the owner can hold the names (#266)",
+          "tickets": [265]
+        }
+      ]
+    },
+    {
+      "title": "Registries",
+      "note": "spec #257; one pull request, since all three edit the release workflows",
+      "lanes": [
+        {
+          "id": "reg-release",
+          "spec": 257,
+          "title": "Registries in the release",
+          "note": "crates, npm, PyPI, then the pages",
+          "tickets": [260, 261, 262, 263, 264, 267],
+          "after": ["reg-wizard"]
+        },
+        {
+          "id": "own-names",
+          "kind": "owner",
+          "spec": 257,
+          "title": "Hold the names",
+          "note": "stage one of the wizard, on the owner's accounts",
+          "tickets": [266]
+        }
+      ]
+    },
+    {
+      "title": "After 0.1.0",
+      "note": "from the first release (#268); two pull requests side by side",
+      "lanes": [
+        {
+          "id": "rel-workflow",
+          "spec": 257,
+          "title": "Release workflow",
+          "note": "examples in two stages, then a stale deploy role found; #276 was built by #277 and waits only for the next release",
+          "tickets": [272, 275]
+        },
+        {
+          "id": "rel-wizard-pages",
+          "spec": 257,
+          "title": "Wizard and install pages",
+          "note": "stage two keeps npm on the terminal; the pages say where 0.1.0 installs from",
+          "tickets": [274, 279]
+        }
+      ]
+    },
+    {
+      "title": "The first release, finished",
+      "note": "the owner's remaining steps on #268",
+      "lanes": [
+        {
+          "id": "own-release",
+          "kind": "owner",
+          "spec": 257,
+          "title": "First release",
+          "note": "left on #268: deprecate the npm 0.0.0 placeholders with your passkey (the crates are yanked). #282 bumps the version to 0.1.1 (pull request #283, merged after the full examples run on the owner's machine), then the tag v0.1.1, whose PyPI files are #276's live check",
+          "tickets": [268, 276, 282],
+          "after": [
+            "ci-public",
+            "reg-release",
+            "own-names",
+            "rel-workflow",
+            "rel-wizard-pages"
+          ]
+        }
+      ]
+    }
+  ]
+}

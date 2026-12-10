@@ -1,0 +1,454 @@
+// The lanes skill (.claude/skills/lanes): its plan, docs/agents/lanes.json, checks;
+// lanes.py draws each lane's state from saved answers of GitHub and of T3's runs, in
+// the shapes `gh api graphql` and `t3 workflow list --json` give, so no test reaches
+// either; and install.sh installs and removes into folders the test makes.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const root = join(import.meta.dirname, "..");
+const skill = join(root, ".claude/skills/lanes");
+const lanes = join(skill, "lanes.py");
+const repositoryPlan = join(root, "docs/agents/lanes.json");
+
+const folder = () => mkdtempSync(join(tmpdir(), "lanes-test-"));
+const python = (args, env = {}) =>
+  spawnSync("python3", [lanes, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+
+const PLAN = {
+  repository: "example/repo",
+  port: 47999,
+  workflow: "example-lane",
+  service: "example-lanes",
+  provider: "someAccount",
+  model: "some-model",
+  effort: "high",
+  dryRunModel: "small-model",
+  branchPrefix: "e9/",
+  spec: 10,
+  specs: [10],
+  followUpLabels: ["origin:review"],
+  marks: { live: "test deployment" },
+  rules: ["Ask the owner before any deploy."],
+  steps: [
+    { title: "One", lanes: [{ id: "done", title: "Done", tickets: [11] }] },
+    {
+      title: "Two",
+      lanes: [
+        { id: "core", title: "Core", tickets: [12, 13] },
+        { id: "blocked", title: "Blocked", tickets: [14] },
+      ],
+    },
+    {
+      title: "Three",
+      lanes: [
+        { id: "later", title: "Later", tickets: [15], after: ["core"] },
+        { id: "own", kind: "owner", title: "Own", tickets: [16] },
+      ],
+    },
+    {
+      title: "Four",
+      lanes: [
+        { id: "running", title: "Running", tickets: [17] },
+        { id: "stopped", title: "Stopped", tickets: [18] },
+      ],
+    },
+    {
+      title: "Follow-ups",
+      lanes: [
+        {
+          id: "fu",
+          kind: "follow-ups",
+          title: "Follow-ups",
+          tickets: [21, 22],
+        },
+        {
+          id: "fu-triage",
+          kind: "follow-ups",
+          title: "To triage",
+          tickets: [23],
+        },
+      ],
+    },
+  ],
+};
+
+const issue = (
+  number,
+  { open = true, labels = [], blockedBy = [], pulls = [], body = "" } = {},
+) => ({
+  number,
+  title: `Ticket ${number}`,
+  state: open ? "OPEN" : "CLOSED",
+  body,
+  url: `https://github.com/example/repo/issues/${number}`,
+  labels: { nodes: labels.map((name) => ({ name })) },
+  blockedBy: { nodes: blockedBy.map(([n, state]) => ({ number: n, state })) },
+  closedByPullRequestsReferences: { nodes: pulls },
+});
+
+const ISSUES = {
+  11: issue(11, { open: false }),
+  12: issue(12, { body: "Proved against the test deployment." }),
+  13: issue(13, { blockedBy: [[12, "OPEN"]] }),
+  14: issue(14, { blockedBy: [[12, "OPEN"]] }),
+  15: issue(15),
+  16: issue(16),
+  17: issue(17),
+  18: issue(18, {
+    pulls: [
+      {
+        number: 40,
+        state: "OPEN",
+        url: "https://github.com/example/repo/pull/40",
+        isDraft: true,
+      },
+    ],
+  }),
+  19: issue(19),
+  20: issue(20, { open: false }),
+  21: issue(21, { labels: ["origin:review", "triage:ready-for-agent"] }),
+  22: issue(22, { labels: ["origin:review", "triage:needs-triage"] }),
+  23: issue(23, { labels: ["origin:review"] }),
+};
+const SPEC_TICKETS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const GITHUB = {
+  data: {
+    repository: {
+      s10: {
+        title: "The example spec",
+        subIssues: { nodes: SPEC_TICKETS.map((n) => ISSUES[n]) },
+      },
+      ...Object.fromEntries(
+        [11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23].map((n) => [
+          `t${n}`,
+          ISSUES[n],
+        ]),
+      ),
+    },
+    search: { nodes: [ISSUES[21], ISSUES[22], ISSUES[23]] },
+  },
+};
+const run = (title, status, startedAt) => ({
+  runId: `${status}0000000000`,
+  workflow: "example-lane",
+  title,
+  status,
+  detail: null,
+  startedAt,
+});
+const RUNS = [
+  run("Running lane of spec #10", "running", "2026-12-09T10:00:00Z"),
+  run("Stopped lane of spec #10", "completed", "2026-12-09T09:00:00Z"),
+  {
+    ...run("Core lane of spec #10", "running", "2026-12-09T11:00:00Z"),
+    workflow: "another-workflow",
+  },
+];
+
+/** A plan, GitHub's answer and T3's runs in files, as the flags of lanes.py take them. */
+const saved = (plan = PLAN, github = GITHUB, runs = RUNS) => {
+  const at = folder();
+  writeFileSync(join(at, "lanes.json"), JSON.stringify(plan));
+  writeFileSync(join(at, "github.json"), JSON.stringify(github));
+  writeFileSync(join(at, "runs.json"), JSON.stringify(runs));
+  return [
+    "--plan",
+    join(at, "lanes.json"),
+    "--github-file",
+    join(at, "github.json"),
+    "--runs-file",
+    join(at, "runs.json"),
+    "--project",
+    "/projects/example",
+  ];
+};
+
+test("the repository's plan checks, and names every spec its lanes build", () => {
+  const checked = python(["--plan", repositoryPlan, "check"]);
+  assert.equal(checked.status, 0, checked.stderr);
+  const plan = JSON.parse(readFileSync(repositoryPlan, "utf8"));
+  const specs = new Set(
+    plan.steps.flatMap((step) =>
+      step.lanes.map((lane) => lane.spec ?? plan.spec),
+    ),
+  );
+  assert.deepEqual([...specs].sort(), [...plan.specs].sort());
+});
+
+test("a plan is refused with every problem said: a ticket in two lanes, a lane waiting after no lane, an unknown kind, a spec not listed", () => {
+  const plan = structuredClone(PLAN);
+  plan.steps[1].lanes[1].tickets.push(12);
+  plan.steps[2].lanes[0].after = ["nowhere"];
+  plan.steps[2].lanes[1].kind = "robot";
+  plan.steps[3].lanes[0].spec = 99;
+  delete plan.provider;
+  const [, path] = saved(plan);
+  const checked = python(["--plan", path, "check"]);
+  assert.equal(checked.status, 1);
+  for (const said of [
+    '#12 is in two lanes, "core" and "blocked".',
+    'Lane "later" waits after "nowhere", which no lane is named.',
+    'Lane "own" is of kind "robot"',
+    'Lane "running" builds spec 99, which is not one of "specs".',
+    '"provider" is not a string.',
+  ]) {
+    assert.ok(
+      checked.stderr.includes(said),
+      `${said} not in:\n${checked.stderr}`,
+    );
+  }
+});
+
+test("each lane's state comes from its tickets, their blockers, the lanes it waits after and the workflow's runs", () => {
+  const status = python([...saved(), "status", "--json"]);
+  assert.equal(status.status, 0, status.stderr);
+  const said = JSON.parse(status.stdout);
+  assert.deepEqual(
+    Object.fromEntries(said.lanes.map((lane) => [lane.lane, lane.status])),
+    {
+      done: "done",
+      core: "ready",
+      blocked: "waiting",
+      later: "waiting",
+      own: "yours",
+      running: "running",
+      stopped: "stopped",
+      fu: "ready",
+      "fu-triage": "triage",
+    },
+  );
+  const lane = (id) => said.lanes.find((it) => it.lane === id);
+  assert.deepEqual(lane("blocked").waitsOn, [12]);
+  assert.deepEqual(lane("later").after, ["core"]);
+  assert.deepEqual(lane("fu").toTriage, [22]);
+  assert.deepEqual(lane("stopped").openPullRequests, [
+    "https://github.com/example/repo/pull/40",
+  ]);
+  assert.deepEqual(said.unplaced, [19]);
+});
+
+test("a start sends the lane's tickets, the spec's others, its branch, its key and the plan's agent, and a lane not ready starts nothing", () => {
+  const flags = saved();
+  const spec = python([...flags, "start", "core", "--print-request"]);
+  assert.equal(spec.status, 0, spec.stderr);
+  const ask = JSON.parse(spec.stdout);
+  assert.deepEqual(
+    { ...ask, nonce: undefined },
+    {
+      lane: "core",
+      title: "Core lane of spec #10",
+      kind: "spec",
+      tickets: [12, 13],
+      others: [11, 14, 15, 16, 17, 18, 19, 20],
+      spec: 10,
+      project: "/projects/example",
+      branch: "e9/10-core",
+      key: "lane:10:core",
+      dryRun: false,
+      nonce: undefined,
+      provider: "someAccount",
+      model: "some-model",
+      effort: "high",
+      dryRunModel: "small-model",
+      rules: ["Ask the owner before any deploy."],
+    },
+  );
+  const followUps = JSON.parse(
+    python([...flags, "start", "fu", "--print-request"]).stdout,
+  );
+  assert.deepEqual(
+    [followUps.tickets, followUps.branch, followUps.key],
+    [[21], "e9/fu", "followups:10:fu:0"],
+  );
+  for (const lane of [
+    "done",
+    "blocked",
+    "own",
+    "running",
+    "stopped",
+    "fu-triage",
+  ]) {
+    const refused = python([...flags, "start", lane, "--print-request"]);
+    assert.equal(refused.status, 2, lane);
+    assert.match(
+      refused.stderr,
+      /is not ready \(its state: \w+\)\. Nothing was started\./,
+    );
+  }
+});
+
+const freePort = () =>
+  new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+
+test("the board draws each lane with its badge and buttons, and the open tickets in no lane, and starts nothing for another site's page", async () => {
+  const port = await freePort();
+  const server = spawn(
+    "python3",
+    [lanes, ...saved(), "serve", "--port", String(port)],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  try {
+    await new Promise((resolve, reject) => {
+      server.stdout.once("data", resolve);
+      server.once("exit", (code) =>
+        reject(new Error(`lanes.py serve exited ${code}`)),
+      );
+    });
+    const board = await (await fetch(`http://127.0.0.1:${port}/board`)).text();
+    const card = (id) => {
+      const at = board.indexOf(`data-lane="${id}"`);
+      assert.notEqual(at, -1, `no lane ${id}`);
+      const next = board.indexOf("data-lane=", at + 1);
+      return board.slice(at, next === -1 ? undefined : next);
+    };
+    assert.match(card("done"), /class="badge done">Done</);
+    assert.match(
+      card("core"),
+      /class="badge ready">Ready<[\s\S]*data-start="core"[\s\S]*data-dry="core"/,
+    );
+    assert.match(card("blocked"), /Waits on #12\./);
+    assert.match(card("later"), /Waits on Core\./);
+    assert.match(card("own"), /The owner's step[\s\S]*for a person/);
+    assert.doesNotMatch(card("own"), /data-start/);
+    assert.match(
+      card("stopped"),
+      /Go on in its thread, Stopped lane of spec #10\./,
+    );
+    assert.match(
+      card("fu"),
+      /Start takes #21, one at a time\.[\s\S]*data-triage="fu">Triage #22</,
+    );
+    assert.match(card("fu-triage"), /Needs triage</);
+    assert.match(card("core"), /<span class="dot"><\/span><a [^>]*>#12</);
+    assert.match(card("none"), /In no lane[\s\S]*>#19</);
+    assert.doesNotMatch(board, />#20</);
+
+    const page = await fetch(`http://127.0.0.1:${port}/`);
+    const text = await page.text();
+    assert.match(text, /<title>Lanes of example\/repo<\/title>/);
+    assert.ok(
+      text.includes(`"${page.headers.get("x-page-version")}"`),
+      "the page holds the version it is served with",
+    );
+
+    for (const origin of ["https://elsewhere.example", undefined]) {
+      const refused = await fetch(`http://127.0.0.1:${port}/start`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(origin ? { origin } : {}),
+        },
+        body: JSON.stringify({ lane: "core", dryRun: true }),
+      });
+      assert.equal(refused.status, 403);
+    }
+  } finally {
+    server.kill();
+  }
+});
+
+test("install.sh puts the workflow and the service's unit in place under the plan's names, and remove takes them away", () => {
+  const home = folder();
+  const foresight = join(home, "foresight");
+  mkdirSync(join(home, "t3/workflows"), { recursive: true });
+  mkdirSync(foresight);
+  writeFileSync(
+    join(home, "t3/workflows/zae-tunnel-lane.prototype.mjs"),
+    "// the prototype's copy\n",
+  );
+  const env = {
+    ...process.env,
+    HOME: home,
+    T3CODE_HOME: join(home, "t3"),
+    XDG_DATA_HOME: join(home, "data"),
+    XDG_CONFIG_HOME: join(home, "config"),
+    T3_BIN: "/opt/t3/bin/t3",
+    GH_BIN: "/opt/gh/bin/gh",
+  };
+  const install = (...args) =>
+    spawnSync(join(skill, "install.sh"), args, { encoding: "utf8", env });
+  const done = install(
+    "--plan",
+    repositoryPlan,
+    "--project",
+    "/projects/zae-tunnel",
+    "--foresight",
+    foresight,
+    "--no-service",
+  );
+  assert.equal(done.status, 0, done.stderr);
+  try {
+    const workflow = readFileSync(
+      join(home, "t3/workflows/zae-tunnel-lane.mjs"),
+      "utf8",
+    );
+    assert.doesNotMatch(workflow, /__[A-Z0-9_]+__/);
+    assert.ok(workflow.includes('const WORKFLOW = "zae-tunnel-lane";'));
+    assert.ok(workflow.includes('const T3_BIN = "/opt/t3/bin/t3";'));
+    assert.ok(workflow.includes(`const FORESIGHT = "${foresight}";`));
+    assert.ok(
+      !existsSync(join(home, "t3/workflows/zae-tunnel-lane.prototype.mjs")),
+      "the prototype's copy is left beside it",
+    );
+    assert.ok(existsSync(join(home, "data/zae-tunnel-lanes/lanes.py")));
+    const unit = readFileSync(
+      join(home, "config/systemd/user/zae-tunnel-lanes.service"),
+      "utf8",
+    );
+    assert.match(
+      unit,
+      new RegExp(
+        `^ExecStart=\\S+ ${home}/data/zae-tunnel-lanes/lanes.py --plan ${repositoryPlan} --project /projects/zae-tunnel serve$`,
+        "m",
+      ),
+    );
+    assert.match(unit, /^Environment=T3_BIN=\/opt\/t3\/bin\/t3$/m);
+
+    const removed = install("remove", "--plan", repositoryPlan, "--no-service");
+    assert.equal(removed.status, 0, removed.stderr);
+    for (const gone of [
+      "t3/workflows/zae-tunnel-lane.mjs",
+      "data/zae-tunnel-lanes",
+      "config/systemd/user/zae-tunnel-lanes.service",
+    ]) {
+      assert.ok(!existsSync(join(home, gone)), gone);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// A T3 hook's path is /api/hooks/<id>.<trigger>/<secret> (`t3 workflow hooks`).
+test("no file of the repository holds a T3 hook's path, which holds the hook's secret", () => {
+  const found = spawnSync(
+    "git",
+    ["grep", "--untracked", "-lE", "/api/hooks/[A-Za-z0-9_-]{12,}"],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(
+    found.status,
+    1,
+    `a hook's path is in: ${found.stdout}${found.stderr}`,
+  );
+});
