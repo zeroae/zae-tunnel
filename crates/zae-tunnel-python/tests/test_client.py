@@ -87,8 +87,11 @@ class Connect(Joined):
 
 class Encryption(Joined):
     async def test_a_stream_says_the_encryption_protocol_of_its_session(self) -> None:
-        # An agent of this release, and one whose tunnel requires the hybrid key exchange.
+        # An agent of this release, which lists the second protocol first; one that lists the
+        # first first, as before the written review; and one whose tunnel requires the
+        # hybrid key exchange.
         for reported, encryption, printed in [
+            ((HYBRID, FIRST), zae_tunnel.Encryption(HYBRID, hybrid=True), f"{HYBRID} (hybrid)"),
             ((FIRST, HYBRID), zae_tunnel.Encryption(FIRST, hybrid=False), FIRST),
             ((HYBRID,), zae_tunnel.Encryption(HYBRID, hybrid=True), f"{HYBRID} (hybrid)"),
         ]:

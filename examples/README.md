@@ -125,11 +125,12 @@ The number of resumes can be more than one: the client asks again while the netw
 
 ### The short subset
 
-With `subset` it runs, over one session, what every merge to `main` runs against the test deployment ([`scripts/examples/run.mjs`](../scripts/examples/run.mjs)): it echoes a payload through a service at the test app's `echo`, then sends so many bytes of the test app's content to its `sink` while as many come from its `source`, and times small echoes meanwhile. It exits with 1 when a checksum does not match, or when it started other than one session. The rate and the echo's delay are recorded, and not enforced:
+With `subset` it runs, over one session, what every merge to `main` runs against the test deployment ([`scripts/examples/run.mjs`](../scripts/examples/run.mjs)): it echoes a payload through a service at the test app's `echo`, then sends so many bytes of the test app's content to its `sink` while as many come from its `source`, and times small echoes meanwhile. It exits with 1 when a checksum does not match, when it started other than one session, or when that session has no hybrid key exchange: with nothing set on the device, a client and an agent of this release use the second encryption protocol, `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`. The rate and the echo's delay are recorded, and not enforced:
 
 ```console
 $ ZAE_TUNNEL_CONFIG_DIR=$me zae-tunnel-rust-example subset "$URL" home echo sink source 8388608
 sessions started: 1
+encrypted with: Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)
 bytes echoed: 65536
 echo delay, the median of 20 during the transfers: 53 ms
 sent 8388608 bytes in 1.45 s: 5765394 bytes a second, checksum matches: yes
@@ -157,7 +158,7 @@ The protocol's limits are proven once, on this example, since every client runs 
 | A stranger              | The run starts a session with `aws ssm start-session` and the account's own credentials, and `stranger <ANSWER> <TUNNEL_ID> <TUNNEL_KEY>` speaks over it with a grant the broker did not sign: the device closes it without a word                                               |        1 |
 | Service unknown         | `unknown <BROKER> <TUNNEL> gone` prints `ready`; the device removes `gone`, and a stream to it in the same session, whose grant the agent still holds, gets `refused: service unknown`                                                                                           |        1 |
 
-The cap's check runs first, while no other session is live, then the hybrid key exchange's, which would end the sessions of the first protocol that the quiet stream and the sleeping client hold, and those two run beside the rest. "Service not allowed" has no path here: a client asks no stream for a service it holds no grant for, so two cores joined in memory prove it (`crates/zae-tunnel/tests/joined`).
+The cap's check runs first, while no other session is live, then the hybrid key exchange's, which changes what the tunnel requires and sets it back, and the quiet stream and the sleeping client run beside the rest. "Service not allowed" has no path here: a client asks no stream for a service it holds no grant for, so two cores joined in memory prove it (`crates/zae-tunnel/tests/joined`).
 
 On CI the two speed numbers are recorded and not enforced. On the owner's own machine, `--enforce-speed` fails the run unless each way moves at least 40 MB/s and the echo's median is under 50 ms during the 1 GB transfer: [`infra/README.md`](../infra/README.md) says how to run it.
 

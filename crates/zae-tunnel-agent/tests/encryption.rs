@@ -46,7 +46,7 @@ async fn a_tunnel_nobody_set_is_any_and_one_set_to_hybrid_reports_the_second_pro
         Encryption::Any
     );
     a_device.start(&aws);
-    until_reported(&aws, json!([FIRST, SECOND])).await;
+    until_reported(&aws, json!([SECOND, FIRST])).await;
 
     let set = Instant::now();
     let before = a_device.list("home").set_encryption(Encryption::Hybrid);
@@ -60,7 +60,7 @@ async fn a_tunnel_nobody_set_is_any_and_one_set_to_hybrid_reports_the_second_pro
         .list("home")
         .set_encryption(Encryption::Any)
         .unwrap();
-    until_reported(&aws, json!([FIRST, SECOND])).await;
+    until_reported(&aws, json!([SECOND, FIRST])).await;
     let any = Event::Encryption(Encryption::Any);
     a_device.until(&aws, "home", |event| *event == any).await;
     a_device.stop().await;
@@ -69,9 +69,9 @@ async fn a_tunnel_nobody_set_is_any_and_one_set_to_hybrid_reports_the_second_pro
     assert_eq!(
         reported(&aws),
         [
-            json!([FIRST, SECOND]),
+            json!([SECOND, FIRST]),
             json!([SECOND]),
-            json!([FIRST, SECOND])
+            json!([SECOND, FIRST])
         ]
     );
     let told = a_device.events("home");

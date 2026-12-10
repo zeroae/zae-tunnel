@@ -33,8 +33,44 @@ async fn a_tunnel_set_to_hybrid_reports_the_second_protocol_alone_and_gives_a_se
     assert_eq!(ends.state().granted, [Protocol::NoiseIkHfs]);
     assert!(stream.encryption().is_hybrid(), "{}", stream.encryption());
     let offered = ends.state().asked[0]["protocols"].clone();
-    let both = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
+    let both = [Protocol::NoiseIkHfs, Protocol::NoiseIk];
     assert_eq!(offered, serde_json::json!(both));
+}
+
+#[tokio::test]
+async fn with_nothing_set_a_client_of_this_release_gets_the_second_protocol_and_one_of_an_earlier_the_first()
+ {
+    // A tunnel nobody set, whose agent reports what an agent of this release reports, the
+    // second encryption protocol first (spec #310, decision 20).
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+
+    let mut current = ends.client_of("ann").connect("home", "echo").await.unwrap();
+    ends.state().offers = Some(vec![Protocol::NoiseIk]);
+    let mut earlier = ends.client_of("bob").connect("home", "echo").await.unwrap();
+
+    echoes(&mut current, b"hello").await;
+    echoes(&mut earlier, b"hello").await;
+    assert_eq!(
+        ends.state().reported,
+        [Protocol::NoiseIkHfs, Protocol::NoiseIk]
+    );
+    assert_eq!(
+        ends.state().granted,
+        [Protocol::NoiseIkHfs, Protocol::NoiseIk]
+    );
+    let names = [
+        current.encryption().protocol(),
+        earlier.encryption().protocol(),
+    ];
+    assert_eq!(
+        names,
+        [
+            "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            "Noise_IK_25519_ChaChaPoly_SHA256",
+        ]
+    );
+    assert!(current.encryption().is_hybrid() && !earlier.encryption().is_hybrid());
 }
 
 #[tokio::test]
@@ -86,6 +122,8 @@ async fn setting_hybrid_ends_an_open_session_of_the_first_protocol_and_keeps_one
     ends.require(Encryption::Hybrid);
     let mut kept = second.connect("home", "echo").await.unwrap();
     ends.require(Encryption::Any);
+    // A client of an earlier release, which offers the first protocol alone.
+    ends.state().offers = Some(vec![Protocol::NoiseIk]);
     let mut ended = first.connect("home", "echo").await.unwrap();
     echoes(&mut kept, b"before").await;
     echoes(&mut ended, b"before").await;

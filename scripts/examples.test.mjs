@@ -644,6 +644,7 @@ test("the record has what the Rust example's short subset printed", () => {
   // As `Subset`'s Display in examples/rust/src/subset.rs prints it.
   const printed = [
     "sessions started: 1",
+    "encrypted with: Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)",
     "bytes echoed: 65536",
     "echo delay, the median of 20 during the transfers: 41 ms",
     "sent 8388608 bytes in 1.20 s: 6990507 bytes a second, checksum matches: yes",
