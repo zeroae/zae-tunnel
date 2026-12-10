@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
 use zae_tunnel_types::{Added, Host, LocalTarget, ServiceName, Services, ServicesError};
 
-use crate::error::words;
+use crate::{Encryption, error::words};
 
 /// The file of a tunnel's services, in the tunnel's own folder.
 const SERVICES: &str = "services.json";
@@ -68,6 +68,12 @@ const THIS_MACHINE: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 /// tunnel layer may not be, 22 minutes unless the agent's settings say otherwise, and the
 /// agent tells AWS. AWS's own client says nothing while it carries nothing, so a session
 /// that carries nothing for that long ends too, as one whose client died does.
+///
+/// # Encryption
+///
+/// It also says what the tunnel requires of its sessions' encryption: an [`Encryption`],
+/// `any` until [`set_encryption`](OwnList::set_encryption) sets it. Where the list cannot be
+/// read, the last one that could says it, as it says the services.
 #[derive(Debug)]
 pub struct OwnList {
     folder: PathBuf,
@@ -85,6 +91,9 @@ struct Kept {
     /// The targets that the tunnel's owner may add a service to from elsewhere.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     allowed: BTreeSet<LocalTarget>,
+    /// What it requires of its sessions' encryption.
+    #[serde(default, skip_serializing_if = "Encryption::is_any")]
+    encryption: Encryption,
 }
 
 impl Kept {
@@ -141,6 +150,18 @@ impl OwnList {
     pub fn read_allowed(&self) -> Result<BTreeSet<LocalTarget>, OwnListError> {
         let _lock = self.lock_shared();
         Ok(self.read_locked()?.allowed)
+    }
+
+    /// What the tunnel requires of its sessions' encryption, as the list stands now.
+    pub fn read_encryption(&self) -> Result<Encryption, OwnListError> {
+        let _lock = self.lock_shared();
+        Ok(self.read_locked()?.encryption)
+    }
+
+    /// Sets what the tunnel requires of its sessions' encryption, and returns what it
+    /// required before. Nothing but a person at the device calls it.
+    pub fn set_encryption(&self, encryption: Encryption) -> Result<Encryption, OwnListError> {
+        self.change_kept(|kept| Ok(std::mem::replace(&mut kept.encryption, encryption)))
     }
 
     /// Lets the tunnel's owner add a service to a target from elsewhere, and says whether
@@ -289,9 +310,19 @@ impl OwnList {
         }
     }
 
-    /// The list as it stands now, with no wait: `None` while it is being changed.
-    pub(crate) fn look(&self) -> Option<Result<Services, OwnListError>> {
-        Some(self.look_kept()?.map(|kept| kept.services))
+    /// The list as it stands now, with what the tunnel requires of its sessions'
+    /// encryption, with no wait: `None` while it is being changed.
+    pub(crate) fn look(&self) -> Option<Result<(Services, Encryption), OwnListError>> {
+        Some(
+            self.look_kept()?
+                .map(|kept| (kept.services, kept.encryption)),
+        )
+    }
+
+    /// What the tunnel requires of its sessions' encryption, by the list as it stands now,
+    /// or by the last one that could be read.
+    pub(crate) fn encryption(&self) -> Encryption {
+        self.served().encryption
     }
 
     fn look_kept(&self) -> Option<Result<Kept, OwnListError>> {

@@ -11,7 +11,7 @@ use std::{
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
-use zae_tunnel_core::tunnel::PROTOCOLS;
+use zae_tunnel_core::grant::Protocol;
 use zae_tunnel_native::{Broker, WebSocket};
 use zae_tunnel_types::{Answered, Deregistration, PublicKey, Reported, Services, TunnelReport};
 
@@ -178,19 +178,20 @@ impl Node {
         self.checked(&credentials, token).await
     }
 
-    /// Reports to the tunnel's broker. Whatever it answers, it is not AWS's word on the
-    /// credentials, which are used on.
+    /// Reports to the tunnel's broker, with the encryption protocols that the tunnel
+    /// accepts. Whatever it answers, it is not AWS's word on the credentials, which are
+    /// used on.
     pub(crate) async fn report(
         &self,
         credentials: &Credentials,
-        services: Services,
+        (services, protocols): (Services, Vec<Protocol>),
         sent: u64,
         answered: Vec<Answered>,
     ) -> Result<Reported, Error> {
         let report = TunnelReport {
             tunnel: self.registration.tunnel.clone(),
             public_key: self.public_key,
-            protocols: PROTOCOLS.to_vec(),
+            protocols,
             services,
             sent,
             answered,

@@ -115,6 +115,42 @@ fn an_agent_that_accepts_the_second_protocol_alone_closes_silently_on_a_message_
     assert!(matches!(cores.agent.events[..], [Event::Open { .. }]));
 }
 
+/// As after a person at its device required the hybrid key exchange (ADR 0011, decision 9).
+#[test]
+fn an_agent_told_that_its_tunnel_accepts_the_second_protocol_alone_ends_a_session_of_the_first() {
+    let both = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
+    let second = || Input::Protocols(vec![Protocol::NoiseIkHfs]);
+
+    let mut first = accepting(&both, Protocol::NoiseIk);
+    first.write_all(End::Client, b"a request");
+    first.agent.events.clear();
+    first.agent.handle(first.now, second());
+    assert_eq!(first.agent.events, [Event::Ended(Error::NotAccepted)]);
+    assert_eq!(first.write(End::Agent, b"its answer"), 0);
+    first.run();
+    assert_eq!(first.client.bytes(), b"");
+
+    let mut kept = accepting(&both, Protocol::NoiseIkHfs);
+    kept.agent.events.clear();
+    kept.agent.handle(kept.now, second());
+    assert_eq!(kept.agent.events, []);
+    kept.write_all(End::Client, b"a request");
+    kept.write_all(End::Agent, b"its answer");
+    assert_eq!(kept.agent.bytes(), b"a request");
+    assert_eq!(kept.client.bytes(), b"its answer");
+
+    // Before a client's first message, the core reads it with the protocols it has now.
+    let mut listening = TwoTunnels::of(
+        Core::new(client_role(), Settings::default(), random(1)),
+        Core::new(agent_accepting(&both), Settings::default(), random(2)),
+    );
+    listening.agent.handle(listening.now, second());
+    listening.grant_of(Protocol::NoiseIk);
+    listening.connect();
+    listening.run();
+    assert_silent_close(&listening, Stranger::FirstMessage);
+}
+
 fn message_size(size: u16) -> Settings {
     Settings {
         session: session::Settings {
