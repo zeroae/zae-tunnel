@@ -1036,8 +1036,8 @@
 <p><code>--locked</code> builds it with the versions of its dependencies that the release was tested with. Cargo takes a pre-release only when it is named, as <code>cargo install zae-tunnel --locked --version 0.2.0-rc.1</code>.</p>
 <p>Without Rust, take the program's binary from the GitHub release. A release puts one for each platform it is built for on its GitHub release at <a href="https://github.com/zeroae/zae-tunnel/releases">github.com/zeroae/zae-tunnel/releases</a>, which anyone can download from, in a browser or with GitHub's own <code>gh</code> signed in to any account. With <code>gh</code>:</p>
 <div class="highlight"><pre><span></span><code>gh<span class="w"> </span>release<span class="w"> </span>view<span class="w"> </span>--repo<span class="w"> </span>zeroae/zae-tunnel<span class="w">          </span><span class="c1"># the newest release, and the files it has</span>
-gh<span class="w"> </span>release<span class="w"> </span>download<span class="w"> </span>v0.1.0<span class="w"> </span>--repo<span class="w"> </span>zeroae/zae-tunnel<span class="w"> </span>--pattern<span class="w"> </span><span class="s1">'zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz'</span>
-tar<span class="w"> </span>-xzf<span class="w"> </span>zae-tunnel-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+gh<span class="w"> </span>release<span class="w"> </span>download<span class="w"> </span>v0.1.1<span class="w"> </span>--repo<span class="w"> </span>zeroae/zae-tunnel<span class="w"> </span>--pattern<span class="w"> </span><span class="s1">'zae-tunnel-0.1.1-x86_64-unknown-linux-gnu.tar.gz'</span>
+tar<span class="w"> </span>-xzf<span class="w"> </span>zae-tunnel-0.1.1-x86_64-unknown-linux-gnu.tar.gz
 </code></pre></div>
 <p>Each platform has an archive of its own, named by the release's version and the platform's Rust target. It holds a folder of the same name, with the program and its licence:</p>
 <table>
