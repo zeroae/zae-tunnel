@@ -124,8 +124,8 @@ test("no session is started before a program connects", async (t) => {
       service: "echo",
       client_key: asked[0].client_key,
       protocols: [
-        "Noise_IK_25519_ChaChaPoly_SHA256",
         "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+        "Noise_IK_25519_ChaChaPoly_SHA256",
       ],
     },
   ]);
@@ -333,8 +333,11 @@ test("a stream says the encryption protocol of its session", async (t) => {
   // The encryption protocols, as a grant names them (ADR 0011, decision 6).
   const first = "Noise_IK_25519_ChaChaPoly_SHA256";
   const hybrid = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
-  // An agent of this release, and one whose tunnel requires the hybrid key exchange.
+  // An agent of this release, which lists the second protocol first; one that lists the
+  // first first, as before the written review; and one whose tunnel requires the hybrid key
+  // exchange.
   for (const [protocols, encryption] of [
+    [[hybrid, first], { protocol: hybrid, hybrid: true }],
     [[first, hybrid], { protocol: first, hybrid: false }],
     [[hybrid], { protocol: hybrid, hybrid: true }],
   ]) {

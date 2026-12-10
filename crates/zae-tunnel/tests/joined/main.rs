@@ -254,8 +254,8 @@ async fn no_session_is_started_before_a_program_connects() {
         "service": "echo",
         "client_key": keys.iter().next(),
         "protocols": [
-            "Noise_IK_25519_ChaChaPoly_SHA256",
             "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            "Noise_IK_25519_ChaChaPoly_SHA256",
         ],
     });
     assert_eq!(asked, [expected]);

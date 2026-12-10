@@ -22,11 +22,17 @@ const APART: Duration = Duration::from_millis(100);
 /// What a small echo sends.
 const SMALL: &[u8] = b"a small echo\n";
 
-/// What the short subset saw: one client, one session, streams to three services at once.
+/// What the short subset saw: one client, one session with the hybrid key exchange, streams
+/// to three services at once.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Subset {
     /// How many sessions the broker was asked for.
     pub sessions: usize,
+    /// The session's encryption protocol, as the client prints it, and whether it has a
+    /// hybrid key exchange: with nothing set on the device, a client and an agent of this
+    /// release have one (ADR 0011, decision 10).
+    pub encryption: String,
+    pub hybrid: bool,
     /// The bytes of the echo before the transfers, all of which came back.
     pub echoed: usize,
     /// How many small echoes were timed while the transfers ran, and their median time.
@@ -41,9 +47,11 @@ pub struct Subset {
 }
 
 impl Subset {
-    /// Whether all that it checks held. The times and the rates are recorded only.
+    /// Whether all that it checks held, a session with the hybrid key exchange among it.
+    /// The times and the rates are recorded only.
     pub fn passed(&self) -> bool {
-        self.sessions == 1 && self.echoed > 0 && self.sent_matches && self.received_matches
+        let carried = self.echoed > 0 && self.sent_matches && self.received_matches;
+        self.sessions == 1 && self.hybrid && carried
     }
 }
 
@@ -66,6 +74,7 @@ where
     let client = Client::new(tap.url(), access_token)?;
 
     let mut echoing = client.connect(tunnel, echo).await?;
+    let encryption = echoing.encryption().clone();
     let echoed = echo_payload(&mut echoing).await?;
     let mut to_sink = client.connect(tunnel, sink).await?;
     let mut from_source = client.connect(tunnel, source).await?;
@@ -80,6 +89,8 @@ where
     let (received, received_matches) = received;
     Ok(Subset {
         sessions: tap.sessions(),
+        encryption: encryption.to_string(),
+        hybrid: encryption.is_hybrid(),
         echoed,
         echoes: delays.len(),
         echo_delay: median(delays),
@@ -209,6 +220,7 @@ impl fmt::Display for Subset {
         let yes = |it| if it { "yes" } else { "no" };
         let rate = |took: &Duration| (self.bytes as f64 / took.as_secs_f64()).round();
         writeln!(f, "sessions started: {}", self.sessions)?;
+        writeln!(f, "encrypted with: {}", self.encryption)?;
         writeln!(f, "bytes echoed: {}", self.echoed)?;
         writeln!(
             f,
@@ -323,6 +335,34 @@ mod tests {
             Error::SessionLost("the sink is gone".into())
         );
         drop(listener);
+    }
+
+    #[test]
+    fn a_subset_over_a_session_without_the_hybrid_key_exchange_did_not_pass() {
+        let passed = Subset {
+            sessions: 1,
+            encryption: "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)".into(),
+            hybrid: true,
+            echoed: 65_536,
+            echoes: 20,
+            echo_delay: Duration::from_millis(3),
+            bytes: 1000,
+            sent: Duration::from_millis(5),
+            sent_matches: true,
+            received: Duration::from_millis(5),
+            received_matches: true,
+        };
+        let first = Subset {
+            encryption: "Noise_IK_25519_ChaChaPoly_SHA256".into(),
+            hybrid: false,
+            ..passed.clone()
+        };
+
+        assert!(passed.passed());
+        assert!(!first.passed(), "{first}");
+        let printed = first.to_string();
+        let line = "encrypted with: Noise_IK_25519_ChaChaPoly_SHA256\n";
+        assert!(printed.contains(line), "{printed}");
     }
 
     #[test]

@@ -121,8 +121,11 @@ use noise::{Channel, Encryption, Handshake};
 use streams::{Happened, Streams};
 
 /// The encryption protocols a core speaks, in either role, the one it prefers first: what a
-/// client offers, and an agent reports (ADR 0011, decisions 9 and 10).
-pub const PROTOCOLS: [Protocol; 2] = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
+/// client offers, and an agent reports (ADR 0011, decisions 9 and 10). The second is first
+/// since the written review of `docs/research/2026-12-10-security-review-of-the-hybrid-key-exchange.md`,
+/// so a session between two ends of this release has the hybrid key exchange with nothing
+/// set, and an end that has the first alone still gets it (spec #310, decision 20).
+pub const PROTOCOLS: [Protocol; 2] = [Protocol::NoiseIkHfs, Protocol::NoiseIk];
 
 /// The least that a message of the channel encrypts where there is as much.
 const PIECE: usize = 64;

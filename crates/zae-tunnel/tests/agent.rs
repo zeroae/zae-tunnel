@@ -1733,7 +1733,7 @@ async fn set_encryption_while_the_agent_runs_is_taken_up_and_reported_with_no_re
     };
     let first = "Noise_IK_25519_ChaChaPoly_SHA256";
     let second = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
-    aws.until("it is reported", reported(json!([first, second])))
+    aws.until("it is reported", reported(json!([second, first])))
         .await;
 
     let hybrid = command(&aws, home, &["set", "home", "--encryption", "hybrid"]).await;
@@ -1767,7 +1767,7 @@ async fn set_encryption_while_the_agent_runs_is_taken_up_and_reported_with_no_re
     agent
         .until("home: takes a session of either encryption protocol, as its broker now knows")
         .await;
-    aws.until("any is reported", reported(json!([first, second])))
+    aws.until("any is reported", reported(json!([second, first])))
         .await;
     agent.program.kill().await.unwrap();
     aws.assert_as_recorded();

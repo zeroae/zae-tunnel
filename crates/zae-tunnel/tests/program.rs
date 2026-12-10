@@ -2611,7 +2611,8 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_device() {
     assert_eq!(ends.state().asked.len(), 1);
 
     let started = format!(
-        "A session to {}/home started, encrypted with Noise_IK_25519_ChaChaPoly_SHA256",
+        "A session to {}/home started, encrypted with \
+         Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)",
         deployment.url
     );
     assert_eq!(connected.says().await, started);

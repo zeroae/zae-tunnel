@@ -343,8 +343,9 @@ async function tenAndAnEleventh(it, holders) {
  * test app's echo through it, and the tunnel set back to `any` for the checks after it, also
  * where that failed: the client offers both, so a session that carries bytes is one of the
  * second. Before the quiet stream and the sleeping client start, whose sessions are of the
- * first protocol and would end. Each change counts once the agent says that its broker took
- * it, since the broker grants by what the agent last reported.
+ * second protocol too, since an agent lists it first, and would end were one of the first.
+ * Each change counts once the agent says that its broker took it, since the broker grants by
+ * what the agent last reported.
  */
 async function hybrid(it, limit) {
   const within = Math.min(TAKEN, limit / 3);

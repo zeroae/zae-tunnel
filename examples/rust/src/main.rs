@@ -24,8 +24,10 @@
 //! short subset that every merge to `main` runs: over one session, it echoes a payload
 //! through a service at the test app's `echo`, then sends so many bytes to one to its
 //! `sink` while as many come from one to its `source`, and times small echoes meanwhile.
-//! It prints what it saw, and exits with 1 when a checksum does not match or when it
-//! started other than one session. The rate and the echo's delay are recorded only.
+//! It prints what it saw, and exits with 1 when a checksum does not match, when it
+//! started other than one session, or when that session has no hybrid key exchange, which
+//! a client and an agent of this release have with nothing set. The rate and the echo's
+//! delay are recorded only.
 //!
 //! The checks of the full list, each of which prints what it saw and exits with 1 when
 //! what it checks did not hold:

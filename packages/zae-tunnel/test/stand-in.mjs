@@ -82,11 +82,12 @@ export class Deployment {
   grants = null;
   /**
    * The encryption protocols that the tunnel's agent accepts, the one it prefers first: what
-   * it reports, and what each session's core is told.
+   * it reports, and what each session's core is told. An agent of this release lists the
+   * second first.
    */
   protocols = [
-    "Noise_IK_25519_ChaChaPoly_SHA256",
     "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+    "Noise_IK_25519_ChaChaPoly_SHA256",
   ];
   /** The protocol that it grants, whatever the tunnel accepts, as a broker that someone else controls may. */
   grantsProtocol = null;

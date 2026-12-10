@@ -1234,3 +1234,20 @@ test("the architecture page states the limits of ADR 0011, decision 3, names bot
     /\(architecture\.md#what-the-hybrid-key-exchange-does-not-protect\)/,
   );
 });
+
+test("the architecture page says that a session between two ends of this release has the hybrid key exchange with nothing set, and an older end still gets the first protocol (#320)", () => {
+  const protocols = section(
+    "docs/architecture.md",
+    "Two encryption protocols",
+  ).replace(/\s+/g, " ");
+  assert.match(protocols, /Each agent lists the second protocol first/);
+  assert.match(
+    protocols,
+    /a session between a client and an agent of this release has the hybrid key exchange with nothing set/,
+  );
+  assert.match(
+    protocols,
+    /an end older than 0\.2\.0, which has the first protocol alone, still gets a session of it/,
+  );
+  assert.doesNotMatch(protocols, /lists the first protocol first/);
+});
