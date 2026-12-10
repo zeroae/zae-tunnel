@@ -39,11 +39,11 @@ A person proving to a broker who they are, and what their machine keeps of it. T
 _Avoid_: login (but in those commands), authentication, session
 
 **Sign-in provider**:
-What a deployment's broker trusts to say who a person is.
+What a deployment's broker trusts to say who a person is. A service that it signs people in through in turn is not the deployment's sign-in provider.
 _Avoid_: broker type, auth mode, backend, IdP
 
 **Issuer**:
-What signs the tokens a broker takes: the sign-in provider itself, or a part that signs people in through it.
+What signs the tokens a broker takes: the sign-in provider itself, or a part that signs people in through it. A deployment has one.
 _Avoid_: authorization server, token service, IdP
 
 **Registration code**:
