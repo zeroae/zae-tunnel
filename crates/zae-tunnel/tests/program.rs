@@ -21,6 +21,7 @@ use tokio::{
     process::{Child, ChildStderr, ChildStdout, Command},
     time::{Instant, timeout},
 };
+use zae_tunnel_agent::Lock;
 use zae_tunnel_core::grant::Protocol;
 
 /// The program with nothing of this process's environment, so with no AWS
@@ -2007,6 +2008,53 @@ async fn set_encryption_on_the_tunnel_s_device_changes_it_and_says_what_it_did()
     assert!(work.state().service_requests.is_empty());
 }
 
+/// What `set --encryption` says, after what it set, while an agent older than 0.2.0 runs.
+const OLDER_AGENT: &str = "The agent that runs on this machine is older than 0.2.0, and does not \
+     take it up: until an agent of this release runs in its place, the tunnel's sessions have \
+     the first encryption protocol, Noise_IK_25519_ChaChaPoly_SHA256, alone.\n\
+     To run this release's agent: stop that one, then zae-tunnel agent run, or where it is \
+     installed, zae-tunnel agent uninstall and zae-tunnel agent install\n";
+
+/// An agent older than 0.2.0 knows no setting of the encryption, and runs on as it did: the
+/// command does not say that it takes the change up (#324).
+#[tokio::test]
+async fn set_encryption_while_an_agent_older_than_0_2_0_runs_says_that_it_does_not_take_it_up() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let full = format!("{url}/desk");
+    // As such an agent runs: it holds the lock, and what it writes of what it serves names
+    // the tunnel with no encryption (`Kept` in `crates/zae-tunnel/src/agent/status.rs` at
+    // `v0.1.1`).
+    let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
+    assert!(lock.is_some());
+    let status = json!({
+        "rate_cap": null,
+        "tunnels": [{"id": "id-of-desk", "broker": url, "name": "desk", "services": []}],
+        "listeners": [],
+    });
+    let file = home.path().join("agent-status.json");
+    std::fs::write(&file, status.to_string()).unwrap();
+
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let any = said(home.path(), &["set", "desk", "--encryption", "any"]).await;
+
+    let set = hybrid_said(&full);
+    let set =
+        set.strip_suffix("No agent runs on this machine. To serve it: zae-tunnel agent run\n");
+    assert_eq!(hybrid, format!("{}{OLDER_AGENT}", set.unwrap()));
+    assert!(any.ends_with(&format!("again.\n{OLDER_AGENT}")), "{any}");
+
+    // An agent of this release says what it requires of each tunnel's encryption.
+    let mut status = status;
+    status["tunnels"][0]["encryption"] = json!("any");
+    std::fs::write(&file, status.to_string()).unwrap();
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let within = "\nThe agent that runs on this machine takes it up within seconds.\n";
+    assert!(hybrid.ends_with(within), "{hybrid}");
+    drop(lock);
+}
+
 #[tokio::test]
 async fn set_encryption_where_the_tunnel_is_not_registered_changes_nothing_and_names_the_device() {
     let (work, home) = signed_in().await;
@@ -2041,8 +2089,8 @@ async fn set_encryption_on_a_list_broken_by_hand_writes_nothing_over_it() {
         .path()
         .join("tunnels")
         .join("id-of-desk")
-        .join("services.json");
-    let broken = r#"{"services":[],"encryption":"post-quantum"}"#;
+        .join("encryption.json");
+    let broken = r#"{"encryption":"post-quantum"}"#;
     std::fs::write(&file, broken).unwrap();
 
     let why = refused(home.path(), &["set", "desk", "--encryption", "any"]).await;

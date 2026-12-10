@@ -233,6 +233,19 @@ fn read(file: &Path) -> Result<Option<Status>, String> {
     status.map(Some).map_err(why)
 }
 
+/// Whether the agent that wrote what it serves knows what a tunnel requires of its sessions'
+/// encryption: an agent older than 0.2.0 names the tunnel with no `encryption`, and one of a
+/// later release with one. `None` where nothing it wrote that can be read names the tunnel.
+pub fn knows_encryption(folder: &Path, id: &TunnelId) -> Option<bool> {
+    let text = fs::read(status_file(folder)).ok()?;
+    let status: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    let tunnels = status.get("tunnels")?.as_array()?;
+    let named =
+        |it: &serde_json::Value| it.get("id").and_then(|it| it.as_str()) == Some(id.as_str());
+    let tunnel = tunnels.iter().find(|it| named(it))?;
+    Some(tunnel.get("encryption").is_some())
+}
+
 /// Removes what an agent before this one wrote, which is not what this one serves. The
 /// one that runs holds the lock.
 pub fn forget(folder: &Path) {

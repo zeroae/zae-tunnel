@@ -250,9 +250,9 @@
 //! file for each broker in the `sign-in` folder there, and `brokers.json` beside it lists
 //! the brokers signed in to and the default one. A tunnel that is registered on
 //! this machine is a file in a folder of its own in `tunnels`, with the key that proves to
-//! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services,
-//! and what it requires of their encryption, are `services.json` there, beside
-//! `services.lock`, which a command holds. The saved
+//! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services
+//! are `services.json` there, and what it requires of their encryption `encryption.json`,
+//! beside `services.lock`, which a command holds. The saved
 //! listeners are `listeners.json`, beside `listeners.lock`, likewise. The agent holds
 //! `agent.lock` while it runs, and writes what it serves to `agent-status.json` whenever a
 //! look finds that another. Nothing here reads, asks for or stores the AWS

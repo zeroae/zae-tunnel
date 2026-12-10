@@ -19,7 +19,12 @@ use crate::{Encryption, error::words};
 /// The file of a tunnel's services, in the tunnel's own folder.
 const SERVICES: &str = "services.json";
 
-/// What whoever reads or writes that file holds meanwhile.
+/// The file of what a tunnel requires of its sessions' encryption, beside it. A release
+/// before 0.2.0 reads and writes the list and knows no other file, so it cannot drop the
+/// setting as it writes the list back without the keys it does not know (#324).
+const ENCRYPTION: &str = "encryption.json";
+
+/// What whoever reads or writes either file holds meanwhile.
 const LOCK: &str = "services.lock";
 
 /// What a session's document says a port is for, where a client has connections to carry
@@ -71,10 +76,12 @@ const THIS_MACHINE: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 ///
 /// # Encryption
 ///
-/// It also says what the tunnel requires of its sessions' encryption: an [`Encryption`],
-/// `any` until [`set_encryption`](OwnList::set_encryption) sets it. Where the list cannot be
-/// read, the last one that could says it, as it says the services; before any could, the
-/// tunnel requires the hybrid key exchange, and serves nothing.
+/// With it, in a file of its own, the device keeps what the tunnel requires of its sessions'
+/// encryption: an [`Encryption`], `any` until [`set_encryption`](OwnList::set_encryption)
+/// sets it. Either file is read and written under the list's lock, and one that cannot be
+/// read makes the list one that cannot be. Where the list cannot be read, the last one that
+/// could says it, as it says the services; before any could, the tunnel requires the hybrid
+/// key exchange, and serves nothing.
 #[derive(Debug)]
 pub struct OwnList {
     folder: PathBuf,
@@ -83,7 +90,7 @@ pub struct OwnList {
     last: Mutex<Kept>,
 }
 
-/// What the file holds.
+/// What the files hold.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Kept {
     services: Services,
@@ -93,8 +100,14 @@ struct Kept {
     /// The targets that the tunnel's owner may add a service to from elsewhere.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     allowed: BTreeSet<LocalTarget>,
-    /// What it requires of its sessions' encryption.
-    #[serde(default, skip_serializing_if = "Encryption::is_any")]
+    /// What it requires of its sessions' encryption, which its own file holds.
+    #[serde(skip)]
+    encryption: Encryption,
+}
+
+/// What the file of the encryption holds.
+#[derive(Default, Serialize, Deserialize)]
+struct Required {
     encryption: Encryption,
 }
 
@@ -261,9 +274,11 @@ impl OwnList {
         change: impl FnOnce(&mut Kept) -> Result<T, ServicesError>,
     ) -> Result<T, OwnListError> {
         let mut kept = self.read_locked()?;
+        let before = kept.encryption;
         let changed = change(&mut kept).map_err(OwnListError::Refused)?;
         kept.tidy();
-        self.write(&kept).map_err(OwnListError::Files)?;
+        self.write(&kept, before != kept.encryption)
+            .map_err(OwnListError::Files)?;
         Ok(changed)
     }
 
@@ -369,25 +384,48 @@ impl OwnList {
     }
 
     fn read_file(&self) -> Result<Kept, OwnListError> {
-        let file = self.folder.join(SERVICES);
-        let unreadable =
-            |why: String| OwnListError::Unreadable(format!("{}: {why}", file.display()));
-        let mut kept = match fs::read(&file) {
-            Ok(text) => serde_json::from_slice::<Kept>(&text).map_err(|error| {
-                let why = words(&error.to_string());
-                unreadable(format!("not a list of services of this release: {why}"))
-            })?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Kept::default(),
-            Err(error) => return Err(unreadable(error.to_string())),
-        };
+        let mut kept: Kept = self.read_one(SERVICES, "a list of services")?;
+        let required: Required =
+            self.read_one(ENCRYPTION, "an encryption that a tunnel requires")?;
+        kept.encryption = required.encryption;
         kept.tidy();
         Ok(kept)
     }
 
-    fn write(&self, kept: &Kept) -> io::Result<()> {
+    /// What one of the files holds, or what none holds where it is not there.
+    fn read_one<T>(&self, name: &str, what: &str) -> Result<T, OwnListError>
+    where
+        T: Default + for<'de> Deserialize<'de>,
+    {
+        let file = self.folder.join(name);
+        let unreadable =
+            |why: String| OwnListError::Unreadable(format!("{}: {why}", file.display()));
+        match fs::read(&file) {
+            Ok(text) => serde_json::from_slice(&text).map_err(|error| {
+                let why = words(&error.to_string());
+                unreadable(format!("not {what} of this release: {why}"))
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+            Err(error) => Err(unreadable(error.to_string())),
+        }
+    }
+
+    /// Writes the list, and the encryption where it changed.
+    fn write(&self, kept: &Kept, encryption: bool) -> io::Result<()> {
+        self.write_one(SERVICES, &serde_json::to_vec(kept)?)?;
+        if encryption {
+            let required = Required {
+                encryption: kept.encryption,
+            };
+            self.write_one(ENCRYPTION, &serde_json::to_vec(&required)?)?;
+        }
+        Ok(())
+    }
+
+    fn write_one(&self, name: &str, text: &[u8]) -> io::Result<()> {
         let mut draft = Draft::new(&self.folder)?;
-        draft.write(&serde_json::to_vec(kept)?)?;
-        draft.keep(&self.folder.join(SERVICES))
+        draft.write(text)?;
+        draft.keep(&self.folder.join(name))
     }
 
     fn last(&self) -> MutexGuard<'_, Kept> {
@@ -467,8 +505,8 @@ mod tests {
         let list = OwnList::new(folder.path().to_owned());
         assert_eq!(list.encryption(), Encryption::Any, "where none was made");
 
-        let broken = r#"{"services":{},"encryption":"post-quantum"}"#;
-        fs::write(folder.path().join(SERVICES), broken).unwrap();
+        let broken = r#"{"encryption":"post-quantum"}"#;
+        fs::write(folder.path().join(ENCRYPTION), broken).unwrap();
         let list = OwnList::new(folder.path().to_owned());
 
         assert_eq!(list.encryption(), Encryption::Hybrid);

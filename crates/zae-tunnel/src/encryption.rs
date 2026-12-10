@@ -1,16 +1,18 @@
 //! `set --encryption`: what a tunnel requires of its sessions' encryption, set on the
 //! device it is registered on, at once and with no sign-in, and nowhere else (ADR 0011,
-//! decision 9; spec #310, decisions 11 to 14). The device keeps it with the tunnel's
-//! services, and the agent takes it up at its next look: for `hybrid` the tunnel reports
-//! the second encryption protocol alone, its sessions' cores accept no other, and those of
-//! the first end. The broker is told nothing of it but the list of protocols.
+//! decision 9; spec #310, decisions 11 to 14). The device keeps it beside the tunnel's
+//! services, in a file that a release before 0.2.0 does not write (#324), and the agent
+//! takes it up at its next look: for `hybrid` the tunnel reports the second encryption
+//! protocol alone, its sessions' cores accept no other, and those of the first end. The
+//! broker is told nothing of it but the list of protocols. An agent older than 0.2.0 takes
+//! no notice of it, and the command says so where one runs.
 
 use std::path::Path;
 
 use clap::ValueEnum;
 use zae_tunnel_agent::{Encryption, OwnListError, Tunnels};
 
-use crate::service;
+use crate::{agent::status, service};
 
 /// The first release whose client has the second encryption protocol (spec #310, Further
 /// Notes: the release this goes in is 0.2.0).
@@ -79,10 +81,34 @@ pub async fn set(
         ),
     };
     let next = match runs() {
-        true => "The agent that runs on this machine takes it up within seconds.",
-        false => "No agent runs on this machine. To serve it: zae-tunnel agent run",
+        // Of an agent that has not said yet what it serves, nothing is known but that it runs.
+        true => match status::knows_encryption(folder, &here.id) {
+            Some(false) => format!(
+                "The agent that runs on this machine is older than {FIRST_RELEASE}, and does \
+                 not take it up: until an agent of this release runs in its place, the tunnel's \
+                 sessions have the first encryption protocol, {}, alone.\n\
+                 To run this release's agent: stop that one, then zae-tunnel agent run, or \
+                 where it is installed, zae-tunnel agent uninstall and zae-tunnel agent install",
+                first(),
+            ),
+            Some(true) | None => {
+                "The agent that runs on this machine takes it up within seconds.".to_owned()
+            }
+        },
+        false => "No agent runs on this machine. To serve it: zae-tunnel agent run".to_owned(),
     };
     Ok(format!("{said}\n{next}"))
+}
+
+/// The name of the encryption protocol with no hybrid key exchange, which an agent older than
+/// 0.2.0 has alone.
+fn first() -> String {
+    let protocols = Encryption::Any.protocols().into_iter();
+    let named: Vec<_> = protocols
+        .filter(|it| !it.is_hybrid())
+        .map(|it| it.name().to_owned())
+        .collect();
+    named.join(", ")
 }
 
 /// The names of the encryption protocols that a tunnel accepts, as a grant names them.

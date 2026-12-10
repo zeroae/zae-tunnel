@@ -26,7 +26,8 @@ Nothing in it reads, asks for or stores the AWS credentials of a person: a perso
 | `tunnels/<id>/registration.json` | The tunnel's registration: its full name, its broker, the key that proves to AWS that this machine is the tunnel's, and the private half of its encryption key | `create`; the agent, as AWS asks for another key |
 | `tunnels/<id>/addresses.json`    | The addresses of the tunnel's broker, which it tells the device                                                                                                | `create`, the agent                              |
 | `tunnels/<id>/services.json`     | The tunnel's services and their targets, which have plain access, and the targets that its owner may add a service to from elsewhere                           | The `service` commands on the device, the agent  |
-| `tunnels/<id>/services.lock`     | Held by whoever reads or writes `services.json` meanwhile                                                                                                      |                                                  |
+| `tunnels/<id>/encryption.json`   | What the tunnel requires of its sessions' encryption, as `{"encryption": "hybrid"}`; with none, `any`                                                          | `set --encryption`                               |
+| `tunnels/<id>/services.lock`     | Held by whoever reads or writes `services.json` or `encryption.json` meanwhile                                                                                 |                                                  |
 | `listeners.json`                 | The saved listeners of this machine: each one's tunnel, service, address and port, and its rate cap                                                            | `connect --save`, `disconnect`                   |
 | `listeners.lock`                 | Held by whoever reads or writes `listeners.json` meanwhile                                                                                                     |                                                  |
 | `agent.json`                     | What the agent sends: its rate cap, as `{"rate_cap": 1000000}`                                                                                                 | `agent set --rate-cap`                           |
@@ -35,7 +36,7 @@ Nothing in it reads, asks for or stores the AWS credentials of a person: a perso
 
 `registration.json` is a secret: whoever has a copy of it can serve the tunnel. A copied key is not detected, though a copy may stop working once the agent changes the key at AWS's asking, and a device that AWS starts refusing with `InvalidSignatureException` may be one whose key a copy changed first ([A copied key](../architecture.md#a-copied-key)). The remedy is to register the tunnel again: `zae-tunnel delete` on the device, then `zae-tunnel create` there with a new code.
 
-A list that cannot be read, as after an edit by hand, is not written over: the command that would change it says so and changes nothing, and the agent says so and serves the last one it could read.
+A list that cannot be read, or an `encryption.json` that cannot, as after an edit by hand, is not written over: the command that would change it says so and changes nothing, and the agent says so and serves the last one it could read.
 
 ## What the agent installs
 
