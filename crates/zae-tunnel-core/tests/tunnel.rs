@@ -517,9 +517,17 @@ fn assert_over(core: &mut Core, now: u64) {
 /// What came of a client that shows a good grant as it runs out, where the agent's
 /// refusal of it is lost.
 fn refusal_lost() -> TwoTunnels {
+    refusal_lost_of(None)
+}
+
+/// As [`refusal_lost`], with a grant for this protocol where one is named.
+fn refusal_lost_of(protocol: Option<Protocol>) -> TwoTunnels {
     let mut cores = TwoTunnels::new(Settings::default());
     cores.now = EXPIRES * 1000;
-    cores.grant();
+    match protocol {
+        Some(protocol) => _ = cores.grant_of(protocol),
+        None => cores.grant(),
+    }
     cores.connect();
     cores.run_over(|end, messages| match end {
         End::Client => messages,
@@ -549,6 +557,23 @@ fn a_refusal_that_is_lost_is_sent_again_before_the_end() {
     let now = cores.now;
     assert_over(&mut cores.agent, now);
     assert_over(&mut cores.client, now);
+}
+
+/// A person who requires the hybrid key exchange while a client of the first protocol is
+/// being refused does not take the refusal's reason from it.
+#[test]
+fn a_refusal_outlives_a_change_of_the_protocols_its_tunnel_accepts() {
+    let refused = [Event::Ended(Error::Refused(Refusal::GrantExpired))];
+    let mut cores = refusal_lost_of(Some(Protocol::NoiseIk));
+    assert_eq!(cores.agent.events, []);
+
+    cores.agent.handle(cores.now, Input::Protocols(vec![Protocol::NoiseIkHfs]));
+    cores.now += 500;
+    cores.agent.poll(cores.now);
+    cores.run();
+
+    assert_eq!(cores.client.events, refused);
+    assert_eq!(cores.agent.events, refused);
 }
 
 #[test]

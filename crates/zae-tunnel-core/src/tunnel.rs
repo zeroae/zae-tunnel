@@ -582,9 +582,15 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 }
             }
             Input::Protocols(accepted) => {
-                if let Phase::Listening { protocols, .. } = &mut self.phase {
-                    *protocols = accepted;
-                    return;
+                match &mut self.phase {
+                    Phase::Listening { protocols, .. } => {
+                        *protocols = accepted;
+                        return;
+                    }
+                    // A session that has ended keeps its reason, and a refusal still on
+                    // its way to the client goes on.
+                    Phase::Ended => return,
+                    _ => {}
                 }
                 let of_the_session = self.agent.as_ref().and_then(|agent| agent.protocol);
                 if of_the_session.is_some_and(|protocol| !accepted.contains(protocol)) {
