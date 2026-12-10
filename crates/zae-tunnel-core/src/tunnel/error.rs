@@ -23,6 +23,9 @@ pub enum Error {
     Stranger(Stranger),
     /// The other end sent what this channel cannot read.
     Unreadable,
+    /// The handshake asked for more random bytes than this end's core drew for it: the
+    /// core's own mistake, and never the other end's.
+    TooFewRandomBytes,
     /// The other end sent something the tunnel layer does not allow.
     Violation(&'static str),
     /// One of the ends ended it, as [`Tunnel::close`](super::Tunnel::close) does.
@@ -41,6 +44,12 @@ impl fmt::Display for Error {
             Error::Refused(reason) => write!(formatter, "refused: {reason}"),
             Error::Stranger(why) => write!(formatter, "not a client the broker vouched for: {why}"),
             Error::Unreadable => write!(formatter, "a message that cannot be read"),
+            Error::TooFewRandomBytes => {
+                write!(
+                    formatter,
+                    "the handshake asked for more random bytes than were drawn"
+                )
+            }
             Error::Violation(what) => write!(formatter, "the other end sent {what}"),
             Error::Closed => write!(formatter, "the session was ended"),
             Error::Streams(error) => write!(formatter, "{error}"),
