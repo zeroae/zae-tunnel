@@ -4,9 +4,10 @@
 // machine before a release, where `--enforce-speed` makes the two speed numbers count.
 //
 // Each check is one or more of the Rust example's commands, over clients of their own.
-// The cap's runs first, while no other session is live, and two run in the background
-// while the rest run one after another: a quiet stream and a sleeping client, which take
-// the longest. `sessions` is how many sessions each starts, which the run's count of what
+// The cap's runs first, while no other session is live, then the hybrid key exchange's,
+// which changes what the run's tunnel requires and sets it back, and two run in the
+// background while the rest run one after another: a quiet stream and a sleeping client,
+// which take the longest. `sessions` is how many sessions each starts, which the run's count of what
 // AWS lists must equal: that is the bill. What a check asks of AWS, and what the agent
 // printed, it has from `it`, which run.mjs sets up.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
@@ -35,6 +36,12 @@ const ASLEEP_SECONDS = 10 * 60;
 const CUT_SECONDS = 60;
 // The test deployment's grant lives two minutes: one is renewed at least once.
 const HELD_SECONDS = 180;
+
+/**
+ * How long the agent may take to say that its broker took a change of what the tunnel
+ * requires of its encryption: its next look, at most 2 seconds away, and a report.
+ */
+const TAKEN = 20_000;
 
 /** The services the full list needs beyond the short subset's, each to the test app's echo. */
 export const MORE_SERVICES = ["echo-2", "gone"];
@@ -71,6 +78,16 @@ export const FULL_LIST = [
     // The eleventh is refused before one is started.
     sessions: CAP,
     run: cap,
+  },
+  {
+    name: "hybrid",
+    // The foreground's time is all the job has, with its give-way and its setup
+    // (scripts/repository.test.mjs): a session and two changes take seconds.
+    minutes: 1,
+    title:
+      "the hybrid key exchange: the test app answers through the run's tunnel set to hybrid on its device",
+    sessions: 1,
+    run: hybrid,
   },
   {
     name: "quiet",
@@ -318,6 +335,61 @@ async function tenAndAnEleventh(it, holders) {
   if (!/cap reached/.test(eleventh))
     throw new Error(`the eleventh live session got: ${eleventh}`);
   it.log(`the eleventh live session got: ${eleventh}`);
+}
+
+/**
+ * The run's tunnel set to `hybrid` on its own device, where it then takes a session of the
+ * second encryption protocol alone (ADR 0011, decision 9), the Rust example's session to the
+ * test app's echo through it, and the tunnel set back to `any` for the checks after it, also
+ * where that failed: the client offers both, so a session that carries bytes is one of the
+ * second. Before the quiet stream and the sleeping client start, whose sessions are of the
+ * first protocol and would end. Each change counts once the agent says that its broker took
+ * it, since the broker grants by what the agent last reported.
+ */
+async function hybrid(it, limit) {
+  const within = Math.min(TAKEN, limit / 3);
+  const failure = await (async () => {
+    await requires(it, "hybrid", "requires the hybrid key exchange", within);
+    await it.rust([it.broker, it.tunnel, "echo"], { timeout: limit });
+  })().then(
+    () => undefined,
+    (error) => error,
+  );
+  const back = await requires(
+    it,
+    "any",
+    "takes a session of either encryption protocol",
+    within,
+  ).then(
+    () => undefined,
+    (error) => error,
+  );
+  // What failed first is told, and the way back only when nothing failed before.
+  if (failure && back) it.log(back.message);
+  if (failure ?? back) throw failure ?? back;
+}
+
+/** Sets what the tunnel requires, and waits for the agent to say that its broker knows. */
+async function requires(it, word, said, within) {
+  const before = it.agentLines().length;
+  await it.onDevice("set", it.tunnel, "--encryption", word);
+  const line = `${it.tunnel}: ${said}`;
+  const until = Date.now() + within;
+  const known = () =>
+    it
+      .agentLines()
+      .slice(before)
+      .some((each) => each.startsWith(line));
+  while (!known()) {
+    if (Date.now() > until)
+      throw new Error(
+        `the agent did not say that its broker knows that ${it.tunnel} ${said}`,
+      );
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(1_000, within / 10)),
+    );
+  }
+  it.log(line);
 }
 
 /** 1 GB each way, the echo's median meanwhile, and the two numbers, recorded. */

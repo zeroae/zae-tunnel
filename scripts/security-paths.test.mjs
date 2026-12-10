@@ -60,7 +60,10 @@ const PATHS = [
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
   ["crates/zae-tunnel-native/src/confirm.rs", "sign-in"],
 
-  ["crates/zae-tunnel-agent/src/services.rs", "access-decisions grants plain-access"],
+  [
+    "crates/zae-tunnel-agent/src/services.rs",
+    "access-decisions grants plain-access",
+  ],
   ["crates/zae-tunnel-agent/src/plain.rs", "plain-access"],
   ["crates/zae-tunnel-agent/src/server.rs", "grants plain-access"],
   ["crates/zae-tunnel/src/service.rs", "plain-access"],

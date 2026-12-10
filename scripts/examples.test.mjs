@@ -853,6 +853,7 @@ test("the full list names each check of the limits, and the sessions each starts
   const names = FULL_LIST.map((check) => check.name);
   assert.deepEqual(names, [
     "cap",
+    "hybrid",
     "quiet",
     "asleep",
     "rate",
@@ -871,9 +872,11 @@ test("the full list names each check of the limits, and the sessions each starts
   assert.equal(sessions.cap, 10);
   // The stream that is lost, and the next connection's.
   assert.equal(sessions.lost, 2);
+  // The one through the tunnel set to `hybrid`.
+  assert.equal(sessions.hybrid, 1);
   assert.equal(
     FULL_LIST.reduce((sum, check) => sum + check.sessions, 0),
-    21,
+    22,
   );
 });
 
@@ -1020,6 +1023,99 @@ function fakeProgram(name, { ready = true, code = 0 } = {}) {
 }
 
 const check = (name) => FULL_LIST.find((it) => it.name === name);
+
+/**
+ * What a check sees of the run's device: the commands it runs there, and the agent's
+ * lines, of which each `set --encryption` adds the one that the agent prints once its broker
+ * took the change, unless `silent`.
+ */
+function deviceOf(tunnel, { silent = false } = {}) {
+  const device = { ran: [], lines: [`${tunnel}: online`] };
+  device.onDevice = async (...args) => {
+    device.ran.push(args.join(" "));
+    const word = args[args.indexOf("--encryption") + 1];
+    const said = {
+      hybrid:
+        "requires the hybrid key exchange of every session, as its broker now knows",
+      any: "takes a session of either encryption protocol, as its broker now knows",
+    }[word];
+    if (!silent) setTimeout(() => device.lines.push(`${tunnel}: ${said}`), 10);
+    return { stdout: "", stderr: "" };
+  };
+  device.agentLines = () => device.lines;
+  return device;
+}
+
+test("the hybrid check reaches the test app through the run's tunnel set to hybrid on its device, and sets it back to any", async () => {
+  const device = deviceOf("run-1");
+  const examples = [];
+  const it = {
+    broker: "https://broker.example",
+    tunnel: "run-1",
+    log: () => {},
+    onDevice: device.onDevice,
+    agentLines: device.agentLines,
+    rust: async (args) => {
+      // Only once the agent said that its broker knows.
+      examples.push([args.join(" "), device.lines.at(-1)]);
+      return "";
+    },
+  };
+
+  await check("hybrid").run(it, 60_000);
+
+  assert.deepEqual(device.ran, [
+    "set run-1 --encryption hybrid",
+    "set run-1 --encryption any",
+  ]);
+  assert.deepEqual(examples, [
+    [
+      "https://broker.example run-1 echo",
+      "run-1: requires the hybrid key exchange of every session, as its broker now knows",
+    ],
+  ]);
+});
+
+test("the hybrid check sets the tunnel back to any though the example failed, and fails where the agent never takes the change up", async () => {
+  const device = deviceOf("run-1");
+  const it = {
+    broker: "https://broker.example",
+    tunnel: "run-1",
+    log: () => {},
+    onDevice: device.onDevice,
+    agentLines: device.agentLines,
+    rust: async () => {
+      throw new Error("refused: protocol unsupported");
+    },
+  };
+
+  await assert.rejects(check("hybrid").run(it, 60_000), /protocol unsupported/);
+  assert.deepEqual(device.ran, [
+    "set run-1 --encryption hybrid",
+    "set run-1 --encryption any",
+  ]);
+
+  const silent = deviceOf("run-1", { silent: true });
+  let reached = false;
+  const unheard = {
+    ...it,
+    onDevice: silent.onDevice,
+    agentLines: silent.agentLines,
+    rust: async () => {
+      reached = true;
+    },
+  };
+  // Each wait for the agent is a third of the check's time at most.
+  await assert.rejects(
+    check("hybrid").run(unheard, 150),
+    /the agent did not say that its broker knows that run-1 requires the hybrid key exchange/,
+  );
+  assert.equal(reached, false);
+  assert.deepEqual(silent.ran, [
+    "set run-1 --encryption hybrid",
+    "set run-1 --encryption any",
+  ]);
+});
 
 test("the cap's check reports what failed first, and waits for every holder", async () => {
   const holders = [];
