@@ -38,6 +38,10 @@ _Avoid_: stack, installation, environment, instance
 A person proving to a broker who they are, and what their machine keeps of it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them.
 _Avoid_: login (but in those commands), authentication, session
 
+**Sign-in provider**:
+What a deployment's broker trusts to say who a person is.
+_Avoid_: broker type, auth mode, backend, IdP
+
 **Registration code**:
 The one-use code the broker issues for registering one tunnel. It registers a tunnel on a device and signs nobody in.
 _Avoid_: token, activation, authtoken, device code
