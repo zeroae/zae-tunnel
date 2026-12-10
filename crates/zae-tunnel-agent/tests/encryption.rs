@@ -235,5 +235,6 @@ async fn an_agent_that_starts_on_a_list_that_cannot_be_read_requires_the_hybrid_
     let any = Event::Encryption(Encryption::Any);
     a_device.until(&aws, "home", |event| *event == any).await;
     a_device.stop().await;
+    aws.assert_as_recorded();
     assert_eq!(reported(&aws), [json!([SECOND]), json!([SECOND, FIRST])]);
 }

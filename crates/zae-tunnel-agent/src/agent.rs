@@ -136,7 +136,8 @@ pub enum Event {
     /// What this machine keeps of it cannot be read, and why.
     Unreadable(String),
     /// The device's list of its services cannot be read, and why. It is served by the last
-    /// one that could, which says what it requires of its sessions' encryption too.
+    /// one that could, which says what it requires of its sessions' encryption too, or,
+    /// where none could yet, with no service and the hybrid key exchange.
     ServicesUnreadable(String),
     /// The list can be read again.
     ServicesRead,
