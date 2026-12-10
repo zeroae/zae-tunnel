@@ -15,7 +15,7 @@ The promise of ADR 0003, that AWS's session service cannot read what a tunnel ca
 
 ## What the owner decided
 
-On 2026-12-09, in the order the questions were put.
+On 2026-12-09, in the order the questions were put. Each was put as a question and answered by the owner.
 
 1. **The promise extends to a recorder.** ADR 0003's promise is to hold against someone who records a session today and breaks X25519 later, AWS's session service included.
 2. **The handbook does not say so yet.** The architecture page states the limit in the release that ships the second encryption protocol: what today's does not promise against a recorder, and what the new one does. Not in 0.1.1.
@@ -30,13 +30,9 @@ On 2026-12-09, in the order the questions were put.
 11. **Only what a tunnel carries is in it.** TLS on the connections to the broker and to AWS is a later issue, with its approach left open. A second, ML-DSA signature on the grant is a later issue too. Cognito's tokens and the node's key are AWS's to change and are recorded [below](#the-signers), with no issue.
 12. **Two words for the glossary:** Encryption protocol, and Hybrid key exchange.
 
-## Proposed, and not confirmed
-
-Put to the owner in the last round, and not answered:
-
-- **Old brokers.** Any mix of old and new broker, agent and client still opens a session with today's protocol, unless the tunnel requires the hybrid key exchange. An agent lists the new protocol only once its broker has taken the tunnel's ML-KEM half. Where a tunnel requires it and the broker or the client is too old, the client is told which part to upgrade. The reason is in [the code](#what-the-code-does-today): a 0.1.0 broker would grant a protocol whose key it cannot hand over.
-- **Today's protocol stays.** No date for removing `Noise_IK_25519_ChaChaPoly_SHA256`, and a new tunnel does not require the hybrid key exchange by default; both looked at again at the written review.
-- **The order.** The prototype, the owner's reaction to it, the ADR, the spec, its tickets. Whether the grant names the client's larger key in full or by its thumbprint is for the prototype.
+13. **Old brokers.** Any mix of old and new broker, agent and client still opens a session with today's protocol, unless the tunnel requires the hybrid key exchange. An agent lists the new protocol only once its broker has taken the tunnel's ML-KEM half. Where a tunnel requires it and the broker or the client is too old, the client is told which part to upgrade. The reason is in [the code](#what-the-code-does-today): a 0.1.0 broker would grant a protocol whose key it cannot hand over.
+14. **Today's protocol stays.** No date for removing `Noise_IK_25519_ChaChaPoly_SHA256`, and a new tunnel does not require the hybrid key exchange by default; both looked at again at the written review.
+15. **The order.** The prototype, the owner's reaction to it, the ADR, the spec, its tickets. Whether the grant names the client's larger key in full or by its thumbprint is for the prototype.
 
 ## What the outside statements say, and do not
 
