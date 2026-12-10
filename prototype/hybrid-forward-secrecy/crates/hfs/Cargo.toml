@@ -1,0 +1,27 @@
+# PROTOTYPE. Everything HFS with ML-KEM-768 needs outside snow: the resolver and the KEM.
+[package]
+name = "hfs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# Take MLKEM768 from the name's parsing in the patched snow. Without it the parameters are
+# built with NoiseParams::new, which unmodified snow has too (crates/unmodified).
+default = ["parsed-name"]
+parsed-name = []
+
+[dependencies]
+# The features the repository's core builds snow with, plus its own `hfs`.
+snow = { path = "../snow", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "hfs"] }
+# No `getrandom` feature: ml-kem has no source of randomness of its own here.
+ml-kem = { version = "=0.3.7", default-features = false, features = ["alloc", "hazmat", "zeroize"] }
+
+[dev-dependencies]
+# For the test's own reading of the transcript, apart from the library.
+chacha20poly1305 = "0.10"
+hmac = "0.12"
+sha2 = "0.10"
+# The same source over snow from crates.io, to compare the bytes of the two.
+unmodified = { path = "../unmodified" }
+registry_snow = { package = "snow", version = "=0.10.3", default-features = false, features = ["hfs"] }
