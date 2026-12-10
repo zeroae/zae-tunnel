@@ -2043,13 +2043,27 @@ async fn set_encryption_while_an_agent_older_than_0_2_0_runs_says_that_it_does_n
     std::fs::write(&file, status.to_string()).unwrap();
 
     let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let already = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
     let any = said(home.path(), &["set", "desk", "--encryption", "any"]).await;
 
     let set = hybrid_said(&full);
     let set =
         set.strip_suffix("No agent runs on this machine. To serve it: zae-tunnel agent run\n");
     assert_eq!(hybrid, format!("{}{OLDER_AGENT}", set.unwrap()));
+    assert_eq!(
+        already,
+        format!("{full} requires the hybrid key exchange already.\n{OLDER_AGENT}")
+    );
     assert!(any.ends_with(&format!("again.\n{OLDER_AGENT}")), "{any}");
+
+    // What such an agent serves names a tunnel registered since its last look nowhere: it
+    // is the agent's release that says.
+    let mut other = status.clone();
+    other["tunnels"][0]["id"] = json!("id-of-shed");
+    std::fs::write(&file, other.to_string()).unwrap();
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    assert!(hybrid.ends_with(OLDER_AGENT), "{hybrid}");
+    said(home.path(), &["set", "desk", "--encryption", "any"]).await;
 
     // An agent of this release says what it requires of each tunnel's encryption.
     let mut status = status;
@@ -2098,13 +2112,24 @@ async fn set_encryption_on_a_list_broken_by_hand_writes_nothing_over_it() {
     let broken = r#"{"encryption":"post-quantum"}"#;
     std::fs::write(&file, broken).unwrap();
 
-    let why = refused(home.path(), &["set", "desk", "--encryption", "any"]).await;
-
-    assert!(
-        why.starts_with(&format!("nothing is changed: {}", file.display())),
-        "{why}"
+    // Removed, the file takes the tunnel back to `any`, and leaves its services as they are.
+    let mend = format!(
+        "\nMend the file. Removed, it leaves the tunnel taking either encryption protocol \
+         until it is set again: zae-tunnel set {url}/desk --encryption hybrid\n"
     );
-    assert!(why.contains("unknown variant `post-quantum`"), "{why}");
+    for arguments in [
+        &["set", "desk", "--encryption", "any"][..],
+        &["service", "add", "desk", "ssh", "22"],
+    ] {
+        let why = refused(home.path(), arguments).await;
+
+        assert!(
+            why.starts_with(&format!("nothing is changed: {}", file.display())),
+            "{why}"
+        );
+        assert!(why.contains("unknown variant `post-quantum`"), "{why}");
+        assert!(why.ends_with(&mend), "{why}");
+    }
     assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
 }
 

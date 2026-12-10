@@ -59,14 +59,37 @@ pub async fn set(
         OwnListError::Unreadable(why) => format!(
             "nothing is changed: {why}\nMend the file, or remove it to start with no services."
         ),
+        OwnListError::EncryptionUnreadable(why) => {
+            format!("nothing is changed: {why}\n{}", mend(&full))
+        }
         error => format!("nothing is changed: {error}"),
     })?;
+    // An agent older than 0.2.0 takes no notice of the setting, whatever it was before.
+    let older = runs() && status::knows_encryption(folder) == Some(false);
+    let older = older.then(|| {
+        format!(
+            "The agent that runs on this machine is older than {FIRST_RELEASE}, and does not \
+             take it up: until an agent of this release runs in its place, the tunnel's \
+             sessions have the first encryption protocol, {}, alone.\n\
+             To run this release's agent: stop that one, then zae-tunnel agent run, or where \
+             it is installed, zae-tunnel agent uninstall and zae-tunnel agent install",
+            without_hybrid(),
+        )
+    });
+    let already = |said: String| match &older {
+        Some(older) => format!("{said}\n{older}"),
+        None => said,
+    };
     let said = match (before == encryption, encryption) {
         (true, Encryption::Hybrid) => {
-            return Ok(format!("{full} requires the hybrid key exchange already."));
+            return Ok(already(format!(
+                "{full} requires the hybrid key exchange already."
+            )));
         }
         (true, Encryption::Any) => {
-            return Ok(format!("{full} takes either encryption protocol already."));
+            return Ok(already(format!(
+                "{full} takes either encryption protocol already."
+            )));
         }
         (false, Encryption::Hybrid) => format!(
             "Set {full} on this machine to require the hybrid key exchange: its sessions are \
@@ -80,29 +103,31 @@ pub async fn set(
              client older than {FIRST_RELEASE} can reach it again."
         ),
     };
-    let next = match runs() {
+    let next = match (older, runs()) {
+        (Some(older), _) => older,
         // Of an agent that has not said yet what it serves, nothing is known but that it runs.
-        true => match status::knows_encryption(folder, &here.id) {
-            Some(false) => format!(
-                "The agent that runs on this machine is older than {FIRST_RELEASE}, and does \
-                 not take it up: until an agent of this release runs in its place, the tunnel's \
-                 sessions have the first encryption protocol, {}, alone.\n\
-                 To run this release's agent: stop that one, then zae-tunnel agent run, or \
-                 where it is installed, zae-tunnel agent uninstall and zae-tunnel agent install",
-                first(),
-            ),
-            Some(true) | None => {
-                "The agent that runs on this machine takes it up within seconds.".to_owned()
-            }
-        },
-        false => "No agent runs on this machine. To serve it: zae-tunnel agent run".to_owned(),
+        (None, true) => {
+            "The agent that runs on this machine takes it up within seconds.".to_owned()
+        }
+        (None, false) => {
+            "No agent runs on this machine. To serve it: zae-tunnel agent run".to_owned()
+        }
     };
     Ok(format!("{said}\n{next}"))
 }
 
-/// The name of the encryption protocol with no hybrid key exchange, which an agent older than
-/// 0.2.0 has alone.
-fn first() -> String {
+/// What a person at the device is told of an `encryption.json` that cannot be read: removed,
+/// it leaves the tunnel taking either encryption protocol, and its services as they are.
+pub fn mend(full: &str) -> String {
+    format!(
+        "Mend the file. Removed, it leaves the tunnel taking either encryption protocol until \
+         it is set again: zae-tunnel set {full} --encryption hybrid"
+    )
+}
+
+/// The names of the encryption protocols with no hybrid key exchange, which an agent older
+/// than 0.2.0 has alone.
+fn without_hybrid() -> String {
     let protocols = Encryption::Any.protocols().into_iter();
     let named: Vec<_> = protocols
         .filter(|it| !it.is_hybrid())

@@ -234,16 +234,18 @@ fn read(file: &Path) -> Result<Option<Status>, String> {
 }
 
 /// Whether the agent that wrote what it serves knows what a tunnel requires of its sessions'
-/// encryption: an agent older than 0.2.0 names the tunnel with no `encryption`, and one of a
-/// later release with one. `None` where nothing it wrote that can be read names the tunnel.
-pub fn knows_encryption(folder: &Path, id: &TunnelId) -> Option<bool> {
+/// encryption: an agent older than 0.2.0 names each tunnel with no `encryption`, and one of a
+/// later release names each with one. It is the agent's release that says, so a tunnel it has
+/// not named yet is judged by the others. `None` where nothing it wrote that can be read
+/// names a tunnel.
+///
+/// It reads the file's JSON as it is, since [`Kept`] takes a missing `encryption` as `any`.
+pub fn knows_encryption(folder: &Path) -> Option<bool> {
     let text = fs::read(status_file(folder)).ok()?;
     let status: serde_json::Value = serde_json::from_slice(&text).ok()?;
     let tunnels = status.get("tunnels")?.as_array()?;
-    let named =
-        |it: &serde_json::Value| it.get("id").and_then(|it| it.as_str()) == Some(id.as_str());
-    let tunnel = tunnels.iter().find(|it| named(it))?;
-    Some(tunnel.get("encryption").is_some())
+    let said = |it: &serde_json::Value| it.get("encryption").is_some();
+    (!tunnels.is_empty()).then(|| tunnels.iter().all(said))
 }
 
 /// Removes what an agent before this one wrote, which is not what this one serves. The

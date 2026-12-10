@@ -135,6 +135,9 @@ pub struct Disallowed {
 pub enum OwnListError {
     /// What is there is no list of services, and why.
     Unreadable(String),
+    /// What is there is no encryption that a tunnel requires, and why: the list is not read
+    /// either. Removed, the file leaves the tunnel taking either encryption protocol.
+    EncryptionUnreadable(String),
     /// What is asked of it cannot be done.
     Refused(ServicesError),
     Files(io::Error),
@@ -384,22 +387,30 @@ impl OwnList {
     }
 
     fn read_file(&self) -> Result<Kept, OwnListError> {
-        let mut kept: Kept = self.read_one(SERVICES, "a list of services")?;
-        let required: Required =
-            self.read_one(ENCRYPTION, "an encryption that a tunnel requires")?;
+        let mut kept: Kept =
+            self.read_one(SERVICES, "a list of services", OwnListError::Unreadable)?;
+        let required: Required = self.read_one(
+            ENCRYPTION,
+            "an encryption that a tunnel requires",
+            OwnListError::EncryptionUnreadable,
+        )?;
         kept.encryption = required.encryption;
         kept.tidy();
         Ok(kept)
     }
 
     /// What one of the files holds, or what none holds where it is not there.
-    fn read_one<T>(&self, name: &str, what: &str) -> Result<T, OwnListError>
+    fn read_one<T>(
+        &self,
+        name: &str,
+        what: &str,
+        error: fn(String) -> OwnListError,
+    ) -> Result<T, OwnListError>
     where
         T: Default + for<'de> Deserialize<'de>,
     {
         let file = self.folder.join(name);
-        let unreadable =
-            |why: String| OwnListError::Unreadable(format!("{}: {why}", file.display()));
+        let unreadable = |why: String| error(format!("{}: {why}", file.display()));
         match fs::read(&file) {
             Ok(text) => serde_json::from_slice(&text).map_err(|error| {
                 let why = words(&error.to_string());
@@ -411,9 +422,9 @@ impl OwnList {
     }
 
     /// Writes the list, and the encryption where it changed.
-    fn write(&self, kept: &Kept, encryption: bool) -> io::Result<()> {
+    fn write(&self, kept: &Kept, encryption_changed: bool) -> io::Result<()> {
         self.write_one(SERVICES, &serde_json::to_vec(kept)?)?;
-        if encryption {
+        if encryption_changed {
             let required = Required {
                 encryption: kept.encryption,
             };
@@ -484,7 +495,9 @@ fn is_this_machine(host: &Host) -> bool {
 impl fmt::Display for OwnListError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            OwnListError::Unreadable(why) => f.write_str(why),
+            OwnListError::Unreadable(why) | OwnListError::EncryptionUnreadable(why) => {
+                f.write_str(why)
+            }
             OwnListError::Refused(error) => error.fmt(f),
             OwnListError::Files(error) => error.fmt(f),
         }

@@ -263,7 +263,7 @@ A client older than 0.2.0 has no hybrid key exchange, and can no longer reach a 
 
 An agent older than 0.2.0 has the first encryption protocol alone, and takes no notice of the setting: a tunnel it serves takes a session of the first protocol whatever is set, until an agent of this release runs in its place. `set` says so where such an agent runs. A `zae-tunnel` older than 0.2.0 that changes the tunnel's services, on a device that went back to one for a while, leaves the setting as it was, and an agent of this release serves by it again.
 
-`zae-tunnel show desk` on the device and `zae-tunnel agent status` give each tunnel's setting. A list of services that cannot be read, as after an edit by hand, is not written over: the agent says so, and serves as the last one it could read said, its setting too. An agent that has read none yet serves nothing and requires the hybrid key exchange.
+`zae-tunnel show desk` on the device and `zae-tunnel agent status` give each tunnel's setting. A list of services that cannot be read, or a setting that cannot, as after an edit by hand, is not written over: the agent says so, with the file's name, and serves as the last list and setting it could read said. The command that would change either says so too, and changes nothing. An agent that has read none yet serves nothing and requires the hybrid key exchange.
 
 ## Plain access
 

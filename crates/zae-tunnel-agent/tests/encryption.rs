@@ -191,7 +191,7 @@ async fn a_setting_that_cannot_be_read_is_not_written_over_and_the_last_one_read
     let list = a_device.list("home");
     for change in [list.set_encryption(Encryption::Any), list.read_encryption()] {
         assert!(
-            matches!(change, Err(OwnListError::Unreadable(_))),
+            matches!(change, Err(OwnListError::EncryptionUnreadable(_))),
             "{change:?}"
         );
     }
