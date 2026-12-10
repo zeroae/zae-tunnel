@@ -1,0 +1,1375 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/0.1.1/develop/">
+      
+      
+        <link rel="prev" href="../reference/support/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Develop and release - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#develop-and-release" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Develop and release
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../try/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../command-line/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#build-test-and-lint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build, test and lint
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Build, test and lint">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-brokers-tests-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the broker's tests need
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-agents-install-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The agent's install test
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#on-a-pull-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On a pull request
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="On a pull request">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#an-advisory-that-does-not-apply" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An advisory that does not apply
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preview-and-edit-the-handbook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preview and edit the handbook
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Preview and edit the handbook">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-command-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The command reference
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-new-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A new page
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#render-a-diagram" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Render a diagram
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#beside-the-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Beside the code
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Release">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#finish-a-release-that-stopped-partway" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finish a release that stopped partway
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#put-right-a-bad-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Put right a bad release
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-maintainers-one-time-steps-on-the-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The maintainer's one-time steps on the registries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-tag-and-a-merge-do-for-the-handbook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a tag and a merge do for the handbook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-an-archived-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read an archived version
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#build-test-and-lint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build, test and lint
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Build, test and lint">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-brokers-tests-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the broker's tests need
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-agents-install-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The agent's install test
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#on-a-pull-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On a pull request
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="On a pull request">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#an-advisory-that-does-not-apply" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An advisory that does not apply
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preview-and-edit-the-handbook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preview and edit the handbook
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Preview and edit the handbook">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-command-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The command reference
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-new-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A new page
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#render-a-diagram" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Render a diagram
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#beside-the-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Beside the code
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Release">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#finish-a-release-that-stopped-partway" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finish a release that stopped partway
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#put-right-a-bad-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Put right a bad release
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-maintainers-one-time-steps-on-the-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The maintainer's one-time steps on the registries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-tag-and-a-merge-do-for-the-handbook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a tag and a merge do for the handbook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-an-archived-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read an archived version
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="develop-and-release">Develop and release<a class="headerlink" href="#develop-and-release" title="Permanent link">&para;</a></h1>
+<p>The repository is a Cargo workspace (<code>crates/</code>, and the test app in <code>examples/</code>), a pnpm workspace for the npm packages and the examples (<code>packages/</code>, <code>examples/</code>), and a CDK app for zae-tunnel's own deployments (<code>infra/</code>). <code>rustup</code> takes the Rust toolchain's version from <code>rust-toolchain.toml</code>, and pnpm its own from the root <code>package.json</code>. Without pnpm installed, run <code>npx pnpm@&lt;the packageManager version&gt;</code> in its place.</p>
+<h2 id="build-test-and-lint">Build, test and lint<a class="headerlink" href="#build-test-and-lint" title="Permanent link">&para;</a></h2>
+<p>Run each from the checkout's root.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Rust crates</th>
+<th>npm packages</th>
+<th>Python package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Build</td>
+<td><code>cargo build --workspace</code></td>
+<td><code>pnpm build</code></td>
+<td><code>scripts/build-python.sh &lt;folder&gt;</code></td>
+</tr>
+<tr>
+<td>Test</td>
+<td><code>cargo test --workspace</code></td>
+<td><code>pnpm test</code> (installs and builds first)</td>
+<td><code>scripts/test-python.sh</code></td>
+</tr>
+<tr>
+<td>Lint</td>
+<td><code>cargo fmt --all -- --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code></td>
+<td><code>pnpm lint</code> (<code>pnpm format</code> fixes)</td>
+<td>the Rust lints cover its native part</td>
+</tr>
+</tbody>
+</table>
+<p><code>pnpm build</code> needs <code>cargo</code> too: the construct's package builds the broker's Lambda for arm64 and holds it, which takes <code>clang</code> anywhere but on arm64 Linux. <code>pnpm test</code> also runs <code>scripts/*.test.mjs</code>, which hold what is true of every crate, package and pull request workflow; one of them runs a workflow's step against a stand-in for <code>gh</code>, which needs <code>jq</code>, and the registries wizard's tests run it on a terminal of util-linux's <code>script</code>, so they run on Linux. One file of them runs on its own with <code>node --test scripts/&lt;file&gt;.test.mjs</code>.</p>
+<p>The Python package is built by maturin, and needs <code>python3</code> with <code>venv</code>. Its tests run under <code>unittest</code>, against a stand-in for a broker and a device (<code>crates/zae-tunnel/examples/stand_in.rs</code>), with no AWS.</p>
+<h3 id="what-the-brokers-tests-need">What the broker's tests need<a class="headerlink" href="#what-the-brokers-tests-need" title="Permanent link">&para;</a></h3>
+<p>On Linux the broker's tests run against AWS's emulator, on loopback, and fail until the pinned version of it is in your cache. Install it once, which takes 1.2 GB:</p>
+<div class="highlight"><pre><span></span><code>scripts/install-aws-emulator.sh
+</code></pre></div>
+<p>On other systems those tests are not built.</p>
+<h3 id="the-agents-install-test">The agent's install test<a class="headerlink" href="#the-agents-install-test" title="Permanent link">&para;</a></h3>
+<p>One test is ignored unless it is asked for: <code>crates/zae-tunnel/tests/installed.rs</code> installs the agent for whoever runs it. On Linux it runs only in a container of its own, which needs Docker and <code>jq</code>:</p>
+<div class="highlight"><pre><span></span><code>scripts/test-agent-install.sh
+</code></pre></div>
+<h3 id="on-a-pull-request">On a pull request<a class="headerlink" href="#on-a-pull-request" title="Permanent link">&para;</a></h3>
+<p>A pull request runs all of the above on Linux, with no AWS and no credentials, and builds this handbook strictly (<a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/checks.yml"><code>checks.yml</code></a>). It runs the workspace's tests, but the broker's, and the agent's install test on Windows and macOS too, and the native crate's tests of its files on Windows.</p>
+<p>Every job of every workflow runs on GitHub's standard runners, which are free for a public repository: Linux on <code>ubuntu-latest</code>, which is x86-64, and the release build's arm64 Linux parts on <code>ubuntu-24.04-arm</code>; Windows on <code>windows-latest</code> and macOS on <code>macos-latest</code>. This has been so since 2026-12-08, when the repository became public, and main's checks of that day ran on <code>ubuntu-latest</code>. Before, from 2026-12-03 to 2026-12-08, the Linux jobs ran on zeroae/ci-runner's arm64 runners, which take no public repository's jobs, since a fork's pull request must never reach a self-hosted runner. From 2026-12-06 GitHub started none of the repository's jobs on its own runners until the repository became public, and the checks left Windows and macOS out (<a href="https://github.com/zeroae/zae-tunnel/issues/180">#180</a>) until <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>. <a href="../reference/support/">Reference: tested platforms</a> says what has tested each platform, and when.</p>
+<p>It also checks <code>Cargo.lock</code> against <a href="https://rustsec.org/">RustSec's advisories</a>, as they stand on the day it runs, with a pinned <code>cargo-audit</code> (<a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/install-cargo-audit.sh"><code>scripts/ci/install-cargo-audit.sh</code></a>). A release runs the same check on its tag. A vulnerability fails it, and so does a warning: a crate left unmaintained, an unsound one or a yanked version. So a new advisory fails the next pull request even when that pull request changes no dependency. To run it yourself, with <code>cargo-audit</code> installed:</p>
+<div class="highlight"><pre><span></span><code>cargo-audit<span class="w"> </span>audit<span class="w"> </span>--deny<span class="w"> </span>warnings
+</code></pre></div>
+<p>It checks <code>pnpm-lock.yaml</code> in the same way, against <a href="https://github.com/advisories?query=ecosystem%3Anpm">npm's advisories</a> on the day it runs, with pnpm's own audit at the version that the root <code>package.json</code> pins. That lock holds the dependencies of the npm package, the construct library, the CDK app and the examples. A release runs this check on its tag too, and an advisory of any severity fails it, even when a configuration file sets a higher level. It reads the lock and needs no install:</p>
+<div class="highlight"><pre><span></span><code>pnpm<span class="w"> </span>audit<span class="w"> </span>--audit-level<span class="w"> </span>low
+</code></pre></div>
+<h4 id="an-advisory-that-does-not-apply">An advisory that does not apply<a class="headerlink" href="#an-advisory-that-does-not-apply" title="Permanent link">&para;</a></h4>
+<p>Update the crate or package past the advisory when a fixed version exists. When none does and the advisory does not apply to us, accept it in the pull request that meets it, below a comment that says why it does not apply and what would end it. The pull request's review is where that reason is judged, and <code>pnpm test</code> fails an ID with no reason above it.</p>
+<ul>
+<li><strong>RustSec:</strong> add its ID (<code>RUSTSEC-…</code>) to the <code>ignore</code> list of <a href="https://github.com/zeroae/zae-tunnel/blob/main/.cargo/audit.toml"><code>.cargo/audit.toml</code></a>.</li>
+<li><strong>npm:</strong> add its GitHub advisory ID (<code>GHSA-…</code>, the last part of the link that <code>pnpm audit</code> prints under "More info") to <code>auditConfig.ignoreGhsas</code> in <a href="https://github.com/zeroae/zae-tunnel/blob/main/pnpm-workspace.yaml"><code>pnpm-workspace.yaml</code></a>, one per line. <code>pnpm audit --ignore &lt;GHSA&gt;</code> adds it but writes no reason, so add the comment by hand. Accept no advisory by its CVE, by its severity or as unfixable: <code>pnpm test</code> fails any key of <code>auditConfig</code> but <code>ignoreGhsas</code>.</li>
+</ul>
+<p>An accepted ID covers that one advisory only, so a later advisory in the same crate or package still fails the check. Take the ID out when the dependency is updated past it or leaves the lock.</p>
+<h2 id="preview-and-edit-the-handbook">Preview and edit the handbook<a class="headerlink" href="#preview-and-edit-the-handbook" title="Permanent link">&para;</a></h2>
+<p>The handbook is the Markdown under <code>docs/</code>, built by MkDocs with the Material theme, at the versions that <code>requirements-docs.txt</code> pins. Build it strictly, as a pull request does, with Python 3:</p>
+<div class="highlight"><pre><span></span><code>scripts/build-handbook.sh
+</code></pre></div>
+<p>The script installs the pins in a virtual environment of its own, <code>target/handbook/venv</code>, and writes the site to <code>target/handbook/site</code>. The build fails on a page that is missing from the navigation, a link to a page that is not there, an anchor that is not there, a link from the site's root, such as <code>/develop.md</code>, and a link into a folder the site leaves out. To read the pages as you edit them, serve them from that environment and open the address it prints:</p>
+<div class="highlight"><pre><span></span><code>target/handbook/venv/bin/python<span class="w"> </span>-m<span class="w"> </span>mkdocs<span class="w"> </span>serve
+</code></pre></div>
+<p>A pull request's run keeps the built site as its artifact, <code>zae-tunnel-handbook</code>. To read a downloaded one, extract it and run <code>python3 -m http.server --bind 127.0.0.1</code> from the folder that holds <code>index.html</code>.</p>
+<h3 id="the-command-reference">The command reference<a class="headerlink" href="#the-command-reference" title="Permanent link">&para;</a></h3>
+<p><a href="../reference/cli/">Reference: commands</a> is the program's help, rendered by a test in the program's crate, <code>crates/zae-tunnel/src/reference.rs</code>, which fails when the committed page differs from what the commands render. Change a command's help in the code, never the page, and write the page again with:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">WRITE_REFERENCE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-p<span class="w"> </span>zae-tunnel<span class="w"> </span>reference
+</code></pre></div>
+<p>A pull request shows the page as it now reads beside the change to the help.</p>
+<h3 id="a-new-page">A new page<a class="headerlink" href="#a-new-page" title="Permanent link">&para;</a></h3>
+<p>A new page gets an entry in the navigation, <code>nav</code> in <code>mkdocs.yml</code>, and a row in the home page's table. The ADRs, the notes for agents and the research notes stay off the site, so a page that rests on one of them links to it at the repository. A relative link to one would lead nowhere on the site, so it fails the build: MkDocs 1.6.1 only notes such a link, and the handbook's hook, <code>scripts/handbook_hooks.py</code>, warns of it.</p>
+<h3 id="render-a-diagram">Render a diagram<a class="headerlink" href="#render-a-diagram" title="Permanent link">&para;</a></h3>
+<p>A diagram is a Mermaid source in <code>docs/assets/diagrams/</code>, <code>&lt;name&gt;.mmd</code>, rendered in a light theme, <code>&lt;name&gt;.svg</code>, and a dark one, <code>&lt;name&gt;-dark.svg</code>. Every colour comes from the diagrams' palette, <code>palette.json</code>: a source and the diagrams' theme, <code>theme.json</code>, name a colour as <code>{token}</code>, as in <code>classDef zone fill:{zone-fill},stroke:{zone-stroke}</code> or <code>rect {band-request}</code>, and the script stops on any other colour. AWS's icons, named as <code>logos:aws-lambda</code>, keep their own colours in both themes. After you edit a source, render both themes again from the checkout's root:</p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/render-diagrams.py
+</code></pre></div>
+<p>Rendering takes Node, a Chromium that Puppeteer can launch, and the network: <code>npx</code> fetches Mermaid's command line, at the version the script pins, and Mermaid fetches the pack of icons, by a URL with its version, and draws each icon into the rendering. Set <code>PUPPETEER_EXECUTABLE_PATH</code> to use a Chromium you have, such as Playwright's.</p>
+<p>No check renders a diagram, since two renderings of one source differ in a few of their numbers. Each rendering holds the hash of the source it was rendered from, and a test of the scripts, <code>scripts/diagrams.test.mjs</code>, fails when a source's hash is not the one its renderings hold, when a source lacks either theme's rendering, when a rendering refers to an address outside itself, and when a page shows one theme of a diagram without the other. A page shows both, each with the suffix that hides it in the other theme:</p>
+<div class="highlight"><pre><span></span><code>![<span class="nt">What it shows, in words.</span>](<span class="na">assets/diagrams/architecture.svg#gh-light-mode-only</span>)![<span class="nt">What it shows, in words.</span>](<span class="na">assets/diagrams/architecture-dark.svg#gh-dark-mode-only</span>)
+</code></pre></div>
+<h2 id="beside-the-code">Beside the code<a class="headerlink" href="#beside-the-code" title="Permanent link">&para;</a></h2>
+<p>Two pages are for people who work on the repository, and stay beside what they are about:</p>
+<ul>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md">The infrastructure</a>: zae-tunnel's own two deployments, test and real, and how they are deployed.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/examples/README.md">The examples</a>: the test app a device runs, the examples of each client, and how they run as tests against the test deployment.</li>
+</ul>
+<h2 id="release">Release<a class="headerlink" href="#release" title="Permanent link">&para;</a></h2>
+<p>A release is a <code>v*</code> tag of the one version that the root <code>Cargo.toml</code> declares, and <a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml"><code>release.yml</code></a> makes it. To cut one, merge the change of the version to <code>main</code> (in <code>[workspace.package]</code> and in each line of <code>[workspace.dependencies]</code>, where the crates ask for each other at exactly it; <code>pnpm test</code> fails until they agree), make sure the stack <code>zae-tunnel-github-actions</code>, which holds the role the release deploys with and is deployed by hand, is what <code>main</code> makes of <code>infra/github-actions.ts</code>, run the full list on your own machine with the two speed numbers enforced, as <a href="https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples">the infrastructure's page</a> says, and push the tag. <code>main</code>'s deploy checks that stack after each merge, in its job <code>deploy-role</code>, and fails there, naming the command that deploys it, until it is deployed again (<a href="https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-role-github-actions-deploys-with">the infrastructure's page</a>); a release checks it the same way before any job signs in as the role, and stops there when it is out of date. The tag:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>tag<span class="w"> </span>vX.Y.Z<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </span>vX.Y.Z
+</code></pre></div>
+<p>The release goes on only while each step passes, so a failure publishes and deploys nothing after it:</p>
+<ol>
+<li>The tag is <code>v</code> and the declared version, and a pre-release is named <code>-alpha.N</code>, <code>-beta.N</code> or <code>-rc.N</code>, which every registry reads as a pre-release, or the release stops (<a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/release-version.sh"><code>scripts/ci/release-version.sh</code></a>). The Python package carries such a version in Python's spelling: <code>1.1.0-rc.1</code> is <code>1.1.0rc1</code>.</li>
+<li>Every check that a pull request runs, on the tag, and the release build (<a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release-build.yml"><code>release-build.yml</code></a>): the program and the Python wheel for Linux on x86-64 and arm64, macOS on arm64 and Windows on x86-64, the Python package's source distribution, from which a wheel built outside the checkout, with a Rust toolchain and nothing else of the repository, must pass the package's tests, each wheel and the source distribution checked as PyPI would take them (<a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/check-python-dist.sh"><code>scripts/ci/check-python-dist.sh</code></a>), the archive of each crate of <code>crates/</code> for crates.io, each built from its archive as the registry would receive it (<a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/release-crates.sh"><code>scripts/ci/release-crates.sh</code></a>), the two npm packages, the construct's with the broker's Lambda built for arm64 inside it, and the assembly of both deployments, the real one and the test one, with that same Lambda.</li>
+<li>The test deployment is deployed from the release's own assembly, the build of the broker that the real deployment gets, and the examples run against it: the full list on Linux and the short subset on Windows and macOS, at once, once the programs for the three are built, at once too; each system signs in as a test user of its own. The test deployment keeps that build until the release ends, when <code>main</code>'s newest is deployed to it again (<a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/deploy-test.yml"><code>deploy-test.yml</code></a>), since the release's deploy cancels one of <code>main</code>'s that waits for it.</li>
+<li>The real deployment is deployed, which nothing else does, once the test deployment is still as the release deployed it: it shows the release's build, and its stack has not changed since. A merge to <code>main</code> that deployed it while the examples ran stops the release. Run it again with "Re-run all jobs", which deploys the test deployment and runs the examples again; "Re-run failed jobs" would check the same changed test deployment and stop again.</li>
+<li>The binaries and the wheels go on the tag's GitHub release, which is public, as the repository is. A version with a hyphen, such as <code>1.1.0-rc.1</code>, is a pre-release there.</li>
+<li>Then the three registries, side by side. Each is a job of the release itself, on GitHub's own runner, signed in as the release in a GitHub environment of its own, which only a <code>v*</code> tag enters, with no token kept anywhere (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md">ADR 0010</a>). Each publishes the files the release build made and checked, and runs none of the release's code:</li>
+<li><strong>crates.io</strong>, the job <code>crates-io</code> in the environment <code>crates.io</code>: the crates of <code>crates/</code>, each after what it is built on, and only when each packs the contents of the archive the release build packed and built (<a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/publish-crates.sh"><code>scripts/ci/publish-crates.sh</code></a>). Cargo takes a pre-release only when it is named. Each crate's version shows where it was built: it carries the trusted publisher's record, <code>trustpub_data</code>, with the repository, the run's id and the commit, and names no one as <code>published_by</code> (<code>https://crates.io/api/v1/crates/&lt;crate&gt;/&lt;version&gt;</code>), as the crates of <code>0.1.0</code> showed (<a href="https://github.com/zeroae/zae-tunnel/issues/268">#268</a>).</li>
+<li><strong>The public npm registry</strong>, the job <code>npm</code> in the environment <code>npm</code>: <code>@zeroae/zae-tunnel</code> and <code>@zeroae/zae-tunnel-cdk</code>, from the tarballs the release build packed, with no install script run. A pre-release takes the tag <code>next</code>, and <code>latest</code> stays on the newest release that is not one. Each version shows where it was built: its publisher is "GitHub Actions", and it carries a publish attestation and a SLSA provenance statement, both in Sigstore's public log, which the package's page shows and <code>npm audit signatures</code>, in a project that installed it, verifies, as both packages of <code>0.1.0</code> showed (<a href="https://github.com/zeroae/zae-tunnel/issues/268">#268</a>).</li>
+<li><strong>PyPI</strong>, the job <code>pypi</code> in the environment <code>pypi</code>: the four wheels and the source distribution, each with a publish attestation (<a href="https://peps.python.org/pep-0740/">PEP 740</a>) that the job signs with the release's identity just before it uploads the file, using <code>pypi-attestations</code> installed by its hashes from <a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/ci/pypi-attestations.txt"><code>scripts/ci/pypi-attestations.txt</code></a>. A pre-release is one there too, as <code>1.1.0rc1</code>, which <code>pip</code> takes only when it is asked to. Each file shows where it was built: it carries its attestation, which PyPI checked against the trusted publisher that uploaded it, and PyPI's record of that publisher names the repository, <code>release.yml</code> and the environment <code>pypi</code>, as the file's page on PyPI and <code>https://pypi.org/integrity/zae-tunnel/&lt;version&gt;/&lt;file&gt;/provenance</code> show. The files of <code>0.1.0</code> carry none, since the job did not sign them yet, and PyPI takes an attestation only with its file.</li>
+</ol>
+<p>One that fails stops neither of the others. Each job asks its registry first and skips a crate, a package or a file that is there at the release's version, so a job run again finishes what it started.</p>
+<ol>
+<li>Once all three have passed, the release's handbook, which tells a reader to install from the registries, is added to the archive, as <a href="#what-a-tag-and-a-merge-do-for-the-handbook">the section below</a> says.</li>
+</ol>
+<p>Every pull request runs the release build as a dry run, for the same four platforms, on the same runners.</p>
+<h3 id="finish-a-release-that-stopped-partway">Finish a release that stopped partway<a class="headerlink" href="#finish-a-release-that-stopped-partway" title="Permanent link">&para;</a></h3>
+<p>The registries come last, after the checks, the examples, the real deployment and the GitHub release, so a release that fails before them has published to none of them. A registry can still refuse the release: its trusted publisher is set wrong, it is down, or it refuses a file. Then the release stops with some of its packages published: the deployment is updated, the GitHub release is made, the registries whose jobs passed have the version, the failed job's registry has some of it or none, and the handbook is not archived.</p>
+<p>Finish it at the same version. Put right what the failed job's log names, which for a sign-in is a registry's setting that <a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh"><code>scripts/registries-wizard.sh</code></a> checks and sets, then open the release's run and choose "Re-run failed jobs". That runs the failed job again, and the handbook's archive once it passes; the deploy, the GitHub release and the jobs that passed are not run again. The job skips what its registry has, publishes the rest from the same files, and the handbook follows. GitHub re-runs a run up to 30 days after it started, and the job takes the files the build made, which GitHub keeps as long as the repository keeps a run's artifacts. On the first release, npm drops a trusted publisher that has not published within two days of the wizard's second stage: when that much time has passed, delete it on the package's settings page and run the stage again first.</p>
+<p>When the cause is in what the release built, such as a crate that crates.io refuses, no run again finishes that version: release the next one, with the fix. The registries that took the version keep it, as below.</p>
+<h3 id="put-right-a-bad-release">Put right a bad release<a class="headerlink" href="#put-right-a-bad-release" title="Permanent link">&para;</a></h3>
+<p>A version on a registry is never replaced. crates.io never deletes a version, npm never takes a version again once it has had it, and PyPI never takes a file's name twice, so a version once published means those files for good. A bad release is put right by the next version, released as any other. A bug that the next version fixes needs nothing more.</p>
+<p>When a version is unsafe to install, or does not work for anyone who installs it, such as one with a vulnerability or a part that fails at its first use, also withdraw it on each registry, by hand, once the version that puts it right is out, so that a plain install takes that one. Withdrawing keeps the files: a project that has locked the version still installs it, and it says why it was withdrawn.</p>
+<p>On crates.io, yank every crate of the version, since each asks for the others at exactly that version and one yanked leaves the others unusable. <code>cargo yank</code> signs in with a token of your own, made on crates.io with the scope <code>yank</code> for the zae-tunnel crates alone and revoked after; give it in <code>CARGO_REGISTRY_TOKEN</code>, since <code>cargo login</code> keeps it in a file:</p>
+<div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-python@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-pairing@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-client@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-agent@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-wasm@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-broker@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-native@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-http@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-core@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-types@X.Y.Z
+cargo<span class="w"> </span>yank<span class="w"> </span>zae-tunnel-grant@X.Y.Z
+</code></pre></div>
+<p>Cargo then takes the version only for a project whose <code>Cargo.lock</code> names it already. <code>cargo yank --undo</code> takes a yank back.</p>
+<p>On the public npm registry, deprecate both packages at the version, signed in with <code>npm login</code> and your second factor, and <code>npm logout</code> after. Each install of the version then prints the message, which says why and which version to take. Do not unpublish: npm refuses it for most versions, and would never take the version again anyway.</p>
+<div class="highlight"><pre><span></span><code>npm<span class="w"> </span>deprecate<span class="w"> </span>@zeroae/zae-tunnel@X.Y.Z<span class="w"> </span><span class="s2">"X.Y.Z &lt;why&gt;; install X.Y.W"</span>
+npm<span class="w"> </span>deprecate<span class="w"> </span>@zeroae/zae-tunnel-cdk@X.Y.Z<span class="w"> </span><span class="s2">"X.Y.Z &lt;why&gt;; install X.Y.W"</span>
+</code></pre></div>
+<p>When the version was <code>latest</code> and nothing has replaced it yet, also point <code>latest</code> back at the version before it, with <code>npm dist-tag add @zeroae/zae-tunnel@&lt;that version&gt; latest</code>, and the same for <code>@zeroae/zae-tunnel-cdk</code>.</p>
+<p>On PyPI, yank the release on <a href="https://pypi.org/manage/project/zae-tunnel/releases/">the project's releases</a>: the release's "Options", then "Yank", with the reason. <code>pip</code> then takes the version only when a requirement names it exactly, with <code>==</code>.</p>
+<h3 id="the-maintainers-one-time-steps-on-the-registries">The maintainer's one-time steps on the registries<a class="headerlink" href="#the-maintainers-one-time-steps-on-the-registries" title="Permanent link">&para;</a></h3>
+<p>A release will sign in to crates.io, the public npm registry and PyPI as itself, with no token kept anywhere (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0010-a-release-signs-in-to-each-registry-as-itself-and-no-registry-token-is-kept.md">ADR 0010</a>). Before it can, the maintainer takes some steps once, on the registries and on GitHub, which <a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/registries-wizard.sh"><code>scripts/registries-wizard.sh</code></a> walks them through, in two stages, from their own machine. It needs <code>curl</code>, <code>jq</code>, <code>cargo</code>, <code>npm</code>, <code>gh</code> and <code>script</code>, signed in as someone who can administer the repository. Run it on a terminal, not through a pipe: npm asks for its second factor only when its input and output are terminals, and the wizard stops before npm signs in when they are not. To keep a log, run it under <code>script</code>, as <code>script -q -c "scripts/registries-wizard.sh hold-names" wizard.log</code> on Linux.</p>
+<div class="highlight"><pre><span></span><code>scripts/registries-wizard.sh<span class="w"> </span>hold-names
+</code></pre></div>
+<p>Stage one holds the names. It publishes a placeholder, version <code>0.0.0</code>, of every crate of <code>crates/</code> and both npm packages, with a token of the maintainer's own that it keeps in no file, and asks them to revoke it after. It sets each crate's trusted publisher and makes the crate refuse tokens, walks the maintainer through PyPI's pending publisher, and makes the GitHub environments <code>crates.io</code>, <code>npm</code> and <code>pypi</code>, each letting in <code>v*</code> tags and nothing else. crates.io takes five new crates at once and then one every ten minutes, so a first run that holds every crate takes about seventy minutes, and the wizard waits them out. A name that someone else holds stops it, and goes back to the project's owner.</p>
+<div class="highlight"><pre><span></span><code>scripts/registries-wizard.sh<span class="w"> </span>before-first-release
+</code></pre></div>
+<p>Stage two sets each npm package's trusted publisher, and makes the package refuse tokens. npm drops a trusted publisher that has not published within two days, so run it in the two days before the first release's tag.</p>
+<p>Each stage reads first what the registries and GitHub show, does only what is missing, and ends by saying what still is, so run it again until it says nothing is. A new crate under <code>crates/</code> needs its placeholder and trusted publisher before the release that first holds it, or that release fails at crates.io: run stage one again once the crate is on <code>main</code>.</p>
+<h3 id="what-a-tag-and-a-merge-do-for-the-handbook">What a tag and a merge do for the handbook<a class="headerlink" href="#what-a-tag-and-a-merge-do-for-the-handbook" title="Permanent link">&para;</a></h3>
+<p>A <code>v*</code> tag starts a release, and the release's last step, after its own gates have passed, calls the archive's job (<a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/handbook.yml"><code>handbook.yml</code></a>) with the release's version. The job builds that release's handbook strictly and adds it to the archive, the <code>gh-pages</code> branch, with countersign's versioning script, <code>scripts/version_handbook.py</code>. A release <code>X.Y.Z</code> is archived under its own name, <code>X.Y</code> follows the newest patch of its series, and <code>latest</code> the newest stable release. A pre-release, such as <code>1.1.0-rc.1</code>, gets its own name and neither of the others. A release that fails archives nothing.</p>
+<p>Every push to <code>main</code> runs the same job on <code>main</code>, which adds <code>main</code>'s handbook as <code>dev</code> and replaces the <code>dev</code> before it (ADR 0009). An address with no version opens <code>latest</code>, or <code>dev</code> until the first stable release. No other job writes to <code>gh-pages</code>.</p>
+<p>GitHub Pages serves that branch itself, at <a href="https://zeroae.github.io/zae-tunnel/">zeroae.github.io/zae-tunnel</a>: every version the job adds is a new commit of the branch, and Pages builds and deploys each one, so the archive and the site are one copy. No workflow deploys to Pages. Pages' <code>github-pages</code> environment lets in the branch <code>gh-pages</code> and no other ref, and a ruleset keeps the branch from a force-push or a deletion, so the site is published by the job's push and by nobody else but a writer of the repository. While the repository was private, Pages was switched off, since a site that is served is served to everyone (ADR 0008, decision 5). Pages once took the archive from the workflow instead, and served a release's handbook as <code>main</code>'s when its tag was a commit <code>main</code> had already deployed; <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0009-every-push-to-main-serves-its-handbook-as-dev-beside-each-release-s.md">ADR 0009</a>, decision 5, says why it serves the branch now. A pull request runs the versioning script through a first release, a patch, a pre-release, a new series and a patch to the older series, and through <code>main</code> before, between and after releases, on a repository that it throws away, and pushes nothing. To run it yourself:</p>
+<div class="highlight"><pre><span></span><code>scripts/test-handbook-versions.sh
+</code></pre></div>
+<h3 id="read-an-archived-version">Read an archived version<a class="headerlink" href="#read-an-archived-version" title="Permanent link">&para;</a></h3>
+<p>Fetch the archive into a checkout and serve it from the handbook's environment, which <code>scripts/build-handbook.sh</code> makes. Open the address it prints, <code>http://localhost:8000/</code>, and pick a release, or <code>dev</code>, with the version selector:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>fetch<span class="w"> </span>origin<span class="w"> </span>gh-pages:gh-pages
+target/handbook/venv/bin/mike<span class="w"> </span>serve
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../reference/support/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Tested platforms">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Tested platforms
+              </div>
+            </div>
+          </a>
+        
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>

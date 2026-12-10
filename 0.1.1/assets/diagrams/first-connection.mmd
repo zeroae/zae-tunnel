@@ -1,0 +1,32 @@
+sequenceDiagram
+    accTitle: A first connection
+    accDescr: The client makes a key for the session and asks the broker for a session to a service, with its person's access token and the key's public half. The broker checks the token, the tunnel and the service, signs a grant that names the client's key, and starts a session with AWS's session service, which tells the device's agent of it. The broker gives the client the session's address and token, the grant and the tunnel's public key. The client opens the session and sends the handshake's first message, encrypted to the tunnel's key, with its own key and the grant inside it. The agent checks the grant and answers, the client confirms, and from then on each stream is encrypted between the client and the agent, which passes it on, in plain, to the service's target. AWS's session service carries every message between the two and cannot read or alter them, and a compromised broker could have placed itself in the middle, since it vouches for both keys.
+
+    participant client as Client
+    participant broker as Broker
+    participant aws as AWS's session service
+    participant agent as Agent, on the device
+    participant app as App, at the service's target
+
+    rect {band-sign}
+        Note over client: Makes a key for this session
+        client->>broker: Asks for a session to a service, with the access token, the key's public half and the protocols it speaks
+        Note over broker,aws: Checks that the token is for this broker, and that the tunnel is the person's, has the service and has reported its key
+        Note over broker,aws: Signs a grant with its KMS key: the tunnel, the service, the owner, the client's key, the protocol, when it expires
+        broker->>aws: Starts a session to the tunnel's managed node
+        aws->>broker: The session's address and token
+        aws-->>agent: Tells it of the session, on the channel it holds
+        broker->>client: The address and token, the grant, the tunnel's public key
+    end
+
+    rect {band-request}
+        client->>aws: Opens the session with its token
+        Note over client,agent: AWS's session service carries every message from here between the client and the agent
+        client->>agent: Handshake: the client's key and the grant, encrypted to the tunnel's key
+        Note over aws,app: Checks the grant with the broker's published keys: the broker signed it, for this tunnel and the key the client gave, it has not expired, and it names a protocol the agent speaks
+        agent->>client: The handshake's answer, or why it refuses a client the broker vouched for
+        client->>agent: Confirms that it holds that key, before any stream
+        Note over client,app: Encrypted from here between client and agent: AWS cannot read or alter it. A compromised broker could have placed itself in the middle.
+        client->>agent: A stream to the service, encrypted
+        agent->>app: The stream, in plain
+    end

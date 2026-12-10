@@ -1,0 +1,33 @@
+/* Countersign's stylesheet, as its main at 5988288 has it, with its colours unchanged
+   (ADR 0008, decision 8). Its rule for screenshots is left out, since this handbook
+   has none, and so is its rule that whitens the wordmark on slate: the home page shows
+   the white wordmark (assets/brand/wordmark-dark.svg) in the dark theme instead, as the
+   README must, since GitHub runs no stylesheet. The fonts are the system's:
+   mkdocs.yml sets `font: false`, so the site fetches none. */
+:root {
+  --md-primary-fg-color: #2b0548;
+  --md-primary-fg-color--light: #4a1a6b;
+  --md-primary-fg-color--dark: #1a0330;
+  --md-accent-fg-color: #224805;
+  --md-typeset-a-color: #442063;
+  --md-text-font: "Segoe UI", system-ui, sans-serif;
+  --md-code-font: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #2b0548;
+  --md-accent-fg-color: #a1ca7c;
+  --md-typeset-a-color: #c49bdf;
+}
+.md-typeset h1 .wordmark {
+  vertical-align: middle;
+  width: 18rem;
+  max-width: 100%;
+}
+/* Diagrams carry their own light or dark background. Show them at their drawn size,
+   shrinking only to fit the column. No `display` here: Material hides the off-theme
+   variant with an equally specific rule. */
+.md-typeset img[src*="/diagrams/"] {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.25rem;
+}

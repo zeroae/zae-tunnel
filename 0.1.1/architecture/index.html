@@ -1,0 +1,1106 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/0.1.1/architecture/">
+      
+      
+        <link rel="prev" href="../operate/">
+      
+      
+        <link rel="next" href="../reference/cli/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Architecture and trust - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#architecture-and-trust" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Architecture and trust
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../try/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../command-line/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#how-the-parts-fit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the parts fit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-first-connection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A first connection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#who-holds-what-and-who-sees-what" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who holds what, and who sees what
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-encryption-promises" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the encryption promises
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plain-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plain access
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-copied-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A copied key
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-listeners-port" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A listener's port
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-decisions-behind-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The decisions behind it
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#how-the-parts-fit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the parts fit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-first-connection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A first connection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#who-holds-what-and-who-sees-what" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who holds what, and who sees what
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-encryption-promises" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the encryption promises
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plain-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plain access
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-copied-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A copied key
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-listeners-port" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A listener's port
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-decisions-behind-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The decisions behind it
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="architecture-and-trust">Architecture and trust<a class="headerlink" href="#architecture-and-trust" title="Permanent link">&para;</a></h1>
+<p>What each part of zae-tunnel holds and sees, what the encryption promises, and where the promise ends. Each claim here is one that the code is checked against, and each that rests on a decision links to the decision, at the repository.</p>
+<p><strong>The promise, and its limit.</strong> Every session that a client opens is encrypted between the client and the device's agent, so AWS's session service, which carries it, cannot read or alter what a tunnel carries. The promise does not hold against a compromised broker: the broker vouches for the keys of both ends, so it could place itself in the middle (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>, decision 2).</p>
+<h2 id="how-the-parts-fit">How the parts fit<a class="headerlink" href="#how-the-parts-fit" title="Permanent link">&para;</a></h2>
+<p><img alt="A client on its machine sends its streams, encrypted, through AWS's session service to the agent on the device, which passes them on to a service on the device's loopback. Dashed lines: the client signs in and asks the broker in your AWS account for a session; the broker starts the session with AWS's session service; the agent reports the tunnel's key to the broker." src="../assets/diagrams/architecture.svg#gh-light-mode-only" /><img alt="A client on its machine sends its streams, encrypted, through AWS's session service to the agent on the device, which passes them on to a service on the device's loopback. Dashed lines: the client signs in and asks the broker in your AWS account for a session; the broker starts the session with AWS's session service; the agent reports the tunnel's key to the broker." src="../assets/diagrams/architecture-dark.svg#gh-dark-mode-only" /></p>
+<p>The solid lines carry a tunnel's traffic, encrypted between the client and the agent. The dashed lines carry sign-in and grants.</p>
+<ul>
+<li><strong>A client</strong> is the command line, a program that uses the Rust, Node or Python client, or a page in a browser. It holds no AWS credentials: a person signs in to the broker, and the broker grants each session (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0002-every-registration-and-session-goes-through-a-broker-and-clients-hold-no-aws-credentials.md">ADR 0002</a>).</li>
+<li><strong>The broker</strong> is a deployment in your own AWS account: a Cognito user pool that signs people in, an HTTP API in API Gateway, a Lambda that answers it, a DynamoDB table that records tunnels and sessions, and a KMS key that signs grants. <a href="../reference/construct/#what-it-creates">Reference: construct</a> has everything that a deployment creates.</li>
+<li><strong>AWS's session service</strong> is AWS Systems Manager's Session Manager. It carries every session between the client and the agent, and a device opens no port for it: the agent reaches out to it.</li>
+<li><strong>The agent</strong> is zae-tunnel's own program on the device, and the only thing zae-tunnel installs there; AWS's agent is not installed (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0001-a-device-runs-an-agent-of-our-own-with-a-tunnel-layer-inside-aws-s-session-protocol.md">ADR 0001</a>). It decides what each session reaches.</li>
+<li><strong>The app</strong> is whatever listens at a service's target: a port of the device, or a host and a port that the device reaches.</li>
+</ul>
+<h2 id="a-first-connection">A first connection<a class="headerlink" href="#a-first-connection" title="Permanent link">&para;</a></h2>
+<p><img alt="A sequence. The client makes a key for the session and asks the broker for a session to a service, with its person's access token and the key's public half. The broker checks the token, the tunnel and the service, signs a grant that names the client's key, and starts a session with AWS's session service, which tells the device's agent of it. The broker gives the client the session's address and token, the grant and the tunnel's public key. The client opens the session and sends the handshake's first message, encrypted to the tunnel's key, with its own key and the grant inside it. The agent checks the grant and answers, the client confirms, and from then on each stream is encrypted between the client and the agent, which passes it on, in plain, to the service's target. AWS's session service carries every message between the two and cannot read or alter them, and a compromised broker could have placed itself in the middle, since it vouches for both keys." src="../assets/diagrams/first-connection.svg#gh-light-mode-only" /><img alt="A sequence. The client makes a key for the session and asks the broker for a session to a service, with its person's access token and the key's public half. The broker checks the token, the tunnel and the service, signs a grant that names the client's key, and starts a session with AWS's session service, which tells the device's agent of it. The broker gives the client the session's address and token, the grant and the tunnel's public key. The client opens the session and sends the handshake's first message, encrypted to the tunnel's key, with its own key and the grant inside it. The agent checks the grant and answers, the client confirms, and from then on each stream is encrypted between the client and the agent, which passes it on, in plain, to the service's target. AWS's session service carries every message between the two and cannot read or alter them, and a compromised broker could have placed itself in the middle, since it vouches for both keys." src="../assets/diagrams/first-connection-dark.svg#gh-dark-mode-only" /></p>
+<ol>
+<li><strong>The client makes a key for the session</strong>, an X25519 key pair that it keeps in memory alone, and asks the broker for a session to one service of a tunnel. It sends its person's access token, the key's public half and the protocols it speaks.</li>
+<li><strong>The broker checks.</strong> API Gateway takes only a token whose audience is one of the broker's own addresses, before the Lambda runs (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0005-a-token-names-the-one-broker-it-is-for-and-a-broker-takes-no-other.md">ADR 0005</a>). The Lambda then checks that the tunnel is the person's, that it has the service, and that its agent has reported the tunnel's key, and counts the start against the deployment's caps.</li>
+<li><strong>The broker signs a grant</strong> with its KMS key, which never leaves KMS. The grant is a JWT signed with ES256, and names the tunnel, the one service, the owner, the client's public key (as RFC 7800's <code>cnf</code>), the protocol that will encrypt the session, and when it expires, a setting of the deployment (<a href="../reference/construct/#grantlife"><code>grantLife</code></a>). Only the client that holds the key it names can use it (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>, decision 4).</li>
+<li><strong>The broker starts a session</strong> to the tunnel's managed node with AWS's session service, with the deployment's own session document. In the deployment's own permissions, the broker's role alone may start a session to a tunnel (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0002-every-registration-and-session-goes-through-a-broker-and-clients-hold-no-aws-credentials.md">ADR 0002</a>, decision 9). Anyone else whom the AWS account lets start sessions can start one too, and it reaches nothing without a grant from the broker unless <a href="#plain-access">plain access</a> is on for the service. AWS answers with the session's address and token, and tells the agent of the session on the channel that the agent holds.</li>
+<li><strong>The broker answers the client</strong> with the session's address and token, the grant, and the tunnel's public key. The address and token are AWS's, and the broker keeps and logs neither.</li>
+<li><strong>The client opens the session and starts the handshake.</strong> The protocol is <code>Noise_IK_25519_ChaChaPoly_SHA256</code>. The client already knows the tunnel's key, so its first message carries its own key and the grant, encrypted to the tunnel's key, and the handshake adds no round trip (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>, decision 5).</li>
+<li><strong>The agent checks the grant</strong>: that one of the broker's keys signed it, with the keys that the broker publishes; that it is for this tunnel; that it names the key that the client gave in the handshake; that it has not expired; and that it names a protocol the agent speaks. It tells a client why it refuses only when the broker vouched for that client, and closes the session on anyone else with nothing said (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0004-the-core-is-a-protocol-library-with-no-i-o-and-a-session-carries-streams-to-several-services.md">ADR 0004</a>, decision 8).</li>
+<li><strong>Streams flow.</strong> The client confirms that it holds that key, and the agent opens no stream before it does. From then on every stream is encrypted between the client and the agent. Each stream names its service. A stream to another service of the tunnel needs a grant of its own, which the client sends inside the encrypted channel, and the agent refuses a stream to a service that the session holds no grant for or that the device does not have (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0004-the-core-is-a-protocol-library-with-no-i-o-and-a-session-carries-streams-to-several-services.md">ADR 0004</a>, decision 6). The agent passes each stream on, in plain, to the service's target.</li>
+</ol>
+<p>A client gets a fresh grant in time while a stream is open. Without one, the agent holds the service's streams when the grant runs out, and closes them a while after.</p>
+<h2 id="who-holds-what-and-who-sees-what">Who holds what, and who sees what<a class="headerlink" href="#who-holds-what-and-who-sees-what" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What it holds</th>
+<th>What it sees</th>
+<th>What it never has</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The client</td>
+<td>Its person's sign-in to the broker: on a machine, a refresh token in a file that only its user can read (<a href="../reference/config/">Reference: configuration</a>); in a page, the tab's <code>sessionStorage</code>. A key for each session, in memory alone.</td>
+<td>What its own streams carry, in plain. The grant, and the tunnel's public key.</td>
+<td>AWS credentials. The tunnel's private key. What other clients' sessions carry.</td>
+</tr>
+<tr>
+<td>The broker</td>
+<td>The people who may sign in, in its user pool. Its table: each tunnel's owner, name, managed node, public key and protocols, and a copy of its services and their targets; each session's tunnel, client's public key and protocol. The KMS key that signs grants, which never leaves KMS. A role that may start a session to the deployment's managed nodes.</td>
+<td>Who asks for a session to which service of which tunnel, and when. The person's access token with each call. The session's address and token, as it passes them to the client.</td>
+<td>The private key of a tunnel or of a client. What a session carries.</td>
+</tr>
+<tr>
+<td>AWS's session service</td>
+<td>Each tunnel's managed node, with the public half of the node's key, which proves to AWS which node it is. Each session's record: its node, its session document and when it ran.</td>
+<td>That a session exists, between which managed node and which caller, when and for how long, and how many bytes it carries and when. Of a session that uses the tunnel layer, only encrypted bytes, the grant and the service's names among them.</td>
+<td>What a tunnel carries in plain, except over a plain session (below).</td>
+</tr>
+<tr>
+<td>The agent</td>
+<td>Each tunnel's registration, in a file that only its user can read: the managed node's key, and the private half of the tunnel's encryption key (<a href="../reference/config/">Reference: configuration</a>). The tunnel's services, which have plain access, and the targets that its owner may add a service to from elsewhere. The short-lived AWS credentials of the managed node, which may do no more than a managed node does, report to the broker and remove its own tunnel. A device needs no sign-in for its own tunnels. On a machine with saved listeners, the agent opens their sessions with the sign-in of whoever is signed in there to each listener's broker: the refresh token in <code>sign-in/</code> (<a href="../reference/config/#the-configuration-folder">Reference: configuration</a>), which reaches every tunnel of that person at that broker.</td>
+<td>Every stream of its tunnels, in plain. Each grant: the owner, the service and the client's public key. The keys the broker publishes for checking grants.</td>
+<td>The broker's KMS key.</td>
+</tr>
+<tr>
+<td>The app</td>
+<td>Whatever it holds of its own.</td>
+<td>Each stream as a connection from the agent, in plain.</td>
+<td>Who the person is: the agent passes nothing of the grant on. The tunnel's encryption, which ends at the agent.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-the-encryption-promises">What the encryption promises<a class="headerlink" href="#what-the-encryption-promises" title="Permanent link">&para;</a></h2>
+<p><strong>AWS's session service cannot read or alter what a tunnel carries.</strong> Every session that uses the tunnel layer is encrypted between the client and the agent, with ChaCha20-Poly1305 under keys that the Noise handshake agrees, and there is no switch to turn that off (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>, decision 1). A session's address and token, stolen, are of no use unless a service of the tunnel has plain access (below): otherwise the agent lets in only a client with a grant that names a key the client holds. A session that anyone else in your AWS account starts to the device reaches nothing, unless plain access is on for a service (below): the agent is what decides (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0001-a-device-runs-an-agent-of-our-own-with-a-tunnel-layer-inside-aws-s-session-protocol.md">ADR 0001</a>, decisions 4 and 5).</p>
+<p><strong>The promise does not hold against a compromised broker.</strong> The broker vouches for the keys of both ends: it gives the client the tunnel's public key, and signs the grant for the client's. A broker that someone else controls could give a client a key of its own in place of the tunnel's, sign a grant for a key of its own, and sit in the middle, reading and altering what both ends send. In your AWS account, that is whoever can change the deployment: its Lambda's code, the tunnel keys in its table, or what its KMS key signs. Trust that does not rest on the broker, such as a client that remembers a tunnel's key from its first connection, is left for later (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>, considered options).</p>
+<p>What the promise does not cover:</p>
+<ul>
+<li><strong>The leg from the agent to the app.</strong> The encryption ends at the agent, which passes each stream on in plain: on the device's loopback, or over the device's network to a target that is another host, as <code>192.168.1.10:22</code>. What an app speaks over that leg is its own.</li>
+<li><strong>That a session exists.</strong> AWS sees which managed node a session is to, when it runs and how much it carries.</li>
+<li><strong>A plain session</strong>, which has no encryption and no grant (below).</li>
+<li><strong>The library.</strong> The Noise handshake is the <code>snow</code> library's, which has had no formal audit. A security review comes before any release (<a href="https://github.com/zeroae/zae-tunnel/issues/92">#92</a>).</li>
+</ul>
+<h2 id="plain-access">Plain access<a class="headerlink" href="#plain-access" title="Permanent link">&para;</a></h2>
+<p><strong>Plain access skips the encryption and the grant.</strong> A plain session is one with no tunnel layer, as AWS's own client opens it, and the agent closes every one unless a person at the device turns plain access on for a service, at the device alone (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0001-a-device-runs-an-agent-of-our-own-with-a-tunnel-layer-inside-aws-s-session-protocol.md">ADR 0001</a>, decision 4):</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>service<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span>--plain-access<span class="w"> </span>on
+</code></pre></div>
+<p>While it is on for a service, AWS can read and alter what a plain session carries to it, and whoever your AWS account lets start a session to the device reaches its target, with no grant from the broker. So does whoever holds the address and token of a session that the broker started to the tunnel, AWS included, while that service is the tunnel's only one with plain access: the deployment's session document leads to it. It is off until a person at the device turns it on, and nothing else turns it on: the broker has no way to. The broker learns of it only from a device's answer to a change of a service that the broker handed on: the device refuses another target for a service that has plain access, with the reason <code>plain_access</code> and words that name the service, and the broker keeps that answer on the tunnel's record for its owner to read, as it keeps every answer. <a href="../command-line/#plain-access">Use the command line</a> has the rest.</p>
+<h2 id="a-copied-key">A copied key<a class="headerlink" href="#a-copied-key" title="Permanent link">&para;</a></h2>
+<p>A tunnel's registration on its device, <code>registration.json</code>, holds the managed node's key and the private half of the tunnel's encryption key. Whoever has a copy of it can serve the tunnel: be its device to AWS, and read what clients send to it. <strong>A copied key is not detected</strong>: neither the broker nor the device is told of a copy. A copy may stop working all the same. AWS can ask a tunnel's node for another key, though nobody has seen it ask, and the agent it asks makes one; a minute after AWS took a new key, it refused the old one (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#6-aws-can-ask-a-node-for-another-key-and-no-source-says-when-or-what-becomes-of-a-node-that-does-not-answer">measured</a> on 2026-12-06). So a copy may stop working once the device's agent changes the key. Where a copy changes it first, AWS refuses the device's key instead: the device's agent says the tunnel is offline, as AWS refuses it with <code>InvalidSignatureException</code>, and keeps trying. A device that AWS starts refusing so may be one whose key was copied. The remedy is to register the tunnel again, which makes both keys anew: <code>zae-tunnel delete</code> on the device, then <code>zae-tunnel create</code> there with a new code. <a href="../reference/config/#the-configuration-folder">Reference: configuration</a> says where the file is.</p>
+<h2 id="a-listeners-port">A listener's port<a class="headerlink" href="#a-listeners-port" title="Permanent link">&para;</a></h2>
+<p>A client that listens, as <code>zae-tunnel connect</code> does, opens a port of its machine on <code>127.0.0.1</code>, and each connection to it is a stream to the service, sent as the person who is signed in. <strong>Any program on the machine can use a listener's port</strong>, whoever runs it, and reaches the app on the tunnel's device as that person, as it can any port on <code>127.0.0.1</code>. Open a listener only on a machine whose programs you would let reach the service. <a href="../command-line/#connect-to-services">Use the command line</a> and <a href="../client/#listen">Write a client</a> say the same where they show it.</p>
+<h2 id="the-decisions-behind-it">The decisions behind it<a class="headerlink" href="#the-decisions-behind-it" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0001-a-device-runs-an-agent-of-our-own-with-a-tunnel-layer-inside-aws-s-session-protocol.md">ADR 0001</a>: a device runs an agent of zae-tunnel's own, which refuses a plain session by default and decides what each session reaches.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0002-every-registration-and-session-goes-through-a-broker-and-clients-hold-no-aws-credentials.md">ADR 0002</a>: every registration and session goes through a broker, grants are signed and the agent checks them, and clients hold no AWS credentials.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>: sessions are encrypted end to end between client and agent, with keys the broker vouches for.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0004-the-core-is-a-protocol-library-with-no-i-o-and-a-session-carries-streams-to-several-services.md">ADR 0004</a>: a session carries streams to several services, each with a grant of its own, and a refusal says why only to a client the broker vouched for.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0005-a-token-names-the-one-broker-it-is-for-and-a-broker-takes-no-other.md">ADR 0005</a>: a token names the one broker it is for, and a broker takes no other.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../operate/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Self-host and operate">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Self-host and operate
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../reference/cli/" class="md-footer__link md-footer__link--next" aria-label="Next: Commands">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Commands
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
