@@ -127,9 +127,15 @@ pub enum OwnListError {
 
 impl OwnList {
     pub(crate) fn new(folder: PathBuf) -> OwnList {
+        // Before a list is read, the tunnel requires the hybrid key exchange, which it may
+        // have: until then it serves nothing either way (#324).
+        let unread = Kept {
+            encryption: Encryption::Hybrid,
+            ..Kept::default()
+        };
         OwnList {
             folder,
-            last: Mutex::default(),
+            last: Mutex::new(unread),
         }
     }
 
@@ -446,3 +452,23 @@ impl fmt::Display for OwnListError {
 }
 
 impl std::error::Error for OwnListError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tunnel whose list cannot be read before any was is taken as requiring the
+    /// hybrid key exchange, which it may have: it serves nothing either way (#324).
+    #[test]
+    fn a_list_that_cannot_be_read_before_any_was_requires_the_hybrid_key_exchange() {
+        let folder = tempfile::tempdir().unwrap();
+        let list = OwnList::new(folder.path().to_owned());
+        assert_eq!(list.encryption(), Encryption::Any, "where none was made");
+
+        let broken = r#"{"services":{},"encryption":"post-quantum"}"#;
+        fs::write(folder.path().join(SERVICES), broken).unwrap();
+        let list = OwnList::new(folder.path().to_owned());
+
+        assert_eq!(list.encryption(), Encryption::Hybrid);
+    }
+}

@@ -261,7 +261,7 @@ zae-tunnel set desk --encryption any
 
 A client older than 0.2.0 has no hybrid key exchange, and can no longer reach a tunnel set to `hybrid`: the broker refuses it before a session starts, with `protocol_unsupported`. `--encryption any` lets it in again while you update it. A client of this release says which encryption protocol each session uses, as [Connect to services](#connect-to-services) shows. The command says so, with the tunnel's full name and whether an agent runs on the machine. On a machine where the tunnel is not registered it changes nothing, and gives the command to run at the device.
 
-`zae-tunnel show desk` on the device and `zae-tunnel agent status` give each tunnel's setting. A list of services that cannot be read, as after an edit by hand, is not written over: the agent says so, and serves as the last one it could read said, its setting too.
+`zae-tunnel show desk` on the device and `zae-tunnel agent status` give each tunnel's setting. A list of services that cannot be read, as after an edit by hand, is not written over: the agent says so, and serves as the last one it could read said, its setting too. An agent that has read none yet serves nothing and requires the hybrid key exchange.
 
 ## Plain access
 
