@@ -80,7 +80,7 @@ Arguments:
 
 Open ports of this machine that lead to a tunnel's services, or save them
 
-It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.
+It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. As the session starts, it prints its encryption protocol, with (hybrid) after one that has a hybrid key exchange. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.
 
 ```text
 Usage: zae-tunnel connect [OPTIONS] <TUNNEL> [SERVICE[:PORT]]...

@@ -14,7 +14,7 @@ use serde_json::json;
 use tokio::time::timeout;
 use zae_tunnel_core::{
     UnixMillis, WrongClock,
-    grant::Refusal,
+    grant::{Grant, Refusal},
     session,
     tunnel::{self, CallError, Event, Input, PROTOCOLS, Role, Settings},
 };
@@ -28,7 +28,7 @@ use zae_tunnel_types::{
 };
 
 use crate::{
-    AccessToken, Client, Error,
+    AccessToken, Client, Encryption, Error,
     backoff::Turn,
     caller::Caller,
     error::words,
@@ -49,6 +49,7 @@ pub(crate) struct Session {
     link: Link,
     /// What the broker calls it.
     id: SessionId,
+    encryption: Encryption,
     /// No other client is to have it from now on.
     unshared: AtomicBool,
     life: Arc<Life>,
@@ -182,6 +183,10 @@ impl Session {
         self.unshared.store(true, Ordering::Relaxed);
     }
 
+    pub(crate) fn encryption(&self) -> &Encryption {
+        &self.encryption
+    }
+
     pub(crate) fn life(&self) -> &Arc<Life> {
         &self.life
     }
@@ -306,11 +311,12 @@ impl Client {
             Err(Error::SignInNeeded(_) | Error::NoSuchService(_)) => {}
             Err(_) => turn.ended(),
         }
-        let (id, driver, socket) = opened?;
+        let (id, encryption, driver, socket) = opened?;
         let life = Life::new(self.0.caller.clone());
         let session = Arc::new(Session {
             link,
             id: id.clone(),
+            encryption,
             unshared: AtomicBool::new(false),
             life: life.clone(),
             rate_caps: RateCaps::default(),
@@ -333,7 +339,7 @@ impl Client {
         token: &AccessToken,
         request: SessionRequest,
         mut driver: Driver,
-    ) -> Result<(SessionId, Driver, WebSocket), Error> {
+    ) -> Result<(SessionId, Encryption, Driver, WebSocket), Error> {
         let caller = &self.0.caller;
         let request = Some(json!(request));
         let started: StartedSession = caller
@@ -365,7 +371,13 @@ impl Client {
             () = self.closed() => Err(closed()),
         };
         match opened {
-            Ok(socket) => Ok((started.session, driver, socket)),
+            Ok(socket) => {
+                // The core built its handshake for the protocol that the grant names, as it
+                // read it, and the agent let the client in with it.
+                let read = Grant::read_unchecked(&started.grant);
+                let protocol = read.map(|grant| grant.protocol).ok_or_else(unusable)?;
+                Ok((started.session, Encryption::new(protocol), driver, socket))
+            }
             Err(error) => {
                 // Where this fails, its agent, where it holds the session's channel, ends it
                 // once no client is heard for its `away`, and tells AWS

@@ -21,6 +21,7 @@ use tokio::{
     process::{Child, ChildStderr, ChildStdout, Command},
     time::{Instant, timeout},
 };
+use zae_tunnel_core::grant::Protocol;
 
 /// The program with nothing of this process's environment, so with no AWS
 /// credentials to find, and with a browser that does not exist.
@@ -2501,6 +2502,12 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_device() {
     }
     assert_eq!(ends.state().asked.len(), 1);
 
+    let started = format!(
+        "A session to {}/home started, encrypted with Noise_IK_25519_ChaChaPoly_SHA256",
+        deployment.url
+    );
+    assert_eq!(connected.says().await, started);
+
     // An error's name, and the agent's reason.
     ends.unmaps("http");
     connected.fetch("/").await.unwrap_err();
@@ -2521,6 +2528,62 @@ async fn connect_prints_a_port_that_leads_to_an_app_on_a_device() {
     ends.state().refusals.clear();
     let answer = connected.fetch("/source/24").await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+}
+
+#[tokio::test]
+async fn connect_says_the_encryption_protocol_of_a_session_as_it_starts() {
+    let (first, second) = (Protocol::NoiseIk, Protocol::NoiseIkHfs);
+    for (reported, encryption) in [
+        ([&first, &second], "Noise_IK_25519_ChaChaPoly_SHA256"),
+        (
+            [&second, &first],
+            "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)",
+        ),
+    ] {
+        let (deployment, home, ends) = signed_in_with_an_agent().await;
+        ends.add_app_service("echo").await;
+        home_with(&deployment, &["echo"]);
+        ends.state().reported = reported.map(Clone::clone).to_vec();
+        let arguments = ["connect", "home", "echo"];
+        let mut connected = Connected::start(program(home.path(), &arguments)).await;
+        connected.says().await;
+
+        assert_eq!(echoed(connected.address, "first\n").await, "first\n");
+        assert_eq!(echoed(connected.address, "again\n").await, "again\n");
+
+        let started = format!(
+            "A session to {}/home started, encrypted with {encryption}",
+            deployment.url
+        );
+        assert_eq!(connected.says().await, started);
+        // Once: what it says next is of the session that is there.
+        ends.unmaps("echo");
+        connected.fetch("/").await.unwrap_err();
+        assert_eq!(connected.says().await, "refused: service unknown");
+    }
+}
+
+#[tokio::test]
+async fn connect_says_which_end_to_update_for_a_tunnel_that_shares_no_encryption_protocol_with_it()
+{
+    let (deployment, home, ends) = signed_in_with_an_agent().await;
+    ends.add_app_service("echo").await;
+    home_with(&deployment, &["echo"]);
+    // One of a later release's, which this program does not have.
+    let later = "Noise_XXhfs_25519+MLKEM1024_ChaChaPoly_SHA256";
+    ends.state().reported = vec![Protocol::Unknown(later.into())];
+    let arguments = ["connect", "home", "echo"];
+    let mut connected = Connected::start(program(home.path(), &arguments)).await;
+    connected.says().await;
+
+    connected.fetch("/").await.unwrap_err();
+
+    assert_eq!(
+        connected.says().await,
+        "refused: protocol unsupported: the tunnel requires an encryption protocol that this \
+         client does not have: update this client"
+    );
+    assert!(connected.program.try_wait().unwrap().is_none());
 }
 
 #[tokio::test]

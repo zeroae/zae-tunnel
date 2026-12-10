@@ -154,6 +154,8 @@ stream
     .map_err(named)?;
 ```
 
+A Rust `Stream` says how its session is encrypted: `encryption()` gives the encryption protocol, with its name from `protocol()`, and `is_hybrid()` says whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it sends anything. For a listener, `ListenOptions::on_session` is told the same as a connection to it starts a session.
+
 **Node.** `Client.connect` gives a duplex stream to the app on the device:
 
 ```js title="examples/node/main.mjs"
