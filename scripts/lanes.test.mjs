@@ -439,6 +439,29 @@ test("install.sh puts the workflow and the service's unit in place under the pla
   }
 });
 
+test("SKILL.md says how to edit the plan, read the board, start a lane and start the board, and names every command of lanes.py", () => {
+  const guide = readFileSync(join(skill, "SKILL.md"), "utf8");
+  for (const heading of [
+    "## The plan",
+    "## Edit the plan",
+    "## Read the board",
+    "## Start a lane",
+    "## Start and stop the board",
+  ]) {
+    assert.ok(guide.includes(`\n${heading}\n`), heading);
+  }
+  assert.match(guide, /kind `follow-ups`/);
+  const help = python(["--help"]).stdout;
+  const commands = /\{([a-z,]+)\}/.exec(help)[1].split(",");
+  assert.deepEqual(commands, ["check", "status", "serve", "start", "triage"]);
+  for (const command of commands) {
+    assert.ok(
+      guide.includes(`lanes.py ${command}`),
+      `SKILL.md does not name lanes.py ${command}`,
+    );
+  }
+});
+
 // A T3 hook's path is /api/hooks/<id>.<trigger>/<secret> (`t3 workflow hooks`).
 test("no file of the repository holds a T3 hook's path, which holds the hook's secret", () => {
   const found = spawnSync(
