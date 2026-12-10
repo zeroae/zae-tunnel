@@ -3,7 +3,13 @@
 // can have one; the package's is the client's, and its tests drive an agent's with it.
 // Nobody but the core has a buffer: what it has no room for waits where it comes from.
 
-import { CallError, type Core, type CoreEvent, now } from "./core.js";
+import {
+  CallError,
+  type Core,
+  type CoreEvent,
+  type Encryption,
+  now,
+} from "./core.js";
 import { refusal, TunnelError, words } from "./errors.js";
 
 /** The longest that a driver sleeps at once. */
@@ -82,9 +88,17 @@ export class Driver {
   /** Called with a stream that it no longer holds. */
   onForget: (stream: number) => void = () => {};
 
-  constructor(core: Core, happened: (happened: Happened) => void) {
+  /** How the session is encrypted, of a client's session. */
+  readonly encryption: Encryption | undefined;
+
+  constructor(
+    core: Core,
+    happened: (happened: Happened) => void,
+    encryption?: Encryption,
+  ) {
     this.core = core;
     this.#happened = happened;
+    this.encryption = encryption;
   }
 
   /** A WebSocket to the session is open, with its token. */
@@ -348,6 +362,11 @@ export class DriverStream {
 
   get isOver(): Error | undefined {
     return this.#over;
+  }
+
+  /** How its session is encrypted, of a client's stream. */
+  get encryption(): Encryption | undefined {
+    return this.#driver.encryption;
   }
 
   notify(): void {

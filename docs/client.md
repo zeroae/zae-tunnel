@@ -163,6 +163,8 @@ A Rust `Stream` says how its session is encrypted: `encryption()` gives the encr
 const stream = await client.connect(tunnel, service);
 ```
 
+A `TunnelStream` says how its session is encrypted: its `encryption` is `{ protocol, hybrid }`, the encryption protocol's name and whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it writes anything.
+
 In Node a client keeps its session to a tunnel until it is closed, so a program closes it when it is done:
 
 ```js title="examples/node/main.mjs"
@@ -178,6 +180,8 @@ reader, writer = await client.connect(tunnel, service)
 if not await echoed(reader, writer):
     raise RuntimeError("what came back through the stream is not what was sent")
 ```
+
+The writer says how the stream's session is encrypted: `writer.get_extra_info("encryption")` is a `zae_tunnel.Encryption`, whose `protocol` is the encryption protocol's name and whose `hybrid` says whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it writes anything.
 
 ## Listen
 
@@ -240,6 +244,8 @@ const response = await fetch(`/source/${bytes}`);
 ```js title="examples/browser/main.mjs"
 const sink = await fetch("/sink", { method: "POST", body: expected });
 ```
+
+A `WebSocket` stand-in says how its session is encrypted from its `open` event, and is `null` before: its `encryption` is `{ protocol, hybrid }`, as a `TunnelStream`'s is in Node. A page that needs a hybrid key exchange reads it before it sends anything. A `fetch` sends its request at once, and says nothing of the encryption.
 
 The tab opens its own session to the tunnel, and ends it 30 minutes after its last stream, or at once when the page closes its client:
 

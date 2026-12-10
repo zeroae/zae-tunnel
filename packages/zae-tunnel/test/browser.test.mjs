@@ -194,6 +194,42 @@ test("in a page, a WebSocket holds a live socket to the app", async (t) => {
   assert.equal(app.upgrades.length, 1);
 });
 
+test("in a page, a WebSocket says the encryption protocol of its session, with the browser's randomness", async (t) => {
+  const { deployment, page } = await ends(t);
+  // As the agent of a tunnel that requires the hybrid key exchange.
+  deployment.protocols = ["Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256"];
+
+  const seen = await page.evaluate(
+    async ({ broker, token }) => {
+      const { Client } = await import("@zeroae/zae-tunnel");
+      const client = new Client(broker, () => token);
+      const { WebSocket } = client.service("home", "http");
+      const next = (target, type) =>
+        new Promise((resolve) =>
+          target.addEventListener(type, resolve, { once: true }),
+        );
+      const socket = new WebSocket("/websocket");
+      const before = socket.encryption;
+      await next(socket, "open");
+      const encryption = socket.encryption;
+      socket.send("hello");
+      const text = (await next(socket, "message")).data;
+      await client.close();
+      return { before, encryption, text };
+    },
+    { broker: deployment.url, token: TOKEN },
+  );
+
+  assert.deepEqual(seen, {
+    before: null,
+    encryption: {
+      protocol: "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+      hybrid: true,
+    },
+    text: "hello",
+  });
+});
+
 test("in a page, a person's client that is closed has the broker end its session once", async (t) => {
   const { deployment, page } = await ends(t);
 

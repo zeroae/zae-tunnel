@@ -124,13 +124,19 @@ fn from_python(error: PyErr) -> Error {
                         retry_after,
                     }
                 }
-                "refused" => Error::Refused(match reason.as_str() {
-                    "grant expired" => Refusal::GrantExpired,
-                    "service unknown" => Refusal::ServiceUnknown,
-                    "service not allowed" => Refusal::ServiceNotAllowed,
-                    "protocol unsupported" => Refusal::ProtocolUnsupported,
-                    _ => return Ok(None),
-                }),
+                "refused" => {
+                    // The refusal's name, before the words that one may have after it, as
+                    // `protocol unsupported` has which end to update
+                    // (`crates/zae-tunnel-client/src/error.rs`).
+                    let refusal = reason.split_once(": ").map_or(&*reason, |(name, _)| name);
+                    Error::Refused(match refusal {
+                        "grant expired" => Refusal::GrantExpired,
+                        "service unknown" => Refusal::ServiceUnknown,
+                        "service not allowed" => Refusal::ServiceNotAllowed,
+                        "protocol unsupported" => Refusal::ProtocolUnsupported,
+                        _ => return Ok(None),
+                    })
+                }
                 _ => return Ok(None),
             }))
         };
@@ -192,10 +198,13 @@ impl Client {
         let client = self.client.clone();
         future_into_py(py, async move {
             let stream = client.connect(&tunnel, &service).await.map_err(raised)?;
+            let encryption = stream.encryption();
+            let encryption = (encryption.protocol().to_owned(), encryption.is_hybrid());
             let (reader, writer) = split(stream);
             Ok(Stream {
                 reader: Arc::new(AsyncMutex::new(Some(reader))),
                 writer: Arc::new(AsyncMutex::new(Some(writer))),
+                encryption,
             })
         })
     }
@@ -268,10 +277,18 @@ impl Client {
 struct Stream {
     reader: Arc<AsyncMutex<Option<ReadHalf<zae_tunnel_client::Stream>>>>,
     writer: Arc<AsyncMutex<Option<WriteHalf<zae_tunnel_client::Stream>>>>,
+    /// Its session's encryption protocol, by name, and whether it has a hybrid key
+    /// exchange, as `zae_tunnel.Encryption` holds them.
+    encryption: (String, bool),
 }
 
 #[pymethods]
 impl Stream {
+    #[getter]
+    fn encryption(&self) -> (String, bool) {
+        self.encryption.clone()
+    }
+
     /// Up to `most` bytes, and none at the end of the stream, or once it is closed.
     fn read<'py>(&self, py: Python<'py>, most: usize) -> PyResult<Bound<'py, PyAny>> {
         let reader = self.reader.clone();

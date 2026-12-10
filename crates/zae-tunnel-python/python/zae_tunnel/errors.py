@@ -125,7 +125,8 @@ class NoSuchService(Error):
 class Refused(Error):
     """The tunnel's agent refuses the client, or a stream of its. ``reason`` is one of
     "grant expired", "service unknown", "service not allowed" and "protocol
-    unsupported"."""
+    unsupported". "protocol unsupported", where the client and the tunnel share no
+    encryption protocol, is followed by which end to update."""
 
     name = "refused"
 
