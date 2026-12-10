@@ -1,7 +1,7 @@
 //! The tunnel layer: zae-tunnel's own protocol, inside a session, in the client's
 //! role and the agent's.
 //!
-//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR 0003),
+//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR 0011, decision 1),
 //! and its driver drives it as it does a session. The client's core makes a key;
 //! its driver gets a grant that names the key from the broker, and hands it over:
 //!
