@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PROTOTYPE: hybrid forward secrecy</title>
+<pre id="out">PROTOTYPE. Driven by run_demo.mjs.</pre>
+<script type="module">
+import init, { Client } from "./pkg/client.js";
+
+const HFS = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
+const CHUNK = 65535 - 16;
+const bytes = (hex) => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const sha256 = async (b) => hex(await crypto.subtle.digest("SHA-256", b));
+const random = (n) => {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i += 65536) crypto.getRandomValues(out.subarray(i, i + 65536));
+  return out;
+};
+
+function socket(url) {
+  const ws = new WebSocket(url);
+  ws.binaryType = "arraybuffer";
+  const queue = [], waiting = [];
+  let closed = false;
+  ws.onmessage = (e) => (waiting.length ? waiting.shift().resolve(new Uint8Array(e.data)) : queue.push(new Uint8Array(e.data)));
+  ws.onclose = () => { closed = true; waiting.splice(0).forEach((w) => w.reject(new Error("the agent closed the connection"))); };
+  const open = new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  const next = () => queue.length ? Promise.resolve(queue.shift())
+    : closed ? Promise.reject(new Error("the agent closed the connection"))
+    : new Promise((resolve, reject) => waiting.push({ resolve, reject }));
+  return { ws, open, next };
+}
+
+window.run = async ({ url, protocol, key, mb, wrongKey }) => {
+  const tunnel = bytes(key);
+  if (wrongKey) tunnel.set(new Client(protocol, bytes(key), random(protocol === HFS ? 128 : 64)).public_key());
+  const grant = new TextEncoder().encode("g".repeat(600));
+  const { ws, open, next } = socket(url);
+  await open;
+  const started = performance.now();
+  const client = new Client(protocol, tunnel, random(protocol === HFS ? 128 : 64));
+  const hello = client.hello(grant);
+  ws.send(protocol);
+  ws.send(hello);
+  let answer;
+  try { answer = await next(); } catch (e) { ws.close(); return { refused: e.message }; }
+  client.finish(answer);
+  const result = {
+    protocol, message1: hello.length, message2: answer.length,
+    handshakeMs: Math.round((performance.now() - started) * 10) / 10,
+    clientKeySha256: await sha256(client.public_key()), handshakeHash: hex(client.handshake_hash()),
+  };
+
+  const total = mb * 1_000_000, up = random(total);
+  for (let i = 0; i < total; i += CHUNK) ws.send(client.seal(up.subarray(i, i + CHUNK)));
+  result.upSha256 = await sha256(up);
+  result.upMatches = result.upSha256 === hex(client.open(await next()));
+  const down = new Uint8Array(total);
+  for (let got = 0; got < total; ) {
+    const plain = client.open(await next());
+    down.set(plain, got);
+    got += plain.length;
+  }
+  result.downSha256 = await sha256(down);
+  result.downMatches = result.downSha256 === hex(client.open(await next()));
+  result.bytesEachWay = total;
+  ws.close();
+  return result;
+};
+await init();
+window.ready = true;
+</script>

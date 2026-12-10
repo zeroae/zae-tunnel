@@ -1,0 +1,22 @@
+# PROTOTYPE, for size alone: the client's source over snow 0.10.3 from crates.io, both
+# protocols, the HFS parameters built with NoiseParams::new.
+[package]
+name = "client"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "../../crates/wasm/src/lib.rs"
+
+[dependencies]
+hfs = { package = "unmodified", path = "../../crates/unmodified" }
+snow = { version = "=0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "hfs"] }
+wasm-bindgen = "=0.2.130"
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
