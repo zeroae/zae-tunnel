@@ -210,7 +210,8 @@ export interface AgentRole {
   properties?: Record<string, string>;
   /**
    * The names of the encryption protocols that the tunnel accepts, the one it prefers
-   * first, as its device requires of them: every one the core speaks where there are none.
+   * first, as its device requires of them: every one the core speaks where the key is left
+   * out, and none, so that no session is let in, where the list is empty.
    */
   protocols?: string[];
 }
