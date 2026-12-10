@@ -32,7 +32,7 @@ A ticket is in at most one lane. `lanes.py check` holds the plan to these rules 
 2. Put tickets that touch the same files in one lane, since each lane is one pull request; put lanes that share nothing in one step; give a lane `after` when it must wait for another lane though no ticket blocks it. A lane's `note` says in a line why it is shaped so.
 3. For follow-ups from reviews and retros, add a lane of kind `follow-ups`, usually in its own step before the release lane, and add its id to the release lane's `after`.
 4. For a new spec, add its number to `specs`.
-5. Run `lanes.py check` until it passes. The plan is not tracked, so an edit is done when it checks; change `lanes.example.json` only when the plan's shape changes, and run `node --test scripts/lanes.test.mjs` then.
+5. Run `lanes.py check` until it passes. The plan is not tracked, so an edit is done when it checks; change `lanes.example.json` only when the plan's shape changes, and run `node --test .claude/skills/lanes/lanes.test.mjs` then.
 
 The board is done when `lanes.py status` shows no line `in no lane`, or the owner has said why those tickets wait.
 
@@ -70,4 +70,4 @@ It serves `http://127.0.0.1:<port>/` until it is stopped; stop it by its process
 
 Each start puts `lane-workflow.mjs` in T3's workflows folder (`~/.t3/workflows/<workflow>.mjs`) first, when the copy there differs, with this machine's `t3` and foresight checkout (`$FORESIGHT_HOME`, else `~/ghq/github.com/zeroae/foresight`) filled in, and waits for T3 to load it. An edit of `lane-workflow.mjs` therefore runs at the next start; a run already going keeps the version it began with.
 
-The hook that starts the workflow holds a secret. `lanes.py` asks `t3 workflow hooks` for it at each start, and it goes in no file and never reaches the page; `scripts/lanes.test.mjs` fails on any file of the repository that holds a hook's path.
+The hook that starts the workflow holds a secret. `lanes.py` asks `t3 workflow hooks` for it at each start, and it goes in no file and never reaches the page; `lanes.test.mjs` beside it fails on any file of the repository that holds a hook's path.

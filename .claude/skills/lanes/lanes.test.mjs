@@ -17,8 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const root = join(import.meta.dirname, "..");
-const skill = join(root, ".claude/skills/lanes");
+const skill = import.meta.dirname;
+const root = join(skill, "../../..");
 const lanes = join(skill, "lanes.py");
 const examplePlan = join(skill, "lanes.example.json");
 
