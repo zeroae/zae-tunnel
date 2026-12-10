@@ -7,7 +7,15 @@ mod clock;
 pub mod control;
 pub mod session;
 pub mod tunnel;
+// Two cores joined in memory, as the tests in `tests/` join them, for a test here that
+// has a core draw too little; the harness names this crate as they do.
+#[cfg(test)]
+#[path = "../tests/two_cores/mod.rs"]
+mod two_cores;
 pub mod yamux;
+
+#[cfg(test)]
+extern crate self as zae_tunnel_core;
 
 pub use backoff::Backoff;
 pub use clock::{UnixMillis, WrongClock};

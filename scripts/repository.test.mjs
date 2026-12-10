@@ -242,10 +242,20 @@ test("a deployment accepts the agent of its own release", () => {
   );
 });
 
-// The security review read snow 0.10.3, which has the fix of RUSTSEC-2026-0626
-// that 0.10.0 and 0.10.1 lack: finding 11 of
-// docs/research/2026-12-08-security-review-before-the-first-release.md.
-test("every crate that asks for snow asks for 0.10.3 or later, the version the security review read", () => {
+// snow 0.10.3 is the version the security review read, with the fix of
+// RUSTSEC-2026-0626 (finding 11 of
+// docs/research/2026-12-08-security-review-before-the-first-release.md), and the one
+// the second encryption protocol was measured with: its maintainer has a draft that
+// removes the extension the protocol rests on, so no other version may reach a build
+// unnoticed (ADR 0011, decision 7).
+test("every crate that asks for snow asks for exactly 0.10.3, and the lock holds that version and no other (ADR 0011, decision 7)", () => {
+  const locked = [
+    ...read("Cargo.lock").matchAll(
+      /^\[\[package\]\]\nname = "snow"\nversion = "([^"]+)"$/gm,
+    ),
+  ].map(([, version]) => version);
+  assert.deepEqual(locked, ["0.10.3"], "the versions of snow in Cargo.lock");
+
   const { packages } = JSON.parse(
     run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
   );
@@ -255,25 +265,8 @@ test("every crate that asks for snow asks for 0.10.3 or later, the version the s
       .map(({ req }) => ({ name, req })),
   );
   assert.notEqual(asks.length, 0);
-  const atLeast = (version, lowest) =>
-    version.localeCompare(lowest, "en", { numeric: true }) >= 0;
-  assert.ok(atLeast("0.11.0", "0.10.3") && !atLeast("0.10.1", "0.10.3"));
-  // A requirement's lowest version is its own, a part it leaves out being 0;
-  // anything else, such as a range or a list, is refused for a person to read.
-  const lowestOf = (req) => {
-    const parts = /^(?:\^|~|=|>=)?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(req);
-    return parts
-      ?.slice(1)
-      .map((part) => part ?? "0")
-      .join(".");
-  };
-  assert.equal(lowestOf("^0.11"), "0.11.0");
   for (const { name, req } of asks) {
-    const lowest = lowestOf(req);
-    assert.ok(
-      lowest && atLeast(lowest, "0.10.3"),
-      `${name} asks for snow ${req}`,
-    );
+    assert.equal(req, "=0.10.3", `${name} asks for snow ${req}`);
   }
 });
 

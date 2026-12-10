@@ -780,6 +780,57 @@ fn a_client_makes_a_fresh_key_for_each_session_from_the_cores_random_source() {
     assert_eq!(key(random(1)), key(random(1)));
 }
 
+/// The first message of the channel that an end carried, with its length before it.
+fn first_of(carried: &[u8]) -> Vec<u8> {
+    let length = u16::from_be_bytes([carried[0], carried[1]]);
+    carried[..2 + usize::from(length)].to_vec()
+}
+
+#[test]
+fn a_handshake_takes_its_randomness_from_its_cores_source_and_nowhere_else() {
+    // What each end carried, with sources so seeded: the handshake's message first.
+    let carried_with = |client, agent| {
+        let mut cores = TwoTunnels::of(
+            Core::new(client_role(), Settings::default(), random(client)),
+            Core::new(agent_role(), Settings::default(), random(agent)),
+        );
+        cores.grant();
+        cores.connect();
+        cores.run();
+        assert!(matches!(cores.agent.events[..], [Event::Open { .. }]));
+        [End::Client, End::Agent].map(|end| carried(&cores, end))
+    };
+    let carried = carried_with(1, 2);
+
+    // Sources that repeat themselves repeat all of it.
+    assert_eq!(carried_with(1, 2), carried);
+    // Each end's message of the handshake comes from its own.
+    let [first, answer] = carried.map(|it| first_of(&it));
+    let [same_first, other_answer] = carried_with(1, 5).map(|it| first_of(&it));
+    assert_eq!(same_first, first);
+    assert_ne!(other_answer, answer);
+    let [other_first, _] = carried_with(5, 2).map(|it| first_of(&it));
+    assert_ne!(other_first, first);
+}
+
+#[test]
+fn a_handshakes_messages_are_their_payload_and_what_the_encryption_protocol_adds() {
+    let mut cores = TwoTunnels::new(Settings::default());
+    let grant = broker().sign(&grant(cores.client.tunnel.client_key().unwrap()));
+    cores.grant_with(&grant);
+    cores.connect();
+    cores.run();
+    let events = &cores.client.events;
+    assert!(matches!(events[..], [Event::Open { .. }]), "{events:?}");
+
+    let [first, answer] = [End::Client, End::Agent].map(|end| first_of(&carried(&cores, end)));
+    // Beside its payload, each with its length before it: 96 bytes in the client's message
+    // of Noise_IK_25519_ChaChaPoly_SHA256, and 48 in the agent's answer, which has none (spec
+    // #310, decision 5).
+    assert_eq!(first.len(), 2 + grant.len() + 96);
+    assert_eq!(answer.len(), 2 + 48);
+}
+
 #[test]
 fn no_setting_sends_bytes_unencrypted() {
     // A setting that is added has to be added here.
