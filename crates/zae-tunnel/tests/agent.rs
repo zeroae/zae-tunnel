@@ -2084,7 +2084,7 @@ async fn agent_status_says_what_the_running_agent_serves_as_of_its_last_look() {
     agent
         .until_start(
             "home: serves the services it had, if any, and requires of their encryption what it \
-             did: ",
+             did, or the hybrid key exchange where it had read none: ",
         )
         .await;
     command(&aws, home, &["agent", "set", "--rate-cap", "off"]).await;

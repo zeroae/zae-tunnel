@@ -580,7 +580,7 @@ impl fmt::Display for Event {
             Event::ServicesUnreadable(why) => write!(
                 f,
                 "serves the services it had, if any, and requires of their encryption what it \
-                 did: {why}"
+                 did, or the hybrid key exchange where it had read none: {why}"
             ),
             Event::ServicesRead => f.write_str("its services can be read again"),
             Event::Encryption(Encryption::Hybrid) => f.write_str(

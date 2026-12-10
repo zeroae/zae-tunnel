@@ -178,7 +178,7 @@ async fn a_setting_that_cannot_be_read_is_not_written_over_and_the_last_one_read
     assert!(matches!(told, [Event::ServicesUnreadable(_)]), "{told:?}");
     assert!(
         told[0].to_string().starts_with(
-            "serves the services it had, if any, and requires of their encryption what it did: "
+            "serves the services it had, if any, and requires of their encryption what it did, or the hybrid key exchange where it had read none: "
         ),
         "{}",
         told[0]
@@ -200,4 +200,40 @@ async fn a_setting_that_cannot_be_read_is_not_written_over_and_the_last_one_read
         .await;
     a_device.stop().await;
     assert!(reported(&aws).iter().all(|it| *it == json!([SECOND])));
+}
+
+/// Before it reads a list, an agent requires the hybrid key exchange of its tunnel, and
+/// tells the broker so: it serves nothing either way (#324).
+#[tokio::test]
+async fn an_agent_that_starts_on_a_list_that_cannot_be_read_requires_the_hybrid_key_exchange() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let mut a_device = Device::new();
+    a_device.register(&aws, "home").await;
+    fs::write(file(&a_device, "home"), "{").unwrap();
+
+    a_device.start(&aws);
+
+    until_reported(&aws, json!([SECOND])).await;
+    let hybrid = Event::Encryption(Encryption::Hybrid);
+    a_device.until(&aws, "home", |event| *event == hybrid).await;
+    let told = a_device.events("home");
+    let unreadable = told
+        .iter()
+        .find(|it| matches!(it, Event::ServicesUnreadable(_)));
+    let unreadable = unreadable.expect("it says so").to_string();
+    assert!(
+        unreadable.starts_with(
+            "serves the services it had, if any, and requires of their encryption what it \
+             did, or the hybrid key exchange where it had read none: "
+        ),
+        "{unreadable}"
+    );
+
+    // As a tunnel nobody set has none, which is `any`.
+    fs::remove_file(file(&a_device, "home")).unwrap();
+    until_reported(&aws, json!([SECOND, FIRST])).await;
+    let any = Event::Encryption(Encryption::Any);
+    a_device.until(&aws, "home", |event| *event == any).await;
+    a_device.stop().await;
+    assert_eq!(reported(&aws), [json!([SECOND]), json!([SECOND, FIRST])]);
 }

@@ -73,11 +73,13 @@ const THIS_MACHINE: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 ///
 /// It also says what the tunnel requires of its sessions' encryption: an [`Encryption`],
 /// `any` until [`set_encryption`](OwnList::set_encryption) sets it. Where the list cannot be
-/// read, the last one that could says it, as it says the services.
+/// read, the last one that could says it, as it says the services; before any could, the
+/// tunnel requires the hybrid key exchange, and serves nothing.
 #[derive(Debug)]
 pub struct OwnList {
     folder: PathBuf,
-    /// The last that was read. It gives no plain access after one that could not be.
+    /// The last that was read, or, before any was, no service and the hybrid key exchange.
+    /// It gives no plain access after one that could not be.
     last: Mutex<Kept>,
 }
 
