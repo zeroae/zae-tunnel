@@ -15,7 +15,7 @@ The promise of ADR 0003, that AWS's session service cannot read what a tunnel ca
 
 ## What the owner decided
 
-On 2026-12-09, in the order the questions were put. Each was put as a question and answered by the owner.
+On 2026-12-09, in the order the questions were put. Each was put as a question and answered by the owner. Decisions 3, 4, 5, 6, 8 and 13 are as first made: [the two prototypes changed them](#what-the-two-prototypes-changed) the next day, and ADR 0011 holds the decision as it stands.
 
 1. **The promise extends to a recorder.** ADR 0003's promise is to hold against someone who records a session today and breaks X25519 later, AWS's session service included.
 2. **The handbook does not say so yet.** The architecture page states the limit in the release that ships the second encryption protocol: what today's does not promise against a recorder, and what the new one does. Not in 0.1.1.
@@ -32,6 +32,53 @@ On 2026-12-09, in the order the questions were put. Each was put as a question a
 13. **Old brokers.** Any mix of old and new broker, agent and client still opens a session with today's protocol, unless the tunnel requires the hybrid key exchange. An agent lists the new protocol only once its broker has taken the tunnel's ML-KEM half. Where a tunnel requires it and the broker or the client is too old, the client is told which part to upgrade. The reason is in [the code](#what-the-code-does-today): a 0.1.0 broker would grant a protocol whose key it cannot hand over.
 14. **Today's protocol stays.** No date for removing `Noise_IK_25519_ChaChaPoly_SHA256`, and a new tunnel does not require the hybrid key exchange by default; both looked at again at the written review.
 15. **The order.** The prototype, the owner's reaction to it, the ADR, the spec, its tickets. Whether the grant names the client's larger key in full or by its thumbprint is for the prototype.
+
+## What the two prototypes changed
+
+Both are on the branch `prototype/hybrid-key-exchange`, never merged, each with a `RESULTS.md`: the folder `prototype/hybrid-key-exchange/` for #298 and `prototype/hybrid-forward-secrecy/` for #306. No AWS was involved in either.
+
+**The first (#298) built decision 5,** and it works: `snow` 0.10.3 with 494 lines added and 8 removed completes `Noise_hybridIK_25519+MLKEM768_ChaChaPoly_SHA256` with `clatter` 2.3.0 in both directions, and as the client in headless Chromium. Its handshake messages are 4,168 and 3,424 bytes with a 600-byte payload in the first, against 696 and 48 today. It also found that `clatter`'s RustCrypto ML-KEM does not compile in one dependency graph with `ml-kem` 0.3, that `clatter`'s second message carries an ephemeral ML-KEM key of 1,184 bytes that nothing uses, and that a grant's `cnf` holds one key (RFC 7800), so a client's ML-KEM half would need a claim beside it.
+
+**The owner then asked why it could not follow Noise,** and decided on 2026-12-10 that it should. The handshake of decision 5 is `clatter`'s design. It was chosen for the two things decisions 3 and 4 ask that Noise's own extension, KEM-based Hybrid Forward Secrecy, does not do: the grant in the first message hidden from a recorder, and the agent proven to the client by more than X25519. Both need a static ML-KEM key, and with it a second half of every tunnel's key in the report, the broker's record, the session's answer and the grant. Weighed against that: a recorder who later breaks X25519 learns from a grant who reached which service, and not what was sent; and proving the agent by ML-KEM matters only against someone who breaks X25519 today, who could forge a grant as well (#300).
+
+**The second (#306) measured Noise's extension,** `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`, with every key as it is today:
+
+- It works natively and in headless Chromium, through `snow` 0.10.3 unchanged, with its feature `hfs` and an ML-KEM-768 of RustCrypto's `ml-kem` in a resolver outside `snow`, which draws its randomness from the resolver's source. `snow` takes the protocol's full name with Kyber1024 standing in for the KEM; a copy of `snow` with four lines of parsing added gives the same bytes.
+- Messages, with a 600-byte payload in the first: 1,896 and 1,152 bytes. Random bytes drawn: 96 at the client and 64 at the agent, against 32 each today.
+- What a reader of a recorded session opens, on one session, as a check of the wiring and not a proof:
+
+  | The reader holds                      | Client's key | First payload | Second payload | Transport |
+  | ------------------------------------- | ------------ | ------------- | -------------- | --------- |
+  | Every ML-KEM secret, no X25519 result | no           | no            | no             | no        |
+  | Every X25519 result, no ML-KEM secret | opens        | opens         | no             | no        |
+  | The same reader, of today's protocol  | opens        | opens         | opens          | opens     |
+
+- libp2p's five test vectors for `XXhfs` with ML-KEM-768 reproduce byte for byte, and a handshake of `IKhfs` completed in both roles with a Go implementation, [a personal fork of `flynn/noise`](https://github.com/NLipatov/noise/tree/feat/IKhfs).
+
+| A small client for WebAssembly                        | Raw     | Gzipped |
+| ----------------------------------------------------- | ------- | ------- |
+| Today: unmodified `snow`, today's protocol            | 117,757 | 42,362  |
+| Unmodified `snow`, today's protocol and the `hfs` one | 154,835 | 55,148  |
+| `snow` with four lines added, the same two            | 153,214 | 54,815  |
+| #298: extended `snow`, today's and `clatter`'s hybrid | 161,150 | 57,514  |
+| #298: `clatter` alone, its hybrid only                | 120,642 | 42,137  |
+| #298: unmodified `snow` and `clatter`, both protocols | 213,638 | 71,010  |
+
+**What was read for #306:**
+
+- The extension's specification is revision 1 of 2018-11-17, marked unofficial and unstable. It lists `IKhfs`, and `snow`'s placing of the tokens agrees with it. It names no KEM, so `MLKEM768` is the name other implementations use and not the specification's. Its one claim of security is that a weak KEM does not weaken the protocol.
+- `snow`'s maintainer opened a draft on 2026-12-09 that removes `hfs` and its `Kem` trait, to make way for "a more stable implementation" ([mcginty/snow#226](https://github.com/mcginty/snow/pull/226)); it was open and unmerged on 2026-12-10. His stated direction ([mcginty/snow#223](https://github.com/mcginty/snow/issues/223), 2026-12-03) is pre-shared keys for now and PQNoise once that work settles. That issue says the private briefings are "presumably" about the elliptic curve discrete logarithm problem. An open pull request adds ML-KEM-768 to `hfs` under the name used here ([mcginty/snow#210](https://github.com/mcginty/snow/pull/210)), with its randomness from the system, and libp2p's people say there that four of their implementations complete this handshake with each other.
+- The Trail of Bits review of `snow` read the commit `009411d` of 2023-08-23, and does not say whether `hfs` was in its scope. No finding of it is about the `hfs` handshake.
+- For the core, from reading it and not from building against it: its `Once` hands out one draw and `hfs` needs two at each end; the randomness is drawn, and the agent's handshake built, before the protocol may be known; the buffer of a handshake message is sized for the payload and 96 bytes, where `hfs` needs 1,296 and 1,152; and too few random bytes for the ML-KEM key is a panic, because `snow`'s `generate` returns no error.
+
+**What the owner decided on it,** on 2026-12-10, which ADR 0011 records:
+
+- **Decisions 3 and 4:** the new encryption protocol follows Noise's extension. No key changes, the broker keeps nothing new, the grant in the first message is not hidden from a recorder, and the agent is proven by X25519 as today. A protocol with a static ML-KEM key can be added later, since a grant names its encryption protocol.
+- **Decisions 5 and 6:** `snow` is neither extended nor copied. The core depends on `snow` as published, at exactly 0.10.3 with `hfs`. If `snow` removes `hfs`, the pin stays for as long as this protocol ships; if the pin stops being tenable, `snow`'s source goes into a crate of this workspace then; and whatever `snow` ships next is a third encryption protocol.
+- **Decision 8:** the review's tests are libp2p's vectors reproduced byte for byte and the test of what each reader opens, in place of the tests against `clatter`, which has no `hfs`.
+- **Decision 13:** nothing waits on the broker. A broker of 0.1.0 keeps and matches a protocol's name it does not know, and has no key to hand over that it lacks.
+
+Not done by either prototype: a run inside the real core, the core's own size, any measurement of speed, constant-time behaviour and the clearing of the new secrets, any browser but Chromium. `ml-kem` says of itself that it has never been audited.
 
 ## What the outside statements say, and do not
 
@@ -57,12 +104,12 @@ What follows from it: if the unnamed weakness is in today's elliptic curves or R
 ## The libraries
 
 - **`snow` 0.10.3** is about 4,000 lines, its handshake's state machine 582 (`handshakestate.rs`). It has a `Kem` trait and a resolver for one, behind the feature `hfs`, which adds a KEM to the ephemeral keys alone (the tokens `e1` and `ekem1`), and whose list of KEMs is a closed enum of Kyber1024, through `pqcrypto-kyber`. It has no token for a static KEM key, which decision 4 needs. Whether `hfs` builds for WebAssembly was not checked.
-- **`clatter` 2.3.0** (2026-08-30) says of itself: pure Rust, `no_std`, after the PQNoise paper, with ML-KEM-512, 768 and 1024 through RustCrypto's `ml-kem`, and "has not received any formal audit". Its `HybridHandshake` joins the DH and the KEM operations of a pattern in the same messages, and its README specifies them and their names. Its size for WebAssembly has not been measured.
+- **`clatter` 2.3.0** (2026-08-30) says of itself: pure Rust, `no_std`, after the PQNoise paper, with ML-KEM-512, 768 and 1024 through RustCrypto's `ml-kem`, and "has not received any formal audit". Its `HybridHandshake` joins the DH and the KEM operations of a pattern in the same messages, and its README specifies them and their names. Its size for WebAssembly was measured for #298, [above](#what-the-two-prototypes-changed).
 - **PQNoise** (Angel, Dowling, Hülsing, Schwabe, Weber, CCS 2022, [eprint 2022/539](https://eprint.iacr.org/2022/539)) proves its patterns confidential and authentic in a model of its own. The Noise project's own extension, [KEM-based Hybrid Forward Secrecy](https://github.com/noiseprotocol/noise_hfs_spec), is what `snow`'s `hfs` follows, and has no release. No newer revision of Noise or IETF draft for a post-quantum Noise was found.
 - **A patch is no way to ship it.** Every crate of `crates/` goes to crates.io (`Cargo.toml:19-21`), and a published crate takes no patched or git dependency. Hence decision 6.
 - **`clatter` was never weighed against `snow`.** The fact-finding of #27 compared TLS through `rustls` with Noise through `snow`, the only Noise library it tried, and nothing then asked for a post-quantum handshake.
 
-**`snow` has been audited.** Its README cites a [security review by Trail of Bits](https://github.com/trailofbits/publications/blob/bf5f47b1b4a53560e36b81655142329751230883/reviews/2024-03-agilebits-snow-securityreview.pdf) of March 2024. ADR 0003's consequences, `docs/architecture.md:55` and the security review of #92 say it has had no formal audit. What that review covered was not read here.
+**`snow` has been audited.** Its README cites a [security review by Trail of Bits](https://github.com/trailofbits/publications/blob/bf5f47b1b4a53560e36b81655142329751230883/reviews/2024-03-agilebits-snow-securityreview.pdf) of March 2024. ADR 0003's consequences, `docs/architecture.md:55` and the security review of #92 say it has had no formal audit. What it covered was read for #306, [above](#what-the-two-prototypes-changed).
 
 ## TLS, for the later issue
 
