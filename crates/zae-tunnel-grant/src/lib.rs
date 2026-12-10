@@ -36,14 +36,35 @@ pub struct Grant {
     pub expires: u64,
 }
 
-/// What encrypts a session.
+/// What encrypts a session: its encryption protocol (ADR 0011), by the name that is hashed
+/// into its handshake.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Protocol {
     #[serde(rename = "Noise_IK_25519_ChaChaPoly_SHA256")]
     NoiseIk,
+    /// The same, with Noise's extension for hybrid forward secrecy and ML-KEM-768: a
+    /// hybrid key exchange.
+    #[serde(rename = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256")]
+    NoiseIkHfs,
     /// One that this version does not know.
     #[serde(untagged)]
     Unknown(String),
+}
+
+impl Protocol {
+    /// Its name, as a grant names it.
+    pub fn name(&self) -> &str {
+        match self {
+            Protocol::NoiseIk => "Noise_IK_25519_ChaChaPoly_SHA256",
+            Protocol::NoiseIkHfs => "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            Protocol::Unknown(name) => name,
+        }
+    }
+
+    /// Whether its key exchange is a hybrid key exchange, as far as this version knows.
+    pub fn is_hybrid(&self) -> bool {
+        matches!(self, Protocol::NoiseIkHfs)
+    }
 }
 
 /// Why an agent refuses a client that the broker vouched for (ADR 0004, decision 8).

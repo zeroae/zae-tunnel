@@ -4,7 +4,7 @@ What crosses between the agent and AWS's services, and between it and the broker
 
 These are of a live run on 2026-12-03, reporting the version 3.3.5828.0, but for `deregister.jsonl`, which is of a live run on 2026-12-04, and `key-changed.jsonl` and `key-not-taken.jsonl`, which are of a live run on 2026-12-05, US Eastern (00:06Z to 00:09Z on 2026-12-06; the last section). To replace them, run it again as below.
 
-`report.jsonl` was edited by hand on 2026-12-06, in #149: its request's `mappings` is `services`, as the agent now sends it, and nothing else of it changed.
+`report.jsonl` was edited by hand on 2026-12-06, in #149: its request's `mappings` is `services`, as the agent now sends it, and nothing else of it changed. It was edited by hand again on 2026-12-10, in #315: its request's `protocols` names the second encryption protocol after the first, as the agent now reports them, and nothing else of it changed. It was edited by hand once more on 2026-12-10, in #320: its `protocols` names the second encryption protocol first and the first second, as the agent reports them since the written review, and nothing else of it changed.
 
 | File                  | What crossed                                                                                                                                                                                                                                                                                |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

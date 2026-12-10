@@ -3,7 +3,7 @@
 // browser's does, as far as its interface says.
 
 import { Carrier } from "./carry.js";
-import { Socket } from "./core.js";
+import { type Encryption, Socket } from "./core.js";
 import type { DriverStream } from "./driver.js";
 
 const CONNECTING = 0;
@@ -77,6 +77,10 @@ export class TunnelWebSocket extends EventTarget {
 
   #state = CONNECTING;
   #protocol = "";
+  /** How its session is encrypted, from its `open` event. */
+  #encryption: Encryption | null = null;
+  /** Its stream, once there is one, which says how its session is encrypted. */
+  #stream: DriverStream | undefined;
   #socket: Socket | undefined;
   #carrier: Carrier | undefined;
   /** What the app sent that the WebSocket has not taken, and its bytes. */
@@ -130,6 +134,15 @@ export class TunnelWebSocket extends EventTarget {
     return this.#protocol;
   }
 
+  /**
+   * How its session is encrypted, from its `open` event: the encryption protocol's name,
+   * and whether it has a hybrid key exchange. `null` before. A client has no setting
+   * that requires one, so a page that needs it reads this before it sends anything.
+   */
+  get encryption(): Encryption | null {
+    return this.#encryption;
+  }
+
   /** The bytes of messages sent that have not gone out. */
   get bufferedAmount(): number {
     return this.#queued + this.#dropped + (this.#socket?.buffered() ?? 0);
@@ -162,6 +175,7 @@ export class TunnelWebSocket extends EventTarget {
       return socket.free();
     }
     this.#socket = socket;
+    this.#stream = stream;
     this.#carrier = new Carrier(stream, socket, {
       fill: () => this.#fill(),
       take: () => this.#take(),
@@ -273,6 +287,7 @@ export class TunnelWebSocket extends EventTarget {
         const protocol = event.open.protocol ?? "";
         this.#later(() => {
           this.#protocol = protocol;
+          this.#encryption = this.#stream?.encryption ?? null;
           if (this.#state === CONNECTING) this.#state = OPEN;
           return new Event("open");
         });

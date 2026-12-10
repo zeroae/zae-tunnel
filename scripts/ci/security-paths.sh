@@ -46,6 +46,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # each grant, checks that the client holds the grant's key, and checks the service each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
 # broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
+# What a device requires of a tunnel's encryption (ADR 0011, decision 9): the command that
+# sets it, the list that keeps it, what it means, the look that takes it up, and the
+# server that tells each session's core.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience. The
 # command line's name module chooses whose sign-in a tunnel's name goes to, by the
 # addresses that brokers say are theirs; a sign-in, and the agent of a device, keep one
@@ -83,6 +86,11 @@ grants            crates/zae-tunnel-core/src/tunnel/reserved.rs
 grants            crates/zae-tunnel-core/src/tunnel/streams.rs
 grants            crates/zae-tunnel-core/Cargo.toml
 grants            crates/zae-tunnel-agent/src/remote.rs
+grants            crates/zae-tunnel/src/encryption.rs
+grants            crates/zae-tunnel-agent/src/services.rs
+grants            crates/zae-tunnel-agent/src/encryption.rs
+grants            crates/zae-tunnel-agent/src/agent.rs
+grants            crates/zae-tunnel-agent/src/server.rs
 
 sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts

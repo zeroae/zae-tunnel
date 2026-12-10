@@ -131,6 +131,7 @@ impl Kept {
         Some(Using {
             session,
             kept: self.clone(),
+            first: state.used == 1,
         })
     }
 
@@ -183,6 +184,8 @@ pub(crate) struct Using {
     /// A client that is made meanwhile shares it.
     pub(crate) session: Arc<Session>,
     kept: Arc<Kept>,
+    /// It is the client's first of the session.
+    pub(crate) first: bool,
 }
 
 impl fmt::Debug for Using {

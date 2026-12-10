@@ -2,6 +2,7 @@
 // (crates/zae-tunnel-client/src/connect.rs).
 
 import { Duplex } from "node:stream";
+import type { Encryption } from "./core.js";
 import type { DriverStream } from "./driver.js";
 
 /**
@@ -40,6 +41,15 @@ export class TunnelStream extends Duplex {
         done(over);
       }
     }
+  }
+
+  /**
+   * How its session is encrypted: the encryption protocol's name, and whether it has a
+   * hybrid key exchange. A client has no setting that requires one, so a program that
+   * needs it reads this before it writes anything.
+   */
+  get encryption(): Encryption {
+    return this.#stream.encryption as Encryption;
   }
 
   override _read(): void {

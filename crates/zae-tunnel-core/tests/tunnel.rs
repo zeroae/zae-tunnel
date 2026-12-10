@@ -10,8 +10,8 @@ use sha2::{Digest, Sha256};
 use two_cores::{
     End, Random, payload, random, read, stream, time,
     tunnel::{
-        Broker, Core, EXPIRES, RawClient, START, TwoTunnels, agent_role, broker, client_role,
-        first_message, framed, grant, raw_grant, tunnel_key,
+        Broker, Core, EXPIRES, RawClient, START, TwoTunnels, agent_accepting, agent_role, broker,
+        client_role, first_message, framed, grant, raw_grant, tunnel_key,
     },
 };
 use zae_tunnel_core::{
@@ -42,6 +42,113 @@ fn two_cores_carry_bytes_that_the_session_layer_holds_only_as_ciphertext() {
     assert!(!cores.appears(request));
     assert!(!cores.appears(response));
     assert!(!cores.appears(b"eyJ"), "the grant itself");
+}
+
+#[test]
+fn two_cores_open_a_session_with_the_hybrid_key_exchange_and_carry_streams_both_ways() {
+    let mut cores = TwoTunnels::new(Settings::default());
+    cores.grant_of(Protocol::NoiseIkHfs);
+    cores.connect();
+    cores.run();
+    for core in [&cores.client, &cores.agent] {
+        assert!(
+            matches!(core.events[..], [Event::Open { .. }]),
+            "{:?}",
+            core.events
+        );
+    }
+
+    let [request, response] = [payload(100_000), payload(70_000)];
+    cores.write_all(End::Client, &request);
+    cores.write_all(End::Agent, &response);
+    assert_eq!(cores.agent.bytes(), request);
+    assert_eq!(cores.client.bytes(), response);
+    assert!(!cores.appears(&request[..64]));
+    assert!(!cores.appears(&response[..64]));
+}
+
+/// Two cores whose agent's tunnel accepts these encryption protocols, in this order, and
+/// whose client has a grant for that one.
+fn accepting(protocols: &[Protocol], protocol: Protocol) -> TwoTunnels {
+    let mut cores = TwoTunnels::of(
+        Core::new(client_role(), Settings::default(), random(1)),
+        Core::new(agent_accepting(protocols), Settings::default(), random(2)),
+    );
+    cores.grant_of(protocol);
+    cores.connect();
+    cores.run();
+    cores
+}
+
+#[test]
+fn an_agent_that_accepts_both_protocols_goes_on_with_whichever_a_clients_first_message_is_in() {
+    let both = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
+    let other_way = [Protocol::NoiseIkHfs, Protocol::NoiseIk];
+    for accepts in [both, other_way] {
+        // What the agent's answer holds beside its empty payload says which it answered in.
+        for (protocol, answer) in [(Protocol::NoiseIk, 48), (Protocol::NoiseIkHfs, 1152)] {
+            let mut cores = accepting(&accepts, protocol.clone());
+            let case = format!("{protocol:?}, of {accepts:?}");
+            for core in [&cores.client, &cores.agent] {
+                assert!(matches!(core.events[..], [Event::Open { .. }]), "{case}");
+            }
+            assert_eq!(
+                first_of(&carried(&cores, End::Agent)).len(),
+                2 + answer,
+                "{case}"
+            );
+
+            cores.write_all(End::Client, b"a request");
+            cores.write_all(End::Agent, b"its answer");
+            assert_eq!(cores.agent.bytes(), b"a request", "{case}");
+            assert_eq!(cores.client.bytes(), b"its answer", "{case}");
+        }
+    }
+}
+
+#[test]
+fn an_agent_that_accepts_the_second_protocol_alone_closes_silently_on_a_message_of_the_first() {
+    let cores = accepting(&[Protocol::NoiseIkHfs], Protocol::NoiseIk);
+    assert_silent_close(&cores, Stranger::FirstMessage);
+
+    let cores = accepting(&[Protocol::NoiseIkHfs], Protocol::NoiseIkHfs);
+    assert!(matches!(cores.agent.events[..], [Event::Open { .. }]));
+}
+
+/// As after a person at its device required the hybrid key exchange (ADR 0011, decision 9).
+#[test]
+fn an_agent_told_that_its_tunnel_accepts_the_second_protocol_alone_ends_a_session_of_the_first() {
+    let both = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
+    let second = || Input::Protocols(vec![Protocol::NoiseIkHfs]);
+
+    let mut first = accepting(&both, Protocol::NoiseIk);
+    first.write_all(End::Client, b"a request");
+    first.agent.events.clear();
+    first.agent.handle(first.now, second());
+    assert_eq!(first.agent.events, [Event::Ended(Error::NotAccepted)]);
+    assert_eq!(first.write(End::Agent, b"its answer"), 0);
+    first.run();
+    assert_eq!(first.client.bytes(), b"");
+
+    let mut kept = accepting(&both, Protocol::NoiseIkHfs);
+    kept.agent.events.clear();
+    kept.agent.handle(kept.now, second());
+    assert_eq!(kept.agent.events, []);
+    kept.write_all(End::Client, b"a request");
+    kept.write_all(End::Agent, b"its answer");
+    assert_eq!(kept.agent.bytes(), b"a request");
+    assert_eq!(kept.client.bytes(), b"its answer");
+
+    // Before a client's first message, the core reads it with the protocols it has now.
+    let mut listening = TwoTunnels::of(
+        Core::new(client_role(), Settings::default(), random(1)),
+        Core::new(agent_accepting(&both), Settings::default(), random(2)),
+    );
+    listening.agent.handle(listening.now, second());
+    listening.grant_of(Protocol::NoiseIk);
+    listening.connect();
+    listening.run();
+    assert_silent_close(&listening, Stranger::FirstMessage);
 }
 
 fn message_size(size: u16) -> Settings {
@@ -410,9 +517,17 @@ fn assert_over(core: &mut Core, now: u64) {
 /// What came of a client that shows a good grant as it runs out, where the agent's
 /// refusal of it is lost.
 fn refusal_lost() -> TwoTunnels {
+    refusal_lost_of(None)
+}
+
+/// As [`refusal_lost`], with a grant for this protocol where one is named.
+fn refusal_lost_of(protocol: Option<Protocol>) -> TwoTunnels {
     let mut cores = TwoTunnels::new(Settings::default());
     cores.now = EXPIRES * 1000;
-    cores.grant();
+    match protocol {
+        Some(protocol) => _ = cores.grant_of(protocol),
+        None => cores.grant(),
+    }
     cores.connect();
     cores.run_over(|end, messages| match end {
         End::Client => messages,
@@ -442,6 +557,25 @@ fn a_refusal_that_is_lost_is_sent_again_before_the_end() {
     let now = cores.now;
     assert_over(&mut cores.agent, now);
     assert_over(&mut cores.client, now);
+}
+
+/// A person who requires the hybrid key exchange while a client of the first protocol is
+/// being refused does not take the refusal's reason from it.
+#[test]
+fn a_refusal_outlives_a_change_of_the_protocols_its_tunnel_accepts() {
+    let refused = [Event::Ended(Error::Refused(Refusal::GrantExpired))];
+    let mut cores = refusal_lost_of(Some(Protocol::NoiseIk));
+    assert_eq!(cores.agent.events, []);
+
+    cores
+        .agent
+        .handle(cores.now, Input::Protocols(vec![Protocol::NoiseIkHfs]));
+    cores.now += 500;
+    cores.agent.poll(cores.now);
+    cores.run();
+
+    assert_eq!(cores.client.events, refused);
+    assert_eq!(cores.agent.events, refused);
 }
 
 #[test]
@@ -612,6 +746,14 @@ fn a_stranger_sees_the_same_whatever_was_wrong() {
             })),
             Stranger::AnotherTunnel,
         ),
+        // A first message of the first protocol, with a grant for the second.
+        (
+            raw_first(&broker().sign(&Grant {
+                protocol: Protocol::NoiseIkHfs,
+                ..raw_grant()
+            })),
+            Stranger::AnotherProtocol,
+        ),
     ];
     for (first, why) in first_messages {
         let mut raw = RawClient::open();
@@ -778,6 +920,105 @@ fn a_client_makes_a_fresh_key_for_each_session_from_the_cores_random_source() {
 
     // All of it comes from there: a source that repeats itself repeats the key.
     assert_eq!(key(random(1)), key(random(1)));
+}
+
+/// The first message of the channel that an end carried, with its length before it.
+fn first_of(carried: &[u8]) -> Vec<u8> {
+    let length = u16::from_be_bytes([carried[0], carried[1]]);
+    carried[..2 + usize::from(length)].to_vec()
+}
+
+#[test]
+fn a_handshake_takes_its_randomness_from_its_cores_source_and_nowhere_else() {
+    for protocol in [Protocol::NoiseIk, Protocol::NoiseIkHfs] {
+        // What each end carried, with sources so seeded: the handshake's message first.
+        let carried_with = |client, agent| {
+            let mut cores = TwoTunnels::of(
+                Core::new(client_role(), Settings::default(), random(client)),
+                Core::new(agent_role(), Settings::default(), random(agent)),
+            );
+            cores.grant_of(protocol.clone());
+            cores.connect();
+            cores.run();
+            assert!(matches!(cores.agent.events[..], [Event::Open { .. }]));
+            [End::Client, End::Agent].map(|end| carried(&cores, end))
+        };
+        let carried = carried_with(1, 2);
+
+        // Sources that repeat themselves repeat all of it.
+        assert_eq!(carried_with(1, 2), carried, "{protocol:?}");
+        // Each end's message of the handshake comes from its own.
+        let [first, answer] = carried.map(|it| first_of(&it));
+        let [same_first, other_answer] = carried_with(1, 5).map(|it| first_of(&it));
+        assert_eq!(same_first, first, "{protocol:?}");
+        assert_ne!(other_answer, answer, "{protocol:?}");
+        let [other_first, _] = carried_with(5, 2).map(|it| first_of(&it));
+        assert_ne!(other_first, first, "{protocol:?}");
+    }
+}
+
+/// A source of randomness, and how many bytes each draw from it took.
+fn noted(seed: u64) -> (Random, Rc<RefCell<Vec<usize>>>) {
+    let draws = Rc::new(RefCell::new(Vec::new()));
+    let (mut source, noted) = (random(seed), draws.clone());
+    let random: Random = Box::new(move |bytes: &mut [u8]| {
+        noted.borrow_mut().push(bytes.len());
+        source(bytes);
+    });
+    (random, draws)
+}
+
+#[test]
+fn a_handshake_draws_once_at_each_end_what_its_encryption_protocol_takes() {
+    // At the client and at the agent: an ephemeral key each, and in the second protocol the
+    // seed of the client's ML-KEM key and what the agent's encapsulation takes (spec #310,
+    // decision 4).
+    for (protocol, client, agent) in [(Protocol::NoiseIk, 32, 32), (Protocol::NoiseIkHfs, 96, 64)] {
+        let (client_source, client_draws) = noted(1);
+        let (agent_source, agent_draws) = noted(2);
+        let mut cores = TwoTunnels::of(
+            Core::new(client_role(), Settings::default(), client_source),
+            Core::new(agent_role(), Settings::default(), agent_source),
+        );
+        // Neither end has drawn for a handshake before its protocol is known, though the
+        // session is open.
+        cores.connect();
+        cores.run();
+        let [client_before, agent_before] = [&client_draws, &agent_draws].map(|it| it.take());
+
+        cores.grant_of(protocol.clone());
+        cores.run();
+        assert!(matches!(cores.agent.events[..], [Event::Open { .. }]));
+        // Beside that, the session layer draws 16 bytes for the id of each message, and the
+        // client 32 for its key as its core is made.
+        let others = |count: &usize| *count != 16;
+        let drawn = |draws: Vec<usize>| draws.into_iter().filter(others).collect::<Vec<_>>();
+        assert_eq!(drawn(client_before), [32], "{protocol:?}");
+        assert_eq!(drawn(agent_before), [0; 0], "{protocol:?}");
+        assert_eq!(drawn(client_draws.take()), [client], "{protocol:?}");
+        assert_eq!(drawn(agent_draws.take()), [agent], "{protocol:?}");
+    }
+}
+
+#[test]
+fn a_handshakes_messages_are_their_payload_and_what_the_encryption_protocol_adds() {
+    // Beside its payload, each with its length before it: in the client's message, and in
+    // the agent's answer, which has none (spec #310, decision 5).
+    for (protocol, first_beside, answer_beside) in [
+        (Protocol::NoiseIk, 96, 48),
+        (Protocol::NoiseIkHfs, 1296, 1152),
+    ] {
+        let mut cores = TwoTunnels::new(Settings::default());
+        let grant = cores.grant_of(protocol.clone());
+        cores.connect();
+        cores.run();
+        let events = &cores.client.events;
+        assert!(matches!(events[..], [Event::Open { .. }]), "{events:?}");
+
+        let [first, answer] = [End::Client, End::Agent].map(|end| first_of(&carried(&cores, end)));
+        assert_eq!(first.len(), 2 + grant.len() + first_beside, "{protocol:?}");
+        assert_eq!(answer.len(), 2 + answer_beside, "{protocol:?}");
+    }
 }
 
 #[test]

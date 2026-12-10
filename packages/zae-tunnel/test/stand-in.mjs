@@ -80,6 +80,19 @@ export class Deployment {
   grantHolds = 3600;
   /** The service that its grants are for, if it is not the one that is asked for. */
   grants = null;
+  /**
+   * The encryption protocols that the tunnel's agent accepts, the one it prefers first: what
+   * it reports, and what each session's core is told. An agent of this release lists the
+   * second first.
+   */
+  protocols = [
+    "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+    "Noise_IK_25519_ChaChaPoly_SHA256",
+  ];
+  /** The protocol that it grants, whatever the tunnel accepts, as a broker that someone else controls may. */
+  grantsProtocol = null;
+  /** The protocol of each session that it started, in order. */
+  granted = [];
   /** What crossed the client's socket, both ways: `[byClient, bytes]`. */
   crossed = [];
   /** The device's services: where each leads. */
@@ -150,15 +163,15 @@ export class Deployment {
     };
   }
 
-  /** A grant for a service, to whoever holds a key. */
-  grant(service, clientKey) {
+  /** A grant for a service, to whoever holds a key, for an encryption protocol. */
+  grant(service, clientKey, protocol = "Noise_IK_25519_ChaChaPoly_SHA256") {
     const header = { alg: "ES256", kid: "key-1" };
     const claims = {
       aud: "tunnel-1",
       service: this.grants ?? service,
       sub: "owner-1",
       cnf: { jwk: clientKey },
-      protocol: "Noise_IK_25519_ChaChaPoly_SHA256",
+      protocol,
       exp: Math.floor(Date.now() / 1000) + this.grantHolds,
     };
     const input = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
@@ -228,20 +241,30 @@ export class Deployment {
       case "/tunnels":
         return answer(200, { tunnels: this.tunnels });
       case "/sessions": {
+        // The first that the tunnel accepts of those that the client offers, as a broker
+        // takes it (`start` in crates/zae-tunnel-broker/src/sessions.rs).
+        const offered = body.protocols ?? [];
+        const protocol =
+          this.grantsProtocol ??
+          this.protocols.find((each) => offered.includes(each));
+        if (protocol === undefined) {
+          return answer(409, { error: "protocol_unsupported", message: "why" });
+        }
+        this.granted.push(protocol);
         const session = `session-${this.asked["/sessions"].length}`;
-        this.#clients.set(session, { person, key: body.client_key });
+        this.#clients.set(session, { person, key: body.client_key, protocol });
         return answer(201, {
           session,
           stream_url: this.stream(session),
           token: `the-token-of-${session}`,
-          grant: this.grant(body.service, body.client_key),
+          grant: this.grant(body.service, body.client_key, protocol),
           tunnel_key: tunnelKey(),
         });
       }
       case "/grants": {
         if (!known()) return noSuchSession();
-        const { key } = this.#clients.get(body.session);
-        return answer(201, { grant: this.grant(body.service, key) });
+        const { key, protocol } = this.#clients.get(body.session);
+        return answer(201, { grant: this.grant(body.service, key, protocol) });
       }
       case "/resume":
         if (!known() || this.over.has(body.session)) {
@@ -409,6 +432,7 @@ export class Deployment {
       key: base64url(KEY),
       grant_keys: this.keys,
       services: [...this.services.keys()],
+      protocols: this.protocols,
     });
     const waiting = [];
     let wanted = false;

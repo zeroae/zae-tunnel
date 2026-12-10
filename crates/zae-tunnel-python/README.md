@@ -43,6 +43,8 @@ if not await echoed(reader, writer):
     raise RuntimeError("what came back through the stream is not what was sent")
 ```
 
+The writer says how the stream's session is encrypted: `writer.get_extra_info("encryption")` is a `zae_tunnel.Encryption`, whose `protocol` is the encryption protocol's name and whose `hybrid` says whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it writes anything.
+
 ## Read on
 
 - [Write a client](https://zeroae.github.io/zae-tunnel/client/): signing in, connecting and listening, in Python beside the other clients.

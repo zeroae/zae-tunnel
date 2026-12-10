@@ -3,6 +3,7 @@
 //! there is no AWS, and nothing that acts as its session service.
 
 mod asked;
+mod encryption;
 mod ends;
 mod plain;
 mod recovery;
@@ -27,7 +28,7 @@ use tokio::{
 };
 use zae_tunnel_agent::{Configuration, Event, Settings};
 use zae_tunnel_client::{AccessToken, Client, Error, ListenOptions, Listener, Refusal};
-use zae_tunnel_core::{session::Received, tunnel};
+use zae_tunnel_core::{grant::Protocol, session::Received, tunnel};
 use zae_tunnel_native::driver::{Happened, StreamError};
 use zae_tunnel_rust_example::{Cut, Listening, Shown, Transferred, cut, hold, show, transfer};
 
@@ -252,7 +253,10 @@ async fn no_session_is_started_before_a_program_connects() {
         "tunnel": "home",
         "service": "echo",
         "client_key": keys.iter().next(),
-        "protocols": ["Noise_IK_25519_ChaChaPoly_SHA256"],
+        "protocols": [
+            "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            "Noise_IK_25519_ChaChaPoly_SHA256",
+        ],
     });
     assert_eq!(asked, [expected]);
 }
@@ -1094,6 +1098,51 @@ async fn refused_at_a_shared_start(
     let further = ends.state().further.clone();
     let further: Vec<_> = further.iter().map(|it| &it["service"]).collect();
     assert_eq!(further, granted);
+}
+
+#[tokio::test]
+async fn a_session_says_the_encryption_protocol_that_its_tunnels_agent_prefers() {
+    let (first, second) = (Protocol::NoiseIk, Protocol::NoiseIkHfs);
+    for (reported, name, hybrid) in [
+        ([&first, &second], "Noise_IK_25519_ChaChaPoly_SHA256", false),
+        (
+            [&second, &first],
+            "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            true,
+        ),
+    ] {
+        let ends = Ends::start().await;
+        ends.add_app_service("echo").await;
+        ends.state().reported = reported.map(Clone::clone).to_vec();
+
+        let mut stream = ends.client.connect("home", "echo").await.unwrap();
+        stream.write_all(b"hello").await.unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.unwrap();
+
+        assert_eq!(&answer, b"hello");
+        let encryption = stream.encryption();
+        assert_eq!(encryption.protocol(), name);
+        assert_eq!(encryption.is_hybrid(), hybrid);
+    }
+}
+
+#[tokio::test]
+async fn a_client_that_shares_no_encryption_protocol_with_a_tunnel_is_told_to_update_itself() {
+    let ends = Ends::start().await;
+    ends.add_app_service("echo").await;
+    // One of a later release's, which this client does not have.
+    let later = "Noise_XXhfs_25519+MLKEM1024_ChaChaPoly_SHA256";
+    ends.state().reported = vec![Protocol::Unknown(later.into())];
+
+    let error = ends.client.connect("home", "echo").await.unwrap_err();
+
+    assert_eq!(error, Error::Refused(Refusal::ProtocolUnsupported));
+    assert_eq!(
+        error.to_string(),
+        "refused: protocol unsupported: the tunnel requires an encryption protocol that this \
+         client does not have: update this client"
+    );
 }
 
 #[tokio::test]

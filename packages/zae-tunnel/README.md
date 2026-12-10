@@ -38,7 +38,9 @@ const client = new Client(broker, keptSignIn(broker));
 const stream = await client.connect(tunnel, service);
 ```
 
-and a program closes the client, and its session, when it is done:
+The stream's `encryption` says how its session is encrypted: `protocol`, the encryption protocol's name, and `hybrid`, whether it has a hybrid key exchange. A page's `WebSocket` stand-in has the same `encryption` once it is open. A client has no setting that requires a hybrid key exchange, so a program that needs one reads it before it writes anything.
+
+A program closes the client, and its session, when it is done:
 
 ```js title="examples/node/main.mjs"
 } finally {

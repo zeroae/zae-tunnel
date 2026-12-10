@@ -32,7 +32,9 @@ use tokio::{
     time::{sleep, timeout},
 };
 use tokio_tungstenite::tungstenite::handshake::server;
-use zae_tunnel_agent::{Event, OwnList, Registration, Remote, Server, Settings, Started, Tunnels};
+use zae_tunnel_agent::{
+    Encryption, Event, OwnList, Registration, Remote, Server, Settings, Started, Tunnels,
+};
 use zae_tunnel_client::{AccessToken, Client};
 use zae_tunnel_core::{
     grant::{Grant, GrantKey, Protocol, PublicKey, signed},
@@ -58,6 +60,8 @@ pub struct Ends {
     /// The device's list of services.
     list: Arc<OwnList>,
     services: watch::Sender<Option<Services>>,
+    /// What the agent is told that the tunnel requires of its sessions' encryption.
+    encryption: watch::Sender<Encryption>,
     broker: Broker,
     _home: TempDir,
 }
@@ -98,8 +102,22 @@ pub struct Inner {
     pub gives_no_more: bool,
     /// The services of the tunnel, as the device last told them, which it lists.
     listed: Value,
-    /// Whose each session is, and the key of its client.
-    clients: HashMap<String, (String, PublicKey)>,
+    /// Whose each session is, the key of its client and its encryption protocol.
+    clients: HashMap<String, (String, PublicKey, Protocol)>,
+    /// The encryption protocols that the tunnel's agent reported, the best first, of which
+    /// a session gets the first that its client offers, as the broker chooses
+    /// (`crates/zae-tunnel-broker/src/sessions.rs`): all that it is told of what the tunnel
+    /// requires of them, which `Ends::require` sets as the agent's report does. Set by
+    /// itself, the agent's core accepts each of the core's, whatever this says.
+    pub reported: Vec<Protocol>,
+    /// What every client offers from now on, in place of what it does, as a client of an
+    /// earlier release offers the first protocol alone.
+    pub offers: Option<Vec<Protocol>>,
+    /// The protocol that it grants from now on, whatever the tunnel accepts, as a broker
+    /// that someone else controls may.
+    pub grants_protocol: Option<Protocol>,
+    /// The protocol of each session that it started, in order.
+    pub granted: Vec<Protocol>,
     /// How long a grant holds, from now.
     pub grant_holds: i64,
     /// The service that its grants are for, if it is not the one that is asked for.
@@ -213,6 +231,10 @@ impl Ends {
             refusals: HashMap::new(),
             gives_no_more: false,
             listed: json!([]),
+            reported: Encryption::Any.protocols(),
+            offers: None,
+            grants_protocol: None,
+            granted: Vec::new(),
             clients: HashMap::new(),
             grant_holds: 3600,
             grants: None,
@@ -246,6 +268,7 @@ impl Ends {
             encryption_key: BASE64_STANDARD.encode(KEY),
         };
         let (services, changes) = watch::channel(None);
+        let (encryption, required) = watch::channel(Encryption::Any);
         broker.state().device = Some((list.clone(), services.clone()));
         let told = broker.clone();
         let report = Arc::new(move |_: &str, event: &Event| {
@@ -259,6 +282,7 @@ impl Ends {
             report,
             list.clone(),
             changes,
+            required,
         );
         let server = Arc::new(server.unwrap());
         broker.serve_streams(server.clone()).await;
@@ -268,6 +292,7 @@ impl Ends {
             app: TestApp::start(Ports::default()).await.unwrap(),
             list,
             services,
+            encryption,
             broker,
             _home: home,
         }
@@ -327,6 +352,15 @@ impl Ends {
         self.list.set_plain(&name.parse().unwrap(), on).unwrap();
     }
 
+    /// Requires this of the tunnel's sessions' encryption, as a command at the device does,
+    /// and tells the agent and the broker, as the agent's next look and report do.
+    pub fn require(&self, encryption: Encryption) {
+        self.list.set_encryption(encryption).unwrap();
+        let now = self.list.read_encryption().unwrap();
+        self.encryption.send_replace(now);
+        self.state().reported = now.protocols();
+    }
+
     /// What the agent's look at the list tells.
     pub fn tell(&self) {
         let services = self.list.read().unwrap();
@@ -361,7 +395,8 @@ impl Ends {
         let role = Role::Client { version };
         let (link, driver) = driver::session(role, Default::default());
         if let Some(service) = grant {
-            let grant = &self.state().grant(service, link.client_key().unwrap());
+            let client_key = link.client_key().unwrap();
+            let grant = &self.state().grant(service, client_key, &Protocol::NoiseIk);
             let tunnel_key = SecretKey::new(KEY).public();
             driver.handle(Input::Grant { grant, tunnel_key });
         }
@@ -463,15 +498,16 @@ fn client(url: &str) -> Client {
 }
 
 impl Inner {
-    /// A grant for a service, to whoever holds a key.
-    pub fn grant(&self, service: &str, client_key: PublicKey) -> String {
+    /// A grant for a service, to whoever holds a key, for a session of an encryption
+    /// protocol.
+    pub fn grant(&self, service: &str, client_key: PublicKey, protocol: &Protocol) -> String {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let grant = Grant {
             tunnel: "tunnel-1".into(),
             service: self.grants.as_deref().unwrap_or(service).into(),
             owner: "owner-1".into(),
             client_key,
-            protocol: Protocol::NoiseIk,
+            protocol: protocol.clone(),
             expires: now.as_secs().saturating_add_signed(self.grant_holds),
         };
         let input = grant.signing_input(&key_id(self.signs_with));
@@ -761,17 +797,17 @@ async fn further(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
         Ok(asked) => asked,
         Err(refusal) => return refusal,
     };
-    let (owner, client_key) = &state.clients[asked["session"].as_str().unwrap()];
+    let (owner, client_key, protocol) = &state.clients[asked["session"].as_str().unwrap()];
     if *owner != person {
         let refusal = json!({"error": "no_such_session", "message": "why"});
         return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
     }
-    let client_key = *client_key;
+    let (client_key, protocol) = (*client_key, protocol.clone());
     if state.gives_no_more {
         let refusal = json!({"error": "no_such_service", "message": "why"});
         return (StatusCode::NOT_FOUND, refusal.to_string()).into_response();
     }
-    let grant = state.grant(asked["service"].as_str().unwrap(), client_key);
+    let grant = state.grant(asked["service"].as_str().unwrap(), client_key, &protocol);
     (StatusCode::CREATED, json!({"grant": grant}).to_string()).into_response()
 }
 
@@ -785,7 +821,7 @@ fn known(
 ) -> Result<String, Response> {
     let (person, asked) = asked(state, path, headers, body)?;
     let session = asked["session"].as_str().unwrap();
-    let owner = state.clients.get(session).map(|(owner, _)| owner);
+    let owner = state.clients.get(session).map(|(owner, ..)| owner);
     let forgotten = state.ended.iter().any(|ended| ended == session);
     if owner == Some(&person) && !forgotten {
         return Ok(session.to_owned());
@@ -840,9 +876,24 @@ async fn session(State(broker): State<Broker>, headers: HeaderMap, body: Bytes) 
         Err(refusal) => return refusal,
     };
     let client_key = serde_json::from_value(asked["client_key"].clone()).unwrap();
-    let grant = state.grant(asked["service"].as_str().unwrap(), client_key);
+    // The first that the tunnel accepts of those that the client offers: the agent's order
+    // decides, as the broker's does.
+    let offered: Vec<Protocol> = match &state.offers {
+        Some(offers) => offers.clone(),
+        None => serde_json::from_value(asked["protocols"].clone()).unwrap(),
+    };
+    let shared = state.reported.iter().find(|it| offered.contains(it));
+    let Some(protocol) = state.grants_protocol.clone().or(shared.cloned()) else {
+        // The broker's own words (`crates/zae-tunnel-broker/src/answer.rs`).
+        let message = "the client and the agent of your tunnel home have no protocol in \
+                       common: update the older one";
+        let refusal = json!({"error": "protocol_unsupported", "message": message});
+        return (StatusCode::CONFLICT, refusal.to_string()).into_response();
+    };
+    state.granted.push(protocol.clone());
+    let grant = state.grant(asked["service"].as_str().unwrap(), client_key, &protocol);
     let session = format!("session-{}", state.asked.len());
-    let client = (person, client_key);
+    let client = (person, client_key, protocol);
     state.clients.insert(session.clone(), client);
     let answer = json!({
         "session": session,
@@ -892,7 +943,8 @@ async fn a_session_that_is_over_is_ended_once_at_its_clients_next_call() {
     };
     let key = SecretKey::new(KEY).public();
     for _ in 0..2 {
-        let asked = json!({"service": "echo", "client_key": key});
+        let protocols = Encryption::Any.protocols();
+        let asked = json!({"service": "echo", "client_key": key, "protocols": protocols});
         assert_eq!(call("/sessions", asked).await, 201);
     }
     let (one, two) = (

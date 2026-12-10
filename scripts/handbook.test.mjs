@@ -1167,3 +1167,87 @@ test("a link to the site that names no page or an anchor its page lacks, or a re
     "README.md: b.svg names no file or folder the tree has",
   ]);
 });
+
+test("no page of the handbook and no entry page calls a session quantum-safe, quantum-proof, quantum-resistant or post-quantum: it says what the hybrid key exchange protects, and of whom (#319)", () => {
+  const files = treeFiles();
+  const said =
+    /\bquantum[- ](safe|proof|resistant|secure)\b|\bpost[- ]quantum\b/i;
+  const found = [...handbookPages(files), ...entryPages(files)].flatMap(
+    (page) =>
+      read(page)
+        .split("\n")
+        .map((line, at) => [page, at + 1, said.exec(line)?.[0]])
+        .filter(([, , words]) => words)
+        .map(([page, line, words]) => `${page}:${line}: ${words}`),
+  );
+  assert.deepEqual(found, []);
+});
+
+test("the architecture page states the limits of ADR 0011, decision 3, names both encryption protocols and what the libraries' audits were, and the home page links there (#319)", () => {
+  const text = (page) => read(page).replace(/\s+/g, " ");
+  const architecture = text("docs/architecture.md");
+  const limits = section(
+    "docs/architecture.md",
+    "What the hybrid key exchange does not protect",
+  );
+  for (const [limit, words] of Object.entries({
+    "X25519 alone against a recorder":
+      /`Noise_IK_25519_ChaChaPoly_SHA256` has no more than X25519 against someone who records it/,
+    "the first message, the client's key and the grant":
+      /still reads the client's first message:\*\* the client's key and the grant\. The grant says who reached which service of which tunnel, and not what was sent/,
+    "who is let in":
+      /Who is let in rests on today's algorithms alone[\s\S]*X25519[\s\S]*ES256/,
+    "the compromised broker": /compromised broker/,
+  })) {
+    assert.match(
+      limits.replace(/\s+/g, " "),
+      words,
+      `the limits lack: ${limit}`,
+    );
+  }
+  assert.match(text("docs/architecture.md"), /ADR 0011\]\([^)]*\), decision 3/);
+
+  for (const name of [
+    "Noise_IK_25519_ChaChaPoly_SHA256",
+    "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+    "zae-tunnel set desk --encryption hybrid",
+  ]) {
+    assert.ok(
+      architecture.includes(name),
+      `the architecture page lacks ${name}`,
+    );
+  }
+  assert.match(architecture, /Trail of Bits, reported in March 2024/);
+  assert.match(
+    architecture,
+    /does not say whether the extension for hybrid forward secrecy/,
+  );
+  assert.match(
+    architecture,
+    /`ml-kem`'s own README says that the implementation has never been independently audited/,
+  );
+  assert.doesNotMatch(architecture, /has had no formal audit/);
+
+  const home = read("docs/index.md");
+  assert.match(
+    home,
+    /\(architecture\.md#what-the-hybrid-key-exchange-does-not-protect\)/,
+  );
+});
+
+test("the architecture page says that a session between two ends of this release has the hybrid key exchange with nothing set, and an older end still gets the first protocol (#320)", () => {
+  const protocols = section(
+    "docs/architecture.md",
+    "Two encryption protocols",
+  ).replace(/\s+/g, " ");
+  assert.match(protocols, /Each agent lists the second protocol first/);
+  assert.match(
+    protocols,
+    /a session between a client and an agent of this release has the hybrid key exchange with nothing set/,
+  );
+  assert.match(
+    protocols,
+    /an end older than 0\.2\.0, which has the first protocol alone, still gets a session of it/,
+  );
+  assert.doesNotMatch(protocols, /lists the first protocol first/);
+});

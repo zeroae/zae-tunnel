@@ -13,17 +13,27 @@ readme = "README.md"
 
 [dependencies]
 bytes = "1"
+# ML-KEM-768 of the second encryption protocol, in the core's resolver (ADR 0011, decision 7).
+# Never `getrandom`: its randomness is the core's. `hazmat` has its encapsulation take
+# bytes the core drew.
+ml-kem = { version = "0.3.7", default-features = false, features = ["alloc", "hazmat", "zeroize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 # Its randomness is the core's, so never `use-getrandom`.
-# 0.10.3 or later: the version the security review read, with the fix of
-# RUSTSEC-2026-0626 (docs/research/2026-12-08-security-review-before-the-first-release.md, finding 11).
-snow = { version = "0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2"] }
+# Exactly 0.10.3: the version the security review read, with the fix of
+# RUSTSEC-2026-0626 (docs/research/2026-12-08-security-review-before-the-first-release.md,
+# finding 11), and the one the second encryption protocol was measured with, whose
+# extension a later version may drop (ADR 0011, decision 7; scripts/repository.test.mjs).
+# Its feature `hfs` and none of its Kyber ones: ML-KEM-768 is the core's own, `ml-kem`.
+snow = { version = "=0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "hfs"] }
 zae-tunnel-grant = { workspace = true }
 
 [dev-dependencies]
+# With hmac and sha2, a test's own reading of a recorded session, apart from snow.
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 data-encoding = { version = "2", default-features = false, features = ["alloc"] }
 futures = { version = "0.3", default-features = false, features = ["std"] }
+hmac = "0.13"
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 yamux = "0.14"

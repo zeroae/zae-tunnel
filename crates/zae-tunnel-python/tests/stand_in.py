@@ -56,6 +56,21 @@ class StandIn:
     def refuse(self, path: str, status: int, answer: dict[str, Any]) -> None:
         self.ask(f"refuse {path} {status} {json.dumps(answer, separators=(',', ':'))}")
 
+    def protocols(self, *names: str) -> None:
+        """The tunnel's agent reports these encryption protocols, the one it prefers first,
+        and a session gets the first that its client offers."""
+        self.ask("protocols " + " ".join(names))
+
+    def require(self, encryption: str) -> None:
+        """Requires ``hybrid`` or ``any`` of the tunnel's sessions, as ``zae-tunnel set
+        --encryption`` does at its device: its agent reports and accepts those protocols."""
+        self.ask(f"require {encryption}")
+
+    def grants(self, protocol: str) -> None:
+        """The broker grants this encryption protocol from now on, whatever the agent
+        reported, as a broker that someone else controls may."""
+        self.ask(f"grants {protocol}")
+
     def stop(self) -> None:
         assert self._process.stdin is not None
         self._process.stdin.close()

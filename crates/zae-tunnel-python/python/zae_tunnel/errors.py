@@ -125,9 +125,16 @@ class NoSuchService(Error):
 class Refused(Error):
     """The tunnel's agent refuses the client, or a stream of its. ``reason`` is one of
     "grant expired", "service unknown", "service not allowed" and "protocol
-    unsupported"."""
+    unsupported". "protocol unsupported", where the client and the tunnel share no
+    encryption protocol, is followed by which end to update; ``refusal`` is the reason's
+    name alone, by which a program tells the refusals apart."""
 
     name = "refused"
+
+    @property
+    def refusal(self) -> str:
+        """The refusal's name, without the words that may follow it."""
+        return self.reason.split(": ", 1)[0]
 
 
 class PortUnavailable(Error):

@@ -12,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
-use zae_tunnel_agent::{Configuration, Serving};
+use zae_tunnel_agent::{Configuration, Encryption, Serving};
 use zae_tunnel_native::files::Draft;
 use zae_tunnel_types::{Services, TunnelId};
 
@@ -46,13 +46,17 @@ struct Kept {
     broker: String,
     name: String,
     services: Services,
+    /// What it requires of its sessions' encryption. An agent of a release before it wrote
+    /// none.
+    #[serde(default)]
+    encryption: Encryption,
 }
 
 /// A tunnel as `agent status` says it.
 struct Tunnel {
     full_name: String,
-    /// Its services, or why they cannot be read.
-    services: Result<Services, String>,
+    /// Its services and what it requires of their encryption, or why they cannot be read.
+    services: Result<(Services, Encryption), String>,
 }
 
 pub fn status() -> Result<String, String> {
@@ -164,10 +168,13 @@ fn registered(folder: &Path) -> Result<Vec<Tunnel>, String> {
         .into_iter()
         .filter_map(|(id, registration)| {
             let registration = registration.ok()?;
-            let services = tunnels.services(&id).read();
+            let list = tunnels.services(&id);
+            let read = list
+                .read()
+                .and_then(|all| Ok((all, list.read_encryption()?)));
             Some(Tunnel {
                 full_name: name::full(&auth::url(&registration.broker), registration.name.as_str()),
-                services: services.map_err(|error| error.to_string()),
+                services: read.map_err(|error| error.to_string()),
             })
         })
         .collect();
@@ -176,17 +183,21 @@ fn registered(folder: &Path) -> Result<Vec<Tunnel>, String> {
 }
 
 impl Tunnel {
-    /// Its name, and its services under it.
+    /// Its name with what it requires of its sessions' encryption, and its services under
+    /// it.
     fn lines(&self) -> Vec<String> {
-        let services = match &self.services {
-            Ok(services) => service::lines(services),
-            Err(why) => vec![format!("  not readable: {why}")],
+        let (named, services) = match &self.services {
+            Ok((services, encryption)) => (
+                format!("  {}  encryption {encryption}", self.full_name),
+                service::lines(services),
+            ),
+            Err(why) => (
+                format!("  {}", self.full_name),
+                vec![format!("  not readable: {why}")],
+            ),
         };
         let services = services.into_iter().map(|line| format!("  {line}"));
-        [format!("  {}", self.full_name)]
-            .into_iter()
-            .chain(services)
-            .collect()
+        [named].into_iter().chain(services).collect()
     }
 }
 
@@ -201,7 +212,7 @@ impl From<Kept> for Tunnel {
     fn from(kept: Kept) -> Tunnel {
         Tunnel {
             full_name: name::full(&auth::url(&kept.broker), &kept.name),
-            services: Ok(kept.services),
+            services: Ok((kept.services, kept.encryption)),
         }
     }
 }
@@ -293,6 +304,7 @@ fn text(now: Serving, listeners: Vec<Listened>) -> Vec<u8> {
                 broker: served.broker,
                 name: served.name.to_string(),
                 services: served.services,
+                encryption: served.encryption,
             })
             .collect(),
     };

@@ -26,7 +26,8 @@ use zae_tunnel_native::{
 use zae_tunnel_types::{LocalTarget, Services};
 
 use crate::{
-    AGENT_VERSION, Error, Event, NotAKey, OwnList, Registration, Remote, Report, Settings,
+    AGENT_VERSION, Encryption, Error, Event, NotAKey, OwnList, Registration, Remote, Report,
+    Settings,
     clock::{Backoff, Moment, wait},
     error::words,
     key::EncryptionKey,
@@ -51,10 +52,11 @@ const LOOK: Duration = Duration::from_secs(60);
 /// What serves a tunnel's sessions, each of which a client started.
 ///
 /// It is where a tunnel is enforced: whoever started a session, its core lets in none
-/// but the holder of a valid grant of the broker's, and its streams lead nowhere but to
-/// the targets of the device's own list. A session with no tunnel layer leads to the one of
-/// them that it names, and only where the device turned [plain access](OwnList#plain-access)
-/// to it on.
+/// but the holder of a valid grant of the broker's, in an encryption protocol that the
+/// tunnel's [`Encryption`] accepts, and its streams lead nowhere but to the targets of the
+/// device's own list. A session whose protocol the tunnel stops accepting ends. A session
+/// with no tunnel layer leads to the one of them that it names, and only where the device
+/// turned [plain access](OwnList#plain-access) to it on.
 pub struct Server {
     name: String,
     pub(crate) instance_id: String,
@@ -67,6 +69,8 @@ pub struct Server {
     pub(crate) list: Arc<OwnList>,
     /// The services that the tunnel has now, as it was told of them.
     services: watch::Receiver<Option<Services>>,
+    /// What it requires of its sessions' encryption now, as it was told of it.
+    pub(crate) encryption: watch::Receiver<Encryption>,
     keys: Mutex<Known>,
     /// Held while the keys are asked for, which is done once for all who wait for them.
     asking: AsyncMutex<()>,
@@ -90,8 +94,8 @@ pub struct Started {
 type Asking<'a> = Pin<Box<dyn Future<Output = Keys> + Send + 'a>>;
 
 impl Server {
-    /// `services` says what changed in the list. `Err` says what of the registration is
-    /// none.
+    /// `services` says what changed in the list, and `encryption` what the tunnel requires of
+    /// its sessions' encryption. `Err` says what of the registration is none.
     pub fn new(
         registration: &Registration,
         remote: Remote,
@@ -99,6 +103,7 @@ impl Server {
         report: Report,
         list: Arc<OwnList>,
         services: watch::Receiver<Option<Services>>,
+        encryption: watch::Receiver<Encryption>,
     ) -> Result<Server, String> {
         let key = EncryptionKey::parse(&registration.encryption_key);
         let broker = Broker::parse(&registration.broker).map_err(|error| error.to_string())?;
@@ -113,6 +118,7 @@ impl Server {
             report,
             list,
             services,
+            encryption,
             keys: Mutex::default(),
             asking: AsyncMutex::default(),
         })
@@ -212,6 +218,8 @@ impl Server {
             key: self.key.secret(),
             grant_keys: self.known().keys.clone(),
             services: self.list.names(),
+            // What the tunnel reports to its broker (tunnel.rs).
+            protocols: self.encryption.borrow().protocols(),
         }
     }
 
@@ -232,6 +240,8 @@ impl Server {
 
         let mut services = self.services.clone();
         let mut listed = true;
+        let mut encryption = self.encryption.clone();
+        let mut required = true;
         let mut asking: Option<Asking<'_>> = None;
         let mut streams = JoinSet::new();
         let mut open = false;
@@ -271,6 +281,11 @@ impl Server {
                     // Who says what they are is gone, and the tunnel is about to stop.
                     listed = changed.is_ok();
                     self.list_anew(&driver, &mut services);
+                }
+                changed = encryption.changed(), if required => {
+                    required = changed.is_ok();
+                    let protocols = encryption.borrow_and_update().protocols();
+                    driver.handle(Input::Protocols(protocols));
                 }
                 Ok(()) = rate_cap.changed() => {
                     driver.handle(Input::RateCap(*rate_cap.borrow_and_update()));

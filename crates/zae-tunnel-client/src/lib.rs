@@ -21,6 +21,7 @@ mod backoff;
 mod broker;
 mod caller;
 mod connect;
+mod encryption;
 mod error;
 mod http;
 mod kept;
@@ -48,6 +49,7 @@ use std::{
 use backoff::Turn;
 use caller::Caller;
 pub use connect::Stream;
+pub use encryption::Encryption;
 pub use error::Error;
 use kept::{Had, Kept};
 pub use listen::{ListenOptions, Listener};

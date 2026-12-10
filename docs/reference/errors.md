@@ -58,7 +58,7 @@ The tunnel's agent refused the client, or a stream of its, and the error holds t
 - `grant expired`: the grant for the service ran out and no fresh one came. Connecting again gets a new grant.
 - `service unknown`: the device no longer has the service, though the grant names it, as when it was removed at the device a moment ago.
 - `service not allowed`: the session holds no grant for the service. Connecting to the service again asks the broker for a grant for it.
-- `protocol unsupported`: the agent does not speak the protocol of the grant. The client and the agent are of releases too far apart, and one of them is updated.
+- `protocol unsupported`: the client and the tunnel's agent have no encryption protocol in common, as where the tunnel requires one that the client does not have. The broker refuses the session, or the agent the grant. A client says which end to update: one of this release has every encryption protocol that an agent speaks unless its tunnel requires another, so it says to update the client.
 
 ## `port unavailable`
 

@@ -14,7 +14,10 @@ use zae_tunnel_core::{
     UnixMillis,
     grant::{self, Grant, Keys, Protocol, PublicKey},
     session::{self, Frame},
-    tunnel::{CallError, Event, Input, Output, Read, Role, SecretKey, Settings, StreamId, Tunnel},
+    tunnel::{
+        CallError, Event, Input, Output, PROTOCOLS, Read, Role, SecretKey, Settings, StreamId,
+        Tunnel,
+    },
     yamux::{Limits, Multiplexer},
 };
 
@@ -105,6 +108,11 @@ pub fn tunnel_key() -> SecretKey {
 }
 
 pub fn agent_role() -> Role {
+    agent_accepting(&PROTOCOLS)
+}
+
+/// An agent's role, whose tunnel accepts these encryption protocols, in this order.
+pub fn agent_accepting(protocols: &[Protocol]) -> Role {
     let super::Role::Agent {
         version,
         instance_id,
@@ -123,6 +131,7 @@ pub fn agent_role() -> Role {
         key: tunnel_key(),
         grant_keys: broker().keys(),
         services: services(&["web", "db"]),
+        protocols: protocols.to_vec(),
     }
 }
 
@@ -302,6 +311,17 @@ impl TwoTunnels {
             core.events.clear();
         }
         cores
+    }
+
+    /// The client gets a grant from the broker, for this encryption protocol.
+    pub fn grant_of(&mut self, protocol: Protocol) -> String {
+        let client_key = self.client.tunnel.client_key().unwrap();
+        let grant = broker().sign(&Grant {
+            protocol,
+            ..grant(client_key)
+        });
+        self.grant_with(&grant);
+        grant
     }
 
     /// The client gets a grant from the broker.

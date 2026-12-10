@@ -608,7 +608,7 @@ pub(crate) fn offered(protocols: &[Protocol]) -> Result<(), Refusal> {
             let length = 1..=LONGEST_PROTOCOL;
             length.contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_graphic())
         }
-        Protocol::NoiseIk => true,
+        Protocol::NoiseIk | Protocol::NoiseIkHfs => true,
     };
     if !protocols.iter().all(named) {
         return invalid(format!(

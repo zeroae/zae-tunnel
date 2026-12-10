@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use zae_tunnel_native::files::Draft;
 use zae_tunnel_types::{Added, Host, LocalTarget, ServiceName, Services, ServicesError};
 
-use crate::error::words;
+use crate::{Encryption, error::words};
 
 /// The file of a tunnel's services, in the tunnel's own folder.
 const SERVICES: &str = "services.json";
@@ -68,10 +68,18 @@ const THIS_MACHINE: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 /// tunnel layer may not be, 22 minutes unless the agent's settings say otherwise, and the
 /// agent tells AWS. AWS's own client says nothing while it carries nothing, so a session
 /// that carries nothing for that long ends too, as one whose client died does.
+///
+/// # Encryption
+///
+/// It also says what the tunnel requires of its sessions' encryption: an [`Encryption`],
+/// `any` until [`set_encryption`](OwnList::set_encryption) sets it. Where the list cannot be
+/// read, the last one that could says it, as it says the services; before any could, the
+/// tunnel requires the hybrid key exchange, and serves nothing.
 #[derive(Debug)]
 pub struct OwnList {
     folder: PathBuf,
-    /// The last that was read. It gives no plain access after one that could not be.
+    /// The last that was read, or, before any was, no service and the hybrid key exchange.
+    /// It gives no plain access after one that could not be.
     last: Mutex<Kept>,
 }
 
@@ -85,6 +93,9 @@ struct Kept {
     /// The targets that the tunnel's owner may add a service to from elsewhere.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     allowed: BTreeSet<LocalTarget>,
+    /// What it requires of its sessions' encryption.
+    #[serde(default, skip_serializing_if = "Encryption::is_any")]
+    encryption: Encryption,
 }
 
 impl Kept {
@@ -118,9 +129,15 @@ pub enum OwnListError {
 
 impl OwnList {
     pub(crate) fn new(folder: PathBuf) -> OwnList {
+        // Before a list is read, the tunnel requires the hybrid key exchange, which it may
+        // have: until then it serves nothing either way (#324).
+        let unread = Kept {
+            encryption: Encryption::Hybrid,
+            ..Kept::default()
+        };
         OwnList {
             folder,
-            last: Mutex::default(),
+            last: Mutex::new(unread),
         }
     }
 
@@ -141,6 +158,18 @@ impl OwnList {
     pub fn read_allowed(&self) -> Result<BTreeSet<LocalTarget>, OwnListError> {
         let _lock = self.lock_shared();
         Ok(self.read_locked()?.allowed)
+    }
+
+    /// What the tunnel requires of its sessions' encryption, as the list stands now.
+    pub fn read_encryption(&self) -> Result<Encryption, OwnListError> {
+        let _lock = self.lock_shared();
+        Ok(self.read_locked()?.encryption)
+    }
+
+    /// Sets what the tunnel requires of its sessions' encryption, and returns what it
+    /// required before. Nothing but a person at the device calls it.
+    pub fn set_encryption(&self, encryption: Encryption) -> Result<Encryption, OwnListError> {
+        self.change_kept(|kept| Ok(std::mem::replace(&mut kept.encryption, encryption)))
     }
 
     /// Lets the tunnel's owner add a service to a target from elsewhere, and says whether
@@ -289,9 +318,19 @@ impl OwnList {
         }
     }
 
-    /// The list as it stands now, with no wait: `None` while it is being changed.
-    pub(crate) fn look(&self) -> Option<Result<Services, OwnListError>> {
-        Some(self.look_kept()?.map(|kept| kept.services))
+    /// The list as it stands now, with what the tunnel requires of its sessions'
+    /// encryption, with no wait: `None` while it is being changed.
+    pub(crate) fn look(&self) -> Option<Result<(Services, Encryption), OwnListError>> {
+        Some(
+            self.look_kept()?
+                .map(|kept| (kept.services, kept.encryption)),
+        )
+    }
+
+    /// What the tunnel requires of its sessions' encryption, by the list as it stands now,
+    /// or by the last one that could be read.
+    pub(crate) fn encryption(&self) -> Encryption {
+        self.served().encryption
     }
 
     fn look_kept(&self) -> Option<Result<Kept, OwnListError>> {
@@ -415,3 +454,23 @@ impl fmt::Display for OwnListError {
 }
 
 impl std::error::Error for OwnListError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tunnel whose list cannot be read before any was is taken as requiring the
+    /// hybrid key exchange, which it may have: it serves nothing either way (#324).
+    #[test]
+    fn a_list_that_cannot_be_read_before_any_was_requires_the_hybrid_key_exchange() {
+        let folder = tempfile::tempdir().unwrap();
+        let list = OwnList::new(folder.path().to_owned());
+        assert_eq!(list.encryption(), Encryption::Any, "where none was made");
+
+        let broken = r#"{"services":{},"encryption":"post-quantum"}"#;
+        fs::write(folder.path().join(SERVICES), broken).unwrap();
+        let list = OwnList::new(folder.path().to_owned());
+
+        assert_eq!(list.encryption(), Encryption::Hybrid);
+    }
+}

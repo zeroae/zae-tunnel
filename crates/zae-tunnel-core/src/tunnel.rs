@@ -1,7 +1,7 @@
 //! The tunnel layer: zae-tunnel's own protocol, inside a session, in the client's
 //! role and the agent's.
 //!
-//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR 0003),
+//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR 0011, decision 1),
 //! and its driver drives it as it does a session. The client's core makes a key;
 //! its driver gets a grant that names the key from the broker, and hands it over:
 //!
@@ -117,11 +117,15 @@ use agent::{Agent, GRANTS};
 pub use error::{CallError, Error, Stranger};
 use given::Given;
 pub use noise::SecretKey;
-use noise::{Channel, Ephemeral, Handshake};
+use noise::{Channel, Encryption, Handshake};
 use streams::{Happened, Streams};
 
-/// What a core supports, in either role.
-pub const PROTOCOLS: [Protocol; 1] = [Protocol::NoiseIk];
+/// The encryption protocols a core speaks, in either role, the one it prefers first: what a
+/// client offers, and an agent reports (ADR 0011, decisions 9 and 10). The second is first
+/// since the written review of `docs/research/2026-12-10-security-review-of-the-hybrid-key-exchange.md`,
+/// so a session between two ends of this release has the hybrid key exchange with nothing
+/// set, and an end that has the first alone still gets it (spec #310, decision 20).
+pub const PROTOCOLS: [Protocol; 2] = [Protocol::NoiseIkHfs, Protocol::NoiseIk];
 
 /// The least that a message of the channel encrypts where there is as much.
 const PIECE: usize = 64;
@@ -149,6 +153,10 @@ pub enum Role {
         grant_keys: Keys,
         /// The services the tunnel has, by their names.
         services: BTreeSet<String>,
+        /// The encryption protocols the tunnel accepts, the one it prefers first. A client's
+        /// first message is read with each in turn, and one the core does not speak is passed
+        /// over.
+        protocols: Vec<Protocol>,
     },
 }
 
@@ -241,6 +249,10 @@ pub enum Input<'a> {
     GrantKeys(Keys),
     /// The services the agent's tunnel has now. A stream that is open stays so.
     Services(BTreeSet<String>),
+    /// The encryption protocols the agent's tunnel accepts now, the one it prefers first, as
+    /// after its device required the hybrid key exchange (ADR 0011, decision 9). A session
+    /// whose handshake is in another ends, and a client's first message is read with these.
+    Protocols(Vec<Protocol>),
     /// The [rate cap](session::Settings::rate_cap) from now on, for what all streams send
     /// together. The tunnel layer's own messages, its pings and what makes room for the
     /// other end to send are not under it.
@@ -356,14 +368,17 @@ enum Phase {
     /// The client's, until the session is open and it has a grant.
     Ready {
         key: SecretKey,
-        ephemeral: Ephemeral,
-        /// The grant, and the key of the tunnel.
-        granted: Option<(String, PublicKey)>,
+        /// The grant, and the handshake for the encryption protocol it names.
+        granted: Option<(String, Handshake)>,
     },
     /// The client's, until the agent answers.
     Asked(Handshake),
-    /// The agent's, until the client's first message.
-    Listening(Handshake),
+    /// The agent's, until the client's first message: the tunnel's key and the encryption
+    /// protocols it accepts.
+    Listening {
+        key: SecretKey,
+        protocols: Vec<Protocol>,
+    },
     /// The agent's, until it has the key that the client's grant names.
     Checking {
         handshake: Handshake,
@@ -385,18 +400,15 @@ struct End {
 }
 
 impl End {
+    /// What a handshake draws is drawn once its encryption protocol is known: at the
+    /// client with its grant, and at the agent with the client's first message.
     fn new(role: Role, random: &mut impl FnMut(&mut [u8])) -> End {
-        let ephemeral = Ephemeral::random(random);
         match role {
             Role::Client { .. } => {
                 let key = SecretKey::random(random);
                 End {
                     client_key: Some(key.public()),
-                    phase: Phase::Ready {
-                        key,
-                        ephemeral,
-                        granted: None,
-                    },
+                    phase: Phase::Ready { key, granted: None },
                     agent: None,
                 }
             }
@@ -405,9 +417,10 @@ impl End {
                 key,
                 grant_keys,
                 services,
+                protocols,
                 ..
             } => End {
-                phase: Phase::Listening(Handshake::agent(&key, ephemeral)),
+                phase: Phase::Listening { key, protocols },
                 client_key: None,
                 agent: Some(Agent::new(tunnel, grant_keys, services)),
             },
@@ -543,13 +556,19 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
                 self.session.handle(now, session::Input::Message(message));
             }
             Input::Grant { grant, tunnel_key } => {
-                if let Phase::Ready { granted, .. } = &mut self.phase {
-                    let Some(read) = usable(grant) else {
+                if let Phase::Ready { key, granted } = &mut self.phase {
+                    let read = usable(grant);
+                    let encryption = read
+                        .as_ref()
+                        .and_then(|read| Encryption::of(&read.protocol));
+                    let (Some(read), Some(encryption)) = (read, encryption) else {
                         return self.end(Error::UnusableGrant);
                     };
                     let given = Given::new(read.expires, &self.clock);
                     self.grants = BTreeMap::from([(read.service, given)]);
-                    *granted = Some((grant.into(), tunnel_key));
+                    let random = self.session.random();
+                    let handshake = Handshake::client(encryption, key, random, &tunnel_key);
+                    *granted = Some((grant.into(), handshake));
                     self.ask(now);
                 }
             }
@@ -560,6 +579,22 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             Input::Services(services) => {
                 if let Some(agent) = &mut self.agent {
                     agent.services = services;
+                }
+            }
+            Input::Protocols(accepted) => {
+                match &mut self.phase {
+                    Phase::Listening { protocols, .. } => {
+                        *protocols = accepted;
+                        return;
+                    }
+                    // A session that has ended keeps its reason, and a refusal still on
+                    // its way to the client goes on.
+                    Phase::Ended => return,
+                    _ => {}
+                }
+                let of_the_session = self.agent.as_ref().and_then(|agent| agent.protocol);
+                if of_the_session.is_some_and(|protocol| !accepted.contains(protocol)) {
+                    self.end(Error::NotAccepted);
                 }
             }
         }
@@ -1040,19 +1075,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
         }
         match mem::replace(&mut self.phase, Phase::Ended) {
             Phase::Ready {
-                key,
-                ephemeral,
-                granted: Some((grant, tunnel_key)),
-            } => {
-                let mut handshake = Handshake::client(&key, ephemeral, &tunnel_key);
-                match handshake.write(grant.as_bytes()) {
-                    Ok(message) => {
-                        self.send(now, &message);
-                        self.phase = Phase::Asked(handshake);
-                    }
-                    Err(_) => self.end(Error::UnusableGrant),
+                granted: Some((grant, mut handshake)),
+                ..
+            } => match handshake.write(grant.as_bytes()) {
+                Ok(message) => {
+                    self.send(now, &message);
+                    self.phase = Phase::Asked(handshake);
                 }
-            }
+                Err(snow::Error::Rng) => self.end(Error::TooFewRandomBytes),
+                Err(_) => self.end(Error::UnusableGrant),
+            },
             phase => self.phase = phase,
         }
     }
@@ -1061,9 +1093,10 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     fn message(&mut self, now: UnixMillis, message: &[u8]) -> Result<(), Error> {
         let unreadable = |_| Error::Unreadable;
         match mem::replace(&mut self.phase, Phase::Ended) {
-            Phase::Listening(mut handshake) => {
-                let grant = handshake.read(message);
-                let grant = grant.map_err(|_| Error::Stranger(Stranger::FirstMessage))?;
+            Phase::Listening { key, protocols } => {
+                let random = self.session.random();
+                let read = Handshake::agent(&protocols, &key, message, random);
+                let (handshake, grant) = read.ok_or(Error::Stranger(Stranger::FirstMessage))?;
                 if !self.incoming.is_empty() {
                     return Err(Error::Stranger(Stranger::TooSoon));
                 }
@@ -1128,6 +1161,7 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
     ) -> Result<(), Error> {
         let agent = self.agent.as_mut().ok_or(Error::Unreadable)?;
         agent.client = handshake.peer();
+        agent.protocol = Some(handshake.protocol());
         let reason = match agent.admit(&grant, &self.clock) {
             Err(Error::Stranger(Stranger::Grant(Fault::UnknownKey))) if ask => {
                 self.events.push_back(Event::GrantKeysNeeded);
@@ -1137,8 +1171,11 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             admitted => admitted?,
         };
         let payload = reason.map(reserved::reason).unwrap_or_default();
-        let answer = handshake.write(&payload);
-        self.send(now, &answer.map_err(|_| Error::Unreadable)?);
+        let answer = handshake.write(&payload).map_err(|error| match error {
+            snow::Error::Rng => Error::TooFewRandomBytes,
+            _ => Error::Unreadable,
+        });
+        self.send(now, &answer?);
         if let Some(reason) = reason {
             return Err(Error::Refused(reason));
         }

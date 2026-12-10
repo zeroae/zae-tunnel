@@ -237,21 +237,23 @@ pub async fn show(
             },
         },
     };
-    // On the tunnel's device, its own list, which says plain access too, and what its owner
-    // may add from elsewhere.
-    let (services, plain, allowed) = match &named.here {
+    // On the tunnel's device, its own list, which says plain access too, what its owner
+    // may add from elsewhere, and what it requires of its sessions' encryption.
+    let (services, plain, allowed, encryption) = match &named.here {
         Some(here) => {
             let list = tunnels.services(&here.id);
             let read = list.read().and_then(|all| {
                 let plain = list.read_plain()?;
-                Ok((all, plain, list.read_allowed()?))
+                Ok((all, plain, list.read_allowed()?, list.read_encryption()?))
             });
             match read {
-                Ok((services, plain, allowed)) => (Ok(services), Some(plain), Some(allowed)),
-                Err(error) => (Err(error.to_string()), None, None),
+                Ok((services, plain, allowed, encryption)) => {
+                    (Ok(services), Some(plain), Some(allowed), Some(encryption))
+                }
+                Err(error) => (Err(error.to_string()), None, None, None),
             }
         }
-        None => (Ok(listed), None, None),
+        None => (Ok(listed), None, None, None),
     };
     let saved = saved::read(folder).unwrap_or_default();
     let entry = Entry {
@@ -280,6 +282,7 @@ pub async fn show(
                 allowed.collect::<Vec<_>>()
             });
             shown["allowed"] = json!(allowed);
+            shown["encryption"] = json!(encryption);
             let changes = changes.as_ref().map(|changes| {
                 let changes = changes.iter().map(change_json);
                 changes.collect::<Vec<_>>()
@@ -290,6 +293,9 @@ pub async fn show(
         false => {
             let mut lines = vec![format!("{}  {}", entry.full_name(), entry.said())];
             lines.extend(entry.service_lines(plain.as_ref()));
+            if let Some(encryption) = encryption {
+                lines.push(format!("Encryption: {encryption}"));
+            }
             match (&allowed, &entry.here) {
                 (Some(allowed), _) => {
                     let allowed: Vec<_> = allowed.iter().map(ToString::to_string).collect();
@@ -303,8 +309,9 @@ pub async fn show(
                 }
                 (None, Some(_)) => {}
                 (None, None) => lines.push(
-                    "Plain access to its services, and the targets its owner may add a service \
-                     to from elsewhere, are known at its device alone."
+                    "Plain access to its services, the encryption it requires, and the targets \
+                     its owner may add a service to from elsewhere, are known at its device \
+                     alone."
                         .into(),
                 ),
             }

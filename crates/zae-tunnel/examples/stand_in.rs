@@ -13,7 +13,16 @@
 //! - `drop`: the connections of each session are lost, and it goes on;
 //! - `end`: each session ends, as one does that somebody ends in the account;
 //! - `refuse <path> <status> <JSON>`: the next call of the path, one of `/sessions`,
-//!   `/check`, `/grants` and `/resume`, is answered so.
+//!   `/check`, `/grants` and `/resume`, is answered so;
+//! - `protocols <name>...`: the tunnel's agent reports these encryption protocols, the one
+//!   it prefers first, and a session gets the first that its client offers, as the broker
+//!   chooses. `protocols Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256` is the agent of a
+//!   tunnel that requires the hybrid key exchange, and a name that no client of this
+//!   release has is one of a later release's. Its agent's cores accept either protocol still;
+//! - `require <hybrid|any>`: what `zae-tunnel set --encryption` requires at the tunnel's
+//!   device, so that its agent reports and its cores accept those protocols alone;
+//! - `grants <name>`: the broker grants this encryption protocol from now on, whatever the
+//!   agent reported, as a broker that someone else controls may.
 //!
 //! An answer is `ok`, or the counts, or `error: <why>`. It exits when its standard input
 //! ends.
@@ -25,6 +34,8 @@ mod ends;
 use ends::{Ends, token};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
+use zae_tunnel_agent::Encryption;
+use zae_tunnel_core::grant::Protocol;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -49,6 +60,24 @@ async fn main() {
 }
 
 fn command(ends: &Ends, line: &str) -> Result<String, String> {
+    if let Some(names) = line.trim().strip_prefix("protocols ") {
+        let reported = names
+            .split_whitespace()
+            .map(|name| serde_json::from_value::<Protocol>(json!(name)).map_err(|e| e.to_string()));
+        ends.state().reported = reported.collect::<Result<_, _>>()?;
+        return Ok("ok".into());
+    }
+    if let Some(name) = line.trim().strip_prefix("require ") {
+        let encryption: Encryption =
+            serde_json::from_value(json!(name)).map_err(|e| e.to_string())?;
+        ends.require(encryption);
+        return Ok("ok".into());
+    }
+    if let Some(name) = line.trim().strip_prefix("grants ") {
+        let protocol: Protocol = serde_json::from_value(json!(name)).map_err(|e| e.to_string())?;
+        ends.state().grants_protocol = Some(protocol);
+        return Ok("ok".into());
+    }
     let mut words = line.trim().splitn(4, ' ');
     match (words.next(), words.next(), words.next(), words.next()) {
         (Some("counts"), None, ..) => {

@@ -44,6 +44,24 @@ Options:
 
 - `--json`: Print it as one JSON document
 
+### `zae-tunnel set`
+
+Set what a tunnel of this machine requires of its sessions: the hybrid key exchange
+
+With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds.
+
+```text
+Usage: zae-tunnel set --encryption <hybrid|any> <TUNNEL>
+```
+
+Arguments:
+
+- `<TUNNEL>`: The tunnel, as [BROKER/]TUNNEL
+
+Options:
+
+- `--encryption <hybrid|any>`: What its sessions' encryption has to be: hybrid, the hybrid key exchange alone, or any [possible values: hybrid, any]
+
 ### `zae-tunnel create`
 
 Make a tunnel, and register it on a device with a one-use code, or here at once
@@ -80,7 +98,7 @@ Arguments:
 
 Open ports of this machine that lead to a tunnel's services, or save them
 
-It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.
+It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. As the session starts, it prints its encryption protocol, with (hybrid) after one that has a hybrid key exchange. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.
 
 ```text
 Usage: zae-tunnel connect [OPTIONS] <TUNNEL> [SERVICE[:PORT]]...

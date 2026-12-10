@@ -11,7 +11,8 @@
 //! target that a person at the device allowed, and another such target or its removal for a
 //! service that was added so. A tunnel's [`Server`] serves its sessions, and lets in
 //! none but the holder of a valid grant of its broker's, or a plain session to a service
-//! that the device turned [plain access](OwnList#plain-access) on for. The device's
+//! that the device turned [plain access](OwnList#plain-access) on for, in a session whose
+//! encryption protocol the tunnel's [`Encryption`] accepts. The device's
 //! [`Configuration`] is what else its person sets, as the most that a session sends, and
 //! [`Serving`] is what the agent serves at each look. A
 //! [`Remote`] is AWS's, or what stands in for it in a test.
@@ -20,6 +21,7 @@ mod agent;
 mod asked;
 mod clock;
 mod configuration;
+mod encryption;
 mod error;
 mod key;
 mod node;
@@ -50,6 +52,7 @@ mod replay;
 pub use agent::{Event, Lock, Report, Settings, run};
 pub use asked::answer;
 pub use configuration::Configuration;
+pub use encryption::Encryption;
 pub use error::Error;
 pub use key::{NodeKey, NotAKey};
 pub use register::{RegisterError, register};

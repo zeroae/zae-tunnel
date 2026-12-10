@@ -23,8 +23,14 @@ pub enum Error {
     Stranger(Stranger),
     /// The other end sent what this channel cannot read.
     Unreadable,
+    /// The handshake asked for more random bytes than this end's core drew for it: the
+    /// core's own mistake, and never the other end's.
+    TooFewRandomBytes,
     /// The other end sent something the tunnel layer does not allow.
     Violation(&'static str),
+    /// The agent's tunnel accepts the session's encryption protocol no more, as after its
+    /// device required the hybrid key exchange.
+    NotAccepted,
     /// One of the ends ended it, as [`Tunnel::close`](super::Tunnel::close) does.
     Closed,
     /// The streams of the channel are over.
@@ -41,7 +47,17 @@ impl fmt::Display for Error {
             Error::Refused(reason) => write!(formatter, "refused: {reason}"),
             Error::Stranger(why) => write!(formatter, "not a client the broker vouched for: {why}"),
             Error::Unreadable => write!(formatter, "a message that cannot be read"),
+            Error::TooFewRandomBytes => {
+                write!(
+                    formatter,
+                    "the handshake asked for more random bytes than were drawn"
+                )
+            }
             Error::Violation(what) => write!(formatter, "the other end sent {what}"),
+            Error::NotAccepted => write!(
+                formatter,
+                "its tunnel accepts the session's encryption protocol no more"
+            ),
             Error::Closed => write!(formatter, "the session was ended"),
             Error::Streams(error) => write!(formatter, "{error}"),
         }
@@ -63,6 +79,9 @@ pub enum Stranger {
     AnotherKey,
     /// Its grant is for another tunnel.
     AnotherTunnel,
+    /// Its grant names an encryption protocol other than the one its handshake is in: a
+    /// client of ours builds its handshake for the one its grant names.
+    AnotherProtocol,
     /// It sent what does not show that it holds the key its grant names.
     Unconfirmed,
 }
@@ -78,6 +97,9 @@ impl fmt::Display for Stranger {
             }
             Stranger::AnotherKey => write!(formatter, "a grant for another key"),
             Stranger::AnotherTunnel => write!(formatter, "a grant for another tunnel"),
+            Stranger::AnotherProtocol => {
+                write!(formatter, "a grant for another encryption protocol")
+            }
         }
     }
 }

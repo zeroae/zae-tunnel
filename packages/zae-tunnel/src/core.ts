@@ -54,6 +54,7 @@ interface Exports {
   zt_forget(core: number, stream: number): void;
   zt_close(core: number, now: number): void;
   zt_protocols(): void;
+  zt_encryption(length: number): number;
   zt_target(length: number): number;
   zt_tunnels(length: number): number;
   zt_backoff(): number;
@@ -207,6 +208,12 @@ export interface AgentRole {
   grant_keys: unknown;
   services: string[];
   properties?: Record<string, string>;
+  /**
+   * The names of the encryption protocols that the tunnel accepts, the one it prefers
+   * first, as its device requires of them: every one the core speaks where the key is left
+   * out, and none, so that no session is let in, where the list is empty.
+   */
+  protocols?: string[];
 }
 
 /** One core, of one session. */
@@ -418,6 +425,36 @@ export async function protocols(): Promise<string[]> {
   const wasm = await module();
   wasm.zt_protocols();
   return takenJson(wasm) as string[];
+}
+
+/**
+ * How a session is encrypted between the client and the tunnel's agent: its encryption
+ * protocol, which the broker chose from what both ends have, the agent's preference first
+ * (ADR 0011, decision 8). A client has no setting that requires a hybrid key exchange: a
+ * program that needs one reads whether a session has it before it sends anything, and
+ * sends nothing over a session without it.
+ */
+export interface Encryption {
+  /** The encryption protocol's name, as `Noise_IK_25519_ChaChaPoly_SHA256`. */
+  readonly protocol: string;
+  /**
+   * Whether it has a hybrid key exchange, which keeps what the session carries unreadable
+   * to someone who records it and later breaks X25519, for as long as ML-KEM holds
+   * (ADR 0011, decision 2).
+   */
+  readonly hybrid: boolean;
+}
+
+/**
+ * How a session is encrypted, by the grant that its core built the handshake for, or
+ * nothing where the grant cannot be read.
+ */
+export async function encryptionOf(
+  grant: string,
+): Promise<Encryption | undefined> {
+  const wasm = await module();
+  if (wasm.zt_encryption(give(wasm, grant)) !== 0) return undefined;
+  return takenJson(wasm) as Encryption;
 }
 
 /** Why a tunnel's name, or a service's, is none, or nothing where both are names. */
