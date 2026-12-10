@@ -567,7 +567,9 @@ fn a_refusal_outlives_a_change_of_the_protocols_its_tunnel_accepts() {
     let mut cores = refusal_lost_of(Some(Protocol::NoiseIk));
     assert_eq!(cores.agent.events, []);
 
-    cores.agent.handle(cores.now, Input::Protocols(vec![Protocol::NoiseIkHfs]));
+    cores
+        .agent
+        .handle(cores.now, Input::Protocols(vec![Protocol::NoiseIkHfs]));
     cores.now += 500;
     cores.agent.poll(cores.now);
     cores.run();
