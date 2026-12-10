@@ -28,6 +28,9 @@ pub enum Error {
     TooFewRandomBytes,
     /// The other end sent something the tunnel layer does not allow.
     Violation(&'static str),
+    /// The agent's tunnel accepts the session's encryption protocol no more, as after its
+    /// device required the hybrid key exchange.
+    NotAccepted,
     /// One of the ends ended it, as [`Tunnel::close`](super::Tunnel::close) does.
     Closed,
     /// The streams of the channel are over.
@@ -51,6 +54,10 @@ impl fmt::Display for Error {
                 )
             }
             Error::Violation(what) => write!(formatter, "the other end sent {what}"),
+            Error::NotAccepted => write!(
+                formatter,
+                "its tunnel accepts the session's encryption protocol no more"
+            ),
             Error::Closed => write!(formatter, "the session was ended"),
             Error::Streams(error) => write!(formatter, "{error}"),
         }

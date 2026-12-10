@@ -12,6 +12,7 @@ use tokio::{
 };
 use zae_tunnel_core::{
     control,
+    grant::Protocol,
     session::{Frame, Refusal},
 };
 use zae_tunnel_native::{
@@ -21,7 +22,7 @@ use zae_tunnel_native::{
 use zae_tunnel_types::{Answered, Asked, Services, TunnelName, TunnelReport};
 
 use crate::{
-    AGENT_VERSION, Error, Event, Report, Settings,
+    AGENT_VERSION, Encryption, Error, Event, Report, Settings,
     agent::Removal,
     asked,
     clock::{self, Backoff, Moment, wait},
@@ -66,11 +67,14 @@ pub(crate) struct Tunnel {
     state: Mutex<State>,
     /// Whether AWS has had a heartbeat.
     beaten: watch::Sender<bool>,
-    /// The last report that its broker took in this run, by its services and its date.
-    taken: Mutex<Option<(Services, u64)>>,
+    /// The last report that its broker took in this run, by what it said and its date.
+    taken: Mutex<Option<(Told, u64)>>,
     serving: Arc<Semaphore>,
     closing: Semaphore,
 }
+
+/// What a report tells of the tunnel: its services, and the encryption protocols it accepts.
+type Told = (Services, Vec<Protocol>);
 
 /// Whether the tunnel is online: both of these, which are `None` until it is known.
 #[derive(Default)]
@@ -188,28 +192,31 @@ impl Tunnel {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let Some((services, sent)) = taken else {
+        let Some((told, sent)) = taken else {
             return false;
         };
         let Ok(credentials) = self.node.credentials_for_broker().await else {
             return false;
         };
-        let asked = self.node.report(&credentials, services, sent, Vec::new());
+        let asked = self.node.report(&credentials, told, sent, Vec::new());
         let asked = asked.await;
         matches!(asked, Err(Error::Refused { kind, .. }) if kind == "not_your_tunnel")
     }
 
-    /// Tells the broker what the tunnel has, once AWS knows its node, as the broker asks
-    /// AWS about it, and then whenever that changes, or at least every `ask` of its
-    /// settings, so that it learns of what the tunnel's owner asked of its services from
-    /// elsewhere. It makes one report at a time, each dated after the one before it.
-    /// Nothing the broker does ends it, or is taken over from it, but for what the device
-    /// takes of what the owner asked.
+    /// Tells the broker what the tunnel has, and the encryption protocols that it accepts,
+    /// once AWS knows its node, as the broker asks AWS about it, and then whenever that
+    /// changes, or at least every `ask` of its settings, so that it learns of what the
+    /// tunnel's owner asked of its services from elsewhere. It makes one report at a time,
+    /// each dated after the one before it. Nothing the broker does ends it, or is taken
+    /// over from it, but for what the device takes of what the owner asked.
     async fn tell(&self) {
         let mut beaten = self.beaten.subscribe();
         // Its other end is this tunnel's, and stays.
         let _ = beaten.wait_for(|beaten| *beaten).await;
         let mut services = self.services.clone();
+        let mut encryption = self.server.encryption.clone();
+        // What the broker last took of it, which is said once it is another.
+        let mut known: Option<Encryption> = None;
         let mut backoff = Backoff::new(self.settings.retry);
         let mut failed = 0;
         let mut told = None;
@@ -229,6 +236,8 @@ impl Tunnel {
             };
             // What the device took is reported with its answer, before the next look.
             let current = fresh.take().unwrap_or(current);
+            let required = *encryption.borrow_and_update();
+            let report = (current, required.protocols());
             let reported = match self.node.credentials().await {
                 Ok(credentials) => {
                     let date = TunnelReport::date(sent, now().get());
@@ -236,11 +245,11 @@ impl Tunnel {
                     let answers = answered.clone();
                     let reported = self
                         .node
-                        .report(&credentials, current.clone(), date, answers);
+                        .report(&credentials, report.clone(), date, answers);
                     let reported = reported.await;
                     if reported.is_ok() {
                         let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
-                        *taken = Some((current, date));
+                        *taken = Some((report, date));
                     }
                     if let Err(error) = &reported {
                         failed += 1;
@@ -262,6 +271,12 @@ impl Tunnel {
                     if told.take().is_some() {
                         self.say(Event::Reported);
                     }
+                    if known != Some(required) {
+                        if known.is_some() || required == Encryption::Hybrid {
+                            self.say(Event::Encryption(required));
+                        }
+                        known = Some(required);
+                    }
                     if let Some(needed) = needed(&answer.lowest_agent_version)
                         && lowest.as_ref() != Some(&needed)
                     {
@@ -282,6 +297,7 @@ impl Tunnel {
                     }
                     tokio::select! {
                         changed = services.changed() => changed,
+                        changed = encryption.changed() => changed,
                         () = wait(self.settings.ask) => Ok(()),
                     }
                 }
@@ -289,6 +305,7 @@ impl Tunnel {
                     () = wait(backoff.next(self.settings.longest(&error))) => Ok(()),
                     // It may be what the broker refused.
                     changed = services.changed() => changed,
+                    changed = encryption.changed() => changed,
                 },
             };
             if changed.is_err() {

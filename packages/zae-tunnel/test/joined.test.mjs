@@ -77,6 +77,31 @@ test("a program reaches an app on a device", async (t) => {
   assert.deepEqual(await rest(stream), Buffer.alloc(0));
 });
 
+const FIRST = "Noise_IK_25519_ChaChaPoly_SHA256";
+const SECOND = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
+
+test("an agent's core whose tunnel accepts the second encryption protocol alone takes a session of it and none of the first", async (t) => {
+  const { deployment, client } = await ends(t);
+  deployment.protocols = [SECOND];
+
+  const stream = await client.connect("home", "echo");
+
+  assert.deepEqual(
+    await echo(stream, Buffer.from("hello")),
+    Buffer.from("hello"),
+  );
+  assert.deepEqual(deployment.granted, [SECOND]);
+  // A broker that grants the first all the same, as one that someone else controls may.
+  const { deployment: another, client: refused } = await ends(t);
+  another.protocols = [SECOND];
+  another.grantsProtocol = FIRST;
+  await assert.rejects(async () => {
+    const stream = await refused.connect("home", "echo");
+    await echo(stream, Buffer.from("hello"));
+  });
+  assert.deepEqual(another.granted, [FIRST]);
+});
+
 test("no session is started before a program connects", async (t) => {
   const { deployment, client } = await ends(t);
   for (const [tunnel, service] of [

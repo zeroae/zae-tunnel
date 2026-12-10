@@ -609,13 +609,26 @@ impl Shared {
 }
 
 /// Whether a request is one that was recorded. A report has the services of the device it is
-/// of, however many, and each is as one that was recorded, to whichever port.
+/// of, however many, and each is as one that was recorded, to whichever port; and the
+/// encryption protocols that its tunnel accepts, some of those that were recorded, in their
+/// order, as a tunnel that its device set to `hybrid` reports the second alone.
 fn same(recorded: &Value, request: &Value) -> bool {
+    let protocols = |request: &Value| match request.pointer("/body/protocols") {
+        Some(Value::Array(protocols)) => protocols.clone(),
+        _ => Vec::new(),
+    };
+    let (accepted, offered) = (protocols(request), protocols(recorded));
+    let mut in_order = offered.iter();
+    let some_of = accepted.iter().all(|it| in_order.any(|was| was == it));
+    if !(some_of && accepted.is_empty() == offered.is_empty()) {
+        return false;
+    }
     let without_services = |request: &Value| {
         let mut request = request.clone();
         // What a report of this release says that the recordings are from before.
         if let Some(Value::Object(body)) = request.get_mut("body") {
             body.remove("answered");
+            body.remove("protocols");
         }
         let mut services = match request.pointer_mut("/body/services") {
             Some(Value::Array(services)) => mem::take(services),

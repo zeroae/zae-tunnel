@@ -3,6 +3,7 @@
 //! there is no AWS, and nothing that acts as its session service.
 
 mod asked;
+mod encryption;
 mod ends;
 mod plain;
 mod recovery;

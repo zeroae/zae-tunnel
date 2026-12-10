@@ -246,6 +246,23 @@ zae-tunnel agent set --rate-cap 1000000
 zae-tunnel agent set --rate-cap off
 ```
 
+## The hybrid key exchange
+
+A person at a tunnel's device can require the **hybrid key exchange** of every session to it, at the device alone:
+
+```sh
+zae-tunnel set desk --encryption hybrid
+zae-tunnel set desk --encryption any
+```
+
+**With `hybrid`, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in.** Each session's keys then come from X25519 and ML-KEM-768 together, in the encryption protocol `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`, and hold while either does.
+
+`any` is what a tunnel has until you set it: a session gets the hybrid key exchange only where its tunnel requires it. The device keeps the setting with the tunnel's services, and the agent that runs there takes a change up within seconds: for `hybrid` it tells the broker that the tunnel accepts the second encryption protocol alone, the agent accepts no other, and the tunnel's sessions without the hybrid key exchange end. The broker is told nothing else of it and enforces nothing, so a broker that someone else controls cannot lower it.
+
+A client older than 0.2.0 has no hybrid key exchange, and can no longer reach a tunnel set to `hybrid`: the broker refuses it before a session starts, with `protocol_unsupported`. `--encryption any` lets it in again while you update it. A client of this release says which encryption protocol each session uses, as [Connect to services](#connect-to-services) shows. The command says so, with the tunnel's full name and whether an agent runs on the machine. On a machine where the tunnel is not registered it changes nothing, and gives the command to run at the device.
+
+`zae-tunnel show desk` on the device and `zae-tunnel agent status` give each tunnel's setting. A list of services that cannot be read, as after an edit by hand, is not written over: the agent says so, and serves as the last one it could read said, its setting too.
+
 ## Plain access
 
 A **plain session** is one with no tunnel layer, as AWS's own client opens it, with `aws ssm start-session`. A device closes every plain session unless a person at it turns plain access on for a service, at the device alone:

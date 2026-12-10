@@ -42,6 +42,16 @@
 //! - `zae-tunnel service set [BROKER/]TUNNEL NAME --plain-access <on|off>` turns plain
 //!   access to a service on or off, with a target too or alone. **Plain access skips the
 //!   encryption and the grant**, as below.
+//! - `zae-tunnel set [BROKER/]TUNNEL --encryption hybrid` requires the hybrid key exchange of
+//!   every session to a tunnel registered on this device, and `--encryption any`, which a
+//!   tunnel has until someone sets it, takes either encryption protocol again (ADR 0011,
+//!   decision 9). For `hybrid` the agent reports the second encryption protocol alone to the
+//!   broker, which is told nothing else of it, the core of each session accepts no other,
+//!   and the tunnel's sessions of the first protocol end; a client older than 0.2.0 can no
+//!   longer reach it, and is refused by the broker with `protocol_unsupported`. It says that
+//!   it changed the tunnel on this machine, by its full name, and whether an agent runs
+//!   here. Anywhere else it changes nothing, and gives the command to run at the device.
+//!   `show` and `agent status` give each tunnel's setting.
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
@@ -61,7 +71,8 @@
 //! Where two tunnels of one name are registered here, each is named in full, as
 //! `BROKER/TUNNEL`, and two of one full name each with the start of its id, as
 //! `BROKER/TUNNEL@ID`. A list that cannot be read, as after an edit by hand, is not written
-//! over; the agent says so, and serves the last one it could read.
+//! over; the agent says so, and serves as the last one it could read said, its encryption
+//! too.
 //!
 //! A plain session is one with no tunnel layer, as AWS's own client opens it. While plain
 //! access to a service is on, AWS can read and alter what such a session carries to it, and
@@ -239,8 +250,9 @@
 //! file for each broker in the `sign-in` folder there, and `brokers.json` beside it lists
 //! the brokers signed in to and the default one. A tunnel that is registered on
 //! this machine is a file in a folder of its own in `tunnels`, with the key that proves to
-//! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services
-//! are `services.json` there, beside `services.lock`, which a command holds. The saved
+//! AWS that this machine is the tunnel's and with the tunnel's encryption key. Its services,
+//! and what it requires of their encryption, are `services.json` there, beside
+//! `services.lock`, which a command holds. The saved
 //! listeners are `listeners.json`, beside `listeners.lock`, likewise. The agent holds
 //! `agent.lock` while it runs, and writes what it serves to `agent-status.json` whenever a
 //! look finds that another. Nothing here reads, asks for or stores the AWS
@@ -278,6 +290,7 @@
 mod agent;
 mod auth;
 mod connect;
+mod encryption;
 mod list;
 mod name;
 #[cfg(test)]
@@ -331,6 +344,7 @@ const HELP: &str = "\
 \x1b[1;4mTunnels:\x1b[0m
   \x1b[1mlist\x1b[0m        List your tunnels at every broker, and those registered on this machine
   \x1b[1mshow\x1b[0m        Show one tunnel in full: its services and their targets
+  \x1b[1mset\x1b[0m         Set what a tunnel of this machine requires of its sessions: the hybrid key exchange
   \x1b[1mcreate\x1b[0m      Make a tunnel, and register it on a device with a one-use code, or here at once
   \x1b[1mdelete\x1b[0m      Remove a tunnel: on its device, or through its broker anywhere else
   \x1b[1mconnect\x1b[0m     Open ports of this machine that lead to a tunnel's services, or save them
@@ -410,6 +424,23 @@ enum Commands {
     Delete {
         /// The tunnel, as [BROKER/]TUNNEL
         tunnel: String,
+    },
+    /// Set what a tunnel of this machine requires of its sessions: the hybrid key exchange
+    ///
+    /// With --encryption hybrid, what the tunnel carries stays private even from someone who
+    /// records a session today and can break today's encryption years from now, as a
+    /// quantum computer may; it does not hide who reached which service, and it changes
+    /// nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel,
+    /// and its sessions without the hybrid key exchange end. --encryption any, which a
+    /// tunnel has until you set it, takes either. It is set on the tunnel's device alone,
+    /// and the agent that runs there takes it up within seconds.
+    Set {
+        /// The tunnel, as [BROKER/]TUNNEL
+        tunnel: String,
+        /// What its sessions' encryption has to be: hybrid, the hybrid key exchange alone,
+        /// or any
+        #[arg(long, value_name = "hybrid|any")]
+        encryption: encryption::Required,
     },
     /// Show one tunnel in full: its services and their targets
     Show {
@@ -516,6 +547,11 @@ async fn run(command: Commands) -> Result<String, String> {
         Commands::Delete { tunnel } => {
             let folder = folder()?;
             tunnel::delete(&tunnel, &folder, &tunnels(&folder)).await
+        }
+        Commands::Set { tunnel, encryption } => {
+            let folder = folder()?;
+            let runs = || matches!(Lock::take(&lock(&folder)), Ok(None));
+            encryption::set(&tunnel, encryption, &folder, &tunnels(&folder), runs).await
         }
         Commands::Show { tunnel, json } => {
             let folder = folder()?;

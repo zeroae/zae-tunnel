@@ -246,6 +246,10 @@ pub enum Input<'a> {
     GrantKeys(Keys),
     /// The services the agent's tunnel has now. A stream that is open stays so.
     Services(BTreeSet<String>),
+    /// The encryption protocols the agent's tunnel accepts now, the one it prefers first, as
+    /// after its device required the hybrid key exchange (ADR 0011, decision 9). A session
+    /// whose handshake is in another ends, and a client's first message is read with these.
+    Protocols(Vec<Protocol>),
     /// The [rate cap](session::Settings::rate_cap) from now on, for what all streams send
     /// together. The tunnel layer's own messages, its pings and what makes room for the
     /// other end to send are not under it.
@@ -572,6 +576,16 @@ impl<R: FnMut(&mut [u8])> Tunnel<R> {
             Input::Services(services) => {
                 if let Some(agent) = &mut self.agent {
                     agent.services = services;
+                }
+            }
+            Input::Protocols(accepted) => {
+                if let Phase::Listening { protocols, .. } = &mut self.phase {
+                    *protocols = accepted;
+                    return;
+                }
+                let of_the_session = self.agent.as_ref().and_then(|agent| agent.protocol);
+                if of_the_session.is_some_and(|protocol| !accepted.contains(protocol)) {
+                    self.end(Error::NotAccepted);
                 }
             }
         }

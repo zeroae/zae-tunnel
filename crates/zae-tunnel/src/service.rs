@@ -445,7 +445,7 @@ fn with(name: &ServiceName, target: &LocalTarget) -> Service {
 
 /// What this machine holds, the tunnel that a person names `[BROKER/]TUNNEL` by the one rule
 /// of [`name`], and its full name.
-async fn resolved(
+pub(crate) async fn resolved(
     given: &str,
     folder: &Path,
     tunnels: &Tunnels,

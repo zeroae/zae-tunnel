@@ -44,6 +44,24 @@ Options:
 
 - `--json`: Print it as one JSON document
 
+### `zae-tunnel set`
+
+Set what a tunnel of this machine requires of its sessions: the hybrid key exchange
+
+With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds.
+
+```text
+Usage: zae-tunnel set --encryption <hybrid|any> <TUNNEL>
+```
+
+Arguments:
+
+- `<TUNNEL>`: The tunnel, as [BROKER/]TUNNEL
+
+Options:
+
+- `--encryption <hybrid|any>`: What its sessions' encryption has to be: hybrid, the hybrid key exchange alone, or any [possible values: hybrid, any]
+
 ### `zae-tunnel create`
 
 Make a tunnel, and register it on a device with a one-use code, or here at once

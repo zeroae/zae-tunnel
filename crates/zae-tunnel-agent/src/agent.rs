@@ -17,8 +17,8 @@ use zae_tunnel_native::files::private_folder;
 use zae_tunnel_types::{Services, TunnelId};
 
 use crate::{
-    Configuration, Error, OwnList, Registration, Remote, Served, Serving, Tunnels, clock::wait,
-    node::Node, server::Server, tunnel::Tunnel, version::VERSION,
+    Configuration, Encryption, Error, OwnList, Registration, Remote, Served, Serving, Tunnels,
+    clock::wait, node::Node, server::Server, tunnel::Tunnel, version::VERSION,
 };
 
 /// How long a stopped tunnel may take to say so to AWS's service.
@@ -136,10 +136,15 @@ pub enum Event {
     /// What this machine keeps of it cannot be read, and why.
     Unreadable(String),
     /// The device's list of its services cannot be read, and why. It is served by the last
-    /// one that could.
+    /// one that could, which says what it requires of its sessions' encryption too.
     ServicesUnreadable(String),
     /// The list can be read again.
     ServicesRead,
+    /// Its broker took a report of the encryption protocols that it now accepts, as its
+    /// device requires of them: once after each change, and at its first report where that
+    /// is the hybrid key exchange. It took the change up before then, and the sessions of
+    /// another protocol have ended.
+    Encryption(Encryption),
     /// A client of the tunnel's owner has a session open.
     SessionOpen,
     /// A plain session has this service open to it, with no encryption and no grant, since
@@ -281,6 +286,8 @@ struct Running {
     /// first look at that.
     list: Arc<OwnList>,
     services: watch::Sender<Option<Services>>,
+    /// What the tunnel requires of its sessions' encryption, as its last look found it.
+    encryption: watch::Sender<Encryption>,
     /// What was said of a list that cannot be read, so that it is said once.
     unreadable: Option<String>,
     /// The tunnel stops when this says so, or is gone.
@@ -317,6 +324,12 @@ impl Running {
         if self.unreadable.take().is_some() {
             report(name, &Event::ServicesRead);
         }
+        let (now, encryption) = now;
+        self.encryption.send_if_modified(|before| {
+            let changed = *before != encryption;
+            *before = encryption;
+            changed
+        });
         self.services.send_if_modified(|services| {
             let now = Some(now);
             let changed = *services != now;
@@ -339,6 +352,7 @@ impl Agent<'_> {
                 name: running.registration.name.clone(),
                 broker: running.registration.broker.clone(),
                 services: running.services.borrow().clone().unwrap_or_default(),
+                encryption: *running.encryption.borrow(),
             })
             .collect();
         let order = |it: &Served| {
@@ -468,6 +482,8 @@ impl Agent<'_> {
             None => (Arc::new(self.tunnels.services(id)), None, None),
         };
         let (services, changed) = watch::channel(current);
+        // Before the tunnel does anything, as the list stands or as it last could be read.
+        let (encryption, required) = watch::channel(list.encryption());
         let server = Server::new(
             &registration,
             self.remote.clone(),
@@ -475,6 +491,7 @@ impl Agent<'_> {
             self.report.clone(),
             list.clone(),
             changed.clone(),
+            required,
         )?;
         let tunnel = Arc::new(Tunnel::new(
             registration.name.clone(),
@@ -491,6 +508,7 @@ impl Agent<'_> {
             registration,
             list,
             services,
+            encryption,
             unreadable,
             stop,
             removed,
@@ -559,10 +577,18 @@ impl fmt::Display for Event {
                 span(*after)
             ),
             Event::Unreadable(why) => write!(f, "does not run: {why}"),
-            Event::ServicesUnreadable(why) => {
-                write!(f, "serves the services it had, if any: {why}")
-            }
+            Event::ServicesUnreadable(why) => write!(
+                f,
+                "serves the services it had, if any, and requires of their encryption what it \
+                 did: {why}"
+            ),
             Event::ServicesRead => f.write_str("its services can be read again"),
+            Event::Encryption(Encryption::Hybrid) => f.write_str(
+                "requires the hybrid key exchange of every session, as its broker now knows",
+            ),
+            Event::Encryption(Encryption::Any) => f.write_str(
+                "takes a session of either encryption protocol, as its broker now knows",
+            ),
             Event::SessionOpen => f.write_str("a session is open"),
             Event::PlainSessionOpen(service) => write!(
                 f,
