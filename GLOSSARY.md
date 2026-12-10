@@ -19,7 +19,7 @@ One named target on a device that a tunnel leads to.
 _Avoid_: mapping, forward, port forward, ingress rule, route
 
 **Owner**:
-The person who registered a tunnel.
+The person who registered a tunnel, as the deployment's issuer names them. A person it names twice is two owners.
 _Avoid_: user, account, principal
 
 **Broker**:
@@ -49,6 +49,10 @@ _Avoid_: broker type, auth mode, backend, IdP
 **Issuer**:
 What signs the tokens a broker takes: the sign-in provider itself, or a part that signs people in through it. A deployment has one.
 _Avoid_: authorization server, token service, IdP
+
+**Subject**:
+An issuer's name for one person, which it never changes and never gives to another.
+_Avoid_: user id, account, username, `sub` (but as the claim)
 
 **Registration code**:
 The one-use code the broker issues for registering one tunnel. It registers a tunnel on a device and signs nobody in.
