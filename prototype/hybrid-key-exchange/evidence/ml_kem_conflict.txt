@@ -1,0 +1,53 @@
+# A package that depends on ml-kem 0.3.2 and, in its tests, on clatter 2.3.0 with RustCrypto ml-kem.
+[package]
+name="conflict"
+version="0.0.0"
+edition="2024"
+[dependencies]
+ml-kem="0.3.2"
+[dev-dependencies]
+clatter={version="=2.3.0",default-features=false,features=["std","use-25519","use-chacha20poly1305","use-sha","use-rust-crypto-ml-kem"]}
+[workspace]
+
+$ cargo generate-lockfile   # picks ml-kem 0.2.1 for clatter
+name = "kem"
+version = "0.3.0"
+--
+name = "ml-kem"
+version = "0.2.1"
+--
+name = "ml-kem"
+version = "0.3.7"
+
+$ cargo update -p ml-kem@0.2.1 --precise 0.2.3
+    Updating crates.io index
+error: failed to select a version for `kem`.
+    ... required by package `ml-kem v0.2.3`
+    ... which satisfies dependency `ml-kem = "^0.2.1"` of package `clatter v2.3.0`
+    ... which satisfies dependency `clatter = "=2.3.0"` (locked to 2.3.0) of package `conflict v0.0.0 (/tmp/claude-1000/-home-sodre--t3-worktrees-zae-tunnel-t3-779754a2-f87468444fd0ceed/50fadd3d-ad52-4b0b-9816-fba1cf77f806/scratchpad/conflict)`
+versions that meet the requirements `=0.3.0-pre.0` are: 0.3.0-pre.0
+
+all possible versions conflict with previously selected packages
+
+  previously selected package `kem v0.3.0`
+    ... which satisfies dependency `kem = "^0.3"` of package `ml-kem v0.3.7`
+    ... which satisfies dependency `ml-kem = "^0.3.2"` (locked to 0.3.7) of package `conflict v0.0.0 (/tmp/claude-1000/-home-sodre--t3-worktrees-zae-tunnel-t3-779754a2-f87468444fd0ceed/50fadd3d-ad52-4b0b-9816-fba1cf77f806/scratchpad/conflict)`
+
+failed to select a version for `kem` which could resolve this conflict
+
+$ cargo test --no-run (the tail)
+      1 error: could not compile `ml-kem` (lib) due to 18 previous errors
+      1 error[E0046]: not all trait items implemented, missing: `Kem`, `encapsulate_with_rng`
+      1 error[E0053]: method `decapsulate` has an incompatible type for trait
+      4 error[E0107]: trait takes 0 generic arguments but 2 generic arguments were supplied
+      1 error[E0220]: associated type `Error` not found for `Self`
+      2 error[E0277]: the trait bound `DecapsulationKey<P>: Decapsulator` is not satisfied
+      2 error[E0277]: the trait bound `EncapsulationKey<P>: kem::KeySizeUser` is not satisfied
+      2 error[E0277]: the trait bound `EncapsulationKey<P>: KeyExport` is not satisfied
+      2 error[E0277]: the trait bound `EncapsulationKey<P>: TryKeyInit` is not satisfied
+      1 error[E0407]: method `encapsulate` is not a member of trait `::kem::Encapsulate`
+      1 error[E0437]: type `Error` is not a member of trait `::kem::Decapsulate`
+      1 error[E0437]: type `Error` is not a member of trait `::kem::Encapsulate`
+Some errors have detailed explanations: E0046, E0053, E0107, E0220, E0277, E0407, E0437.
+For more information about an error, try `rustc --explain E0046`.
+error: could not compile `ml-kem` (lib) due to 18 previous errors

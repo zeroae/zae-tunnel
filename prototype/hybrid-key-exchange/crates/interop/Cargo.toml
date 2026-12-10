@@ -1,0 +1,19 @@
+# PROTOTYPE. The tests of the extended snow: against clatter, and the wiring check.
+[package]
+name = "interop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# The features the workspace's core builds snow with, plus ours.
+snow = { path = "../snow", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "use-ml-kem-768"] }
+
+[dev-dependencies]
+# clatter's own ML-KEM here is PQClean's C: its RustCrypto one is ml-kem 0.2, which does not
+# resolve in one lock file with the ml-kem 0.3 of the extended snow (evidence/ml_kem_conflict.txt).
+clatter = { version = "=2.3.0", default-features = false, features = ["std", "use-25519", "use-chacha20poly1305", "use-sha", "use-pqclean-ml-kem"] }
+# For the wiring check's own reading of the transcript, apart from both libraries.
+chacha20poly1305 = "0.10"
+hmac = "0.12"
+sha2 = "0.10"

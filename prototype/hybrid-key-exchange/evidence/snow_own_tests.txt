@@ -1,0 +1,49 @@
+$ cargo test -p snow 
+     Running unittests src/lib.rs (target/debug/deps/snow-08e863ae41eb9e2d)
+running 28 tests
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (target/debug/deps/general-3fd5e9891fa68928)
+running 45 tests
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/vectors.rs (target/debug/deps/vectors-6e52dd0abe9d2d26)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p snow --features use-ml-kem-768
+     Running unittests src/lib.rs (target/debug/deps/snow-04096be30e59393d)
+running 28 tests
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (target/debug/deps/general-fb5d67c891ee0bc4)
+running 45 tests
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/vectors.rs (target/debug/deps/vectors-34c4cba885dfff40)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p snow --features use-ml-kem-768,use-pqcrypto-kyber1024
+     Running unittests src/lib.rs (target/debug/deps/snow-3e4a2b2ad2c1606e)
+running 30 tests
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/general.rs (target/debug/deps/general-5887bf0df69c13aa)
+running 48 tests
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/vectors.rs (target/debug/deps/vectors-0b7ad5b3c2093650)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests snow
+running 4 tests
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p snow --features vector-tests,use-ml-kem-768 --test vectors
+     Running tests/vectors.rs (target/debug/deps/vectors-3e12b02c00c49990)
+running 3 tests
+test test_vectors_snow_extended ... ok
+test test_vectors_snow ... ok
+test test_vectors_cacophony ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
