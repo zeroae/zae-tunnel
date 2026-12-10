@@ -17,6 +17,20 @@ test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 
 running 1 test
+i
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+test: with_flynn_noise_ikhfs, ignore_message: needs the Go peer: run ./interop.sh
+
+
+running 1 test
+i
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+test: libp2p_xxhfs_vectors, ignore_message: needs the vectors: run ./interop.sh
+
+
+running 1 test
 
 Noise_IK_25519_ChaChaPoly_SHA256
 what the reader holds                            client key payload 1  payload 2 transport

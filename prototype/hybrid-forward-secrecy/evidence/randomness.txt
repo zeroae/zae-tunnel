@@ -1,7 +1,4 @@
 $ cargo tree -p client --target wasm32-unknown-unknown -e normal -i getrandom
-warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
-package:   /home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/crates/snow/Cargo.toml
-workspace: /home/sodre/.t3/worktrees/zae-tunnel/t3-50fe0e77-e4265c588aad91fd/prototype/hybrid-forward-secrecy/Cargo.toml
 error: package ID specification `getrandom` did not match any packages
 $ cargo tree -p client --target wasm32-unknown-unknown -e normal
 client v0.0.0 (crates/wasm)
