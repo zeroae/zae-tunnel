@@ -26,6 +26,10 @@ _Avoid_: user, account, principal
 The part of zae-tunnel that runs in an AWS account, registers tunnels and grants sessions. A person names a broker by a host of its own.
 _Avoid_: relay, control plane, API
 
+**Address**:
+A broker's URL at a host of its own, as in `https://tunnel.example.com`. A broker may have several.
+_Avoid_: URL (alone), endpoint, origin
+
 **Default broker**:
 The broker, among those a person is signed in to on a machine, whose tunnels they name with no broker.
 _Avoid_: profile, context, current broker
