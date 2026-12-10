@@ -16,6 +16,10 @@ from stand_in import StandIn
 # How long what is to happen may take.
 PATIENCE = 20
 
+# The encryption protocols, as a grant names them (ADR 0011, decision 6).
+FIRST = "Noise_IK_25519_ChaChaPoly_SHA256"
+HYBRID = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256"
+
 
 class Joined(unittest.IsolatedAsyncioTestCase):
     """A stand-in, and a client of its person's."""
@@ -79,6 +83,50 @@ class Connect(Joined):
 
         self.assertEqual(received, sent)
         writer.close()
+
+
+class Encryption(Joined):
+    async def test_a_stream_says_the_encryption_protocol_of_its_session(self) -> None:
+        # An agent of this release, and one whose tunnel requires the hybrid key exchange.
+        for reported, encryption, printed in [
+            ((FIRST, HYBRID), zae_tunnel.Encryption(FIRST, hybrid=False), FIRST),
+            ((HYBRID,), zae_tunnel.Encryption(HYBRID, hybrid=True), f"{HYBRID} (hybrid)"),
+        ]:
+            self.stand_in.protocols(*reported)
+            client = self.new_client()
+
+            reader, writer = await client.connect("home", "echo")
+
+            self.assertEqual(await self.echo(reader, writer, b"hello"), b"hello")
+            self.assertEqual(writer.get_extra_info("encryption"), encryption)
+            self.assertEqual(str(encryption), printed)
+            writer.close()
+            await asyncio.wait_for(client.close(), PATIENCE)
+
+    async def test_a_tunnel_that_shares_no_encryption_protocol_is_refused_with_which_end_to_update(
+        self,
+    ) -> None:
+        # One of a later release's, which this client does not have.
+        self.stand_in.protocols("Noise_XXhfs_25519+MLKEM1024_ChaChaPoly_SHA256")
+
+        with self.assertRaises(zae_tunnel.Refused) as raised:
+            await self.client.connect("home", "echo")
+
+        self.assertEqual(
+            str(raised.exception),
+            "refused: protocol unsupported: the tunnel requires an encryption protocol that "
+            "this client does not have: update this client",
+        )
+
+        # Raised again by a token function, it keeps its name and its words.
+        refused = raised.exception
+
+        def again() -> str:
+            raise refused
+
+        with self.assertRaises(zae_tunnel.Refused) as raised_again:
+            await self.new_client(again).connect("home", "echo")
+        self.assertEqual(str(raised_again.exception), str(refused))
 
 
 class Listen(Joined):

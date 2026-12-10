@@ -329,6 +329,43 @@ test("the agent's refusals and the broker's errors reach the caller by their nam
   }
 });
 
+test("a stream says the encryption protocol of its session", async (t) => {
+  // The encryption protocols, as a grant names them (ADR 0011, decision 6).
+  const first = "Noise_IK_25519_ChaChaPoly_SHA256";
+  const hybrid = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
+  // An agent of this release, and one whose tunnel requires the hybrid key exchange.
+  for (const [protocols, encryption] of [
+    [[first, hybrid], { protocol: first, hybrid: false }],
+    [[hybrid], { protocol: hybrid, hybrid: true }],
+  ]) {
+    const { deployment, client } = await ends(t);
+    deployment.protocols = protocols;
+
+    const stream = await client.connect("home", "echo");
+
+    assert.deepEqual(
+      await echo(stream, Buffer.from("hello")),
+      Buffer.from("hello"),
+    );
+    assert.deepEqual(stream.encryption, encryption);
+  }
+});
+
+test("a tunnel that shares no encryption protocol with the client is refused, with which end to update", async (t) => {
+  const { deployment, client } = await ends(t);
+  // One of a later release's, which this client does not have.
+  deployment.protocols = ["Noise_XXhfs_25519+MLKEM1024_ChaChaPoly_SHA256"];
+
+  const refused = await client.connect("home", "echo").catch((error) => error);
+
+  assert.equal(refused.name, "refused");
+  assert.equal(refused.refusal, "protocol unsupported");
+  assert.equal(
+    String(refused),
+    "refused: protocol unsupported: the tunnel requires an encryption protocol that this client does not have: update this client",
+  );
+});
+
 // Two callers start one session together, the first for a service that the agent refuses.
 // The agent refuses a service by its stream, once the session is open, so the other caller
 // reaches its own service through that session, and only the first is refused, by its name.
