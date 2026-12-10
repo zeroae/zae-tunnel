@@ -42,6 +42,10 @@ _Avoid_: login (but in those commands), authentication, session
 What a deployment's broker trusts to say who a person is.
 _Avoid_: broker type, auth mode, backend, IdP
 
+**Issuer**:
+What signs the tokens a broker takes: the sign-in provider itself, or a part that signs people in through it.
+_Avoid_: authorization server, token service, IdP
+
 **Registration code**:
 The one-use code the broker issues for registering one tunnel. It registers a tunnel on a device and signs nobody in.
 _Avoid_: token, activation, authtoken, device code
