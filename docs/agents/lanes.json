@@ -2,7 +2,6 @@
   "repository": "zeroae/zae-tunnel",
   "port": 47651,
   "workflow": "zae-tunnel-lane",
-  "service": "zae-tunnel-lanes",
   "provider": "claudeAgent",
   "model": "claude-opus-5-5",
   "effort": "high",

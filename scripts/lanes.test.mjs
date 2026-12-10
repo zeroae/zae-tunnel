@@ -1,7 +1,7 @@
 // The lanes skill (.claude/skills/lanes): its plan, docs/agents/lanes.json, checks;
 // lanes.py draws each lane's state from saved answers of GitHub and of T3's runs, in
 // the shapes `gh api graphql` and `t3 workflow list --json` give, so no test reaches
-// either; and install.sh installs and removes into folders the test makes.
+// either; and a start's copy of the workflow goes into a T3 home the test makes.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -33,7 +33,6 @@ const PLAN = {
   repository: "example/repo",
   port: 47999,
   workflow: "example-lane",
-  service: "example-lanes",
   provider: "someAccount",
   model: "some-model",
   effort: "high",
@@ -368,85 +367,66 @@ test("the board draws each lane with its badge and buttons, and the open tickets
   }
 });
 
-test("install.sh puts the workflow and the service's unit in place under the plan's names, and remove takes them away", () => {
+test("a start puts the workflow in T3's workflows folder with this machine's t3 and foresight, once, and takes the prototype's copy away", () => {
   const home = folder();
-  const foresight = join(home, "foresight");
-  mkdirSync(join(home, "t3/workflows"), { recursive: true });
-  mkdirSync(foresight);
+  mkdirSync(join(home, "workflows"));
   writeFileSync(
-    join(home, "t3/workflows/zae-tunnel-lane.prototype.mjs"),
+    join(home, "workflows/zae-tunnel-lane.prototype.mjs"),
     "// the prototype's copy\n",
   );
-  const env = {
-    ...process.env,
-    HOME: home,
-    T3CODE_HOME: join(home, "t3"),
-    XDG_DATA_HOME: join(home, "data"),
-    XDG_CONFIG_HOME: join(home, "config"),
-    T3_BIN: "/opt/t3/bin/t3",
-    GH_BIN: "/opt/gh/bin/gh",
-  };
-  const install = (...args) =>
-    spawnSync(join(skill, "install.sh"), args, { encoding: "utf8", env });
-  const done = install(
-    "--plan",
-    repositoryPlan,
-    "--project",
-    "/projects/zae-tunnel",
-    "--foresight",
-    foresight,
-    "--no-service",
-  );
-  assert.equal(done.status, 0, done.stderr);
+  const place = () =>
+    spawnSync(
+      "python3",
+      [
+        "-c",
+        "import sys; sys.path.insert(0, sys.argv[1]); import lanes; print(lanes.place_workflow('zae-tunnel-lane'))",
+        skill,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          T3CODE_HOME: home,
+          T3_BIN: "/opt/t3/bin/t3",
+          FORESIGHT_HOME: "/opt/foresight",
+        },
+      },
+    );
   try {
+    const first = place();
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(first.stdout.trim(), "True");
     const workflow = readFileSync(
-      join(home, "t3/workflows/zae-tunnel-lane.mjs"),
+      join(home, "workflows/zae-tunnel-lane.mjs"),
       "utf8",
     );
     assert.doesNotMatch(workflow, /__[A-Z0-9_]+__/);
     assert.ok(workflow.includes('const WORKFLOW = "zae-tunnel-lane";'));
     assert.ok(workflow.includes('const T3_BIN = "/opt/t3/bin/t3";'));
-    assert.ok(workflow.includes(`const FORESIGHT = "${foresight}";`));
+    assert.ok(workflow.includes('const FORESIGHT = "/opt/foresight";'));
     assert.ok(
-      !existsSync(join(home, "t3/workflows/zae-tunnel-lane.prototype.mjs")),
+      !existsSync(join(home, "workflows/zae-tunnel-lane.prototype.mjs")),
       "the prototype's copy is left beside it",
     );
-    assert.ok(existsSync(join(home, "data/zae-tunnel-lanes/lanes.py")));
-    const unit = readFileSync(
-      join(home, "config/systemd/user/zae-tunnel-lanes.service"),
-      "utf8",
+    const again = place();
+    assert.equal(
+      again.stdout.trim(),
+      "False",
+      "an unchanged copy is written again",
     );
-    assert.match(
-      unit,
-      new RegExp(
-        `^ExecStart=\\S+ ${home}/data/zae-tunnel-lanes/lanes.py --plan ${repositoryPlan} --project /projects/zae-tunnel serve$`,
-        "m",
-      ),
-    );
-    assert.match(unit, /^Environment=T3_BIN=\/opt\/t3\/bin\/t3$/m);
-
-    const removed = install("remove", "--plan", repositoryPlan, "--no-service");
-    assert.equal(removed.status, 0, removed.stderr);
-    for (const gone of [
-      "t3/workflows/zae-tunnel-lane.mjs",
-      "data/zae-tunnel-lanes",
-      "config/systemd/user/zae-tunnel-lanes.service",
-    ]) {
-      assert.ok(!existsSync(join(home, gone)), gone);
-    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
 });
 
-test("SKILL.md says how to edit the plan, read the board, start a lane and start the board, and names every command of lanes.py", () => {
+test("SKILL.md says how to edit the plan, read the board, start a lane and open the board, and names every command of lanes.py", () => {
   const guide = readFileSync(join(skill, "SKILL.md"), "utf8");
   for (const heading of [
     "## The plan",
     "## Edit the plan",
     "## Read the board",
     "## Start a lane",
-    "## Start and stop the board",
+    "## Open the board",
   ]) {
     assert.ok(guide.includes(`\n${heading}\n`), heading);
   }

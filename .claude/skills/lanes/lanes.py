@@ -19,6 +19,10 @@ instance, the model and the branch prefix; SKILL.md beside this file describes i
 The server reads the plan again whenever the file changes, and an open page reloads
 itself when the plan or this file has changed.
 
+A start puts lane-workflow.mjs in the workflows folder of the T3 home first, when the
+copy there differs, so nothing has to be installed. FORESIGHT_HOME names the foresight
+checkout the lanes read the process from (default: ~/ghq/github.com/zeroae/foresight).
+
 The hook that starts the workflow holds a secret. It is read from `t3 workflow hooks`
 when a lane starts, and never written to a file or sent to the page.
 
@@ -33,6 +37,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,6 +50,7 @@ HERE = Path(__file__).resolve().parent
 T3_BIN = os.environ.get("T3_BIN", "t3")
 GH_BIN = os.environ.get("GH_BIN", "gh")
 T3_HOME = Path(os.environ.get("T3CODE_HOME", Path.home() / ".t3"))
+FORESIGHT = Path(os.environ.get("FORESIGHT_HOME", Path.home() / "ghq" / "github.com" / "zeroae" / "foresight"))
 
 KINDS = {"spec", "follow-ups", "owner"}
 TRIAGED = {"triage:ready-for-agent", "triage:ready-for-human"}
@@ -65,13 +71,13 @@ def problems(plan: object) -> list[str]:
     if not isinstance(plan, dict):
         return ["The plan is not a JSON object."]
     out = []
-    text = {"repository", "workflow", "service", "provider", "model", "effort", "dryRunModel", "branchPrefix"}
+    text = {"repository", "workflow", "provider", "model", "effort", "dryRunModel", "branchPrefix"}
     for key in sorted(text):
         if not isinstance(plan.get(key), str) or not plan.get(key):
             out.append(f'"{key}" is not a string.')
     if isinstance(plan.get("repository"), str) and not re.fullmatch(r"[\w.-]+/[\w.-]+", plan["repository"]):
         out.append('"repository" is not OWNER/NAME.')
-    for key in ("workflow", "service", "provider", "model", "effort", "dryRunModel"):
+    for key in ("workflow", "provider", "model", "effort", "dryRunModel"):
         if isinstance(plan.get(key), str) and not re.fullmatch(r"[\w.-]+", plan[key]):
             out.append(f'"{key}" holds more than letters, digits, ".", "_" and "-".')
     if not isinstance(plan.get("port"), int) or not 1024 <= plan["port"] <= 65535:
@@ -609,7 +615,9 @@ class Board:
     def start(self, lane_id: str, dry: bool) -> dict:
         with self.starting:
             ask = self.request(lane_id, dry)
-            request = urllib.request.Request(hook_url(self.plan()["workflow"]), data=json.dumps(ask).encode(), method="POST",
+            workflow = self.plan()["workflow"]
+            placed = place_workflow(workflow)
+            request = urllib.request.Request(hook_url(workflow, wait=10 if placed else 0), data=json.dumps(ask).encode(), method="POST",
                                              headers={"content-type": "text/plain"})
             with urllib.request.urlopen(request, timeout=20) as answer:
                 said = json.loads(answer.read() or b"{}")
@@ -649,16 +657,41 @@ class Refused(Exception):
         self.status, self.problem = status, problem
 
 
-def hook_url(workflow: str) -> str:
+def place_workflow(workflow: str) -> bool:
+    """Put lane-workflow.mjs in the workflows folder of the T3 home as <workflow>.mjs, with
+    this machine's `t3` and foresight checkout filled in, when the copy there differs. T3
+    loads only that folder, so a start puts it there and nothing else installs it. The
+    prototype's copy of the same workflow, which T3 would load beside it, goes. True when
+    the copy was written."""
+    text = (HERE / "lane-workflow.mjs").read_text()
+    for mark, value in (("__WORKFLOW__", workflow), ("__T3_BIN__", shutil.which(T3_BIN) or T3_BIN),
+                        ("__FORESIGHT__", str(FORESIGHT))):
+        text = text.replace(mark, value)
+    folder = T3_HOME / "workflows"
+    target = folder / f"{workflow}.mjs"
+    (folder / f"{workflow}.prototype.mjs").unlink(missing_ok=True)
+    if target.exists() and target.read_text() == text:
+        return False
+    folder.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+    return True
+
+
+def hook_url(workflow: str, wait: float = 0) -> str:
     """The URL that starts a run of the workflow. Its path holds the hook's secret, so it is
-    asked of T3 each time and kept nowhere."""
+    asked of T3 each time and kept nowhere. `wait` gives T3 that long to load a copy just
+    placed."""
     origin = json.loads((T3_HOME / "userdata" / "server-runtime.json").read_text())["origin"]
-    hooks = json.loads(run(T3_BIN, "workflow", "hooks", "--json"))
-    hooks = hooks if isinstance(hooks, list) else hooks.get("hooks", [])
-    path = next((h["path"] for h in hooks if h["workflow"] == workflow), None)
-    if path is None:
-        raise RuntimeError(f"T3 has no workflow named {workflow}. Run install.sh, and check Settings > Labs > Workflows.")
-    return origin + path
+    until = time.monotonic() + wait
+    while True:
+        hooks = json.loads(run(T3_BIN, "workflow", "hooks", "--json"))
+        hooks = hooks if isinstance(hooks, list) else hooks.get("hooks", [])
+        path = next((h["path"] for h in hooks if h["workflow"] == workflow), None)
+        if path is not None:
+            return origin + path
+        if time.monotonic() >= until:
+            raise RuntimeError(f"T3 has no workflow named {workflow}. Check Settings > Labs > Workflows.")
+        time.sleep(1)
 
 
 # ---------------------------------------------------------------- the server

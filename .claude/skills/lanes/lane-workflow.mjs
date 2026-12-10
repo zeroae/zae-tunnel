@@ -1,6 +1,6 @@
 // The T3 Code workflow that runs one lane of the lanes board. T3 loads it from the
-// workflows folder of the T3 home (~/.t3/workflows). install.sh copies it there as
-// <workflow>.mjs and fills in what belongs to the machine: the workflow's name from
+// workflows folder of the T3 home (~/.t3/workflows). `lanes.py start` copies it there
+// as <workflow>.mjs and fills in what belongs to the machine: the workflow's name from
 // the plan, the path of `t3`, and the foresight checkout. `T3`, `Effect`, `Schema`
 // and `Option` are globals T3 gives a workflow file.
 //

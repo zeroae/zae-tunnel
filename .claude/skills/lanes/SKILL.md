@@ -1,21 +1,20 @@
 ---
 name: lanes
-description: The lanes board, which runs a spec's tickets as parallel lanes of agents in T3 Code. Use when the owner asks what the lanes, a lane or the board say, to start or dry-run a lane, to add tickets or follow-ups to lanes, to plan a spec's lanes, or to start, stop or install the board.
+description: The lanes board, which runs a spec's tickets as parallel lanes of agents in T3 Code. Use when the owner asks what the lanes, a lane or the board say, to start or dry-run a lane, to add tickets or follow-ups to lanes, to plan a spec's lanes, or to open the board.
 ---
 
 # Lanes
 
 A **lane** is a run of tickets that one coordinator thread in T3 Code builds to one pull request. A **step** holds lanes that run side by side; a lane waits for its tickets' open blockers outside it and for the lanes its `after` names. The **board** draws every lane's state from GitHub and T3 now, and its Start button runs the lane workflow, which starts the coordinator.
 
-Three files, beside this one, do the work:
+Two files, beside this one, do the work:
 
 - `lanes.py`: checks the plan, prints the board, serves it, and starts a lane or a triage thread. `python3 .claude/skills/lanes/lanes.py --help` lists its commands and flags.
 - `lane-workflow.mjs`: the T3 workflow that runs one lane. It writes the coordinator's brief: `/foresight:implement-spec` held to the lane, `/foresight:implement` for one ticket, and for a follow-up lane one thread per ticket, each after the last one's pull request merged.
-- `install.sh`: installs the workflow and the board's user service for whoever runs it, with no sudo; `install.sh remove` takes them away. Its header lists its flags.
 
 ## The plan
 
-The plan is `docs/agents/lanes.json`. `lanes.py` reads it for everything that is this repository's: `repository`, `specs` (each spec whose sub-issues it reads) and `spec` (the spec of a lane that names none), `port`, `workflow` and `service` (the names T3 and systemd know them by), `provider`, `model`, `effort` and `dryRunModel` (the T3 provider instance and model of each thread), `branchPrefix`, `followUpLabels` (issues read as follow-ups though no spec holds them), `marks` (regular expressions on a ticket's body: `live` draws a dot, `ownerStep` a triangle), `rules` (sentences every coordinator's brief carries) and `steps`.
+The plan is `docs/agents/lanes.json`. `lanes.py` reads it for everything that is this repository's: `repository`, `specs` (each spec whose sub-issues it reads) and `spec` (the spec of a lane that names none), `port`, `workflow` (the name T3 knows the lane workflow by), `provider`, `model`, `effort` and `dryRunModel` (the T3 provider instance and model of each thread), `branchPrefix`, `followUpLabels` (issues read as follow-ups though no spec holds them), `marks` (regular expressions on a ticket's body: `live` draws a dot, `ownerStep` a triangle), `rules` (sentences every coordinator's brief carries) and `steps`.
 
 A lane is `{"id", "title", "tickets", "note"}` with, when they apply, `"spec"`, `"after": [lane ids]` and `"kind"`:
 
@@ -25,7 +24,7 @@ A lane is `{"id", "title", "tickets", "note"}` with, when they apply, `"spec"`, 
 | `follow-ups`         | one thread per ticket, in the lane's order, a pull request each on `<branchPrefix><id>-<n>`; only triaged tickets are built, the rest wait for Triage |
 | `owner`              | nothing: the tickets are a person's, and the board shows when they are theirs to take                                                                 |
 
-A ticket is in at most one lane. `lanes.py check` holds the plan to these rules and names every problem; run it after each edit until it passes. The served board reads the plan again whenever the file changes, so an edit in the checkout it was installed from shows within 30 seconds.
+A ticket is in at most one lane. `lanes.py check` holds the plan to these rules and names every problem; run it after each edit until it passes. The served board reads the plan again whenever the file changes, so an edit shows within 30 seconds.
 
 ## Edit the plan
 
@@ -59,11 +58,16 @@ Start only a lane the owner named. `lanes.py start <lane> --print-request` shows
 
 `lanes.py triage <lane>` starts a thread with `/foresight:triage` on a follow-up lane's untriaged tickets, for the owner to answer.
 
-## Start and stop the board
+## Open the board
 
-Install it once per machine, from the main checkout: `.claude/skills/lanes/install.sh`. It copies `lane-workflow.mjs` to `~/.t3/workflows/<workflow>.mjs` with this machine's `t3` and foresight checkout filled in, and starts the user service `<service>`, which serves the board at the plan's port and starts at login. Run it again after `lanes.py` or `lane-workflow.mjs` changes; the installed copies are what runs.
+Nothing is installed. Serve the board only while it is wanted, as a background command, and give the owner its address:
 
-- Stop: `systemctl --user stop <service>`; start again: `systemctl --user start <service>`; its log: `journalctl --user -u <service>`.
-- Without the service: `python3 .claude/skills/lanes/lanes.py serve [--port N]`, which a lane's start needs the installed workflow for all the same.
+```sh
+python3 .claude/skills/lanes/lanes.py serve [--port N]
+```
+
+It serves `http://127.0.0.1:<port>/` until it is stopped; stop it by its process, as any background command. The page's Start and Triage buttons do what `lanes.py start` and `lanes.py triage` do. A question about the board needs no server: `lanes.py status` answers it.
+
+Each start puts `lane-workflow.mjs` in T3's workflows folder (`~/.t3/workflows/<workflow>.mjs`) first, when the copy there differs, with this machine's `t3` and foresight checkout (`$FORESIGHT_HOME`, else `~/ghq/github.com/zeroae/foresight`) filled in, and waits for T3 to load it. An edit of `lane-workflow.mjs` therefore runs at the next start; a run already going keeps the version it began with.
 
 The hook that starts the workflow holds a secret. `lanes.py` asks `t3 workflow hooks` for it at each start, and it goes in no file and never reaches the page; `scripts/lanes.test.mjs` fails on any file of the repository that holds a hook's path.
