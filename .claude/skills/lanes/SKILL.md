@@ -1,73 +1,64 @@
 ---
 name: lanes
-description: The lanes board, which runs a spec's tickets as parallel lanes of agents in T3 Code. Use when the owner asks what the lanes, a lane or the board say, to start or dry-run a lane, to add tickets or follow-ups to lanes, to plan a spec's lanes, or to open the board.
+description: Lanes of agents in T3 Code that build a spec's tickets, one pull request per lane, drawn on a board. Use when the owner asks about the lanes or a lane's state, to plan, re-evaluate or rescan the lanes, to start a lane, or to open the board.
 ---
 
 # Lanes
 
-A **lane** is a run of tickets that one coordinator thread in T3 Code builds to one pull request. A **step** holds lanes that run side by side; a lane waits for its tickets' open blockers outside it and for the lanes its `after` names. The **board** draws every lane's state from GitHub and T3 now, and its Start button runs the lane workflow, which starts the coordinator.
+A **lane** is a set of tickets that one coordinator thread in T3 Code builds to one pull request. A **step** holds lanes that run side by side. A lane waits for its tickets' open blockers outside it and for the lanes its `after` names. The **plan** says which tickets go in which lane; the **board** draws each lane's state from GitHub and T3 as they are now.
 
-Two files, beside this one, do the work:
-
-- `lanes.py`: checks the plan, prints the board, serves it, and starts a lane or a triage thread. `python3 .claude/skills/lanes/lanes.py --help` lists its commands and flags.
-- `lane-workflow.mjs`: the T3 workflow that runs one lane. It writes the coordinator's brief: `/foresight:implement-spec` held to the lane, `/foresight:implement` for one ticket, and for a follow-up lane one thread per ticket, each after the last one's pull request merged.
-
-## The plan
-
-The plan is `.claude/lanes.json` in the main checkout, which git ignores: it is the owner's working state, edited often, and an edit needs no pull request. Worktrees share it, since `lanes.py` finds the main checkout from wherever it runs. With no plan yet, copy `.claude/skills/lanes/lanes.example.json` there and edit it. `lanes.py` reads the plan for everything that is this repository's: `repository`, `specs` (each spec whose sub-issues it reads) and `spec` (the spec of a lane that names none), `port`, `workflow` (the name T3 knows the lane workflow by), `provider`, `model`, `effort` and `dryRunModel` (the T3 provider instance and model of each thread), `branchPrefix`, `followUpLabels` (issues read as follow-ups though no spec holds them), `marks` (regular expressions on a ticket's body: `live` draws a dot, `ownerStep` a triangle), `rules` (sentences every coordinator's brief carries) and `steps`.
-
-A lane is `{"id", "title", "tickets", "note"}` with, when they apply, `"spec"`, `"after": [lane ids]` and `"kind"`:
-
-| kind                 | What Start does                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spec` (the default) | one coordinator builds the lane's tickets, in the spec named, to one pull request on `<branchPrefix><spec>-<id>`                                      |
-| `follow-ups`         | one thread per ticket, in the lane's order, a pull request each on `<branchPrefix><id>-<n>`; only triaged tickets are built, the rest wait for Triage |
-| `owner`              | nothing: the tickets are a person's, and the board shows when they are theirs to take                                                                 |
-
-A ticket is in at most one lane. `lanes.py check` holds the plan to these rules and names every problem; run it after each edit until it passes. The served board reads the plan again whenever the file changes, so an edit shows within 30 seconds.
-
-## Edit the plan
-
-1. Read the spec and its tickets (`gh issue view <n> --comments`) and their blockers, and print the board (below) to see what is open and what is in no lane.
-2. Put tickets that touch the same files in one lane, since each lane is one pull request; put lanes that share nothing in one step; give a lane `after` when it must wait for another lane though no ticket blocks it. A lane's `note` says in a line why it is shaped so.
-3. For follow-ups from reviews and retros, add a lane of kind `follow-ups`, usually in its own step before the release lane, and add its id to the release lane's `after`.
-4. For a new spec, add its number to `specs`.
-5. Run `lanes.py check` until it passes. The plan is not tracked, so an edit is done when it checks; change `lanes.example.json` only when the plan's shape changes, and run `node --test .claude/skills/lanes/lanes.test.mjs` then.
-
-The board is done when `lanes.py status` shows no line `in no lane`, or the owner has said why those tickets wait.
+`python3 .claude/skills/lanes/lanes.py` does all of it; `--help` lists its commands. `lane-workflow.mjs` beside it is the T3 workflow that runs one lane.
 
 ## Read the board
 
-`python3 .claude/skills/lanes/lanes.py status` prints a line per lane: its step, its state, its id, its title, its open tickets and what it waits on, then the open tickets in no lane. `--json` gives each lane's open pull requests, last run and tickets to triage as well. The states:
+`lanes.py status` prints a line per lane (its step, state, id, title, open tickets and what it waits on), then the open tickets in no lane. `--json` adds each lane's open pull requests, last run and tickets to triage.
 
 | state     | Means                                                                                         |
 | --------- | --------------------------------------------------------------------------------------------- |
 | `done`    | every ticket is closed                                                                        |
 | `running` | its last run is running, waiting or paused                                                    |
-| `stopped` | its run ended with tickets open: the work goes on in its thread, named `<title> lane of spec #<n>` |
+| `stopped` | its run ended with tickets open: the work goes on in its thread, `<title> lane of spec #<n>`  |
 | `waiting` | a ticket's open blocker outside the lane, or a lane of its `after`, is not done               |
 | `yours`   | an `owner` lane whose turn has come                                                           |
 | `triage`  | a follow-up lane with no triaged ticket to build                                              |
 | `ready`   | Start would run it                                                                            |
 
-The page on `http://127.0.0.1:<port>/` draws the same, and marks the longest chain of open tickets.
+## Edit the plan
+
+The plan is `.claude/lanes.json` in the main checkout. Git ignores it: it is the owner's working state, edited many times a session, and every worktree reads the same one. With none yet, copy `lanes.example.json` from beside this file, which shows each kind of lane.
+
+1. **Rescan.** Read each open ticket, its blockers and its latest comments (`gh issue view <n> --comments`), and the pull requests merged since the last edit. Tickets get done outside lanes, so take each lane's tickets from what is still open.
+2. **Shape.** Each lane is one pull request, and each pull request costs a CI run of 15 minutes or more, so put tickets that touch the same files in one lane, and keep lanes few. Lanes that share no files go in one step; a lane that would conflict with another gets that lane in its `after`. A lane's `note` says in one line why it is shaped so.
+3. **Follow-ups** from reviews and retros (`followUpLabels`) go in a lane of kind `follow-ups`, in a step before the release lane, whose `after` names it.
+4. **A new spec** goes in `specs`.
+5. **Check.** `lanes.py check` names every problem; edit until it passes.
+
+The plan is done when `lanes.py check` passes and `lanes.py status` shows no ticket in no lane, or the owner has said why one waits. Tell the owner what moved and why before starting anything.
+
+| kind                 | What Start does                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `spec` (the default) | one coordinator builds the lane's tickets with `/foresight:implement-spec`, to one pull request on `<branchPrefix><spec>-<id>`          |
+| `follow-ups`         | one thread per ticket, in the lane's order, each after the last one's pull request merged; only triaged tickets are built              |
+| `owner`              | nothing: the tickets are a person's, and the board shows when their turn has come                                                      |
+
+A ticket is in at most one lane. The plan's other fields (the repository, port, provider instance, models, branch prefix, the `rules` every brief carries) are in the example; `lanes.py check` says what each must hold.
 
 ## Start a lane
 
-Start only a lane the owner named. `lanes.py start <lane> --print-request` shows what the workflow would get and sends nothing; `lanes.py start <lane> --dry-run` runs a thread on `dryRunModel` that does no work and settles itself; `lanes.py start <lane>` starts the real coordinator, as the page's Start button does. Either refuses a lane that is not `ready`. A spec lane's run is keyed by its lane, so a second start of it does nothing: a `stopped` lane goes on in its thread.
+Start the lanes the owner names. `lanes.py start <lane> --print-request` shows what the workflow would get; `--dry-run` runs a thread that does no work and settles itself; with neither, it starts the coordinator. A lane that is not `ready` is refused. `lanes.py triage <lane>` starts a `/foresight:triage` thread on a follow-up lane's untriaged tickets, for the owner to answer.
 
-`lanes.py triage <lane>` starts a thread with `/foresight:triage` on a follow-up lane's untriaged tickets, for the owner to answer.
+A start is done when you have told the owner the run's id and its thread's title.
+
+A run keeps the tickets and the workflow version it started with, and a second start of a spec lane is the same run. So when a running lane's tickets change, edit the plan and also send the lane's thread a message saying what changed. To change the workflow's behaviour, edit `lane-workflow.mjs` and raise its `version`: the next start puts it in T3's workflows folder, and runs already going keep theirs.
 
 ## Open the board
 
-Nothing is installed. Serve the board only while it is wanted, as a background command, and give the owner its address:
+Serve the page as a background command while the owner wants it, and give them its address:
 
 ```sh
 python3 .claude/skills/lanes/lanes.py serve [--port N]
 ```
 
-It serves `http://127.0.0.1:<port>/` until it is stopped; stop it by its process, as any background command. The page's Start and Triage buttons do what `lanes.py start` and `lanes.py triage` do. A question about the board needs no server: `lanes.py status` answers it.
+It reloads the plan when the file changes. Its Start and Triage buttons do what `lanes.py start` and `lanes.py triage` do.
 
-Each start puts `lane-workflow.mjs` in T3's workflows folder (`~/.t3/workflows/<workflow>.mjs`) first, when the copy there differs, with this machine's `t3` and foresight checkout (`$FORESIGHT_HOME`, else `~/ghq/github.com/zeroae/foresight`) filled in, and waits for T3 to load it. An edit of `lane-workflow.mjs` therefore runs at the next start; a run already going keeps the version it began with.
-
-The hook that starts the workflow holds a secret. `lanes.py` asks `t3 workflow hooks` for it at each start, and it goes in no file and never reaches the page; `lanes.test.mjs` beside it fails on any file of the repository that holds a hook's path.
+The hook that starts the workflow holds a secret: `lanes.py` asks `t3 workflow hooks` for it at each start, and it stays in memory, out of every file, page and message.

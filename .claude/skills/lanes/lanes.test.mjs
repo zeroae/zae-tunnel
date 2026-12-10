@@ -423,12 +423,11 @@ test("a start puts the workflow in T3's workflows folder with this machine's t3 
   }
 });
 
-test("SKILL.md says how to edit the plan, read the board, start a lane and open the board, and names every command of lanes.py", () => {
+test("SKILL.md says how to read the board, edit the plan, start a lane and open the board, and names every command of lanes.py", () => {
   const guide = readFileSync(join(skill, "SKILL.md"), "utf8");
   for (const heading of [
-    "## The plan",
-    "## Edit the plan",
     "## Read the board",
+    "## Edit the plan",
     "## Start a lane",
     "## Open the board",
   ]) {
