@@ -19,8 +19,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { isMap, isSeq, parse, parseDocument, stringify } from "yaml";
-import { FULL_LIST, LONGEST_RUN, RELEASE_GIVE_WAY } from "./examples/full.mjs";
-import { GIVE_WAY } from "./examples/parts.mjs";
+import { LONGEST_RUN, RELEASE_GIVE_WAY } from "./examples/full.mjs";
 
 const root = join(import.meta.dirname, "..");
 const run = (command, ...args) =>
@@ -1180,11 +1179,10 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
     "inputs.list == 'full' && (inputs.system == 'windows' || inputs.system == 'macos')",
   );
   assert.match(linuxAlone.run, /exit 1/);
-  // Long enough for every check of the full list, each within its own time, those in
-  // the background beside the rest, the time a run gives way to another run's tunnel,
-  // and 20 minutes to set up and tear down, so that a slow check fails before GitHub
-  // cuts off the teardown. A tunnel older than the job is one that a run left. The short subset has 30, for
-  // the browser example's 100 MB each way and its Chromium.
+  // The full list's job takes as long as a run of it can, which scripts/examples.test.mjs
+  // holds to every check's own time, the give-way and the setup and teardown, with
+  // minutes to spare. A tunnel older than the job is one that a run left. The short
+  // subset has 30, for the browser example's 100 MB each way and its Chromium.
   const minutesOf = (leg) => judge(jobs.run["timeout-minutes"], leg);
   const full = minutesOf(legsOf(jobs.run, MAIN_RUNS.at(-1))[0]);
   for (const leg of MAIN_RUNS.flatMap((run) => legsOf(jobs.run, run)))
@@ -1192,21 +1190,6 @@ test("the examples' run is started by hand or by the deploy, on Linux, Windows o
       minutesOf(leg),
       fullList(leg) ? full : 30,
       JSON.stringify(leg),
-    );
-  const sum = (checks) =>
-    checks.reduce((total, { minutes }) => total + minutes, 0);
-  const behind = FULL_LIST.filter((check) => check.background);
-  const before = FULL_LIST.slice(0, FULL_LIST.indexOf(behind[0]));
-  const foreground = FULL_LIST.filter((check) => !check.background);
-  const waited = GIVE_WAY / 60_000;
-  assert.ok(
-    sum(foreground) + waited + 20 <= Number(full),
-    `${sum(foreground)} minutes`,
-  );
-  for (const check of behind)
-    assert.ok(
-      sum(before) + check.minutes + waited + 20 <= Number(full),
-      check.name,
     );
   assert.equal(LONGEST_RUN, Number(full) * 60_000);
   assert.deepEqual(permissions, { contents: "read" });
