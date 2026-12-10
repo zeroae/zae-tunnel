@@ -1077,7 +1077,7 @@
 <li><code>grant expired</code>: the grant for the service ran out and no fresh one came. Connecting again gets a new grant.</li>
 <li><code>service unknown</code>: the device no longer has the service, though the grant names it, as when it was removed at the device a moment ago.</li>
 <li><code>service not allowed</code>: the session holds no grant for the service. Connecting to the service again asks the broker for a grant for it.</li>
-<li><code>protocol unsupported</code>: the agent does not speak the protocol of the grant. The client and the agent are of releases too far apart, and one of them is updated.</li>
+<li><code>protocol unsupported</code>: the client and the tunnel's agent have no encryption protocol in common, as where the tunnel requires one that the client does not have. The broker refuses the session, or the agent the grant. A client says which end to update: one of this release has every encryption protocol that an agent speaks unless its tunnel requires another, so it says to update the client.</li>
 </ul>
 <h2 id="port-unavailable"><code>port unavailable</code><a class="headerlink" href="#port-unavailable" title="Permanent link">&para;</a></h2>
 <p>The machine does not give a listener the port, or the address, it is to have: another program holds the port, or the port needs a privilege. The reason names the address. A person picks another port, as <code>SERVICE:PORT</code> to <code>zae-tunnel connect</code>, or stops what holds it.</p>

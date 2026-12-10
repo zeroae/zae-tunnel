@@ -989,10 +989,12 @@
 <span class="w">    </span><span class="p">.</span><span class="k">await</span>
 <span class="w">    </span><span class="p">.</span><span class="n">map_err</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
 </code></pre></div>
+<p>A Rust <code>Stream</code> says how its session is encrypted: <code>encryption()</code> gives the encryption protocol, with its name from <code>protocol()</code>, and <code>is_hybrid()</code> says whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it sends anything. For a listener, <code>ListenOptions::on_session</code> is told the same as a connection to it starts a session.</p>
 <p><strong>Node.</strong> <code>Client.connect</code> gives a duplex stream to the app on the device:</p>
 <div class="highlight"><span class="filename">examples/node/main.mjs</span><pre><span></span><code><span class="c1">// A stream, in the same session.</span>
 <span class="kd">const</span><span class="w"> </span><span class="nx">stream</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">client</span><span class="p">.</span><span class="nx">connect</span><span class="p">(</span><span class="nx">tunnel</span><span class="p">,</span><span class="w"> </span><span class="nx">service</span><span class="p">);</span>
 </code></pre></div>
+<p>A <code>TunnelStream</code> says how its session is encrypted: its <code>encryption</code> is <code>{ protocol, hybrid }</code>, the encryption protocol's name and whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it writes anything.</p>
 <p>In Node a client keeps its session to a tunnel until it is closed, so a program closes it when it is done:</p>
 <div class="highlight"><span class="filename">examples/node/main.mjs</span><pre><span></span><code><span class="p">}</span><span class="w"> </span><span class="k">finally</span><span class="w"> </span><span class="p">{</span>
 <span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">client</span><span class="p">.</span><span class="nx">close</span><span class="p">();</span>
@@ -1003,6 +1005,7 @@
 <span class="k">if</span> <span class="ow">not</span> <span class="k">await</span> <span class="n">echoed</span><span class="p">(</span><span class="n">reader</span><span class="p">,</span> <span class="n">writer</span><span class="p">):</span>
     <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"what came back through the stream is not what was sent"</span><span class="p">)</span>
 </code></pre></div>
+<p>The writer says how the stream's session is encrypted: <code>writer.get_extra_info("encryption")</code> is a <code>zae_tunnel.Encryption</code>, whose <code>protocol</code> is the encryption protocol's name and whose <code>hybrid</code> says whether it has a hybrid key exchange. A client has no setting that requires one, so a program that needs it reads it before it writes anything.</p>
 <h2 id="listen">Listen<a class="headerlink" href="#listen" title="Permanent link">&para;</a></h2>
 <p>A client listens on a port of this machine, on <code>127.0.0.1</code>, and each connection to the port is a stream to the service. <strong>Any program on the machine can use the port</strong>, as it can any port on <code>127.0.0.1</code>: open one only on a machine whose programs you would let reach the service.</p>
 <p><strong>Rust.</strong> <code>Client::listen</code> gives a <code>Listener</code>, whose <code>local_addr</code> is where it listens. <code>ListenOptions</code> choose the port, which the system picks by default, and a function that is told of what ends a connection:</p>
@@ -1043,6 +1046,7 @@
 </code></pre></div>
 <div class="highlight"><span class="filename">examples/browser/main.mjs</span><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">sink</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="s2">"/sink"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">method</span><span class="o">:</span><span class="w"> </span><span class="s2">"POST"</span><span class="p">,</span><span class="w"> </span><span class="nx">body</span><span class="o">:</span><span class="w"> </span><span class="nx">expected</span><span class="w"> </span><span class="p">});</span>
 </code></pre></div>
+<p>A <code>WebSocket</code> stand-in says how its session is encrypted from its <code>open</code> event, and is <code>null</code> before: its <code>encryption</code> is <code>{ protocol, hybrid }</code>, as a <code>TunnelStream</code>'s is in Node. A page that needs a hybrid key exchange reads it before it sends anything. A <code>fetch</code> sends its request at once, and says nothing of the encryption.</p>
 <p>The tab opens its own session to the tunnel, and ends it 30 minutes after its last stream, or at once when the page closes its client:</p>
 <div class="highlight"><span class="filename">examples/browser/main.mjs</span><pre><span></span><code><span class="p">}</span><span class="w"> </span><span class="k">finally</span><span class="w"> </span><span class="p">{</span>
 <span class="w">  </span><span class="c1">// Ends the session at once, rather than 30 minutes after its last stream.</span>

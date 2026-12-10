@@ -565,6 +565,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#zae-tunnel-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel set
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#zae-tunnel-create" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1084,6 +1095,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#zae-tunnel-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel set
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#zae-tunnel-create" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1439,6 +1461,19 @@
 <ul>
 <li><code>--json</code>: Print it as one JSON document</li>
 </ul>
+<h3 id="zae-tunnel-set"><code>zae-tunnel set</code><a class="headerlink" href="#zae-tunnel-set" title="Permanent link">&para;</a></h3>
+<p>Set what a tunnel of this machine requires of its sessions: the hybrid key exchange</p>
+<p>With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel set --encryption &lt;hybrid|any&gt; &lt;TUNNEL&gt;
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>&lt;TUNNEL&gt;</code>: The tunnel, as [BROKER/]TUNNEL</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--encryption &lt;hybrid|any&gt;</code>: What its sessions' encryption has to be: hybrid, the hybrid key exchange alone, or any [possible values: hybrid, any]</li>
+</ul>
 <h3 id="zae-tunnel-create"><code>zae-tunnel create</code><a class="headerlink" href="#zae-tunnel-create" title="Permanent link">&para;</a></h3>
 <p>Make a tunnel, and register it on a device with a one-use code, or here at once</p>
 <p>With a name, it makes the tunnel at its broker, as you, and prints its code. With --here too, it registers the tunnel on this machine in the same run, and the code is never shown. With no name, it asks for a code and registers its tunnel on this machine, which needs no sign-in. The code is not shown as it is pasted. Where the standard input is no terminal, its first line is the code.</p>
@@ -1463,7 +1498,7 @@
 </ul>
 <h3 id="zae-tunnel-connect"><code>zae-tunnel connect</code><a class="headerlink" href="#zae-tunnel-connect" title="Permanent link">&para;</a></h3>
 <p>Open ports of this machine that lead to a tunnel's services, or save them</p>
-<p>It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.</p>
+<p>It opens a port for each service named, or for every service of the tunnel, all in one session, until stopped, and prints where each is with its service. Each is at a port that the system picks, or at the one named with it. As the session starts, it prints its encryption protocol, with (hybrid) after one that has a hybrid key exchange. Any program on this machine can use the ports, whoever runs it, and reaches the app on the tunnel's device as you. With --save it saves them in place of opening them, and the agent of this machine opens them whenever it runs.</p>
 <div class="highlight"><pre><span></span><code>Usage: zae-tunnel connect [OPTIONS] &lt;TUNNEL&gt; [SERVICE[:PORT]]...
 </code></pre></div>
 <p>Arguments:</p>

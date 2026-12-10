@@ -512,6 +512,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-hybrid-key-exchange" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The hybrid key exchange
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plain-access" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -997,6 +1008,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-hybrid-key-exchange" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The hybrid key exchange
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plain-access" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1193,7 +1215,10 @@ zae-tunnel<span class="w"> </span>service<span class="w"> </span>disallow<span c
 </code></pre></div>
 <p>It prints a line for each port, the address and then its service. Each port is at <code>127.0.0.1</code>, and the system picks it unless it is named, as <code>ssh:2222</code>. Point a program at the port: <code>ssh -p 2222 127.0.0.1</code>, or <code>http://127.0.0.1:40123/</code> in a browser. A service that the tunnel has not fails before anything listens, and the error names those it has.</p>
 <p><strong>Any program on this machine can use a listener's port, whoever runs it, and reaches the app on the tunnel's device as you.</strong> On a machine you share, open a listener only where everyone who can run a program there may reach the app. <code>--address</code> listens at another address for all of them; at any but a loopback address, whoever reaches this machine over the network can use the ports too.</p>
-<p>The session starts at the first connection to any of the ports, and is kept until the command is stopped, through a network that drops for a while or a machine that sleeps. What ends a connection is printed on the standard error, by its error's name (<a href="../reference/errors/">Reference: errors</a>). <code>--rate-cap BYTES</code> is the most bytes a second that it sends to the device, over all of the ports together.</p>
+<p>The session starts at the first connection to any of the ports, and is kept until the command is stopped, through a network that drops for a while or a machine that sleeps. As it starts, a line on the standard error says which encryption protocol it uses, with <code>(hybrid)</code> after one that has a hybrid key exchange:</p>
+<div class="highlight"><pre><span></span><code>A session to tunnel.example.com/desk started, encrypted with Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)
+</code></pre></div>
+<p>A session without <code>(hybrid)</code> has X25519 alone against someone who records it today and breaks X25519 later. What ends a connection is printed on the standard error, by its error's name (<a href="../reference/errors/">Reference: errors</a>). <code>--rate-cap BYTES</code> is the most bytes a second that it sends to the device, over all of the ports together.</p>
 <h2 id="saved-listeners-and-disconnect">Saved listeners and <code>disconnect</code><a class="headerlink" href="#saved-listeners-and-disconnect" title="Permanent link">&para;</a></h2>
 <p>With <code>--save</code>, <code>connect</code> saves a listener for each service in place of opening it, and returns. The agent of this machine opens the saved listeners whenever it runs, so they come back after a restart. Each service is named with a port of its own:</p>
 <div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>connect<span class="w"> </span>desk<span class="w"> </span>web:8080<span class="w"> </span>ssh:2222<span class="w"> </span>--save
@@ -1217,6 +1242,15 @@ zae-tunnel<span class="w"> </span>agent<span class="w"> </span>uninstall
 <div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>agent<span class="w"> </span><span class="nb">set</span><span class="w"> </span>--rate-cap<span class="w"> </span><span class="m">1000000</span>
 zae-tunnel<span class="w"> </span>agent<span class="w"> </span><span class="nb">set</span><span class="w"> </span>--rate-cap<span class="w"> </span>off
 </code></pre></div>
+<h2 id="the-hybrid-key-exchange">The hybrid key exchange<a class="headerlink" href="#the-hybrid-key-exchange" title="Permanent link">&para;</a></h2>
+<p>A person at a tunnel's device can require the <strong>hybrid key exchange</strong> of every session to it, at the device alone:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>--encryption<span class="w"> </span>hybrid
+zae-tunnel<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>--encryption<span class="w"> </span>any
+</code></pre></div>
+<p><strong>With <code>hybrid</code>, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in.</strong> Each session's keys then come from X25519 and ML-KEM-768 together, in the encryption protocol <code>Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256</code>, and hold while either does.</p>
+<p><code>any</code> is what a tunnel has until you set it: a session between a client and an agent of this release gets the hybrid key exchange then too, and a client older than 0.2.0 gets the first encryption protocol, <code>Noise_IK_25519_ChaChaPoly_SHA256</code>. <code>hybrid</code> refuses that client. The device keeps the setting with the tunnel's services, and the agent that runs there takes a change up within seconds: for <code>hybrid</code> it tells the broker that the tunnel accepts the second encryption protocol alone, the agent accepts no other, and the tunnel's sessions without the hybrid key exchange end. The broker is told nothing else of it and enforces nothing, so a broker that someone else controls cannot lower it.</p>
+<p>A client older than 0.2.0 has no hybrid key exchange, and can no longer reach a tunnel set to <code>hybrid</code>: the broker refuses it before a session starts, with <code>protocol_unsupported</code>. <code>--encryption any</code> lets it in again while you update it. A client of this release says which encryption protocol each session uses, as <a href="#connect-to-services">Connect to services</a> shows. The command says so, with the tunnel's full name and whether an agent runs on the machine. On a machine where the tunnel is not registered it changes nothing, and gives the command to run at the device.</p>
+<p><code>zae-tunnel show desk</code> on the device and <code>zae-tunnel agent status</code> give each tunnel's setting. A list of services that cannot be read, as after an edit by hand, is not written over: the agent says so, and serves as the last one it could read said, its setting too. An agent that has read none yet serves nothing and requires the hybrid key exchange.</p>
 <h2 id="plain-access">Plain access<a class="headerlink" href="#plain-access" title="Permanent link">&para;</a></h2>
 <p>A <strong>plain session</strong> is one with no tunnel layer, as AWS's own client opens it, with <code>aws ssm start-session</code>. A device closes every plain session unless a person at it turns plain access on for a service, at the device alone:</p>
 <div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>service<span class="w"> </span><span class="nb">set</span><span class="w"> </span>desk<span class="w"> </span>web<span class="w"> </span>--plain-access<span class="w"> </span>on
