@@ -130,6 +130,7 @@ impl CryptoResolver for DefaultResolver {
     fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
         match *choice {
             KemChoice::Kyber1024 => Some(Box::new(Kyber1024::default())),
+            KemChoice::MlKem768 => None,
         }
     }
 }
