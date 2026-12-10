@@ -51,6 +51,22 @@ pub enum Protocol {
     Unknown(String),
 }
 
+impl Protocol {
+    /// Its name, as a grant names it.
+    pub fn name(&self) -> &str {
+        match self {
+            Protocol::NoiseIk => "Noise_IK_25519_ChaChaPoly_SHA256",
+            Protocol::NoiseIkHfs => "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",
+            Protocol::Unknown(name) => name,
+        }
+    }
+
+    /// Whether its key exchange is a hybrid key exchange, as far as this version knows.
+    pub fn is_hybrid(&self) -> bool {
+        matches!(self, Protocol::NoiseIkHfs)
+    }
+}
+
 /// Why an agent refuses a client that the broker vouched for (ADR 0004, decision 8).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

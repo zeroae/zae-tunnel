@@ -198,7 +198,13 @@ It prints a line for each port, the address and then its service. Each port is a
 
 **Any program on this machine can use a listener's port, whoever runs it, and reaches the app on the tunnel's device as you.** On a machine you share, open a listener only where everyone who can run a program there may reach the app. `--address` listens at another address for all of them; at any but a loopback address, whoever reaches this machine over the network can use the ports too.
 
-The session starts at the first connection to any of the ports, and is kept until the command is stopped, through a network that drops for a while or a machine that sleeps. What ends a connection is printed on the standard error, by its error's name ([Reference: errors](reference/errors.md)). `--rate-cap BYTES` is the most bytes a second that it sends to the device, over all of the ports together.
+The session starts at the first connection to any of the ports, and is kept until the command is stopped, through a network that drops for a while or a machine that sleeps. As it starts, a line on the standard error says which encryption protocol it uses, with `(hybrid)` after one that has a hybrid key exchange:
+
+```text
+A session to tunnel.example.com/desk started, encrypted with Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256 (hybrid)
+```
+
+A session without `(hybrid)` has X25519 alone against someone who records it today and breaks X25519 later. What ends a connection is printed on the standard error, by its error's name ([Reference: errors](reference/errors.md)). `--rate-cap BYTES` is the most bytes a second that it sends to the device, over all of the ports together.
 
 ## Saved listeners and `disconnect`
 

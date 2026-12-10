@@ -18,7 +18,8 @@ use zae_tunnel_native::{
 use zae_tunnel_types::Target;
 
 use crate::{
-    Client, Error, error::words, kept::Using, rate::RateCap, session::Use, tunnels::target,
+    Client, Encryption, Error, error::words, kept::Using, rate::RateCap, session::Use,
+    tunnels::target,
 };
 
 /// One stream of bytes to an app on a device, over which a program talks to it as over a
@@ -35,7 +36,7 @@ use crate::{
 #[derive(Debug)]
 pub struct Stream {
     stream: driver::Stream,
-    _using: Using,
+    using: Using,
     _rate_cap: Arc<RateCap>,
     _use: Arc<Use>,
 }
@@ -59,7 +60,7 @@ impl Client {
         let (stream, its_use) = using.session.open(self, &target.service)?;
         Ok(Stream {
             stream,
-            _using: using,
+            using,
             _rate_cap: self.0.rate_cap.clone(),
             _use: its_use,
         })
@@ -67,6 +68,16 @@ impl Client {
 }
 
 impl Stream {
+    /// How its session is encrypted.
+    pub fn encryption(&self) -> &Encryption {
+        self.using.session.encryption()
+    }
+
+    /// Whether it is the first stream that the client has of its session.
+    pub(crate) fn is_first(&self) -> bool {
+        self.using.first
+    }
+
     /// Carries a connection, until both ways are done.
     pub(crate) async fn carry(&self, connection: TcpStream) -> io::Result<()> {
         carry(&self.stream, connection).await.map_err(named)
