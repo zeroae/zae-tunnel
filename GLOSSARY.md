@@ -90,6 +90,14 @@ _Avoid_: SSM layer, transport
 zae-tunnel's own protocol, carried inside a session and spoken only by its client and its agent.
 _Avoid_: inner protocol, zae layer
 
+**Encryption protocol**:
+The way a session with the tunnel layer is encrypted between the client and the agent, which a grant names.
+_Avoid_: protocol (alone), transport protocol, data protocol, cipher suite, pattern
+
+**Hybrid key exchange**:
+A key exchange that joins one of today's methods with a post-quantum one, so that a session's keys hold while either does. Always in full: "hybrid" alone is AWS's word for how a device becomes a managed node.
+_Avoid_: hybrid (alone), PQ, quantum-safe, quantum-proof
+
 **Plain session**:
 A session that carries an app's bytes with no tunnel layer, as AWS's own client opens one.
 _Avoid_: raw session, compatible mode
