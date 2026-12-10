@@ -215,7 +215,9 @@
 //!   All are in one session, which the first connection to any of them starts. The
 //!   session is kept until the command is stopped, through a network that drops for a
 //!   while or a machine that sleeps, and then it is ended. After one that ended or could
-//!   not start, the next waits, longer each time up to a minute.
+//!   not start, the next waits, longer each time up to a minute. As a session starts, a
+//!   line on the standard error names its encryption protocol, with `(hybrid)` after one
+//!   that has a hybrid key exchange (spec #310, decision 18).
 //! - `zae-tunnel connect [BROKER/]TUNNEL SERVICE:PORT... --save` saves a listener of each
 //!   service named, at its port, with `--address` and `--rate-cap` as they are given, and
 //!   returns. A service saved again has its listener moved. Each service is named with a
@@ -460,10 +462,11 @@ enum Commands {
     ///
     /// It opens a port for each service named, or for every service of the tunnel, all in
     /// one session, until stopped, and prints where each is with its service. Each is at a
-    /// port that the system picks, or at the one named with it. Any program on this machine
-    /// can use the ports, whoever runs it, and reaches the app on the tunnel's device as
-    /// you. With --save it saves them in place of opening them, and the agent of this
-    /// machine opens them whenever it runs.
+    /// port that the system picks, or at the one named with it. As the session starts, it
+    /// prints its encryption protocol, with (hybrid) after one that has a hybrid key
+    /// exchange. Any program on this machine can use the ports, whoever runs it, and
+    /// reaches the app on the tunnel's device as you. With --save it saves them in place of
+    /// opening them, and the agent of this machine opens them whenever it runs.
     Connect {
         /// The tunnel, as [BROKER/]TUNNEL
         tunnel: String,

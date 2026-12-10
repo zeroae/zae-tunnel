@@ -87,8 +87,7 @@ pub async fn set(
 
 /// The names of the encryption protocols that a tunnel accepts, as a grant names them.
 fn names(encryption: Encryption) -> String {
-    let named = serde_json::to_value(encryption.protocols()).unwrap_or_default();
-    let named = named.as_array().into_iter().flatten();
-    let named: Vec<_> = named.filter_map(|it| it.as_str()).collect();
+    let protocols = encryption.protocols();
+    let named: Vec<_> = protocols.iter().map(|it| it.name()).collect();
     named.join(", ")
 }

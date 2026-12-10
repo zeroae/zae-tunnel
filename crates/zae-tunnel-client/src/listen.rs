@@ -14,7 +14,7 @@ use tokio::{
 };
 use zae_tunnel_types::{ServiceName, Target};
 
-use crate::{Client, Error, tunnels::target};
+use crate::{Client, Encryption, Error, tunnels::target};
 
 /// How long a listener takes no connection after the machine had none to give, as where
 /// the program has as many files open as it may.
@@ -26,6 +26,7 @@ pub struct ListenOptions {
     address: IpAddr,
     port: u16,
     on_error: Arc<dyn Fn(Error) + Send + Sync>,
+    on_session: Arc<dyn Fn(&Encryption) + Send + Sync>,
 }
 
 impl Default for ListenOptions {
@@ -34,6 +35,7 @@ impl Default for ListenOptions {
             address: Ipv4Addr::LOCALHOST.into(),
             port: 0,
             on_error: Arc::new(|_| {}),
+            on_session: Arc::new(|_| {}),
         }
     }
 }
@@ -60,6 +62,18 @@ impl ListenOptions {
     /// no error: it is done to the connection here too.
     pub fn on_error(mut self, report: impl Fn(Error) + Send + Sync + 'static) -> ListenOptions {
         self.on_error = Arc::new(report);
+        self
+    }
+
+    /// Calls `report` with a session's encryption when a connection to the listener is the
+    /// first that the client has in the session: as the session starts, or as the client
+    /// joins one that another client of the person's started. It is called where the
+    /// connections are carried, so it does not wait for anything.
+    pub fn on_session(
+        mut self,
+        report: impl Fn(&Encryption) + Send + Sync + 'static,
+    ) -> ListenOptions {
+        self.on_session = Arc::new(report);
         self
     }
 }
@@ -167,15 +181,15 @@ impl Client {
             let unavailable = |error| Error::PortUnavailable(format!("{address}: {error}"));
             let listener = TcpListener::bind(address).await.map_err(unavailable)?;
             let address = listener.local_addr().map_err(unavailable)?;
-            bound.push((listener, address, target, options.on_error));
+            bound.push((listener, address, target, options));
         }
         // Each takes connections once all are open, so that none was used of a call that
         // failed.
         let listeners = bound
             .into_iter()
-            .map(|(listener, address, target, on_error)| {
+            .map(|(listener, address, target, options)| {
                 let service = target.service.clone();
-                let accepting = task::spawn(accept(listener, self.clone(), target, on_error));
+                let accepting = task::spawn(accept(listener, self.clone(), target, options));
                 Listener {
                     address,
                     service,
@@ -187,19 +201,15 @@ impl Client {
 }
 
 /// Opens a stream for each connection that comes in.
-async fn accept(
-    listener: TcpListener,
-    client: Client,
-    target: Target,
-    on_error: Arc<dyn Fn(Error) + Send + Sync>,
-) {
+async fn accept(listener: TcpListener, client: Client, target: Target, options: ListenOptions) {
     loop {
         match listener.accept().await {
             Ok((connection, _)) => {
                 let (client, target) = (client.clone(), target.clone());
-                let on_error = on_error.clone();
+                let (on_error, on_session) = (options.on_error.clone(), options.on_session.clone());
                 task::spawn(async move {
-                    if let Err(error) = serve(connection, client, &target).await {
+                    let served = serve(connection, client, &target, &*on_session).await;
+                    if let Err(error) = served {
                         on_error(error);
                     }
                 });
@@ -210,7 +220,12 @@ async fn accept(
 }
 
 /// Carries a connection over a stream of its own, and closes it.
-async fn serve(connection: TcpStream, client: Client, target: &Target) -> Result<(), Error> {
+async fn serve(
+    connection: TcpStream,
+    client: Client,
+    target: &Target,
+    on_session: &(dyn Fn(&Encryption) + Send + Sync),
+) -> Result<(), Error> {
     let stream = match client.open(target).await {
         Ok(stream) => stream,
         Err(error) => {
@@ -219,6 +234,9 @@ async fn serve(connection: TcpStream, client: Client, target: &Target) -> Result
             return Err(error);
         }
     };
+    if stream.is_first() {
+        on_session(stream.encryption());
+    }
     // The stream keeps its session.
     drop(client);
     match stream.carry(connection).await {

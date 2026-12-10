@@ -15,7 +15,7 @@ use std::{
 };
 
 use zae_tunnel_agent::Tunnels;
-use zae_tunnel_client::{ListenOptions, Listener};
+use zae_tunnel_client::{Encryption, ListenOptions, Listener};
 
 use crate::{
     advice, agent, client,
@@ -135,12 +135,20 @@ pub async fn connect(
         // The connections that come do not depend on somebody who reads this.
         let _ = writeln!(io::stderr(), "{}", advice(&error, &broker));
     });
+    let session_of = full.clone();
+    let started = Arc::new(move |encryption: &Encryption| {
+        let _ = writeln!(
+            io::stderr(),
+            "A session to {session_of} started, encrypted with {encryption}"
+        );
+    });
     let each = wanted.iter().map(|it| {
-        let report = report.clone();
+        let (report, started) = (report.clone(), started.clone());
         let options = ListenOptions::default()
             .address(options.address)
             .port(it.port.unwrap_or(0))
-            .on_error(move |error| report(error));
+            .on_error(move |error| report(error))
+            .on_session(move |encryption| started(encryption));
         (it.service.as_str(), options)
     });
     let each: Vec<_> = each.collect();

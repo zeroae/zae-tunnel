@@ -22,8 +22,9 @@ pub enum Encryption {
     /// 0011, decision 11).
     #[default]
     Any,
-    /// The hybrid key exchange: `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256` alone. A
-    /// session of the first protocol ends once the agent takes it up.
+    /// The hybrid key exchange: the encryption protocols of the core that have one, which
+    /// are `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256` alone. A session of another ends
+    /// once the agent takes it up.
     Hybrid,
 }
 
@@ -33,7 +34,7 @@ impl Encryption {
     pub fn protocols(self) -> Vec<Protocol> {
         match self {
             Encryption::Any => PROTOCOLS.to_vec(),
-            Encryption::Hybrid => vec![Protocol::NoiseIkHfs],
+            Encryption::Hybrid => PROTOCOLS.into_iter().filter(Protocol::is_hybrid).collect(),
         }
     }
 

@@ -31,6 +31,7 @@ async fn a_tunnel_set_to_hybrid_reports_the_second_protocol_alone_and_gives_a_se
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     echoes(&mut stream, b"hello").await;
     assert_eq!(ends.state().granted, [Protocol::NoiseIkHfs]);
+    assert!(stream.encryption().is_hybrid(), "{}", stream.encryption());
     let offered = ends.state().asked[0]["protocols"].clone();
     let both = [Protocol::NoiseIk, Protocol::NoiseIkHfs];
     assert_eq!(offered, serde_json::json!(both));
@@ -53,6 +54,7 @@ async fn a_client_that_offers_the_first_protocol_alone_is_refused_until_the_tunn
     let mut stream = ends.client.connect("home", "echo").await.unwrap();
     echoes(&mut stream, b"hello").await;
     assert_eq!(ends.state().granted, [Protocol::NoiseIk]);
+    assert!(!stream.encryption().is_hybrid(), "{}", stream.encryption());
 }
 
 #[tokio::test]
@@ -87,6 +89,7 @@ async fn setting_hybrid_ends_an_open_session_of_the_first_protocol_and_keeps_one
     let mut ended = first.connect("home", "echo").await.unwrap();
     echoes(&mut kept, b"before").await;
     echoes(&mut ended, b"before").await;
+    assert!(kept.encryption().is_hybrid() && !ended.encryption().is_hybrid());
     let both = [Protocol::NoiseIkHfs, Protocol::NoiseIk];
     assert_eq!(ends.state().granted, both);
 
