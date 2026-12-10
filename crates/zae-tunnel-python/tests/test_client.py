@@ -137,6 +137,8 @@ class Encryption(Joined):
             "refused: protocol unsupported: the tunnel requires an encryption protocol that "
             "this client does not have: update this client",
         )
+        # A program tells the refusals apart by their names alone.
+        self.assertEqual(raised.exception.refusal, "protocol unsupported")
 
         # Raised again by a token function, it keeps its name and its words.
         refused = raised.exception
