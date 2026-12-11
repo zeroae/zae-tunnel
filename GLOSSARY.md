@@ -54,6 +54,10 @@ _Avoid_: authorization server, token service, IdP
 An issuer's name for one person, which it never changes and never gives to another.
 _Avoid_: user id, account, username, `sub` (but as the claim)
 
+**Discovery document**:
+What a broker serves at each address, to anyone, to say how to sign in to it: its issuer, the client registration and what to ask for.
+_Avoid_: metadata document, well-known, configuration
+
 **Registration code**:
 The one-use code the broker issues for registering one tunnel. It registers a tunnel on a device and signs nobody in.
 _Avoid_: token, activation, authtoken, device code
