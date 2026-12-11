@@ -63,6 +63,54 @@ async fn the_metadata_document_says_how_to_sign_in_and_which_build_answers() {
     );
 }
 
+/// RFC 9728's document, at the path it names, at each of the broker's addresses (spec
+/// #360, decisions 3 and 38).
+#[tokio::test]
+async fn the_standard_path_says_at_each_address_which_issuer_signs_in_to_it() {
+    for (domain, address) in [
+        ("broker.example", "https://broker.example"),
+        ("Broker.EXAMPLE", "https://broker.example"),
+        (
+            "abcde12345.execute-api.us-east-1.amazonaws.com",
+            "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+        ),
+    ] {
+        let headers = json!({"host": "another.example"});
+        let path = "/.well-known/oauth-protected-resource";
+        let answer = ask_at(json!(domain), "GET", path, headers).await;
+
+        assert_eq!(answer.status(), StatusCode::OK, "{domain}");
+        assert_eq!(answer.headers()["content-type"], "application/json");
+        let document: Value = serde_json::from_slice(answer.body()).unwrap();
+        assert_eq!(
+            document,
+            json!({
+                "resource": address,
+                "authorization_servers": [
+                    "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool",
+                ],
+                // What a client asks for at this address: the user pool gives the scope
+                // of one address only to a sign-in for that one.
+                "scopes_supported": [format!("{address}/broker")],
+                "bearer_methods_supported": ["header"],
+                "zae_tunnel": {
+                    "build": "the-build",
+                    "addresses": [
+                        "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+                        "https://broker.example",
+                    ],
+                    "client_id": "the-client",
+                    "post_logout_redirect_uris": [
+                        "http://127.0.0.1:21894/signed-out",
+                        "http://127.0.0.1:26631/signed-out",
+                    ],
+                },
+            }),
+            "{domain}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
     for (domain, address) in [
@@ -100,6 +148,7 @@ async fn the_scope_is_the_one_of_the_address_that_api_gateway_was_asked_at() {
 #[tokio::test]
 async fn an_address_that_is_not_the_brokers_own_answers_no_call() {
     let calls = [
+        ("GET", "/.well-known/oauth-protected-resource"),
         ("GET", "/.well-known/zae-tunnel"),
         ("GET", "/.well-known/jwks.json"),
         ("GET", "/tunnels"),
@@ -147,6 +196,9 @@ async fn any_other_call_is_not_found() {
         ("GET", "/.well-known/zae-tunnel/more"),
         ("GET", "/prod/.well-known/zae-tunnel"),
         ("POST", "/.well-known/zae-tunnel"),
+        ("POST", "/.well-known/oauth-protected-resource"),
+        ("GET", "/.well-known/oauth-protected-resource/"),
+        ("GET", "/.well-known/oauth-protected-resource/broker"),
         ("POST", "/.well-known/jwks.json"),
         ("GET", "/check"),
         ("GET", "/sessions"),
