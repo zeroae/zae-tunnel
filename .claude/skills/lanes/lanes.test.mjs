@@ -158,6 +158,12 @@ const run = (title, status, startedAt) => ({
 });
 const RUNS = [
   run("Running lane of spec #10", "running", "2026-12-09T10:00:00Z"),
+  // A run the workflow refused before it named itself keeps T3's title, which ends in its key.
+  run(
+    "example-lane hook:wf-example-lane.start:lane:10:core",
+    "stopped",
+    "2026-12-09T08:00:00Z",
+  ),
   run("Stopped lane of spec #10", "completed", "2026-12-09T09:00:00Z"),
   {
     ...run("Core lane of spec #10", "running", "2026-12-09T11:00:00Z"),
@@ -267,7 +273,7 @@ test("a start sends the lane's tickets, the spec's others, its branch, its key, 
       spec: 10,
       project: "/projects/example",
       branch: "e9/10-core",
-      key: "lane:10:core",
+      key: "lane:10:core:1",
       dryRun: false,
       nonce: undefined,
       provider: "someAccount",

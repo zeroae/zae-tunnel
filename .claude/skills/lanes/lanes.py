@@ -641,6 +641,11 @@ class Board:
                 tickets = [n for n in lane["tickets"] if n in every]
                 others = sorted(n for n, t in every.items() if t["spec"] == spec and n not in tickets)
                 branch, key = f"{prefix}{spec}-{lane['id']}", f"lane:{spec}:{lane['id']}"
+            # A run the workflow refused before naming itself keeps T3's title, which ends in its
+            # key, and holds that key: the next start takes the key with how many there were.
+            refused = re.compile(rf"\.start:{re.escape(key)}(:\d+)?$")
+            held = sum(1 for r in runs if refused.search(r.get("title") or ""))
+            key = f"{key}:{held}" if held else key
             models = {n: plan.build_model(every[n].get("build")) for n in tickets}
             # The coordinator runs on the highest its tickets name, as a builder may raise and never lower.
             model = min((m["model"] for m in models.values()), key=plan.rank)
