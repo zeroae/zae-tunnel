@@ -35,6 +35,12 @@ const ALICE_AT_OUTSIDE: &str =
 const ALICE_AT_OTHER: &str =
     "user:sha256.721d762aae58c5e8b67aa5628623640626acddf766d1d677db1c6e0d724e2a15";
 
+/// Alice as the owner of `https://issuer.example/tenant` where the deployment names
+/// `oid` as the claim of the subject, worked out apart from the broker as above, with
+/// `oid` for `sub`.
+const ALICE_BY_OID: &str =
+    "user:sha256.5e39070a82f90b82b68540e123b155837ecbc01cf2cd26a41e7c250d4a71b05e";
+
 /// A person's call, as API Gateway passes it on at a broker at an outside issuer.
 async fn call(
     deployment: &Deployment,
@@ -45,6 +51,32 @@ async fn call(
 ) -> Answer {
     let event = outside_event(subject, method, path, &body.to_string());
     deployment.event(&event).await
+}
+
+/// The same, with these claims of the token besides `aud`, `iss` and `scope`, each a
+/// string as API Gateway hands it on.
+async fn call_with(
+    deployment: &Deployment,
+    claims: &[(&str, &str)],
+    method: &str,
+    path: &str,
+    body: &Value,
+) -> Answer {
+    let mut event = outside_event(None, method, path, &body.to_string());
+    for (claim, value) in claims {
+        event["requestContext"]["authorizer"]["jwt"]["claims"][claim] = json!(value);
+    }
+    deployment.event(&event).await
+}
+
+/// A deployment whose broker takes the subject from another claim than `sub`.
+async fn naming(claim: &str) -> Deployment {
+    let mut deployment = Deployment::new().await;
+    deployment.at(OutsideIssuer {
+        subject_claim: Some(claim.into()),
+        ..outside()
+    });
+    deployment
 }
 
 /// A deployment whose broker takes the tokens of an issuer outside it.
@@ -121,6 +153,37 @@ async fn the_same_subject_at_another_issuer_is_another_owner() {
     assert_eq!(owners, [ALICE_AT_OTHER, ALICE_AT_OUTSIDE]);
 }
 
+/// An operator whose issuer's `sub` does not keep a subject's promises names the claim
+/// that does, as Entra's `oid` would be, and the owner is named from it, with the
+/// claim's name in the digest (ticket #387, spec #360, decision 6).
+#[tokio::test]
+async fn with_another_claim_named_the_owner_is_named_from_it_and_the_digest_holds_its_name() {
+    let deployment = naming("oid").await;
+    let claims = [("sub", "pairwise-for-this-client"), ("oid", ALICE)];
+
+    let body = json!({"name": "home"});
+    let answer = call_with(&deployment, &claims, "POST", "/tunnels", &body).await;
+
+    assert_eq!(answer.status, 201, "{answer:?}");
+    assert_eq!(tagged_owner(&deployment, "home").await, [ALICE_BY_OID]);
+    let items = deployment.items(ALICE_BY_OID).await;
+    let kept = items
+        .iter()
+        .find(|item| item["sk"].as_s().unwrap() == "owner");
+    let kept = texts(kept.expect("who the owner is"));
+    assert_eq!(kept["issuer"], "https://issuer.example/tenant");
+    assert_eq!(kept["claim"], "oid");
+    assert_eq!(kept["subject"], ALICE);
+    // Neither as `sub` names Alice nor as it names whoever its value is.
+    assert_eq!(deployment.items(ALICE_AT_OUTSIDE).await, []);
+    let listed = call_with(&deployment, &claims, "GET", "/tunnels", &Value::Null).await;
+    assert_eq!(listed.body["tunnels"][0]["name"], "home", "{listed:?}");
+    // Another `sub` beside the same `oid` is the same owner.
+    let claims = [("sub", "pairwise-for-another-client"), ("oid", ALICE)];
+    let listed = call_with(&deployment, &claims, "GET", "/tunnels", &Value::Null).await;
+    assert_eq!(listed.body["tunnels"][0]["name"], "home", "{listed:?}");
+}
+
 /// A subject that is absent, empty or longer than 255 bytes names nobody (spec #360,
 /// decision 6).
 #[tokio::test]
@@ -146,24 +209,89 @@ async fn at_an_outside_issuer_a_subject_that_names_nobody_signs_nobody_in() {
     assert_eq!(answer.status, 201, "{answer:?}");
 }
 
+/// With no claim named, or `sub` named, an owner is named as the first release that
+/// carries spec #360 names them, so a deployment that sets nothing keeps its owners: at
+/// an outside issuer by `sub`, and at the construct's own pool as release 0.1.0 named
+/// them (ticket #387).
+#[tokio::test]
+async fn with_no_claim_named_every_owner_is_named_as_the_first_release_named_them() {
+    for claim in [None, Some("sub")] {
+        let mut deployment = Deployment::new().await;
+        deployment.at(OutsideIssuer {
+            subject_claim: claim.map(Into::into),
+            ..outside()
+        });
+        let claims = [("sub", ALICE), ("oid", "somebody-else")];
+
+        let body = json!({"name": "home"});
+        let answer = call_with(&deployment, &claims, "POST", "/tunnels", &body).await;
+
+        assert_eq!(answer.status, 201, "{claim:?} {answer:?}");
+        assert_eq!(tagged_owner(&deployment, "home").await, [ALICE_AT_OUTSIDE]);
+        let items = deployment.items(ALICE_AT_OUTSIDE).await;
+        let kept = items
+            .iter()
+            .find(|item| item["sk"].as_s().unwrap() == "owner");
+        assert_eq!(texts(kept.expect("who the owner is"))["claim"], "sub");
+    }
+
+    let deployment = Deployment::new().await;
+    let body = json!({"name": "home"});
+    let answer = deployment.call(ALICE, "POST", "/tunnels", &body).await;
+    assert_eq!(answer.status, 201, "{answer:?}");
+    assert_eq!(tagged_owner(&deployment, "home").await, ["user:alice"]);
+}
+
+/// Where another claim is named, a token is somebody's by that claim alone: one whose
+/// named claim is absent, empty or longer than 255 bytes signs nobody in, whatever its
+/// `sub` holds (ticket #387).
+#[tokio::test]
+async fn with_another_claim_named_a_token_whose_claim_names_nobody_signs_nobody_in() {
+    let deployment = naming("oid").await;
+    let longer = "a".repeat(256);
+    let wider = "é".repeat(128);
+    for subject in [None, Some(""), Some(longer.as_str()), Some(wider.as_str())] {
+        let mut claims = vec![("sub", ALICE)];
+        claims.extend(subject.map(|subject| ("oid", subject)));
+        let body = json!({"name": "home"});
+        let answer = call_with(&deployment, &claims, "POST", "/tunnels", &body).await;
+
+        assert_eq!(answer.status, 401, "{subject:?} {answer:?}");
+        assert_eq!(answer.body["error"], "sign_in_needed", "{subject:?}");
+        let listed = call_with(&deployment, &claims, "GET", "/tunnels", &Value::Null).await;
+        assert_eq!(listed.status, 401, "{subject:?} {listed:?}");
+    }
+    assert_eq!(deployment.activations().await.len(), 0);
+    assert_eq!(deployment.items(ALICE_AT_OUTSIDE).await, []);
+
+    let longest = format!("{}a", "é".repeat(127));
+    let claims = [("oid", longest.as_str())];
+    let body = json!({"name": "home"});
+    let answer = call_with(&deployment, &claims, "POST", "/tunnels", &body).await;
+    assert_eq!(answer.status, 201, "{answer:?}");
+}
+
 /// API Gateway hands the broker each claim as a string, whatever the token holds. An
 /// event with a claim that is not one is no request at all, so the broker is never
-/// handed a subject that is not a string, and serves nobody by it.
+/// handed a subject that is not a string, and serves nobody by it, whichever claim holds
+/// the subject (ticket #387).
 #[test]
 fn a_subject_that_is_not_a_string_is_no_request_the_broker_is_handed() {
-    for subject in [
-        json!(7),
-        json!(["alice"]),
-        json!({"id": "alice"}),
-        json!(null),
-        json!(true),
-    ] {
-        let mut event = outside_event(Some(ALICE), "GET", "/tunnels", "");
-        event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"] = subject.clone();
+    for claim in ["sub", "oid"] {
+        for subject in [
+            json!(7),
+            json!(["alice"]),
+            json!({"id": "alice"}),
+            json!(null),
+            json!(true),
+        ] {
+            let mut event = outside_event(Some(ALICE), "GET", "/tunnels", "");
+            event["requestContext"]["authorizer"]["jwt"]["claims"][claim] = subject.clone();
 
-        let request = lambda_http::request::from_str(&event.to_string());
+            let request = lambda_http::request::from_str(&event.to_string());
 
-        assert!(request.is_err(), "{subject}");
+            assert!(request.is_err(), "{claim} {subject}");
+        }
     }
 }
 

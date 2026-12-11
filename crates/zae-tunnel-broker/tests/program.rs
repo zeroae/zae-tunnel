@@ -368,6 +368,8 @@ fn the_lambda_stops_at_its_start_when_its_outside_issuer_is_not_one_it_can_take(
             "ZAE_TUNNEL_OTHER_SCOPES",
         ),
         ("ZAE_TUNNEL_CLIENT_ID", "", "ZAE_TUNNEL_CLIENT_ID"),
+        // Ticket #387.
+        ("ZAE_TUNNEL_SUBJECT_CLAIM", "", "ZAE_TUNNEL_SUBJECT_CLAIM"),
         (
             "ZAE_TUNNEL_ISSUER",
             "https://pool.example/us-east-1_Pool",
@@ -399,4 +401,49 @@ fn the_lambda_stops_at_its_start_when_its_outside_issuer_is_not_one_it_can_take(
         let stderr = String::from_utf8_lossy(&stderr);
         assert!(stderr.contains(missing), "{stderr}");
     }
+}
+
+/// The construct's own pool names its owners by `sub` alone, as release 0.1.0 did, and
+/// has no setting for another claim: a Lambda told of one there stops, rather than name
+/// its owners as nobody asked (ticket #387; #291, point 5).
+#[test]
+fn the_lambda_stops_at_its_start_when_told_of_a_subject_claim_at_its_own_pool() {
+    let mut program = Command::new(PROGRAM);
+    lambda(&mut program, "127.0.0.1:9");
+    program
+        .envs(SETTINGS)
+        .env("ZAE_TUNNEL_SUBJECT_CLAIM", "oid")
+        .stderr(Stdio::piped());
+    let Output { status, stderr, .. } = program.output().unwrap();
+
+    assert!(!status.success());
+    let stderr = String::from_utf8_lossy(&stderr);
+    assert!(stderr.contains("ZAE_TUNNEL_SUBJECT_CLAIM"), "{stderr}");
+}
+
+/// A Lambda told of another claim names the caller by it alone: a token with a `sub`
+/// and none of the claim named is nobody's, and is refused before any call of AWS's
+/// (ticket #387).
+#[tokio::test]
+async fn the_lambda_takes_the_subject_from_the_claim_it_is_told_of() {
+    let mut event = event("GET", "/tunnels");
+    event["requestContext"]["authorizer"] = json!({
+        "jwt": {
+            "claims": {
+                "aud": "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+                "iss": "https://issuer.example/tenant",
+                "scope": "tunnels",
+                "sub": "alice",
+            },
+            "scopes": ["tunnels"],
+        },
+    });
+    let mut settings = outside();
+    settings.push(("ZAE_TUNNEL_SUBJECT_CLAIM", "oid"));
+
+    let answer = invoke_with(event, settings).await;
+
+    assert_eq!(answer["statusCode"], 401, "{answer}");
+    let body: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["error"], "sign_in_needed");
 }

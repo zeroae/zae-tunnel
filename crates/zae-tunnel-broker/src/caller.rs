@@ -25,8 +25,8 @@ fn gateway(request: &Request) -> Option<&ApiGatewayV2httpRequestContext> {
 /// The longest subject that names a person, in bytes (spec #360, decision 6).
 const LONGEST_SUBJECT: usize = 255;
 
-/// The claim that names a person at an issuer outside the deployment. The first release
-/// has no setting for another (spec #360, decision 6).
+/// The claim that names a person, unless the deployment names another for an issuer
+/// outside it (spec #360, decision 6). The construct's own pool has no setting for it.
 const SUBJECT_CLAIM: &str = "sub";
 
 /// A person whose access token API Gateway has verified.
@@ -40,7 +40,7 @@ pub(crate) struct Caller {
 /// A person as an issuer outside the deployment names them.
 pub(crate) struct Named {
     pub(crate) issuer: String,
-    pub(crate) claim: &'static str,
+    pub(crate) claim: String,
     pub(crate) subject: String,
 }
 
@@ -55,8 +55,12 @@ impl Caller {
     /// string. One that is empty or longer than 255 bytes names nobody.
     pub(crate) fn of(request: &Request, issuer: &Issuer) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
+        let claim = match &issuer.0 {
+            Kind::OwnPool(_) => SUBJECT_CLAIM,
+            Kind::Outside(outside) => outside.subject_claim.as_deref().unwrap_or(SUBJECT_CLAIM),
+        };
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
-        let subject = token.and_then(|token| token.claims.get(SUBJECT_CLAIM));
+        let subject = token.and_then(|token| token.claims.get(claim));
         let subject = subject.filter(|id| !id.is_empty() && id.len() <= LONGEST_SUBJECT);
         let subject = subject.ok_or(Refusal::SignInNeeded)?;
         Ok(match &issuer.0 {
@@ -66,10 +70,10 @@ impl Caller {
                 named: None,
             },
             Kind::Outside(outside) => Caller {
-                owner: Owner::user(&digest(outside, subject)),
+                owner: Owner::user(&digest(outside, claim, subject)),
                 named: Some(Named {
                     issuer: outside.issuer.clone(),
-                    claim: SUBJECT_CLAIM,
+                    claim: claim.to_owned(),
                     subject: subject.clone(),
                 }),
             },
@@ -81,9 +85,9 @@ impl Caller {
 /// the lowercase hexadecimal SHA-256 of the issuer, the claim's name and the subject,
 /// each after its length in bytes as 8 bytes, high byte first, so that no two of them
 /// run into each other (spec #360, decision 6).
-fn digest(outside: &OutsideIssuer, subject: &str) -> String {
+fn digest(outside: &OutsideIssuer, claim: &str, subject: &str) -> String {
     let mut digest = Sha256::new();
-    for part in [outside.issuer.as_str(), SUBJECT_CLAIM, subject] {
+    for part in [outside.issuer.as_str(), claim, subject] {
         let length = u64::try_from(part.len()).expect("no part is that long");
         digest.update(length.to_be_bytes());
         digest.update(part.as_bytes());

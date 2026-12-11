@@ -1748,6 +1748,7 @@ test("the Lambda of a broker at an outside issuer is told the issuer, its scopes
     scope: "broker",
     otherScopes: ["offline_access", "email"],
     clientId: "a-registration",
+    subjectClaim: "oid",
   });
   assert.deepEqual(withAll, {
     ...common,
@@ -1755,7 +1756,36 @@ test("the Lambda of a broker at an outside issuer is told the issuer, its scopes
     ZAE_TUNNEL_SCOPE: "broker",
     ZAE_TUNNEL_OTHER_SCOPES: "offline_access email",
     ZAE_TUNNEL_CLIENT_ID: "a-registration",
+    ZAE_TUNNEL_SUBJECT_CLAIM: "oid",
   });
+});
+
+// #387: the claim that holds the subject is the broker's alone to read. Its Lambda is
+// told it, and nothing a client reads is: no other resource of the stack holds it. With
+// none named the Lambda is told nothing, as at the first release, and names its owners
+// by sub.
+test("only the Lambda of a broker at an outside issuer is told the claim that holds the subject, and only where one is named", () => {
+  const claim = "a-claim-named-for-this-test";
+  const { stack, resources } = atOutside({ options: { subjectClaim: claim } });
+  assert.equal(
+    only(resources, "AWS::Lambda::Function").Environment.Variables
+      .ZAE_TUNNEL_SUBJECT_CLAIM,
+    claim,
+  );
+  const template = JSON.stringify(Template.fromStack(stack).toJSON());
+  assert.equal(template.split(claim).length - 1, 1, template);
+
+  for (const options of [undefined, {}, { subjectClaim: undefined }]) {
+    const { Variables: variables } = only(
+      atOutside({ options }).resources,
+      "AWS::Lambda::Function",
+    ).Environment;
+    assert.equal(
+      "ZAE_TUNNEL_SUBJECT_CLAIM" in variables,
+      false,
+      JSON.stringify(options),
+    );
+  }
 });
 
 // Decision 43 of #360: each also fails as the broker starts.
@@ -1807,6 +1837,12 @@ test("an outside issuer the broker cannot take fails at synthesis, with a messag
       'the scope "email" is given twice',
     ],
     [OUTSIDE, { clientId: "" }, "clientId takes a client id, not an empty one"],
+    // #387.
+    [
+      OUTSIDE,
+      { subjectClaim: "" },
+      "subjectClaim takes a claim's name, not an empty one",
+    ],
   ]) {
     assert.throws(
       () => BrokerIssuer.at(given, options),

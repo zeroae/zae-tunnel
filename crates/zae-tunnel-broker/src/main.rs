@@ -47,9 +47,17 @@ async fn main() -> Result<(), Error> {
 
 /// The issuer whose tokens the broker takes. One outside the deployment is named by
 /// `ZAE_TUNNEL_ISSUER_AT`, and the deployment's own pool, as release 0.1.0 named it, by
-/// `ZAE_TUNNEL_ISSUER`. A Lambda given both is told of two, and stops.
+/// `ZAE_TUNNEL_ISSUER`. A Lambda given both is told of two, and stops. The claim that
+/// holds the subject, `ZAE_TUNNEL_SUBJECT_CLAIM`, is a setting of an outside issuer's
+/// alone: the own pool names its owners by `sub`, and a Lambda told of one there stops.
 fn issuer() -> Result<Issuer, Error> {
     let Some(at) = optional("ZAE_TUNNEL_ISSUER_AT") else {
+        if optional("ZAE_TUNNEL_SUBJECT_CLAIM").is_some() {
+            return Err(
+                "ZAE_TUNNEL_SUBJECT_CLAIM: the construct's own pool names its owners by sub alone"
+                    .into(),
+            );
+        }
         return Ok(SignIn {
             issuer: setting("ZAE_TUNNEL_ISSUER")?,
             address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
@@ -69,6 +77,7 @@ fn issuer() -> Result<Issuer, Error> {
         scope: setting("ZAE_TUNNEL_SCOPE")?,
         other_scopes: words(&optional("ZAE_TUNNEL_OTHER_SCOPES").unwrap_or_default()),
         client_id: optional("ZAE_TUNNEL_CLIENT_ID"),
+        subject_claim: optional("ZAE_TUNNEL_SUBJECT_CLAIM"),
     };
     // Each refusal names the member, and so the setting that holds it.
     Issuer::at(issuer).map_err(|error| {
@@ -77,6 +86,7 @@ fn issuer() -> Result<Issuer, Error> {
             ("scope", "ZAE_TUNNEL_SCOPE"),
             ("other_scopes", "ZAE_TUNNEL_OTHER_SCOPES"),
             ("client_id", "ZAE_TUNNEL_CLIENT_ID"),
+            ("subject_claim", "ZAE_TUNNEL_SUBJECT_CLAIM"),
         ];
         let setting = setting
             .iter()

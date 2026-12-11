@@ -42,7 +42,7 @@ The broker's URL is the one value a client is given. The rest it reads from the 
 
 ## How the broker keeps tunnels and sessions
 
-**An owner.** A person owns tunnels as the token's issuer names them, by its `sub`. At the construct's own pool the owner is `user:<sub>`, as release 0.1.0 has it. At an issuer outside the deployment it is `user:sha256.<digest>`: the SHA-256, in lower case hexadecimal, of the issuer's URL, the claim's name `sub` and the subject, each after its length in bytes as 8 bytes, high byte first. The same subject at another issuer is another owner. A token with no `sub`, an empty one or one longer than 255 bytes is no person's. The first time the broker sees an owner at an outside issuer it writes one item in the owner's partition, with the sort key `owner`, that holds the issuer, the claim's name and the subject in the clear, and keeps it; until it has, it serves that owner nothing.
+**An owner.** A person owns tunnels as the token's issuer names them, by its `sub`, or by the claim that the outside issuer's [`subjectClaim`](#brokerissuerat) names. At the construct's own pool the owner is `user:<sub>`, as release 0.1.0 has it. At an issuer outside the deployment it is `user:sha256.<digest>`: the SHA-256, in lower case hexadecimal, of the issuer's URL, the claim's name, `sub` unless another is named, and the subject, each after its length in bytes as 8 bytes, high byte first. The same subject at another issuer, or in another claim, is another owner. A token whose claim is absent, empty or longer than 255 bytes is no person's, whatever its other claims hold. The first time the broker sees an owner at an outside issuer it writes one item in the owner's partition, with the sort key `owner`, that holds the issuer, the claim's name and the subject in the clear, and keeps it; until it has, it serves that owner nothing.
 
 **A registration.** For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner, and `zae-tunnel-tunnel`, the tunnel's name.
 
@@ -131,6 +131,24 @@ Scopes that a client is told to ask for too, such as `offline_access` where the 
 The client id of a registration made at the issuer beforehand for zae-tunnel's clients. The discovery document publishes it, and a client signs in with it.
 
 - **Default:** none. Each client signs in with a client document of its own, where the issuer takes one.
+- **Limits:** not empty.
+
+**`subjectClaim`**
+
+The claim of an access token that holds the subject, the issuer's name for one person, where the issuer's `sub` is not one. The broker alone reads it: the discovery document does not say it, and no client is told it. Entra's `sub`, for one, differs for each registration a token was given to, and its `oid` does not, so a deployment at Entra names `oid`.
+
+A claim named here must keep the four promises of a subject, which nothing but you can check:
+
+1. It names one person.
+2. It is never given to another person, even after the first is deleted.
+3. A rename or a change of email does not change it.
+4. It is the same whichever client registration the token was given to.
+
+An email address or a user name keeps none of the last three: a person changes theirs, and the issuer gives a freed one to somebody else, who then owns the first person's tunnels. A claim that breaks a promise names people wrongly, and zae-tunnel cannot tell.
+
+The claim's name is part of every owner's name, so naming another claim at a deployment that has owners, or going back to `sub`, leaves them behind, as a change of issuer does. From the deploy on every person signs in as a new owner with no tunnels. Their old tunnels run on at their devices, and nobody can open a session to them: each person registers each tunnel again at its device and removes the old one there. No record is touched, so naming the first claim again gives the old owners back.
+
+- **Default:** `sub`. A deployment that names none keeps the owners it had.
 - **Limits:** not empty.
 
 ### `domains`
