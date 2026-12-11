@@ -2484,7 +2484,8 @@ async fn two_registrations_of_one_name_here_are_each_named_by_the_start_of_its_i
 fn a_port_for_a_listener_is_none_the_system_hands_out_and_none_given_twice() {
     let any = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let handed = any.local_addr().unwrap().port();
-    let ports: Vec<u16> = (0..200).map(|_| free_port()).collect();
+    // Each port taken is a file held open until the program ends: few are drawn.
+    let ports: Vec<u16> = (0..50).map(|_| free_port()).collect();
 
     let given: std::collections::BTreeSet<_> = ports.iter().collect();
     assert_eq!(given.len(), ports.len(), "a port given twice: {ports:?}");
@@ -2500,7 +2501,7 @@ fn a_port_for_a_listener_is_none_the_system_hands_out_and_none_given_twice() {
 fn a_port_that_another_test_program_holds_is_not_given() {
     use std::io::{BufRead, Read, Write};
     const HOLDER: &str = "ZAE_TUNNEL_TEST_HOLD_PORTS";
-    const HELD: usize = 500;
+    const HELD: usize = 20;
     let held = |line: &str| -> std::collections::BTreeSet<u16> {
         line.split_whitespace()
             .map(|it| it.parse().unwrap())
@@ -2536,13 +2537,15 @@ fn a_port_that_another_test_program_holds_is_not_given() {
         }
     };
     assert_eq!(theirs.len(), HELD);
-    let ours: std::collections::BTreeSet<u16> = (0..HELD).map(|_| free_port()).collect();
+    let taken: Vec<_> = theirs.iter().filter(|it| ports::take(**it)).collect();
+    assert!(taken.is_empty(), "taken from the other: {taken:?}");
 
     drop(other.stdin.take());
     std::io::copy(&mut said, &mut std::io::sink()).unwrap();
     assert!(other.wait().unwrap().success());
-    let both: Vec<_> = ours.intersection(&theirs).collect();
-    assert!(both.is_empty(), "given to both: {both:?}");
+    // Once it has ended, they are free to take.
+    let left: Vec<_> = theirs.iter().filter(|it| !ports::take(**it)).collect();
+    assert!(left.is_empty(), "not taken once the other ended: {left:?}");
 }
 
 /// What the echo service sends back of a line, through a port.
