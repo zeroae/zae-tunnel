@@ -2286,6 +2286,78 @@ async fn a_device_keeps_an_address_its_code_gives_only_where_that_address_lists_
     aws.assert_as_recorded();
 }
 
+/// A broker of this release, at an issuer outside the deployment or at the construct's own
+/// pool, serves its document at the standard path at each address, which a device reads
+/// first (spec #360, decision 57).
+#[tokio::test]
+async fn a_device_confirms_its_brokers_addresses_at_the_standard_path() {
+    for own_pool in [false, true] {
+        let aws = Aws::replay(&["register"]).await;
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let own = ["https://broker.example", "https://tunnel.example"];
+        aws.resource_document_at("https://tunnel.example", &own);
+        // The construct's own pool serves release 0.1.0's document beside it; an outside
+        // issuer's broker serves none there.
+        if own_pool {
+            aws.document_at("https://tunnel.example", &own);
+        }
+        let mut code = code(TUNNEL, "desk");
+        code.addresses = own.iter().map(|it| it.to_string()).collect();
+        let input = format!("{}\n", code.secret());
+
+        let run = with_input(program(&aws, home, &["create"]), &input).await;
+
+        assert!(run.succeeded, "own pool {own_pool}: {run:?}");
+        let known = command(&aws, home, &["show", "tunnel.example/desk"]).await;
+        assert!(known.succeeded, "own pool {own_pool}: {known:?}");
+        assert_eq!(known.stdout, SHOWN_DESK, "own pool {own_pool}");
+        let state = aws.state();
+        let asked = |what: &str| state.asked(what).len();
+        assert_eq!(asked("GET oauth-protected-resource at tunnel.example"), 1);
+        // A document at the standard path is the address's, and the old one is not read.
+        assert_eq!(asked("GET zae-tunnel at tunnel.example"), 0);
+        // The broker's own URL is kept with no request.
+        for at in ["oauth-protected-resource", "zae-tunnel"] {
+            assert_eq!(asked(&format!("GET {at} at broker.example")), 0);
+        }
+        drop(state);
+        aws.assert_as_recorded();
+    }
+}
+
+#[tokio::test]
+async fn an_address_that_serves_the_standard_path_is_judged_by_that_document_alone() {
+    let aws = Aws::replay(&["register", "online", "report"]).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert!(register(&aws, home, TUNNEL, "desk").await.succeeded);
+    // At an issuer outside the deployment: an address of the broker; another broker's,
+    // whose document at the old path would list this one; and one that serves nothing.
+    let own = ["https://broker.example", "https://tunnel.example"];
+    aws.resource_document_at("https://tunnel.example", &own);
+    aws.resource_document_at("https://other.example", &["https://other.example"]);
+    aws.document_at("https://other.example", &own);
+    let named = [&own[..], &["https://other.example", "https://none.example"]].concat();
+    aws.broker_addresses(&named);
+
+    let mut agent = Agent::start(&aws, home);
+    agent.until("desk: online").await;
+
+    let known = until_shown(&aws, home, "tunnel.example/desk").await;
+    assert_eq!(known.stdout, SHOWN_DESK);
+    for claimed in ["other.example/desk", "none.example/desk"] {
+        let run = command(&aws, home, &["show", claimed]).await;
+        assert!(!run.succeeded, "{claimed}: {run:?}");
+    }
+    let asked = |what: &str| aws.state().asked(what).len();
+    assert_eq!(asked("GET zae-tunnel at other.example"), 0);
+    // One that gives no document at the standard path is read at the old one.
+    assert!(asked("GET zae-tunnel at none.example") > 0);
+    agent.program.kill().await.unwrap();
+    aws.assert_as_recorded();
+}
+
 /// Waits until `show` knows a name, as it does once the agent has kept an address.
 async fn until_shown(aws: &Aws, home: &Path, name: &str) -> Run {
     let shown = timeout(Duration::from_secs(20), async {
@@ -2390,10 +2462,10 @@ async fn an_address_that_never_answers_holds_up_a_registration_and_a_report_only
     let took = started.elapsed();
     assert!(run.succeeded, "{run:?}");
     assert!(took < 2 * CONFIRMING, "{took:?}");
-    assert_eq!(
-        aws.state().asked("GET zae-tunnel at silent.example").len(),
-        1
-    );
+    // Asked at the standard path, which never answers, and so never at the old one.
+    let asked = |what: &str| aws.state().asked(what).len();
+    assert_eq!(asked("GET oauth-protected-resource at silent.example"), 1);
+    assert_eq!(asked("GET zae-tunnel at silent.example"), 0);
     assert!(
         command(&aws, home, &["show", "tunnel.example/desk"])
             .await

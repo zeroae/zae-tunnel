@@ -133,10 +133,13 @@ pub struct Inner {
     asks: Vec<Value>,
     /// The agent's answers to them, as it reported them, in order.
     pub answers: Vec<Value>,
-    /// The metadata document served at each address of a broker, by the address's host:
-    /// the addresses it lists, or none where it never answers. At a host not here, there
-    /// is none, and the stand-in answers 404.
+    /// The metadata document served at each address of a broker at release 0.1.0's path,
+    /// by the address's host: the addresses it lists, or none where it never answers. At a
+    /// host not here, there is none, and the stand-in answers 404.
     documents: HashMap<String, Option<Vec<String>>>,
+    /// The same of the document at the standard path, RFC 9728's, which lists them in
+    /// `zae_tunnel` (spec #360, decision 3).
+    resources: HashMap<String, Option<Vec<String>>>,
     replayed: HashSet<usize>,
     /// The public key and the fingerprint of each node.
     nodes: HashMap<String, (String, String)>,
@@ -251,9 +254,22 @@ impl Aws {
             .insert(host(address), Some(addresses));
     }
 
-    /// Never answers a request for the metadata document at `address`.
+    /// Serves at `address`, at the standard path, the document that a broker of this
+    /// release serves there, listing `addresses` as the broker's. A broker of an issuer
+    /// outside the deployment serves it alone; one of the construct's own pool serves
+    /// [`Aws::document_at`]'s beside it (spec #360, decision 38).
+    pub fn resource_document_at(&self, address: &str, addresses: &[&str]) {
+        let addresses = addresses.iter().map(|it| it.to_string()).collect();
+        self.state()
+            .resources
+            .insert(host(address), Some(addresses));
+    }
+
+    /// Never answers a request for a document at `address`, at either path.
     pub fn silent_document_at(&self, address: &str) {
-        self.state().documents.insert(host(address), None);
+        let mut state = self.state();
+        state.documents.insert(host(address), None);
+        state.resources.insert(host(address), None);
     }
 
     /// Hands the agent this, as the tunnel's owner asked it, in the answer to each report
@@ -354,22 +370,45 @@ fn host(address: &str) -> String {
     host.trim_end_matches('/').to_owned()
 }
 
-/// A broker's metadata document, as the address of the request's host serves it. It is
-/// the broker's own, so nothing of it is recorded from AWS.
-async fn document(shared: &Shared, parts: &Parts) -> Response {
+/// A broker's document at one of its paths, as the address of the request's host serves
+/// it: at the standard path when `standard`, and at release 0.1.0's otherwise. It is the
+/// broker's own, so nothing of it is recorded from AWS. Each is as the broker writes it
+/// (`crates/zae-tunnel-broker/src/lib.rs`), with only what a device reads of it.
+async fn document(shared: &Shared, parts: &Parts, standard: bool) -> Response {
     let host = parts.headers.get("host").and_then(|it| it.to_str().ok());
     let host = host.unwrap_or_default().to_owned();
     let served = {
         let mut state = shared.state.lock().unwrap();
+        let path = if standard {
+            "oauth-protected-resource"
+        } else {
+            "zae-tunnel"
+        };
         state.asked.push(Asked {
-            what: format!("GET zae-tunnel at {host}"),
+            what: format!("GET {path} at {host}"),
             node: String::new(),
             headers: parts.headers.clone(),
             body: Value::Null,
         });
-        state.documents.get(&host).cloned()
+        let documents = if standard {
+            &state.resources
+        } else {
+            &state.documents
+        };
+        documents.get(&host).cloned()
     };
     match served {
+        Some(Some(addresses)) if standard => {
+            let document = json!({
+                "resource": format!("https://{host}"),
+                "authorization_servers": ["https://issuer.example"],
+                "scopes_supported": ["tunnels"],
+                "bearer_methods_supported": ["header"],
+                "zae_tunnel": {"addresses": addresses},
+            });
+            let document = document.to_string();
+            ([("content-type", "application/json")], document).into_response()
+        }
         Some(Some(addresses)) => {
             let document = json!({"addresses": addresses}).to_string();
             ([("content-type", "application/json")], document).into_response()
@@ -381,8 +420,12 @@ async fn document(shared: &Shared, parts: &Parts) -> Response {
 
 async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let (mut parts, body) = request.into_parts();
-    if parts.uri.path() == "/.well-known/zae-tunnel" {
-        return document(&shared, &parts).await;
+    match parts.uri.path() {
+        "/.well-known/zae-tunnel" => return document(&shared, &parts, false).await,
+        "/.well-known/oauth-protected-resource" => {
+            return document(&shared, &parts, true).await;
+        }
+        _ => {}
     }
     let body = body.collect().await.unwrap().to_bytes().to_vec();
     let target = parts.headers.get("x-amz-target");

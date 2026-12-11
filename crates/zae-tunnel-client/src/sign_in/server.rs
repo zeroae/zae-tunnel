@@ -25,7 +25,7 @@ use crate::{
     error::words,
     http::{Http, Unreachable},
 };
-use zae_tunnel_native::{DOCUMENT, confirmed};
+use zae_tunnel_native::confirmed;
 
 /// What the metadata document says of signing in. A member not named here is
 /// ignored.
@@ -250,13 +250,15 @@ impl Server {
     }
 
     /// Keeps, of the broker's addresses, the one it was read at and those whose own
-    /// metadata document lists that one among its addresses. Any broker can say that any
-    /// address is its own, so an address is the broker's only where the address says so
-    /// too (spec #151, decision 11, as #160 narrows it). One whose document cannot be
-    /// read, or does not list it, is not kept, and nothing fails.
+    /// document lists that one among its addresses: at the standard path, or at the old
+    /// one where the standard path gives none, by the function a device's agent uses
+    /// (spec #360, decision 57). Any broker can say that any address is its own, so an
+    /// address is the broker's only where the address says so too (spec #151, decision
+    /// 11, as #160 narrows it). One whose document cannot be read, or does not list it, is
+    /// not kept, and nothing fails.
     pub(super) async fn confirm(&mut self, http: &Http) {
         // A redirect is not followed, so the document is the address's own.
-        let read = |at: Broker| async move { http.get(&at.join(DOCUMENT)).await.ok() };
+        let read = |at: Broker, path| async move { http.get(&at.join(path)).await.ok() };
         self.addresses = confirmed(&self.broker, &self.addresses, read).await;
     }
 
