@@ -54,7 +54,7 @@ async fn call(
 }
 
 /// The same, with these claims of the token besides `aud`, `iss` and `scope`, each a
-/// string as API Gateway hands it on.
+/// string, as `lambda_http` takes a claim.
 async fn call_with(
     deployment: &Deployment,
     claims: &[(&str, &str)],
@@ -271,10 +271,11 @@ async fn with_another_claim_named_a_token_whose_claim_names_nobody_signs_nobody_
     assert_eq!(answer.status, 201, "{answer:?}");
 }
 
-/// API Gateway hands the broker each claim as a string, whatever the token holds. An
-/// event with a claim that is not one is no request at all, so the broker is never
-/// handed a subject that is not a string, and serves nobody by it, whichever claim holds
-/// the subject (ticket #387).
+/// `lambda_http` takes each claim of an event as a string: an event with a claim that is
+/// not one is no request at all, so the broker is never handed a subject that is not a
+/// string, and serves nobody by it, whichever claim holds the subject (ticket #387).
+/// What API Gateway hands on for a claim that is not a string in the token is not
+/// measured; where it is text, the broker takes that text as the subject.
 #[test]
 fn a_subject_that_is_not_a_string_is_no_request_the_broker_is_handed() {
     for claim in ["sub", "oid"] {
