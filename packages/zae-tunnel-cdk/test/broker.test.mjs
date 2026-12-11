@@ -10,7 +10,7 @@ import { Template } from "aws-cdk-lib/assertions";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { unzipSync } from "fflate";
-import { Broker } from "../dist/index.js";
+import { Broker, BrokerIssuer } from "../dist/index.js";
 
 function deployment({ id = "test", props, env } = {}) {
   const stack = new Stack(new App(), "Stack", { env });
@@ -1510,3 +1510,149 @@ function unixMode(zip, name) {
   assert.equal(zip.readUInt8(entry + 5), 3);
   return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
 }
+
+/**
+ * The template of release 0.1.x, as its construct synthesised it with `aws-cdk-lib`
+ * 2.278.0. The construct's source is the same at v0.1.0 and v0.1.1, and this was
+ * synthesised from it before the construct took `issuer`, for these settings.
+ */
+const RELEASE_0_1 = JSON.parse(
+  readFileSync(join(import.meta.dirname, "release-0.1.template.json"), "utf8"),
+);
+const release01 = {
+  id: "home",
+  env: { account: "111122223333", region: "us-east-1" },
+  props: {
+    domains: [
+      { domainName: "tunnel.example.com", certificate: certificate("c") },
+    ],
+    signInLife: Duration.days(7),
+    pageRedirects: ["https://app.example.com/"],
+    pageOrigins: ["https://app.example.com"],
+  },
+};
+
+/** The properties that name a resource where AWS sees it. */
+const physicalNames = ({ Properties = {} }) =>
+  Object.fromEntries(
+    Object.entries(Properties).filter(([key]) =>
+      /Name$|^Domain$|^Identifier$/.test(key),
+    ),
+  );
+
+// Decision 58 of #360: an operator who upgrades and changes nothing keeps the
+// deployment they have.
+test("a release 0.1.x stack upgrades with every resource under its logical and physical name, and the pool, its client and the owners' table as they were", () => {
+  const after = deployment(release01).resources;
+
+  for (const [id, before] of Object.entries(RELEASE_0_1.Resources)) {
+    assert.ok(after[id], `${id} (${before.Type}) is gone`);
+    assert.equal(after[id].Type, before.Type, id);
+    assert.deepEqual(physicalNames(after[id]), physicalNames(before), id);
+    assert.equal(after[id].DeletionPolicy, before.DeletionPolicy, id);
+    assert.equal(after[id].UpdateReplacePolicy, before.UpdateReplacePolicy, id);
+  }
+  for (const type of [
+    "AWS::Cognito::UserPool",
+    "AWS::Cognito::UserPoolClient",
+    "AWS::DynamoDB::Table",
+  ]) {
+    const [[id, before]] = Object.entries(RELEASE_0_1.Resources).filter(
+      ([, { Type }]) => Type === type,
+    );
+    assert.deepEqual(after[id], before, type);
+  }
+});
+
+/** The whole template of a deployment with the settings. */
+const templateOf = (props) =>
+  Template.fromStack(deployment({ ...release01, props }).stack).toJSON();
+
+// Decisions 40 and 58 of #360: nothing set is the construct's own pool, and release
+// 0.1.0's spelling of its settings is the same deployment as the new one.
+test("nothing set, release 0.1.0's spelling and BrokerIssuer.ownPool with the same values are one template", () => {
+  const { signInLife, pageRedirects, ...rest } = release01.props;
+
+  const nothing = templateOf({});
+  assert.deepEqual(templateOf({ issuer: BrokerIssuer.ownPool() }), nothing);
+  assert.deepEqual(templateOf({ issuer: BrokerIssuer.ownPool({}) }), nothing);
+
+  const old = templateOf(release01.props);
+  assert.notDeepEqual(old, nothing);
+  assert.deepEqual(
+    templateOf({
+      ...rest,
+      issuer: BrokerIssuer.ownPool({ signInLife, pageRedirects }),
+    }),
+    old,
+  );
+  // Each alone, too.
+  assert.deepEqual(
+    templateOf({ signInLife }),
+    templateOf({ issuer: BrokerIssuer.ownPool({ signInLife }) }),
+  );
+  assert.deepEqual(
+    templateOf({ pageRedirects }),
+    templateOf({ issuer: BrokerIssuer.ownPool({ pageRedirects }) }),
+  );
+});
+
+// Decisions 42 and 43 of #360: the top-level names are taken only where no issuer is
+// given. This file is JavaScript, so its caller has no types to stop it either.
+test("a top-level signInLife or pageRedirects beside an issuer fails at synthesis, and names the member to move", () => {
+  const { signInLife, pageRedirects } = release01.props;
+  const issuers = {
+    "an own pool with nothing": () => BrokerIssuer.ownPool(),
+    "an own pool with the same values": () =>
+      BrokerIssuer.ownPool({ signInLife, pageRedirects }),
+    "an own pool with other values": () =>
+      BrokerIssuer.ownPool({
+        signInLife: Duration.days(1),
+        pageRedirects: ["https://other.example.com/"],
+      }),
+  };
+  for (const [what, issuer] of Object.entries(issuers)) {
+    for (const [member, value] of Object.entries({
+      signInLife,
+      pageRedirects,
+    })) {
+      assert.throws(
+        () => deployment({ props: { issuer: issuer(), [member]: value } }),
+        (error) =>
+          error.message ===
+          `${member} is a setting of the construct's own pool, and issuer is given: move it into BrokerIssuer.ownPool({ ${member} })`,
+        `${member} beside ${what}`,
+      );
+    }
+  }
+  // Left out or undefined, they are not given.
+  deployment({
+    props: {
+      issuer: BrokerIssuer.ownPool({ signInLife }),
+      signInLife: undefined,
+      pageRedirects: undefined,
+    },
+  });
+});
+
+// Decision 43 of #360. A caller with no types can give anything.
+test("an issuer that no function of BrokerIssuer made fails at synthesis", () => {
+  const made = BrokerIssuer.ownPool();
+  const unmade = {
+    "an object of its own": {},
+    "the own pool's settings, as an object": { signInLife: Duration.days(1) },
+    "an object made from a made one": Object.create(made),
+    "a copy of a made one": { ...made },
+    "a string": "ownPool",
+    null: null,
+  };
+  for (const [what, issuer] of Object.entries(unmade)) {
+    assert.throws(
+      () => deployment({ props: { issuer } }),
+      (error) =>
+        error.message ===
+        "issuer takes what a function of BrokerIssuer makes, such as BrokerIssuer.ownPool()",
+      what,
+    );
+  }
+});
