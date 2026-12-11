@@ -922,8 +922,13 @@
 <td>The <code>service</code> commands on the device, the agent</td>
 </tr>
 <tr>
+<td><code>tunnels/&lt;id&gt;/encryption.json</code></td>
+<td>What the tunnel requires of its sessions' encryption, as <code>{"encryption": "hybrid"}</code>; with none, <code>any</code></td>
+<td><code>set --encryption</code></td>
+</tr>
+<tr>
 <td><code>tunnels/&lt;id&gt;/services.lock</code></td>
-<td>Held by whoever reads or writes <code>services.json</code> meanwhile</td>
+<td>Held by whoever reads or writes <code>services.json</code> or <code>encryption.json</code> meanwhile</td>
 <td></td>
 </tr>
 <tr>
@@ -954,7 +959,7 @@
 </tbody>
 </table>
 <p><code>registration.json</code> is a secret: whoever has a copy of it can serve the tunnel. A copied key is not detected, though a copy may stop working once the agent changes the key at AWS's asking, and a device that AWS starts refusing with <code>InvalidSignatureException</code> may be one whose key a copy changed first (<a href="../../architecture/#a-copied-key">A copied key</a>). The remedy is to register the tunnel again: <code>zae-tunnel delete</code> on the device, then <code>zae-tunnel create</code> there with a new code.</p>
-<p>A list that cannot be read, as after an edit by hand, is not written over: the command that would change it says so and changes nothing, and the agent says so and serves the last one it could read.</p>
+<p>A list that cannot be read, or an <code>encryption.json</code> that cannot, as after an edit by hand, is not written over: the command that would change it says so and changes nothing, and the agent says so and serves the last one it could read.</p>
 <h2 id="what-the-agent-installs">What the agent installs<a class="headerlink" href="#what-the-agent-installs" title="Permanent link">&para;</a></h2>
 <p><code>zae-tunnel agent install</code> starts the agent whenever its person logs in, by the system's own mechanism for one person, and says what it set and where the agent's log is. <code>zae-tunnel agent uninstall</code> removes all of it.</p>
 <table>
