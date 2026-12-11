@@ -2494,6 +2494,57 @@ fn a_port_for_a_listener_is_none_the_system_hands_out_and_none_given_twice() {
     assert!(handed >= first, "{handed}");
 }
 
+/// A port that a test of another process holds is given to no test of this one: a test
+/// runner that runs each test in a process of its own runs them side by side (#324).
+#[test]
+fn a_port_that_another_test_program_holds_is_not_given() {
+    use std::io::{BufRead, Read, Write};
+    const HOLDER: &str = "ZAE_TUNNEL_TEST_HOLD_PORTS";
+    const HELD: usize = 500;
+    let held = |line: &str| -> std::collections::BTreeSet<u16> {
+        line.split_whitespace()
+            .map(|it| it.parse().unwrap())
+            .collect()
+    };
+    if std::env::var_os(HOLDER).is_some() {
+        // This is the other process: it holds its ports until it is told to let them go.
+        let ports: Vec<String> = (0..HELD).map(|_| free_port().to_string()).collect();
+        println!("held {}", ports.join(" "));
+        std::io::stdout().flush().unwrap();
+        std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
+        return;
+    }
+    let name = "a_port_that_another_test_program_holds_is_not_given";
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads", "1"])
+        .env(HOLDER, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = std::io::BufReader::new(other.stdout.take().unwrap());
+    let theirs = loop {
+        let mut line = String::new();
+        assert_ne!(
+            said.read_line(&mut line).unwrap(),
+            0,
+            "the other said nothing"
+        );
+        // The runner may have begun the line with the test's name.
+        if let Some((_, ports)) = line.split_once("held ") {
+            break held(ports);
+        }
+    };
+    assert_eq!(theirs.len(), HELD);
+    let ours: std::collections::BTreeSet<u16> = (0..HELD).map(|_| free_port()).collect();
+
+    drop(other.stdin.take());
+    std::io::copy(&mut said, &mut std::io::sink()).unwrap();
+    assert!(other.wait().unwrap().success());
+    let both: Vec<_> = ours.intersection(&theirs).collect();
+    assert!(both.is_empty(), "given to both: {both:?}");
+}
+
 /// What the echo service sends back of a line, through a port.
 async fn echoed(port: u16, line: &str) -> String {
     let mut connection = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
