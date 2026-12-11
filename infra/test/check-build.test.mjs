@@ -131,3 +131,17 @@ for (const [what, paths] of [
     assert.ok(text.includes(BUILD), text);
   });
 }
+
+test("a broker whose standard document holds no build says so, and is not read at the old path", async (t) => {
+  const [status, body] = standard(BUILD);
+  const without = JSON.parse(body);
+  delete without.zae_tunnel;
+  const { code, asked, text } = await check(t, {
+    [STANDARD]: [[status, JSON.stringify(without)]],
+    [OLD]: [old(BUILD)],
+  });
+
+  assert.equal(code, 1, text);
+  assert.ok(text.includes(`no zae_tunnel.build at ${STANDARD}`), text);
+  assert.ok(!asked.includes(OLD), asked);
+});

@@ -44,7 +44,9 @@ async function shown(): Promise<unknown> {
       const ours = standard.found.zae_tunnel as
         | Record<string, unknown>
         | undefined;
-      return ours?.build;
+      return typeof ours?.build === "string"
+        ? ours.build
+        : `no zae_tunnel.build at /.well-known/oauth-protected-resource`;
     }
     const old = await document("/.well-known/zae-tunnel");
     return "found" in old ? old.found.build : `${standard.why}, ${old.why}`;
