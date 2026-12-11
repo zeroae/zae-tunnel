@@ -1463,7 +1463,7 @@
 </ul>
 <h3 id="zae-tunnel-set"><code>zae-tunnel set</code><a class="headerlink" href="#zae-tunnel-set" title="Permanent link">&para;</a></h3>
 <p>Set what a tunnel of this machine requires of its sessions: the hybrid key exchange</p>
-<p>With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds.</p>
+<p>With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds. A plain session, to a service with plain access, has no encryption whatever the tunnel requires.</p>
 <div class="highlight"><pre><span></span><code>Usage: zae-tunnel set --encryption &lt;hybrid|any&gt; &lt;TUNNEL&gt;
 </code></pre></div>
 <p>Arguments:</p>
