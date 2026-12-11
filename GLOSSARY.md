@@ -73,7 +73,7 @@ A computer that runs zae-tunnel's program, at either end.
 _Avoid_: computer, host (for a machine), device (for a machine in general)
 
 **Device**:
-A machine, as the place a tunnel is registered on: the tunnel's device. One machine may be the device of several tunnels and run clients of others. A device needs no sign-in.
+A machine, as the place a tunnel is registered on: the tunnel's device. One machine may be the device of several tunnels and run clients of others. A device needs no sign-in. The device authorization grant is a standard's name: its "device" is a machine with no browser that a person signs in on, and need not be a device.
 _Avoid_: box, host (for a machine), node, server
 
 **Agent**:
