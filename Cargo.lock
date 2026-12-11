@@ -3795,7 +3795,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "zae-tunnel-agent 0.1.1",
  "zae-tunnel-agent 0.1.1 (registry+https://github.com/rust-lang/crates.io-index)",
- "zae-tunnel-client",
+ "zae-tunnel-client 0.1.1",
  "zae-tunnel-core 0.1.1",
  "zae-tunnel-native 0.1.1",
  "zae-tunnel-rust-example",
@@ -3883,7 +3883,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "zae-tunnel-client",
+ "zae-tunnel-client 0.1.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "zae-tunnel-grant 0.1.1",
  "zae-tunnel-types 0.1.1",
 ]
@@ -3911,6 +3911,31 @@ dependencies = [
  "zae-tunnel-core 0.1.1",
  "zae-tunnel-native 0.1.1",
  "zae-tunnel-types 0.1.1",
+]
+
+[[package]]
+name = "zae-tunnel-client"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cd4485ab3c666a42e7359e48c1391e4f8b51e831e88246ab7944e7f5b8a1ee1"
+dependencies = [
+ "base64 0.22.1",
+ "dirs",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jsonwebtoken",
+ "oauth2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "zae-tunnel-core 0.1.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "zae-tunnel-native 0.1.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "zae-tunnel-types 0.1.1 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
@@ -4050,7 +4075,7 @@ dependencies = [
  "pyo3-build-config",
  "serde_json",
  "tokio",
- "zae-tunnel-client",
+ "zae-tunnel-client 0.1.1",
 ]
 
 [[package]]
@@ -4064,7 +4089,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tokio",
- "zae-tunnel-client",
+ "zae-tunnel-client 0.1.1",
  "zae-tunnel-core 0.1.1",
  "zae-tunnel-native 0.1.1",
  "zae-tunnel-test-app",

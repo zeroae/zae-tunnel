@@ -1,9 +1,8 @@
 //! A client of release 0.1.1 signs in by the document the broker serves at release
 //! 0.1.0's path (spec #360, decisions 38 and 58).
 //!
-//! The client is `zae-tunnel-client`'s sign-in, whose code is as release 0.1.1 has it
-//! while `crates/zae-tunnel-client/src/sign_in` is unchanged since `v0.1.1`. The user
-//! pool is the client's own stand-in for one, and the document is the broker's.
+//! The client is release 0.1.1's `zae-tunnel-client`, as crates.io has it. The user
+//! pool is the client crate's own stand-in for one, and the document is the broker's.
 
 mod alone;
 mod gateway;
@@ -18,7 +17,7 @@ use stand_in::{CLIENT_ID, Deployment, get, sign_in_at};
 use tempfile::TempDir;
 use tokio::{sync::oneshot, time::timeout};
 use zae_tunnel_broker::{Broker, SignIn as Settings};
-use zae_tunnel_client::SignIn;
+use zae_tunnel_client_0_1::SignIn;
 
 /// What the broker serves at a path with no token, asked at a host.
 async fn served(broker: &Broker, host: &str, path: &str) -> Value {

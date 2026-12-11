@@ -3291,7 +3291,8 @@ test("a job of the release itself publishes the twelve crates to crates.io in th
   assert.deepEqual(order, CRATES_IN_ORDER);
 
   // Every crate after what it is built on in the workspace, which crates.io asks to
-  // find there already; Cargo drops a dev-dependency that names no version.
+  // find there already; Cargo drops a dev-dependency that names no version, and one
+  // with no path is a release crates.io already has.
   const { packages } = JSON.parse(
     run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
   );
@@ -3299,7 +3300,11 @@ test("a job of the release itself publishes the twelve crates to crates.io in th
     order.includes(name),
   ))
     for (const dependency of dependencies)
-      if (order.includes(dependency.name) && dependency.req !== "*")
+      if (
+        order.includes(dependency.name) &&
+        dependency.req !== "*" &&
+        dependency.path
+      )
         assert.ok(
           order.indexOf(dependency.name) < order.indexOf(name),
           `${name} comes before ${dependency.name}, which it is built on`,
