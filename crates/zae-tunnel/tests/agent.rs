@@ -8,6 +8,9 @@ mod replay;
 #[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
+// The ports the tests take for listeners.
+mod ports;
+
 // The agent at the other end of a saved listener's session.
 #[allow(dead_code)]
 #[path = "joined/ends.rs"]
@@ -21,6 +24,7 @@ use std::{
 };
 
 use ends::Ends;
+use ports::free_port;
 use replay::{Aws, code, code_at};
 use serde_json::json;
 use stand_in::{Deployment, get, sign_in_at, sign_out_at};
@@ -2473,10 +2477,72 @@ async fn two_registrations_of_one_name_here_are_each_named_by_the_start_of_its_i
     assert!(!services("id-of-mine").unwrap().contains("8080"));
 }
 
-/// A port of this machine that nothing listens at now.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+/// The port a test takes for a listener is none that the system gives a socket that asks
+/// for any port, and none that another test of the run was given: so a port that a test's
+/// agent closed is given to nobody else while the test expects it closed (#324).
+#[test]
+fn a_port_for_a_listener_is_none_the_system_hands_out_and_none_given_twice() {
+    let any = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let handed = any.local_addr().unwrap().port();
+    // Each port taken is a file held open until the program ends: few are drawn.
+    let ports: Vec<u16> = (0..50).map(|_| free_port()).collect();
+
+    let given: std::collections::BTreeSet<_> = ports.iter().collect();
+    assert_eq!(given.len(), ports.len(), "a port given twice: {ports:?}");
+    let first = ports::FIRST_HANDED_OUT;
+    assert!(ports.iter().all(|it| *it < first), "{ports:?}");
+    // What this system gives a socket that asks for any port is above them.
+    assert!(handed >= first, "{handed}");
+}
+
+/// A port that a test of another process holds is given to no test of this one: a test
+/// runner that runs each test in a process of its own runs them side by side (#324).
+#[test]
+fn a_port_that_another_test_program_holds_is_not_given() {
+    use std::io::{BufRead, Read, Write};
+    const HOLDER: &str = "ZAE_TUNNEL_TEST_HOLD_PORTS";
+    const HELD: usize = 20;
+    let held = |line: &str| -> std::collections::BTreeSet<u16> {
+        line.split_whitespace()
+            .map(|it| it.parse().unwrap())
+            .collect()
+    };
+    if std::env::var_os(HOLDER).is_some() {
+        // This is the other process: it holds its ports until it is told to let them go.
+        let ports: Vec<String> = (0..HELD).map(|_| free_port().to_string()).collect();
+        println!("held {}", ports.join(" "));
+        std::io::stdout().flush().unwrap();
+        std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
+        return;
+    }
+    let name = "a_port_that_another_test_program_holds_is_not_given";
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads", "1"])
+        .env(HOLDER, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = std::io::BufReader::new(other.stdout.take().unwrap());
+    let theirs = loop {
+        let mut line = String::new();
+        assert_ne!(
+            said.read_line(&mut line).unwrap(),
+            0,
+            "the other said nothing"
+        );
+        // The runner may have begun the line with the test's name.
+        if let Some((_, ports)) = line.split_once("held ") {
+            break held(ports);
+        }
+    };
+    assert_eq!(theirs.len(), HELD);
+    let taken: Vec<_> = theirs.iter().filter(|it| ports::take(**it)).collect();
+    assert!(taken.is_empty(), "taken from the other: {taken:?}");
+
+    drop(other.stdin.take());
+    std::io::copy(&mut said, &mut std::io::sink()).unwrap();
+    assert!(other.wait().unwrap().success());
 }
 
 /// What the echo service sends back of a line, through a port.

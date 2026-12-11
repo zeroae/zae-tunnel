@@ -21,7 +21,7 @@ use zae_tunnel_client::{Error, Outcome, Refused};
 use zae_tunnel_types::{LocalTarget, Service, ServiceName, Services, ServicesError, TunnelId};
 
 use crate::{
-    advice, auth, client,
+    advice, auth, client, encryption,
     name::{self, Machine},
 };
 
@@ -509,6 +509,10 @@ fn failed(full: &str, error: OwnListError) -> Failed {
         OwnListError::Refused(error) => Failed::Other(error.to_string()),
         OwnListError::Unreadable(why) => Failed::Other(format!(
             "nothing is changed: {why}\nMend the file, or remove it to start with no services."
+        )),
+        OwnListError::EncryptionUnreadable(why) => Failed::Other(format!(
+            "nothing is changed: {why}\n{}",
+            encryption::mend(full)
         )),
         OwnListError::Files(error) => Failed::Other(format!("nothing is changed: {error}")),
     }

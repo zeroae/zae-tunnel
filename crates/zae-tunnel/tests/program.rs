@@ -4,6 +4,9 @@
 #[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
+// The ports the tests take for listeners.
+mod ports;
+
 // The agent at the other end of a session.
 #[allow(dead_code)]
 #[path = "joined/ends.rs"]
@@ -12,6 +15,7 @@ mod ends;
 use std::{net::SocketAddr, path::Path, process::Stdio, time::Duration};
 
 use ends::Ends;
+use ports::free_port;
 use serde_json::json;
 use stand_in::{Deployment, Page, files, get, merge, sign_in_at, sign_out_at};
 use tempfile::TempDir;
@@ -21,6 +25,7 @@ use tokio::{
     process::{Child, ChildStderr, ChildStdout, Command},
     time::{Instant, timeout},
 };
+use zae_tunnel_agent::Lock;
 use zae_tunnel_core::grant::Protocol;
 
 /// The program with nothing of this process's environment, so with no AWS
@@ -2007,6 +2012,72 @@ async fn set_encryption_on_the_tunnel_s_device_changes_it_and_says_what_it_did()
     assert!(work.state().service_requests.is_empty());
 }
 
+/// What `set --encryption` says, after what it set, while an agent older than 0.2.0 runs.
+const OLDER_AGENT: &str = "The agent that runs on this machine is older than 0.2.0, and does not \
+     take it up: until an agent of this release runs in its place, the tunnel's sessions have \
+     the first encryption protocol, Noise_IK_25519_ChaChaPoly_SHA256, alone.\n\
+     To run this release's agent: stop that one, then zae-tunnel agent run, or where it is \
+     installed, zae-tunnel agent uninstall and zae-tunnel agent install\n";
+
+/// An agent older than 0.2.0 knows no setting of the encryption, and runs on as it did: the
+/// command does not say that it takes the change up (#324).
+#[tokio::test]
+async fn set_encryption_while_an_agent_older_than_0_2_0_runs_says_that_it_does_not_take_it_up() {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let full = format!("{url}/desk");
+    // As such an agent runs: it holds the lock, and what it writes of what it serves names
+    // the tunnel with no encryption (`Kept` in `crates/zae-tunnel/src/agent/status.rs` at
+    // `v0.1.1`).
+    let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
+    assert!(lock.is_some());
+    // Of an agent that has said nothing yet of what it serves, nothing is known but that it
+    // runs.
+    let within = "\nThe agent that runs on this machine takes it up within seconds.\n";
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    assert!(hybrid.ends_with(within), "{hybrid}");
+    said(home.path(), &["set", "desk", "--encryption", "any"]).await;
+    let status = json!({
+        "rate_cap": null,
+        "tunnels": [{"id": "id-of-desk", "broker": url, "name": "desk", "services": []}],
+        "listeners": [],
+    });
+    let file = home.path().join("agent-status.json");
+    std::fs::write(&file, status.to_string()).unwrap();
+
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let already = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let any = said(home.path(), &["set", "desk", "--encryption", "any"]).await;
+
+    let set = hybrid_said(&full);
+    let set =
+        set.strip_suffix("No agent runs on this machine. To serve it: zae-tunnel agent run\n");
+    assert_eq!(hybrid, format!("{}{OLDER_AGENT}", set.unwrap()));
+    assert_eq!(
+        already,
+        format!("{full} requires the hybrid key exchange already.\n{OLDER_AGENT}")
+    );
+    assert!(any.ends_with(&format!("again.\n{OLDER_AGENT}")), "{any}");
+
+    // What such an agent serves names a tunnel registered since its last look nowhere: it
+    // is the agent's release that says.
+    let mut other = status.clone();
+    other["tunnels"][0]["id"] = json!("id-of-shed");
+    std::fs::write(&file, other.to_string()).unwrap();
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    assert!(hybrid.ends_with(OLDER_AGENT), "{hybrid}");
+    said(home.path(), &["set", "desk", "--encryption", "any"]).await;
+
+    // An agent of this release says what it requires of each tunnel's encryption.
+    let mut status = status;
+    status["tunnels"][0]["encryption"] = json!("any");
+    std::fs::write(&file, status.to_string()).unwrap();
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    assert!(hybrid.ends_with(within), "{hybrid}");
+    drop(lock);
+}
+
 #[tokio::test]
 async fn set_encryption_where_the_tunnel_is_not_registered_changes_nothing_and_names_the_device() {
     let (work, home) = signed_in().await;
@@ -2041,17 +2112,28 @@ async fn set_encryption_on_a_list_broken_by_hand_writes_nothing_over_it() {
         .path()
         .join("tunnels")
         .join("id-of-desk")
-        .join("services.json");
-    let broken = r#"{"services":[],"encryption":"post-quantum"}"#;
+        .join("encryption.json");
+    let broken = r#"{"encryption":"post-quantum"}"#;
     std::fs::write(&file, broken).unwrap();
 
-    let why = refused(home.path(), &["set", "desk", "--encryption", "any"]).await;
-
-    assert!(
-        why.starts_with(&format!("nothing is changed: {}", file.display())),
-        "{why}"
+    // Removed, the file takes the tunnel back to `any`, and leaves its services as they are.
+    let mend = format!(
+        "\nMend the file. Removed, it leaves the tunnel taking either encryption protocol \
+         until it is set again: zae-tunnel set {url}/desk --encryption hybrid\n"
     );
-    assert!(why.contains("unknown variant `post-quantum`"), "{why}");
+    for arguments in [
+        &["set", "desk", "--encryption", "any"][..],
+        &["service", "add", "desk", "ssh", "22"],
+    ] {
+        let why = refused(home.path(), arguments).await;
+
+        assert!(
+            why.starts_with(&format!("nothing is changed: {}", file.display())),
+            "{why}"
+        );
+        assert!(why.contains("unknown variant `post-quantum`"), "{why}");
+        assert!(why.ends_with(&mend), "{why}");
+    }
     assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
 }
 
@@ -2884,12 +2966,6 @@ async fn connect_runs_until_it_is_stopped_and_then_closes_every_port() {
     let terminated = json!({"session": "session-1"});
     assert_eq!(ends.state().terminated, [terminated]);
     assert!(ends.state().service_at().is_empty());
-}
-
-/// A port of this machine that nothing listens at now.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 /// What `agent status` says, in a home where nothing is installed.

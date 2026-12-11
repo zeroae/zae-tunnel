@@ -94,7 +94,11 @@ pub fn answer(list: &OwnList, asked: &Asked) -> Option<Answer> {
     match decided {
         Ok(answer) => Some(answer),
         Err(OwnListError::Refused(error)) => Some(refused(Refused::Other, error.to_string())),
-        Err(OwnListError::Unreadable(_) | OwnListError::Files(_)) => None,
+        Err(
+            OwnListError::Unreadable(_)
+            | OwnListError::EncryptionUnreadable(_)
+            | OwnListError::Files(_),
+        ) => None,
     }
 }
 

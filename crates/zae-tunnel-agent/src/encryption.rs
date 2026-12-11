@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use zae_tunnel_core::{grant::Protocol, tunnel::PROTOCOLS};
 
 /// What a tunnel requires of the encryption protocol of each of its sessions. A person at
-/// its device sets it, and it is kept with the device's own list of the tunnel's services
+/// its device sets it, and it is kept beside the device's own list of the tunnel's services
 /// ([`OwnList`](crate::OwnList)).
 ///
 /// The agent reports the tunnel's [`protocols`](Encryption::protocols) to its broker and
@@ -36,10 +36,6 @@ impl Encryption {
             Encryption::Any => PROTOCOLS.to_vec(),
             Encryption::Hybrid => PROTOCOLS.into_iter().filter(Protocol::is_hybrid).collect(),
         }
-    }
-
-    pub(crate) fn is_any(&self) -> bool {
-        *self == Encryption::Any
     }
 }
 
