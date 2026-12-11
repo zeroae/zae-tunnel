@@ -8,7 +8,9 @@ use std::{
 };
 
 use bytes::{Buf, BytesMut};
-use ml_kem::{Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, MlKem768, TryKeyInit};
+use ml_kem::{
+    B32, Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, MlKem768, Seed, TryKeyInit,
+};
 use snow::{
     Builder, HandshakeState, TransportState,
     params::{CipherChoice, DHChoice, HashChoice, KemChoice, NoiseParams},
@@ -16,6 +18,7 @@ use snow::{
     types::{Cipher, Dh, Hash, Kem, Random},
 };
 use zae_tunnel_grant::{Protocol, PublicKey};
+use zeroize::{Zeroize, Zeroizing};
 
 /// What a message of the channel takes up beside what it encrypts.
 pub(super) const OVERHEAD: usize = LENGTH + TAG;
@@ -121,17 +124,45 @@ fn draw(random: &mut impl FnMut(&mut [u8])) -> [u8; 32] {
 
 /// The random bytes drawn for a handshake from the core's source, and all that snow
 /// and the ML-KEM of its handshake are given in place of a source of their own: they take
-/// them in order, as many at a time as they ask for. Asked for more than are left, it fails,
-/// and never panics, and says so after (ADR 0011, decision 7).
+/// them in order, as many at a time as they ask for, and each is cleared as it is handed out
+/// (#326). Asked for more than are left, it fails, and never panics, and says so after (ADR
+/// 0011, decision 7).
 #[derive(Clone)]
 pub(super) struct Drawn(Arc<Mutex<Left>>);
 
-#[derive(Default)]
+/// The most an end draws for a handshake: the client's of the second protocol.
+const MOST_DRAWN: usize = KEY + KEM_SEED;
+const _: () = assert!(NOISE_IK.client_draws <= MOST_DRAWN && NOISE_IK.agent_draws <= MOST_DRAWN);
+const _: () = assert!(NOISE_IK_HFS.client_draws <= MOST_DRAWN);
+const _: () = assert!(NOISE_IK_HFS.agent_draws <= MOST_DRAWN);
+
 struct Left {
-    bytes: Vec<u8>,
+    /// The first `drawn` of them were drawn. They are kept in place, and not on the heap,
+    /// so that nothing of them is left behind where a vector grows.
+    bytes: [u8; MOST_DRAWN],
+    drawn: usize,
     taken: usize,
     /// It was asked for more than was left.
     short: bool,
+}
+
+impl Default for Left {
+    fn default() -> Left {
+        Left {
+            bytes: [0; MOST_DRAWN],
+            drawn: 0,
+            taken: 0,
+            short: false,
+        }
+    }
+}
+
+/// What was handed out is cleared as it went; this clears what never was, as where a
+/// handshake ends before it has taken all it drew (#326).
+impl Drop for Left {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+    }
 }
 
 impl Drawn {
@@ -141,12 +172,14 @@ impl Drawn {
         drawn
     }
 
-    /// So many bytes more, from the core's source.
+    /// So many bytes more, from the core's source. No end asks for more than it holds;
+    /// were one to, it would draw what fits, and the handshake would run short.
     fn draw(&self, random: &mut impl FnMut(&mut [u8]), count: usize) {
         let mut left = self.left();
-        let from = left.bytes.len();
-        left.bytes.resize(from + count, 0);
-        random(&mut left.bytes[from..]);
+        let from = left.drawn;
+        let to = from.saturating_add(count).min(MOST_DRAWN);
+        random(&mut left.bytes[from..to]);
+        left.drawn = to;
     }
 
     /// Nothing panics while it is held, so a poisoned lock is not a thing to fear.
@@ -162,13 +195,14 @@ impl Drawn {
 
 impl Random for Drawn {
     fn try_fill_bytes(&mut self, to: &mut [u8]) -> Result<(), snow::Error> {
-        let mut left = self.left();
-        let rest = left.bytes.get(left.taken..).unwrap_or_default();
-        let Some(bytes) = rest.get(..to.len()) else {
+        let left = &mut *self.left();
+        let rest = left.bytes[..left.drawn].get_mut(left.taken..);
+        let Some(bytes) = rest.unwrap_or_default().get_mut(..to.len()) else {
             left.short = true;
             return Err(snow::Error::Rng);
         };
         to.copy_from_slice(bytes);
+        bytes.zeroize();
         left.taken += to.len();
         Ok(())
     }
@@ -205,7 +239,10 @@ impl CryptoResolver for Resolver {
 }
 
 /// ML-KEM-768, RustCrypto's, on the bytes the core drew. snow hands its key's making the
-/// source and its encapsulation none, so it holds the source too.
+/// source and its encapsulation none, so it holds the source too. The seed, the randomness
+/// and the shared secrets it copies are cleared as they go (#326); what `ml-kem` copies
+/// within, and the buffer snow hands a shared secret through, are theirs (ADR 0011,
+/// decision 7). Its key clears itself when it is dropped: `ml-kem`'s feature `zeroize`.
 struct MlKem {
     drawn: Drawn,
     key: Option<Box<DecapsulationKey<MlKem768>>>,
@@ -232,11 +269,11 @@ impl Kem for MlKem {
     /// snow takes no failure here. Too few bytes leave a key of zeros that is never sent:
     /// the source says it ran short, and the handshake's message is then an error.
     fn generate(&mut self, random: &mut dyn Random) {
-        let mut seed = [0; KEM_SEED];
+        let mut seed = Zeroizing::new(Seed::default());
         self.key = None;
         self.public = vec![0; KEM_PUBLIC];
-        if random.try_fill_bytes(&mut seed).is_ok() {
-            let key = DecapsulationKey::<MlKem768>::from_seed(seed.into());
+        if random.try_fill_bytes(seed.as_mut_slice()).is_ok() {
+            let key = DecapsulationKey::<MlKem768>::from_seed(*seed);
             self.public = key.encapsulation_key().to_bytes().to_vec();
             self.key = Some(Box::new(key));
         }
@@ -254,10 +291,13 @@ impl Kem for MlKem {
     ) -> Result<(usize, usize), snow::Error> {
         let public = EncapsulationKey::<MlKem768>::new_from_slice(public);
         let public = public.map_err(|_| snow::Error::Kem)?;
-        let mut randomness = [0; KEM_RANDOMNESS];
-        self.drawn.clone().try_fill_bytes(&mut randomness)?;
-        let (encapsulated, shared) = public.encapsulate_deterministic(&randomness.into());
-        secret.copy_from_slice(&shared);
+        let mut randomness = Zeroizing::new(B32::default());
+        self.drawn
+            .clone()
+            .try_fill_bytes(randomness.as_mut_slice())?;
+        let (encapsulated, shared) = public.encapsulate_deterministic(&randomness);
+        let shared = Zeroizing::new(shared);
+        secret.copy_from_slice(shared.as_slice());
         ciphertext.copy_from_slice(&encapsulated);
         Ok((shared.len(), encapsulated.len()))
     }
@@ -265,8 +305,8 @@ impl Kem for MlKem {
     fn decapsulate(&self, ciphertext: &[u8], secret: &mut [u8]) -> Result<usize, snow::Error> {
         let key = self.key.as_ref().ok_or(snow::Error::Kem)?;
         let shared = key.decapsulate_slice(ciphertext);
-        let shared = shared.map_err(|_| snow::Error::Kem)?;
-        secret.copy_from_slice(&shared);
+        let shared = Zeroizing::new(shared.map_err(|_| snow::Error::Kem)?);
+        secret.copy_from_slice(shared.as_slice());
         Ok(shared.len())
     }
 }
@@ -439,14 +479,14 @@ pub(super) fn next(incoming: &mut BytesMut) -> Option<BytesMut> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::{cell::Cell, mem::ManuallyDrop, sync::Arc};
 
     use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, aead::Aead};
     use data_encoding::HEXLOWER;
     use serde_json::Value;
     use snow::{Builder, HandshakeState, types::Random};
 
-    use super::{Drawn, Resolver, params};
+    use super::{Drawn, Encryption, Handshake, LENGTH, MOST_DRAWN, Resolver, SecretKey, params};
     use crate::{
         grant::Protocol,
         tunnel::{Error, Event, Settings},
@@ -543,6 +583,56 @@ mod tests {
             Error::TooFewRandomBytes.to_string(),
             "the handshake asked for more random bytes than were drawn",
         );
+    }
+
+    #[test]
+    fn what_was_drawn_and_never_handed_out_is_cleared_when_it_is_dropped() {
+        // As where a handshake ends before it has taken all it drew.
+        let drawn = Drawn::new(&mut |bytes: &mut [u8]| bytes.fill(0xa5), 64);
+        drawn.clone().try_fill_bytes(&mut [0; 32]).unwrap();
+        let left = Arc::into_inner(drawn.0).unwrap().into_inner().unwrap();
+        assert_eq!(left.bytes[32..64], [0xa5; 32]);
+
+        // Its destructor runs where it lies, and the bytes stay there to be read, as
+        // zeroize's own `tests/zeroize.rs` reads what a destructor cleared.
+        let mut left = ManuallyDrop::new(left);
+        unsafe { ManuallyDrop::drop(&mut left) };
+        assert_eq!(left.bytes, [0; MOST_DRAWN]);
+    }
+
+    #[test]
+    fn a_handshake_leaves_none_of_what_it_drew_once_its_messages_are_written() {
+        // At the client its ephemeral key and its ML-KEM key's seed, at the agent its
+        // ephemeral key and its encapsulation's randomness: the session's secrets follow
+        // from them (#326).
+        for protocol in [Protocol::NoiseIk, Protocol::NoiseIkHfs] {
+            let encryption = Encryption::of(&protocol).unwrap();
+            let (client_key, agent_key) = (SecretKey::new([1; 32]), SecretKey::new([2; 32]));
+            let mut source = counting();
+            let mut client = Handshake::client(encryption, &client_key, &mut source, &{
+                agent_key.public()
+            });
+            let first = client.write(b"grant").unwrap();
+            let accepts = [protocol.clone()];
+            let message = &first[LENGTH..];
+            let (mut agent, _) =
+                Handshake::agent(&accepts, &agent_key, message, &mut source).unwrap();
+            let answer = agent.write(b"").unwrap();
+            client.read(&answer[LENGTH..]).unwrap();
+
+            for (end, handshake, draws) in [
+                ("client", client, encryption.client_draws),
+                ("agent", agent, encryption.agent_draws),
+            ] {
+                let drawn = handshake.drawn.clone();
+                handshake.complete().unwrap();
+                let left = drawn.left();
+                let case = format!("{protocol:?} at the {end}");
+                assert_eq!(left.drawn, draws, "{case}");
+                assert_eq!(left.taken, draws, "{case}");
+                assert!(left.bytes.iter().all(|byte| *byte == 0), "{case}");
+            }
+        }
     }
 
     /// One end of a handshake of libp2p's vectors, with its keys, and what the core's source

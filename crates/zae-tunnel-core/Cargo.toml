@@ -28,6 +28,8 @@ sha2 = { version = "0.11", default-features = false }
 # Its feature `hfs` and none of its Kyber ones: ML-KEM-768 is the core's own, `ml-kem`.
 snow = { version = "=0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "hfs"] }
 zae-tunnel-grant = { workspace = true }
+# Clears what a handshake drew, and the ML-KEM secrets the core copies, once used (#326).
+zeroize = { version = "1.9", default-features = false }
 
 [dev-dependencies]
 # With hmac and sha2, a test's own reading of a recorded session, apart from snow.
