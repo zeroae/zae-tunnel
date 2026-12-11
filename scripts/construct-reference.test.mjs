@@ -11,32 +11,64 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
 
 /**
- * The properties of `BrokerProps`, as the construct's source declares them. Biome
- * formats the source, so a member is a line two spaces in; a line there that is no
- * `readonly` property fails, rather than being left out.
+ * The properties of an interface, as the construct's source declares them, each with
+ * whether its doc comment says it is deprecated. Biome formats the source, so a member
+ * is a line two spaces in, after its doc comment; a line there that is no `readonly`
+ * property fails, rather than being left out.
  */
-const settings = (source) => {
+const properties = (source, name) => {
   const lines = source.split("\n");
   const start = lines.findIndex((line) =>
-    line.startsWith("export interface BrokerProps "),
+    line.startsWith(`export interface ${name} `),
   );
-  assert.notEqual(start, -1, "the source declares no BrokerProps");
+  assert.notEqual(start, -1, `the source declares no ${name}`);
   assert.equal(
     lines[start],
-    "export interface BrokerProps {",
-    "BrokerProps extends another interface, whose properties this test does not read",
+    `export interface ${name} {`,
+    `${name} extends another interface, whose properties this test does not read`,
   );
   const end = lines.indexOf("}", start);
-  return lines
-    .slice(start + 1, end)
-    .filter(
-      (line) => /^ {2}\S/.test(line) && !/^ {2}(\/\*\*|\*|\/\/)/.test(line),
-    )
-    .map((line) => {
-      const name = /^ {2}readonly (\w+)\??:/.exec(line)?.[1];
-      assert.ok(name, `not a readonly property of BrokerProps: ${line.trim()}`);
-      return name;
-    });
+  const found = [];
+  let comment = "";
+  for (const line of lines.slice(start + 1, end)) {
+    if (/^ {2}\/\*\*/.test(line)) comment = "";
+    if (/^ {2}(\/\*\*| \*)/.test(line)) {
+      comment += `${line}\n`;
+      continue;
+    }
+    if (!/^ {2}\S/.test(line) || line.startsWith("  //")) continue;
+    const property = /^ {2}readonly (\w+)\??:/.exec(line)?.[1];
+    assert.ok(property, `not a readonly property of ${name}: ${line.trim()}`);
+    found.push({ name: property, deprecated: /@deprecated\b/.test(comment) });
+    comment = "";
+  }
+  return found;
+};
+
+const settings = (source) =>
+  properties(source, "BrokerProps").map(({ name }) => name);
+
+/** The functions of `BrokerIssuer` that make one. */
+const issuerFunctions = (source) => {
+  const start = source.indexOf("export class BrokerIssuer {");
+  assert.notEqual(start, -1, "the source declares no class BrokerIssuer");
+  const body = source.slice(start, source.indexOf("\n}\n", start));
+  return [...body.matchAll(/^ {2}public static (\w+)\(/gm)].map(
+    ([, name]) => name,
+  );
+};
+
+/** A section of the page by its heading's line, up to the next heading as high. */
+const section = (page, heading) => {
+  const lines = page.split("\n");
+  const start = lines.indexOf(heading);
+  assert.notEqual(start, -1, `the page has no heading ${heading}`);
+  const level = /^#+/.exec(heading)[0].length;
+  const end = lines.findIndex(
+    (line, index) =>
+      index > start && /^#+ /.test(line) && /^#+/.exec(line)[0].length <= level,
+  );
+  return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
 };
 
 /** The settings the page names: each `### \`name\`` heading of its section "Settings". */
@@ -55,4 +87,43 @@ test("the construct reference names every setting of the construct, and no other
     named(read("docs/reference/construct.md")).toSorted(),
     declared.toSorted(),
   );
+});
+
+const SOURCE = "packages/zae-tunnel-cdk/src/broker.ts";
+const PAGE = "docs/reference/construct.md";
+
+// #361: a name kept for release 0.1.0's stacks says so, and where its value goes now.
+test("the construct reference marks each deprecated setting deprecated, and no other", () => {
+  const page = read(PAGE);
+  const declared = properties(read(SOURCE), "BrokerProps");
+  assert.ok(declared.some(({ deprecated }) => deprecated));
+  for (const { name, deprecated } of declared) {
+    const marked = section(page, `### \`${name}\``)
+      .trimStart()
+      .startsWith("**Deprecated.**");
+    assert.equal(marked, deprecated, name);
+  }
+});
+
+test("the construct reference names each function of BrokerIssuer under issuer, and each setting of the own pool under its function", () => {
+  const source = read(SOURCE);
+  const page = read(PAGE);
+  const issuer = section(page, "### `issuer`");
+  const functions = issuerFunctions(source);
+  assert.ok(functions.includes("ownPool"));
+  for (const name of functions) {
+    assert.ok(
+      issuer.split("\n").includes(`#### \`BrokerIssuer.${name}\``),
+      `issuer has no heading for BrokerIssuer.${name}`,
+    );
+  }
+  const ownPool = section(page, "#### `BrokerIssuer.ownPool`");
+  const options = properties(source, "OwnPoolOptions");
+  assert.ok(options.length > 0);
+  for (const { name } of options) {
+    assert.ok(
+      ownPool.split("\n").includes(`**\`${name}\`**`),
+      `BrokerIssuer.ownPool names no ${name}`,
+    );
+  }
 });

@@ -82,6 +82,16 @@ test("page-origins.ts lets the page sign in and call the broker", (t) => {
   );
 });
 
+// #361: release 0.1.0's top-level name for the own pool's redirects is deprecated.
+test("page-origins.ts gives the page's redirect to the construct's own pool, by BrokerIssuer.ownPool", () => {
+  const source = readFileSync(join(folder, "page-origins.ts"), "utf8");
+  assert.match(
+    source,
+    /\bissuer: BrokerIssuer\.ownPool\(\{\s*pageRedirects: \[/,
+  );
+  assert.equal(source.match(/\bpageRedirects:/g)?.length, 1);
+});
+
 test("iam-names.ts names both roles and policies by the format, with the boundary", (t) => {
   const template = synthesise(t, "iam-names.ts");
   const names = (type, key) =>

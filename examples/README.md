@@ -244,7 +244,7 @@ refused: service unknown
 
 ## CDK
 
-`cdk/` is a CDK app that deploys a broker with the construct, [`@zeroae/zae-tunnel-cdk`](../packages/zae-tunnel-cdk), as the handbook's operating page shows. Each file is an app of its own, with the same stack, `zae-tunnel-home`, and the same deployment's id, `home`: `home.ts` with no settings, which `cdk.json` names; `page-origins.ts` with a page's `pageRedirects` and `pageOrigins`; and `iam-names.ts` with `roleNameFormat`, `policyNameFormat` and `permissionsBoundary`. The operating page and the construct's package page show their code, and a test holds each block to its file.
+`cdk/` is a CDK app that deploys a broker with the construct, [`@zeroae/zae-tunnel-cdk`](../packages/zae-tunnel-cdk), as the handbook's operating page shows. Each file is an app of its own, with the same stack, `zae-tunnel-home`, and the same deployment's id, `home`: `home.ts` with no settings, which `cdk.json` names; `page-origins.ts` with a page's `pageRedirects`, given to `BrokerIssuer.ownPool`, and `pageOrigins`; and `iam-names.ts` with `roleNameFormat`, `policyNameFormat` and `permissionsBoundary`. The operating page and the construct's package page show their code, and a test holds each block to its file.
 
 Its test runs each app as the CDK CLI runs it, with `CDK_OUTDIR` set, and reads the template the app writes there, with no AWS, on every pull request; nothing deploys them. With the construct built:
 

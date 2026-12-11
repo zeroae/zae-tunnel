@@ -133,7 +133,7 @@ signIn = new PageSignIn(form.elements.broker.value);
 if (await signIn.complete()) say("signed in");
 ```
 
-A deployment takes a page only at the addresses its owner lists: where the sign-in sends the person back, and whose pages may call the broker. [Reference: construct](reference/construct.md#pageredirects) has the two settings, `pageRedirects` and `pageOrigins`.
+A deployment takes a page only at the addresses its owner lists: where the sign-in sends the person back, and whose pages may call the broker. [Reference: construct](reference/construct.md#brokerissuerownpool) has the two settings, the own pool's `pageRedirects` and `pageOrigins`.
 
 ## Connect
 

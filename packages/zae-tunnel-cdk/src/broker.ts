@@ -36,8 +36,63 @@ export interface BrokerDomain {
   readonly certificate: acm.ICertificate;
 }
 
+/** Settings of the construct's own user pool. All are optional. */
+export interface OwnPoolOptions {
+  /**
+   * The addresses a page may be sent back to once its person has signed in, or signed
+   * out: `https://app.example.com/signed-in`. A page on the machine's own loopback
+   * address may use `http`. Cognito sends a sign-in back to such a page at any port,
+   * but a sign-out only at the port listed
+   * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
+   * test deployment").
+   *
+   * @default - the command line's loopback redirect only
+   */
+  readonly pageRedirects?: string[];
+
+  /**
+   * How long a person's sign-in lasts, in whole minutes: from an hour to 3650 days. It
+   * runs from when they sign in, and renewing a token does not lengthen it, so a person
+   * signs in again this long after they last did, used or not. It is also how long a
+   * listener that they saved on a machine keeps working with nobody there: after it, the
+   * machine's agent waits for them to sign in again.
+   *
+   * @default - the user pool's client's own: 30 days
+   */
+  readonly signInLife?: Duration;
+}
+
+/** What each `BrokerIssuer` that a function of the class made stands for. */
+const issuers = new WeakMap<BrokerIssuer, { ownPool: OwnPoolOptions }>();
+
+/**
+ * The issuer whose tokens a broker takes, made by a function of this class and by
+ * nothing else.
+ */
+export class BrokerIssuer {
+  /**
+   * The construct's own Cognito user pool, as release 0.1.0 has it, with its settings.
+   * A broker with no `issuer` takes it with none.
+   */
+  public static ownPool(options: OwnPoolOptions = {}): BrokerIssuer {
+    const issuer = new BrokerIssuer();
+    issuers.set(issuer, { ownPool: { ...options } });
+    return issuer;
+  }
+
+  private constructor() {}
+}
+
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
+  /**
+   * The issuer whose tokens the broker takes: `BrokerIssuer.ownPool(...)`.
+   *
+   * @default - the construct's own user pool: `BrokerIssuer.ownPool()`, with
+   * `signInLife` and `pageRedirects` of these settings
+   */
+  readonly issuer?: BrokerIssuer;
+
   /**
    * The format of the names of the roles the construct creates, with the
    * construct's own name for the role in place of `{name}`: `PowerUserPB-{name}`.
@@ -70,13 +125,10 @@ export interface BrokerProps {
   readonly domains?: BrokerDomain[];
 
   /**
-   * The addresses a page may be sent back to once its person has signed in, or signed
-   * out: `https://app.example.com/signed-in`. A page on the machine's own loopback
-   * address may use `http`. Cognito sends a sign-in back to such a page at any port,
-   * but a sign-out only at the port listed
-   * (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`, "Measured on the
-   * test deployment").
+   * The own pool's `pageRedirects`, where no `issuer` is given.
    *
+   * @deprecated give it as `issuer: BrokerIssuer.ownPool({ pageRedirects })`. Beside
+   * any `issuer` it fails.
    * @default - the command line's loopback redirect only
    */
   readonly pageRedirects?: string[];
@@ -141,12 +193,10 @@ export interface BrokerProps {
   readonly grantLife?: Duration;
 
   /**
-   * How long a person's sign-in lasts, in whole minutes: from an hour to 3650 days. It
-   * runs from when they sign in, and renewing a token does not lengthen it, so a person
-   * signs in again this long after they last did, used or not. It is also how long a
-   * listener that they saved on a machine keeps working with nobody there: after it, the
-   * machine's agent waits for them to sign in again.
+   * The own pool's `signInLife`, where no `issuer` is given.
    *
+   * @deprecated give it as `issuer: BrokerIssuer.ownPool({ signInLife })`. Beside any
+   * `issuer` it fails.
    * @default - the user pool's client's own: 30 days
    */
   readonly signInLife?: Duration;
@@ -242,7 +292,13 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
+    const signIn = this.signIn(
+      name,
+      addresses,
+      ownPool(props),
+      keep,
+      removalPolicy,
+    );
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -569,7 +625,7 @@ export class Broker extends Construct {
   private signIn(
     name: string,
     addresses: string[],
-    props: BrokerProps,
+    pool: OwnPoolOptions,
     keep: boolean,
     removalPolicy: RemovalPolicy,
   ) {
@@ -630,15 +686,15 @@ export class Broker extends Construct {
         // Cognito accepts any port on a loopback address.
         callbackUrls: [
           "http://127.0.0.1/callback",
-          ...(props.pageRedirects ?? []).map(redirect),
+          ...(pool.pageRedirects ?? []).map(redirect),
         ],
         logoutUrls: [
           ...SIGNED_OUT,
-          ...(props.pageRedirects ?? []).map(redirect),
+          ...(pool.pageRedirects ?? []).map(redirect),
         ],
       },
       // The refresh token's, which the client renews its token with.
-      refreshTokenValidity: signInLife(props.signInLife),
+      refreshTokenValidity: signInLife(pool.signInLife),
     });
     // Left out, Cognito also lets a client send a person's password.
     const cfnClient = client.node.defaultChild as cognito.CfnUserPoolClient;
@@ -697,6 +753,31 @@ class Roles {
     );
     return role;
   }
+}
+
+/** The settings of the construct's own pool, wherever they are given. */
+function ownPool(props: BrokerProps): OwnPoolOptions {
+  if (props.issuer === undefined) {
+    return { pageRedirects: props.pageRedirects, signInLife: props.signInLife };
+  }
+  // A caller with no types can give anything, a copy of a made one included. A map
+  // with weak keys answers nothing for a value that is no object.
+  const issuer = issuers.get(props.issuer);
+  if (issuer === undefined) {
+    throw new Error(
+      "issuer takes what a function of BrokerIssuer makes, such as BrokerIssuer.ownPool()",
+    );
+  }
+  // Even where the values agree: one setting holds one issuer's, and a name beside it
+  // would be read as a second.
+  for (const member of ["signInLife", "pageRedirects"] as const) {
+    if (props[member] !== undefined) {
+      throw new Error(
+        `${member} is a setting of the construct's own pool, and issuer is given: move it into BrokerIssuer.ownPool({ ${member} })`,
+      );
+    }
+  }
+  return issuer.ownPool;
 }
 
 /** The deployment's id, which the construct's own id gives. */

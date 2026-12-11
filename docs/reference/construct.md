@@ -26,7 +26,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 ## What it creates
 
-- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of [`pageRedirects`](#pageredirects) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
+- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of the own pool's [`pageRedirects`](#brokerissuerownpool) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda, `zae-tunnel-<id>-broker`, behind it, with its log group, which keeps logs for a month.
 - A DynamoDB table, `zae-tunnel-<id>`, with an index `ids`.
 - A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost.
@@ -62,6 +62,40 @@ The table's index `ids` has the key of every tunnel and session by its id, and n
 
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
 
+### `issuer`
+
+The issuer whose tokens the broker takes: the one that signs people in to it. It is made by a function of `BrokerIssuer`, and by nothing else.
+
+- **Default:** the construct's own user pool, `BrokerIssuer.ownPool()`, with the deprecated top-level [`signInLife`](#signinlife) and [`pageRedirects`](#pageredirects) where they are given. A deployment of release 0.1.0 that sets nothing new keeps its user pool, its app client and its table, under the same names.
+- **Limits:** a value that no function of `BrokerIssuer` made stops the construct. So does a top-level `signInLife` or `pageRedirects` beside any `issuer`, even one with the same value, with a message that names the setting to move into `BrokerIssuer.ownPool`.
+
+#### `BrokerIssuer.ownPool`
+
+The construct's own Cognito user pool, as release 0.1.0 has it, with its settings, both optional. A deployment with a page that signs its people in:
+
+```ts title="examples/cdk/page-origins.ts"
+new Broker(stack, "home", {
+  issuer: BrokerIssuer.ownPool({
+    pageRedirects: ["https://app.example.com/"],
+  }),
+  pageOrigins: ["https://app.example.com"],
+});
+```
+
+**`pageRedirects`**
+
+The addresses a browser client's page may be sent back to after sign-in or sign-out.
+
+- **Default:** none. Only the command line's own loopback addresses are sent back to.
+- **Limits:** each is an `https` address, or an `http` one on `localhost`, `127.0.0.1` or `[::1]`, with no `#` and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.
+
+**`signInLife`**
+
+How long a person's sign-in lasts: the life of the refresh token the app client gives. It runs from when they sign in, and renewing a token does not lengthen it. It is also how long a listener that they saved on a machine keeps working with nobody there.
+
+- **Default:** the user pool's own, 30 days.
+- **Limits:** whole minutes, from an hour to 3650 days.
+
 ### `domains`
 
 Domain names for the broker, each with its certificate.
@@ -73,10 +107,7 @@ The first of them is in the broker's URL. The construct makes neither the certif
 
 ### `pageRedirects`
 
-The addresses a browser client's page may be sent back to after sign-in or sign-out.
-
-- **Default:** none. Only the command line's own loopback addresses are sent back to.
-- **Limits:** each is an `https` address, or an `http` one on `localhost`, `127.0.0.1` or `[::1]`, with no `#` and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.
+**Deprecated.** Release 0.1.0's name for the own pool's [`pageRedirects`](#brokerissuerownpool), taken where no [`issuer`](#issuer) is given: `issuer: BrokerIssuer.ownPool({ pageRedirects })` is the same deployment. It stays through 0.1.x. Beside any `issuer` it stops the construct.
 
 ### `pageOrigins`
 
@@ -131,10 +162,7 @@ How long a grant lives. A client gets a fresh one in time while it has a stream 
 
 ### `signInLife`
 
-How long a person's sign-in lasts: the life of the refresh token the app client gives. It runs from when they sign in, and renewing a token does not lengthen it. It is also how long a listener that they saved on a machine keeps working with nobody there.
-
-- **Default:** the user pool's own, 30 days.
-- **Limits:** whole minutes, from an hour to 3650 days.
+**Deprecated.** Release 0.1.0's name for the own pool's [`signInLife`](#brokerissuerownpool), taken where no [`issuer`](#issuer) is given: `issuer: BrokerIssuer.ownPool({ signInLife })` is the same deployment. It stays through 0.1.x. Beside any `issuer` it stops the construct.
 
 ### `lowestAgentVersion`
 
