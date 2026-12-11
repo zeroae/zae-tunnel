@@ -118,7 +118,8 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Integration": 1,
     // The metadata document, the key set, the agents' reports and removals, and the
     // methods of everything else.
-    "AWS::ApiGatewayV2::Route": 10,
+    // PROTOTYPE (issue #352): one more, for RFC 9728's document.
+    "AWS::ApiGatewayV2::Route": 11,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -534,8 +535,14 @@ test("every route needs a token of ours, or for an agent's calls a signature, bu
         [{ "Fn::Join": ["", [endpoint, "/broker"]] }],
         "{ApiAuthorizer}",
       ]),
-      ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
+      [
+        "GET /.well-known/oauth-protected-resource",
+        "NONE",
+        undefined,
+        undefined,
+      ],
       ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
+      ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
       ["POST /report", "AWS_IAM", undefined, undefined],
       ["POST /deregister", "AWS_IAM", undefined, undefined],
     ],

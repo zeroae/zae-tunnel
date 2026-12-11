@@ -28,15 +28,24 @@ async fn main() -> Result<(), Error> {
     for id in setting("ZAE_TUNNEL_ISSUER_TOKEN_KEYS")?.split_whitespace() {
         keys.push(TokenKey::read(Key::new(kms.clone(), id)).await?);
     }
+    // Before the App is registered the issuer serves its metadata and its keys, which
+    // API Gateway reads when a broker's authorizer is made, and admits nobody: every
+    // question to GitHub fails.
+    let app_id = setting("ZAE_TUNNEL_ISSUER_APP_ID")?;
     // The App's client secret, the one secret this program reads.
-    let parameter = aws_sdk_ssm::Client::new(&aws)
-        .get_parameter()
-        .name(setting("ZAE_TUNNEL_ISSUER_APP_SECRET")?)
-        .with_decryption(true)
-        .send()
-        .await
-        .map_err(|error| format!("the App's client secret: {error:?}"))?;
-    let client_secret = parameter.parameter.and_then(|parameter| parameter.value);
+    let client_secret = match app_id.is_empty() {
+        true => Some(String::new()),
+        false => {
+            let parameter = aws_sdk_ssm::Client::new(&aws)
+                .get_parameter()
+                .name(setting("ZAE_TUNNEL_ISSUER_APP_SECRET")?)
+                .with_decryption(true)
+                .send()
+                .await
+                .map_err(|error| format!("the App's client secret: {error:?}"))?;
+            parameter.parameter.and_then(|parameter| parameter.value)
+        }
+    };
     let url = |name: &str, default: &str| {
         let text = std::env::var(name).unwrap_or_else(|_| default.to_owned());
         url::Url::parse(&text).map_err(|error| format!("{name}: {error}"))
@@ -44,7 +53,7 @@ async fn main() -> Result<(), Error> {
     let github = GitHub::new(App {
         web: url("ZAE_TUNNEL_ISSUER_GITHUB", "https://github.com/")?,
         api: url("ZAE_TUNNEL_ISSUER_GITHUB_API", "https://api.github.com/")?,
-        id: setting("ZAE_TUNNEL_ISSUER_APP_ID")?,
+        id: app_id,
         client_id: setting("ZAE_TUNNEL_ISSUER_APP_CLIENT_ID")?,
         client_secret: client_secret.ok_or("the App's client secret is empty")?,
         installation: setting("ZAE_TUNNEL_ISSUER_APP_INSTALLATION")?,

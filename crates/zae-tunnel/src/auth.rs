@@ -210,6 +210,25 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     let mut checked = Vec::new();
     for url in &brokers.signed_in {
         let token = sign_in(url, folder)?.access_token().await;
+        // PROTOTYPE (issue #352): what the proof's table records. `claims` shows what
+        // the issuer signed, and `token` the token itself, to try at another broker.
+        if let (Ok(token), Ok(show)) = (&token, std::env::var("ZAE_TUNNEL_PROOF_SHOW")) {
+            let part = |at: usize| {
+                let part = token.secret().split('.').nth(at)?;
+                let json = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+                let json = base64::Engine::decode(&json, part).ok()?;
+                String::from_utf8(json).ok()
+            };
+            match show.as_str() {
+                "claims" => eprintln!(
+                    "{url}\n  header {}\n  claims {}",
+                    part(0).unwrap_or_default(),
+                    part(1).unwrap_or_default()
+                ),
+                "token" => eprintln!("{url}\n{}", token.secret()),
+                _ => {}
+            }
+        }
         checked.push((url, token.map(|token| person(&token))));
     }
     let named = |url: &String| match brokers.default.as_ref() == Some(url) {

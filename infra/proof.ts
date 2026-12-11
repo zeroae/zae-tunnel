@@ -4,18 +4,29 @@
 //
 //   pnpm --filter ./infra run cdk --app "node proof.ts" synth
 //
-// It is deployed twice. The first deploy gives the issuer's address, which the GitHub
-// App's callback needs, and the site's address, which the clients' documents need.
-// The second is given what only exists after it, as context:
+// API Gateway reads an issuer's `/.well-known/openid-configuration` when a JWT
+// authorizer that names it is made (seen on 2026-12-11: the first deploy, which made
+// everything at once, rolled back there). So the issuer is deployed first and alone,
+// and the brokers only once it answers:
 //
-//   -c organization=<the organisation> -c teamA=<the team the first broker admits>
-//   -c site=https://<the distribution>
-//   -c appId=<n> -c appClientId=<id> -c installationId=<n>
+//   1. -c phase=issuer
+//        The issuer, its API, keys and table, and the site. No broker. It serves its
+//        metadata and its keys, and admits nobody. Its outputs give the GitHub App's
+//        callback, the key to import the App's private key into, the parameter for
+//        the App's client secret, and the site's address.
+//   2. -c phase=issuer -c site=https://<SiteUrl> -c appId=<n> -c appClientId=<id>
+//      -c installationId=<n>
+//        The same, now with the App and the clients' documents. Still no broker.
+//        Check the metadata and the keys before going on.
+//   3. the same context without phase, with
+//      -c organization=<the organisation> -c teamA=<the team the first broker admits>
+//        Adds the three brokers. The second admits nobody unless -c teamB=<a team>
+//        says otherwise.
 //
-// The second broker admits nobody unless -c teamB=<a team> says otherwise.
-//
-// In our own account it also takes -c zeroae=1, for the names and the boundary the
-// account requires of a role.
+// A construct keeps its id through the phases, so nothing of the issuer or the site is
+// replaced between them. In our own account every phase also takes -c zeroae=1, for the
+// names and the boundary the account requires of a role. For the proof's short runs:
+// -c signInSeconds=<n> and -c accessTokenSeconds=<n>.
 import { Broker, Issuer } from "@zeroae/zae-tunnel-cdk";
 import {
   App,
@@ -73,7 +84,14 @@ const appId = context("appId");
 const appClientId = context("appClientId");
 const installationId = context("installationId");
 
-// The issuer is made after the brokers, whose addresses its policy names.
+const seconds = (name: string): Duration | undefined => {
+  const given = context(name);
+  return given ? Duration.seconds(Number(given)) : undefined;
+};
+const brokers = context("phase") !== "issuer";
+
+// The brokers are made before the issuer, whose policy names their addresses, and
+// each names the issuer's address, which is the issuer's API's alone.
 const issuerUrl = Lazy.string({ produce: () => issuer.url });
 const outside = {
   disposable: true,
@@ -83,16 +101,21 @@ const outside = {
   grantLife: Duration.minutes(2),
   ...names,
 };
-const a = new Broker(stack, "proof-a", outside);
-const b = new Broker(stack, "proof-b", outside);
-const pool = new Broker(stack, "proof-pool", { disposable: true, ...names });
+const a = brokers ? new Broker(stack, "proof-a", outside) : undefined;
+const b = brokers ? new Broker(stack, "proof-b", outside) : undefined;
+const pool = brokers
+  ? new Broker(stack, "proof-pool", { disposable: true, ...names })
+  : undefined;
 
 const issuer: Issuer = new Issuer(stack, "proof", {
-  admissions: [
-    { address: a.url, organization, teams: team("teamA") },
-    // Named, with no team: its policy admits nobody.
-    { address: b.url, organization, teams: team("teamB") },
-  ],
+  admissions:
+    a && b
+      ? [
+          { address: a.url, organization, teams: team("teamA") },
+          // Named, with no team: its policy admits nobody.
+          { address: b.url, organization, teams: team("teamB") },
+        ]
+      : [],
   clientDocuments: site ? [`${site}/cli.json`, `${site}/client.json`] : [],
   // Tried too, as cover for an issuer that takes no document.
   registeredClients: [
@@ -105,6 +128,8 @@ const issuer: Issuer = new Issuer(stack, "proof", {
     appId && appClientId && installationId
       ? { appId, clientId: appClientId, installationId }
       : undefined,
+  signInLife: seconds("signInSeconds"),
+  accessTokenLife: seconds("accessTokenSeconds"),
   pageOrigins: site ? [site] : undefined,
   nameFormat: ours ? NAME_FORMAT : undefined,
   permissionsBoundary: required,
@@ -112,15 +137,15 @@ const issuer: Issuer = new Issuer(stack, "proof", {
 
 for (const [name, value] of Object.entries({
   IssuerUrl: issuer.url,
-  BrokerA: a.url,
-  BrokerB: b.url,
-  BrokerPool: pool.url,
-  SiteUrl: `https://${distribution.distributionDomainName}`,
-  SiteBucket: bucket.bucketName,
   GitHubCallback: `${issuer.url}/github/callback`,
   TokenKey: issuer.tokenKey.keyId,
   AppKey: issuer.appKey.keyId,
   ClientSecretParameter: issuer.clientSecretParameter,
+  SiteUrl: `https://${distribution.distributionDomainName}`,
+  SiteBucket: bucket.bucketName,
+  BrokerA: a?.url,
+  BrokerB: b?.url,
+  BrokerPool: pool?.url,
 })) {
-  new CfnOutput(stack, name, { value });
+  if (value !== undefined) new CfnOutput(stack, name, { value });
 }
