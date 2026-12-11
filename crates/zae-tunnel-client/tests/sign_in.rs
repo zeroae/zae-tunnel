@@ -880,6 +880,70 @@ async fn an_address_is_kept_only_where_its_own_document_lists_the_broker_back() 
     assert_eq!(later.addresses().unwrap(), [url]);
 }
 
+/// RFC 9728's path, where a broker of this release serves its document at each address.
+const RESOURCE: &str = "/.well-known/oauth-protected-resource";
+
+/// A broker's document at the standard path, asked at `address`, which lists `listed` as
+/// the broker's addresses, as the broker writes it (`crates/zae-tunnel-broker/src/lib.rs`).
+fn standard(address: &str, listed: &[&str]) -> (u16, &'static str, String) {
+    let document = json!({
+        "resource": address,
+        "authorization_servers": ["https://issuer.example"],
+        "scopes_supported": ["tunnels"],
+        "zae_tunnel": {"addresses": listed},
+    });
+    (200, "application/json", document.to_string())
+}
+
+/// A person's client confirms a broker's addresses by the function a device's agent uses,
+/// at the standard path first, at sign-in and before each renewal (spec #360, decision 57).
+#[tokio::test]
+async fn an_address_is_confirmed_at_the_standard_path_at_sign_in_and_at_each_renewal() {
+    let deployment = Deployment::start().await;
+    let url = &*deployment.url;
+    // Another address of the broker, at an issuer outside the deployment: its document at
+    // the standard path lists the broker back, and it serves nothing at the old path.
+    let custom = Deployment::start().await;
+    let listed = standard(&custom.url, &[&custom.url, url]);
+    custom.state().answers.insert(RESOURCE, listed);
+    let none = (404, "application/json", "{}".to_owned());
+    custom.state().answers.insert(DOCUMENT, none);
+    // One whose standard path answers with no document is read at the old path, which
+    // lists the broker back.
+    let older = Deployment::start().await;
+    older.state().addresses.push(url.into());
+    let no_document = (200, "application/json", "{\"addresses\": []}".to_owned());
+    older.state().answers.insert(RESOURCE, no_document);
+    // Another broker's, whose document at the standard path lists itself alone, though
+    // its old path lists this broker.
+    let another = Deployment::start().await;
+    another.state().addresses.push(url.into());
+    let listed = standard(&another.url, &[&another.url]);
+    another.state().answers.insert(RESOURCE, listed);
+    for it in [&custom, &older, &another] {
+        deployment.state().addresses.push(it.url.clone());
+    }
+    let machine = Machine::new(&deployment);
+
+    machine.sign_in().await.unwrap();
+
+    let later = machine.another_run(&deployment);
+    assert_eq!(later.addresses().unwrap(), [url, &*custom.url, &*older.url]);
+    assert_eq!(custom.state().asked, [RESOURCE]);
+    assert_eq!(older.state().asked, [RESOURCE, DOCUMENT]);
+    assert_eq!(another.state().asked, [RESOURCE]);
+    // Checked again before a renewal, and kept with the sign-in.
+    let listed = standard(&custom.url, &[&custom.url]);
+    custom.state().answers.insert(RESOURCE, listed);
+    later.access_token().await.unwrap();
+    assert_eq!(later.addresses().unwrap(), [url, &*older.url]);
+    assert_eq!(
+        machine.another_run(&deployment).addresses().unwrap(),
+        [url, &*older.url]
+    );
+    assert_eq!(custom.state().asked, [RESOURCE, RESOURCE]);
+}
+
 #[tokio::test]
 async fn an_address_that_never_answers_holds_a_sign_in_up_only_briefly() {
     let deployment = Deployment::start().await;

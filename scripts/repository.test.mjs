@@ -91,13 +91,14 @@ test("the twelve crates of crates/ go to crates.io and nothing else of the works
     }
   }
   // What a published crate is built on, its normal and build dependencies; Cargo drops
-  // from the archive a dev-dependency that names no version, as the examples' do.
+  // from the archive a dev-dependency that names no version, as the examples' do. One
+  // from crates.io, as a released agent that a test runs, is not the workspace's.
   const members = new Set(packages.map(({ name }) => name));
   for (const { name, dependencies } of packages.filter((crate) =>
     published.has(crate.name),
   )) {
-    for (const dependency of dependencies.filter(({ name }) =>
-      members.has(name),
+    for (const dependency of dependencies.filter(
+      ({ name, path }) => members.has(name) && path,
     )) {
       if (dependency.kind === "dev" && dependency.req === "*") continue;
       assert.ok(
@@ -116,9 +117,11 @@ test("a published crate asks for the workspace's others at exactly the declared 
   for (const { name, dependencies } of packages.filter((crate) =>
     PUBLISHED_CRATES.includes(crate.name),
   )) {
+    // One from crates.io, as a released agent that a test runs, asks for its release.
     for (const dependency of dependencies.filter(
       (dependency) =>
         members.has(dependency.name) &&
+        dependency.path &&
         !(dependency.kind === "dev" && dependency.req === "*"),
     )) {
       assert.equal(
@@ -139,9 +142,21 @@ test("a published crate asks for the workspace's others at exactly the declared 
   );
   for (const [whole, version] of stated)
     assert.equal(version, declaredVersion, whole);
-  for (const { name, manifest_path } of packages) {
+  for (const { name, manifest_path, dependencies } of packages) {
+    // A crate of an earlier release from crates.io, as a test runs it, is asked for at
+    // that release, by a name of its own.
+    const released = new Set(
+      dependencies
+        .filter(
+          (dependency) => members.has(dependency.name) && !dependency.path,
+        )
+        .map((dependency) => dependency.rename ?? dependency.name),
+    );
+    const lines = readFileSync(manifest_path, "utf8")
+      .split("\n")
+      .filter((line) => !released.has(line.split(" = ")[0]));
     assert.doesNotMatch(
-      readFileSync(manifest_path, "utf8"),
+      lines.join("\n"),
       /^zae-tunnel[\w-]* = .*\bversion\b/m,
       name,
     );
