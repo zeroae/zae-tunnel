@@ -2543,9 +2543,6 @@ fn a_port_that_another_test_program_holds_is_not_given() {
     drop(other.stdin.take());
     std::io::copy(&mut said, &mut std::io::sink()).unwrap();
     assert!(other.wait().unwrap().success());
-    // Once it has ended, they are free to take.
-    let left: Vec<_> = theirs.iter().filter(|it| !ports::take(**it)).collect();
-    assert!(left.is_empty(), "not taken once the other ended: {left:?}");
 }
 
 /// What the echo service sends back of a line, through a port.

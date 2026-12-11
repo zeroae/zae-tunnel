@@ -64,10 +64,16 @@ pub fn take(port: u16) -> bool {
 }
 
 /// The folder of the files that hold ports: one per user, as another user's would not let
-/// this one write.
+/// this one write. Where the system's temporary folder is shared, its name has the user's
+/// number; Windows gives each user a temporary folder of their own.
 fn folder() -> PathBuf {
-    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME"));
-    let name = format!("zae-tunnel-test-ports-{}", user.unwrap_or_default());
+    #[cfg(unix)]
+    let name = format!(
+        "zae-tunnel-test-ports-{}",
+        rustix::process::getuid().as_raw()
+    );
+    #[cfg(not(unix))]
+    let name = "zae-tunnel-test-ports";
     let folder = std::env::temp_dir().join(name);
     fs::create_dir_all(&folder).unwrap();
     folder
