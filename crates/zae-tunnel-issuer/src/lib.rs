@@ -659,8 +659,11 @@ impl Issuer {
                 return unavailable();
             }
         };
-        if record.state != RefreshTokenState::Active {
-            // A replay, or a retry within the library's window: its own rules.
+        // A spent token with no stored answer is a replay, which the library refuses and
+        // answers by revoking the family. A spent token that carries one is a retry,
+        // which the library answers with the tokens it stored: asked first, so that a
+        // person removed since is refused and not handed them again.
+        if record.state != RefreshTokenState::Active && record.retry.is_none() {
             return None;
         }
         let resource = record.resource.first().cloned().unwrap_or_default();

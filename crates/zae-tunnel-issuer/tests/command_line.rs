@@ -276,17 +276,55 @@ async fn the_client_library_signs_in_renews_and_is_refused_through_the_real_issu
         Err(Error::SignInNeeded(_))
     ));
 
-    // The SDK is installed in a scratch directory only for this optional trial.
+    // The SDK is installed in a scratch directory only for this optional trial. Each
+    // step is a process of its own; the state file carries the SDK's tokens between
+    // them while the stand-in for GitHub changes.
     if let Some(script) = std::env::var_os("ZAE_TUNNEL_PROOF_MCP_SDK") {
-        let status = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("node")
-                .arg(script)
-                .args([broker_address, issuer_address, github])
-                .status()
-                .expect("node started")
-        })
-        .await
-        .expect("SDK runner finished");
-        assert!(status.success(), "the MCP SDK sign-in and renewal failed");
+        let state = folder.path().join("mcp-sdk.json");
+        let sdk = |mode: &'static str| {
+            let (script, state) = (script.clone(), state.clone());
+            let arguments = [
+                broker_address.clone(),
+                issuer_address.clone(),
+                github.clone(),
+            ];
+            async move {
+                let status = tokio::task::spawn_blocking(move || {
+                    std::process::Command::new("node")
+                        .arg(script)
+                        .args(arguments)
+                        .arg(mode)
+                        .arg(state)
+                        .status()
+                        .expect("node started")
+                })
+                .await
+                .expect("SDK runner finished");
+                assert!(status.success(), "the MCP SDK's step {mode} failed");
+            }
+        };
+        sdk("sign-in").await;
+        world.lock().unwrap().down = true;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        sdk("github-down").await;
+        world.lock().unwrap().down = false;
+        sdk("renew").await;
+        world
+            .lock()
+            .unwrap()
+            .teams
+            .get_mut(&TEAM)
+            .unwrap()
+            .members
+            .remove(&ALICE);
+        sdk("removed").await;
+        world
+            .lock()
+            .unwrap()
+            .teams
+            .get_mut(&TEAM)
+            .unwrap()
+            .members
+            .insert(ALICE);
     }
 }

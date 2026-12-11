@@ -604,6 +604,42 @@ async fn a_removed_member_is_refused_at_the_next_renewal_and_signs_in_again_as_t
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_retry_within_the_window_asks_github_again_and_a_removed_member_gets_nothing() {
+    let proof = Proof::new(policy()).await;
+    let tokens = proof.sign_in(A, ALICE).await;
+    let renewed = proof.renew(&tokens.refresh()).await;
+    assert_eq!(renewed.status, StatusCode::OK, "{}", renewed.body);
+    // A retry of the spent token while still a member: the stored answer.
+    let retried = proof.renew(&tokens.refresh()).await;
+    assert_eq!(retried.status, StatusCode::OK, "{}", retried.body);
+    assert_eq!(retried.access(), renewed.access());
+    // Removed: neither the spent token nor its successor brings anything back.
+    proof.change(|world| {
+        world.teams.get_mut(&TEAM_A).unwrap().members.remove(&ALICE);
+    });
+    let spent = proof.renew(&tokens.refresh()).await;
+    println!(
+        "the spent token, after removal: {} {}",
+        spent.status, spent.body
+    );
+    assert_eq!(spent.error(), "invalid_grant");
+    let next = proof.renew(&renewed.refresh()).await;
+    assert_eq!(next.error(), "invalid_grant");
+    // And GitHub unreachable: the retry waits, and nothing is spent.
+    proof.change(|world| {
+        world.teams.get_mut(&TEAM_A).unwrap().members.insert(ALICE);
+    });
+    let again = proof.sign_in(A, ALICE).await;
+    let renewed = proof.renew(&again.refresh()).await;
+    proof.change(|world| world.down = true);
+    let waiting = proof.renew(&again.refresh()).await;
+    assert_eq!(waiting.error(), "temporarily_unavailable");
+    proof.change(|world| world.down = false);
+    let retried = proof.renew(&again.refresh()).await;
+    assert_eq!(retried.access(), renewed.access());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_renewal_while_github_cannot_be_asked_spends_nothing() {
     let proof = Proof::new(policy()).await;
     let tokens = proof.sign_in(A, ALICE).await;
@@ -621,6 +657,15 @@ async fn a_renewal_while_github_cannot_be_asked_spends_nothing() {
     proof.change(|world| world.down = false);
     let renewed = proof.renew(&tokens.refresh()).await;
     assert_eq!(renewed.status, StatusCode::OK, "{}", renewed.body);
+    assert_ne!(renewed.refresh(), tokens.refresh(), "a new refresh token");
+    // Within the library's retry window, the new refresh token is answered with the
+    // stored answer that made it: the same two tokens, and nothing new is signed.
+    // `oauth-as` 1.2.0 sets the stored answer on the next record as well as on the
+    // spent one (src/server.rs, lines 6617 to 6619).
+    let coalesced = proof.renew(&renewed.refresh()).await;
+    assert_eq!(coalesced.status, StatusCode::OK, "{}", coalesced.body);
+    assert_eq!(coalesced.refresh(), renewed.refresh());
+    assert_eq!(coalesced.access(), renewed.access());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -79,6 +79,26 @@ Each is a place where this branch does less than the decisions ask, or does it a
 - A team's ids are kept in the issuer's table the first time its name resolves. Nothing removes them: an operator who means another team by the same name must delete the item.
 - Rate limiting, and the library's sweep of expired records, are left to DynamoDB's time to live.
 - `tracing` logs the person's GitHub id and login at each admission and refusal.
+- **The library's retry window answers from a stored copy, and our check covers it.** With `refresh_retry_window` at 30 seconds, `oauth-as` 1.2.0 keeps the answer of a rotation on the spent token's record and on the new token's (`src/server.rs`, lines 6617 to 6619). Within the window either token gets that answer back: the same refresh token and access token, with nothing new signed. Our check before a renewal at first skipped a spent token, so a person removed within the window could replay it and get those tokens back. The check now runs for a spent token that carries a stored answer too (`tests/proof.rs`, `a_retry_within_the_window_asks_github_again_and_a_removed_member_gets_nothing`, which fails without it).
+
+**An MCP client's own sign-in code, against this issuer**
+
+The official TypeScript SDK, `@modelcontextprotocol/client` 2.5.0, signed in through this issuer and renewed (`scripts/proof-352/mcp-sdk.mjs`, run from `tests/command_line.rs`). With GitHub unreachable it kept its sign-in and opened no browser, and after removal from the team it was refused with `invalid_grant`. Read in its `dist/public-CDeESV79.mjs` and `dist/src-4TMN2cj3.mjs`, beside what our clients do:
+
+| | The SDK's `auth()` | Our clients (the contract above) |
+| --- | --- | --- |
+| The resource | `resource` must be the server's address or a path above it on the same origin (`checkResourceAllowed`). For a broker, whose address is an origin, the same rule | Exactly the address asked at |
+| The issuer | The first of `authorization_servers` | Exactly one, or none of the document is used |
+| The issuer's metadata | MCP's order, and `issuer` must equal the one named | The same |
+| The client id | The provider's own, then its document's URL where the issuer takes documents, then **dynamic registration** where the issuer has an endpoint for it | The broker's hint, then the document, then stop. A provider that does not implement `saveClientInformation` stops the SDK before it registers |
+| PKCE | Refused only where the list is there without `S256` | The same |
+| `iss` on the redirect | Checked against the metadata's `issuer` | The same |
+| The token | Never read | `aud` is the broker's address alone, and `iss` is the issuer, at sign-in and each renewal |
+| A 0.1.x broker | No old path: `/.well-known/zae-tunnel` is not read | Read when the new document is not served |
+| A renewal answered `server_error` | Falls back to a new sign-in in the browser | Keeps the sign-in and says the broker is unreachable |
+
+So the SDK could stand in for our discovery and our OAuth calls, with a provider of ours for the hint, the kept file and the stop before registration. The check of the token's audience, the refusal of a second issuer and the old path would stay ours. That is the reuse issue #284 asks about, and none of it is built.
+
 
 **The broker**
 
