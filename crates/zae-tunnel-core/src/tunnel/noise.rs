@@ -9,7 +9,8 @@ use std::{
 
 use bytes::{Buf, BytesMut};
 use ml_kem::{
-    B32, Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, MlKem768, Seed, TryKeyInit,
+    B32, Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, KeyInit, MlKem768, Seed,
+    TryKeyInit,
 };
 use snow::{
     Builder, HandshakeState, TransportState,
@@ -239,10 +240,13 @@ impl CryptoResolver for Resolver {
 }
 
 /// ML-KEM-768, RustCrypto's, on the bytes the core drew. snow hands its key's making the
-/// source and its encapsulation none, so it holds the source too. The seed, the randomness
-/// and the shared secrets it copies are cleared as they go (#326); what `ml-kem` copies
-/// within, and the buffer snow hands a shared secret through, are theirs (ADR 0011,
-/// decision 7). Its key clears itself when it is dropped: `ml-kem`'s feature `zeroize`.
+/// source and its encapsulation none, so it holds the source too. It clears where it holds
+/// them the seed, the randomness and each shared secret (#326). What it cannot reach stays:
+/// what `ml-kem` copies within (it takes the seed by value), the buffer snow hands a shared
+/// secret through (ADR 0011, decision 7), and any copy the compiler leaves on the stack,
+/// which `zeroize` says it cannot clear (its "Stack/Heap Zeroing Notes"). The key keeps its
+/// secrets on the heap and clears them when it is dropped: `ml-kem`'s features `alloc` and
+/// `zeroize`.
 struct MlKem {
     drawn: Drawn,
     key: Option<Box<DecapsulationKey<MlKem768>>>,
@@ -273,7 +277,7 @@ impl Kem for MlKem {
         self.key = None;
         self.public = vec![0; KEM_PUBLIC];
         if random.try_fill_bytes(seed.as_mut_slice()).is_ok() {
-            let key = DecapsulationKey::<MlKem768>::from_seed(*seed);
+            let key = DecapsulationKey::<MlKem768>::new(&seed);
             self.public = key.encapsulation_key().to_bytes().to_vec();
             self.key = Some(Box::new(key));
         }
@@ -295,19 +299,27 @@ impl Kem for MlKem {
         self.drawn
             .clone()
             .try_fill_bytes(randomness.as_mut_slice())?;
-        let (encapsulated, shared) = public.encapsulate_deterministic(&randomness);
-        let shared = Zeroizing::new(shared);
-        secret.copy_from_slice(shared.as_slice());
-        ciphertext.copy_from_slice(&encapsulated);
-        Ok((shared.len(), encapsulated.len()))
+        // The shared secret is cleared where it was returned, and not moved first.
+        let mut made = public.encapsulate_deterministic(&randomness);
+        let (encapsulated, shared) = (&made.0, &mut made.1);
+        secret.copy_from_slice(shared);
+        ciphertext.copy_from_slice(encapsulated);
+        let lengths = (shared.len(), encapsulated.len());
+        shared.zeroize();
+        Ok(lengths)
     }
 
     fn decapsulate(&self, ciphertext: &[u8], secret: &mut [u8]) -> Result<usize, snow::Error> {
         let key = self.key.as_ref().ok_or(snow::Error::Kem)?;
-        let shared = key.decapsulate_slice(ciphertext);
-        let shared = Zeroizing::new(shared.map_err(|_| snow::Error::Kem)?);
-        secret.copy_from_slice(shared.as_slice());
-        Ok(shared.len())
+        // As in `encapsulate`, cleared where it was returned.
+        let mut decapsulated = key.decapsulate_slice(ciphertext);
+        let Ok(shared) = decapsulated.as_mut() else {
+            return Err(snow::Error::Kem);
+        };
+        secret.copy_from_slice(shared);
+        let length = shared.len();
+        shared.zeroize();
+        Ok(length)
     }
 }
 
