@@ -179,6 +179,30 @@ async fn at_an_outside_issuer_the_client_id_is_published_where_one_is_given() {
     assert_eq!(document["zae_tunnel"]["client_id"], "a-registration");
 }
 
+/// The claim that holds the subject is the broker's alone to read: no client is told
+/// it, so the document is the same as where none is named, and says nothing of it at
+/// either path (ticket #387).
+#[tokio::test]
+async fn at_an_outside_issuer_the_document_does_not_say_which_claim_holds_the_subject() {
+    for path in [
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/zae-tunnel",
+    ] {
+        let named = OutsideIssuer {
+            subject_claim: Some("oid".into()),
+            ..gateway::outside()
+        };
+        let answer = ask_outside(named, "broker.example", path).await;
+        let unnamed = ask_outside(gateway::outside(), "broker.example", path).await;
+
+        assert_eq!(answer.status(), unnamed.status(), "{path}");
+        assert_eq!(answer.body(), unnamed.body(), "{path}");
+        let body = String::from_utf8_lossy(answer.body());
+        assert!(!body.contains("oid"), "{path}: {body}");
+        assert!(!body.contains("claim"), "{path}: {body}");
+    }
+}
+
 /// Release 0.1.0's document is Cognito's alone, and a client of 0.1.x reads an answer
 /// that is no document as a broker it cannot reach (spec #360, decisions 38 and 59).
 #[tokio::test]
@@ -338,7 +362,8 @@ async fn any_other_call_is_not_found() {
 
 /// What the construct refuses at synthesis, the broker refuses as it starts (spec #360,
 /// decision 43): a URL that is not `https` or holds credentials, a query or a fragment,
-/// an empty scope or client id, and a scope given twice.
+/// an empty scope or client id, and a scope given twice; and an empty name of the claim
+/// that holds the subject (ticket #387).
 #[test]
 fn an_outside_issuer_the_broker_cannot_take_is_refused() {
     let outside = gateway::outside;
@@ -469,6 +494,13 @@ fn an_outside_issuer_the_broker_cannot_take_is_refused() {
             },
             "client_id takes a client id, not an empty one",
         ),
+        (
+            OutsideIssuer {
+                subject_claim: Some("".into()),
+                ..outside()
+            },
+            "subject_claim takes a claim's name, not an empty one",
+        ),
     ];
     for (issuer, message) in refused {
         let case = format!("{issuer:?}");
@@ -495,4 +527,11 @@ fn an_outside_issuer_the_broker_cannot_take_is_refused() {
         ..outside()
     });
     assert!(taken.is_ok(), "{taken:?}");
+    for claim in ["sub", "oid", "uid"] {
+        let taken = Issuer::at(OutsideIssuer {
+            subject_claim: Some(claim.into()),
+            ..outside()
+        });
+        assert!(taken.is_ok(), "{claim}: {taken:?}");
+    }
 }

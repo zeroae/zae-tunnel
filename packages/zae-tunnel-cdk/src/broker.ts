@@ -88,6 +88,17 @@ export interface IssuerAtOptions {
    * issuer takes one
    */
   readonly clientId?: string;
+
+  /**
+   * The claim of an access token that holds the subject, where the issuer's `sub` does
+   * not keep a subject's four promises, as Entra's `oid` does where its `sub` differs
+   * for each registration. The broker alone reads it, and no client is told it. Its name
+   * is part of every owner's name, so naming another at a deployment that has owners
+   * leaves them behind.
+   *
+   * @default "sub"
+   */
+  readonly subjectClaim?: string;
 }
 
 /** An issuer outside the deployment, as a broker takes it. */
@@ -96,6 +107,7 @@ interface Outside {
   readonly scope: string;
   readonly otherScopes: string[];
   readonly clientId?: string;
+  readonly subjectClaim?: string;
 }
 
 /** What a `BrokerIssuer` that a function of the class made stands for. */
@@ -151,9 +163,18 @@ export class BrokerIssuer {
     if (options.clientId === "") {
       throw new Error("clientId takes a client id, not an empty one");
     }
+    if (options.subjectClaim === "") {
+      throw new Error("subjectClaim takes a claim's name, not an empty one");
+    }
     const issuer = new BrokerIssuer();
     issuers.set(issuer, {
-      at: { url, scope, otherScopes, clientId: options.clientId },
+      at: {
+        url,
+        scope,
+        otherScopes,
+        clientId: options.clientId,
+        subjectClaim: options.subjectClaim,
+      },
     });
     return issuer;
   }
@@ -931,6 +952,10 @@ function outside(at: Outside, addresses: string[]): Tokens {
       ...(at.clientId === undefined
         ? {}
         : { ZAE_TUNNEL_CLIENT_ID: at.clientId }),
+      // With none named the broker names its owners by `sub`, and is told nothing.
+      ...(at.subjectClaim === undefined
+        ? {}
+        : { ZAE_TUNNEL_SUBJECT_CLAIM: at.subjectClaim }),
     },
     lowestAgentVersion: OUTSIDE_ISSUER_AGENT_VERSION,
   };

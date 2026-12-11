@@ -112,6 +112,7 @@ pub fn outside() -> OutsideIssuer {
         scope: "tunnels".into(),
         other_scopes: vec!["offline_access".into()],
         client_id: None,
+        subject_claim: None,
     }
 }
 
