@@ -100,7 +100,7 @@ How long a person's sign-in lasts: the life of the refresh token the app client 
 
 #### `BrokerIssuer.at`
 
-An issuer outside the deployment, by its URL, written exactly as its tokens name it in `iss`, such as the `url` of an issuer you deploy beside the broker. The broker holds nothing else of it: no endpoint, no key and nobody's admission, and the deployment has no user pool. API Gateway takes a token of that issuer whose `aud` is one of the broker's addresses and that carries the scope, and reads the issuer's OpenID configuration as the broker is deployed, so the issuer has to answer first. The discovery document names the issuer and the scopes, and nothing at the old path. A deployment whose people sign in at one:
+An issuer outside the deployment, by its URL, written exactly as its tokens name it in `iss`, such as the `url` of an issuer you deploy beside the broker. The broker holds nothing else of it: no endpoint, no key and nobody's admission, and the deployment has no user pool. API Gateway takes a token of that issuer whose `aud` is one of the broker's addresses and that carries the scope, and reads the issuer's OpenID configuration as the broker is deployed, so the issuer has to answer first ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it)). The discovery document names the issuer and the scopes, and nothing at the old path. A deployment whose people sign in at one:
 
 ```ts title="examples/cdk/outside-issuer.ts"
 const broker = new Broker(stack, "home", {

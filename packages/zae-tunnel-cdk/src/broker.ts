@@ -134,7 +134,8 @@ export class BrokerIssuer {
   /**
    * An issuer outside the deployment, by its URL, written exactly as its tokens name it
    * in `iss`: such as the `url` of an `Issuer` construct. API Gateway reads its OpenID
-   * configuration as the broker is deployed, so it answers first. The broker holds
+   * configuration as the broker is deployed, so it answers first
+   * (`docs/research/2026-12-04-aws-session-behaviour.md`, fact 12). The broker holds
    * nothing else of it, and the deployment has no user pool.
    */
   public static at(url: string, options: IssuerAtOptions = {}): BrokerIssuer {
