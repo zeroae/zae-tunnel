@@ -30,6 +30,8 @@ const LIST = [
 const PATHS = [
   ["crates/zae-tunnel-broker/src/lib.rs", "access-decisions sign-in"],
   ["crates/zae-tunnel-broker/src/caller.rs", "access-decisions sign-in"],
+  ["crates/zae-tunnel-broker/src/owners.rs", "access-decisions sign-in"],
+  ["crates/zae-tunnel-broker/src/main.rs", "sign-in"],
   ["crates/zae-tunnel-broker/src/sessions.rs", "access-decisions grants"],
   ["crates/zae-tunnel-broker/src/tunnels.rs", "access-decisions"],
   ["crates/zae-tunnel-broker/src/reports.rs", "access-decisions"],

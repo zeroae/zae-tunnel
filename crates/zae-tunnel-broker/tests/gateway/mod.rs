@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
-use zae_tunnel_broker::SignIn;
+use zae_tunnel_broker::{Issuer, OutsideIssuer, SignIn};
 
 /// An event as API Gateway's HTTP API sends it, in the format 2.0, with the claims of
 /// the access token it verified.
@@ -98,4 +98,40 @@ pub fn sign_in() -> SignIn {
             "http://127.0.0.1:26631/signed-out".into(),
         ],
     }
+}
+
+/// The issuer of a broker at an outside issuer, as its tokens name it.
+pub const OUTSIDE: &str = "https://issuer.example/tenant";
+
+/// A broker's issuer outside the deployment, by its address, with no registration of
+/// its own there.
+pub fn outside() -> OutsideIssuer {
+    OutsideIssuer {
+        issuer: OUTSIDE.into(),
+        addresses: sign_in().addresses,
+        scope: "tunnels".into(),
+        other_scopes: vec!["offline_access".into()],
+        client_id: None,
+    }
+}
+
+/// The same, as the broker takes it.
+pub fn at(issuer: OutsideIssuer) -> Issuer {
+    Issuer::at(issuer).unwrap()
+}
+
+/// An event of a person's call at a broker at an outside issuer, with the claims of an
+/// access token that names nobody's client: `sub` where there is a subject.
+pub fn outside_event(subject: Option<&str>, method: &str, path: &str, body: &str) -> Value {
+    let mut event = event("nobody", method, path, body);
+    let mut claims = json!({
+        "aud": "https://broker.example",
+        "iss": OUTSIDE,
+        "scope": "tunnels",
+    });
+    if let Some(subject) = subject {
+        claims["sub"] = json!(subject);
+    }
+    event["requestContext"]["authorizer"]["jwt"] = json!({"claims": claims, "scopes": ["tunnels"]});
+    event
 }

@@ -49,7 +49,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # What a device requires of a tunnel's encryption (ADR 0011, decision 9): the command that
 # sets it, the list that keeps it, what it means, the look that takes it up, and the
 # server that tells each session's core.
-# Sign-in: the client's and the page's, and the broker's check of a token's audience. The
+# Sign-in: the client's and the page's, and the broker's check of a token's audience, the
+# issuer it takes from its settings (main.rs), and how it names an owner at an issuer
+# outside the deployment and keeps who that is (owners.rs). The
 # command line's name module chooses whose sign-in a tunnel's name goes to, by the
 # addresses that brokers say are theirs; a sign-in, and the agent of a device, keep one
 # only where the document at that address lists the broker back (the native crate's
@@ -66,6 +68,7 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 TABLE='
 access-decisions  crates/zae-tunnel-broker/src/lib.rs
 access-decisions  crates/zae-tunnel-broker/src/caller.rs
+access-decisions  crates/zae-tunnel-broker/src/owners.rs
 access-decisions  crates/zae-tunnel-broker/src/sessions.rs
 access-decisions  crates/zae-tunnel-broker/src/tunnels.rs
 access-decisions  crates/zae-tunnel-broker/src/reports.rs
@@ -96,6 +99,8 @@ sign-in           crates/zae-tunnel-client/src/sign_in/*
 sign-in           packages/zae-tunnel/src/sign-in.ts
 sign-in           crates/zae-tunnel-broker/src/lib.rs
 sign-in           crates/zae-tunnel-broker/src/caller.rs
+sign-in           crates/zae-tunnel-broker/src/owners.rs
+sign-in           crates/zae-tunnel-broker/src/main.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts
 sign-in           crates/zae-tunnel/src/name.rs
 sign-in           crates/zae-tunnel-native/src/confirm.rs

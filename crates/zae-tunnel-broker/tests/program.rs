@@ -113,8 +113,35 @@ fn lambda(program: &mut Command, api: &str) {
     }
 }
 
+/// The settings the construct gives the Lambda of a broker at an issuer outside the
+/// deployment, which has no user pool: its own pool's are left out.
+fn outside() -> Vec<(&'static str, &'static str)> {
+    let pool = [
+        "ZAE_TUNNEL_ISSUER",
+        "ZAE_TUNNEL_SIGN_IN_ADDRESS",
+        "ZAE_TUNNEL_CLIENT_ID",
+        "ZAE_TUNNEL_SIGNED_OUT",
+        "ZAE_TUNNEL_SCOPE",
+    ];
+    let mut settings: Vec<_> = SETTINGS
+        .into_iter()
+        .filter(|(name, _)| !pool.contains(name))
+        .collect();
+    settings.extend([
+        ("ZAE_TUNNEL_ISSUER_AT", "https://issuer.example/tenant"),
+        ("ZAE_TUNNEL_SCOPE", "tunnels"),
+        ("ZAE_TUNNEL_OTHER_SCOPES", "offline_access email"),
+    ]);
+    settings
+}
+
 /// Runs the program with the event and returns what it answers.
 async fn invoke(event: Value) -> Value {
+    invoke_with(event, SETTINGS.to_vec()).await
+}
+
+/// The same, with these settings.
+async fn invoke_with(event: Value, settings: Vec<(&str, &str)>) -> Value {
     let (answers, mut answered) = mpsc::unbounded_channel();
     let api = Router::new()
         .route("/2018-06-01/runtime/invocation/next", get(next))
@@ -126,7 +153,7 @@ async fn invoke(event: Value) -> Value {
 
     let mut program = Command::new(PROGRAM);
     lambda(&mut program, &address);
-    program.envs(SETTINGS);
+    program.envs(settings);
     let _running = Running(program.spawn().unwrap());
     let answer = timeout(Duration::from_secs(30), answered.recv()).await;
     answer.expect("the program answered nothing").unwrap()
@@ -259,6 +286,111 @@ fn the_lambda_stops_at_its_start_when_a_setting_is_missing() {
         lambda(&mut program, "127.0.0.1:9");
         program
             .envs(SETTINGS)
+            .env_remove(missing)
+            .stderr(Stdio::piped());
+        let Output { status, stderr, .. } = program.output().unwrap();
+
+        assert!(!status.success(), "{missing}");
+        let stderr = String::from_utf8_lossy(&stderr);
+        assert!(stderr.contains(missing), "{stderr}");
+    }
+}
+
+#[tokio::test]
+async fn the_lambda_serves_an_outside_issuers_document_from_its_settings() {
+    let path = "/.well-known/oauth-protected-resource";
+    let answer = invoke_with(event("GET", path), outside()).await;
+
+    assert_eq!(answer["statusCode"], 200);
+    let document: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        document["authorization_servers"],
+        json!(["https://issuer.example/tenant"])
+    );
+    assert_eq!(
+        document["scopes_supported"],
+        json!(["tunnels", "offline_access", "email"])
+    );
+    let ours = document["zae_tunnel"].as_object().unwrap();
+    assert!(!ours.contains_key("client_id"), "{ours:?}");
+    assert!(!ours.contains_key("lowest_client_version"), "{ours:?}");
+
+    let mut settings = outside();
+    settings.extend([
+        ("ZAE_TUNNEL_CLIENT_ID", "a-registration"),
+        ("ZAE_TUNNEL_LOWEST_CLIENT_VERSION", "0.2.0"),
+    ]);
+    let answer = invoke_with(event("GET", path), settings).await;
+    let document: Value = serde_json::from_str(answer["body"].as_str().unwrap()).unwrap();
+    assert_eq!(document["zae_tunnel"]["client_id"], "a-registration");
+    assert_eq!(document["zae_tunnel"]["lowest_client_version"], "0.2.0");
+
+    let answer = invoke_with(event("GET", "/.well-known/zae-tunnel"), outside()).await;
+    assert_eq!(answer["statusCode"], 404);
+}
+
+/// Each refusal of the construct's at synthesis, again as the Lambda starts (spec #360,
+/// decision 43), and a Lambda told of two issuers.
+#[test]
+fn the_lambda_stops_at_its_start_when_its_outside_issuer_is_not_one_it_can_take() {
+    for (setting, value, said) in [
+        (
+            "ZAE_TUNNEL_ISSUER_AT",
+            "http://issuer.example",
+            "ZAE_TUNNEL_ISSUER_AT",
+        ),
+        (
+            "ZAE_TUNNEL_ISSUER_AT",
+            "https://user:secret@issuer.example",
+            "ZAE_TUNNEL_ISSUER_AT",
+        ),
+        (
+            "ZAE_TUNNEL_ISSUER_AT",
+            "https://issuer.example?a=b",
+            "ZAE_TUNNEL_ISSUER_AT",
+        ),
+        (
+            "ZAE_TUNNEL_ISSUER_AT",
+            "https://issuer.example#a",
+            "ZAE_TUNNEL_ISSUER_AT",
+        ),
+        ("ZAE_TUNNEL_SCOPE", "", "ZAE_TUNNEL_SCOPE"),
+        ("ZAE_TUNNEL_SCOPE", " ", "ZAE_TUNNEL_SCOPE"),
+        ("ZAE_TUNNEL_SCOPE", "two words", "ZAE_TUNNEL_SCOPE"),
+        (
+            "ZAE_TUNNEL_OTHER_SCOPES",
+            "email tunnels",
+            "ZAE_TUNNEL_OTHER_SCOPES",
+        ),
+        (
+            "ZAE_TUNNEL_OTHER_SCOPES",
+            "email email",
+            "ZAE_TUNNEL_OTHER_SCOPES",
+        ),
+        ("ZAE_TUNNEL_CLIENT_ID", "", "ZAE_TUNNEL_CLIENT_ID"),
+        (
+            "ZAE_TUNNEL_ISSUER",
+            "https://pool.example/us-east-1_Pool",
+            "ZAE_TUNNEL_ISSUER",
+        ),
+    ] {
+        let mut program = Command::new(PROGRAM);
+        lambda(&mut program, "127.0.0.1:9");
+        program
+            .envs(outside())
+            .env(setting, value)
+            .stderr(Stdio::piped());
+        let Output { status, stderr, .. } = program.output().unwrap();
+
+        assert!(!status.success(), "{setting} {value:?}");
+        let stderr = String::from_utf8_lossy(&stderr);
+        assert!(stderr.contains(said), "{setting} {value:?}: {stderr}");
+    }
+    for missing in ["ZAE_TUNNEL_SCOPE", "ZAE_TUNNEL_ADDRESSES"] {
+        let mut program = Command::new(PROGRAM);
+        lambda(&mut program, "127.0.0.1:9");
+        program
+            .envs(outside())
             .env_remove(missing)
             .stderr(Stdio::piped());
         let Output { status, stderr, .. } = program.output().unwrap();
