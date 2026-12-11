@@ -60,7 +60,7 @@ The grant names the encryption protocol of its session, and both ends refuse a g
 zae-tunnel set desk --encryption hybrid
 ```
 
-The tunnel's agent then reports and accepts the second protocol alone. The broker only matches lists and enforces nothing, so a broker that someone else controls cannot lower it, and a client older than 0.2.0, which has the first protocol only, is refused ([ADR 0011](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0011-what-a-session-carries-holds-against-a-recorder-by-a-second-encryption-protocol-that-follows-noise-s-own-extension.md), decisions 8 and 9; [Use the command line](command-line.md#the-hybrid-key-exchange)). A client says which encryption protocol each session uses.
+The tunnel's agent then reports and accepts the second protocol alone. The broker only matches lists and enforces nothing, so a broker that someone else controls cannot lower it, and a client older than 0.2.0, which has the first protocol only, is refused ([ADR 0011](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0011-what-a-session-carries-holds-against-a-recorder-by-a-second-encryption-protocol-that-follows-noise-s-own-extension.md), decisions 8 and 9; [Use the command line](command-line.md#the-hybrid-key-exchange)). A client says which encryption protocol each session uses. A plain session, which a device takes only for a service with plain access, has no tunnel layer, and so no encryption, whatever its tunnel requires ([Plain access](command-line.md#plain-access)).
 
 ## What the hybrid key exchange does not protect
 

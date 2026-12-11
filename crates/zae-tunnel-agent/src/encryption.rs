@@ -15,6 +15,10 @@ use zae_tunnel_core::{grant::Protocol, tunnel::PROTOCOLS};
 /// else of it, and enforces nothing, so a broker that someone else controls cannot lower
 /// it. A client that shares none of them with the tunnel is refused by the broker, before
 /// a session starts.
+///
+/// It is of the sessions with the tunnel layer alone. A plain session has none, and so no
+/// encryption, whatever the tunnel requires: the agent serves one to a service with plain
+/// access before it looks at this (`Server::serve`, #325).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Encryption {

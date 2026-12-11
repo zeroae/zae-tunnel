@@ -5,7 +5,9 @@
 //! takes it up at its next look: for `hybrid` the tunnel reports the second encryption
 //! protocol alone, its sessions' cores accept no other, and those of the first end. The
 //! broker is told nothing of it but the list of protocols. An agent older than 0.2.0 takes
-//! no notice of it, and the command says so where one runs.
+//! no notice of it, and the command says so where one runs. A plain session has no tunnel
+//! layer, and so no encryption, whatever the tunnel requires: for `hybrid` the command says
+//! so where a service of the tunnel has plain access (#325).
 
 use std::path::Path;
 
@@ -54,8 +56,7 @@ pub async fn set(
              At the device: zae-tunnel set {full} --encryption {encryption}"
         ));
     };
-    let before = tunnels.services(&here.id).set_encryption(encryption);
-    let before = before.map_err(|error| match error {
+    let unchanged = |error| match error {
         OwnListError::Unreadable(why) => format!(
             "nothing is changed: {why}\nMend the file, or remove it to start with no services."
         ),
@@ -63,7 +64,35 @@ pub async fn set(
             format!("nothing is changed: {why}\n{}", mend(&full))
         }
         error => format!("nothing is changed: {error}"),
-    })?;
+    };
+    let list = tunnels.services(&here.id);
+    // Read before the change, so that a list that cannot be read changes nothing.
+    let plain = list.read_plain().map_err(unchanged)?;
+    let before = list.set_encryption(encryption).map_err(unchanged)?;
+    // A plain session has no tunnel layer, and so no encryption, whatever the tunnel
+    // requires (#325).
+    let plain = (encryption == Encryption::Hybrid && !plain.is_empty()).then(|| {
+        let names: Vec<_> = plain.iter().map(|name| name.as_str()).collect();
+        let off: Vec<_> = names
+            .iter()
+            .map(|name| {
+                format!(
+                    "To turn it off for {name}: zae-tunnel service set {full} {name} \
+                     --plain-access off"
+                )
+            })
+            .collect();
+        format!(
+            "A plain session has no encryption, whatever the tunnel requires, and plain access \
+             is on for {}: AWS can read and alter what a plain session carries there.\n{}",
+            names.join(", "),
+            off.join("\n"),
+        )
+    });
+    let with_plain = |said: String| match &plain {
+        Some(plain) => format!("{said}\n{plain}"),
+        None => said,
+    };
     // An agent older than 0.2.0 takes no notice of the setting, whatever it was before.
     let older = runs() && status::knows_encryption(folder) == Some(false);
     let older = older.then(|| {
@@ -77,8 +106,8 @@ pub async fn set(
         )
     });
     let already = |said: String| match &older {
-        Some(older) => format!("{said}\n{older}"),
-        None => said,
+        Some(older) => format!("{}\n{older}", with_plain(said)),
+        None => with_plain(said),
     };
     let said = match (before == encryption, encryption) {
         (true, Encryption::Hybrid) => {
@@ -113,7 +142,7 @@ pub async fn set(
             "No agent runs on this machine. To serve it: zae-tunnel agent run".to_owned()
         }
     };
-    Ok(format!("{said}\n{next}"))
+    Ok(format!("{}\n{next}", with_plain(said)))
 }
 
 /// What a person at the device is told of an `encryption.json` that cannot be read: removed,

@@ -48,7 +48,7 @@ Options:
 
 Set what a tunnel of this machine requires of its sessions: the hybrid key exchange
 
-With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds.
+With --encryption hybrid, what the tunnel carries stays private even from someone who records a session today and can break today's encryption years from now, as a quantum computer may; it does not hide who reached which service, and it changes nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel, and its sessions without the hybrid key exchange end. --encryption any, which a tunnel has until you set it, takes either. It is set on the tunnel's device alone, and the agent that runs there takes it up within seconds. A plain session, to a service with plain access, has no encryption whatever the tunnel requires.
 
 ```text
 Usage: zae-tunnel set --encryption <hybrid|any> <TUNNEL>

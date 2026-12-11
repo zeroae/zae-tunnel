@@ -1037,7 +1037,7 @@ function deviceOf(tunnel, { silent = false } = {}) {
     const word = args[args.indexOf("--encryption") + 1];
     const said = {
       hybrid:
-        "requires the hybrid key exchange of every session, as its broker now knows",
+        "requires the hybrid key exchange of every session with the tunnel layer, as its broker now knows; a plain session has no encryption at all",
       any: "takes a session of either encryption protocol, as its broker now knows",
     }[word];
     if (!silent) setTimeout(() => device.lines.push(`${tunnel}: ${said}`), 10);
@@ -1072,7 +1072,7 @@ test("the hybrid check reaches the test app through the run's tunnel set to hybr
   assert.deepEqual(examples, [
     [
       "https://broker.example run-1 echo",
-      "run-1: requires the hybrid key exchange of every session, as its broker now knows",
+      "run-1: requires the hybrid key exchange of every session with the tunnel layer, as its broker now knows; a plain session has no encryption at all",
     ],
   ]);
 });

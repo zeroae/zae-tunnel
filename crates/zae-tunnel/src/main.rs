@@ -43,7 +43,7 @@
 //!   access to a service on or off, with a target too or alone. **Plain access skips the
 //!   encryption and the grant**, as below.
 //! - `zae-tunnel set [BROKER/]TUNNEL --encryption hybrid` requires the hybrid key exchange of
-//!   every session to a tunnel registered on this device, and `--encryption any`, which a
+//!   every session with the tunnel layer to a tunnel registered on this device, and `--encryption any`, which a
 //!   tunnel has until someone sets it, takes either encryption protocol again (ADR 0011,
 //!   decision 9). For `hybrid` the agent reports the second encryption protocol alone to the
 //!   broker, which is told nothing else of it, the core of each session accepts no other,
@@ -51,7 +51,10 @@
 //!   longer reach it, and is refused by the broker with `protocol_unsupported`. It says that
 //!   it changed the tunnel on this machine, by its full name, and whether an agent runs
 //!   here. Anywhere else it changes nothing, and gives the command to run at the device.
-//!   `show` and `agent status` give each tunnel's setting.
+//!   A plain session has no tunnel layer, and so no encryption, whatever the tunnel
+//!   requires: for `hybrid` it says so where a service of the tunnel has plain access, with
+//!   the command that turns it off (#325). `show` and `agent status` give each tunnel's
+//!   setting.
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
 //!   Neither needs an administrator, and a second run of either is harmless.
@@ -433,7 +436,8 @@ enum Commands {
     /// nothing of who is let in. A client older than 0.2.0 can no longer reach the tunnel,
     /// and its sessions without the hybrid key exchange end. --encryption any, which a
     /// tunnel has until you set it, takes either. It is set on the tunnel's device alone,
-    /// and the agent that runs there takes it up within seconds.
+    /// and the agent that runs there takes it up within seconds. A plain session, to a
+    /// service with plain access, has no encryption whatever the tunnel requires.
     Set {
         /// The tunnel, as [BROKER/]TUNNEL
         tunnel: String,
