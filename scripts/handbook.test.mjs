@@ -1235,6 +1235,23 @@ test("the architecture page states the limits of ADR 0011, decision 3, names bot
   );
 });
 
+test("the architecture page says that the commit of snow Trail of Bits reviewed is of 0.9.0, before the 0.10.3 the core takes, whose own README still says it has had no formal audit (#327)", () => {
+  const audited = section(
+    "docs/architecture.md",
+    "What the hybrid key exchange does not protect",
+  ).replace(/\s+/g, " ");
+  const core = read("crates/zae-tunnel-core/Cargo.toml");
+  assert.match(core, /^snow = \{ version = "=0\.10\.3"/m);
+  for (const claim of [
+    /\(`009411d`\), which its `Cargo\.toml` calls 0\.9\.0: it is 24 commits after the release of 0\.9\.0, and 91 commits before the 0\.10\.3 that the core takes/,
+    /the 91 change the handshake's state and the resolvers, and fix the advisory RUSTSEC-2026-0626/,
+    /The README published with 0\.10\.3 still says that the library "has not received any formal audit"/,
+    /cited the review, and took that line out, only after 0\.10\.3/,
+  ]) {
+    assert.match(audited, claim);
+  }
+});
+
 test("the architecture page says that a session between two ends of this release has the hybrid key exchange with nothing set, and an older end still gets the first protocol (#320)", () => {
   const protocols = section(
     "docs/architecture.md",
