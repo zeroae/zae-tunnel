@@ -3843,6 +3843,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "jsonwebtoken",
  "lambda_http",
  "p256",
  "reqwest",
@@ -3855,7 +3856,9 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
+ "zae-tunnel-client",
  "zae-tunnel-grant",
  "zae-tunnel-types",
 ]
