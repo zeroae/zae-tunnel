@@ -1,0 +1,1199 @@
+{
+  "Resources": {
+    "homeUserPoolAFE7F827": {
+      "Type": "AWS::Cognito::UserPool",
+      "Properties": {
+        "AccountRecoverySetting": {
+          "RecoveryMechanisms": [
+            {
+              "Name": "verified_email",
+              "Priority": 1
+            }
+          ]
+        },
+        "AdminCreateUserConfig": {
+          "AllowAdminCreateUserOnly": true
+        },
+        "AutoVerifiedAttributes": ["email"],
+        "DeletionProtection": "ACTIVE",
+        "EmailVerificationMessage": "The verification code to your new account is {####}",
+        "EmailVerificationSubject": "Verify your new account",
+        "SmsVerificationMessage": "The verification code to your new account is {####}",
+        "UserPoolName": "zae-tunnel-home",
+        "UserPoolTags": {
+          "zae-tunnel-deployment": "home"
+        },
+        "UserPoolTier": "ESSENTIALS",
+        "UsernameAttributes": ["email"],
+        "UsernameConfiguration": {
+          "CaseSensitive": false
+        },
+        "VerificationMessageTemplate": {
+          "DefaultEmailOption": "CONFIRM_WITH_CODE",
+          "EmailMessage": "The verification code to your new account is {####}",
+          "EmailSubject": "Verify your new account",
+          "SmsMessage": "The verification code to your new account is {####}"
+        }
+      },
+      "UpdateReplacePolicy": "Retain",
+      "DeletionPolicy": "RetainExceptOnCreate"
+    },
+    "homeUserPoolSignInE9BC7A80": {
+      "Type": "AWS::Cognito::UserPoolDomain",
+      "Properties": {
+        "Domain": {
+          "Fn::Join": [
+            "",
+            [
+              "zae-tunnel-home-",
+              {
+                "Fn::Select": [
+                  0,
+                  {
+                    "Fn::Split": [
+                      "-",
+                      {
+                        "Fn::Select": [
+                          2,
+                          {
+                            "Fn::Split": [
+                              "/",
+                              {
+                                "Ref": "AWS::StackId"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        "ManagedLoginVersion": 2,
+        "UserPoolId": {
+          "Ref": "homeUserPoolAFE7F827"
+        }
+      }
+    },
+    "homeUserPoolResourceServerE78EDE44": {
+      "Type": "AWS::Cognito::UserPoolResourceServer",
+      "Properties": {
+        "Identifier": {
+          "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+        },
+        "Name": "zae-tunnel-home",
+        "Scopes": [
+          {
+            "ScopeDescription": "Call the broker",
+            "ScopeName": "broker"
+          }
+        ],
+        "UserPoolId": {
+          "Ref": "homeUserPoolAFE7F827"
+        }
+      }
+    },
+    "homeUserPoolResourceServertunnelexamplecom5CF1A6D4": {
+      "Type": "AWS::Cognito::UserPoolResourceServer",
+      "Properties": {
+        "Identifier": "https://tunnel.example.com",
+        "Name": "zae-tunnel-home tunnel.example.com",
+        "Scopes": [
+          {
+            "ScopeDescription": "Call the broker",
+            "ScopeName": "broker"
+          }
+        ],
+        "UserPoolId": {
+          "Ref": "homeUserPoolAFE7F827"
+        }
+      }
+    },
+    "homeUserPoolClientAA601A1C": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Properties": {
+        "AllowedOAuthFlows": ["code"],
+        "AllowedOAuthFlowsUserPoolClient": true,
+        "AllowedOAuthScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "homeUserPoolResourceServerE78EDE44"
+                },
+                "/broker"
+              ]
+            ]
+          },
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "homeUserPoolResourceServertunnelexamplecom5CF1A6D4"
+                },
+                "/broker"
+              ]
+            ]
+          }
+        ],
+        "CallbackURLs": [
+          "http://127.0.0.1/callback",
+          "https://app.example.com/"
+        ],
+        "ClientName": "zae-tunnel-home",
+        "EnableTokenRevocation": true,
+        "ExplicitAuthFlows": ["ALLOW_REFRESH_TOKEN_AUTH"],
+        "GenerateSecret": false,
+        "LogoutURLs": [
+          "http://127.0.0.1:21894/signed-out",
+          "http://127.0.0.1:26631/signed-out",
+          "http://127.0.0.1:30413/signed-out",
+          "https://app.example.com/"
+        ],
+        "PreventUserExistenceErrors": "ENABLED",
+        "RefreshTokenValidity": 10080,
+        "SupportedIdentityProviders": ["COGNITO"],
+        "TokenValidityUnits": {
+          "RefreshToken": "minutes"
+        },
+        "UserPoolId": {
+          "Ref": "homeUserPoolAFE7F827"
+        }
+      }
+    },
+    "homeBrandingC3D377D5": {
+      "Type": "AWS::Cognito::ManagedLoginBranding",
+      "Properties": {
+        "ClientId": {
+          "Ref": "homeUserPoolClientAA601A1C"
+        },
+        "UseCognitoProvidedValues": true,
+        "UserPoolId": {
+          "Ref": "homeUserPoolAFE7F827"
+        }
+      },
+      "DependsOn": ["homeUserPoolSignInE9BC7A80"]
+    },
+    "homeTableC8FCBBA7": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "pk",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "sk",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+        "DeletionProtectionEnabled": true,
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "ids",
+            "KeySchema": [
+              {
+                "AttributeName": "id",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "sk",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "KEYS_ONLY"
+            }
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "pk",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "sk",
+            "KeyType": "RANGE"
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "TableName": "zae-tunnel-home",
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "kept",
+          "Enabled": true
+        }
+      },
+      "UpdateReplacePolicy": "Retain",
+      "DeletionPolicy": "RetainExceptOnCreate"
+    },
+    "homeSigningKeyAABDD860": {
+      "Type": "AWS::KMS::Key",
+      "Properties": {
+        "KeyPolicy": {
+          "Statement": [
+            {
+              "Action": "kms:*",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":iam::111122223333:root"
+                    ]
+                  ]
+                }
+              },
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "KeySpec": "ECC_NIST_P256",
+        "KeyUsage": "SIGN_VERIFY",
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain",
+      "DeletionPolicy": "RetainExceptOnCreate"
+    },
+    "homeSigningKeyAlias609C3189": {
+      "Type": "AWS::KMS::Alias",
+      "Properties": {
+        "AliasName": "alias/zae-tunnel-home",
+        "TargetKeyId": {
+          "Fn::GetAtt": ["homeSigningKeyAABDD860", "Arn"]
+        }
+      }
+    },
+    "homeNodeRoleAB6B904B": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ssm.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Ref": "homeNodePolicy9A8386BD"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ]
+      }
+    },
+    "homeNodePolicy9A8386BD": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "Description": "",
+        "Path": "/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "ssm:UpdateInstanceInformation",
+                "ssmmessages:CreateControlChannel",
+                "ssmmessages:CreateDataChannel",
+                "ssmmessages:OpenControlChannel",
+                "ssmmessages:OpenDataChannel"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "execute-api:Invoke",
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":execute-api:us-east-1:111122223333:",
+                      {
+                        "Ref": "homeApiA6A4DE6A"
+                      },
+                      "/$default/POST/report"
+                    ]
+                  ]
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":execute-api:us-east-1:111122223333:",
+                      {
+                        "Ref": "homeApiA6A4DE6A"
+                      },
+                      "/$default/POST/deregister"
+                    ]
+                  ]
+                }
+              ]
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      }
+    },
+    "homeSessionDocumentEE80DF4D": {
+      "Type": "AWS::SSM::Document",
+      "Properties": {
+        "Content": {
+          "schemaVersion": "1.0",
+          "description": "A zae-tunnel session",
+          "sessionType": "Port",
+          "properties": {
+            "type": "LocalPortForwarding",
+            "portNumber": "1"
+          }
+        },
+        "DocumentFormat": "JSON",
+        "DocumentType": "Session",
+        "Name": "zae-tunnel-home-port",
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ],
+        "UpdateMethod": "NewVersion"
+      }
+    },
+    "homeLogGroup96EA5417": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/zae-tunnel-home-broker",
+        "RetentionInDays": 30,
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Delete",
+      "DeletionPolicy": "Delete"
+    },
+    "homeBrokerRole162792E1": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Ref": "homeBrokerPolicy274824D9"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ]
+      }
+    },
+    "homeBrokerPolicy274824D9": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "Description": "",
+        "Path": "/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": ["homeLogGroup96EA5417", "Arn"]
+              }
+            },
+            {
+              "Action": [
+                "dynamodb:DeleteItem",
+                "dynamodb:PutItem",
+                "dynamodb:Query",
+                "dynamodb:UpdateItem"
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": ["homeTableC8FCBBA7", "Arn"]
+              }
+            },
+            {
+              "Action": "dynamodb:Query",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": ["homeTableC8FCBBA7", "Arn"]
+                    },
+                    "/index/ids"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": "ssm:StartSession",
+              "Condition": {
+                "StringEquals": {
+                  "ssm:resourceTag/zae-tunnel-deployment": "home"
+                },
+                "BoolIfExists": {
+                  "ssm:SessionDocumentAccessCheck": "true"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":ssm:us-east-1:111122223333:managed-instance/*"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": "ssm:StartSession",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":ssm:us-east-1:111122223333:document/",
+                    {
+                      "Ref": "homeSessionDocumentEE80DF4D"
+                    }
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": ["ssm:ResumeSession", "ssm:TerminateSession"],
+              "Condition": {
+                "StringEquals": {
+                  "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":ssm:us-east-1:111122223333:session/*"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": ["kms:GetPublicKey", "kms:Sign"],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": ["homeSigningKeyAABDD860", "Arn"]
+              }
+            },
+            {
+              "Action": "ssm:DeregisterManagedInstance",
+              "Condition": {
+                "StringEquals": {
+                  "ssm:resourceTag/zae-tunnel-deployment": "home"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":ssm:us-east-1:111122223333:managed-instance/*"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": "ssm:CreateActivation",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/zae-tunnel-deployment": "home"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "ssm:DeleteActivation",
+                "ssm:DescribeActivations",
+                "ssm:DescribeInstanceInformation",
+                "ssm:DescribeSessions"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "ssm:AddTagsToResource",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/zae-tunnel-deployment": "home"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": ["homeNodeRoleAB6B904B", "Arn"]
+              }
+            },
+            {
+              "Action": "iam:PassRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": "ssm.amazonaws.com"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": ["homeNodeRoleAB6B904B", "Arn"]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      }
+    },
+    "homeFunction65D5589C": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Architectures": ["arm64"],
+        "Code": {
+          "S3Bucket": "cdk-hnb659fds-assets-111122223333-us-east-1",
+          "S3Key": "eb336f9e1b037e50137ebe7837e897dd7675c7050e4d04343ff641566afab304.zip"
+        },
+        "Environment": {
+          "Variables": {
+            "ZAE_TUNNEL_BUILD": "3c6a4c3fb44df73bb27c1101a0dbe97918769ae797820a60ec744bf32a6881f3",
+            "ZAE_TUNNEL_ISSUER": {
+              "Fn::GetAtt": ["homeUserPoolAFE7F827", "ProviderURL"]
+            },
+            "ZAE_TUNNEL_SIGN_IN_ADDRESS": {
+              "Fn::Join": [
+                "",
+                [
+                  "https://",
+                  {
+                    "Ref": "homeUserPoolSignInE9BC7A80"
+                  },
+                  ".auth.us-east-1.amazoncognito.com"
+                ]
+              ]
+            },
+            "ZAE_TUNNEL_CLIENT_ID": {
+              "Ref": "homeUserPoolClientAA601A1C"
+            },
+            "ZAE_TUNNEL_ADDRESSES": {
+              "Fn::Join": [
+                "",
+                [
+                  {
+                    "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                  },
+                  " https://tunnel.example.com"
+                ]
+              ]
+            },
+            "ZAE_TUNNEL_SCOPE": "broker",
+            "ZAE_TUNNEL_SIGNED_OUT": "http://127.0.0.1:21894/signed-out http://127.0.0.1:26631/signed-out http://127.0.0.1:30413/signed-out",
+            "ZAE_TUNNEL_DEPLOYMENT": "home",
+            "ZAE_TUNNEL_TABLE": {
+              "Ref": "homeTableC8FCBBA7"
+            },
+            "ZAE_TUNNEL_NODE_ROLE": {
+              "Ref": "homeNodeRoleAB6B904B"
+            },
+            "ZAE_TUNNEL_NODE_IDENTITY": {
+              "Fn::Join": [
+                "",
+                [
+                  "arn:",
+                  {
+                    "Ref": "AWS::Partition"
+                  },
+                  ":sts::111122223333:assumed-role/",
+                  {
+                    "Ref": "homeNodeRoleAB6B904B"
+                  },
+                  "/"
+                ]
+              ]
+            },
+            "ZAE_TUNNEL_LOWEST_AGENT_VERSION": "0.1.0",
+            "ZAE_TUNNEL_CODE_MINUTES": "10",
+            "ZAE_TUNNEL_CODE_LIMIT": "10",
+            "ZAE_TUNNEL_GRANT_KEYS": {
+              "Ref": "homeSigningKeyAABDD860"
+            },
+            "ZAE_TUNNEL_GRANT_MINUTES": "60",
+            "ZAE_TUNNEL_DOCUMENT": {
+              "Ref": "homeSessionDocumentEE80DF4D"
+            },
+            "ZAE_TUNNEL_LIVE_SESSION_LIMIT": "10",
+            "ZAE_TUNNEL_START_LIMIT": "200",
+            "ZAE_TUNNEL_DEPLOYMENT_START_LIMIT": "1000"
+          }
+        },
+        "FunctionName": "zae-tunnel-home-broker",
+        "Handler": "bootstrap",
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "homeLogGroup96EA5417"
+          }
+        },
+        "Role": {
+          "Fn::GetAtt": ["homeBrokerRole162792E1", "Arn"]
+        },
+        "Runtime": "provided.al2023",
+        "Tags": [
+          {
+            "Key": "zae-tunnel-deployment",
+            "Value": "home"
+          }
+        ],
+        "Timeout": 28
+      },
+      "DependsOn": ["homeBrokerRole162792E1"]
+    },
+    "homeApiA6A4DE6A": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "CorsConfiguration": {
+          "AllowHeaders": ["authorization", "content-type"],
+          "AllowMethods": ["GET", "POST", "PUT", "DELETE"],
+          "AllowOrigins": ["https://app.example.com"]
+        },
+        "Name": "zae-tunnel-home",
+        "ProtocolType": "HTTP",
+        "Tags": {
+          "zae-tunnel-deployment": "home"
+        }
+      }
+    },
+    "homeApiDefaultStageC24A6FFB": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AutoDeploy": true,
+        "StageName": "$default",
+        "Tags": {
+          "zae-tunnel-deployment": "home"
+        }
+      }
+    },
+    "homeApiGETproxyIntegrationB8AE61FC": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::GetAtt": ["homeFunction65D5589C", "Arn"]
+        },
+        "PayloadFormatVersion": "2.0"
+      }
+    },
+    "homeApiGETproxyApiPermissionApiScopedStackhomeFunction90090764StackhomeApi1FDB149188B021BC": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Fn::GetAtt": ["homeFunction65D5589C", "Arn"]
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition"
+              },
+              ":execute-api:us-east-1:111122223333:",
+              {
+                "Ref": "homeApiA6A4DE6A"
+              },
+              "/*/*/*"
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiGETproxy252BD3EE": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                },
+                "/broker"
+              ]
+            ]
+          },
+          "https://tunnel.example.com/broker"
+        ],
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "homeApiAuthorizer5E7028A0"
+        },
+        "RouteKey": "GET /{proxy+}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiAuthorizer5E7028A0": {
+      "Type": "AWS::ApiGatewayV2::Authorizer",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizerType": "JWT",
+        "IdentitySource": ["$request.header.Authorization"],
+        "JwtConfiguration": {
+          "Audience": [
+            {
+              "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+            },
+            "https://tunnel.example.com"
+          ],
+          "Issuer": {
+            "Fn::GetAtt": ["homeUserPoolAFE7F827", "ProviderURL"]
+          }
+        },
+        "Name": "zae-tunnel-home"
+      }
+    },
+    "homeApiPOSTproxy0F969B17": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                },
+                "/broker"
+              ]
+            ]
+          },
+          "https://tunnel.example.com/broker"
+        ],
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "homeApiAuthorizer5E7028A0"
+        },
+        "RouteKey": "POST /{proxy+}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiPUTproxy567FCFCE": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                },
+                "/broker"
+              ]
+            ]
+          },
+          "https://tunnel.example.com/broker"
+        ],
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "homeApiAuthorizer5E7028A0"
+        },
+        "RouteKey": "PUT /{proxy+}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiDELETEproxyF42D10A9": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                },
+                "/broker"
+              ]
+            ]
+          },
+          "https://tunnel.example.com/broker"
+        ],
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "homeApiAuthorizer5E7028A0"
+        },
+        "RouteKey": "DELETE /{proxy+}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiHEADproxyA9E0F403": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                },
+                "/broker"
+              ]
+            ]
+          },
+          "https://tunnel.example.com/broker"
+        ],
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "homeApiAuthorizer5E7028A0"
+        },
+        "RouteKey": "HEAD /{proxy+}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiPATCHproxy42490EA0": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Fn::GetAtt": ["homeApiA6A4DE6A", "ApiEndpoint"]
+                },
+                "/broker"
+              ]
+            ]
+          },
+          "https://tunnel.example.com/broker"
+        ],
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "homeApiAuthorizer5E7028A0"
+        },
+        "RouteKey": "PATCH /{proxy+}",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiGETwellknownzaetunnelBA0FA8F0": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationType": "NONE",
+        "RouteKey": "GET /.well-known/zae-tunnel",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiGETwellknownjwksjsonB5BDF6DD": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationType": "NONE",
+        "RouteKey": "GET /.well-known/jwks.json",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiPOSTreport85DC6DB9": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationType": "AWS_IAM",
+        "RouteKey": "POST /report",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeApiPOSTderegisterB7D2C974": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "AuthorizationType": "AWS_IAM",
+        "RouteKey": "POST /deregister",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "homeApiGETproxyIntegrationB8AE61FC"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "homeDomaintunnelexamplecomBD1469A5": {
+      "Type": "AWS::ApiGatewayV2::DomainName",
+      "Properties": {
+        "DomainName": "tunnel.example.com",
+        "DomainNameConfigurations": [
+          {
+            "CertificateArn": "arn:aws:acm:us-east-1:111122223333:certificate/c",
+            "EndpointType": "REGIONAL"
+          }
+        ],
+        "Tags": {
+          "zae-tunnel-deployment": "home"
+        }
+      }
+    },
+    "homeDomaintunnelexamplecomMapping75EF1F53": {
+      "Type": "AWS::ApiGatewayV2::ApiMapping",
+      "Properties": {
+        "ApiId": {
+          "Ref": "homeApiA6A4DE6A"
+        },
+        "DomainName": {
+          "Ref": "homeDomaintunnelexamplecomBD1469A5"
+        },
+        "Stage": "$default"
+      },
+      "DependsOn": ["homeApiDefaultStageC24A6FFB"]
+    }
+  },
+  "Parameters": {
+    "BootstrapVersion": {
+      "Type": "AWS::SSM::Parameter::Value<String>",
+      "Default": "/cdk-bootstrap/hnb659fds/version",
+      "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+    }
+  },
+  "Rules": {
+    "CheckBootstrapVersion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  ["1", "2", "3", "4", "5"],
+                  {
+                    "Ref": "BootstrapVersion"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+        }
+      ]
+    }
+  }
+}

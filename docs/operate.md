@@ -70,10 +70,10 @@ Every setting is optional. A setting outside its limits stops the construct, wit
 | What it is for             | Settings                                                                                                                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The broker's addresses     | [`domains`](reference/construct.md#domains)                                                                                                                                                                         |
-| Pages in a browser         | [`pageRedirects`](reference/construct.md#pageredirects), [`pageOrigins`](reference/construct.md#pageorigins)                                                                                                        |
+| Pages in a browser         | [`issuer`](reference/construct.md#issuer)'s `pageRedirects`, [`pageOrigins`](reference/construct.md#pageorigins)                                                                                                    |
 | Registering tunnels        | [`registrationCodeLife`](reference/construct.md#registrationcodelife), [`registrationCodeLimit`](reference/construct.md#registrationcodelimit)                                                                      |
 | What sessions may cost     | [`liveSessionLimit`](reference/construct.md#livesessionlimit), [`sessionStartLimit`](reference/construct.md#sessionstartlimit), [`deploymentSessionStartLimit`](reference/construct.md#deploymentsessionstartlimit) |
-| How long access lasts      | [`grantLife`](reference/construct.md#grantlife), [`signInLife`](reference/construct.md#signinlife)                                                                                                                  |
+| How long access lasts      | [`grantLife`](reference/construct.md#grantlife), [`issuer`](reference/construct.md#issuer)'s `signInLife`                                                                                                           |
 | Updating                   | [`lowestAgentVersion`](reference/construct.md#lowestagentversion)                                                                                                                                                   |
 | Deleting                   | [`disposable`](reference/construct.md#disposable)                                                                                                                                                                   |
 | An account that limits IAM | [`roleNameFormat`](reference/construct.md#rolenameformat), [`policyNameFormat`](reference/construct.md#policynameformat), [`permissionsBoundary`](reference/construct.md#permissionsboundary)                       |
@@ -84,7 +84,7 @@ Every setting is optional. A setting outside its limits stops the construct, wit
 
 ## How long a sign-in lasts
 
-[`signInLife`](reference/construct.md#signinlife) is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
+The own pool's [`signInLife`](reference/construct.md#brokerissuerownpool), given to `BrokerIssuer.ownPool`, is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
 
 It is also how long a listener that a person saved on a machine keeps working with nobody there: the machine's agent opens the listener's sessions with that person's sign-in, and when it runs out the listener stops until they sign in again on that machine. A device's own tunnels do not stop, since a device holds a key of its own and needs no sign-in.
 
@@ -94,14 +94,16 @@ A shorter life ends a lost laptop's access sooner, and asks everyone to sign in 
 
 A page in a browser that reaches a tunnel needs two settings, and no page may call the broker without them:
 
-- Its address in [`pageRedirects`](reference/construct.md#pageredirects): where Cognito sends the browser back after a sign-in or a sign-out. A page signs out by naming one of these exactly as it is listed.
+- Its address in the own pool's [`pageRedirects`](reference/construct.md#brokerissuerownpool), given to `BrokerIssuer.ownPool`: where Cognito sends the browser back after a sign-in or a sign-out. A page signs out by naming one of these exactly as it is listed.
 - Its origin in [`pageOrigins`](reference/construct.md#pageorigins), written as a browser sends it, as `https://app.example.com`, with no path and no slash at the end. The broker then answers that origin's calls, with the headers `authorization` and `content-type`.
 
 Both are `https`, but a page on `localhost`, `127.0.0.1` or `[::1]` may use `http`, and neither takes a wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the redirect names; an origin names its port.
 
 ```ts title="examples/cdk/page-origins.ts"
 new Broker(stack, "home", {
-  pageRedirects: ["https://app.example.com/"],
+  issuer: BrokerIssuer.ownPool({
+    pageRedirects: ["https://app.example.com/"],
+  }),
   pageOrigins: ["https://app.example.com"],
 });
 ```
