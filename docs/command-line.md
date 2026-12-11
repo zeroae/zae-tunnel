@@ -269,7 +269,7 @@ An agent older than 0.2.0 has the first encryption protocol alone, and takes no 
 
 ## Plain access
 
-A **plain session** is one with no tunnel layer, as AWS's own client opens it, with `aws ssm start-session`. A device closes every plain session unless a person at it turns plain access on for a service, at the device alone:
+A **plain session** is one with no tunnel layer, as AWS's own client opens it, with `aws ssm start-session`. It exists so that a service can be reached with AWS's own tools alone, where zae-tunnel's client cannot run or is not wanted, and so that zae-tunnel's session layer can be tested against AWS's own client and agent ([ADR 0001](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0001-a-device-runs-an-agent-of-our-own-with-a-tunnel-layer-inside-aws-s-session-protocol.md)). A device closes every plain session unless a person at it turns plain access on for a service, at the device alone:
 
 ```sh
 zae-tunnel service set desk web --plain-access on
