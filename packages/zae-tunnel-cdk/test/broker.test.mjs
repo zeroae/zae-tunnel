@@ -116,9 +116,9 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, the key set, the agents' reports and removals, and the
+    // The two documents, the key set, the agents' reports and removals, and the
     // methods of everything else.
-    "AWS::ApiGatewayV2::Route": 10,
+    "AWS::ApiGatewayV2::Route": 11,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -469,7 +469,9 @@ test("a page at a listed origin may call the broker with its token and JSON, and
   assert.deepEqual(api.CorsConfiguration, {
     AllowOrigins: ["https://app.example.com", "http://localhost:8080"],
     AllowMethods: ["GET", "POST", "PUT", "DELETE"],
-    AllowHeaders: ["authorization", "content-type"],
+    // And the header an MCP client sends as it reads the standard path (spec #360,
+    // decision 38; #352).
+    AllowHeaders: ["authorization", "content-type", "mcp-protocol-version"],
   });
 });
 
@@ -513,7 +515,7 @@ test("an origin no browser would send, or that names more than one page's, is re
   deployment({ props: { pageOrigins } });
 });
 
-test("every route needs a token of ours, or for an agent's calls a signature, but the metadata document's and the key set's", () => {
+test("every route needs a token of ours, or for an agent's calls a signature, but the two documents' and the key set's", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
@@ -534,6 +536,12 @@ test("every route needs a token of ours, or for an agent's calls a signature, bu
         [{ "Fn::Join": ["", [endpoint, "/broker"]] }],
         "{ApiAuthorizer}",
       ]),
+      [
+        "GET /.well-known/oauth-protected-resource",
+        "NONE",
+        undefined,
+        undefined,
+      ],
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
       ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
       ["POST /report", "AWS_IAM", undefined, undefined],
