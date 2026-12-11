@@ -569,7 +569,12 @@ export class Broker extends Construct {
             allowMethods: METHODS.map(
               (method) => apigateway.CorsHttpMethod[method],
             ),
-            allowHeaders: ["authorization", "content-type"],
+            // And the header an MCP client sends as it reads the standard path.
+            allowHeaders: [
+              "authorization",
+              "content-type",
+              "mcp-protocol-version",
+            ],
           }
         : undefined,
     });
@@ -585,8 +590,13 @@ export class Broker extends Construct {
       ],
       integration,
     });
-    // The metadata document, and the keys that an agent checks grants with.
-    for (const document of ["zae-tunnel", "jwks.json"]) {
+    // The documents that say how to sign in, RFC 9728's and release 0.1.0's, and the
+    // keys that an agent checks grants with.
+    for (const document of [
+      "oauth-protected-resource",
+      "zae-tunnel",
+      "jwks.json",
+    ]) {
       api.addRoutes({
         path: `/.well-known/${document}`,
         methods: [apigateway.HttpMethod.GET],

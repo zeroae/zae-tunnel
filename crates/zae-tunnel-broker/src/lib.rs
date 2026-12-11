@@ -1,7 +1,7 @@
 //! The broker: what its Lambda answers (ADR 0002).
 //!
 //! API Gateway checks the caller's token before the Lambda runs, on every path
-//! but the metadata document's and the key set's, which take none, and the agent's
+//! but the two documents' and the key set's, which take none, and the agent's
 //! report's, where it checks an AWS signature.
 //!
 //! # The metadata document
@@ -81,6 +81,45 @@
 //! user pool.
 //!
 //! A client ignores a member it does not know, so the document can grow.
+//!
+//! # The protected resource's document
+//!
+//! `GET /.well-known/oauth-protected-resource` needs no token either. It says the same
+//! by the standards, as RFC 9728 has a protected resource say it, so that a client that
+//! knows only the broker's URL finds the issuer as an MCP client does (spec #360,
+//! decision 3):
+//!
+//! ```json
+//! {
+//!   "resource": "https://tunnel.example.com",
+//!   "authorization_servers": ["https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example"],
+//!   "scopes_supported": ["https://tunnel.example.com/broker"],
+//!   "bearer_methods_supported": ["header"],
+//!   "zae_tunnel": {
+//!     "build": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+//!     "addresses": [
+//!       "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+//!       "https://tunnel.example.com"
+//!     ],
+//!     "client_id": "1example23456789",
+//!     "post_logout_redirect_uris": [
+//!       "http://127.0.0.1:21894/signed-out",
+//!       "http://127.0.0.1:26631/signed-out",
+//!       "http://127.0.0.1:30413/signed-out"
+//!     ]
+//!   }
+//! }
+//! ```
+//!
+//! - `resource` is the address the document was asked at, and `scopes_supported` the
+//!   scope of that address, as `scope` is above.
+//! - `authorization_servers` is the one issuer whose tokens the broker takes. A client
+//!   reads its metadata from the issuer itself.
+//! - What is ours is in `zae_tunnel`, each member as it is in the document above, and
+//!   each optional to a reader: one is only ever added, and never changes its meaning.
+//!
+//! The broker goes on serving `/.well-known/zae-tunnel` beside it, as release 0.1.0
+//! has it, for the clients of 0.1.x.
 //!
 //! # The key set
 //!
@@ -653,6 +692,7 @@ impl Broker {
         let asked = caller::address(request).filter(|it| self.sign_in.addresses.contains(it));
         let asked = asked.ok_or(Refusal::NotFound)?;
         match (request.method(), request.uri().path()) {
+            (&Method::GET, "/.well-known/oauth-protected-resource") => Ok(self.resource(&asked)),
             (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
             (&Method::GET, "/.well-known/jwks.json") => self.key_set().await,
             (&Method::GET, "/tunnels") => self.list(request).await,
@@ -671,13 +711,13 @@ impl Broker {
     }
 
     async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let tunnels = self.tunnels.list(&caller.owner).await?;
         Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
     }
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let addresses = self.sign_in.addresses.clone();
@@ -688,7 +728,7 @@ impl Broker {
     }
 
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let target: Target = body(request, LARGEST_BODY)?;
         let tunnel = self
             .tunnels
@@ -702,7 +742,7 @@ impl Broker {
     }
 
     async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let request: SessionRequest = body(request, LARGEST_BODY)?;
         sessions::offered(&request.protocols)?;
         let (tunnel, ready) = tokio::join!(
@@ -736,7 +776,7 @@ impl Broker {
 
     /// Grants a further service to the client of a session, and starts nothing.
     async fn grant(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let GrantRequest { session, service } = body(request, LARGEST_BODY)?;
         let session = self.sessions.known(&caller.owner, &session).await?;
         let session = session.ok_or(Refusal::NoSuchSession)?;
@@ -762,7 +802,7 @@ impl Broker {
 
     /// Gives what opens the stream of a session again, and starts nothing.
     async fn resume(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let session = self.known(request).await?;
         let tunnel = self
             .tunnels
@@ -788,7 +828,7 @@ impl Broker {
 
     /// Removes a tunnel of the caller's.
     async fn remove(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let Removal { tunnel: name } = body(request, LARGEST_BODY)?;
         let record = self.tunnels.owned(&caller.owner, &name).await?;
         let record = record.ok_or_else(|| Refusal::NoSuchTunnel(name.clone()))?;
@@ -798,7 +838,7 @@ impl Broker {
 
     /// Keeps a change that an owner asks of their tunnel's services, for its agent.
     async fn ask(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let ServiceRequest {
             tunnel,
             change,
@@ -829,7 +869,7 @@ impl Broker {
 
     /// The caller's session that a call is about.
     async fn known(&self, request: &Request) -> Result<SessionRecord, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request)?;
         let KnownSession { session } = body(request, LARGEST_BODY)?;
         let known = self.sessions.known(&caller.owner, &session).await?;
         known.ok_or(Refusal::NoSuchSession)
@@ -878,6 +918,31 @@ impl Broker {
             response.headers_mut().insert(name, value);
         }
         Ok(response)
+    }
+
+    /// RFC 9728's document at one of the broker's addresses, whose scope it names.
+    fn resource(&self, asked: &str) -> Response<Body> {
+        let SignIn {
+            issuer,
+            client_id,
+            addresses,
+            scope,
+            signed_out,
+            ..
+        } = &self.sign_in;
+        let document = json!({
+            "resource": asked,
+            "authorization_servers": [issuer],
+            "scopes_supported": [format!("{asked}/{scope}")],
+            "bearer_methods_supported": ["header"],
+            "zae_tunnel": {
+                "build": self.build,
+                "addresses": addresses,
+                "client_id": client_id,
+                "post_logout_redirect_uris": signed_out,
+            },
+        });
+        json(StatusCode::OK, &document)
     }
 
     /// The document at one of the broker's addresses, whose scope it names.

@@ -2827,8 +2827,13 @@ test("a release whose test deployment shows another build when its examples end 
       ),
   );
   let shows;
-  const broker = createServer((_request, response) => {
-    response.writeHead(200).end(JSON.stringify({ build: shows, scope: "x" }));
+  // RFC 9728's document, with the build in what is ours (spec #360, decision 45).
+  const broker = createServer((request, response) => {
+    if (request.url !== "/.well-known/oauth-protected-resource")
+      return response.writeHead(404).end("{}");
+    response
+      .writeHead(200)
+      .end(JSON.stringify({ zae_tunnel: { build: shows } }));
   });
   await new Promise((resolve) => broker.listen(0, "127.0.0.1", resolve));
   t.after(() => broker.close());

@@ -38,7 +38,7 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 
 ## What the broker answers
 
-The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, `POST <url>/report`, and its removal of the tunnel, `POST <url>/deregister`, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for `execute-api`).
+The broker's URL is the one value a client is given. The rest it reads from the discovery document at `<url>/.well-known/oauth-protected-resource`, as RFC 9728 has it, which needs no token. What is zae-tunnel's own is in its member `zae_tunnel`, whose `build` is the SHA-256 of the Lambda's zip that was deployed. The broker also serves release 0.1.0's document at `<url>/.well-known/zae-tunnel`, as 0.1.0 has it, for the clients of 0.1.x. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, `POST <url>/report`, and its removal of the tunnel, `POST <url>/deregister`, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for `execute-api`).
 
 ## How the broker keeps tunnels and sessions
 
@@ -111,7 +111,7 @@ The first of them is in the broker's URL. The construct makes neither the certif
 
 ### `pageOrigins`
 
-The origins whose pages may call the broker.
+The origins whose pages may call the broker, and read its discovery document. A page's preflight may ask for the `MCP-Protocol-Version` header, which an MCP client sends as it reads the document.
 
 - **Default:** none. No page may call the broker.
 - **Limits:** each is an origin as a browser sends it, such as `https://app.example.com`, with no path and no slash at the end: `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` with its port. No wildcard.
