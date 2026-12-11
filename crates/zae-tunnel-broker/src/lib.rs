@@ -795,7 +795,9 @@ impl Broker {
 
     /// Answers one call. It never fails: what it cannot answer is a status.
     pub async fn handle(&self, request: Request) -> Response<Body> {
-        let answer = timeout(LONGEST, self.answer(&request)).await;
+        // On the heap: the answer's future holds every route's, and a caller's stack
+        // (a test's thread, of 2 MiB in a debug build) overflowed holding it.
+        let answer = timeout(LONGEST, Box::pin(self.answer(&request))).await;
         let answer = answer.unwrap_or_else(|_| {
             tracing::error!("stopped after {LONGEST:?}");
             Err(Refusal::Unavailable)
