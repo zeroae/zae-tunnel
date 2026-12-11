@@ -319,16 +319,39 @@ impl Issuer {
                 let cookies: Vec<&str> = cookies.iter().filter_map(|c| c.to_str().ok()).collect();
                 self.callback(&query, &cookies.join("; ")).await
             }
-            // The same document at the path API Gateway's JWT authorizer reads.
-            (&Method::GET, "/.well-known/openid-configuration") => {
-                let mut request = request;
-                *request.uri_mut() = "/.well-known/oauth-authorization-server"
-                    .parse()
-                    .expect("a path");
-                self.library(request).await
+            (
+                &Method::GET,
+                "/.well-known/openid-configuration" | "/.well-known/oauth-authorization-server",
+            ) => {
+                // oauth-as advertises its device grant even when the host supplies no
+                // device flow. Both discovery paths describe what this issuer serves.
+                let mut metadata =
+                    serde_json::to_value(self.server.metadata()).expect("serializable metadata");
+                metadata
+                    .as_object_mut()
+                    .expect("metadata object")
+                    .remove("device_authorization_endpoint");
+                metadata["grant_types_supported"] =
+                    serde_json::json!(["authorization_code", "refresh_token"]);
+                Response::builder()
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::Text(metadata.to_string()))
+                    .expect("valid discovery response")
+            }
+            (&Method::POST, "/device_authorization") => {
+                page(StatusCode::NOT_FOUND, "Unknown endpoint")
             }
             (&Method::POST, "/token") => {
                 let form = pairs(&String::from_utf8_lossy(request.body()));
+                if let Some(grant) = one(&form, "grant_type")
+                    && !matches!(grant, "authorization_code" | "refresh_token")
+                {
+                    return token_error(
+                        StatusCode::BAD_REQUEST,
+                        "unsupported_grant_type",
+                        "The issuer supports authorization code and refresh token grants.",
+                    );
+                }
                 if one(&form, "grant_type") == Some("refresh_token")
                     && let Some(token) = one(&form, "refresh_token")
                     && let Some(refusal) = self.renewal(token).await

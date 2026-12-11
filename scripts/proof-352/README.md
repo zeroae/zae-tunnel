@@ -105,3 +105,14 @@ Not tried on the designated sandbox unless more is given: a second person (a mem
 ## 6. Afterwards
 
 `cdk destroy zae-tunnel-proof-352`, then delete the App, the parameter and the two keys' material. The keys wait seven days at least before KMS deletes them, and are not charged while they wait.
+
+## Reproduce the MCP client SDK sign-in
+
+From the repository root, run the official TypeScript SDK against the Rust issuer on loopback. The test supplies the GitHub, DynamoDB and KMS fixtures and checks the signed token's issuer, audience, subject and client ID after code exchange and refresh. It uses the same OAuth endpoints as the tunnel clients.
+
+```sh
+sdk_dir=$(mktemp -d)
+npm install --prefix "$sdk_dir" --ignore-scripts --no-audit --no-fund @modelcontextprotocol/client@2.5.0
+cp scripts/proof-352/mcp-sdk.mjs "$sdk_dir/"
+ZAE_TUNNEL_PROOF_MCP_SDK="$sdk_dir/mcp-sdk.mjs" cargo test --locked -p zae-tunnel-issuer --test command_line -- --nocapture
+```

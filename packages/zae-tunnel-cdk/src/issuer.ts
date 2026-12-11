@@ -221,7 +221,7 @@ export class Issuer extends Construct {
               apigateway.CorsHttpMethod.GET,
               apigateway.CorsHttpMethod.POST,
             ],
-            allowHeaders: ["content-type"],
+            allowHeaders: ["content-type", "mcp-protocol-version"],
           }
         : undefined,
     });

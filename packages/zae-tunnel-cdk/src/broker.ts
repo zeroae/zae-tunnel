@@ -530,7 +530,9 @@ export class Broker extends Construct {
             allowMethods: METHODS.map(
               (method) => apigateway.CorsHttpMethod[method],
             ),
-            allowHeaders: ["authorization", "content-type"],
+            allowHeaders: outside
+              ? ["authorization", "content-type", "mcp-protocol-version"]
+              : ["authorization", "content-type"],
           }
         : undefined,
     });

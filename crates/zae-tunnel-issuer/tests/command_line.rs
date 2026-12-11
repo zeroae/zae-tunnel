@@ -275,4 +275,18 @@ async fn the_client_library_signs_in_renews_and_is_refused_through_the_real_issu
         sign_in.access_token().await,
         Err(Error::SignInNeeded(_))
     ));
+
+    // The SDK is installed in a scratch directory only for this optional trial.
+    if let Some(script) = std::env::var_os("ZAE_TUNNEL_PROOF_MCP_SDK") {
+        let status = tokio::task::spawn_blocking(move || {
+            std::process::Command::new("node")
+                .arg(script)
+                .args([broker_address, issuer_address, github])
+                .status()
+                .expect("node started")
+        })
+        .await
+        .expect("SDK runner finished");
+        assert!(status.success(), "the MCP SDK sign-in and renewal failed");
+    }
 }

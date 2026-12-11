@@ -371,6 +371,11 @@ async fn the_metadata_is_at_both_paths_and_says_what_a_client_needs() {
     let discovery = proof.json("/.well-known/openid-configuration").await;
     println!("metadata: {rfc8414:#}");
     assert_eq!(rfc8414, discovery);
+    assert_eq!(
+        rfc8414["grant_types_supported"],
+        json!(["authorization_code", "refresh_token"])
+    );
+    assert!(rfc8414.get("device_authorization_endpoint").is_none());
     assert_eq!(rfc8414["issuer"], ISSUER);
     assert_eq!(rfc8414["client_id_metadata_document_supported"], true);
     assert_eq!(rfc8414["code_challenge_methods_supported"], json!(["S256"]));

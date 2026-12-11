@@ -474,6 +474,18 @@ test("a page at a listed origin may call the broker with its token and JSON, and
   });
 });
 
+test("a listed page can use the MCP SDK to discover an external issuer", () => {
+  const { resources } = deployment({
+    props: {
+      issuer: "https://issuer.example.com",
+      pageOrigins: ["https://app.example.com"],
+    },
+  });
+  const { CorsConfiguration } = only(resources, "AWS::ApiGatewayV2::Api");
+  assert.deepEqual(CorsConfiguration.AllowOrigins, ["https://app.example.com"]);
+  assert.ok(CorsConfiguration.AllowHeaders.includes("mcp-protocol-version"));
+});
+
 test("API Gateway answers a preflight itself: it fits no route, so none asks it for a token", () => {
   const { resources } = deployment({ props: pages });
 
