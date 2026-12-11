@@ -68,12 +68,15 @@ export const RELEASE_GIVE_WAY = LONGEST_RUN + CLOCK_SKEW + minutes(1);
 /**
  * The full list, in the order it runs. `minutes` is how long a check may take: past it,
  * it fails, and the run goes on. Those in the background run beside the rest, so the
- * job's own time is what the others take one after another (scripts/repository.test.mjs).
+ * job's own time is what the others take one after another, with five minutes to spare
+ * (scripts/examples.test.mjs).
  */
 export const FULL_LIST = [
   {
     name: "cap",
-    minutes: 12,
+    // Ten sessions started one after another, and their ends, took at most 29 s
+    // (docs/research/2026-12-10-how-long-the-full-list-takes.md).
+    minutes: 7,
     title: 'the cap: the eleventh live session gets "cap reached"',
     // The eleventh is refused before one is started.
     sessions: CAP,
@@ -81,8 +84,7 @@ export const FULL_LIST = [
   },
   {
     name: "hybrid",
-    // The foreground's time is all the job has, with its give-way and its setup
-    // (scripts/repository.test.mjs): a session and two changes take seconds.
+    // A session and two changes take seconds.
     minutes: 1,
     title:
       "the hybrid key exchange: the test app answers through the run's tunnel set to hybrid on its device",

@@ -881,6 +881,43 @@ test("the full list names each check of the limits, and the sessions each starts
   );
 });
 
+test("the full list's longest run is at least five minutes under its job's time, on main and in a release", () => {
+  // A check fails at its own time, and the run goes on: past the job's time GitHub cancels
+  // the job instead, mid-teardown, and the run says nothing of what was slow (#330). The
+  // job's time is `LONGEST_RUN`, and a release's has its give-way beside it
+  // (scripts/repository.test.mjs holds examples.yml to both). Its longest run: the time it
+  // gives way to another run's tunnel, the checks in the foreground one after another,
+  // each within its own time, those in the background beside them, and 20 minutes to set
+  // up and tear down, which took about a minute in each run that
+  // docs/research/2026-12-10-how-long-the-full-list-takes.md records; with five to
+  // spare, as #330 asks.
+  const SETUP_AND_TEARDOWN = 20;
+  const SPARE = 5;
+  const sum = (checks) =>
+    checks.reduce((total, { minutes }) => total + minutes, 0);
+  const foreground = FULL_LIST.filter((check) => !check.background);
+  // A check in the background starts once the foreground's checks before it are done.
+  const foregroundBefore = (check) =>
+    foreground.filter(
+      (each) => FULL_LIST.indexOf(each) < FULL_LIST.indexOf(check),
+    );
+  const longest = Math.max(
+    sum(foreground),
+    ...FULL_LIST.filter((check) => check.background).map(
+      (check) => sum(foregroundBefore(check)) + check.minutes,
+    ),
+  );
+  const runs = {
+    main: { giveWay: GIVE_WAY, job: LONGEST_RUN },
+    release: { giveWay: RELEASE_GIVE_WAY, job: LONGEST_RUN + RELEASE_GIVE_WAY },
+  };
+  for (const [name, { giveWay, job }] of Object.entries(runs))
+    assert.ok(
+      giveWay / 60_000 + longest + SETUP_AND_TEARDOWN + SPARE <= job / 60_000,
+      `${name}: ${giveWay / 60_000} minutes of give-way, ${longest} of checks and ${SETUP_AND_TEARDOWN} to set up and tear down, in ${job / 60_000}`,
+    );
+});
+
 test("the run's options: the list, the switch for the speed, the checks it runs, and a release's give-way", () => {
   assert.deepEqual(options(["bin"]), {
     folder: "bin",
