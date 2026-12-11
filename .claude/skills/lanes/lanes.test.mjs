@@ -37,6 +37,7 @@ const PLAN = {
   model: "some-model",
   effort: "high",
   dryRunModel: "small-model",
+  modelIds: { sonnet: "sonnet-of-this-account" },
   branchPrefix: "e9/",
   spec: 10,
   specs: [10],
@@ -102,8 +103,13 @@ const issue = (
 
 const ISSUES = {
   11: issue(11, { open: false }),
-  12: issue(12, { body: "Proved against the test deployment." }),
-  13: issue(13, { blockedBy: [[12, "OPEN"]] }),
+  12: issue(12, {
+    body: "Proved against the test deployment.\n\nModels: build: sonnet medium (small code)",
+  }),
+  13: issue(13, {
+    blockedBy: [[12, "OPEN"]],
+    body: "Models: build, the migration: fable medium (SQL); build, the screen: opus high (new logic); the evidence: haiku low",
+  }),
   14: issue(14, { blockedBy: [[12, "OPEN"]] }),
   15: issue(15),
   16: issue(16),
@@ -245,7 +251,7 @@ test("each lane's state comes from its tickets, their blockers, the lanes it wai
   assert.deepEqual(said.unplaced, [19]);
 });
 
-test("a start sends the lane's tickets, the spec's others, its branch, its key and the plan's agent, and a lane not ready starts nothing", () => {
+test("a start sends the lane's tickets, the spec's others, its branch, its key, each ticket's model and the lane's highest, and a lane not ready starts nothing", () => {
   const flags = saved();
   const spec = python([...flags, "start", "core", "--print-request"]);
   assert.equal(spec.status, 0, spec.stderr);
@@ -265,8 +271,12 @@ test("a start sends the lane's tickets, the spec's others, its branch, its key a
       dryRun: false,
       nonce: undefined,
       provider: "someAccount",
-      model: "some-model",
+      model: "claude-fable-5-2",
       effort: "high",
+      models: {
+        12: { model: "sonnet-of-this-account", effort: "medium" },
+        13: { model: "claude-fable-5-2", effort: "high" },
+      },
       dryRunModel: "small-model",
       rules: ["Ask the owner before any deploy."],
     },
@@ -277,6 +287,11 @@ test("a start sends the lane's tickets, the spec's others, its branch, its key a
   assert.deepEqual(
     [followUps.tickets, followUps.branch, followUps.key],
     [[21], "e9/fu", "followups:10:fu:0"],
+  );
+  // A ticket with no Models: line is built on the plan's model and effort.
+  assert.deepEqual(
+    [followUps.model, followUps.effort, followUps.models],
+    ["some-model", "high", { 21: { model: "some-model", effort: "high" } }],
   );
   for (const lane of [
     "done",

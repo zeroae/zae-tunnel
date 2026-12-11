@@ -6,7 +6,8 @@
 //
 // lanes.py calls its hook with the lane to start: its id, its title, its tickets,
 // the spec's other tickets, the spec, the project, a branch name, and from the plan
-// the provider instance, the model, its effort and the repository's own rules. A lane
+// the provider instance, each ticket's model and effort (its `Models:` line, or the
+// plan's), the highest of them for the coordinator, and the repository's own rules. A lane
 // of one ticket runs foresight:implement. A lane of several runs
 // foresight:implement-spec with laneRules() as its arguments, which hold it to the
 // lane (zeroae/foresight#2466). A dry run starts a small agent that changes nothing,
@@ -39,6 +40,9 @@ const tell = (runId, example, wait = WAIT) =>
 const repositoryRules = (ask) =>
   ask.rules.length === 0 ? [] : ["", "This repository's own rules, from its lanes plan:", ...ask.rules.map((rule) => `- ${rule}`)];
 
+/** The model and effort each ticket is built on, as lanes.py read them from its `Models:` line. */
+const ticketModels = (ask) => ask.tickets.map((n) => `#${n} \`${ask.models[n].model}\` at \`${ask.models[n].effort}\``).join(", ");
+
 const foresightFiles = `Files the skill names that this repository lacks (such as \`.claude/rules/*.md\`): read the process rules from ${FORESIGHT}. Skip what is about the foresight product (its \`control-plane\` suite, \`scripts/run-tests.sh\`, \`scripts/ci/*\`, its deploys): build and test as this repository's CLAUDE.md says, and run its whole test suite before each push.`;
 
 /** What differs from foresight:implement-spec when it builds one lane of a spec. */
@@ -49,7 +53,7 @@ const laneRules = (ask) => [
   `2. Branch. The integration branch is the one this thread starts on, \`${ask.branch}\`. Do not make another.`,
   `3. Resuming. Find this lane's draft pull request only by its head branch: \`gh pr list --state open --head ${ask.branch}\`. Never by the spec's number, which finds other lanes' pull requests.`,
   "4. Pull request. It closes the lane's tickets only. Its Tracking section names the spec and the lane's tickets.",
-  `5. Children. Start each implementer with the T3 tool \`delegate_task\`, not the Agent tool and not \`git worktree add\`: role \`implementation\`, isolation \`worktree\`, provider instance \`${ask.provider}\`, model \`${ask.model}\`, option effort \`${ask.effort}\`, mode async. Commit your integration branch first, since the child's checkout starts from your commit, and call \`orchestrator_capabilities\` once before the first. Give the skill's brief, with the worktree it was given as its place of work. Cap: two implementers at once, since other lanes share this machine. The criteria check (Sonnet, low) and the review's sub-agents stay native Agent calls, as the skills say, with run_in_background false.`,
+  `5. Children. Start each implementer with the T3 tool \`delegate_task\`, not the Agent tool and not \`git worktree add\`: role \`implementation\`, isolation \`worktree\`, provider instance \`${ask.provider}\`, and the model and option effort of its ticket: ${ticketModels(ask)}. These are the tickets' \`Models:\` lines read for you, in this provider's ids; use them in place of reading the lines, and never lower one. Mode async. Commit your integration branch first, since the child's checkout starts from your commit, and call \`orchestrator_capabilities\` once before the first. Give the skill's brief, with the worktree it was given as its place of work. Cap: two implementers at once, since other lanes share this machine. The criteria check (Sonnet, low) and the review's sub-agents stay native Agent calls, as the skills say, with run_in_background false.`,
   "6. A child never pushes, never opens a pull request and starts no subagents. This repository has no hook that stops it, so say so in its brief. Read each child's branch from its report and merge it with `git merge --no-ff`.",
   `7. ${foresightFiles}`,
   ...repositoryRules(ask),
@@ -106,7 +110,12 @@ const whole = (ask) =>
   ask.tickets.length > 0 &&
   [ask.provider, ask.model, ask.effort, ask.dryRunModel].every((name) => typeof name === "string" && NAME.test(name)) &&
   Array.isArray(ask.rules) &&
-  ask.rules.every((rule) => typeof rule === "string");
+  ask.rules.every((rule) => typeof rule === "string") &&
+  typeof ask.models === "object" &&
+  ask.models !== null &&
+  ask.tickets.every(
+    (n) => ask.models[n] && [ask.models[n].model, ask.models[n].effort].every((name) => typeof name === "string" && NAME.test(name)),
+  );
 
 /** Runs `t3` with the message on its standard input, and gives what it printed. */
 const t3 = (args, message) =>
@@ -127,7 +136,7 @@ const t3 = (args, message) =>
 export default T3.workflow(
   WORKFLOW,
   {
-    version: 8,
+    version: 9,
     payload: T3.WebhookRequest,
     triggers: [
       T3.webhook("start", {
@@ -146,13 +155,13 @@ export default T3.workflow(
       const ask = asked(request);
       if (!whole(ask))
         return yield* T3.stop(
-          "The request does not name a lane, its title, its tickets, the other tickets, its spec, its project, a branch, a provider, a model, an effort and the plan's rules.",
+          "The request does not name a lane, its title, its tickets, the other tickets, its spec, its project, a branch, a provider, a model, an effort, each ticket's model and effort, and the plan's rules.",
         );
       const dry = ask.dryRun === true;
       // lanes.py finds a lane's run by this title: keep the two in step.
       const title = `${dry ? "Dry run: " : ""}${ask.title}`;
       yield* T3.title(title);
-      const agent = ["--provider", ask.provider, "--model", ask.model, "--option", `effort=${ask.effort}`];
+      const agent = (model = ask.model, effort = ask.effort) => ["--provider", ask.provider, "--model", model, "--option", `effort=${effort}`];
 
       if (ask.kind === "follow-ups" && !dry) {
         const done = [];
@@ -163,7 +172,7 @@ export default T3.workflow(
             `coordinator-${n}`,
             { returns: Schema.String },
             t3(
-              ["thread", "start", ask.project, "-", "--json", "--title", threadTitle, ...agent, "--worktree", "origin/main", "--branch", `${ask.branch}-${n}`],
+              ["thread", "start", ask.project, "-", "--json", "--title", threadTitle, ...agent(ask.models[n].model, ask.models[n].effort), "--worktree", "origin/main", "--branch", `${ask.branch}-${n}`],
               brief(ask, run.id, n, wait),
             ),
           );
@@ -202,7 +211,7 @@ export default T3.workflow(
             title,
             ...(dry
               ? ["--provider", ask.provider, "--model", ask.dryRunModel]
-              : [...agent, "--worktree", "origin/main", "--branch", ask.branch]),
+              : [...agent(), "--worktree", "origin/main", "--branch", ask.branch]),
           ],
           dry ? dryBrief(run.id) : brief(ask, run.id),
         ),

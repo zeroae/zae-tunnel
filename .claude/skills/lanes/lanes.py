@@ -54,6 +54,13 @@ T3_HOME = Path(os.environ.get("T3CODE_HOME", Path.home() / ".t3"))
 FORESIGHT = Path(os.environ.get("FORESIGHT_HOME", Path.home() / "ghq" / "github.com" / "zeroae" / "foresight"))
 
 KINDS = {"spec", "follow-ups", "owner"}
+# A ticket's `Models:` line (foresight:to-tickets) names a model by its family, ranked
+# here from the highest; a plan's "modelIds" gives the id a family has on its provider.
+FAMILIES = ("fable", "opus", "sonnet", "haiku")
+EFFORTS = ("max", "xhigh", "high", "medium", "low")
+MODEL_IDS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+MODELS_LINE = re.compile(r"^Models:(.*)$", re.M)
+BUILD_PART = re.compile(rf"^\s*build[^:]*:\s*({'|'.join(FAMILIES)})\s+({'|'.join(EFFORTS)})\b")
 TRIAGED = {"triage:ready-for-agent", "triage:ready-for-human"}
 UNFINISHED = {"running", "waiting", "paused"}
 TICKETS_EVERY = 30  # seconds between reads of GitHub
@@ -100,6 +107,10 @@ def problems(plan: object) -> list[str]:
                 re.compile(pattern)
             except (re.error, TypeError):
                 out.append(f'"marks.{key}" is not a regular expression.')
+    ids = plan.get("modelIds", {})
+    if not isinstance(ids, dict) or not all(k in FAMILIES and isinstance(v, str) and re.fullmatch(r"[\w.-]+", v)
+                                            for k, v in ids.items()):
+        out.append(f'"modelIds" does not map a family ({", ".join(FAMILIES)}) to a model\'s id.')
     rules = plan.get("rules", [])
     if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
         out.append('"rules" is not a list of sentences.')
@@ -164,6 +175,7 @@ class Plan:
         self.specs: list[int] = data["specs"]
         self.steps: list[dict] = data["steps"]
         self.lanes: list[dict] = [lane for step in self.steps for lane in step["lanes"]]
+        self.model_ids: dict[str, str] = {**MODEL_IDS, **data.get("modelIds", {})}
         marks = data.get("marks") or {}
         self.live = re.compile(marks["live"], re.I) if "live" in marks else None
         self.owner_step = re.compile(marks["ownerStep"], re.M) if "ownerStep" in marks else None
@@ -185,6 +197,16 @@ class Plan:
 
     def spec_of(self, lane: dict) -> int:
         return lane.get("spec", self.data["spec"])
+
+    def build_model(self, build: tuple[str, str] | None) -> dict:
+        """The model's id and the effort a ticket is built on: its `Models:` line's build, else the plan's."""
+        if build is None:
+            return {"model": self.data["model"], "effort": self.data["effort"]}
+        return {"model": self.model_ids[build[0]], "effort": build[1]}
+
+    def rank(self, model_id: str) -> int:
+        """Where a model's id stands among the families; one the plan names alone stands as opus, foresight's default."""
+        return next((FAMILIES.index(f) for f, i in self.model_ids.items() if i == model_id), FAMILIES.index("opus"))
 
     def run_title(self, lane: dict) -> str:
         """The title the workflow gives a lane's run. The board finds a lane's runs by it."""
@@ -225,6 +247,16 @@ fragment ticket on Issue {
 # ---------------------------------------------------------------- what GitHub and T3 say
 
 
+def build_model(body: str) -> tuple[str, str] | None:
+    """The family and effort a ticket's `Models:` line names for its build: on each axis the
+    highest of its `build` parts, since the line is a floor. None when it names no build."""
+    line = MODELS_LINE.search(body)
+    parts = [m.groups() for part in (line.group(1).split(";") if line else []) if (m := BUILD_PART.match(part))]
+    if not parts:
+        return None
+    return min((f for f, _ in parts), key=FAMILIES.index), min((e for _, e in parts), key=EFFORTS.index)
+
+
 def tickets_from(answer: dict, plan: Plan) -> dict:
     """The tickets of GitHub's answer to plan.query(), by number, with the specs' titles."""
     repo = answer["repository"]
@@ -251,6 +283,7 @@ def tickets_from(answer: dict, plan: Plan) -> dict:
             "labels": [l["name"] for l in node["labels"]["nodes"]],
             "live": bool(plan.live and plan.live.search(body)),
             "owner_step": bool(plan.owner_step and plan.owner_step.search(body)),
+            "build": build_model(body),
         }
     titles = {n: (repo.get(f"s{n}") or {}).get("title", f"spec #{n}") for n in plan.specs}
     return {"titles": titles, "tickets": tickets, "read_at": time.time()}
@@ -608,10 +641,15 @@ class Board:
                 tickets = [n for n in lane["tickets"] if n in every]
                 others = sorted(n for n, t in every.items() if t["spec"] == spec and n not in tickets)
                 branch, key = f"{prefix}{spec}-{lane['id']}", f"lane:{spec}:{lane['id']}"
+            models = {n: plan.build_model(every[n].get("build")) for n in tickets}
+            # The coordinator runs on the highest its tickets name, as a builder may raise and never lower.
+            model = min((m["model"] for m in models.values()), key=plan.rank)
+            effort = min((m["effort"] for m in models.values()), key=lambda e: EFFORTS.index(e) if e in EFFORTS else len(EFFORTS))
             return {"lane": lane["id"], "title": plan.run_title(lane), "kind": lane.get("kind", "spec"), "tickets": tickets,
                     "others": others, "spec": spec, "project": self.project, "branch": branch, "key": key, "dryRun": dry,
-                    "nonce": str(time.time_ns()), "provider": plan["provider"], "model": plan["model"],
-                    "effort": plan["effort"], "dryRunModel": plan["dryRunModel"], "rules": plan.data.get("rules", [])}
+                    "nonce": str(time.time_ns()), "provider": plan["provider"], "model": model, "effort": effort,
+                    "models": {str(n): m for n, m in models.items()}, "dryRunModel": plan["dryRunModel"],
+                    "rules": plan.data.get("rules", [])}
 
     def start(self, lane_id: str, dry: bool) -> dict:
         with self.starting:

@@ -47,6 +47,8 @@ A ticket is in at most one lane. The plan's other fields (the repository, port, 
 
 Start the lanes the owner names. `lanes.py start <lane> --print-request` shows what the workflow would get; `--dry-run` runs a thread that does no work and settles itself; with neither, it starts the coordinator. A lane that is not `ready` is refused. `lanes.py triage <lane>` starts a `/foresight:triage` thread on a follow-up lane's untriaged tickets, for the owner to answer.
 
+Each ticket is built on the model and effort its `Models:` line names for the build, and the coordinator runs on the highest of its lane's tickets. A ticket with no such line takes the plan's `model` and `effort`. The plan's `modelIds` gives a family (`fable`, `opus`, `sonnet`, `haiku`) its id on the provider instance, when that id is not the one `lanes.py` knows. `--print-request` shows each ticket's model under `models`.
+
 A start is done when you have told the owner the run's id and its thread's title.
 
 A run keeps the tickets and the workflow version it started with, and a second start of a spec lane is the same run. So when a running lane's tickets change, edit the plan and also send the lane's thread a message saying what changed. To change the workflow's behaviour, edit `lane-workflow.mjs` and raise its `version`: the next start puts it in T3's workflows folder, and runs already going keep theirs.
