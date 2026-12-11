@@ -1755,7 +1755,7 @@ async fn set_encryption_while_the_agent_runs_is_taken_up_and_reported_with_no_re
         "{hybrid}"
     );
     agent
-        .until("home: requires the hybrid key exchange of every session with the tunnel layer, as its broker now knows; a plain session has no encryption at all")
+        .until("home: requires the hybrid key exchange of every session with the tunnel layer, as its broker now knows; a plain session has no encryption, whatever it requires")
         .await;
     aws.until("hybrid is reported", reported(json!([second])))
         .await;

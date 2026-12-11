@@ -586,7 +586,7 @@ impl fmt::Display for Event {
             Event::ServicesRead => f.write_str("its services can be read again"),
             Event::Encryption(Encryption::Hybrid) => f.write_str(
                 "requires the hybrid key exchange of every session with the tunnel layer, as its \
-                 broker now knows; a plain session has no encryption at all",
+                 broker now knows; a plain session has no encryption, whatever it requires",
             ),
             Event::Encryption(Encryption::Any) => f.write_str(
                 "takes a session of either encryption protocol, as its broker now knows",

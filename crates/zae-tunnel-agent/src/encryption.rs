@@ -18,7 +18,7 @@ use zae_tunnel_core::{grant::Protocol, tunnel::PROTOCOLS};
 ///
 /// It is of the sessions with the tunnel layer alone. A plain session has none, and so no
 /// encryption, whatever the tunnel requires: the agent serves one to a service with plain
-/// access before it looks at this (`Server::serve`, #325).
+/// access before it looks at this (`Server::serve`, in `server.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Encryption {

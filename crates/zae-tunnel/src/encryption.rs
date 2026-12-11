@@ -7,12 +7,14 @@
 //! broker is told nothing of it but the list of protocols. An agent older than 0.2.0 takes
 //! no notice of it, and the command says so where one runs. A plain session has no tunnel
 //! layer, and so no encryption, whatever the tunnel requires: for `hybrid` the command says
-//! so where a service of the tunnel has plain access (#325).
+//! so where a service of the tunnel has plain access (`docs/command-line.md`, "The hybrid
+//! key exchange").
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use clap::ValueEnum;
 use zae_tunnel_agent::{Encryption, OwnListError, Tunnels};
+use zae_tunnel_types::ServiceName;
 
 use crate::{agent::status, service};
 
@@ -66,35 +68,13 @@ pub async fn set(
         error => format!("nothing is changed: {error}"),
     };
     let list = tunnels.services(&here.id);
-    // Read before the change, so that a list that cannot be read changes nothing.
-    let plain = list.read_plain().map_err(unchanged)?;
+    // Before the change: a read after it that failed would answer that nothing is changed
+    // where the change was made.
+    let plain_services = list.read_plain().map_err(unchanged)?;
     let before = list.set_encryption(encryption).map_err(unchanged)?;
-    // A plain session has no tunnel layer, and so no encryption, whatever the tunnel
-    // requires (#325).
-    let plain = (encryption == Encryption::Hybrid && !plain.is_empty()).then(|| {
-        let names: Vec<_> = plain.iter().map(|name| name.as_str()).collect();
-        let off: Vec<_> = names
-            .iter()
-            .map(|name| {
-                format!(
-                    "To turn it off for {name}: zae-tunnel service set {full} {name} \
-                     --plain-access off"
-                )
-            })
-            .collect();
-        format!(
-            "A plain session has no encryption, whatever the tunnel requires, and plain access \
-             is on for {}: AWS can read and alter what a plain session carries there.\n{}",
-            names.join(", "),
-            off.join("\n"),
-        )
-    });
-    let with_plain = |said: String| match &plain {
-        Some(plain) => format!("{said}\n{plain}"),
-        None => said,
-    };
+    let runs = runs();
     // An agent older than 0.2.0 takes no notice of the setting, whatever it was before.
-    let older = runs() && status::knows_encryption(folder) == Some(false);
+    let older = runs && status::knows_encryption(folder) == Some(false);
     let older = older.then(|| {
         format!(
             "The agent that runs on this machine is older than {FIRST_RELEASE}, and does not \
@@ -105,21 +85,10 @@ pub async fn set(
             without_hybrid(),
         )
     });
-    let already = |said: String| match &older {
-        Some(older) => format!("{}\n{older}", with_plain(said)),
-        None => with_plain(said),
-    };
-    let said = match (before == encryption, encryption) {
-        (true, Encryption::Hybrid) => {
-            return Ok(already(format!(
-                "{full} requires the hybrid key exchange already."
-            )));
-        }
-        (true, Encryption::Any) => {
-            return Ok(already(format!(
-                "{full} takes either encryption protocol already."
-            )));
-        }
+    let already = before == encryption;
+    let said = match (already, encryption) {
+        (true, Encryption::Hybrid) => format!("{full} requires the hybrid key exchange already."),
+        (true, Encryption::Any) => format!("{full} takes either encryption protocol already."),
         (false, Encryption::Hybrid) => format!(
             "Set {full} on this machine to require the hybrid key exchange: its sessions are \
              encrypted with {} alone, and those of the other encryption protocol end. A client \
@@ -132,17 +101,49 @@ pub async fn set(
              client older than {FIRST_RELEASE} can reach it again."
         ),
     };
-    let next = match (older, runs()) {
-        (Some(older), _) => older,
+    let plain_notice = match encryption {
+        Encryption::Hybrid => plain_notice(&full, &plain_services),
+        Encryption::Any => None,
+    };
+    let next = match (older, already, runs) {
+        (Some(older), _, _) => Some(older),
+        (None, true, _) => None,
         // Of an agent that has not said yet what it serves, nothing is known but that it runs.
-        (None, true) => {
-            "The agent that runs on this machine takes it up within seconds.".to_owned()
+        (None, false, true) => {
+            Some("The agent that runs on this machine takes it up within seconds.".to_owned())
         }
-        (None, false) => {
-            "No agent runs on this machine. To serve it: zae-tunnel agent run".to_owned()
+        (None, false, false) => {
+            Some("No agent runs on this machine. To serve it: zae-tunnel agent run".to_owned())
         }
     };
-    Ok(format!("{}\n{next}", with_plain(said)))
+    let lines: Vec<_> = [Some(said), plain_notice, next]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(lines.join("\n"))
+}
+
+/// What a person who requires the hybrid key exchange is told of the tunnel's services with
+/// plain access, if it has any. A plain session has no tunnel layer, and so no encryption,
+/// whatever the tunnel requires: the agent serves one before it looks at the tunnel's
+/// encryption (`Server::serve`, in `crates/zae-tunnel-agent/src/server.rs`).
+fn plain_notice(full: &str, plain_services: &BTreeSet<ServiceName>) -> Option<String> {
+    if plain_services.is_empty() {
+        return None;
+    }
+    let names: Vec<_> = plain_services.iter().map(ServiceName::as_str).collect();
+    let off = names.iter().map(|name| {
+        format!(
+            "To turn it off for {name}: zae-tunnel service set {full} {name} --plain-access off"
+        )
+    });
+    let off: Vec<_> = off.collect();
+    Some(format!(
+        "A plain session has no encryption, whatever the tunnel requires, and plain access is \
+         on for {}: AWS can read and alter what a plain session carries there.\n{}",
+        names.join(", "),
+        off.join("\n"),
+    ))
 }
 
 /// What a person at the device is told of an `encryption.json` that cannot be read: removed,

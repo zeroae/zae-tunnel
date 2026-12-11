@@ -2066,7 +2066,6 @@ async fn set_encryption_hybrid_says_that_a_plain_session_has_no_encryption_where
             plain("echo, web", &["echo", "web"])
         )
     );
-    // Either encryption protocol is no requirement to qualify.
     assert_eq!(
         said(home.path(), &["set", "desk", "--encryption", "any"]).await,
         format!(
@@ -2075,6 +2074,25 @@ async fn set_encryption_hybrid_says_that_a_plain_session_has_no_encryption_where
              No agent runs on this machine. To serve it: zae-tunnel agent run\n"
         )
     );
+
+    // While an agent older than 0.2.0 runs, what it does not take up is said last.
+    let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
+    assert!(lock.is_some());
+    let status = json!({
+        "rate_cap": null,
+        "tunnels": [{"id": "id-of-desk", "broker": url, "name": "desk", "services": []}],
+        "listeners": [],
+    });
+    std::fs::write(home.path().join("agent-status.json"), status.to_string()).unwrap();
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let already = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let both = plain("echo, web", &["echo", "web"]);
+    assert_eq!(hybrid, format!("{set}{both}{OLDER_AGENT}"));
+    assert_eq!(
+        already,
+        format!("{full} requires the hybrid key exchange already.\n{both}{OLDER_AGENT}")
+    );
+    drop(lock);
 }
 
 /// What `set --encryption` says, after what it set, while an agent older than 0.2.0 runs.

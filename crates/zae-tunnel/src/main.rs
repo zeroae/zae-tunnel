@@ -53,7 +53,7 @@
 //!   name, and whether an agent runs here. Anywhere else it changes nothing, and gives the
 //!   command to run at the device. A plain session has no tunnel layer, and so no
 //!   encryption, whatever the tunnel requires: for `hybrid` it says so where a service of
-//!   the tunnel has plain access, with the command that turns it off (#325). `show` and
+//!   the tunnel has plain access, with the command that turns it off. `show` and
 //!   `agent status` give each tunnel's setting.
 //! - `zae-tunnel agent install` starts the agent now and whenever its person logs in,
 //!   and `zae-tunnel agent uninstall` stops it and removes all that `install` set.
