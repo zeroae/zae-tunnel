@@ -21,24 +21,26 @@ fn gateway(request: &Request) -> Option<&ApiGatewayV2httpRequestContext> {
     }
 }
 
+/// The longest subject that names a person, in bytes (spec #360, decision 6).
+const LONGEST_SUBJECT: usize = 255;
+
 /// A person whose access token API Gateway has verified.
 pub(crate) struct Caller {
     pub(crate) owner: Owner,
 }
 
 impl Caller {
-    /// The caller, from nothing that the caller sends. API Gateway has checked whom the
-    /// token is for, and not whom it was given to: it looks at that only in a token
-    /// that names no audience.
-    pub(crate) fn of(request: &Request, client_id: &str) -> Result<Caller, Refusal> {
+    /// The caller, from nothing that the caller sends. API Gateway has checked the
+    /// token's issuer, that it is for one of the broker's addresses and that it carries
+    /// the scope of one. Whom it was given to, and what for, is asked nowhere (spec #360,
+    /// decision 5): an issuer's access token need name neither. The owner is the one its
+    /// subject names, as release 0.1.0 named it.
+    pub(crate) fn of(request: &Request) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
-        let claim = |name| token.and_then(|token| token.claims.get(name));
-        let ours = claim("client_id").is_some_and(|id| id == client_id)
-            && claim("token_use").is_some_and(|access| access == "access");
-        let id = claim("sub").filter(|_| ours);
-        match id {
-            Some(id) if !id.is_empty() => Ok(Caller {
+        let subject = token.and_then(|token| token.claims.get("sub"));
+        match subject {
+            Some(id) if !id.is_empty() && id.len() <= LONGEST_SUBJECT => Ok(Caller {
                 owner: Owner::user(id),
             }),
             _ => Err(Refusal::SignInNeeded),
