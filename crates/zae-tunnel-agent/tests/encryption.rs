@@ -87,7 +87,7 @@ async fn a_tunnel_nobody_set_is_any_and_one_set_to_hybrid_reports_the_second_pro
     assert_eq!(told, [&hybrid, &any]);
     assert_eq!(
         hybrid.to_string(),
-        "requires the hybrid key exchange of every session, as its broker now knows"
+        "requires the hybrid key exchange of every session with the tunnel layer, as its broker now knows; a plain session has no encryption, whatever it requires"
     );
 }
 

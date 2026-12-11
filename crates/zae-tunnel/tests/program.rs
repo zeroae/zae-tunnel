@@ -2012,6 +2012,89 @@ async fn set_encryption_on_the_tunnel_s_device_changes_it_and_says_what_it_did()
     assert!(work.state().service_requests.is_empty());
 }
 
+/// A plain session has no tunnel layer, so no encryption, whatever the tunnel requires:
+/// `set --encryption hybrid` says so where a service of the tunnel has plain access, and
+/// gives the command that turns it off (#325).
+#[tokio::test]
+async fn set_encryption_hybrid_says_that_a_plain_session_has_no_encryption_where_a_service_has_plain_access()
+ {
+    let (work, home) = signed_in().await;
+    let url = &*work.url;
+    work.state().tunnels.push(listed("desk", "web", 8080));
+    registered_here(home.path(), "id-of-desk", "desk", url);
+    let full = format!("{url}/desk");
+    for arguments in [
+        &["service", "add", "desk", "web", "8080"][..],
+        &["service", "add", "desk", "echo", "9000"],
+        &["service", "set", "desk", "echo", "--plain-access", "on"],
+    ] {
+        said(home.path(), arguments).await;
+    }
+    let plain = |names: &str, each: &[&str]| {
+        let off: String = each
+            .iter()
+            .map(|name| {
+                format!(
+                    "To turn it off for {name}: zae-tunnel service set {full} {name} \
+                     --plain-access off\n"
+                )
+            })
+            .collect();
+        format!(
+            "A plain session has no encryption, whatever the tunnel requires, and plain access \
+             is on for {names}: AWS can read and alter what a plain session carries there.\n\
+             {off}"
+        )
+    };
+
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+
+    let (set, agent) = hybrid_said(&full)
+        .split_once("No agent runs")
+        .map(|(set, rest)| (set.to_owned(), format!("No agent runs{rest}")))
+        .unwrap();
+    assert_eq!(hybrid, format!("{set}{}{agent}", plain("echo", &["echo"])));
+    said(
+        home.path(),
+        &["service", "set", "desk", "web", "--plain-access", "on"],
+    )
+    .await;
+    assert_eq!(
+        said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await,
+        format!(
+            "{full} requires the hybrid key exchange already.\n{}",
+            plain("echo, web", &["echo", "web"])
+        )
+    );
+    assert_eq!(
+        said(home.path(), &["set", "desk", "--encryption", "any"]).await,
+        format!(
+            "Set {full} on this machine to take a session of either encryption protocol: a \
+             client older than 0.2.0 can reach it again.\n\
+             No agent runs on this machine. To serve it: zae-tunnel agent run\n"
+        )
+    );
+
+    // While an agent older than 0.2.0 runs, what it does not take up is said last.
+    let lock = Lock::take(&home.path().join("agent.lock")).unwrap();
+    assert!(lock.is_some());
+    let status = json!({
+        "rate_cap": null,
+        "tunnels": [{"id": "id-of-desk", "broker": url, "name": "desk", "services": []}],
+        "listeners": [],
+    });
+    std::fs::write(home.path().join("agent-status.json"), status.to_string()).unwrap();
+    let hybrid = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let already = said(home.path(), &["set", "desk", "--encryption", "hybrid"]).await;
+    let both = plain("echo, web", &["echo", "web"]);
+    assert_eq!(hybrid, format!("{set}{both}{OLDER_AGENT}"));
+    assert_eq!(
+        already,
+        format!("{full} requires the hybrid key exchange already.\n{both}{OLDER_AGENT}")
+    );
+    drop(lock);
+}
+
 /// What `set --encryption` says, after what it set, while an agent older than 0.2.0 runs.
 const OLDER_AGENT: &str = "The agent that runs on this machine is older than 0.2.0, and does not \
      take it up: until an agent of this release runs in its place, the tunnel's sessions have \

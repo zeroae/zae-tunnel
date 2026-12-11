@@ -248,7 +248,7 @@ zae-tunnel agent set --rate-cap off
 
 ## The hybrid key exchange
 
-A person at a tunnel's device can require the **hybrid key exchange** of every session to it, at the device alone:
+A person at a tunnel's device can require the **hybrid key exchange** of every session to it with the tunnel layer, at the device alone:
 
 ```sh
 zae-tunnel set desk --encryption hybrid
@@ -262,6 +262,8 @@ zae-tunnel set desk --encryption any
 A client older than 0.2.0 has no hybrid key exchange, and can no longer reach a tunnel set to `hybrid`: the broker refuses it before a session starts, with `protocol_unsupported`. `--encryption any` lets it in again while you update it. A client of this release says which encryption protocol each session uses, as [Connect to services](#connect-to-services) shows. The command says so, with the tunnel's full name and whether an agent runs on the machine. On a machine where the tunnel is not registered it changes nothing, and gives the command to run at the device.
 
 An agent older than 0.2.0 has the first encryption protocol alone, and takes no notice of the setting: a tunnel it serves takes a session of the first protocol whatever is set, until an agent of this release runs in its place. `set` says so where such an agent runs. A `zae-tunnel` older than 0.2.0 that changes the tunnel's services, on a device that went back to one for a while, leaves the setting as it was, and an agent of this release serves by it again.
+
+**A plain session has no encryption, whatever the tunnel requires.** It has no tunnel layer, so what it carries to a service with [plain access](#plain-access) has no encryption, hybrid or other, on a tunnel set to `hybrid` too. `set --encryption hybrid` says so, where a service of the tunnel has plain access, and gives the command that turns it off.
 
 `zae-tunnel show desk` on the device and `zae-tunnel agent status` give each tunnel's setting. A list of services that cannot be read, or a setting that cannot, as after an edit by hand, is not written over: the agent says so, with the file's name, and serves as the last list and setting it could read said. The command that would change either says so too, and changes nothing. An agent that has read none yet serves nothing and requires the hybrid key exchange.
 

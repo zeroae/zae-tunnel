@@ -107,7 +107,7 @@ The way a session with the tunnel layer is encrypted between the client and the 
 _Avoid_: protocol (alone), transport protocol, data protocol, cipher suite, pattern
 
 **Hybrid key exchange**:
-A key exchange that joins one of today's methods with a post-quantum one, so that a session's keys hold while either does. `hybrid`, as a value of `zae-tunnel set --encryption`, is this term: a tunnel set to it takes no session without it. Elsewhere always in full: "hybrid" alone is AWS's word for how a device becomes a managed node.
+A key exchange that joins one of today's methods with a post-quantum one, so that a session's keys hold while either does. `hybrid`, as a value of `zae-tunnel set --encryption`, is this term: a tunnel set to it takes no session with the tunnel layer without it. A plain session has no encryption, whatever the tunnel requires. Elsewhere always in full: "hybrid" alone is AWS's word for how a device becomes a managed node.
 _Avoid_: hybrid (alone), PQ, quantum-safe, quantum-proof
 
 **Plain session**:
