@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
-use zae_tunnel_broker::{Issuer, OutsideIssuer, SignIn};
+use zae_tunnel_broker::{Issuer, LONGEST_SUBJECT, OutsideIssuer, SignIn};
 
 /// An event as API Gateway's HTTP API sends it, in the format 2.0, with the claims of
 /// the access token it verified.
@@ -135,4 +135,10 @@ pub fn outside_event(subject: Option<&str>, method: &str, path: &str, body: &str
     }
     event["requestContext"]["authorizer"]["jwt"] = json!({"claims": claims, "scopes": ["tunnels"]});
     event
+}
+
+/// A subject of exactly `LONGEST_SUBJECT` bytes, most of them in characters of two.
+pub fn longest_subject() -> String {
+    let wide = "é".repeat(LONGEST_SUBJECT / 2);
+    format!("{wide}{}", "a".repeat(LONGEST_SUBJECT % 2))
 }

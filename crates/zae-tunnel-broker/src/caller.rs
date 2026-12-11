@@ -23,7 +23,7 @@ fn gateway(request: &Request) -> Option<&ApiGatewayV2httpRequestContext> {
 }
 
 /// The longest subject that names a person, in bytes (spec #360, decision 6).
-const LONGEST_SUBJECT: usize = 255;
+pub const LONGEST_SUBJECT: usize = 255;
 
 /// The claim that names a person, unless the deployment names another for an issuer
 /// outside it (spec #360, decision 6). The construct's own pool has no setting for it.

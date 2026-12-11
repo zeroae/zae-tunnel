@@ -18,11 +18,11 @@ use aws_smithy_async::time::TimeSource;
 use emulator::{Answer, Deployment};
 use faults::{Fault, SECRET};
 use futures_util::future::join_all;
-use gateway::event;
+use gateway::{event, longest_subject};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
-use zae_tunnel_broker::HEARD_WITHIN;
+use zae_tunnel_broker::{HEARD_WITHIN, LONGEST_SUBJECT};
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -826,8 +826,8 @@ async fn a_call_with_no_persons_verified_token_is_not_served() {
         claims(json!({"sub": ""})),
         claims(json!({"sub": "", "token_use": "access", "client_id": "the-client"})),
         // Longer than a subject may be (spec #360, decision 6).
-        claims(json!({"sub": "a".repeat(256)})),
-        claims(json!({"sub": "é".repeat(128)})),
+        claims(json!({"sub": "a".repeat(LONGEST_SUBJECT + 1)})),
+        claims(json!({"sub": "é".repeat(LONGEST_SUBJECT / 2 + 1)})),
         // An agent's, when its route comes to be.
         json!({"iam": {"userId": format!("AROAEXAMPLE:{ALICE}"), "accountId": "111122223333"}}),
         json!({"lambda": {"sub": ALICE}}),
@@ -906,8 +906,8 @@ async fn a_token_that_names_no_client_and_no_use_is_its_subjects() {
 #[tokio::test]
 async fn a_subject_of_255_bytes_is_a_person() {
     let deployment = Deployment::new().await;
-    let longest = format!("{}a", "é".repeat(127));
-    assert_eq!(longest.len(), 255);
+    let longest = longest_subject();
+    assert_eq!(longest.len(), LONGEST_SUBJECT);
 
     let answer = deployment.ask(&longest, "home").await;
 

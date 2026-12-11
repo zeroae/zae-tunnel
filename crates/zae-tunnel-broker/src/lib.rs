@@ -572,6 +572,7 @@ use std::{num::NonZeroU32, time::Duration};
 use answer::{Refusal, json};
 use asked::AskedOfTunnels;
 use aws_types::SdkConfig;
+pub use caller::LONGEST_SUBJECT;
 use caller::{Caller, Node};
 use grant_keys::GrantKeys;
 use lambda_http::{

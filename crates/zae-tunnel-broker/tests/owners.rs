@@ -15,9 +15,9 @@ use std::{
 use aws_sdk_dynamodb::types::AttributeValue;
 use emulator::{Answer, Deployment};
 use faults::{Fault, SECRET};
-use gateway::{outside, outside_event};
+use gateway::{longest_subject, outside, outside_event};
 use serde_json::{Value, json};
-use zae_tunnel_broker::OutsideIssuer;
+use zae_tunnel_broker::{LONGEST_SUBJECT, OutsideIssuer};
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -189,8 +189,8 @@ async fn with_another_claim_named_the_owner_is_named_from_it_and_the_digest_hold
 #[tokio::test]
 async fn at_an_outside_issuer_a_subject_that_names_nobody_signs_nobody_in() {
     let deployment = at_outside().await;
-    let longer = "a".repeat(256);
-    let wider = "é".repeat(128);
+    let longer = "a".repeat(LONGEST_SUBJECT + 1);
+    let wider = "é".repeat(LONGEST_SUBJECT / 2 + 1);
     for subject in [None, Some(""), Some(longer.as_str()), Some(wider.as_str())] {
         let body = json!({"name": "home"});
         let answer = call(&deployment, subject, "POST", "/tunnels", &body).await;
@@ -202,8 +202,8 @@ async fn at_an_outside_issuer_a_subject_that_names_nobody_signs_nobody_in() {
     }
     assert_eq!(deployment.activations().await.len(), 0);
 
-    let longest = format!("{}a", "é".repeat(127));
-    assert_eq!(longest.len(), 255);
+    let longest = longest_subject();
+    assert_eq!(longest.len(), LONGEST_SUBJECT);
     let body = json!({"name": "home"});
     let answer = call(&deployment, Some(&longest), "POST", "/tunnels", &body).await;
     assert_eq!(answer.status, 201, "{answer:?}");
@@ -248,8 +248,8 @@ async fn with_no_claim_named_every_owner_is_named_as_the_first_release_named_the
 #[tokio::test]
 async fn with_another_claim_named_a_token_whose_claim_names_nobody_signs_nobody_in() {
     let deployment = naming("oid").await;
-    let longer = "a".repeat(256);
-    let wider = "é".repeat(128);
+    let longer = "a".repeat(LONGEST_SUBJECT + 1);
+    let wider = "é".repeat(LONGEST_SUBJECT / 2 + 1);
     for subject in [None, Some(""), Some(longer.as_str()), Some(wider.as_str())] {
         let mut claims = vec![("sub", ALICE)];
         claims.extend(subject.map(|subject| ("oid", subject)));
@@ -264,7 +264,7 @@ async fn with_another_claim_named_a_token_whose_claim_names_nobody_signs_nobody_
     assert_eq!(deployment.activations().await.len(), 0);
     assert_eq!(deployment.items(ALICE_AT_OUTSIDE).await, []);
 
-    let longest = format!("{}a", "é".repeat(127));
+    let longest = longest_subject();
     let claims = [("oid", longest.as_str())];
     let body = json!({"name": "home"});
     let answer = call_with(&deployment, &claims, "POST", "/tunnels", &body).await;
