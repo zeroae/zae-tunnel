@@ -117,13 +117,20 @@ test("the construct reference names each function of BrokerIssuer under issuer, 
       `issuer has no heading for BrokerIssuer.${name}`,
     );
   }
-  const ownPool = section(page, "#### `BrokerIssuer.ownPool`");
-  const options = properties(source, "OwnPoolOptions");
-  assert.ok(options.length > 0);
-  for (const { name } of options) {
-    assert.ok(
-      ownPool.split("\n").includes(`**\`${name}\`**`),
-      `BrokerIssuer.ownPool names no ${name}`,
-    );
+  // #363: and the settings of each that has them, by their interface.
+  for (const [name, options] of [
+    ["ownPool", "OwnPoolOptions"],
+    ["at", "IssuerAtOptions"],
+  ]) {
+    assert.ok(functions.includes(name), `BrokerIssuer has no ${name}`);
+    const described = section(page, `#### \`BrokerIssuer.${name}\``);
+    const declared = properties(source, options);
+    assert.ok(declared.length > 0, options);
+    for (const { name: option } of declared) {
+      assert.ok(
+        described.split("\n").includes(`**\`${option}\`**`),
+        `BrokerIssuer.${name} names no ${option}`,
+      );
+    }
   }
 });

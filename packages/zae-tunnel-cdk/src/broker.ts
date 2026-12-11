@@ -62,8 +62,47 @@ export interface OwnPoolOptions {
   readonly signInLife?: Duration;
 }
 
+/** Settings of an issuer outside the deployment. All are optional. */
+export interface IssuerAtOptions {
+  /**
+   * The scope that a token needs to call the broker, the same at each of its addresses.
+   * The issuer gives it, and API Gateway requires it of every call that takes a token.
+   *
+   * @default "tunnels"
+   */
+  readonly scope?: string;
+
+  /**
+   * Scopes that a client is told to ask for too, such as `offline_access` where the
+   * issuer gives a refresh token only with it. No call needs them.
+   *
+   * @default - none
+   */
+  readonly otherScopes?: string[];
+
+  /**
+   * The client id of a registration made at the issuer beforehand for zae-tunnel's
+   * clients. The discovery document publishes it, and a client signs in with it.
+   *
+   * @default - none: each client signs in with a client document of its own, where the
+   * issuer takes one
+   */
+  readonly clientId?: string;
+}
+
+/** An issuer outside the deployment, as a broker takes it. */
+interface Outside {
+  readonly url: string;
+  readonly scope: string;
+  readonly otherScopes: string[];
+  readonly clientId?: string;
+}
+
+/** What a `BrokerIssuer` that a function of the class made stands for. */
+type Made = { ownPool: OwnPoolOptions } | { at: Outside };
+
 /** What each `BrokerIssuer` that a function of the class made stands for. */
-const issuers = new WeakMap<BrokerIssuer, { ownPool: OwnPoolOptions }>();
+const issuers = new WeakMap<BrokerIssuer, Made>();
 
 /**
  * The issuer whose tokens a broker takes, made by a function of this class and by
@@ -80,13 +119,53 @@ export class BrokerIssuer {
     return issuer;
   }
 
+  /**
+   * An issuer outside the deployment, by its URL, written exactly as its tokens name it
+   * in `iss`: such as the `url` of an `Issuer` construct. API Gateway reads its OpenID
+   * configuration as the broker is deployed, so it answers first. The broker holds
+   * nothing else of it, and the deployment has no user pool.
+   */
+  public static at(url: string, options: IssuerAtOptions = {}): BrokerIssuer {
+    const scope = options.scope ?? "tunnels";
+    const otherScopes = [...(options.otherScopes ?? [])];
+    issuerUrl(url);
+    if (!isScope(scope)) {
+      throw new Error(
+        `scope takes a scope as RFC 6749 writes one, not ${JSON.stringify(scope)}`,
+      );
+    }
+    for (const other of otherScopes) {
+      if (!isScope(other)) {
+        throw new Error(
+          `otherScopes takes scopes as RFC 6749 writes them, not ${JSON.stringify(other)}`,
+        );
+      }
+    }
+    const given = new Set<string>();
+    for (const each of [scope, ...otherScopes]) {
+      if (given.has(each)) {
+        throw new Error(`the scope ${JSON.stringify(each)} is given twice`);
+      }
+      given.add(each);
+    }
+    if (options.clientId === "") {
+      throw new Error("clientId takes a client id, not an empty one");
+    }
+    const issuer = new BrokerIssuer();
+    issuers.set(issuer, {
+      at: { url, scope, otherScopes, clientId: options.clientId },
+    });
+    return issuer;
+  }
+
   private constructor() {}
 }
 
 /** Settings of a broker. All are optional. */
 export interface BrokerProps {
   /**
-   * The issuer whose tokens the broker takes: `BrokerIssuer.ownPool(...)`.
+   * The issuer whose tokens the broker takes: `BrokerIssuer.ownPool(...)`, or
+   * `BrokerIssuer.at(url, ...)` for one outside the deployment.
    *
    * @default - the construct's own user pool: `BrokerIssuer.ownPool()`, with
    * `signInLife` and `pageRedirects` of these settings
@@ -210,6 +289,14 @@ export interface BrokerProps {
   readonly lowestAgentVersion?: string;
 
   /**
+   * The lowest version of zae-tunnel whose clients the deployment takes, as `0.2.0`.
+   * The discovery document says it to a client, which says that a newer one is needed.
+   *
+   * @default - none
+   */
+  readonly lowestClientVersion?: string;
+
+  /**
    * Whether the deployment is meant to be thrown away.
    *
    * By default the table, the signing key and the user pool stay when the stack is
@@ -231,6 +318,13 @@ const DEPLOYMENT_TAG = "zae-tunnel-deployment";
  * when the broker stops serving an older agent.
  */
 const LOWEST_AGENT_VERSION = "0.1.0";
+
+/**
+ * The same at an issuer outside the deployment: the first release whose agent reads a
+ * broker's addresses at the standard path, which release 0.1.x's does not (spec #360,
+ * decision 44). An older one says that a newer one is needed, and runs on.
+ */
+const OUTSIDE_ISSUER_AGENT_VERSION = "0.2.0";
 
 /** The path of an agent's report. */
 const REPORT = "/report";
@@ -292,13 +386,12 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(
-      name,
-      addresses,
-      ownPool(props),
-      keep,
-      removalPolicy,
-    );
+    const issuer = issuerOf(props);
+    // What API Gateway checks of a token, and what the Lambda is told of the issuer.
+    const tokens =
+      "ownPool" in issuer
+        ? this.signIn(name, addresses, issuer.ownPool, keep, removalPolicy)
+        : outside(issuer.at, addresses);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -498,12 +591,7 @@ export class Broker extends Construct {
         ZAE_TUNNEL_BUILD: createHash("sha256")
           .update(readFileSync(program))
           .digest("hex"),
-        ZAE_TUNNEL_ISSUER: signIn.issuer,
-        ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
-        ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
-        ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
-        ZAE_TUNNEL_SCOPE: signIn.scope,
-        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
+        ...tokens.told,
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -514,7 +602,19 @@ export class Broker extends Construct {
           resource: "assumed-role",
           resourceName: `${nodeRole.roleName}/`,
         }),
-        ZAE_TUNNEL_LOWEST_AGENT_VERSION: agentVersion(props.lowestAgentVersion),
+        ZAE_TUNNEL_LOWEST_AGENT_VERSION: version(
+          "lowestAgentVersion",
+          props.lowestAgentVersion ?? tokens.lowestAgentVersion,
+        ),
+        // Only where the operator set a floor.
+        ...(props.lowestClientVersion === undefined
+          ? {}
+          : {
+              ZAE_TUNNEL_LOWEST_CLIENT_VERSION: version(
+                "lowestClientVersion",
+                props.lowestClientVersion,
+              ),
+            }),
         ZAE_TUNNEL_CODE_MINUTES: minutes(
           "registrationCodeLife",
           props.registrationCodeLife ?? Duration.minutes(10),
@@ -553,16 +653,13 @@ export class Broker extends Construct {
     // Every path needs a person's token except the ones added below.
     const api: apigateway.HttpApi = new apigateway.HttpApi(this, "Api", {
       apiName: name,
-      defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", signIn.issuer, {
+      defaultAuthorizer: new HttpJwtAuthorizer("Authorizer", tokens.issuer, {
         authorizerName: name,
         // Only the broker's own addresses. With a client's id here, API Gateway
         // would take a token that names no audience.
         jwtAudience: addresses,
       }),
-      // One of them will do.
-      defaultAuthorizationScopes: addresses.map(
-        (address) => `${address}/${signIn.scope}`,
-      ),
+      defaultAuthorizationScopes: tokens.scopes,
       corsPreflight: origins.length
         ? {
             allowOrigins: origins,
@@ -638,7 +735,7 @@ export class Broker extends Construct {
     pool: OwnPoolOptions,
     keep: boolean,
     removalPolicy: RemovalPolicy,
-  ) {
+  ): Tokens {
     const userPool = new cognito.UserPool(this, "UserPool", {
       userPoolName: name,
       selfSignUpEnabled: false,
@@ -719,9 +816,17 @@ export class Broker extends Construct {
     branding.node.addDependency(domain);
     return {
       issuer: userPool.userPoolProviderUrl,
-      address: domain.baseUrl(),
-      clientId: client.userPoolClientId,
-      scope: brokerScope.scopeName,
+      // One of them will do.
+      scopes: addresses.map((address) => `${address}/${brokerScope.scopeName}`),
+      told: {
+        ZAE_TUNNEL_ISSUER: userPool.userPoolProviderUrl,
+        ZAE_TUNNEL_SIGN_IN_ADDRESS: domain.baseUrl(),
+        ZAE_TUNNEL_CLIENT_ID: client.userPoolClientId,
+        ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
+        ZAE_TUNNEL_SCOPE: brokerScope.scopeName,
+        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
+      },
+      lowestAgentVersion: LOWEST_AGENT_VERSION,
     };
   }
 }
@@ -765,10 +870,18 @@ class Roles {
   }
 }
 
-/** The settings of the construct's own pool, wherever they are given. */
-function ownPool(props: BrokerProps): OwnPoolOptions {
+/**
+ * The issuer the broker takes: the construct's own pool, with its settings wherever
+ * they are given, or one outside the deployment.
+ */
+function issuerOf(props: BrokerProps): Made {
   if (props.issuer === undefined) {
-    return { pageRedirects: props.pageRedirects, signInLife: props.signInLife };
+    return {
+      ownPool: {
+        pageRedirects: props.pageRedirects,
+        signInLife: props.signInLife,
+      },
+    };
   }
   // A caller with no types can give anything, a copy of a made one included. A map
   // with weak keys answers nothing for a value that is no object.
@@ -781,13 +894,78 @@ function ownPool(props: BrokerProps): OwnPoolOptions {
   // Even where the values agree: one setting holds one issuer's, and a name beside it
   // would be read as a second.
   for (const member of ["signInLife", "pageRedirects"] as const) {
-    if (props[member] !== undefined) {
-      throw new Error(
-        `${member} is a setting of the construct's own pool, and issuer is given: move it into BrokerIssuer.ownPool({ ${member} })`,
-      );
-    }
+    if (props[member] === undefined) continue;
+    throw new Error(
+      "ownPool" in issuer
+        ? `${member} is a setting of the construct's own pool, and issuer is given: move it into BrokerIssuer.ownPool({ ${member} })`
+        : `${member} is a setting of the construct's own pool, and has no meaning at an issuer outside the deployment: leave it out`,
+    );
   }
-  return issuer.ownPool;
+  return issuer;
+}
+
+/** What API Gateway checks of a token, and what the Lambda is told of an issuer. */
+interface Tokens {
+  /** The issuer, as a token names it. */
+  readonly issuer: string;
+  /** The scopes, one of which a call needs. */
+  readonly scopes: string[];
+  /** The Lambda's settings of the issuer. */
+  readonly told: Record<string, string>;
+  /** The lowest version of the agent that the deployment accepts by default. */
+  readonly lowestAgentVersion: string;
+}
+
+/** An issuer outside the deployment: the broker holds nothing else of it. */
+function outside(at: Outside, addresses: string[]): Tokens {
+  return {
+    issuer: at.url,
+    scopes: [at.scope],
+    told: {
+      ZAE_TUNNEL_ISSUER_AT: at.url,
+      ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
+      ZAE_TUNNEL_SCOPE: at.scope,
+      ...(at.otherScopes.length
+        ? { ZAE_TUNNEL_OTHER_SCOPES: at.otherScopes.join(" ") }
+        : {}),
+      ...(at.clientId === undefined
+        ? {}
+        : { ZAE_TUNNEL_CLIENT_ID: at.clientId }),
+    },
+    lowestAgentVersion: OUTSIDE_ISSUER_AGENT_VERSION,
+  };
+}
+
+/**
+ * An issuer's URL, as a token names it: `https`, with no user, password, query or
+ * fragment. It is compared as it is written, so it is taken as it is. One that is not
+ * known before the deploy, such as an `Issuer` construct's, the broker checks as it
+ * starts.
+ */
+function issuerUrl(url: string): string {
+  if (Token.isUnresolved(url)) return url;
+  const parsed = URL.canParse(url) ? new URL(url) : undefined;
+  if (
+    parsed?.protocol !== "https:" ||
+    parsed.hostname === "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    url.includes("?") ||
+    url.includes("#")
+  ) {
+    throw new Error(
+      `BrokerIssuer.at takes an https URL with no user, password, query or fragment, not ${JSON.stringify(url)}`,
+    );
+  }
+  return url;
+}
+
+/**
+ * Whether it is a scope as RFC 6749 writes one, section 3.3: printable ASCII but for
+ * the space, `"` and `\`. The Lambda is told the scopes with spaces between them.
+ */
+function isScope(scope: string): boolean {
+  return /^[\x21\x23-\x5B\x5D-\x7E]+$/.test(scope);
 }
 
 /** The deployment's id, which the construct's own id gives. */
@@ -860,11 +1038,14 @@ function limit(setting: string, limit: number, most: number): string {
   return String(limit);
 }
 
-function agentVersion(version = LOWEST_AGENT_VERSION): string {
-  // As Semantic Versioning has it, which is how an agent reads it.
+function version(
+  setting: "lowestAgentVersion" | "lowestClientVersion",
+  version: string,
+): string {
+  // As Semantic Versioning has it, which is how an agent or a client reads it.
   if (!/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(version)) {
     throw new Error(
-      `lowestAgentVersion takes a version of zae-tunnel, such as 0.1.0, not "${version}"`,
+      `${setting} takes a version of zae-tunnel, such as 0.1.0, not "${version}"`,
     );
   }
   return version;
