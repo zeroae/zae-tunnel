@@ -39,7 +39,7 @@ One broker with everything it runs on, in one AWS account and region, under an i
 _Avoid_: stack, installation, environment, instance
 
 **Sign-in**:
-A person proving to a broker who they are, and what their machine keeps of it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them.
+A person proving to a broker who they are, and what their machine keeps of it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them. What an issuer's page keeps in one browser, so that it does not ask again, is the browser's sign-in: it is the issuer's, and no part of a sign-in.
 _Avoid_: login (but in those commands), authentication, session
 
 **Sign-in provider**:
