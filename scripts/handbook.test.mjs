@@ -1243,7 +1243,8 @@ test("the architecture page says that the commit of snow Trail of Bits reviewed 
   const core = read("crates/zae-tunnel-core/Cargo.toml");
   assert.match(core, /^snow = \{ version = "=0\.10\.3"/m);
   for (const claim of [
-    /\(`009411d`\), of version 0\.9\.0, 91 commits before the 0\.10\.3 that the core takes/,
+    /\(`009411d`\), which its `Cargo\.toml` calls 0\.9\.0: it is 24 commits after the release of 0\.9\.0, and 91 commits before the 0\.10\.3 that the core takes/,
+    /those commits change the handshake's state and the resolvers, and fix the advisory RUSTSEC-2026-0626/,
     /The README published with 0\.10\.3 still says that the library "has not received any formal audit"/,
     /cited the review, and took that line out, only after 0\.10\.3/,
   ]) {
