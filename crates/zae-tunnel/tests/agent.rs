@@ -8,6 +8,9 @@ mod replay;
 #[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
+// The ports the tests take for listeners.
+mod ports;
+
 // The agent at the other end of a saved listener's session.
 #[allow(dead_code)]
 #[path = "joined/ends.rs"]
@@ -21,6 +24,7 @@ use std::{
 };
 
 use ends::Ends;
+use ports::free_port;
 use replay::{Aws, code, code_at};
 use serde_json::json;
 use stand_in::{Deployment, get, sign_in_at, sign_out_at};
@@ -2473,10 +2477,21 @@ async fn two_registrations_of_one_name_here_are_each_named_by_the_start_of_its_i
     assert!(!services("id-of-mine").unwrap().contains("8080"));
 }
 
-/// A port of this machine that nothing listens at now.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+/// The port a test takes for a listener is none that the system gives a socket that asks
+/// for any port, and none that another test of the run was given: so a port that a test's
+/// agent closed is given to nobody else while the test expects it closed (#324).
+#[test]
+fn a_port_for_a_listener_is_none_the_system_hands_out_and_none_given_twice() {
+    let any = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let handed = any.local_addr().unwrap().port();
+    let ports: Vec<u16> = (0..200).map(|_| free_port()).collect();
+
+    let given: std::collections::BTreeSet<_> = ports.iter().collect();
+    assert_eq!(given.len(), ports.len(), "a port given twice: {ports:?}");
+    let first = ports::FIRST_HANDED_OUT;
+    assert!(ports.iter().all(|it| *it < first), "{ports:?}");
+    // What this system gives a socket that asks for any port is above them.
+    assert!(handed >= first, "{handed}");
 }
 
 /// What the echo service sends back of a line, through a port.

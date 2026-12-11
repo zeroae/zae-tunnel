@@ -4,6 +4,9 @@
 #[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
+// The ports the tests take for listeners.
+mod ports;
+
 // The agent at the other end of a session.
 #[allow(dead_code)]
 #[path = "joined/ends.rs"]
@@ -12,6 +15,7 @@ mod ends;
 use std::{net::SocketAddr, path::Path, process::Stdio, time::Duration};
 
 use ends::Ends;
+use ports::free_port;
 use serde_json::json;
 use stand_in::{Deployment, Page, files, get, merge, sign_in_at, sign_out_at};
 use tempfile::TempDir;
@@ -2962,12 +2966,6 @@ async fn connect_runs_until_it_is_stopped_and_then_closes_every_port() {
     let terminated = json!({"session": "session-1"});
     assert_eq!(ends.state().terminated, [terminated]);
     assert!(ends.state().service_at().is_empty());
-}
-
-/// A port of this machine that nothing listens at now.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 /// What `agent status` says, in a home where nothing is installed.
