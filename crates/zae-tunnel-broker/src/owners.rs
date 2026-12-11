@@ -53,7 +53,7 @@ impl Owners {
             .item("pk", text(TunnelRecord::partition(&caller.owner)))
             .item("sk", text(KEY))
             .item("issuer", text(&named.issuer))
-            .item("claim", text(named.claim))
+            .item("claim", text(&named.claim))
             .item("subject", text(&named.subject))
             .item("kept", text(KEPT))
             .condition_expression("attribute_not_exists(pk)")

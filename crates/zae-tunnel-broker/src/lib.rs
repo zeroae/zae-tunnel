@@ -628,6 +628,10 @@ pub struct OutsideIssuer {
     /// The client id of a registration that the operator made at the issuer beforehand
     /// for zae-tunnel's clients, where there is one.
     pub client_id: Option<String>,
+    /// The claim of an access token that holds the subject, where it is not `sub`, as
+    /// Entra's `oid` is. The broker alone reads it, and no document says it (spec #360,
+    /// decision 6).
+    pub subject_claim: Option<String>,
 }
 
 /// The one issuer whose tokens the broker takes: the deployment's own user pool, or an
@@ -645,8 +649,8 @@ impl Issuer {
     /// An issuer outside the deployment, as the construct takes one (spec #360,
     /// decision 43): its URL `https`, with no user, password, query or fragment, and
     /// taken as it is written, since a token's `iss` is compared so; each scope as RFC
-    /// 6749 writes one, and none given twice; and a client id, where there is one, that
-    /// is not empty.
+    /// 6749 writes one, and none given twice; and a client id and a claim's name, where
+    /// there is one, that are not empty.
     pub fn at(issuer: OutsideIssuer) -> Result<Issuer, String> {
         let url = url::Url::parse(&issuer.issuer).ok().filter(|url| {
             url.scheme() == "https"
@@ -680,6 +684,9 @@ impl Issuer {
         }
         if issuer.client_id.as_deref() == Some("") {
             return Err("client_id takes a client id, not an empty one".into());
+        }
+        if issuer.subject_claim.as_deref() == Some("") {
+            return Err("subject_claim takes a claim's name, not an empty one".into());
         }
         Ok(Issuer(Kind::Outside(issuer)))
     }
