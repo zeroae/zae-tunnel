@@ -4,9 +4,10 @@ use lambda_http::{
     Request, RequestExt, aws_lambda_events::apigw::ApiGatewayV2httpRequestContext,
     request::RequestContext::ApiGatewayV2,
 };
+use sha2::{Digest, Sha256};
 use zae_tunnel_types::Owner;
 
-use crate::answer::Refusal;
+use crate::{SignIn, answer::Refusal};
 
 /// The URL the broker was asked at, as API Gateway says and no header does.
 pub(crate) fn address(request: &Request) -> Option<String> {
@@ -30,11 +31,34 @@ impl Caller {
     /// The caller, from nothing that the caller sends. API Gateway has checked whom the
     /// token is for, and not whom it was given to: it looks at that only in a token
     /// that names no audience.
-    pub(crate) fn of(request: &Request, client_id: &str) -> Result<Caller, Refusal> {
+    pub(crate) fn of(request: &Request, sign_in: &SignIn) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let token = context.authorizer.as_ref().and_then(|a| a.jwt.as_ref());
         let claim = |name| token.and_then(|token| token.claims.get(name));
-        let ours = claim("client_id").is_some_and(|id| id == client_id)
+        if sign_in.outside {
+            // PROTOTYPE (issue #352): an owner is one subject of one issuer, and the
+            // token's client is nobody's business here (issues #291 and #335). The name
+            // is a digest, in a form no name of release 0.1.0 has.
+            return match claim("sub") {
+                Some(subject) if !subject.is_empty() && subject.len() <= 255 => {
+                    let mut named = Sha256::new();
+                    for part in [sign_in.issuer.as_str(), "sub", subject.as_str()] {
+                        named.update((part.len() as u64).to_be_bytes());
+                        named.update(part.as_bytes());
+                    }
+                    let digest: String = named
+                        .finalize()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect();
+                    Ok(Caller {
+                        owner: Owner::user(&format!("sha256.{digest}")),
+                    })
+                }
+                _ => Err(Refusal::SignInNeeded),
+            };
+        }
+        let ours = claim("client_id").is_some_and(|id| *id == sign_in.client_id)
             && claim("token_use").is_some_and(|access| access == "access");
         let id = claim("sub").filter(|_| ours);
         match id {

@@ -171,6 +171,15 @@ export interface BrokerProps {
    * @default false
    */
   readonly disposable?: boolean;
+
+  /**
+   * PROTOTYPE (issue #352): the address of an issuer outside the deployment, written
+   * as its tokens name it. With it the construct makes no user pool, and the broker
+   * takes that issuer's tokens for its own addresses and the scope `tunnels`.
+   *
+   * @default - the construct's own user pool
+   */
+  readonly issuer?: string;
 }
 
 /** The tag that says which deployment a thing belongs to, with its id as the value. */
@@ -242,7 +251,11 @@ export class Broker extends Construct {
       Lazy.string({ produce: () => api.apiEndpoint }),
       ...domains.map(({ domainName }) => address(domainName)),
     ];
-    const signIn = this.signIn(name, addresses, props, keep, removalPolicy);
+    const outside = props.issuer !== undefined;
+    const signIn =
+      props.issuer !== undefined
+        ? { issuer: props.issuer, address: "", clientId: "", scope: "tunnels" }
+        : this.signIn(name, addresses, props, keep, removalPolicy);
     const table = new dynamodb.Table(this, "Table", {
       tableName: name,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -443,11 +456,15 @@ export class Broker extends Construct {
           .update(readFileSync(program))
           .digest("hex"),
         ZAE_TUNNEL_ISSUER: signIn.issuer,
-        ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
-        ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+        ...(outside
+          ? { ZAE_TUNNEL_OUTSIDE_ISSUER: "1" }
+          : {
+              ZAE_TUNNEL_SIGN_IN_ADDRESS: signIn.address,
+              ZAE_TUNNEL_CLIENT_ID: signIn.clientId,
+              ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
+            }),
         ZAE_TUNNEL_ADDRESSES: addresses.join(" "),
         ZAE_TUNNEL_SCOPE: signIn.scope,
-        ZAE_TUNNEL_SIGNED_OUT: SIGNED_OUT.join(" "),
         ZAE_TUNNEL_DEPLOYMENT: deployment,
         ZAE_TUNNEL_TABLE: table.tableName,
         ZAE_TUNNEL_NODE_ROLE: nodeRole.roleName,
@@ -504,9 +521,9 @@ export class Broker extends Construct {
         jwtAudience: addresses,
       }),
       // One of them will do.
-      defaultAuthorizationScopes: addresses.map(
-        (address) => `${address}/${signIn.scope}`,
-      ),
+      defaultAuthorizationScopes: outside
+        ? [signIn.scope]
+        : addresses.map((address) => `${address}/${signIn.scope}`),
       corsPreflight: origins.length
         ? {
             allowOrigins: origins,
@@ -530,7 +547,11 @@ export class Broker extends Construct {
       integration,
     });
     // The metadata document, and the keys that an agent checks grants with.
-    for (const document of ["zae-tunnel", "jwks.json"]) {
+    // PROTOTYPE (issue #352): RFC 9728's document at every broker, and release
+    // 0.1.0's only where the issuer is the construct's own pool.
+    const documents = ["oauth-protected-resource", "jwks.json"];
+    if (!outside) documents.push("zae-tunnel");
+    for (const document of documents) {
       api.addRoutes({
         path: `/.well-known/${document}`,
         methods: [apigateway.HttpMethod.GET],

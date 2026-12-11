@@ -568,6 +568,10 @@ pub struct SignIn {
     /// The app client's sign-out URLs: where the browser comes back to on this
     /// machine once a sign-out has ended the pool's session in it.
     pub signed_out: Vec<String>,
+    /// PROTOTYPE (issue #352): the issuer is outside the deployment. Then `address`
+    /// and `client_id` are empty, `scope` is the whole scope, the old document is
+    /// not served, and an owner is named from the issuer and the subject.
+    pub outside: bool,
 }
 
 /// What the broker knows of its own deployment.
@@ -653,7 +657,10 @@ impl Broker {
         let asked = caller::address(request).filter(|it| self.sign_in.addresses.contains(it));
         let asked = asked.ok_or(Refusal::NotFound)?;
         match (request.method(), request.uri().path()) {
-            (&Method::GET, "/.well-known/zae-tunnel") => Ok(self.metadata(&asked)),
+            (&Method::GET, "/.well-known/zae-tunnel") if !self.sign_in.outside => {
+                Ok(self.metadata(&asked))
+            }
+            (&Method::GET, "/.well-known/oauth-protected-resource") => Ok(self.resource(&asked)),
             (&Method::GET, "/.well-known/jwks.json") => self.key_set().await,
             (&Method::GET, "/tunnels") => self.list(request).await,
             (&Method::POST, "/tunnels") => self.register(request, asked).await,
@@ -671,13 +678,13 @@ impl Broker {
     }
 
     async fn list(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let tunnels = self.tunnels.list(&caller.owner).await?;
         Ok(json(StatusCode::OK, &json!({"tunnels": tunnels})))
     }
 
     async fn register(&self, request: &Request, asked: String) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let Registration { name } = body(request, LARGEST_BODY)?;
         let name = name.parse().map_err(Refusal::InvalidName)?;
         let addresses = self.sign_in.addresses.clone();
@@ -688,7 +695,7 @@ impl Broker {
     }
 
     async fn check(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let target: Target = body(request, LARGEST_BODY)?;
         let tunnel = self
             .tunnels
@@ -702,7 +709,7 @@ impl Broker {
     }
 
     async fn start(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let request: SessionRequest = body(request, LARGEST_BODY)?;
         sessions::offered(&request.protocols)?;
         let (tunnel, ready) = tokio::join!(
@@ -736,7 +743,7 @@ impl Broker {
 
     /// Grants a further service to the client of a session, and starts nothing.
     async fn grant(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let GrantRequest { session, service } = body(request, LARGEST_BODY)?;
         let session = self.sessions.known(&caller.owner, &session).await?;
         let session = session.ok_or(Refusal::NoSuchSession)?;
@@ -762,7 +769,7 @@ impl Broker {
 
     /// Gives what opens the stream of a session again, and starts nothing.
     async fn resume(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let session = self.known(request).await?;
         let tunnel = self
             .tunnels
@@ -788,7 +795,7 @@ impl Broker {
 
     /// Removes a tunnel of the caller's.
     async fn remove(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let Removal { tunnel: name } = body(request, LARGEST_BODY)?;
         let record = self.tunnels.owned(&caller.owner, &name).await?;
         let record = record.ok_or_else(|| Refusal::NoSuchTunnel(name.clone()))?;
@@ -798,7 +805,7 @@ impl Broker {
 
     /// Keeps a change that an owner asks of their tunnel's services, for its agent.
     async fn ask(&self, request: &Request) -> Result<Response<Body>, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let ServiceRequest {
             tunnel,
             change,
@@ -829,7 +836,7 @@ impl Broker {
 
     /// The caller's session that a call is about.
     async fn known(&self, request: &Request) -> Result<SessionRecord, Refusal> {
-        let caller = Caller::of(request, &self.sign_in.client_id)?;
+        let caller = Caller::of(request, &self.sign_in)?;
         let KnownSession { session } = body(request, LARGEST_BODY)?;
         let known = self.sessions.known(&caller.owner, &session).await?;
         known.ok_or(Refusal::NoSuchSession)
@@ -880,6 +887,28 @@ impl Broker {
         Ok(response)
     }
 
+    /// PROTOTYPE (issue #352): RFC 9728's document, at the address it was asked at.
+    /// What is ours is in the one member `zae_tunnel`. The client id is there only
+    /// for the construct's own pool, whose one registration it is.
+    fn resource(&self, asked: &str) -> Response<Body> {
+        let sign_in = &self.sign_in;
+        let mut ours = json!({"build": self.build, "addresses": sign_in.addresses});
+        let scope = if sign_in.outside {
+            sign_in.scope.clone()
+        } else {
+            ours["client_id"] = json!(sign_in.client_id);
+            format!("{asked}/{}", sign_in.scope)
+        };
+        let document = json!({
+            "resource": asked,
+            "authorization_servers": [sign_in.issuer],
+            "scopes_supported": [scope],
+            "bearer_methods_supported": ["header"],
+            "zae_tunnel": ours,
+        });
+        json(StatusCode::OK, &document)
+    }
+
     /// The document at one of the broker's addresses, whose scope it names.
     fn metadata(&self, asked: &str) -> Response<Body> {
         let SignIn {
@@ -889,6 +918,7 @@ impl Broker {
             addresses,
             scope,
             signed_out,
+            outside: _,
         } = &self.sign_in;
         let scope = format!("{asked}/{scope}");
         let document = json!({

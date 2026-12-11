@@ -2,6 +2,9 @@
 //! AWS's emulator for DynamoDB and KMS, and one server that stands in for GitHub and
 //! for the host of the clients' documents. Nothing here can reach AWS or GitHub.
 
+// Each test program uses a part of it.
+#![allow(dead_code)]
+
 use std::{
     collections::{HashMap, HashSet},
     io::{BufRead, BufReader},
@@ -198,6 +201,8 @@ pub struct World {
     pub teams: HashMap<u64, Team>,
     /// GitHub answers 503 to everything.
     pub down: bool,
+    /// Who is signed in to GitHub in the browser.
+    pub at_browser: u64,
     /// The App's public key, which GitHub has from the App's registration.
     pub app: DecodingKey,
     /// How many proofs of the App's GitHub took.
@@ -234,6 +239,19 @@ macro_rules! installed {
             return StatusCode::UNAUTHORIZED.into_response();
         }
     };
+}
+
+/// GitHub's sign-in page, for a browser that is signed in already: straight back.
+async fn sign_in(
+    State(world): State<Shared>,
+    axum::extract::Query(asked): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+    let world = world.lock().unwrap();
+    let mut back = url::Url::parse(&asked["redirect_uri"]).unwrap();
+    back.query_pairs_mut()
+        .append_pair("code", &format!("code-{}", world.at_browser))
+        .append_pair("state", &asked["state"]);
+    (StatusCode::FOUND, [(header::LOCATION, back.to_string())]).into_response()
 }
 
 async fn exchange(State(world): State<Shared>, body: String) -> Response {
@@ -375,6 +393,7 @@ async fn document(State(world): State<Shared>, Segment(name): Segment<String>) -
 /// Serves the stand-in on a port of this machine, and gives its address.
 pub async fn serve(world: Shared) -> String {
     let router = Router::new()
+        .route("/login/oauth/authorize", get(sign_in))
         .route("/login/oauth/access_token", post(exchange))
         .route("/user", get(user))
         .route("/app/installations/{id}/access_tokens", post(installation))

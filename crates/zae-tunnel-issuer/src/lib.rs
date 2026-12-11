@@ -10,7 +10,6 @@
 //! - the route for OpenID Connect discovery, which API Gateway's JWT authorizer reads.
 
 use std::{
-    collections::BTreeMap,
     sync::Arc,
     time::{Duration, SystemTime},
 };
@@ -60,9 +59,8 @@ const RETRY: Duration = Duration::from_secs(30);
 /// What the operator sets.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Policy {
-    /// Who is admitted to each resource, by its address. An address that is not
-    /// here gets no token.
-    pub resources: BTreeMap<String, Admission>,
+    /// Who is admitted to each resource. An address that is not here gets no token.
+    pub resources: Vec<Admission>,
     pub clients: Clients,
     /// How long after the sign-in at GitHub a sign-in ends, whatever was renewed.
     #[serde(default = "eight_hours")]
@@ -83,6 +81,8 @@ fn five_minutes() -> u64 {
 /// of the teams is admitted, and an empty list admits nobody.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Admission {
+    /// The resource's address: a broker's, as its clients write it.
+    pub address: String,
     pub organization: String,
     pub teams: Vec<String>,
 }
@@ -248,15 +248,15 @@ impl Issuer {
         config.cimd = Some(Box::new(documents.clone()));
         config.jwks_uri = Some(format!("{address}/jwks"));
         config.scopes_supported = Some(vec![SCOPE.to_owned()]);
-        let resources: Vec<&String> = policy.resources.keys().collect();
-        // Without this list the library signs a token for any address a client names.
-        config.allowed_resources = Some(
-            resources
+        let resources = || {
+            policy
+                .resources
                 .iter()
-                .map(|address| address.as_str().into())
-                .collect(),
-        );
-        config.protected_resources = Some(resources.into_iter().cloned().collect());
+                .map(|resource| resource.address.as_str())
+        };
+        // Without this list the library signs a token for any address a client names.
+        config.allowed_resources = Some(resources().map(Into::into).collect());
+        config.protected_resources = Some(resources().map(str::to_owned).collect());
         config.access_token_format = AccessTokenFormat::Jwt(Box::new(tokens));
         config.access_token_ttl = Duration::from_secs(policy.access_token_seconds);
         config.refresh_token_ttl = Some(Duration::from_secs(policy.sign_in_seconds));
@@ -300,6 +300,12 @@ impl Issuer {
     #[doc(hidden)]
     pub fn fetch_documents_from(&mut self, listed: &str, served: &str) {
         self.fetch_from = Some((listed.to_owned(), served.to_owned()));
+    }
+
+    /// The policy of a resource, by its address.
+    fn admission(&self, resource: &str) -> Option<&Admission> {
+        let mut resources = self.policy.resources.iter();
+        resources.find(|admission| admission.address == resource)
     }
 
     /// Answers one request.
@@ -399,7 +405,7 @@ impl Issuer {
         let request = self.server.validate_authorization_request(&request).await;
         let request = request.map_err(refused)?;
         match request.resource.as_slice() {
-            [resource] if self.policy.resources.contains_key(resource) => Ok(request),
+            [resource] if self.admission(resource).is_some() => Ok(request),
             // With no resource the library would sign for its default audience.
             _ => {
                 let why = "ask for one resource, the address of a broker of this issuer";
@@ -551,7 +557,7 @@ impl Issuer {
         id: u64,
         login: Option<&str>,
     ) -> Result<Admitted, CouldNotAsk> {
-        let Some(admission) = self.policy.resources.get(resource) else {
+        let Some(admission) = self.admission(resource) else {
             return Ok(Admitted::No("the resource has no policy".into()));
         };
         if admission.teams.is_empty() {

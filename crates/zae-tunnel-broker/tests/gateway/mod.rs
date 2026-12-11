@@ -97,5 +97,6 @@ pub fn sign_in() -> SignIn {
             "http://127.0.0.1:21894/signed-out".into(),
             "http://127.0.0.1:26631/signed-out".into(),
         ],
+        outside: false,
     }
 }

@@ -167,6 +167,7 @@ impl Proof {
                 ),
             ]),
             down: false,
+            at_browser: ALICE,
             app: app_public,
             proofs: 0,
             documents: HashMap::from([
@@ -348,11 +349,11 @@ fn uuid_like() -> String {
 
 fn policy() -> Value {
     json!({
-        "resources": {
-            A: {"organization": "zae-proof", "teams": ["tunnel-a"]},
-            B: {"organization": "zae-proof", "teams": ["tunnel-b"]},
-            "https://nobody.example.test": {"organization": "zae-proof", "teams": []},
-        },
+        "resources": [
+            {"address": A, "organization": "zae-proof", "teams": ["tunnel-a"]},
+            {"address": B, "organization": "zae-proof", "teams": ["tunnel-b"]},
+            {"address": "https://nobody.example.test", "organization": "zae-proof", "teams": []},
+        ],
         "clients": {
             "documents": [CLI, PAGE, "https://clients.example.test/documents/missing.json",
                 "https://clients.example.test/documents/other-id.json",

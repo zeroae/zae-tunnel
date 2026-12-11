@@ -156,3 +156,92 @@ async fn any_other_call_is_not_found() {
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{method} {path}");
     }
 }
+
+/// PROTOTYPE (issue #352): a broker whose issuer is outside the deployment.
+fn outside() -> zae_tunnel_broker::SignIn {
+    zae_tunnel_broker::SignIn {
+        issuer: "https://issuer.example".into(),
+        address: String::new(),
+        client_id: String::new(),
+        scope: "tunnels".into(),
+        signed_out: Vec::new(),
+        outside: true,
+        ..gateway::sign_in()
+    }
+}
+
+async fn ask_outside(method: &str, path: &str, claims: Option<Value>) -> Response<Body> {
+    let mut event = gateway::event("a-person", method, path, "");
+    let context = event["requestContext"].as_object_mut().unwrap();
+    match claims {
+        Some(claims) => context["authorizer"]["jwt"]["claims"] = claims,
+        None => drop(context.remove("authorizer")),
+    }
+    let request = request::from_str(&event.to_string()).unwrap();
+    alone::broker(outside()).handle(request).await
+}
+
+#[tokio::test]
+async fn the_standard_document_names_the_address_the_issuer_and_the_pools_client() {
+    let answer = ask("GET", "/.well-known/oauth-protected-resource").await;
+
+    assert_eq!(answer.status(), StatusCode::OK);
+    let document: Value = serde_json::from_slice(answer.body()).unwrap();
+    assert_eq!(
+        document,
+        json!({
+            "resource": "https://broker.example",
+            "authorization_servers": ["https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Pool"],
+            "scopes_supported": ["https://broker.example/broker"],
+            "bearer_methods_supported": ["header"],
+            "zae_tunnel": {
+                "build": "the-build",
+                "addresses": [
+                    "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+                    "https://broker.example",
+                ],
+                "client_id": "the-client",
+            },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_broker_of_an_outside_issuer_serves_the_standard_document_alone_and_no_client_id() {
+    let answer = ask_outside("GET", "/.well-known/oauth-protected-resource", None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let document: Value = serde_json::from_slice(answer.body()).unwrap();
+    assert_eq!(
+        document,
+        json!({
+            "resource": "https://broker.example",
+            "authorization_servers": ["https://issuer.example"],
+            "scopes_supported": ["tunnels"],
+            "bearer_methods_supported": ["header"],
+            "zae_tunnel": {
+                "build": "the-build",
+                "addresses": [
+                    "https://abcde12345.execute-api.us-east-1.amazonaws.com",
+                    "https://broker.example",
+                ],
+            },
+        })
+    );
+
+    let old = ask_outside("GET", "/.well-known/zae-tunnel", None).await;
+    assert_eq!(old.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_broker_of_an_outside_issuer_takes_a_subject_and_asks_no_client_id() {
+    // No `client_id` and no `token_use`: the token is the issuer's own kind.
+    let claims = |sub: &str| json!({"aud": "https://broker.example", "iss": "https://issuer.example", "scope": "tunnels", "sub": sub});
+    let named = ask_outside("GET", "/tunnels", Some(claims("github:1001"))).await;
+    // It went on to the table, which this broker has none of.
+    assert_ne!(named.status(), StatusCode::UNAUTHORIZED);
+
+    let nobody = ask_outside("GET", "/tunnels", Some(claims(""))).await;
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+    let long = ask_outside("GET", "/tunnels", Some(claims(&"x".repeat(256)))).await;
+    assert_eq!(long.status(), StatusCode::UNAUTHORIZED);
+}

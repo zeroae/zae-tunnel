@@ -23,24 +23,27 @@ const run = (...args) =>
   });
 
 const target = "aarch64-unknown-linux-musl";
-run(
-  ...["build", "--release", "--locked"],
-  ...["--package", "zae-tunnel-broker", "--target", target],
-);
 const { target_directory } = JSON.parse(
   run("metadata", "--no-deps", "--locked", "--format-version", "1"),
 );
-const program = readFileSync(
-  join(target_directory, target, "release", "zae-tunnel-broker"),
-);
-
 const dist = join(import.meta.dirname, "dist");
 mkdirSync(dist, { recursive: true });
-writeFileSync(
-  join(dist, "broker.zip"),
-  // A fixed time, so that the same program is the same asset.
-  zipSync(
-    { bootstrap: [program, { os: 3, attrs: 0o755 << 16 }] },
-    { level: 9, mtime: new Date(1980, 0, 1) },
-  ),
-);
+// The broker's, and for the prototype of issue #352 the issuer's.
+for (const lambda of ["broker", "issuer"]) {
+  const crate = `zae-tunnel-${lambda}`;
+  run(
+    ...["build", "--release", "--locked"],
+    ...["--package", crate, "--target", target],
+  );
+  const program = readFileSync(
+    join(target_directory, target, "release", crate),
+  );
+  writeFileSync(
+    join(dist, `${lambda}.zip`),
+    // A fixed time, so that the same program is the same asset.
+    zipSync(
+      { bootstrap: [program, { os: 3, attrs: 0o755 << 16 }] },
+      { level: 9, mtime: new Date(1980, 0, 1) },
+    ),
+  );
+}

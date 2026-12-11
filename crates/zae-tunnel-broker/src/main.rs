@@ -16,13 +16,20 @@ use zae_tunnel_broker::{Broker, Settings, SignIn};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
+    // PROTOTYPE (issue #352): set, the issuer is outside the deployment.
+    let outside = std::env::var("ZAE_TUNNEL_OUTSIDE_ISSUER").is_ok_and(|set| !set.is_empty());
+    let own = |name: &str| match outside {
+        true => Ok(String::new()),
+        false => setting(name),
+    };
     let sign_in = SignIn {
         issuer: setting("ZAE_TUNNEL_ISSUER")?,
-        address: setting("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
-        client_id: setting("ZAE_TUNNEL_CLIENT_ID")?,
+        address: own("ZAE_TUNNEL_SIGN_IN_ADDRESS")?,
+        client_id: own("ZAE_TUNNEL_CLIENT_ID")?,
         addresses: words(&setting("ZAE_TUNNEL_ADDRESSES")?),
         scope: setting("ZAE_TUNNEL_SCOPE")?,
-        signed_out: words(&setting("ZAE_TUNNEL_SIGNED_OUT")?),
+        signed_out: words(&own("ZAE_TUNNEL_SIGNED_OUT")?),
+        outside,
     };
     let build = setting("ZAE_TUNNEL_BUILD")?;
     let mut grant_keys = words(&setting("ZAE_TUNNEL_GRANT_KEYS")?).into_iter();
