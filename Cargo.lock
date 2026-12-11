@@ -3902,6 +3902,7 @@ dependencies = [
  "snow",
  "yamux",
  "zae-tunnel-grant",
+ "zeroize",
 ]
 
 [[package]]
