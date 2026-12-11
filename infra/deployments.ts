@@ -1,4 +1,4 @@
-import { Broker, type BrokerProps } from "@zeroae/zae-tunnel-cdk";
+import { Broker, BrokerIssuer, type BrokerProps } from "@zeroae/zae-tunnel-cdk";
 import {
   type App,
   CfnOutput,
@@ -71,7 +71,7 @@ export function deployments(app: App): void {
     disposable: true,
     // So that a test of a few minutes outlasts some grants.
     grantLife: Duration.minutes(2),
-    pageRedirects: [`${TEST_PAGE}/`],
+    issuer: BrokerIssuer.ownPool({ pageRedirects: [`${TEST_PAGE}/`] }),
     pageOrigins: [TEST_PAGE],
   });
   sessionCheck(stack, broker);
