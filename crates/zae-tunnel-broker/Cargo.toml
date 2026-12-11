@@ -33,6 +33,7 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # What the SDK and Lambda's runtime log below this level holds tokens and codes, so
 # no setting of the Lambda's turns it on.
 tracing = { version = "0.1", default-features = false, features = ["max_level_info"] }
+url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
 zae-tunnel-grant = { workspace = true }
 zae-tunnel-types = { workspace = true }

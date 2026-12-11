@@ -1656,3 +1656,251 @@ test("an issuer that no function of BrokerIssuer made fails at synthesis", () =>
     );
   }
 });
+
+/** The issuer of the brokers at an outside issuer here, as its tokens name it. */
+const OUTSIDE = "https://issuer.example/tenant";
+
+/** A deployment whose broker takes the tokens of an issuer outside it. */
+const atOutside = ({ options, ...props } = {}) =>
+  deployment({
+    props: { issuer: BrokerIssuer.at(OUTSIDE, options), ...props },
+  });
+
+// Decision 41 of #360: the broker holds nothing of any provider.
+test("a broker at an outside issuer creates no Cognito resource, and the rest of its inventory", () => {
+  const { resources } = atOutside({ domains });
+  const types = count(Object.values(resources).map(({ Type }) => Type));
+
+  assert.deepEqual(
+    Object.keys(types).filter((type) => type.startsWith("AWS::Cognito::")),
+    [],
+  );
+  assert.equal(types["AWS::ApiGatewayV2::Authorizer"], 1);
+  assert.equal(types["AWS::Lambda::Function"], 1);
+  assert.equal(types["AWS::DynamoDB::Table"], 1);
+});
+
+// Decisions 4 and 40 of #360: the issuer as its tokens name it, the broker's addresses as
+// the audience, and the one scope a call needs.
+test("a broker at an outside issuer takes its tokens for its own addresses, with the scope given", () => {
+  for (const [options, scope] of [
+    [undefined, "tunnels"],
+    [{}, "tunnels"],
+    [{ scope: "broker", otherScopes: ["offline_access"] }, "broker"],
+  ]) {
+    const { resources } = atOutside({ options, domains });
+    const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
+
+    assert.equal(authorizer.AuthorizerType, "JWT");
+    // Exactly as given: a token's `iss` is compared as it is written.
+    assert.equal(authorizer.JwtConfiguration.Issuer, OUTSIDE);
+    assert.deepEqual(audiences(resources), [
+      "{Api.ApiEndpoint}",
+      "https://tunnel.example.com",
+      "https://b.example.com",
+    ]);
+    const routes = all(resources, "AWS::ApiGatewayV2::Route");
+    const token = routes.filter(
+      ({ AuthorizationType }) => AuthorizationType === "JWT",
+    );
+    assert.equal(token.length, 6);
+    for (const route of token) {
+      assert.deepEqual(route.AuthorizationScopes, [scope], route.RouteKey);
+      assert.equal(text(route.AuthorizerId), "{ApiAuthorizer}");
+    }
+  }
+});
+
+// Decisions 3, 38 and 40 of #360: the Lambda is told the issuer, the scopes and a
+// registration made beforehand, and nothing of a pool.
+test("the Lambda of a broker at an outside issuer is told the issuer, its scopes and a client id only where one is given", () => {
+  const told = (options) => {
+    const { Environment } = only(
+      atOutside({ options }).resources,
+      "AWS::Lambda::Function",
+    );
+    const { ZAE_TUNNEL_BUILD, ...variables } = Environment.Variables;
+    return mapValues(variables, text);
+  };
+  const common = {
+    ZAE_TUNNEL_ADDRESSES: "{Api.ApiEndpoint}",
+    ZAE_TUNNEL_DEPLOYMENT: "test",
+    ZAE_TUNNEL_TABLE: "{Table}",
+    ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
+    ZAE_TUNNEL_NODE_IDENTITY:
+      "arn:{AWS::Partition}:sts::{AWS::AccountId}:assumed-role/{NodeRole}/",
+    ZAE_TUNNEL_CODE_MINUTES: "10",
+    ZAE_TUNNEL_CODE_LIMIT: "10",
+    ZAE_TUNNEL_GRANT_KEYS: "{SigningKey}",
+    ZAE_TUNNEL_GRANT_MINUTES: "60",
+    ZAE_TUNNEL_DOCUMENT: "{SessionDocument}",
+    ZAE_TUNNEL_LIVE_SESSION_LIMIT: "10",
+    ZAE_TUNNEL_START_LIMIT: "200",
+    ZAE_TUNNEL_DEPLOYMENT_START_LIMIT: "1000",
+  };
+  const { ZAE_TUNNEL_LOWEST_AGENT_VERSION, ...withNone } = told();
+  assert.deepEqual(withNone, {
+    ...common,
+    ZAE_TUNNEL_ISSUER_AT: OUTSIDE,
+    ZAE_TUNNEL_SCOPE: "tunnels",
+  });
+  const { ZAE_TUNNEL_LOWEST_AGENT_VERSION: _, ...withAll } = told({
+    scope: "broker",
+    otherScopes: ["offline_access", "email"],
+    clientId: "a-registration",
+  });
+  assert.deepEqual(withAll, {
+    ...common,
+    ZAE_TUNNEL_ISSUER_AT: OUTSIDE,
+    ZAE_TUNNEL_SCOPE: "broker",
+    ZAE_TUNNEL_OTHER_SCOPES: "offline_access email",
+    ZAE_TUNNEL_CLIENT_ID: "a-registration",
+  });
+});
+
+// Decision 43 of #360: each also fails as the broker starts.
+test("an outside issuer the broker cannot take fails at synthesis, with a message that names the setting", () => {
+  const url = (given) =>
+    `BrokerIssuer.at takes an https URL with no user, password, query or fragment, not ${JSON.stringify(given)}`;
+  for (const [given, options, message] of [
+    ["http://issuer.example", {}, url("http://issuer.example")],
+    ["https://user@issuer.example", {}, url("https://user@issuer.example")],
+    [
+      "https://user:secret@issuer.example",
+      {},
+      url("https://user:secret@issuer.example"),
+    ],
+    ["https://issuer.example/?a=b", {}, url("https://issuer.example/?a=b")],
+    ["https://issuer.example/?", {}, url("https://issuer.example/?")],
+    ["https://issuer.example/#a", {}, url("https://issuer.example/#a")],
+    ["https://issuer.example/#", {}, url("https://issuer.example/#")],
+    ["issuer.example", {}, url("issuer.example")],
+    ["", {}, url("")],
+    [
+      OUTSIDE,
+      { scope: "" },
+      'scope takes a scope as RFC 6749 writes one, not ""',
+    ],
+    [
+      OUTSIDE,
+      { scope: "two words" },
+      'scope takes a scope as RFC 6749 writes one, not "two words"',
+    ],
+    [
+      OUTSIDE,
+      { otherScopes: [""] },
+      'otherScopes takes scopes as RFC 6749 writes them, not ""',
+    ],
+    [
+      OUTSIDE,
+      { otherScopes: ["offline access"] },
+      'otherScopes takes scopes as RFC 6749 writes them, not "offline access"',
+    ],
+    [
+      OUTSIDE,
+      { otherScopes: ["tunnels"] },
+      'the scope "tunnels" is given twice',
+    ],
+    [
+      OUTSIDE,
+      { scope: "broker", otherScopes: ["email", "email"] },
+      'the scope "email" is given twice',
+    ],
+    [OUTSIDE, { clientId: "" }, "clientId takes a client id, not an empty one"],
+  ]) {
+    assert.throws(
+      () => BrokerIssuer.at(given, options),
+      (error) => error.message === message,
+      `${given} ${JSON.stringify(options)}`,
+    );
+  }
+  // Each as its tokens have it: taken as it is written.
+  for (const given of [
+    "https://issuer.example",
+    "https://issuer.example/",
+    "https://issuer.example:8443/tenant/v2.0",
+  ]) {
+    const { resources } = deployment({
+      props: { issuer: BrokerIssuer.at(given) },
+    });
+    const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
+    assert.equal(authorizer.JwtConfiguration.Issuer, given);
+  }
+  // A URL known only at the deploy, such as an Issuer construct's, the broker checks.
+  const stack = new Stack(new App(), "Stack");
+  const later = Token.asString({ "Fn::ImportValue": "an-issuer" });
+  new Broker(stack, "test", { issuer: BrokerIssuer.at(later) });
+  const authorizer = only(resourcesOf(stack), "AWS::ApiGatewayV2::Authorizer");
+  assert.deepEqual(authorizer.JwtConfiguration.Issuer, {
+    "Fn::ImportValue": "an-issuer",
+  });
+});
+
+// User story 29 of #360: a setting that has no meaning at the broker's issuer fails, and
+// says so, where it would otherwise be silently ignored.
+test("a top-level signInLife or pageRedirects beside an outside issuer fails at synthesis, as having no meaning there", () => {
+  for (const [member, value] of Object.entries({
+    signInLife: Duration.days(7),
+    pageRedirects: ["https://app.example.com/"],
+  })) {
+    assert.throws(
+      () =>
+        deployment({
+          props: { issuer: BrokerIssuer.at(OUTSIDE), [member]: value },
+        }),
+      (error) =>
+        error.message ===
+        `${member} is a setting of the construct's own pool, and has no meaning at an issuer outside the deployment: leave it out`,
+      member,
+    );
+  }
+  // A page's origin is every broker's.
+  const { resources } = atOutside({ pageOrigins: ["https://app.example.com"] });
+  assert.deepEqual(
+    only(resources, "AWS::ApiGatewayV2::Api").CorsConfiguration.AllowOrigins,
+    ["https://app.example.com"],
+  );
+});
+
+const lambdaVariables = (resources) =>
+  only(resources, "AWS::Lambda::Function").Environment.Variables;
+
+// Decision 44 of #360: at an outside issuer an agent of 0.1.x cannot confirm the broker's
+// other addresses, and is told that a newer one is needed.
+test("at an outside issuer the lowest version of the agent is the release that reads the standard path, unless one is given", () => {
+  const outside = (props) =>
+    lambdaVariables(atOutside(props).resources).ZAE_TUNNEL_LOWEST_AGENT_VERSION;
+  assert.equal(outside(), "0.2.0");
+  assert.equal(outside({ lowestAgentVersion: "0.1.0" }), "0.1.0");
+  assert.equal(outside({ lowestAgentVersion: "0.3.1" }), "0.3.1");
+  // At the construct's own pool it stays.
+  for (const props of [{}, { issuer: BrokerIssuer.ownPool() }]) {
+    assert.equal(
+      lambdaVariables(deployment({ props }).resources)
+        .ZAE_TUNNEL_LOWEST_AGENT_VERSION,
+      "0.1.0",
+    );
+  }
+});
+
+// Decisions 3 and 44 of #360.
+test("the lowest version of a client is told to the broker only where one is given", () => {
+  for (const make of [
+    (props) => deployment({ props }),
+    (props) => atOutside(props),
+  ]) {
+    const told = (props) =>
+      lambdaVariables(make(props).resources).ZAE_TUNNEL_LOWEST_CLIENT_VERSION;
+    assert.equal(told(), undefined);
+    assert.equal(told({ lowestClientVersion: "0.2.0" }), "0.2.0");
+    for (const refused of ["", "0.2", "v0.2.0", "0.2.0\n"]) {
+      assert.throws(
+        () => told({ lowestClientVersion: refused }),
+        (error) =>
+          error.message ===
+          `lowestClientVersion takes a version of zae-tunnel, such as 0.1.0, not "${refused}"`,
+        JSON.stringify(refused),
+      );
+    }
+  }
+});

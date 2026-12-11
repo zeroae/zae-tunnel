@@ -92,6 +92,31 @@ test("page-origins.ts gives the page's redirect to the construct's own pool, by 
   assert.equal(source.match(/\bpageRedirects:/g)?.length, 1);
 });
 
+// #363: a broker at an issuer outside the deployment holds nothing of any provider.
+test("outside-issuer.ts deploys a broker that takes the issuer's tokens, and no Cognito", (t) => {
+  const template = synthesise(t, "outside-issuer.ts");
+  const types = Object.values(template.Resources).map(({ Type }) => Type);
+
+  assert.deepEqual(
+    types.filter((type) => type.startsWith("AWS::Cognito::")),
+    [],
+  );
+  const authorizer = only(template, "AWS::ApiGatewayV2::Authorizer");
+  assert.equal(
+    authorizer.JwtConfiguration.Issuer,
+    "https://issuer.example.com",
+  );
+  const variables = only(template, "AWS::Lambda::Function").Environment
+    .Variables;
+  assert.equal(variables.ZAE_TUNNEL_ISSUER_AT, "https://issuer.example.com");
+  assert.equal(variables.ZAE_TUNNEL_SCOPE, "tunnels");
+  assert.equal(variables.ZAE_TUNNEL_OTHER_SCOPES, "offline_access");
+  assert.ok(
+    template.Outputs?.BrokerUrl,
+    "outside-issuer.ts gives no BrokerUrl",
+  );
+});
+
 test("iam-names.ts names both roles and policies by the format, with the boundary", (t) => {
   const template = synthesise(t, "iam-names.ts");
   const names = (type, key) =>
