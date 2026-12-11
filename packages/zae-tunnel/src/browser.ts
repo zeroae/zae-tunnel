@@ -25,5 +25,9 @@ export {
   type Refusal,
   TunnelError,
 } from "./errors.js";
-export { PageSignIn, type PageSignInOptions } from "./sign-in.js";
+export {
+  PageSignIn,
+  type PageSignInOptions,
+  type Person,
+} from "./sign-in.js";
 export type { TunnelWebSocket } from "./websocket.js";

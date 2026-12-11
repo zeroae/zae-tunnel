@@ -2,6 +2,7 @@
 
 use std::{net::Ipv4Addr, time::SystemTime};
 
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use http::{Request, StatusCode, header};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
@@ -62,6 +63,50 @@ struct Metadata {
     code_challenge_methods_supported: Vec<String>,
 }
 
+/// RFC 9728's document, as a broker serves it at [`RESOURCE`]. A member not named here
+/// is ignored.
+#[derive(Deserialize)]
+struct Resource {
+    resource: String,
+    #[serde(default)]
+    authorization_servers: Vec<String>,
+    #[serde(default)]
+    scopes_supported: Vec<String>,
+    /// The one member that is ours, and each member of it is optional.
+    #[serde(default)]
+    zae_tunnel: Ours,
+}
+
+#[derive(Default, Deserialize)]
+struct Ours {
+    /// Only where the operator made a registration for our clients.
+    client_id: Option<String>,
+}
+
+/// What a client of RFC 9728's document reads of the issuer's own metadata.
+#[derive(Deserialize)]
+struct IssuerMetadata {
+    authorization_endpoint: String,
+    token_endpoint: String,
+    revocation_endpoint: Option<String>,
+    /// Left out, the issuer is taken to have S256.
+    code_challenge_methods_supported: Option<Vec<String>>,
+    #[serde(default)]
+    client_id_metadata_document_supported: bool,
+}
+
+/// Where a broker serves RFC 9728's document.
+const RESOURCE: &str = "/.well-known/oauth-protected-resource";
+
+/// Which document told of the server, and what goes with it.
+enum Told {
+    /// `/.well-known/zae-tunnel`, of a 0.1.x broker: the user pool's keys verify the
+    /// access token, which carries the one scope.
+    Broker { jwks_uri: Url, scope: String },
+    /// RFC 9728's, whose client checks no signature, client id, `token_use` or scope.
+    Resource,
+}
+
 type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
 /// An authorization server that can be used safely.
@@ -69,7 +114,9 @@ pub(super) struct Server {
     /// The broker's URL, which a token for it names as its audience.
     broker: String,
     client_id: String,
-    scope: String,
+    /// Every scope a sign-in asks for.
+    scopes: Vec<String>,
+    told: Told,
     issuer: String,
     authorization_endpoint: Url,
     token_endpoint: Url,
@@ -79,7 +126,6 @@ pub(super) struct Server {
     logout_endpoint: Option<Url>,
     /// Where the browser may come back to from there, each on `127.0.0.1`.
     signed_out: Vec<Url>,
-    jwks_uri: Url,
     /// Every URL of the broker, each an origin as a client writes it.
     addresses: Vec<String>,
 }
@@ -95,6 +141,169 @@ pub(super) struct Tokens {
 }
 
 impl Server {
+    /// Reads how to sign in to the broker: from RFC 9728's document where the broker
+    /// serves one, and else from `/.well-known/zae-tunnel` as release 0.1.x does.
+    /// `client_document` is the URL of this client's own client ID metadata document,
+    /// where it has one.
+    pub(super) async fn read(
+        http: &Http,
+        broker: &Broker,
+        client_document: Option<&str>,
+    ) -> Result<Server, Error> {
+        let url = broker.join(RESOURCE);
+        // Only a broker that gives no answer is unreachable. One that answers anything
+        // but the document is a 0.1.x broker.
+        let answer = http.ask(&url).await?;
+        let document = (answer.status() == StatusCode::OK)
+            .then(|| serde_json::from_slice::<Value>(answer.body()).ok())
+            .flatten()
+            .filter(|document| document.is_object() && document.get("resource").is_some());
+        match document {
+            Some(document) => Server::of_resource(http, broker, document, client_document).await,
+            None => Server::of_broker(http, broker).await,
+        }
+    }
+
+    /// Checks RFC 9728's document, reads the metadata of the one issuer it names and
+    /// works out this client's client id (`crates/zae-tunnel-issuer/PROTOTYPE.md`, "What
+    /// a client of ours does", steps 2 to 5).
+    async fn of_resource(
+        http: &Http,
+        broker: &Broker,
+        document: Value,
+        client_document: Option<&str>,
+    ) -> Result<Server, Error> {
+        let url = broker.join(RESOURCE);
+        let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
+        let Resource {
+            resource,
+            authorization_servers,
+            scopes_supported: scopes,
+            zae_tunnel: Ours { client_id },
+        } = serde_json::from_value(document)
+            .map_err(|error| wrong(words(&error.to_string(), None)))?;
+        if resource != broker.as_str() {
+            return Err(wrong(format!(
+                "resource is not {}, the address it was asked at",
+                broker.as_str()
+            )));
+        }
+        let [issuer] = &authorization_servers[..] else {
+            return Err(wrong(format!(
+                "authorization_servers holds {} issuers, and not one",
+                authorization_servers.len()
+            )));
+        };
+        let one_word = |text: &str| !text.is_empty() && !text.contains(char::is_whitespace);
+        if !scopes.iter().all(|scope| one_word(scope)) {
+            return Err(wrong(
+                "scopes_supported has one that is not one word".into(),
+            ));
+        }
+        if client_id.as_ref().is_some_and(|id| !one_word(id)) {
+            return Err(wrong("zae_tunnel.client_id is not one word".into()));
+        }
+        let https = |url: &Url| {
+            url.scheme() == "https" || (broker.is_this_machine() && is_this_machine(url))
+        };
+        let at = match Url::parse(issuer) {
+            Ok(at) if https(&at) && at.query().is_none() && at.fragment().is_none() => at,
+            _ => {
+                return Err(wrong(
+                    "authorization_servers has one that is not an https URL".into(),
+                ));
+            }
+        };
+
+        // In MCP's order, the first that answers and names the issuer as its own.
+        let origin = at.origin().ascii_serialization();
+        let path = at.path().trim_end_matches('/');
+        let mut places = vec![format!(
+            "{origin}/.well-known/oauth-authorization-server{path}"
+        )];
+        if !path.is_empty() {
+            places.push(format!("{origin}/.well-known/openid-configuration{path}"));
+        }
+        places.push(format!("{origin}{path}/.well-known/openid-configuration"));
+        let mut found = None;
+        let mut passed_over = Vec::new();
+        for place in places {
+            let metadata = match http.get(&place).await {
+                Ok(metadata) => serde_json::from_slice::<Value>(&metadata).ok(),
+                Err(Unreachable(why)) => {
+                    passed_over.push(why);
+                    continue;
+                }
+            };
+            match metadata {
+                Some(metadata) if metadata["issuer"] == json!(issuer) => {
+                    found = Some((place, metadata));
+                    break;
+                }
+                _ => passed_over.push(format!("{place} names another issuer, or none")),
+            }
+        }
+        let Some((place, metadata)) = found else {
+            return Err(Error::BrokerUnreachable(format!(
+                "{issuer}, the issuer that {url} names, has no metadata of its own: {}",
+                passed_over.join("; ")
+            )));
+        };
+        let wrong = |why: String| Error::BrokerUnreachable(format!("{place}: {why}"));
+        let metadata: IssuerMetadata = serde_json::from_value(metadata)
+            .map_err(|error| wrong(words(&error.to_string(), None)))?;
+        let address = |name: &str, text: &str| match Url::parse(text) {
+            Ok(url) if https(&url) => Ok(url),
+            _ => Err(wrong(format!("{name} is not an https URL"))),
+        };
+        let authorization_endpoint =
+            address("authorization_endpoint", &metadata.authorization_endpoint)?;
+        let token_endpoint = address("token_endpoint", &metadata.token_endpoint)?;
+        let revocation_endpoint = metadata.revocation_endpoint;
+        let revocation_endpoint = revocation_endpoint
+            .map(|endpoint| address("revocation_endpoint", &endpoint))
+            .transpose()?;
+        let methods = metadata.code_challenge_methods_supported;
+        if methods.is_some_and(|methods| !methods.iter().any(|method| method == "S256")) {
+            return Err(wrong("code_challenge_methods_supported has no S256".into()));
+        }
+
+        // The operator's registration, or else this client's own document where the
+        // issuer takes one. A client never registers itself.
+        let documents = metadata.client_id_metadata_document_supported;
+        let own = client_document.filter(|_| documents);
+        let Some(client_id) = client_id.or(own.map(str::to_owned)) else {
+            let lacks = match documents {
+                true => "this client has no client ID metadata document to name itself with",
+                false => "the issuer takes no client ID metadata document",
+            };
+            return Err(Error::BrokerUnreachable(format!(
+                "{} names no client id to sign in with, and {lacks}. Either the broker's \
+                 operator registers a client id at {issuer} and publishes it as \
+                 zae_tunnel.client_id in {url}, or {issuer} takes client ID metadata documents \
+                 (client_id_metadata_document_supported) and this client names its own in {}",
+                broker.as_str(),
+                super::CLIENT_DOCUMENT,
+            )));
+        };
+        Ok(Server {
+            broker: broker.as_str().to_owned(),
+            client_id,
+            scopes,
+            told: Told::Resource,
+            issuer: issuer.clone(),
+            authorization_endpoint,
+            token_endpoint,
+            revocation_endpoint,
+            // RFC 9728's document has no place for where a browser comes back to from a
+            // sign-out, so a sign-out opens none.
+            logout_endpoint: None,
+            signed_out: Vec::new(),
+            // The one that was asked. No other is read from this document.
+            addresses: vec![broker.as_str().to_owned()],
+        })
+    }
+
     /// Reads the broker's metadata document and checks that the server it describes
     /// can be used safely:
     ///
@@ -109,7 +318,7 @@ impl Server {
     ///   where the program listens.
     /// - It takes the code grant of a public client with the S256 challenge.
     /// - Each address of the broker is an origin and nothing else, `https` as above.
-    pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
+    async fn of_broker(http: &Http, broker: &Broker) -> Result<Server, Error> {
         let url = broker.join("/.well-known/zae-tunnel");
         let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
         let document = http.get(&url).await?;
@@ -237,13 +446,13 @@ impl Server {
         Ok(Server {
             broker: broker.as_str().to_owned(),
             client_id,
-            scope,
+            scopes: vec![scope.clone()],
+            told: Told::Broker { jwks_uri, scope },
             authorization_endpoint,
             token_endpoint,
             revocation_endpoint,
             logout_endpoint,
             signed_out,
-            jwks_uri,
             addresses,
             issuer: metadata.issuer,
         })
@@ -254,7 +463,13 @@ impl Server {
     /// address is its own, so an address is the broker's only where the address says so
     /// too (spec #151, decision 11, as #160 narrows it). One whose document cannot be
     /// read, or does not list it, is not kept, and nothing fails.
+    ///
+    /// Under RFC 9728's document the broker's addresses are the one that was asked, and
+    /// nothing is read.
     pub(super) async fn confirm(&mut self, http: &Http) {
+        if matches!(self.told, Told::Resource) {
+            return;
+        }
         // A redirect is not followed, so the document is the address's own.
         let read = |at: Broker| async move { http.get(&at.join(DOCUMENT)).await.ok() };
         self.addresses = confirmed(&self.broker, &self.addresses, read).await;
@@ -270,11 +485,12 @@ impl Server {
     /// verifier its code is exchanged with.
     pub(super) fn authorize(&self, redirect: &Url) -> (Url, CsrfToken, PkceCodeVerifier) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        let scopes = self.scopes.iter().cloned().map(Scope::new);
         let (address, state) = self
             .client()
             .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
             .authorize_url(CsrfToken::new_random)
-            .add_scope(Scope::new(self.scope.clone()))
+            .add_scopes(scopes)
             // RFC 8707: what the token is for.
             .add_extra_param("resource", &self.broker)
             .set_pkce_challenge(challenge)
@@ -308,9 +524,14 @@ impl Server {
         self.tokens(request).await
     }
 
-    /// Revokes a refresh token of this server's (RFC 7009).
+    /// Revokes a refresh token of this server's (RFC 7009). An issuer that RFC 9728's
+    /// document names revokes only where its metadata has an endpoint for it, and one
+    /// without is no failure.
     pub(super) async fn revoke(&self, http: &Http, token: &str) -> Result<(), Error> {
         let Some(endpoint) = &self.revocation_endpoint else {
+            if matches!(self.told, Told::Resource) {
+                return Ok(());
+            }
             return Err(Error::BrokerUnreachable(format!(
                 "{} names no revocation_endpoint",
                 self.broker
@@ -335,6 +556,12 @@ impl Server {
             "answered {status} {}",
             words(&refusal.error, None)
         )))
+    }
+
+    /// Whether a sign-out ends at this machine and opens no browser: under RFC 9728's
+    /// document, which lists nowhere for one to come back to.
+    pub(super) fn opens_no_browser(&self) -> bool {
+        matches!(self.told, Told::Resource)
     }
 
     /// Where the browser may come back to from the sign-out page.
@@ -374,14 +601,13 @@ impl Server {
     }
 
     /// Whether what is kept came from this server, whatever the broker's addresses were
-    /// then.
+    /// then. Under RFC 9728's document that is the issuer and the client id as it is
+    /// worked out now: the token endpoint is the issuer's own to say each time.
     pub(super) fn gave(&self, kept: &Kept) -> bool {
-        Kept {
-            addresses: Vec::new(),
-            ..self.kept(kept.refresh_token.clone())
-        } == Kept {
-            addresses: Vec::new(),
-            ..kept.clone()
+        let same = kept.issuer == self.issuer && kept.client_id == self.client_id;
+        match self.told {
+            Told::Broker { .. } => same && kept.token_endpoint == self.token_endpoint.as_str(),
+            Told::Resource => same,
         }
     }
 
@@ -403,14 +629,17 @@ impl Server {
         })?;
         // Left out, it is the scope asked for (RFC 6749, section 5.1).
         let scopes = answer.scopes();
-        let lacks =
-            scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope));
+        // Under RFC 9728's document a client checks no scope.
+        let lacks = match &self.told {
+            Told::Broker { scope, .. } => Some(scope).filter(|scope| {
+                scopes.is_some_and(|scopes| !scopes.iter().any(|given| ***given == ***scope))
+            }),
+            Told::Resource => None,
+        };
         let wrong = if !matches!(answer.token_type(), BasicTokenType::Bearer) {
             Some("is not of the type Bearer".to_owned())
-        } else if lacks {
-            Some(format!("lacks the scope {}", self.scope))
         } else {
-            None
+            lacks.map(|scope| format!("lacks the scope {scope}"))
         };
         Ok(Tokens {
             wrong,
@@ -425,23 +654,30 @@ impl Server {
 
     /// Checks that the broker takes the access token: the user pool signed it, as an
     /// access token for our client and for this broker alone, that carries our scope.
+    ///
+    /// Under RFC 9728's document the check reads the token and verifies nothing: it is
+    /// for this broker alone, and the issuer is the one the broker names. The broker's
+    /// side checks the signature and the scope.
     pub(super) async fn check(&self, http: &Http, tokens: &Tokens) -> Result<(), Error> {
         let refused = |why| Error::SignInNeeded(format!("the access token {why}"));
         if let Some(why) = &tokens.wrong {
             return Err(refused(why.clone()));
         }
-        let keys = http.get(self.jwks_uri.as_str()).await?;
-        let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
-            Error::BrokerUnreachable(format!("{}: not a set of keys", self.jwks_uri))
-        })?;
+        let (jwks_uri, scope) = match &self.told {
+            Told::Broker { jwks_uri, scope } => (jwks_uri, scope),
+            Told::Resource => return self.read_unverified(&tokens.access).map_err(refused),
+        };
+        let keys = http.get(jwks_uri.as_str()).await?;
+        let keys: JwkSet = serde_json::from_slice(&keys)
+            .map_err(|_| Error::BrokerUnreachable(format!("{jwks_uri}: not a set of keys")))?;
         self.claims(&keys, &tokens.access)
             .and_then(|claims| {
                 if claims.token_use != "access" {
                     Err("is not an access token".to_owned())
                 } else if claims.client_id != self.client_id {
                     Err("is another client's".to_owned())
-                } else if !claims.scope.split(' ').any(|scope| scope == self.scope) {
-                    Err(format!("lacks the scope {}", self.scope))
+                } else if !claims.scope.split(' ').any(|held| held == scope) {
+                    Err(format!("lacks the scope {scope}"))
                 } else if claims.aud.is_null() {
                     Err("names no audience".to_owned())
                 } else if claims.aud != json!(self.broker) && claims.aud != json!([self.broker]) {
@@ -451,6 +687,31 @@ impl Server {
                 }
             })
             .map_err(refused)
+    }
+
+    /// What a client reads of an access token whose signature it does not check: that it
+    /// is for this broker and nothing else, and from the issuer the broker names.
+    fn read_unverified(&self, token: &AccessToken) -> Result<(), String> {
+        let mut parts = token.secret().split('.');
+        let claims = match (parts.next(), parts.next(), parts.next(), parts.next()) {
+            (Some(_), Some(claims), Some(_), None) => BASE64_URL_SAFE_NO_PAD.decode(claims).ok(),
+            _ => None,
+        };
+        let claims = claims.and_then(|claims| serde_json::from_slice::<Value>(&claims).ok());
+        // What the parser says of it can quote the token.
+        let claims = claims.ok_or("cannot be read")?;
+        let (audience, issuer) = (&claims["aud"], &claims["iss"]);
+        if audience.is_null() {
+            Err("names no audience".to_owned())
+        } else if *audience != json!(self.broker) && *audience != json!([self.broker]) {
+            Err(format!("names another audience than {}", self.broker))
+        } else if issuer.is_null() {
+            Err("has no issuer".to_owned())
+        } else if *issuer != json!(self.issuer) {
+            Err("is another issuer's".to_owned())
+        } else {
+            Ok(())
+        }
     }
 
     /// The claims of a token that one of the keys signed.

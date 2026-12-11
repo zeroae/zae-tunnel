@@ -123,6 +123,12 @@ export class Deployment {
    * set to `undefined` is left out.
    */
   metadata = {};
+  /**
+   * PROTOTYPE (issue #352): RFC 9728's document, as a broker that names an issuer
+   * serves it at `/.well-known/oauth-protected-resource`, or `null` for a 0.1.x broker,
+   * which has no such path. A function is given the broker's URL.
+   */
+  resource = null;
   /** The codes it gave, with what they were given for. */
   #codes = new Map();
   #server;
@@ -325,7 +331,18 @@ export class Deployment {
       return true;
     }
     switch (url.pathname) {
+      case "/.well-known/oauth-protected-resource":
+        if (this.resource === null) return false;
+        answer(
+          200,
+          typeof this.resource === "function"
+            ? this.resource(this.url)
+            : this.resource,
+        );
+        return true;
       case "/.well-known/zae-tunnel":
+        // A broker whose issuer is outside the deployment serves nothing here.
+        if (this.resource !== null) return false;
         answer(200, {
           client_id: this.clientId,
           scope: this.scope,

@@ -2092,3 +2092,449 @@ async fn a_sign_in_that_cannot_be_kept_is_no_sign_in() {
     machine.sign_in.access_token().await.unwrap_err();
     assert_eq!(deployment.state().refresh_tokens, [""; 0]);
 }
+
+// A broker whose issuer is outside the deployment: it serves RFC 9728's document, and a
+// client does as `crates/zae-tunnel-issuer/PROTOTYPE.md` says, "What a client of ours
+// does".
+
+use stand_in::{CLIENT_DOCUMENT, METADATA, RESOURCE};
+
+impl Machine {
+    /// The helper as a client that names itself with this client ID metadata document,
+    /// or has none.
+    fn naming(broker: &Deployment, document: Option<&str>) -> Machine {
+        let folder = tempfile::tempdir().unwrap();
+        let kept = folder.path().join("sign-in");
+        let sign_in = SignIn::with_client_document(&broker.url, kept, document).unwrap();
+        Machine { sign_in, folder }
+    }
+
+    /// The same folder, as another run of such a client sees it.
+    fn another_run_naming(&self, broker: &Deployment, document: Option<&str>) -> SignIn {
+        let kept = self.folder.path().join("sign-in");
+        SignIn::with_client_document(&broker.url, kept, document).unwrap()
+    }
+}
+
+/// An issuer of ours, a broker that names it, and a client with a document of its own.
+async fn outside() -> (Deployment, Deployment, Machine) {
+    let issuer = Deployment::start_issuer().await;
+    let broker = Deployment::start_under(&issuer).await;
+    let machine = Machine::naming(&broker, Some(CLIENT_DOCUMENT));
+    (issuer, broker, machine)
+}
+
+/// The same, with the person signed in.
+async fn signed_in_outside() -> (Deployment, Deployment, Machine) {
+    let (issuer, broker, machine) = outside().await;
+    machine.sign_in().await.unwrap();
+    (issuer, broker, machine)
+}
+
+/// Changes RFC 9728's document of a broker.
+fn change_resource(broker: &Deployment, changes: &Value) {
+    merge(broker.state().resource.as_mut().unwrap(), changes);
+}
+
+/// Changes the metadata of an issuer.
+fn change_metadata(issuer: &Deployment, changes: &Value) {
+    merge(issuer.state().metadata.as_mut().unwrap(), changes);
+}
+
+#[tokio::test]
+async fn a_broker_that_names_its_issuer_signs_a_person_in_by_the_clients_own_document() {
+    let (issuer, broker, machine) = outside().await;
+    // No client checks the signature: the keys are never asked for.
+    issuer.state().other_key = true;
+
+    let browser = async |address: String| {
+        get(&sign_in_at(&address).await).await;
+        address
+    };
+    let (result, address) = machine.sign_in_with(browser).await;
+    result.unwrap();
+
+    assert!(address.starts_with(&format!("{}/authorize?", issuer.url)));
+    let asked = parameters(&address);
+    let one = |name: &str| {
+        let mut given = asked.iter().filter(|(given, _)| given == name);
+        let (_, value) = given.next().unwrap_or_else(|| panic!("no {name}"));
+        assert!(given.next().is_none(), "{name} is given twice");
+        value.clone()
+    };
+    // Its client id is its own document's URL. It asks for every scope the broker
+    // names and no other, for the broker's address, with an S256 challenge.
+    assert_eq!(one("client_id"), CLIENT_DOCUMENT);
+    assert_eq!(one("scope"), "tunnels");
+    assert_eq!(one("resource"), broker.url);
+    assert_eq!(one("code_challenge_method"), "S256");
+    // What is kept, and the one address that was asked.
+    let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+    let kept_should_be = json!({
+        "issuer": issuer.url,
+        "token_endpoint": format!("{}/token", issuer.url),
+        "client_id": CLIENT_DOCUMENT,
+        "refresh_token": issuer.state().refresh_tokens[0],
+        "addresses": [broker.url],
+    });
+    assert_eq!(kept, kept_should_be);
+    assert_eq!(
+        machine.sign_in.addresses().unwrap(),
+        vec![broker.url.clone()]
+    );
+    // The broker is asked for the one document, and the issuer for no keys.
+    assert_eq!(broker.state().asked, [RESOURCE]);
+    assert_eq!(issuer.state().asked, [METADATA, "/authorize", "/token"]);
+    let token = machine.sign_in.access_token().await.unwrap();
+    assert_eq!(issuer.state().access_tokens, [token.secret().to_owned()]);
+}
+
+#[tokio::test]
+async fn a_later_run_renews_at_the_issuer_the_broker_names() {
+    let (issuer, broker, machine) = signed_in_outside().await;
+    issuer.state().rotates = true;
+
+    let later = machine.another_run_naming(&broker, Some(CLIENT_DOCUMENT));
+    let token = later.access_token().await.unwrap();
+
+    let request = issuer.state().token_requests[1].clone();
+    assert_eq!(request["grant_type"], "refresh_token");
+    assert_eq!(request["client_id"], CLIENT_DOCUMENT);
+    assert_eq!(request["refresh_token"], "refresh-token-2");
+    assert_eq!(issuer.state().access_tokens[1], token.secret());
+    // The new refresh token is the one kept.
+    let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+    assert_eq!(
+        kept["refresh_token"],
+        json!(issuer.state().refresh_tokens[0])
+    );
+    assert_ne!(kept["refresh_token"], "refresh-token-2");
+    assert_eq!(kept["addresses"], json!([broker.url]));
+    // Read again at the renewal, and never at the old path.
+    assert_eq!(broker.state().asked, [RESOURCE, RESOURCE]);
+}
+
+#[tokio::test]
+async fn a_renewal_sends_nothing_once_the_issuer_or_the_client_id_is_another() {
+    let another = "the broker's sign-in is another one now";
+    let (issuer, broker, machine) = signed_in_outside().await;
+    let refused = async |sign_in: SignIn| {
+        let error = sign_in.access_token().await.unwrap_err();
+        assert_eq!(error, Error::SignInNeeded(another.into()));
+    };
+
+    // The client's own document is another one.
+    let other = "https://clients.example/another.json";
+    refused(machine.another_run_naming(&broker, Some(other))).await;
+    // The operator publishes a registration since.
+    change_resource(&broker, &json!({"zae_tunnel": {"client_id": "registered"}}));
+    refused(machine.another_run_naming(&broker, Some(CLIENT_DOCUMENT))).await;
+    // The broker names another issuer.
+    let thief = Deployment::start_issuer().await;
+    let theirs = json!({"authorization_servers": [thief.url], "zae_tunnel": {}});
+    change_resource(&broker, &theirs);
+    refused(machine.another_run_naming(&broker, Some(CLIENT_DOCUMENT))).await;
+
+    assert_eq!(issuer.state().token_requests.len(), 1);
+    assert_eq!(thief.state().asked, [METADATA]);
+    // The sign-in is kept, and holds once the broker says what it said.
+    change_resource(&broker, &json!({"authorization_servers": [issuer.url]}));
+    let later = machine.another_run_naming(&broker, Some(CLIENT_DOCUMENT));
+    later.access_token().await.unwrap();
+}
+
+#[tokio::test]
+async fn signing_out_revokes_at_the_issuer_and_opens_no_browser() {
+    let (issuer, broker, machine) = signed_in_outside().await;
+    let token = issuer.state().refresh_tokens[0].clone();
+    let open = |address: &str| panic!("{address} was opened");
+
+    // No browser is opened, and that is no failure.
+    machine.sign_in.sign_out(open).await.unwrap();
+
+    let revocation = [("token", &*token), ("client_id", CLIENT_DOCUMENT)];
+    let revocation = revocation.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    assert_eq!(issuer.state().revocations, [revocation.into()]);
+    assert!(issuer.state().refresh_tokens.is_empty());
+    assert_eq!(files(machine.folder.path()), []);
+    let error = machine.sign_in.access_token().await.unwrap_err();
+    assert!(matches!(error, Error::SignInNeeded(_)), "{error}");
+    // To sign out when nobody is signed in is no error either.
+    machine.sign_in.sign_out(open).await.unwrap();
+
+    // An issuer that names nowhere to revoke at is signed out of on this machine.
+    change_metadata(&issuer, &json!({"revocation_endpoint": null}));
+    machine.sign_in().await.unwrap();
+    machine.sign_in.sign_out(open).await.unwrap();
+    assert_eq!(files(machine.folder.path()), []);
+    assert_eq!(issuer.state().revocations.len(), 1);
+    assert_eq!(broker.state().asked, [RESOURCE].repeat(5));
+}
+
+#[tokio::test]
+async fn the_operators_registration_comes_before_the_clients_own_document() {
+    let (issuer, broker, _) = outside().await;
+    issuer.state().client_id = "registered".into();
+    change_resource(&broker, &json!({"zae_tunnel": {"client_id": "registered"}}));
+    // Left out, the issuer is taken to have S256.
+    let leaves_out = json!({"code_challenge_methods_supported": null});
+    change_metadata(&issuer, &leaves_out);
+
+    // With a document of its own, and with none at an issuer that takes none.
+    let machine = Machine::naming(&broker, Some(CLIENT_DOCUMENT));
+    machine.sign_in().await.unwrap();
+    change_metadata(
+        &issuer,
+        &json!({"client_id_metadata_document_supported": null}),
+    );
+    let machine = Machine::naming(&broker, None);
+    machine.sign_in().await.unwrap();
+
+    let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+    assert_eq!(kept["client_id"], "registered");
+    for request in &issuer.state().token_requests {
+        assert_eq!(request["client_id"], "registered");
+    }
+}
+
+#[tokio::test]
+async fn a_document_or_an_issuer_that_does_not_fit_stops_before_a_browser_opens() {
+    type Changes = fn(&Deployment, &Deployment) -> (Value, Value);
+    let cases: [(&str, Changes, &str); 10] = [
+        (
+            "resource is another address",
+            |_, _| (json!({"resource": "https://another.example"}), json!({})),
+            "resource is not",
+        ),
+        (
+            "resource is the address with a path",
+            |_, broker| (json!({"resource": format!("{}/", broker.url)}), json!({})),
+            "resource is not",
+        ),
+        (
+            "two issuers",
+            |issuer, _| {
+                let two = json!([issuer.url, issuer.url]);
+                (json!({"authorization_servers": two}), json!({}))
+            },
+            "authorization_servers holds 2 issuers",
+        ),
+        (
+            "no issuer",
+            |_, _| (json!({"authorization_servers": null}), json!({})),
+            "authorization_servers holds 0 issuers",
+        ),
+        (
+            "an issuer elsewhere without https",
+            |_, _| {
+                let elsewhere = json!(["http://issuer.example"]);
+                (json!({"authorization_servers": elsewhere}), json!({}))
+            },
+            "not an https URL",
+        ),
+        (
+            "metadata of another issuer",
+            |_, _| (json!({}), json!({"issuer": "https://another.example"})),
+            "has no metadata of its own",
+        ),
+        (
+            "metadata with no token endpoint",
+            |_, _| (json!({}), json!({"token_endpoint": null})),
+            "token_endpoint",
+        ),
+        (
+            "an endpoint elsewhere without https",
+            |_, _| {
+                let elsewhere = json!({"token_endpoint": "http://issuer.example/token"});
+                (json!({}), elsewhere)
+            },
+            "token_endpoint is not an https URL",
+        ),
+        (
+            "no S256",
+            |_, _| {
+                let plain = json!({"code_challenge_methods_supported": ["plain"]});
+                (json!({}), plain)
+            },
+            "code_challenge_methods_supported has no S256",
+        ),
+        (
+            "a client id that is not one word",
+            |_, _| (json!({"zae_tunnel": {"client_id": "a b"}}), json!({})),
+            "zae_tunnel.client_id is not one word",
+        ),
+    ];
+    for (case, changes, why) in cases {
+        let (issuer, broker, machine) = outside().await;
+        let (resource, metadata) = changes(&issuer, &broker);
+        change_resource(&broker, &resource);
+        change_metadata(&issuer, &metadata);
+
+        let error = machine.no_sign_in().await;
+
+        let Error::BrokerUnreachable(reason) = &error else {
+            panic!("{case}: {error}");
+        };
+        assert!(reason.contains(why), "{case}: {reason}");
+        // Nothing of the document is used: the old path is not read in its place.
+        assert_eq!(broker.state().asked, [RESOURCE], "{case}");
+        assert_eq!(files(machine.folder.path()), [], "{case}");
+    }
+}
+
+#[tokio::test]
+async fn no_client_id_stops_before_a_browser_opens_and_names_both_remedies() {
+    // The issuer takes no client ID metadata document, and the client has none.
+    for (takes, document) in [(false, Some(CLIENT_DOCUMENT)), (true, None), (false, None)] {
+        let (issuer, broker, _) = outside().await;
+        let takes = json!({"client_id_metadata_document_supported": takes});
+        change_metadata(&issuer, &takes);
+        let machine = Machine::naming(&broker, document);
+
+        let error = machine.no_sign_in().await;
+
+        let Error::BrokerUnreachable(reason) = &error else {
+            panic!("{error}");
+        };
+        // The operator registers a client id and publishes it, or the issuer takes
+        // client ID metadata documents.
+        assert!(reason.contains("zae_tunnel.client_id"), "{reason}");
+        let supported = "client_id_metadata_document_supported";
+        assert!(reason.contains(supported), "{reason}");
+        assert_eq!(issuer.state().asked, [METADATA]);
+        // It never registers itself.
+        assert!(issuer.state().token_requests.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_token_that_is_not_for_the_broker_alone_from_its_issuer_is_a_sign_in_needed() {
+    let (issuer, broker, machine) = outside().await;
+    let both = json!([broker.url, "https://another.example"]);
+    let not_taken = [
+        (
+            json!({"aud": "https://another.example"}),
+            "names another audience",
+        ),
+        (json!({"aud": both}), "names another audience"),
+        (json!({"aud": null}), "names no audience"),
+        (
+            json!({"iss": "https://another.example"}),
+            "is another issuer's",
+        ),
+        (json!({"iss": null}), "has no issuer"),
+    ];
+    for (claims, why) in not_taken {
+        issuer.state().claims = claims;
+
+        let error = machine.sign_in().await.unwrap_err();
+
+        let Error::SignInNeeded(reason) = &error else {
+            panic!("{error}");
+        };
+        assert!(reason.contains(why), "{reason}");
+        // Nothing is kept, and what was given holds no more.
+        assert_eq!(files(machine.folder.path()), []);
+        assert!(issuer.state().refresh_tokens.is_empty());
+    }
+
+    // A list of the one audience is that audience. No client id, `token_use`, scope
+    // or name is asked of the token.
+    issuer.state().claims = json!({"aud": [broker.url], "scope": null});
+    machine.sign_in().await.unwrap();
+
+    // A renewed token is read in the same way.
+    issuer.state().claims = json!({"aud": "https://another.example"});
+    let later = machine.another_run_naming(&broker, Some(CLIENT_DOCUMENT));
+    let error = later.access_token().await.unwrap_err();
+    let Error::SignInNeeded(reason) = &error else {
+        panic!("{error}");
+    };
+    assert!(reason.contains("names another audience"), "{reason}");
+}
+
+#[tokio::test]
+async fn the_issuers_refusal_of_a_person_is_read_at_the_terminal() {
+    let (issuer, _broker, machine) = outside().await;
+    let why = "You are not a member of the team that this broker admits.";
+    issuer.state().denies = Some(why);
+
+    let result = machine.sign_in().await;
+
+    let expected = format!("access_denied: {why}");
+    assert_eq!(result, Err(Error::SignInNeeded(expected)));
+    assert!(issuer.state().token_requests.is_empty());
+    assert_eq!(files(machine.folder.path()), []);
+}
+
+#[tokio::test]
+async fn an_issuer_with_a_path_is_asked_for_its_metadata_in_mcps_order() {
+    const FIRST: &str = "/.well-known/oauth-authorization-server/tenant";
+    const SECOND: &str = "/.well-known/openid-configuration/tenant";
+    const THIRD: &str = "/tenant/.well-known/openid-configuration";
+    for (serves, asked) in [
+        (FIRST, &[FIRST][..]),
+        (SECOND, &[FIRST, SECOND]),
+        (THIRD, &[FIRST, SECOND, THIRD]),
+    ] {
+        let (issuer, broker, machine) = outside().await;
+        let named = format!("{}/tenant", issuer.url);
+        change_resource(&broker, &json!({"authorization_servers": [named]}));
+        let mut metadata = issuer.state().metadata.clone().unwrap();
+        metadata["issuer"] = json!(named);
+        let metadata = (200, "application/json", metadata.to_string());
+        issuer.state().answers.insert(serves, metadata);
+        // A place that answers as another issuer is passed over.
+        let other = issuer.state().metadata.clone().unwrap().to_string();
+        if serves != FIRST {
+            let other = (200, "application/json", other);
+            issuer.state().answers.insert(FIRST, other);
+        }
+        issuer.state().claims = json!({"iss": named});
+
+        machine.sign_in().await.unwrap();
+
+        let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+        assert_eq!(kept["issuer"], json!(named));
+        assert_eq!(&issuer.state().asked[..asked.len()], asked);
+        assert_eq!(issuer.state().asked[asked.len()], "/authorize");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_the_document_means_a_broker_of_the_first_releases() {
+    let not_it = [
+        (404, "application/json", r#"{"message":"Not Found"}"#),
+        (200, "application/json", "{}"),
+        (200, "application/json", r#"["resource"]"#),
+        (200, "text/html", "<html>resource</html>"),
+        (302, "", "https://another.example/"),
+        (500, "application/json", r#"{"resource":"x"}"#),
+    ];
+    for (status, kind, text) in not_it {
+        let deployment = Deployment::start().await;
+        let answer = (status, kind, text.to_owned());
+        deployment.state().answers.insert(RESOURCE, answer);
+        let machine = Machine::new(&deployment);
+
+        machine.sign_in().await.unwrap();
+
+        // As release 0.1.x does: its document, the user pool's keys and its client.
+        let asked = deployment.state().asked.clone();
+        assert_eq!(asked[..2], [RESOURCE, DOCUMENT], "{status} {text}");
+        assert!(asked.contains(&KEYS.to_owned()), "{status} {text}");
+        let request = deployment.state().token_requests[0].clone();
+        assert_eq!(request["client_id"], stand_in::CLIENT_ID);
+        machine.sign_in.sign_out_in_browser().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_broker_that_gives_no_answer_is_asked_once() {
+    let (_issuer, broker, machine) = outside().await;
+    broker.stop();
+
+    let error = machine.no_sign_in().await;
+
+    assert!(matches!(error, Error::BrokerUnreachable(_)), "{error}");
+}

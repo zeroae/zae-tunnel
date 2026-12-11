@@ -357,17 +357,20 @@ async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {
     sign_out.map_err(|error| error.to_string())
 }
 
-/// Who the access token is for: the user pool's `username`, which the sign-in checked
-/// came from it.
+/// Who the access token is for, as a name to show and nothing more: the first that it
+/// holds of `preferred_username`, `username` and `email`, and its `sub` when it holds
+/// none of them (issue #335, point 5). Nobody here verified the token.
 fn person(token: &AccessToken) -> String {
     let claims = token.secret().split('.').nth(1);
     let claims = claims.and_then(|claims| BASE64_URL_SAFE_NO_PAD.decode(claims).ok());
     let claims =
         claims.and_then(|claims| serde_json::from_slice::<serde_json::Value>(&claims).ok());
-    let username = claims
-        .as_ref()
-        .and_then(|claims| claims["username"].as_str());
-    username.map_or_else(|| "somebody the token does not name".into(), plain)
+    let names = ["preferred_username", "username", "email", "sub"];
+    let name = claims.as_ref().and_then(|claims| {
+        let held = |name: &&str| claims[*name].as_str().filter(|held| !held.is_empty());
+        names.iter().find_map(held)
+    });
+    name.map_or_else(|| "somebody the token does not name".into(), plain)
 }
 
 /// What a sign-in says of the address it opens.

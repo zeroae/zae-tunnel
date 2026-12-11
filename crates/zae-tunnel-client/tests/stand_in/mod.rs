@@ -37,6 +37,16 @@ use url::{Url, form_urlencoded};
 
 pub const CLIENT_ID: &str = "the-client";
 
+/// The URL of the client ID metadata document that a client names itself with at an
+/// issuer of ours, which is its client id there.
+pub const CLIENT_DOCUMENT: &str = "https://clients.example/zae-tunnel.json";
+
+/// Where a broker serves RFC 9728's document.
+pub const RESOURCE: &str = "/.well-known/oauth-protected-resource";
+
+/// Where an issuer with no path serves RFC 8414's metadata.
+pub const METADATA: &str = "/.well-known/oauth-authorization-server";
+
 const INVALID_TARGET: &str =
     "custom scopes requested for resource-binding must be assigned to the resource being requested";
 
@@ -63,6 +73,17 @@ pub struct State {
     pub refuses_targets: bool,
     /// The metadata document.
     pub document: Value,
+    /// RFC 9728's document, where the broker serves one: then its issuer is outside the
+    /// deployment, and it serves nothing at the old path.
+    pub resource: Option<Value>,
+    /// RFC 8414's metadata, where the deployment is an issuer of ours
+    /// (`crates/zae-tunnel-issuer/PROTOTYPE.md`): then its endpoints are `/authorize`,
+    /// `/token` and `/revoke`, and its tokens are as that issuer's.
+    pub metadata: Option<Value>,
+    /// The client id that the authorization server takes.
+    pub client_id: String,
+    /// Why an issuer of ours refuses the person who signs in, where it does.
+    pub denies: Option<&'static str>,
     /// What a path answers in place of what it should.
     pub answers: HashMap<&'static str, (u16, &'static str, String)>,
     /// The broker that answers what is asked of sessions, at a URL with no path, and the
@@ -162,6 +183,10 @@ impl Deployment {
                 },
                 "a_member_of_a_later_release": {},
             }),
+            resource: None,
+            metadata: None,
+            client_id: CLIENT_ID.into(),
+            denies: None,
             url: url.clone(),
             addresses: vec![url.clone()],
             resource_servers: vec![url.clone()],
@@ -211,6 +236,46 @@ impl Deployment {
             server,
             _sign_out_ports: ports,
         }
+    }
+
+    /// An issuer of ours, which takes a client ID metadata document's URL as a client id.
+    pub async fn start_issuer() -> Deployment {
+        let issuer = Deployment::start().await;
+        let url = issuer.url.clone();
+        {
+            let mut state = issuer.state();
+            state.client_id = CLIENT_DOCUMENT.into();
+            state.metadata = Some(json!({
+                "issuer": url,
+                "authorization_endpoint": format!("{url}/authorize"),
+                "token_endpoint": format!("{url}/token"),
+                "revocation_endpoint": format!("{url}/revoke"),
+                "jwks_uri": format!("{url}/jwks"),
+                "scopes_supported": ["tunnels"],
+                "response_types_supported": ["code"],
+                "grant_types_supported": ["authorization_code", "refresh_token"],
+                "token_endpoint_auth_methods_supported": ["none"],
+                "code_challenge_methods_supported": ["S256"],
+                "client_id_metadata_document_supported": true,
+            }));
+        }
+        issuer
+    }
+
+    /// A broker whose issuer is outside the deployment: it serves RFC 9728's document,
+    /// which names the issuer, and nothing at the old path.
+    pub async fn start_under(issuer: &Deployment) -> Deployment {
+        let broker = Deployment::start().await;
+        let url = broker.url.clone();
+        broker.state().resource = Some(json!({
+            "resource": url,
+            "authorization_servers": [issuer.url],
+            "scopes_supported": ["tunnels"],
+            "bearer_methods_supported": ["header"],
+            "zae_tunnel": {"build": "a-build", "addresses": [url]},
+            "a_member_of_a_later_release": {},
+        }));
+        broker
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -304,7 +369,15 @@ async fn answer(
 ) -> Response {
     let (hold, holds_answer) = {
         let mut state = state.lock().unwrap();
-        state.asked.push(uri.path().to_owned());
+        // A client asks every broker for RFC 9728's document first. At a 0.1.x broker,
+        // which has none, that is not counted among what was asked, so that what its
+        // tests say of the rest stands.
+        let probe = uri.path() == RESOURCE
+            && state.resource.is_none()
+            && !state.answers.contains_key(RESOURCE);
+        if !probe {
+            state.asked.push(uri.path().to_owned());
+        }
         if let Some((status, kind, text)) = state.answers.get(uri.path()) {
             let status = axum::http::StatusCode::from_u16(*status).unwrap();
             let body = text.clone();
@@ -345,6 +418,17 @@ fn done(
 ) -> Response {
     let mut state = state.lock().unwrap();
     match (method, uri.path()) {
+        (Method::GET, RESOURCE) => match &state.resource {
+            Some(resource) => json_answer(200, resource),
+            None => json_answer(404, &json!({"message": "Not Found"})),
+        },
+        (Method::GET, METADATA) => match &state.metadata {
+            Some(metadata) => json_answer(200, metadata),
+            None => json_answer(404, &json!({"message": "Not Found"})),
+        },
+        (Method::GET, "/.well-known/zae-tunnel") if state.resource.is_some() => {
+            json_answer(404, &json!({"message": "Not Found"}))
+        }
         (Method::GET, "/.well-known/zae-tunnel") => {
             // The broker's addresses, as it has them now, unless the test says otherwise.
             let mut document = state.document.clone();
@@ -360,9 +444,11 @@ fn done(
                 {"alg": "RS256", "e": "AQAB", "kid": "an-access-tokens", "kty": "RSA", "n": POOL_KEY, "use": "sig"},
             ]}),
         ),
-        (Method::GET, "/oauth2/authorize") => state.authorize(uri.query().unwrap_or_default()),
-        (Method::POST, "/oauth2/token") => state.token(body),
-        (Method::POST, "/oauth2/revoke") => state.revoke(body),
+        (Method::GET, "/oauth2/authorize" | "/authorize") => {
+            state.authorize(uri.query().unwrap_or_default())
+        }
+        (Method::POST, "/oauth2/token" | "/token") => state.token(body),
+        (Method::POST, "/oauth2/revoke" | "/revoke") => state.revoke(body),
         (Method::GET, "/logout") => state.logout(uri.query().unwrap_or_default()),
         (method, "/tunnels") => state.call(&method, headers, body),
         (Method::POST, "/remove") => state.remove(headers, body),
@@ -421,7 +507,7 @@ impl State {
             })
         });
         if !registered
-            || given("client_id") != CLIENT_ID
+            || given("client_id") != self.client_id
             || given("response_type") != "code"
             || given("code_challenge_method") != "S256"
             || given("code_challenge").len() != 43
@@ -436,7 +522,13 @@ impl State {
         to.query_pairs_mut().append_pair("state", given("state"));
         let server = given("scope").strip_suffix("/broker");
         let server = server.filter(|server| self.resource_servers.iter().any(|it| it == server));
+        let ours = self.metadata.is_some();
         let refused = match (server, asked.get("resource")) {
+            // An issuer of ours gives its one scope, for the one resource asked for, to
+            // a person it admits.
+            _ if ours && given("scope") != "tunnels" => Some(("invalid_scope", "")),
+            (_, None) if ours => Some(("invalid_target", "no resource was asked for")),
+            _ if ours => self.denies.map(|why| ("access_denied", why)),
             (None, _) => Some(("invalid_scope", "")),
             // As Cognito has it (measured on 2026-12-03).
             (Some(server), Some(resource)) if self.refuses_targets && server != resource => {
@@ -465,7 +557,7 @@ impl State {
         let asked = parameters(body);
         self.token_requests.push(asked.clone());
         let given = |name: &str| asked.get(name).map(String::as_str).unwrap_or_default();
-        if given("client_id") != CLIENT_ID {
+        if given("client_id") != self.client_id {
             return oauth_error("invalid_client");
         }
         match given("grant_type") {
@@ -507,7 +599,7 @@ impl State {
     fn revoke(&mut self, body: &str) -> Response {
         let asked = parameters(body);
         self.revocations.push(asked.clone());
-        if asked.get("client_id").map(String::as_str) != Some(CLIENT_ID) {
+        if asked.get("client_id") != Some(&self.client_id) {
             return oauth_error("invalid_client");
         }
         let Some(token) = asked.get("token") else {
@@ -739,6 +831,18 @@ impl State {
         if let Some(resource) = sign_in.get("resource") {
             claims["aud"] = json!(resource);
         }
+        if self.metadata.is_some() {
+            // An issuer of ours: no `client_id`, no `token_use` and no name.
+            claims = json!({
+                "iss": self.url,
+                "aud": sign_in["resource"],
+                "sub": "github:1234",
+                "scope": sign_in["scope"],
+                "exp": now + self.expires_in,
+                "iat": now,
+                "jti": format!("token-{}", self.made),
+            });
+        }
         merge(&mut claims, &self.claims);
         let key = if self.other_key {
             OTHER_KEY_FILE
@@ -746,6 +850,14 @@ impl State {
             POOL_KEY_FILE
         };
         let header = Header {
+            typ: Some(
+                if self.metadata.is_some() {
+                    "at+jwt"
+                } else {
+                    "JWT"
+                }
+                .into(),
+            ),
             kid: Some("an-access-tokens".into()),
             ..Header::new(Algorithm::RS256)
         };

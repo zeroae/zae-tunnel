@@ -42,6 +42,18 @@ pub fn configuration_folder() -> Option<PathBuf> {
     }
 }
 
+/// The variable that names the URL of the command line's client ID metadata document,
+/// which is its client id at an issuer that takes one. The proof's (issue #352): set
+/// when a program runs, it wins over the one of the same name that the build was given.
+pub const CLIENT_DOCUMENT: &str = "ZAE_TUNNEL_PROOF_CLIENT_DOCUMENT";
+
+/// The URL of this client's client ID metadata document, where it has one.
+fn client_document() -> Option<String> {
+    let set = env::var(CLIENT_DOCUMENT).ok().filter(|it| !it.is_empty());
+    let built = option_env!("ZAE_TUNNEL_PROOF_CLIENT_DOCUMENT").filter(|it| !it.is_empty());
+    set.or(built.map(str::to_owned))
+}
+
 /// How long before it expires an access token is renewed.
 const EARLY: Duration = Duration::from_secs(60);
 
@@ -103,6 +115,8 @@ pub struct SignIn(Arc<Inner>);
 
 struct Inner {
     broker: Broker,
+    /// The URL of this client's client ID metadata document, where it has one.
+    client_document: Option<String>,
     http: Http,
     store: Store,
     /// Locked through a change of what is kept, so that what is held goes with it.
@@ -131,8 +145,20 @@ impl SignIn {
     /// A sign-in to the broker at `broker`, kept in `folder`, which is for sign-ins
     /// alone.
     pub fn new(broker: &str, folder: impl Into<PathBuf>) -> Result<SignIn, Error> {
+        SignIn::with_client_document(broker, folder, client_document().as_deref())
+    }
+
+    /// The same, with the URL of the client ID metadata document that the client names
+    /// itself with, or none, whatever [`CLIENT_DOCUMENT`] says. The proof's.
+    #[doc(hidden)]
+    pub fn with_client_document(
+        broker: &str,
+        folder: impl Into<PathBuf>,
+        client_document: Option<&str>,
+    ) -> Result<SignIn, Error> {
         let broker = Broker::parse(broker)?;
         Ok(SignIn(Arc::new(Inner {
+            client_document: client_document.map(str::to_owned),
             http: Http::new()?,
             store: Store::new(folder.into(), &broker),
             held: Mutex::new(Held::None),
@@ -152,7 +178,7 @@ impl SignIn {
     /// it expires, and the new sign-in holds all the same.
     pub async fn sign_in(&self, open: impl FnOnce(&str)) -> Result<(), Error> {
         let inner = &*self.0;
-        let mut server = Server::read(&inner.http, &inner.broker).await?;
+        let mut server = inner.read().await?;
         let callback = Callback::listen()
             .await
             .map_err(|error| Error::SignInNeeded(format!("no port to come back to: {error}")))?;
@@ -257,7 +283,7 @@ impl SignIn {
             .last()
             .and_then(|it| it.kept.as_ref().ok().cloned().flatten());
         // Read once, so that a broker that does not answer is waited for once.
-        let server = Server::read(&inner.http, &inner.broker).await;
+        let server = inner.read().await;
         let late = async { inner.renewing.lock().await.take() };
         let (reasons, late) = tokio::join!(inner.revoke_all(taken, &server), late);
         let mut reasons = reasons;
@@ -303,6 +329,11 @@ impl Inner {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Reads how to sign in to the broker, as it says now.
+    async fn read(&self) -> Result<Server, Error> {
+        Server::read(&self.http, &self.broker, self.client_document.as_deref()).await
+    }
+
     /// Keeps a sign-in in place of the one it came from, and says whether that one
     /// was still there.
     fn replace(&self, old: &Kept, new: &Kept) -> Result<bool, Error> {
@@ -342,6 +373,11 @@ impl Inner {
         signed_in: Option<&Kept>,
         open: impl FnOnce(&str),
     ) -> Result<(), String> {
+        // Where the broker serves RFC 9728's document there is no sign-out page, and
+        // that is no failure.
+        if server.as_ref().is_ok_and(Server::opens_no_browser) {
+            return Ok(());
+        }
         let server = match signed_in {
             Some(kept) => came_from(server, kept),
             None => server.as_ref().map_err(Clone::clone),
@@ -387,7 +423,7 @@ impl Inner {
 
     /// The authorization server, when it is the one the sign-in came from.
     async fn server(&self, kept: &Kept) -> Result<Server, Error> {
-        let server = Server::read(&self.http, &self.broker).await;
+        let server = self.read().await;
         came_from(&server, kept)?;
         server
     }

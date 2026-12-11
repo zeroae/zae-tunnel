@@ -25,11 +25,14 @@
     </p>
     <form id="settings">
       <label>Broker <input name="broker" placeholder="https://tunnel.example.com" required /></label>
+      <!-- PROTOTYPE (issue #352): the page's client ID metadata document, for a broker whose issuer takes one. -->
+      <label>Client document, where the broker's issuer takes one <input name="client" placeholder="https://page.example/client.json" /></label>
       <label>Tunnel <input name="tunnel" value="home" required /></label>
       <label>Service, to the test app's <code>http</code> <input name="service" value="http" required /></label>
       <label>Bytes each way <input name="bytes" type="number" value="104857600" min="0" required /></label>
       <button id="sign-in" type="button">Sign in</button>
       <button id="run" type="submit" disabled>Run</button>
+      <button id="sign-out" type="button" disabled>Sign out</button>
     </form>
     <pre id="log"></pre>
   </body>

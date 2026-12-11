@@ -3505,3 +3505,78 @@ async fn the_help_says_what_the_commands_do() {
         assert!(help.stdout.contains(said), "{said} in {help:?}");
     }
 }
+
+/// The proof of issue #352: a broker that serves RFC 9728's document and names an issuer
+/// of ours (`crates/zae-tunnel-issuer/PROTOTYPE.md`).
+#[tokio::test]
+async fn a_broker_whose_issuer_is_outside_it_is_signed_in_to_and_out_of_from_its_host() {
+    let issuer = Deployment::start_issuer().await;
+    let broker = Deployment::start_under(&issuer).await;
+    let home = tempfile::tempdir().unwrap();
+    let url = &*broker.url;
+    // The command line names itself with its client ID metadata document.
+    let proof = |arguments: &[&str]| {
+        let mut program = program(home.path(), arguments);
+        program.env(
+            "ZAE_TUNNEL_PROOF_CLIENT_DOCUMENT",
+            stand_in::CLIENT_DOCUMENT,
+        );
+        program
+    };
+    let ran = async |arguments: &[&str]| {
+        let output = timeout(Duration::from_secs(20), proof(arguments).output()).await;
+        let output = output.expect("the program does not end").unwrap();
+        Run {
+            succeeded: output.status.success(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    };
+
+    let run = sign_in_with(proof(&["auth", "login", url])).await;
+
+    assert!(run.succeeded, "{run:?}");
+    let first = format!("Signed in to {url}. It is the default broker.\n");
+    assert_eq!(run.stdout, first);
+    let request = issuer.state().token_requests[0].clone();
+    assert_eq!(request["client_id"], stand_in::CLIENT_DOCUMENT);
+
+    // The name to show is the first the token holds of three claims, and else its `sub`.
+    let names = [
+        (json!({}), "github:1234"),
+        (
+            json!({"email": "a-person@host.example"}),
+            "a-person@host.example",
+        ),
+        (
+            json!({"email": "a-person@host.example", "username": "a-person"}),
+            "a-person",
+        ),
+        (
+            json!({"username": "a-person", "preferred_username": "preferred"}),
+            "preferred",
+        ),
+    ];
+    for (claims, name) in names {
+        issuer.state().claims = claims;
+        let whoami = ran(&["auth", "whoami"]).await;
+        assert!(whoami.succeeded, "{whoami:?}");
+        let shown = format!("{url} (default): signed in as {name}\n");
+        assert_eq!(whoami.stdout, shown);
+    }
+
+    // A sign-out revokes at the issuer and opens no browser, and that is no failure.
+    let run = ran(&["auth", "logout", url]).await;
+    assert!(run.succeeded, "{run:?}");
+    assert_eq!(run.stdout, format!("Signed out of {url}.\n"));
+    assert_eq!(run.stderr, "");
+    assert_eq!(issuer.state().revocations.len(), 1);
+    assert!(issuer.state().refresh_tokens.is_empty());
+    assert_eq!(files(home.path()), []);
+    // Never the old path.
+    let asked = broker.state().asked.clone();
+    assert!(
+        asked.iter().all(|path| path == stand_in::RESOURCE),
+        "{asked:?}"
+    );
+}

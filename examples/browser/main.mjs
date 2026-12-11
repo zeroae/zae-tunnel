@@ -133,40 +133,67 @@ function settings() {
   const data = new FormData(form);
   return {
     broker: String(data.get("broker")),
+    client: String(data.get("client")),
     tunnel: String(data.get("tunnel")),
     service: String(data.get("service")),
     bytes: Number(data.get("bytes")),
   };
 }
 
+/**
+ * The page's sign-in at a broker. PROTOTYPE (issue #352): with the URL of the page's
+ * own client ID metadata document, where the page was given one, which is its client id
+ * at a broker whose issuer takes such documents and that names no client of its own.
+ */
+const signInAt = ({ broker, client }) =>
+  new PageSignIn(broker, client ? { clientDocument: client } : {});
+
 // Settings from the page's address, or kept from before the sign-in. The broker is
-// never taken from the address: a link of somebody else's would have the person sign
-// in through a broker of theirs, which then holds the code that the user pool sends
-// back here (OAuth's mix-up, RFC 9700, section 4.4).
+// never taken from the address, and nor is the page's client document: a link of
+// somebody else's would have the person sign in through a broker of theirs, which then
+// holds the code that the user pool sends back here (OAuth's mix-up, RFC 9700,
+// section 4.4).
 const here = new URL(location.href);
 const kept = JSON.parse(sessionStorage.getItem(SETTINGS) ?? "{}");
-for (const name of ["broker", "tunnel", "service", "bytes"]) {
+for (const name of ["broker", "client", "tunnel", "service", "bytes"]) {
   const value =
-    (name === "broker" ? null : here.searchParams.get(name)) ?? kept[name];
+    (name === "broker" || name === "client"
+      ? null
+      : here.searchParams.get(name)) ?? kept[name];
   if (value !== undefined && value !== null) form.elements[name].value = value;
 }
 
 let signIn;
 try {
   if (form.elements.broker.value) {
-    signIn = new PageSignIn(form.elements.broker.value);
+    signIn = signInAt(settings());
     if (await signIn.complete()) say("signed in");
   }
 } catch (error) {
   say(String(error));
 }
 document.getElementById("run").disabled = !signIn?.signedIn;
+document.getElementById("sign-out").disabled = !signIn?.signedIn;
 
 /** Sends the person to sign in. The page goes away, and comes back. */
 window.signIn = async () => {
   sessionStorage.setItem(SETTINGS, JSON.stringify(settings()));
-  signIn = new PageSignIn(settings().broker);
+  signIn = signInAt(settings());
   await signIn.signIn();
+};
+
+/**
+ * Signs the person out. At a 0.1.x broker the page goes to the user pool's sign-out
+ * page and comes back; at a broker that names an issuer it stays.
+ */
+window.signOut = async () => {
+  try {
+    await signIn.signOut();
+    say("signed out");
+  } finally {
+    document.getElementById("run").disabled = true;
+    document.getElementById("sign-out").disabled = true;
+  }
 };
 
 /** Runs the example, as the Run button does. */
@@ -174,6 +201,9 @@ window.runExample = () => run(settings(), signIn);
 
 document.getElementById("sign-in").addEventListener("click", () => {
   window.signIn().catch((error) => say(String(error)));
+});
+document.getElementById("sign-out").addEventListener("click", () => {
+  window.signOut().catch((error) => say(String(error)));
 });
 form.addEventListener("submit", (event) => {
   event.preventDefault();

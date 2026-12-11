@@ -1,0 +1,97 @@
+//! PROTOTYPE (issue #352). The two keys, both in KMS: the Lambda signs with each and
+//! reads neither.
+
+use aws_sdk_kms::{
+    Client as Kms,
+    primitives::Blob,
+    types::{MessageType, SigningAlgorithmSpec},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use oauth_as::jwt::{Jwk, JwsAlg, JwsSignature, JwsSigner, SignerError};
+use rsa::{PublicKey, pkcs8::DecodePublicKey, traits::PublicKeyParts};
+use sha2::{Digest, Sha256};
+
+/// An RSA key in KMS that signs RS256.
+#[derive(Clone)]
+pub struct Key {
+    kms: Kms,
+    id: String,
+}
+
+impl Key {
+    pub fn new(kms: Kms, id: impl Into<String>) -> Key {
+        Key { kms, id: id.into() }
+    }
+
+    /// The RS256 signature of `message`. KMS is sent its digest, so the message's
+    /// length does not matter.
+    pub async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, String> {
+        let signed = self.kms.sign().key_id(&self.id);
+        let signed = signed.message(Blob::new(Sha256::digest(message).to_vec()));
+        let signed = signed.message_type(MessageType::Digest);
+        let signed = signed.signing_algorithm(SigningAlgorithmSpec::RsassaPkcs1V15Sha256);
+        // The SDK's error names the key and the operation, and nothing of the message.
+        let signed = signed.send().await.map_err(|error| format!("{error:?}"))?;
+        let signature = signed.signature.ok_or("KMS gave no signature")?;
+        Ok(signature.into_inner())
+    }
+
+    /// The public half, as a JWK whose `kid` is the key's id.
+    async fn public(&self) -> Result<Jwk, String> {
+        let public = self.kms.get_public_key().key_id(&self.id).send().await;
+        let public = public.map_err(|error| format!("{error:?}"))?;
+        let der = public.public_key.ok_or("KMS gave no public key")?;
+        let key = PublicKey::from_public_key_der(der.as_ref());
+        let key = key.map_err(|error| format!("{}: not an RSA key: {error}", self.id))?;
+        let part = |number: Vec<u8>| URL_SAFE_NO_PAD.encode(number);
+        Ok(Jwk::Rsa {
+            n: part(key.n().to_be_bytes_trimmed_vartime().into_vec()),
+            e: part(key.e().to_be_bytes_trimmed_vartime().into_vec()),
+            // The last piece of an ARN, or the id as it is.
+            kid: Some(self.id.rsplit('/').next().unwrap_or(&self.id).to_owned()),
+        })
+    }
+
+    /// A compact JWT of these claims, signed RS256: how the issuer proves to GitHub
+    /// that it is the App.
+    pub async fn jwt(&self, claims: &serde_json::Value) -> Result<String, String> {
+        let part = |json: &serde_json::Value| URL_SAFE_NO_PAD.encode(json.to_string());
+        let header = serde_json::json!({"alg": "RS256", "typ": "JWT"});
+        let input = format!("{}.{}", part(&header), part(claims));
+        let signature = self.sign(input.as_bytes()).await?;
+        Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature)))
+    }
+}
+
+/// The key that signs the issuer's tokens, with its public half read once.
+#[derive(Clone)]
+pub struct TokenKey {
+    key: Key,
+    jwk: Jwk,
+}
+
+impl TokenKey {
+    pub async fn read(key: Key) -> Result<TokenKey, String> {
+        let jwk = key.public().await?;
+        Ok(TokenKey { key, jwk })
+    }
+}
+
+impl JwsSigner for TokenKey {
+    fn alg(&self) -> JwsAlg {
+        JwsAlg::Rs256
+    }
+
+    async fn sign(&self, signing_input: &[u8]) -> Result<JwsSignature, SignerError> {
+        let signed = self.key.sign(signing_input).await;
+        let signed = signed.map_err(|error| {
+            tracing::error!(error, "the token key did not sign");
+            SignerError::new("the token key did not sign")
+        })?;
+        Ok(JwsSignature::Rs256(signed.into_boxed_slice()))
+    }
+
+    fn public_jwk(&self) -> Jwk {
+        self.jwk.clone()
+    }
+}

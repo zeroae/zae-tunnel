@@ -5,6 +5,10 @@
 // many bytes through `fetch`, and prints what it found. It exits with 1 when a checksum
 // does not match or a call failed.
 //
+// PROTOTYPE (issue #352): a fifth argument is the URL of the page's client ID metadata
+// document, for a broker whose issuer takes one. `proof-site.mjs` builds the page and
+// that document as static files for an `https` origin.
+//
 // The run after each merge to `main` calls `runInBrowser` with Chromium headless and a
 // sign-in of its own on the user pool's page (scripts/examples/run.mjs).
 //
@@ -82,6 +86,7 @@ export async function runInBrowser({
   tunnel,
   service,
   bytes,
+  clientDocument,
   port = Number(new URL(ORIGIN).port),
   signIn,
   onServing = () => {},
@@ -108,6 +113,14 @@ export async function runInBrowser({
     await ready();
     // The page takes no broker from its address.
     await page.fill('input[name="broker"]', broker);
+    if (clientDocument !== undefined) {
+      await page.fill(
+        'input[name="client"]',
+        typeof clientDocument === "function"
+          ? clientDocument(origin)
+          : clientDocument,
+      );
+    }
 
     // Away to the user pool's sign-in, and back with a code.
     if (signIn === undefined) {
@@ -151,7 +164,7 @@ export async function runInBrowser({
   }
 }
 
-async function main([broker, tunnel, service, count, ...rest]) {
+async function main([broker, tunnel, service, count, clientDocument, ...rest]) {
   const bytes = Number(count);
   if (
     rest.length > 0 ||
@@ -159,7 +172,9 @@ async function main([broker, tunnel, service, count, ...rest]) {
     !Number.isSafeInteger(bytes) ||
     bytes < 0
   ) {
-    console.error("usage: node run.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES>");
+    console.error(
+      "usage: node run.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES> [CLIENT_DOCUMENT]",
+    );
     return 2;
   }
   const { ok } = await runInBrowser({
@@ -167,6 +182,7 @@ async function main([broker, tunnel, service, count, ...rest]) {
     tunnel,
     service,
     bytes,
+    clientDocument,
     log: (line) => console.log(line),
   });
   return ok ? 0 : 1;
