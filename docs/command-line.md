@@ -61,7 +61,7 @@ zae-tunnel auth whoami
 zae-tunnel auth switch home.example.net   # now the default
 ```
 
-`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in and opens the sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
+`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in where the issuer has an endpoint for that, and, where the broker lists addresses for a sign-out to come back to, opens the issuer's sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. What it leaves as it is, it says once, and the sign-out is complete. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
 
 ## A tunnel's full name
 

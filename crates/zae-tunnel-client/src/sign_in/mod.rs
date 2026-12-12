@@ -48,7 +48,16 @@ const EARLY: Duration = Duration::from_secs(60);
 pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 
 /// A person's sign-in to a broker: OAuth's authorization code grant with PKCE
-/// (RFC 7636) and a loopback redirect (RFC 8252).
+/// (RFC 7636) and a loopback redirect (RFC 8252), from the broker's address alone. The
+/// broker's document (RFC 9728, or a 0.1.x broker's own) names the one issuer whose tokens
+/// it takes, and the issuer's own metadata says where to sign in. The requests to the
+/// issuer are made through the MCP Rust SDK's `auth` (`rmcp`), behind this API.
+///
+/// The client id is the one the broker's operator registered for our clients, where the
+/// broker names one, or else the address of the client's own client ID metadata document
+/// ([`with_client_document`](SignIn::with_client_document)), where the issuer takes such
+/// documents. With neither, a sign-in stops before a browser opens. It never registers a
+/// client.
 ///
 /// Its [`access_token`](SignIn::access_token) is the function that a
 /// [`Client`](crate::Client) takes:
@@ -86,13 +95,15 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is checked
 ///
-/// A sign-in holds only when the user pool's keys verify its access token, and the
-/// token is for our client and for this broker alone, and carries our scope. The
-/// sign-in asks for the broker's URL as RFC 8707's `resource`, and the token names it
-/// as its audience. So one that another deployment's sign-in gave for this broker is
-/// of no use there. The broker checks the same on each call; here it makes a
-/// deployment that does not fit together fail at the sign-in and say why. A renewed
-/// token is checked in the same way.
+/// A sign-in holds only when its access token names this broker's address as its
+/// audience, and nothing else, and the issuer the broker names as its issuer. The sign-in
+/// asks for every scope the broker lists, for the broker's URL as RFC 8707's `resource`.
+/// So a token that another broker's sign-in gave is of no use here. A renewed token is
+/// checked in the same way. Nothing else of the token is: not its signature, client,
+/// `token_use`, scope or expiry, which the broker's side checks on each call. A renewal
+/// that the issuer refuses with `invalid_grant` is [`Error::SignInNeeded`]; one that fails
+/// in any other way keeps the sign-in, to be tried again, and is
+/// [`Error::BrokerUnreachable`].
 ///
 /// A clone is the same sign-in. Calls are made within a Tokio runtime with its I/O
 /// and time enabled.
