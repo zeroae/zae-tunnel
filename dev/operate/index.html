@@ -574,6 +574,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Updating">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#an-issuers-url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An issuer's URL
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1027,6 +1044,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Updating">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#an-issuers-url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An issuer's URL
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1340,16 +1374,29 @@
 <p>One account and region can hold several deployments, each with an id of its own, such as one for a team and one to try a new release on. Each names and tags everything with its own id, and its broker's role may start sessions only to the nodes that carry its tag, only with its own session document, so neither broker can start a session to the other's tunnels. Each has its own user pool, so a person signs in to each as they would to two brokers.</p>
 <p>A deployment whose id is taken in the account and region fails to deploy. An id may be used again in another region: the region is in the names of the roles. What they share is the account's: its 3 session starts a second, and the region's list of activations. AWS lets nobody limit a role to some activations when it lists them or deletes them, so each broker's role may list and delete any of the region's activations; each broker deletes only activations with its own deployment's tag.</p>
 <h2 id="updating">Updating<a class="headerlink" href="#updating" title="Permanent link">&para;</a></h2>
-<p>A deployment changes only when you deploy it. To update it, install a newer <code>@zeroae/zae-tunnel-cdk</code> in your CDK app and deploy again, with the same construct id. The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package.</p>
+<p>A deployment changes only when you deploy it. To update it, install a newer <code>@zeroae/zae-tunnel-cdk</code> in your CDK app, keep each construct's id, and update the stack with the command the package carries, in the app's folder, as here for the stack <code>zae-tunnel-home</code>:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home
+</code></pre></div>
+<p>It takes <code>cdk deploy</code>'s options after the stack's name, such as <code>-c</code> and <code>--profile</code>, and needs AWS's command line, <code>aws</code>, besides CDK's, signed in as for <code>cdk deploy</code>. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an <a href="#an-issuers-url">issuer's API</a>. Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. <code>npx cdk deploy</code> updates a stack too, and checks none of this.</p>
+<p>The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.</p>
 <p>Each release of the construct has a <a href="../reference/construct/#lowestagentversion"><code>lowestAgentVersion</code></a>: the lowest version of zae-tunnel whose agent the deployment accepts, <code>0.1.0</code> in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, after the tunnel's name, as here for the tunnel <code>desk</code> and a lowest version of <code>0.2.0</code>:</p>
 <div class="highlight"><pre><span></span><code>desk: a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.2.0 or newer
 </code></pre></div>
 <p>and runs on. It does not update itself, so the person at each device installs the newer program the way they installed it before. An agent reads the lowest version when it reports its tunnel, as it starts, so it sees a higher one after it next starts. You can set <code>lowestAgentVersion</code> yourself, to the release's or higher, so that the agents of your deployment that are older say so.</p>
+<h3 id="an-issuers-url">An issuer's URL<a class="headerlink" href="#an-issuers-url" title="Permanent link">&para;</a></h3>
+<p>An <a href="../reference/construct/#the-issuer">issuer</a>'s URL is AWS's own hostname for its API, which names the API by its id; it needs no domain name of yours. It is the <code>iss</code> of every token the issuer signs, the issuer that each broker at it is given, part of the name of every owner of a tunnel at those brokers, and the GitHub App's callback. An update keeps it as long as it keeps the API, and <code>zae-tunnel-cdk-update</code> stops one that would replace the API or remove it. Where the API is lost all the same, by <code>cdk deploy</code> or with its stack:</p>
+<ul>
+<li>each broker at the issuer refuses its tokens until the broker is deployed with the new URL, <code>BrokerIssuer.at(issuer.url)</code>;</li>
+<li>the GitHub App signs nobody in until its callback is changed at GitHub to the new <code>gitHubCallback</code>;</li>
+<li>every person is a new owner, since a broker names an owner from the issuer's URL and the person's subject, so the tunnels each had are nobody's: they stay in the broker's table, and each person makes theirs again;</li>
+<li>whoever is signed in signs in again.</li>
+</ul>
+<p>Keeping the issuer's table and its keys does not bring the URL back. AWS gives a new API an id of its own, which nobody chooses, and with it a new hostname.</p>
 <h2 id="deleting">Deleting<a class="headerlink" href="#deleting" title="Permanent link">&para;</a></h2>
 <p>To remove a deployment, delete its stack:</p>
 <div class="highlight"><pre><span></span><code>npx<span class="w"> </span>cdk<span class="w"> </span>destroy<span class="w"> </span>zae-tunnel-home
 </code></pre></div>
-<p>By default the table, the signing key and the user pool <strong>stay</strong> when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.</p>
+<p>By default the table, the signing key and the user pool <strong>stay</strong> when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias, and an issuer's API, with its URL: an issuer deployed again from the table and keys that stayed has another URL, which <a href="#an-issuers-url">An issuer's URL</a> says what depends on. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.</p>
 <p><a href="../reference/construct/#disposable"><code>disposable: true</code></a> switches all of that off, and the stack's deletion takes everything. AWS keeps a deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it, deploy, and then delete the stack.</p>
 <p>When the first deploy of a protected deployment fails, CloudFormation may not be able to delete the protected table and pool. They are empty: turn off their deletion protection and delete them, delete the stack, and deploy again.</p>
 <p>Delete the tunnels before the stack: <code>zae-tunnel delete</code> for each ends its sessions and deregisters its device's managed node. The stack holds none of the managed nodes, so deleting it deregisters none: a managed node of a tunnel that was not deleted stays in Systems Manager's list of the account after the stack is gone. Deregister it there, by the tag <code>zae-tunnel-deployment</code>.</p>
