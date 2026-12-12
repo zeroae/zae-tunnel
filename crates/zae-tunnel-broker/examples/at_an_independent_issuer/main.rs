@@ -134,8 +134,8 @@ async fn main() {
                         text("ZAE_TUNNEL_ISSUER"),
                         scope,
                     ) {
-                        // The broker's Lambda refuses to start with no scope, and so does this.
-                        (_, _, None) => "error: setting ZAE_TUNNEL_SCOPE".to_owned(),
+                        // With no scope to require, every token would pass the authorizer.
+                        (Some(_), None, None) => "error: setting ZAE_TUNNEL_SCOPE".to_owned(),
                         (Some(at), None, Some(scope)) => {
                             let outside = OutsideIssuer {
                                 issuer: at.to_owned(),

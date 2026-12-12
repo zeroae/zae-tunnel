@@ -59,6 +59,8 @@ async function startWorld(t) {
     ],
     { cwd: root, stdio: ["pipe", "pipe", "inherit"] },
   );
+  // A write to a program that ended fails as its next line does; not as an uncaught error.
+  program.stdin.on("error", () => {});
   const lines = createInterface({ input: program.stdout })[
     Symbol.asyncIterator
   ]();

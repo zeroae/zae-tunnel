@@ -100,7 +100,7 @@ impl Front {
             let origin = HeaderValue::from_str(origin).unwrap();
             let answered = answer.headers_mut();
             answered.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
-            answered.insert(header::VARY, HeaderValue::from_static("origin"));
+            answered.append(header::VARY, HeaderValue::from_static("origin"));
         }
         answer
     }
