@@ -21,6 +21,7 @@ The dashed lines carry sign-in and grants. The client signs a person in at the b
 | Reach a tunnel from code or a page                | [Write a client](client.md)                         |
 | Run a deployment                                  | [Self-host and operate](operate.md)                 |
 | Decide who may sign in, and what that promises    | [Choose who signs in](sign-in.md)                   |
+| Set up a deployment that admits by GitHub team    | [Admit by GitHub team](sign-in/github.md)           |
 | Decide whether to trust it                        | [Architecture and trust](architecture.md)           |
 | Look up a command or an option                    | [Reference: commands](reference/cli.md)             |
 | Look up a setting of the construct                | [Reference: construct](reference/construct.md)      |

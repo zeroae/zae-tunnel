@@ -141,7 +141,7 @@ new Broker(stack, "home", {
 
 ## What it costs
 
-A deployment has one fixed cost: the signing key, about $1 a month at AWS's price for a KMS key. Everything else bills per use, at AWS's prices for each service: the user pool's active people, the HTTP API's calls, the Lambda's time, the table's requests and the logs. We have not measured those for a deployment, so this page gives no figure for them. A deployment with an issuer of its own, as the one that admits by GitHub team, has that issuer's two keys too, about $3 a month in all while idle, which is computed from AWS's price for a key and not measured ([Reference: construct](reference/construct.md#the-issuer)).
+A deployment has one fixed cost: the signing key, about $1 a month at AWS's price for a KMS key. Everything else bills per use, at AWS's prices for each service: the user pool's active people, the HTTP API's calls, the Lambda's time, the table's requests and the logs. We have not measured those for a deployment, so this page gives no figure for them. A deployment with an issuer of its own, as the one that admits by GitHub team, has that issuer's two keys too, about $3 a month in all while idle, which is computed from AWS's price for a key and not measured ([Admit by GitHub team](sign-in/github.md#what-it-costs-idle)).
 
 What we have measured is what a session costs, from Cost Explorer and CloudTrail in our own account, `zeroae-code`, in `us-east-1`, read on 2026-12-02 for that day, whose figures AWS marked as estimates ([#16](https://github.com/zeroae/zae-tunnel/issues/16)):
 

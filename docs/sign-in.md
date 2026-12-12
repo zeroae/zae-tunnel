@@ -9,11 +9,11 @@ A broker trusts one issuer, the one its discovery document names, and takes no o
 - **The construct's own pool**, `BrokerIssuer.ownPool()`, which is also what a deployment with nothing set has: a Cognito user pool that the construct makes, to which you add each person yourself.
 - **An issuer at an address**, `BrokerIssuer.at(<the issuer's URL>)`: an issuer outside the deployment, which the broker knows by its URL and nothing else. The deployment then has no user pool. zae-tunnel ships one such issuer, the `Issuer` construct, which admits people by GitHub organisation and team. Any other issuer that gives a token as the broker needs it can be named the same way: the token's `aud` is the address of the one broker it is for, its `iss` is the issuer's URL, it carries the broker's scope, and it names its person in a subject.
 
-| Sign-in provider                                     | `issuer`                                                  | Its setup                                                                                          | The lowest release of its clients and agents |
-| ---------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| The construct's own pool                             | Nothing, or `BrokerIssuer.ownPool()`                      | [Self-host and operate](operate.md), and [Your first tunnel](try.md) for the walk                  | 0.1.0                                        |
-| A GitHub organisation's teams, by the issuer we ship | `BrokerIssuer.at(issuer.url)`, with an `Issuer` beside it | Admit by GitHub team; [Reference: construct](reference/construct.md#the-issuer) has its settings   | 0.2.0                                        |
-| Another issuer of your own                           | `BrokerIssuer.at(<its URL>)`                              | No page: [`BrokerIssuer.at`](reference/construct.md#brokerissuerat) has what the broker asks of it | 0.2.0                                        |
+| Sign-in provider                                     | `issuer`                                                  | Its setup                                                                                                             | The lowest release of its clients and agents |
+| ---------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| The construct's own pool                             | Nothing, or `BrokerIssuer.ownPool()`                      | [Self-host and operate](operate.md), and [Your first tunnel](try.md) for the walk                                     | 0.1.0                                        |
+| A GitHub organisation's teams, by the issuer we ship | `BrokerIssuer.at(issuer.url)`, with an `Issuer` beside it | [Admit by GitHub team](sign-in/github.md); [Reference: construct](reference/construct.md#the-issuer) has its settings | 0.2.0                                        |
+| Another issuer of your own                           | `BrokerIssuer.at(<its URL>)`                              | No page: [`BrokerIssuer.at`](reference/construct.md#brokerissuerat) has what the broker asks of it                    | 0.2.0                                        |
 
 At a broker whose issuer is outside the deployment, a client of 0.1.x cannot sign in: it reads only release 0.1.0's document, which such a broker does not serve, and it prints `broker unreachable`, which is the wrong name for what happened and cannot be changed in a client that is already released. An agent of 0.1.x at such a broker says once that a newer one is needed and runs on, at the address its device registered through and at none of the broker's other addresses ([`lowestAgentVersion`](reference/construct.md#lowestagentversion)).
 
@@ -60,11 +60,11 @@ Removing a person is done at the sign-in provider: you take them out of the user
 
 Once the access token they hold runs out, they start no session and ask the broker for nothing. A stream that is open moves nothing after the last grant the broker gave for it runs out, which is at most a grant's life after that. With both at an hour, a removed person is out within two hours; with five minutes and an hour, within an hour and five minutes.
 
-| Sign-in provider         | Where an access token's life is set                                                             | Its default |
-| ------------------------ | ----------------------------------------------------------------------------------------------- | ----------- |
-| The construct's own pool | Nowhere in the construct: it is Cognito's own default for the pool's app client                 | An hour     |
-| The issuer we ship       | [`accessTokenLife`](reference/construct.md#accesstokenlife), a setting of the `Issuer`          | 5 minutes   |
-| Another issuer           | At that issuer, which also has to refuse a removed person's renewal: the broker cannot check it | Its own     |
+| Sign-in provider         | Where an access token's life is set                                                             | Its default | Out within, with a grant's default hour                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------- |
+| The construct's own pool | Nowhere in the construct: it is Cognito's own default for the pool's app client                 | An hour     | 2 hours                                                                          |
+| The issuer we ship       | [`accessTokenLife`](reference/construct.md#accesstokenlife), a setting of the `Issuer`          | 5 minutes   | An hour and 5 minutes ([Removing a person](sign-in/github.md#removing-a-person)) |
+| Another issuer           | At that issuer, which also has to refuse a removed person's renewal: the broker cannot check it | Its own     | Its own, and an hour                                                             |
 
 The own pool's hour is from Cognito's documentation, and we have measured neither it nor a renewal for a person taken out of the pool. At the issuer we ship, a renewal refused after removal from the team was seen live; that an open session then stops within the sum was not, and rests on the two lives.
 

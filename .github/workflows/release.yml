@@ -269,7 +269,20 @@ jobs:
           else
             prerelease=()
             if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
-            gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}" "$RUNNER_TEMP"/release/*
+            # What a person reads before they take the release, where the tag keeps notes
+            # for its version, a pre-release's being its release's: release-notes/X.Y.Z.md,
+            # which gh puts before the notes GitHub generates (docs/develop.md). The job
+            # has no checkout, so it asks GitHub for the file. A listing that fails stops
+            # the step with no release made, since nothing then says whether there are notes.
+            notes=()
+            version="${TAG#v}"
+            file="${version%%-*}.md"
+            listed=$(gh api "repos/$REPOSITORY/contents/release-notes?ref=$TAG" --jq '.[].name')
+            if grep -qxF "$file" <<<"$listed"; then
+              gh api -H "Accept: application/vnd.github.raw" "repos/$REPOSITORY/contents/release-notes/$file?ref=$TAG" >"$RUNNER_TEMP/notes.md"
+              notes=(--notes-file "$RUNNER_TEMP/notes.md")
+            fi
+            gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${notes[@]}" "${prerelease[@]}" "$RUNNER_TEMP"/release/*
           fi
 
   # The two npm packages, to the public npm registry and no other, from the tarballs the
