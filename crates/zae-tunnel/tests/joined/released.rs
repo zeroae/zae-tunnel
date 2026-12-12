@@ -44,9 +44,27 @@ const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
 /// The broker's own address, which the device registers through, and another of its.
 const OWN: [&str; 2] = ["https://broker.example", "https://tunnel.example"];
 
-/// What the agent of 0.1.1 says at a broker whose lowest version is 0.2.0.
-const UPDATE: &str =
-    "a newer zae-tunnel is needed: this one is 0.1.1, and its broker accepts 0.2.0 or newer";
+/// A lowest version of the agent that the construct sets by default, by the name of its
+/// constant in `packages/zae-tunnel-cdk/src/broker.ts`: what this release deploys, so
+/// that these tests hold the agent of 0.1.1 to the floor an operator gets (#389).
+fn construct_floor(name: &str) -> String {
+    let construct = include_str!("../../../../packages/zae-tunnel-cdk/src/broker.ts");
+    let start = format!("const {name} = \"");
+    construct
+        .lines()
+        .find_map(|line| line.strip_prefix(&start)?.strip_suffix("\";"))
+        .unwrap_or_else(|| panic!("the construct declares no {name}"))
+        .to_owned()
+}
+
+/// What the agent of 0.1.1 says at a broker of an outside issuer, whose lowest version is
+/// the construct's default there.
+fn update() -> String {
+    let lowest = construct_floor("OUTSIDE_ISSUER_AGENT_VERSION");
+    format!(
+        "a newer zae-tunnel is needed: this one is 0.1.1, and its broker accepts {lowest} or newer"
+    )
+}
 
 /// The session that the broker starts for a client of the tunnel.
 const SESSION: &str = "a@example.com-1";
@@ -235,14 +253,14 @@ async fn a_released_agent_at_a_broker_of_an_outside_issuer_says_once_that_a_newe
     let aws = Aws::replay(&["register", "session", "report"]).await;
     aws.resource_document_at(OWN[1], &OWN);
     aws.broker_addresses(&OWN);
-    aws.accept_from("0.2.0");
+    aws.accept_from(&construct_floor("OUTSIDE_ISSUER_AGENT_VERSION"));
     aws.grant_keys(grant_keys());
 
     let device = Device::register(&aws).await;
     let (stop, task) = device.run();
 
     device.until_told("online").await;
-    device.until_told(UPDATE).await;
+    device.until_told(&update()).await;
     // What it asked of AWS and the broker so far was as recorded. What a session's channel
     // carries is not compared after this, as in the agent crate's own tests of a session:
     // the replay carries it between the agent and a client's end.
@@ -272,7 +290,7 @@ async fn a_released_agent_at_a_broker_of_an_outside_issuer_says_once_that_a_newe
     stop.send(()).unwrap();
     task.await.unwrap();
 
-    assert_eq!(device.told(UPDATE), 1);
+    assert_eq!(device.told(&update()), 1);
     // The tunnel is known on the device under the address it registered through, and not
     // under the broker's other: that address serves nothing at the old path.
     assert_eq!(device.addresses(), [OWN[0]]);
@@ -307,8 +325,7 @@ async fn at_the_constructs_own_pool_a_released_agent_confirms_addresses_as_today
     aws.resource_document_at(OWN[1], &OWN);
     aws.document_at(OWN[1], &OWN);
     aws.broker_addresses(&OWN);
-    // The own pool's lowest version, the construct's `LOWEST_AGENT_VERSION`.
-    aws.accept_from("0.1.0");
+    aws.accept_from(&construct_floor("LOWEST_AGENT_VERSION"));
 
     let device = Device::register(&aws).await;
 
@@ -324,6 +341,6 @@ async fn at_the_constructs_own_pool_a_released_agent_confirms_addresses_as_today
     stop.send(()).unwrap();
     task.await.unwrap();
     assert_eq!(device.addresses(), OWN);
-    assert_eq!(device.told(UPDATE), 0);
+    assert_eq!(device.told(&update()), 0);
     aws.assert_as_recorded();
 }
