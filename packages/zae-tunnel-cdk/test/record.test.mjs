@@ -34,6 +34,7 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 const call = args.slice(0, 3).join(" ");
+if (args[1] === "create-stack" && state.createFails) process.exit(254);
 if (call === "cloudformation wait stack-delete-complete" && state.deleteFails) {
   process.exit(255);
 }
@@ -44,13 +45,19 @@ if (args[1] === "describe-change-set") {
 `;
 
 /** Runs the recorder with the stand-in giving these answers; what it said, did and wrote. */
-function record(t, { answers = RECORDED.answers, deleteFails = false } = {}) {
+function record(
+  t,
+  { answers = RECORDED.answers, deleteFails = false, createFails = false } = {},
+) {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-record-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   writeFileSync(join(folder, "aws"), STAND_IN, { mode: 0o755 });
   const log = join(folder, "calls.jsonl");
   const state = join(folder, "state.json");
-  writeFileSync(state, JSON.stringify({ log, answers, deleteFails }));
+  writeFileSync(
+    state,
+    JSON.stringify({ log, answers, deleteFails, createFails }),
+  );
   const out = join(folder, "change-sets.json");
   const ran = spawnSync(
     process.execPath,
@@ -117,7 +124,33 @@ test("a change set that is not as its case expects stops the recording, nothing 
 test("an answer with the expected status that says something else stops the recording too", (t) => {
   const keeps = structuredClone(RECORDED.answers.keeps);
   keeps.Changes[0].ResourceChange.Replacement = "True";
+  const kept = structuredClone(RECORDED.answers.replaces);
+  kept.Changes[0].ResourceChange.Replacement = "False";
+  const replaced = RECORDED.answers.replaces;
+  const [removal, addition] = RECORDED.answers.removes.Changes;
   for (const [name, answer, said] of [
+    [
+      "replaces",
+      kept,
+      /answer for replaces is not a replacement of the API: CREATE_COMPLETE;/,
+    ],
+    // The same change beside another, or the removal without its addition: not the
+    // changes test/update.test.mjs reads.
+    [
+      "replaces",
+      { ...replaced, Changes: [...replaced.Changes, addition] },
+      /answer for replaces is not a replacement of the API/,
+    ],
+    [
+      "removes",
+      { ...RECORDED.answers.removes, Changes: [removal] },
+      /answer for removes is not a removal of the API/,
+    ],
+    [
+      "removes",
+      { ...RECORDED.answers.removes, Changes: [addition] },
+      /answer for removes is not a removal of the API/,
+    ],
     [
       "none",
       {
@@ -153,7 +186,7 @@ test("a stack that could not be deleted stops the recording, and hides no failur
   assert.equal(existsSync(deleted.out), false);
   assert.match(
     deleted.stderr,
-    /may still stand .*aws cloudformation delete-stack --stack-name zae-tunnel-record-change-sets/,
+    /may still stand .*`aws cloudformation delete-stack --stack-name zae-tunnel-record-change-sets --region us-east-1 --profile recorder`/,
   );
   assert.match(deleted.stderr, /was not deleted; nothing was written/);
 
@@ -171,4 +204,18 @@ test("a stack that could not be deleted stops the recording, and hides no failur
     both.stderr,
     /answer for none is not a failure for having no change: CREATE_COMPLETE, The submitted/,
   );
+});
+
+// A stack of an earlier run that is still there: the recorder deletes nothing it did not
+// make, and says how to delete it.
+test("a stack that could not be made stops the recording, and says how to delete one left standing", (t) => {
+  const ran = record(t, { createFails: true });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.equal(existsSync(ran.out), false);
+  assert.match(
+    ran.stderr,
+    /create-stack failed: where the stack zae-tunnel-record-change-sets stands from an earlier run, delete it with `aws cloudformation delete-stack --stack-name zae-tunnel-record-change-sets --region us-east-1 --profile recorder`/,
+  );
+  assert.ok(!deletesStack(ran));
 });

@@ -91,14 +91,20 @@ const withApi = (properties) => ({
 // Each case: the template a change set is made from, against the stack as `base` made it,
 // what CloudFormation is to answer for it, and whether its answer is that.
 const made = ({ Status }) => Status === "CREATE_COMPLETE";
-/** Whether the answer changes the issuer's API with this action, and this replacement. */
-const changesApi = ({ Changes }, Action, Replacement) =>
-  (Changes ?? []).some(
-    ({ ResourceChange }) =>
-      ResourceChange?.LogicalResourceId === api &&
-      ResourceChange.Action === Action &&
-      ResourceChange.Replacement === Replacement,
-  );
+/**
+ * Whether the answer's changes are these and no others, in this order, each as its logical
+ * id, its action and its replacement: test/update.test.mjs reads them so.
+ */
+const changesAre = ({ Changes }, ...expected) =>
+  (Changes ?? []).length === expected.length &&
+  expected.every(([id, Action, Replacement], at) => {
+    const change = Changes[at].ResourceChange;
+    return (
+      change?.LogicalResourceId === id &&
+      change.Action === Action &&
+      change.Replacement === Replacement
+    );
+  });
 const cases = {
   // ProtocolType is the API's one property whose change replaces it (AWS's reference for
   // AWS::ApiGatewayV2::Api); a WebSocket API needs a route selection expression too.
@@ -108,12 +114,14 @@ const cases = {
       RouteSelectionExpression: "$request.body.action",
     }),
     expected: "a replacement of the API",
-    answered: (answer) => made(answer) && changesApi(answer, "Modify", "True"),
+    answered: (answer) =>
+      made(answer) && changesAre(answer, [api, "Modify", "True"]),
   },
   keeps: {
     template: withApi({ Description: "A change that keeps the API." }),
     expected: "a change that keeps the API",
-    answered: (answer) => made(answer) && changesApi(answer, "Modify", "False"),
+    answered: (answer) =>
+      made(answer) && changesAre(answer, [api, "Modify", "False"]),
   },
   // The API under another logical id, as a construct given another place in the app.
   removes: {
@@ -126,7 +134,12 @@ const cases = {
     },
     expected: "a removal of the API",
     answered: (answer) =>
-      made(answer) && changesApi(answer, "Remove", undefined),
+      made(answer) &&
+      changesAre(
+        answer,
+        [api, "Remove", undefined],
+        ["movedApi1234ABCD", "Add", undefined],
+      ),
   },
   outputs: {
     template: {
@@ -134,7 +147,7 @@ const cases = {
       Outputs: { ...base.Outputs, Id: { Value: { Ref: api } } },
     },
     expected: "a change set with no change of a resource",
-    answered: (answer) => made(answer) && (answer.Changes ?? []).length === 0,
+    answered: (answer) => made(answer) && changesAre(answer),
   },
   // The words CDK's command line, and update.mjs, read as no change.
   none: {
@@ -148,16 +161,24 @@ const cases = {
   },
 };
 
+const deleteStack = `aws cloudformation delete-stack --stack-name ${stack} --region ${region} --profile ${profile}`;
 const answers = {};
 let failed;
-aws([
-  "cloudformation",
-  "create-stack",
-  "--stack-name",
-  stack,
-  "--template-body",
-  JSON.stringify(base),
-]);
+try {
+  aws([
+    "cloudformation",
+    "create-stack",
+    "--stack-name",
+    stack,
+    "--template-body",
+    JSON.stringify(base),
+  ]);
+} catch (error) {
+  console.error(
+    `record.mjs: ${error.message}: where the stack ${stack} stands from an earlier run, delete it with \`${deleteStack}\` and record again; nothing was written`,
+  );
+  process.exit(1);
+}
 try {
   aws([
     "cloudformation",
@@ -212,7 +233,7 @@ try {
   ]);
 } catch (error) {
   console.error(
-    `record.mjs: the stack ${stack} may still stand (${error.message}): delete it with \`aws cloudformation delete-stack --stack-name ${stack}\` before recording again`,
+    `record.mjs: the stack ${stack} may still stand (${error.message}): delete it with \`${deleteStack}\` before recording again`,
   );
   failed ??= new Error(`the stack ${stack} was not deleted`);
 }
