@@ -39,10 +39,10 @@ const notices = [...packages.keys()].sort().map((folder) => {
     .find(existsSync);
   if (file === undefined)
     throw new Error(`${manifest.name} has no licence file`);
-  // An SPDX expression, as npm writes one: the old object form says less, and none is no
-  // licence that can be named.
+  // The licence named in one string, as npm writes it: the old object form, or none,
+  // names nothing here. What it names is not checked, and its file follows it whole.
   if (typeof manifest.license !== "string") {
-    throw new Error(`${manifest.name} names its licence in no SPDX expression`);
+    throw new Error(`${manifest.name} names its licence in no string`);
   }
   return `${manifest.name} ${manifest.version} (${manifest.license})\n\n${readFileSync(file, "utf8").trim()}\n`;
 });
