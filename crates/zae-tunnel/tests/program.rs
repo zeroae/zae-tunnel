@@ -563,6 +563,136 @@ async fn whoami_shows_the_first_name_the_access_token_holds_or_its_subject() {
     }
 }
 
+/// `auth token` prints the access token and a newline on its standard output and nothing
+/// else, for the broker named or the default one (spec #360, decision 54).
+#[tokio::test]
+async fn auth_token_prints_the_access_token_alone_for_the_broker_named_or_the_default_one() {
+    let (deployment, home) = signed_in_outside().await;
+    let url = deployment.url.clone();
+
+    for arguments in [&["auth", "token", &url][..], &["auth", "token"]] {
+        let run = run(home.path(), arguments).await;
+
+        assert!(run.succeeded, "{arguments:?} {run:?}");
+        let given = deployment.state().access_tokens.last().unwrap().clone();
+        assert_eq!(run.stdout, format!("{given}\n"), "{arguments:?}");
+        assert_eq!(run.stderr, "", "{arguments:?}");
+    }
+}
+
+/// `auth token` prints the same at a terminal as to a pipe: the token and a newline, which
+/// the terminal shows as a carriage return and a line feed (spec #360, decision 54).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn auth_token_prints_the_access_token_alone_at_a_terminal() {
+    use std::{ffi::OsStr, fs::File, io::Read, os::unix::ffi::OsStrExt};
+
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+
+    let (deployment, home) = signed_in_outside().await;
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let name = ptsname(&terminal, Vec::new()).unwrap();
+    let other_end = File::options()
+        .write(true)
+        .open(OsStr::from_bytes(name.as_bytes()))
+        .unwrap();
+    let mut program = program(home.path(), &["auth", "token"]);
+    program.stdout(other_end);
+    let mut terminal = File::from(terminal);
+    // It ends when the program does, which holds the other end alone.
+    let screen = std::thread::spawn(move || {
+        let mut screen = Vec::new();
+        let mut bytes = [0; 4096];
+        while let Ok(count @ 1..) = terminal.read(&mut bytes) {
+            screen.extend_from_slice(&bytes[..count]);
+        }
+        screen
+    });
+
+    let running = program.spawn().unwrap();
+    drop(program);
+    let output = timeout(Duration::from_secs(20), running.wait_with_output()).await;
+    let output = output.expect("the program does not end").unwrap();
+    let screen = screen.join().unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    assert_eq!(String::from_utf8(screen).unwrap(), format!("{given}\r\n"));
+}
+
+/// Each call of `auth token` renews at the issuer, since a machine keeps no access token,
+/// and keeps the refresh token that the issuer gave in place of the one it took (spec
+/// #360, decision 54).
+#[tokio::test]
+async fn auth_token_renews_at_each_call_and_keeps_a_refresh_token_the_issuer_replaced() {
+    let (deployment, home) = signed_in_outside().await;
+    deployment.state().rotates = true;
+
+    for _ in 0..3 {
+        let renewals = deployment.state().token_requests.len();
+        let run = run(home.path(), &["auth", "token"]).await;
+
+        assert!(run.succeeded, "{run:?}");
+        let state = deployment.state();
+        assert_eq!(state.token_requests.len(), renewals + 1);
+        assert_eq!(
+            state.token_requests[renewals]["grant_type"],
+            "refresh_token"
+        );
+        let given = state.access_tokens.last().unwrap();
+        assert_eq!(run.stdout, format!("{given}\n"));
+    }
+}
+
+/// `auth token` with no sign-in to give a token from prints nothing on its standard
+/// output, says "sign-in needed" on its standard error with the command that signs in, and
+/// fails, as the other `auth` commands do (spec #360, decisions 54 and 55).
+#[tokio::test]
+async fn auth_token_with_no_sign_in_prints_nothing_and_says_sign_in_needed() {
+    let deployment = outside().await;
+    let url = deployment.url.clone();
+    let home = tempfile::tempdir().unwrap();
+
+    let nobody = run(home.path(), &["auth", "token"]).await;
+    let not_this_one = run(home.path(), &["auth", "token", &url]).await;
+    let login = sign_in(home.path(), &url).await;
+    assert!(login.succeeded, "{login:?}");
+    let sentence = format!("octocat is not admitted to {url}; ask its operator");
+    let refusal = json!({"error": "invalid_grant", "error_description": sentence});
+    let refusal = (400, "application/json", refusal.to_string());
+    deployment.state().answers.insert("/oauth2/token", refusal);
+    let refused = run(home.path(), &["auth", "token"]).await;
+
+    for (run, said) in [
+        (
+            nobody,
+            "sign-in needed: you are signed in to no broker\nTo sign in: zae-tunnel auth login \
+             BROKER\n"
+                .to_owned(),
+        ),
+        (
+            not_this_one,
+            format!(
+                "sign-in needed: not signed in to {url}\nTo sign in: zae-tunnel auth login {url}\n"
+            ),
+        ),
+        (
+            refused,
+            format!(
+                "sign-in needed: invalid_grant: {sentence}\nTo sign in: zae-tunnel auth login \
+                 {url}\n"
+            ),
+        ),
+    ] {
+        assert!(!run.succeeded, "{run:?}");
+        assert_eq!(run.stdout, "", "{run:?}");
+        assert_eq!(run.stderr, said);
+    }
+}
+
 /// A client of release 0.1.1, as crates.io has it, takes the sign-in that the command line
 /// keeps, and renews with it, as a Python package of 0.1.x beside a newer command line
 /// would; and the command line takes what it kept in its place (spec #360, decision 51).
