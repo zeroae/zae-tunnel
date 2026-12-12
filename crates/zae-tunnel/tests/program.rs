@@ -899,7 +899,9 @@ async fn the_rust_example_renews_the_sign_in_the_command_line_keeps_at_an_outsid
     let example = zae_tunnel_rust_example::kept_sign_in(&deployment.url, home.path()).unwrap();
 
     let renewals = deployment.state().token_requests.len();
-    // A machine keeps no access token (decision 54), so the first one is a renewal.
+    // A sign-in keeps no access token in its folder, only the refresh token
+    // (`SignIn`'s documentation, crates/zae-tunnel-client/src/sign_in/mod.rs), so the
+    // first one is a renewal.
     let renewed = example.access_token().await.unwrap();
 
     let state = deployment.state();
