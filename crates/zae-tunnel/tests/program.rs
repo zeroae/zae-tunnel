@@ -544,7 +544,10 @@ fn client_document() -> serde_json::Value {
 
 /// An issuer that takes client documents reads the command line's and holds each request
 /// to it: so what the program sends at a sign-in and at a renewal is what the document
-/// lists, its client id, its redirect and its grants (spec #360, decision 56).
+/// lists, its client id, its redirect, its grants and its scope (spec #360, decision 56).
+/// The scope is the one a broker lists by default, and the program asks for every scope
+/// its broker lists (decision 49): the document covers no broker that lists another, and
+/// `docs/develop.md` says what an operator of one does.
 #[tokio::test]
 async fn the_command_line_sends_what_its_published_client_document_lists() {
     let document = client_document();
@@ -559,6 +562,17 @@ async fn the_command_line_sends_what_its_published_client_document_lists() {
     assert_eq!(document["client_id"], COMMAND_LINE_CLIENT_DOCUMENT);
     let deployment = Deployment::outside().await;
     deployment.state().client_id = COMMAND_LINE_CLIENT_DOCUMENT.to_owned();
+    // A broker that lists the default scope and no other: the construct's `scope` where
+    // none is given (`packages/zae-tunnel-cdk/src/broker.ts`), which is the issuer's own
+    // (`zae_tunnel_issuer::SCOPE`).
+    for lists in ["standard", "metadata"] {
+        let mut state = deployment.state();
+        let document = match lists {
+            "standard" => state.standard.as_mut().unwrap(),
+            _ => &mut state.metadata,
+        };
+        document["scopes_supported"] = json!(["tunnels"]);
+    }
     let home = tempfile::tempdir().unwrap();
 
     let login = sign_in(home.path(), &deployment.url).await;
@@ -586,6 +600,11 @@ async fn the_command_line_sends_what_its_published_client_document_lists() {
     redirect.set_port(None).unwrap();
     assert_eq!(sent.as_str(), redirect.as_str());
     assert_eq!(redirect.as_str(), "http://127.0.0.1/callback");
+
+    // What it asks for at a broker of the default scope is the document's scope, whole:
+    // an issuer that holds a client to its registered scopes refuses any other.
+    assert_eq!(authorization["scope"], "tunnels");
+    assert_eq!(document["scope"], authorization["scope"]);
 
     println!("the token requests: {:?}", state.token_requests);
     let mut grants = Vec::new();
