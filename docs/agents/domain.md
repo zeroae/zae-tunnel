@@ -13,7 +13,7 @@ If `GLOSSARY.md`, `docs/adr/` or `docs/specs/` doesn't exist, **proceed silently
 
 ## ADRs
 
-Write an ADR when a decision binds more than one part (the Rust crates, the npm packages, the CDK infrastructure) or changes a contract a spec states. Number them in order from `docs/adr/0001-<slug>.md`, one root, with front matter `status`, `date`, `supersedes`. An accepted ADR changes only by a new ADR that supersedes it. A decision that touches one part stays in its pull request.
+Write an ADR when a decision binds more than one part (the Rust crates, the npm packages, the CDK infrastructure) or changes a contract a spec states. Number them in order from `docs/adr/0001-<slug>.md`, one root, with front matter `status`, `date`, `supersedes`. An accepted ADR changes only by a new ADR that supersedes it. The new ADR names the old one in its `supersedes`, and the old one gains a `superseded-by` line and a note under its title that name the new one, with its argument left as it was written; one superseded whole also takes the status `superseded`, and binds nobody. `scripts/records.test.mjs` holds the pointers. A decision that touches one part stays in its pull request.
 
 ## Use the glossary's vocabulary
 

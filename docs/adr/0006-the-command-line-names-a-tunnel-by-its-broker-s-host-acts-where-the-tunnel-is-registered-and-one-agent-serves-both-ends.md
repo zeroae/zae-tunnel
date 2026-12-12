@@ -3,9 +3,12 @@
 status: accepted
 date: 2026-12-05
 supersedes: none
+amended: 2026-12-12, decision 1 (a fifth `auth` command), by ADR 0012
 ---
 
 # The command line names a tunnel by its broker's host, acts where the tunnel is registered, and one agent serves both ends
+
+> Added to on 2026-12-12 by [ADR 0012](0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md): its decision 13 puts a fifth `auth` command, `auth token`, beside the four of decision 1 here and changes none of them, and where decision 2 here cites ADR 0005, which ADR 0012 supersedes, read ADR 0012's decision 4. What follows is as it was decided on 2026-12-05, and is not edited.
 
 The wayfinder map of epic E1 settled the protocol, the broker, the agent and the libraries, and never designed what a person types. The command line on `main` at `d5870c6` took the broker's URL as an argument of seven commands, kept no default, had twelve commands in one list for two audiences, three ways to remove, and a `connect` that opened one mapping a process. The owner wanted to be signed in to several deployments at once, as `gh` is to several hosts and the AWS CLI to several accounts.
 

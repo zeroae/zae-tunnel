@@ -2,7 +2,7 @@
 
 status: accepted
 date: 2026-12-12
-supersedes: 0005, and of 0002 decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 7 where it has a machine with no browser sign in, and decision 8
+supersedes: 0005, and of 0002 decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 7, which it narrows to where the issuer offers the grant, and decision 8
 ---
 
 # A broker takes the tokens of one issuer, which a client finds from the broker's host by the standards

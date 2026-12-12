@@ -9,12 +9,18 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 // The glossary's entries: a term in bold with a colon after it, what it means on the
 // lines below, and last the words to avoid for it.
+// A block that opens in bold and is no such entry is an entry written another way, which
+// fails here and is not passed over.
 const glossary = () =>
   new Map(
     read("GLOSSARY.md")
       .split(/\n{2,}/)
-      .map((block) => /^\*\*(.+)\*\*:\n([\s\S]*)$/.exec(block))
-      .filter(Boolean)
+      .filter((block) => block.startsWith("**"))
+      .map((block) => {
+        const entry = /^\*\*(.+)\*\*:\n([\s\S]*)$/.exec(block);
+        assert.ok(entry, `not written as an entry: ${block.split("\n")[0]}`);
+        return entry;
+      })
       .map(([, term, body]) => {
         const avoid = /^_Avoid_: (.+)$/m.exec(body);
         return [
@@ -92,7 +98,8 @@ test("the decision records are numbered in order, and one that another takes the
       );
     }
   }
-  // A record that is superseded whole says so as its status, and binds nobody.
+  // A record whose status is not `accepted` is one that another supersedes, and says so.
+  // The reverse is not held: ADR 0003 is superseded whole and still reads `accepted`.
   for (const { number, file, matter } of all)
     if (matter.status !== "accepted")
       assert.ok(

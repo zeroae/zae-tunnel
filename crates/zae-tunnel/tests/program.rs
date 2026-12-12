@@ -550,10 +550,10 @@ async fn the_command_line_sends_what_its_published_client_document_lists() {
     let document = client_document();
     println!("the document: {document}");
     let listed = |member: &str| -> Vec<String> {
-        let listed = document[member].as_array();
-        let listed = listed.unwrap_or_else(|| panic!("no list {member} in {document}"));
-        let text = |one: &serde_json::Value| one.as_str().map(str::to_owned);
-        listed.iter().map(|one| text(one).unwrap()).collect()
+        let values = document[member].as_array();
+        let values = values.unwrap_or_else(|| panic!("no list {member} in {document}"));
+        let string = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        values.iter().map(|value| string(value).unwrap()).collect()
     };
     // Its id is the address it is published at, and the one the program names.
     assert_eq!(document["client_id"], COMMAND_LINE_CLIENT_DOCUMENT);

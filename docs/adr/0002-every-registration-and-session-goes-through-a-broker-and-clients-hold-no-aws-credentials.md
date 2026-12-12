@@ -3,12 +3,12 @@
 status: accepted
 date: 2026-12-02
 supersedes: none
-superseded-by: 0012, on 2026-12-12, in decisions 3, 7 and 8
+superseded-by: 0012, on 2026-12-12, in decisions 3 and 8, with decision 7 narrowed
 ---
 
 # Every registration and session goes through a broker, and clients hold no AWS credentials
 
-> Superseded in part on 2026-12-12 by [ADR 0012](0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md): decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 7 where it has a machine with no browser sign in, and decision 8. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-02, and is not edited.
+> Superseded in part on 2026-12-12 by [ADR 0012](0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md): decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 8, and decision 7, which it narrows: a machine with no browser signs in by the device authorization grant where the issuer offers it. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-02, and is not edited.
 
 AWS Systems Manager can decide by itself who may open a session to a managed node: an IAM policy can match a tag on the node against a tag on the caller's credentials. We do not rely on that. A **broker** of ours registers every **tunnel** and grants every session, and a client never holds AWS credentials. The owner decided this on 2026-12-02.
 

@@ -75,7 +75,7 @@ An idle deployment with an issuer of its own has three customer managed KMS keys
 
 ## What was seen, what a fixture holds, and what nobody verified
 
-From spec #360's "Further Notes", which takes them from #359's scorecard and the proof of #352. What ran was the prototype on `prototype/github-rust-sign-in` at `59d1574`, which is not merged, with the fix of decision 11. The issuer of the workspace is built from these decisions, and what its own tests hold is its pull requests' to say. This record claims nothing as proven that the spec does not say was seen.
+From spec #360's "Further Notes", which takes them from #359's scorecard and the proof of #352, and from the list of what fixtures hold in its "Testing Decisions". What ran was the prototype on `prototype/github-rust-sign-in` at `59d1574`, which is not merged, with the fix of decision 11. The issuer of the workspace is built from these decisions, and what its own tests hold is its pull requests' to say. This record claims nothing as proven that the spec does not say was seen.
 
 **Seen live,** on 2026-12-11, in the sandbox, for one organisation, one team and one person:
 

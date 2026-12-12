@@ -55,7 +55,7 @@ An issuer's name for one person, which it never changes and never gives to anoth
 _Avoid_: user id, account, username, `sub` (but as the claim)
 
 **Discovery document**:
-What a broker serves at each address, to anyone, to say how to sign in to it: its issuer and what to ask for. It is a broker's, about itself, and says nothing of a client: what a client is, is in a client document.
+What a broker serves at each address, to anyone, to say how to sign in to it: its issuer and what to ask for. It is a broker's, about itself, and does not describe a client: what a client is, is in a client document. It may carry the id of a client that the operator registered beforehand.
 _Avoid_: metadata document, well-known, configuration
 
 **Client document**:
