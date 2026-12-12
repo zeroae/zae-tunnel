@@ -2,6 +2,7 @@
 
 status: accepted
 date: 2026-12-07
+amended: 2026-12-12, decision 1 (the two pages for a sign-in provider), by #381
 supersedes: none
 ---
 
@@ -24,6 +25,8 @@ The owner decided what follows on 2026-12-07, and said that the first release ma
    | Use the command line        | `command-line.md`        | Work with tunnels day to day, at either end       |
    | Write a client              | `client.md`              | Reach a tunnel from a program or a page           |
    | Self-host and operate       | `operate.md`             | Run a deployment                                  |
+   | Choose who signs in         | `sign-in.md`             | Decide who may sign in, and what that promises    |
+   | Admit by GitHub team        | `sign-in/github.md`      | Set up a deployment that admits by GitHub team    |
    | Architecture and trust      | `architecture.md`        | Decide whether to trust it                        |
    | Reference: commands         | `reference/cli.md`       | Look up a command or an option                    |
    | Reference: construct        | `reference/construct.md` | Look up a setting of the construct                |
@@ -33,6 +36,8 @@ The owner decided what follows on 2026-12-07, and said that the first release ma
    | Develop and release         | `develop.md`             | Work on zae-tunnel                                |
 
    A file is named as countersign's is where the reader is the same, and the two that differ are named in the project's own words: `client.md` for the glossary's client, and `command-line.md` for what ADR 0006 calls the command line. The command line has a page ordered by task and a reference ordered by command. The four clients (Rust, Node, Python and a page in a browser) share one page, since they are one model with the same named errors: a client connects and listens, but in a page, where it has the `fetch` and `WebSocket` stand-ins in their place. `infra/README.md` and `examples/README.md` are for people who work on the repository, and stay beside the code they are about.
+
+   Amended on 2026-12-12 by #381: the table gains "Choose who signs in" and "Admit by GitHub team", the two pages that spec #360's decision 64 adds for a deployment's sign-in provider (ADR 0012, ADR 0013). The first holds what is true under every issuer. The second is the first provider's setup, and a later provider's page goes beside it as `sign-in/<name>.md`. The pages themselves come with their own tickets, #382 and #383.
 
 2. **The README and the package pages are entry pages.** The root README, and the pages that npm and PyPI show for a package, say what the thing is, how to install it, and where to read on. A package's page has one example. What they held beyond that moves into the handbook and is kept once. Their links are the site's addresses, `https://zeroae.github.io/zae-tunnel/…`, written as if the repository were public and with no version in them, as the links of countersign's README and package pages are. Such an address opens the latest release's handbook, where a reader picks another release's. A test fails when such a link matches no page under `docs/`, or when a README's relative link names a file that is not tracked.
 
