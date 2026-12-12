@@ -189,7 +189,15 @@ A deployment whose id is taken in the account and region fails to deploy. An id 
 
 ## Updating
 
-A deployment changes only when you deploy it. To update it, install a newer `@zeroae/zae-tunnel-cdk` in your CDK app and deploy again, with the same construct id. The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package.
+A deployment changes only when you deploy it. To update it, install a newer `@zeroae/zae-tunnel-cdk` in your CDK app, keep each construct's id, and update the stack with the command the package carries, in the app's folder, as here for the stack `zae-tunnel-home`:
+
+```sh
+npx zae-tunnel-cdk-update zae-tunnel-home
+```
+
+It takes `cdk deploy`'s options after the stack's name, such as `-c` and `--profile`, and needs AWS's command line, `aws`, besides CDK's, signed in as for `cdk deploy`. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an [issuer's API](#an-issuers-url). Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. `npx cdk deploy` updates a stack too, and checks none of this.
+
+The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.
 
 Each release of the construct has a [`lowestAgentVersion`](reference/construct.md#lowestagentversion): the lowest version of zae-tunnel whose agent the deployment accepts, `0.1.0` in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, after the tunnel's name, as here for the tunnel `desk` and a lowest version of `0.2.0`:
 
@@ -199,6 +207,17 @@ desk: a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.
 
 and runs on. It does not update itself, so the person at each device installs the newer program the way they installed it before. An agent reads the lowest version when it reports its tunnel, as it starts, so it sees a higher one after it next starts. You can set `lowestAgentVersion` yourself, to the release's or higher, so that the agents of your deployment that are older say so.
 
+### An issuer's URL
+
+An [issuer](reference/construct.md#the-issuer)'s URL is AWS's own hostname for its API, which names the API by its id; it needs no domain name of yours. It is the `iss` of every token the issuer signs, the issuer that each broker at it is given, part of the name of every owner of a tunnel at those brokers, and the GitHub App's callback. An update keeps it as long as it keeps the API, and `zae-tunnel-cdk-update` stops one that would replace the API or remove it. Where the API is lost all the same, by `cdk deploy` or with its stack:
+
+- each broker at the issuer refuses its tokens until the broker is deployed with the new URL, `BrokerIssuer.at(issuer.url)`;
+- the GitHub App signs nobody in until its callback is changed at GitHub to the new `gitHubCallback`;
+- every person is a new owner, since a broker names an owner from the issuer's URL and the person's subject, so the tunnels each had are nobody's: they stay in the broker's table, and each person makes theirs again;
+- whoever is signed in signs in again.
+
+Keeping the issuer's table and its keys does not bring the URL back. AWS gives a new API an id of its own, which nobody chooses, and with it a new hostname.
+
 ## Deleting
 
 To remove a deployment, delete its stack:
@@ -207,7 +226,7 @@ To remove a deployment, delete its stack:
 npx cdk destroy zae-tunnel-home
 ```
 
-By default the table, the signing key and the user pool **stay** when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.
+By default the table, the signing key and the user pool **stay** when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias, and an issuer's API, with its URL: an issuer deployed again from the table and keys that stayed has another URL, which [An issuer's URL](#an-issuers-url) says what depends on. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.
 
 [`disposable: true`](reference/construct.md#disposable) switches all of that off, and the stack's deletion takes everything. AWS keeps a deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it, deploy, and then delete the stack.
 

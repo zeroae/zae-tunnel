@@ -1,0 +1,280 @@
+// The supported update procedure, `zae-tunnel-cdk-update`, with stand-ins for CDK's
+// command line and AWS's: it applies a change set only once it has read it, and stops one
+// that would replace what owns a durable URL (spec #360, decision 35; ticket #370).
+//
+// The stand-in's change sets are shaped by AWS's reference for DescribeChangeSet
+// (https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeChangeSet.html)
+// and its ResourceChange: `Action` and `Replacement` there are what the procedure reads.
+// None was recorded from a live run: no check here may call AWS.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { App, Stack } from "aws-cdk-lib";
+import { Template } from "aws-cdk-lib/assertions";
+import { Broker, BrokerIssuer, Issuer } from "../dist/index.js";
+
+const UPDATE = join(import.meta.dirname, "..", "bin", "update.mjs");
+const STACK = "zae-tunnel-home";
+const CHANGE_SET = "zae-tunnel-update";
+
+/** The template of a deployment with an issuer and a broker at it, as it is deployed. */
+function deployed() {
+  const stack = new Stack(new App(), STACK, {
+    env: { account: "111122223333", region: "us-east-1" },
+  });
+  const issuer = new Issuer(stack, "github");
+  new Broker(stack, "home", { issuer: BrokerIssuer.at(issuer.url) });
+  return Template.fromStack(stack).toJSON();
+}
+
+/** The logical id of the one resource of the type. */
+function idOf(template, type) {
+  const found = Object.entries(template.Resources).filter(
+    ([, { Type }]) => Type === type && !Type.includes("Authorizer"),
+  );
+  return found.map(([id]) => id);
+}
+
+/** The issuer's API: the one whose Lambda has the issuer's variables. */
+function issuerApi(template) {
+  const apis = idOf(template, "AWS::ApiGatewayV2::Api");
+  const [api] = apis.filter((id) =>
+    template.Resources[id].Properties.Name.endsWith("-issuer"),
+  );
+  assert.ok(api, `no issuer's API among ${apis}`);
+  return api;
+}
+
+/** A change of a resource, as DescribeChangeSet gives it. */
+const change = (template, id, Action, Replacement) => ({
+  Type: "Resource",
+  ResourceChange: {
+    Action,
+    LogicalResourceId: id,
+    ResourceType: template.Resources[id]?.Type ?? "AWS::ApiGatewayV2::Api",
+    ...(Action === "Modify" ? { Replacement, Scope: ["Properties"] } : {}),
+  },
+});
+
+// One program for both commands: it logs how it was called, and answers as told.
+const STAND_IN = `#!/usr/bin/env node
+const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { basename, join } = require("node:path");
+const state = JSON.parse(readFileSync(process.env.STAND_IN, "utf8"));
+const command = basename(process.argv[1]);
+const args = process.argv.slice(2);
+appendFileSync(state.log, JSON.stringify([command, ...args]) + "\\n");
+const option = (name) => {
+  const joined = args.find((arg) => arg.startsWith(name + "="));
+  if (joined) return joined.slice(name.length + 1);
+  const at = args.indexOf(name);
+  return at < 0 ? undefined : args[at + 1];
+};
+if (command === "cdk") {
+  if (option("--method") === "prepare-change-set") {
+    const out = option("--output");
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, "manifest.json"), JSON.stringify(state.manifest));
+  }
+  process.exit(state.cdkStatus ?? 0);
+}
+const call = args.slice(0, 2).join(" ");
+const answers = {
+  "cloudformation describe-change-set": state.changeSet,
+  "cloudformation get-template": { TemplateBody: state.template },
+  "cloudformation delete-change-set": undefined,
+};
+if (!(call in answers)) {
+  console.error("the stand-in has no answer for aws " + call);
+  process.exit(2);
+}
+const answer = answers[call];
+if (answer !== undefined) process.stdout.write(JSON.stringify(answer));
+`;
+
+/**
+ * Runs the procedure for the stack, with CloudFormation's change set as given and the
+ * stack's template as deployed, and returns what it said and every call it made.
+ */
+function update(t, { changes, template = deployed(), args = [], manifest }) {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-cdk-update-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  for (const command of ["cdk", "aws"]) {
+    writeFileSync(join(folder, command), STAND_IN, { mode: 0o755 });
+  }
+  const log = join(folder, "calls.jsonl");
+  const state = join(folder, "state.json");
+  writeFileSync(
+    state,
+    JSON.stringify({
+      log,
+      template,
+      manifest: manifest ?? {
+        version: "48.0.0",
+        artifacts: {
+          [STACK]: {
+            type: "aws:cloudformation:stack",
+            environment: "aws://111122223333/us-east-1",
+            properties: { templateFile: `${STACK}.template.json` },
+            displayName: STACK,
+          },
+        },
+      },
+      changeSet: {
+        ChangeSetName: CHANGE_SET,
+        StackName: STACK,
+        Status: "CREATE_COMPLETE",
+        ExecutionStatus: "AVAILABLE",
+        Changes: changes,
+      },
+    }),
+  );
+  const ran = spawnSync(process.execPath, [UPDATE, STACK, ...args], {
+    env: {
+      ...process.env,
+      PATH: `${folder}:${process.env.PATH}`,
+      STAND_IN: state,
+    },
+    encoding: "utf8",
+  });
+  const calls = existsSync(log)
+    ? readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+    : [];
+  return { ...ran, calls };
+}
+
+/** Whether a call executes a change set, by CDK's command line or by AWS's. */
+const executes = ([command, ...args]) =>
+  (command === "cdk" && args.includes("execute-change-set")) ||
+  (command === "aws" && args[1] === "execute-change-set");
+
+// Ticket #370: an update that would replace the API that owns the issuer's URL is caught
+// and stopped before anything is applied, with a message that says what depends on it.
+test("an update that would replace the issuer's API is stopped, nothing is applied, and it says what depends on the URL", (t) => {
+  const template = deployed();
+  const api = issuerApi(template);
+
+  const ran = update(t, {
+    template,
+    changes: [change(template, api, "Modify", "True")],
+  });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.deepEqual(ran.calls.filter(executes), []);
+  // The change set it made is gone again, so nobody applies it by mistake.
+  assert.ok(
+    ran.calls.some(
+      ([command, , call]) => command === "aws" && call === "delete-change-set",
+    ),
+    JSON.stringify(ran.calls),
+  );
+  assert.match(ran.stderr, new RegExp(`would replace ${api}`));
+  for (const dependent of [
+    /`iss` of every token/,
+    /each broker/,
+    /every owner/,
+    /GitHub App's callback/,
+    /table and its keys/,
+    /Nothing was applied/,
+  ]) {
+    assert.match(ran.stderr, dependent);
+  }
+});
+
+// Ticket #370: the same procedure passes a change that keeps the API, a replacement of
+// what owns no such URL among it, and applies the change set it read.
+test("an update that keeps the issuer's API applies the change set it read", (t) => {
+  const template = deployed();
+  const api = issuerApi(template);
+  const [lambda] = idOf(template, "AWS::Lambda::Function");
+
+  const ran = update(t, {
+    template,
+    args: ["-c", "team=tunnel-people", "--profile", "operator"],
+    changes: [
+      change(template, api, "Modify", "False"),
+      change(template, lambda, "Modify", "True"),
+      change(template, "Added", "Add"),
+    ],
+  });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  const [prepared, ...rest] = ran.calls.filter(
+    ([command]) => command === "cdk",
+  );
+  const assembly = prepared[prepared.indexOf("--output") + 1];
+  assert.deepEqual(prepared, [
+    "cdk",
+    "deploy",
+    STACK,
+    "--method=prepare-change-set",
+    "--change-set-name",
+    CHANGE_SET,
+    "-c",
+    "team=tunnel-people",
+    "--profile",
+    "operator",
+    "--output",
+    assembly,
+  ]);
+  // The assembly the change set was made from, and no other.
+  assert.deepEqual(rest, [
+    [
+      "cdk",
+      "deploy",
+      STACK,
+      "--method=execute-change-set",
+      "--change-set-name",
+      CHANGE_SET,
+      "--app",
+      assembly,
+      "--profile",
+      "operator",
+    ],
+  ]);
+  for (const [, ...args] of ran.calls.filter(([c]) => c === "aws")) {
+    assert.notEqual(args[1], "delete-change-set");
+    assert.deepEqual(args.slice(-6), [
+      "--region",
+      "us-east-1",
+      "--profile",
+      "operator",
+      "--output",
+      "json",
+    ]);
+  }
+});
+
+// A construct whose API is given another id removes the one there and adds another, and
+// CloudFormation says `Conditional` where it cannot tell before it applies the change.
+test("an update that would remove the issuer's API, or may replace it, is stopped too", (t) => {
+  const template = deployed();
+  const api = issuerApi(template);
+
+  for (const [changes, said] of [
+    [
+      [change(template, api, "Remove"), change(template, "Renamed", "Add")],
+      `would remove ${api}`,
+    ],
+    [[change(template, api, "Modify", "Conditional")], `may replace ${api}`],
+  ]) {
+    const ran = update(t, { template, changes });
+
+    assert.equal(ran.status, 1, ran.stderr);
+    assert.deepEqual(ran.calls.filter(executes), []);
+    assert.match(ran.stderr, new RegExp(said));
+    assert.match(ran.stderr, /Nothing was applied/);
+  }
+});

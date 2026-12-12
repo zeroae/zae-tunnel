@@ -295,6 +295,8 @@ issuer.admit({
 
 `admit`, a method of the construct, adds a broker's policy after the issuer is made, as one of [`admissions`](#admissions) does.
 
+**Its URL.** `url`, a property of the construct, is AWS's own hostname for the issuer's API, and needs no domain name. It is the `iss` of every token the issuer signs, the issuer each broker at it is given, part of the name of every owner of a tunnel at those brokers, and the App's callback, so it is kept for the deployment's life: an update keeps the API, and with it the URL, the callback and every owner. `zae-tunnel-cdk-update`, the update procedure of [Updating](../operate.md#updating), stops an update that would replace the API or remove it, with nothing applied. Where the API is lost all the same, keeping the table and the keys does not bring the URL back: [An issuer's URL](../operate.md#an-issuers-url) says what depends on it.
+
 ## Issuer settings
 
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
