@@ -27,7 +27,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "node build-wasm.mjs && tsc",
+    "build": "node build-wasm.mjs && tsc && node bundle-sdk.mjs",
     "prepack": "pnpm run build",
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
@@ -36,7 +36,11 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
     "playwright-core": "1.65.1",
     "ws": "8.23.1"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.5.0"
   }
 }

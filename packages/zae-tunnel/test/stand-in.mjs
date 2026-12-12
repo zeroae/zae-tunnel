@@ -111,6 +111,8 @@ export class Deployment {
   /** What each request to the authorization endpoint asked, and to the token endpoint. */
   authorized = [];
   tokenRequests = [];
+  /** The paths of the documents it was asked for, under `/.well-known/`, as they came. */
+  read = [];
   /** What each request to the user pool's sign-out page asked. */
   logouts = [];
   /**
@@ -119,10 +121,23 @@ export class Deployment {
    */
   claims = {};
   /**
-   * Members of the metadata document's `authorization_server` in place of its own: one
-   * set to `undefined` is left out.
+   * Members of the user pool's OpenID Connect metadata in place of its own, where a page
+   * reads the endpoints: one set to `undefined` is left out.
    */
   metadata = {};
+  /**
+   * RFC 9728's document, as a broker of this release serves it at
+   * `/.well-known/oauth-protected-resource`, or `null` for a 0.1.x broker, which answers
+   * `401` there, as API Gateway does at a path it does not route. A function is given the
+   * broker's URL; {@link Deployment.poolResource} is the one a broker at its own user
+   * pool serves.
+   */
+  resource = null;
+  /**
+   * Whether it serves the 0.1.x document at `/.well-known/zae-tunnel`: a broker at an
+   * issuer outside the deployment serves nothing there.
+   */
+  oldDocument = true;
   /** The codes it gave, with what they were given for. */
   #codes = new Map();
   #server;
@@ -298,7 +313,7 @@ export class Deployment {
   accessToken() {
     const claims = {
       sub: "owner-1",
-      iss: `${this.url}/us-east-1_Pool`,
+      iss: this.issuer,
       token_use: "access",
       client_id: this.clientId,
       scope: this.scope,
@@ -308,6 +323,28 @@ export class Deployment {
     // Its header is `{}`, and its signature what the broker reads as its person.
     return `e30.${base64url(JSON.stringify(claims))}.owner-1`;
   }
+
+  /** The user pool, as the issuer of its tokens. */
+  get issuer() {
+    return `${this.url}/us-east-1_Pool`;
+  }
+
+  /** The addresses a sign-out of the command line comes back to, as the app client lists them. */
+  static SIGNED_OUT = ["http://127.0.0.1:21894/signed-out"];
+
+  /** RFC 9728's document, as a broker at its own user pool serves it. */
+  poolResource = (broker) => ({
+    resource: broker,
+    authorization_servers: [this.issuer],
+    scopes_supported: [this.scope],
+    bearer_methods_supported: ["header"],
+    zae_tunnel: {
+      build: "the-build",
+      addresses: [broker],
+      client_id: this.clientId,
+      post_logout_redirect_uris: Deployment.SIGNED_OUT,
+    },
+  });
 
   /**
    * Answers what a user pool's sign-in answers, at the broker's own address as the
@@ -324,25 +361,51 @@ export class Deployment {
       answer(refusal.status, refusal.body);
       return true;
     }
+    if (url.pathname.includes("/.well-known/")) this.read.push(url.pathname);
     switch (url.pathname) {
+      case "/.well-known/oauth-protected-resource":
+        if (this.resource === null) {
+          answer(401, { message: "Unauthorized" });
+        } else {
+          answer(
+            200,
+            typeof this.resource === "function"
+              ? this.resource(this.url)
+              : this.resource,
+          );
+        }
+        return true;
       case "/.well-known/zae-tunnel":
+        if (!this.oldDocument) return false;
         answer(200, {
           client_id: this.clientId,
           scope: this.scope,
+          post_logout_redirect_uris: Deployment.SIGNED_OUT,
           authorization_server: {
-            issuer: `${this.url}/us-east-1_Pool`,
+            issuer: this.issuer,
             authorization_endpoint: `${this.url}/oauth2/authorize`,
             token_endpoint: `${this.url}/oauth2/token`,
             revocation_endpoint: `${this.url}/oauth2/revoke`,
             logout_endpoint: `${this.url}/logout`,
-            jwks_uri: `${this.url}/us-east-1_Pool/.well-known/jwks.json`,
+            jwks_uri: `${this.issuer}/.well-known/jwks.json`,
             response_types_supported: ["code"],
             grant_types_supported: ["authorization_code", "refresh_token"],
             token_endpoint_auth_methods_supported: ["none"],
             code_challenge_methods_supported: ["S256"],
-            ...this.metadata,
           },
         });
+        return true;
+      // The user pool's OpenID Connect metadata, as Cognito answers it: at the issuer's
+      // path alone, with any page allowed to read it, and `400` at RFC 8414's places
+      // (measured at the test deployment's pool, 2026-12-12).
+      case "/us-east-1_Pool/.well-known/openid-configuration":
+        response.setHeader("access-control-allow-origin", "*");
+        answer(200, this.#poolMetadata());
+        return true;
+      case "/.well-known/oauth-authorization-server/us-east-1_Pool":
+      case "/.well-known/openid-configuration/us-east-1_Pool":
+        response.setHeader("access-control-allow-origin", "*");
+        answer(400, { message: "the user pool has no such document" });
         return true;
       case "/oauth2/authorize": {
         const asked = Object.fromEntries(url.searchParams);
@@ -408,6 +471,39 @@ export class Deployment {
       default:
         return false;
     }
+  }
+
+  /** The user pool's metadata, with {@link Deployment.metadata} in place of its own. */
+  #poolMetadata() {
+    const metadata = {
+      issuer: this.issuer,
+      authorization_endpoint: `${this.url}/oauth2/authorize`,
+      token_endpoint: `${this.url}/oauth2/token`,
+      revocation_endpoint: `${this.url}/oauth2/revoke`,
+      end_session_endpoint: `${this.url}/logout`,
+      userinfo_endpoint: `${this.url}/oauth2/userInfo`,
+      jwks_uri: `${this.issuer}/.well-known/jwks.json`,
+      response_types_supported: ["code", "token"],
+      grant_types_supported: [
+        "authorization_code",
+        "refresh_token",
+        "client_credentials",
+      ],
+      // Cognito lists only a confidential client's ways, and a public one sends its id.
+      token_endpoint_auth_methods_supported: [
+        "client_secret_basic",
+        "client_secret_post",
+      ],
+      code_challenge_methods_supported: ["S256"],
+      scopes_supported: ["openid", "email", "phone", "profile"],
+      subject_types_supported: ["public"],
+      id_token_signing_alg_values_supported: ["RS256"],
+      ...this.metadata,
+    };
+    for (const [name, value] of Object.entries(metadata)) {
+      if (value === undefined) delete metadata[name];
+    }
+    return metadata;
   }
 
   /** What it answers the next call of a path, in place of what it should. */

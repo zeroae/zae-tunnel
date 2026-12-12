@@ -1,5 +1,7 @@
-// The page's sign-in, in Node, where a test can hold the token endpoint's answer back. A
-// page has the rest of it, in headless Chromium (browser.test.mjs).
+// The page's sign-in at the deployment's own user pool, in Node, where a test can hold
+// the token endpoint's answer back. A page has the rest of it, in headless Chromium
+// (browser.test.mjs), and the sign-in at an issuer outside the deployment is
+// issuer.test.mjs's.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -49,10 +51,19 @@ async function heldTokenEndpoint(t) {
   };
 }
 
-test("a tab that signs out while its token is renewed stays signed out", async (t) => {
-  const deployment = await Deployment.start();
-  t.after(() => deployment.stop());
-  const endpoint = await heldTokenEndpoint(t);
+/** Where the page goes, as `location.assign` is told. */
+function pageAddress(t) {
+  const assigned = [];
+  globalThis.location = {
+    href: "http://localhost:8080/",
+    assign: (href) => assigned.push(new URL(href)),
+  };
+  t.after(() => delete globalThis.location);
+  return assigned;
+}
+
+/** A tab signed in at the deployment, as `complete` leaves it. */
+function signedInTab(deployment, signedIn = {}) {
   const storage = new Storage();
   const signIn = new PageSignIn(deployment.url, {
     redirect: "http://localhost:8080/",
@@ -63,17 +74,30 @@ test("a tab that signs out while its token is renewed stays signed out", async (
     JSON.stringify({
       signedIn: {
         refreshToken: "the-refresh-token",
-        tokenEndpoint: endpoint.url,
+        tokenEndpoint: `${deployment.url}/oauth2/token`,
+        revocationEndpoint: `${deployment.url}/oauth2/revoke`,
         clientId: deployment.clientId,
+        issuer: deployment.issuer,
+        addresses: [deployment.url],
+        ...signedIn,
       },
     }),
   );
+  return { signIn, storage };
+}
+
+test("a tab that signs out while its token is renewed stays signed out", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const assigned = pageAddress(t);
+  const endpoint = await heldTokenEndpoint(t);
+  deployment.metadata = { token_endpoint: endpoint.url };
+  const { signIn, storage } = signedInTab(deployment);
 
   const renewed = Promise.resolve(signIn.accessToken());
   await endpoint.isAsked;
-  // The tab signed in at another token endpoint than the broker names, so the sign-out
-  // sends the browser to no sign-out page, and says so.
-  await assert.rejects(signIn.signOut(), { name: "sign-out incomplete" });
+  await signIn.signOut();
+  assert.equal(assigned.pop().pathname, "/logout");
   endpoint.answer({
     access_token: deployment.accessToken(),
     token_type: "Bearer",
@@ -92,52 +116,89 @@ test("a tab that signs out while its token is renewed stays signed out", async (
   });
 });
 
-/** A tab signed in at the deployment, as `complete` leaves it. */
-function signedInTab(deployment) {
-  const storage = new Storage();
+test("at a 0.1.x broker the page takes the endpoints from the user pool's own metadata, and not from the broker's document", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const assigned = pageAddress(t);
+  // The pool's own metadata names another token endpoint than the broker's document.
+  const endpoint = await heldTokenEndpoint(t);
+  deployment.metadata = { token_endpoint: endpoint.url };
+  const { signIn } = signedInTab(deployment);
+
+  const renewed = Promise.resolve(signIn.accessToken());
+  await endpoint.isAsked;
+  endpoint.answer({
+    access_token: deployment.accessToken(),
+    token_type: "Bearer",
+    expires_in: 3600,
+  });
+  assert.equal(typeof (await renewed), "string");
+  assert.deepEqual(deployment.tokenRequests, []);
+  // The broker serves no RFC 9728 document, so its old one is read, and the pool's.
+  assert.deepEqual(deployment.read, [
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/zae-tunnel",
+    "/.well-known/oauth-authorization-server/us-east-1_Pool",
+    "/.well-known/openid-configuration/us-east-1_Pool",
+    "/us-east-1_Pool/.well-known/openid-configuration",
+  ]);
+
+  // The sign-in goes to the pool's own authorization endpoint, as its client, for the
+  // broker's scope, and sends nothing to a registration endpoint.
+  await signIn.signIn();
+  const page = assigned.pop();
+  assert.equal(
+    `${page.origin}${page.pathname}`,
+    `${deployment.url}/oauth2/authorize`,
+  );
+  assert.equal(page.searchParams.get("client_id"), deployment.clientId);
+  assert.equal(page.searchParams.get("scope"), deployment.scope);
+  assert.equal(page.searchParams.get("resource"), deployment.url);
+});
+
+test("at a broker of this release, the page reads RFC 9728's document and never the old one", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const assigned = pageAddress(t);
+  deployment.resource = deployment.poolResource;
   const signIn = new PageSignIn(deployment.url, {
     redirect: "http://localhost:8080/",
-    storage,
+    storage: new Storage(),
   });
-  storage.setItem(
-    `zae-tunnel sign-in ${signIn.broker}`,
-    JSON.stringify({
-      signedIn: {
-        refreshToken: "the-refresh-token",
-        tokenEndpoint: `${deployment.url}/oauth2/token`,
-        revocationEndpoint: `${deployment.url}/oauth2/revoke`,
-        clientId: deployment.clientId,
-      },
-    }),
-  );
-  return { signIn, storage };
-}
+
+  await signIn.signIn();
+
+  const page = assigned.pop();
+  assert.equal(page.searchParams.get("client_id"), deployment.clientId);
+  assert.equal(page.searchParams.get("scope"), deployment.scope);
+  assert.ok(!deployment.read.includes("/.well-known/zae-tunnel"));
+});
 
 test("a sign-out that cannot send the browser to the sign-out page says so, and forgets the tokens all the same", async (t) => {
   const deployment = await Deployment.start();
   t.after(() => deployment.stop());
   const cases = [
     [
-      { logout_endpoint: undefined },
-      `${deployment.url} names no logout_endpoint`,
+      { end_session_endpoint: undefined },
+      {},
+      `${deployment.issuer} names no end_session_endpoint`,
     ],
-    // As the Rust client reads it (crates/zae-tunnel-client/src/sign_in/server.rs).
-    [{ logout_endpoint: null }, `${deployment.url} names no logout_endpoint`],
     [
-      // The broker names another user pool than the one the tab signed in at.
-      Object.fromEntries(
-        ["authorization", "token", "revocation", "logout"].map((name) => [
-          `${name}_endpoint`,
-          `http://127.0.0.1:1/${name}`,
-        ]),
-      ),
+      { end_session_endpoint: null },
+      {},
+      `${deployment.issuer} names no end_session_endpoint`,
+    ],
+    // The tab signed in at another issuer than the broker names now.
+    [
+      {},
+      { issuer: "http://127.0.0.1:1/another-pool" },
       "the broker's sign-in is another one now",
     ],
   ];
-  for (const [metadata, why] of cases) {
+  for (const [metadata, signedIn, why] of cases) {
     deployment.metadata = metadata;
     deployment.tokenRequests = [];
-    const { signIn, storage } = signedInTab(deployment);
+    const { signIn, storage } = signedInTab(deployment, signedIn);
 
     await assert.rejects(signIn.signOut(), (error) => {
       assert.equal(error.name, "sign-out incomplete", why);
@@ -149,21 +210,20 @@ test("a sign-out that cannot send the browser to the sign-out page says so, and 
     });
     assert.equal(signIn.signedIn, false, why);
     assert.equal(storage.getItem(`zae-tunnel sign-in ${signIn.broker}`), null);
+    // The refresh token was revoked all the same.
     assert.equal(deployment.tokenRequests.length, 1, why);
   }
   assert.deepEqual(deployment.logouts, []);
 });
 
-test("a document that names an endpoint as null names none, as the Rust client reads it, and the page signs in", async (t) => {
+test("metadata that names an endpoint as null names none, and the page signs in", async (t) => {
   const deployment = await Deployment.start();
   t.after(() => deployment.stop());
-  const assigned = [];
-  globalThis.location = { assign: (href) => assigned.push(new URL(href)) };
-  t.after(() => delete globalThis.location);
+  const assigned = pageAddress(t);
   for (const metadata of [
-    { logout_endpoint: null },
+    { end_session_endpoint: null },
     { revocation_endpoint: null },
-    { logout_endpoint: null, revocation_endpoint: null },
+    { end_session_endpoint: null, revocation_endpoint: null },
   ]) {
     deployment.metadata = metadata;
     const signIn = new PageSignIn(deployment.url, {
@@ -182,60 +242,57 @@ test("a document that names an endpoint as null names none, as the Rust client r
   }
 });
 
-test("a page that signs out at a broker that names no revocation_endpoint says so when it comes back", async (t) => {
+test("a page that signs out where the issuer names no revocation_endpoint ends the browser's sign-in, and that is all", async (t) => {
   const deployment = await Deployment.start();
   t.after(() => deployment.stop());
-  const assigned = [];
-  globalThis.location = {
-    href: "http://localhost:8080/",
-    assign: (href) => assigned.push(new URL(href)),
-  };
-  t.after(() => delete globalThis.location);
-  for (const metadata of [
-    { revocation_endpoint: undefined },
-    { revocation_endpoint: null },
-  ]) {
-    deployment.metadata = metadata;
-    const { signIn, storage } = signedInTab(deployment);
-    // As `complete` keeps a sign-in at a server that names no revocation_endpoint.
-    const key = `zae-tunnel sign-in ${signIn.broker}`;
-    const kept = JSON.parse(storage.getItem(key));
-    delete kept.signedIn.revocationEndpoint;
-    storage.setItem(key, JSON.stringify(kept));
+  const assigned = pageAddress(t);
+  deployment.metadata = { revocation_endpoint: undefined };
+  // As `complete` keeps a sign-in at an issuer that names no revocation_endpoint.
+  const { signIn } = signedInTab(deployment, {
+    revocationEndpoint: undefined,
+  });
 
-    await signIn.signOut();
+  await signIn.signOut();
 
-    assert.equal(assigned.pop().pathname, "/logout", JSON.stringify(metadata));
-    await assert.rejects(signIn.complete(), (error) => {
-      assert.equal(error.name, "sign-out incomplete");
-      assert.equal(
-        error.message,
-        `${deployment.url} names no revocation_endpoint`,
-      );
-      return true;
-    });
-    assert.equal(await signIn.complete(), false);
-  }
+  const page = assigned.pop();
+  assert.equal(page.pathname, "/logout");
+  assert.deepEqual(
+    { ...Object.fromEntries(page.searchParams), state: undefined },
+    {
+      client_id: deployment.clientId,
+      state: undefined,
+      post_logout_redirect_uri: "http://localhost:8080/",
+      logout_uri: "http://localhost:8080/",
+    },
+  );
+  assert.deepEqual(deployment.tokenRequests, []);
+  // The sign-out was complete: the page that comes back hears nothing of it.
+  assert.equal(await signIn.complete(), false);
 });
 
-test("a sign-out page of another server than the sign-in's is a broker unreachable", async (t) => {
+test("an endpoint of the user pool that is not https is a broker unreachable", async (t) => {
   const deployment = await Deployment.start();
   t.after(() => deployment.stop());
-  for (const logout of [
-    "https://elsewhere.example/logout",
-    `${deployment.url}/logout?then=elsewhere`,
+  for (const [name, value] of [
+    ["end_session_endpoint", "http://elsewhere.example/logout"],
+    ["revocation_endpoint", "http://elsewhere.example/revoke"],
+    ["token_endpoint", "http://elsewhere.example/token"],
+    ["end_session_endpoint", `${deployment.url}/logout#then-elsewhere`],
   ]) {
-    deployment.metadata = { logout_endpoint: logout };
+    deployment.metadata = { [name]: value };
     const { signIn } = signedInTab(deployment);
     await assert.rejects(
       signIn.signIn(),
-      { name: "broker unreachable" },
-      logout,
+      {
+        name: "broker unreachable",
+        message: new RegExp(`^${deployment.issuer}'s metadata: ${name} `),
+      },
+      value,
     );
   }
 });
 
-test("a page takes an access token only for this broker, as an access token, of its own client", async (t) => {
+test("a page takes an access token only for this broker, of the issuer, and asks nothing else of it", async (t) => {
   const deployment = await Deployment.start();
   t.after(() => deployment.stop());
   const broker = deployment.url;
@@ -250,7 +307,7 @@ test("a page takes an access token only for this broker, as an access token, of 
       `names another audience than ${broker}`,
     ],
     [{ aud: [] }, `names another audience than ${broker}`],
-    // ADR 0005: a token names the one broker it is for, as the Rust client takes it.
+    // A token names the one broker it is for, as the command line takes it.
     [
       { aud: ["https://elsewhere.example", broker] },
       `names another audience than ${broker}`,
@@ -258,10 +315,11 @@ test("a page takes an access token only for this broker, as an access token, of 
     [{ aud: [broker, broker] }, `names another audience than ${broker}`],
     [{ aud: undefined }, "names no audience"],
     [{ aud: null }, "names no audience"],
-    [{ token_use: "id" }, "is not an access token"],
-    [{ token_use: undefined }, "is not an access token"],
-    [{ client_id: "another-client" }, "is another client's"],
-    [{ client_id: undefined }, "is another client's"],
+    [
+      { iss: "https://cognito-idp.example/another-pool" },
+      `is of another issuer than ${deployment.issuer}`,
+    ],
+    [{ iss: undefined }, `is of another issuer than ${deployment.issuer}`],
   ];
   for (const [claims, why] of refused) {
     deployment.claims = claims;
@@ -297,10 +355,22 @@ test("a page takes an access token only for this broker, as an access token, of 
     });
   }
 
-  for (const aud of [broker, [broker]]) {
-    deployment.claims = { aud };
+  // Neither its client nor its `token_use` is asked (spec #360, decision 5).
+  for (const claims of [
+    { aud: broker },
+    { aud: [broker] },
+    { token_use: "id" },
+    { token_use: undefined },
+    { client_id: "another-client" },
+    { client_id: undefined },
+  ]) {
+    deployment.claims = claims;
     const { signIn } = signedInTab(deployment);
-    assert.equal(typeof (await signIn.accessToken()), "string", `${aud}`);
+    assert.equal(
+      typeof (await signIn.accessToken()),
+      "string",
+      JSON.stringify(claims),
+    );
   }
 });
 
@@ -334,4 +404,17 @@ test("a page that comes back with a code for another audience is not signed in",
   });
   assert.equal(signIn.signedIn, false);
   assert.equal(storage.getItem(`zae-tunnel sign-in ${signIn.broker}`), null);
+});
+
+test("a sign-in kept by 0.1.x, with no issuer, is no sign-in at the user pool either", async (t) => {
+  const deployment = await Deployment.start();
+  t.after(() => deployment.stop());
+  const { signIn } = signedInTab(deployment, { issuer: undefined });
+
+  assert.equal(signIn.signedIn, false);
+  await assert.rejects(Promise.resolve().then(signIn.accessToken), {
+    name: "sign-in needed",
+    message: "nobody is signed in on this tab",
+  });
+  assert.deepEqual(deployment.tokenRequests, []);
 });
