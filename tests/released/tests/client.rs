@@ -4,9 +4,11 @@
 //! The client is release 0.1.1's `zae-tunnel-client`, as crates.io has it. The user
 //! pool is the client crate's own stand-in for one, and the document is the broker's.
 
+#[path = "../../../crates/zae-tunnel-broker/tests/alone/mod.rs"]
 mod alone;
+#[path = "../../../crates/zae-tunnel-broker/tests/gateway/mod.rs"]
 mod gateway;
-#[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
+#[path = "../../../crates/zae-tunnel-client/tests/stand_in/mod.rs"]
 mod stand_in;
 
 use std::time::Duration;

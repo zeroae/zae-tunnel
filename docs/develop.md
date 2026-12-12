@@ -9,12 +9,21 @@ Run each from the checkout's root.
 |       | Rust crates                                                                           | npm packages                            | Python package                       |
 | ----- | ------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ |
 | Build | `cargo build --workspace`                                                             | `pnpm build`                            | `scripts/build-python.sh <folder>`   |
-| Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) | `scripts/test-python.sh`             |
+| Test  | `cargo test --workspace`, then the released crates' tests (below)                     | `pnpm test` (installs and builds first) | `scripts/test-python.sh`             |
 | Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       | the Rust lints cover its native part |
 
 `pnpm build` needs `cargo` too: the construct's package builds the broker's Lambda for arm64 and holds it, which takes `clang` anywhere but on arm64 Linux. `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; one of them runs a workflow's step against a stand-in for `gh`, which needs `jq`, and the registries wizard's tests run it on a terminal of util-linux's `script`, so they run on Linux. One file of them runs on its own with `node --test scripts/<file>.test.mjs`.
 
 The Python package is built by maturin, and needs `python3` with `venv`. Its tests run under `unittest`, against a stand-in for a broker and a device (`crates/zae-tunnel/examples/stand_in.rs`), with no AWS.
+
+### The released crates' tests
+
+The tests of released 0.1.x crates, as crates.io has them, against this release's, are a Cargo workspace of their own, in `tests/released/`, with a lock of its own: `cargo package` lays the root workspace's crates over crates.io at the declared version, so the root's lock cannot hold a release of them in the same range. They run the program that the root workspace builds, or the one `ZAE_TUNNEL_PROGRAM` names:
+
+```sh
+cargo build --workspace --locked
+cargo test --locked --manifest-path tests/released/Cargo.toml --target-dir target/released
+```
 
 ### What the broker's tests need
 

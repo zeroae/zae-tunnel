@@ -7,11 +7,6 @@ mod encryption;
 mod ends;
 mod plain;
 mod recovery;
-mod released;
-
-// AWS's services and a broker's addresses, replayed, for the agent of a release before.
-#[path = "../../../zae-tunnel-agent/tests/replay/mod.rs"]
-mod replay;
 
 use std::{
     collections::{HashMap, HashSet},

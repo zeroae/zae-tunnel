@@ -355,8 +355,14 @@ impl Inner {
 }
 
 fn read(name: &str) -> Vec<Recorded> {
-    // From whichever crate's tests these are.
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    // From whichever crate's tests these are: one of crates/, or the tests of released
+    // crates in tests/released, a workspace of their own.
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crates = [manifest.join(".."), manifest.join("../../crates")];
+    let crates = crates
+        .iter()
+        .find(|it| it.join("zae-tunnel-agent").is_dir());
+    let crates = crates.expect("the crates' folder");
     let folder = crates.join("zae-tunnel-agent/tests/recordings");
     let text = fs::read_to_string(folder.join(format!("{name}.jsonl"))).unwrap();
     let mut recorded: Vec<(u64, Recorded)> = Vec::new();

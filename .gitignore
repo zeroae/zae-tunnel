@@ -1,4 +1,6 @@
 /target
+# Where the tests of released crates build, when no --target-dir is given.
+/tests/released/target
 node_modules
 dist
 # What jsii writes into the construct library.

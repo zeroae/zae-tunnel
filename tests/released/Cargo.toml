@@ -1,0 +1,55 @@
+# The tests of released 0.1.x crates, as crates.io has them, against this release's. They
+# are a workspace of their own, with a lock of their own: `cargo package` lays the root
+# workspace's crates over crates.io at the declared version, so the root's lock cannot
+# hold a release of them from crates.io while the declared version is in the same range,
+# 0.1.x (`scripts/ci/release-crates.sh`; spec #360, decision 60).
+#
+#   cargo build --workspace --locked
+#   cargo test --locked --manifest-path tests/released/Cargo.toml --target-dir target/released
+#
+# The agent's tests run the program that the first command builds, at
+# target/debug/zae-tunnel, or at ZAE_TUNNEL_PROGRAM where that is set.
+[workspace]
+
+[package]
+name = "zae-tunnel-released-tests"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["Zero A.E., LLC"]
+publish = false
+
+[dev-dependencies]
+# What the broker crate's tests and the client crate's stand-in for a user pool are made
+# of, and the agent crate's replay of AWS's services.
+aws-credential-types = "1.3.1"
+aws-smithy-runtime-api = { version = "1.22.1", default-features = false, features = ["client"] }
+aws-types = "1.7.0"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+base64 = "0.22"
+http = "1"
+http-body-util = "0.1"
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+lambda_http = { version = "1.3.2", default-features = false, features = ["apigw_http"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+ring = "0.17"
+rsa = { version = "0.10.0", default-features = false, features = ["encoding"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3.27.0"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "test-util", "time"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
+url = "2.5.9"
+# This release's crates.
+zae-tunnel-agent = { path = "../../crates/zae-tunnel-agent" }
+zae-tunnel-broker = { path = "../../crates/zae-tunnel-broker" }
+zae-tunnel-core = { path = "../../crates/zae-tunnel-core" }
+zae-tunnel-native = { path = "../../crates/zae-tunnel-native", features = ["driver"] }
+zae-tunnel-test-app = { path = "../../examples/test-app" }
+zae-tunnel-types = { path = "../../crates/zae-tunnel-types" }
+# Release 0.1.1's agent and client, as crates.io has them, which a device or a person that
+# has not updated runs.
+zae-tunnel-agent-0-1 = { package = "zae-tunnel-agent", version = "=0.1.1" }
+zae-tunnel-client-0-1 = { package = "zae-tunnel-client", version = "=0.1.1" }
+zae-tunnel-types-0-1 = { package = "zae-tunnel-types", version = "=0.1.1" }

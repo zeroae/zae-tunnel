@@ -52,10 +52,6 @@ tokio-tungstenite = { version = "0.29.0", default-features = false, features = [
 url = "2.5.9"
 zae-tunnel-core = { workspace = true }
 zae-tunnel-native = { workspace = true, features = ["driver"] }
-# The agent of release 0.1.1 as crates.io has it, which a device that has not updated
-# runs: the joined tests run it at a broker of this release (spec #360, decision 60).
-zae-tunnel-agent-0-1 = { package = "zae-tunnel-agent", version = "=0.1.1" }
-zae-tunnel-types-0-1 = { package = "zae-tunnel-types", version = "=0.1.1" }
 zae-tunnel-rust-example = { path = "../../examples/rust" }
 zae-tunnel-test-app = { path = "../../examples/test-app" }
 
