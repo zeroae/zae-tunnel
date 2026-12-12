@@ -233,7 +233,10 @@ test("the example says that the command line could not be run, where it is not t
 
   assert.equal(code, 1);
   assert.equal(stdout, "");
-  assert.match(stderr, /: zae-tunnel auth token could not be run: .*ENOENT\n$/);
+  assert.match(
+    stderr,
+    /: zae-tunnel auth token did not start, or did not end within 60 seconds: .*ENOENT\n$/,
+  );
   assert.deepEqual(stand.calls, []);
 });
 

@@ -27,12 +27,13 @@ function ask(broker) {
       { timeout: 60_000 },
       (error, stdout, stderr) => {
         if (error === null) return resolve(stdout.trim());
-        // It did not run, or ran too long: no answer of the command line's to pass on,
-        // and the package names it `sign-in needed`, so the reason says what happened.
+        // It did not start, or was stopped at the timeout: no answer of the command
+        // line's to pass on, and the package names it `sign-in needed`, so the reason
+        // says what happened.
         if (typeof error.code !== "number" || error.killed) {
           return reject(
             new Error(
-              `zae-tunnel auth token could not be run: ${error.message}`,
+              `zae-tunnel auth token did not start, or did not end within 60 seconds: ${error.message}`,
             ),
           );
         }
