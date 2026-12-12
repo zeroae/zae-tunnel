@@ -123,12 +123,13 @@ impl Issuer {
         else {
             return Ok(Err("the subject is no GitHub account".into()));
         };
-        let admission = self.admission.as_ref();
-        let Some(admission) =
-            admission.filter(|admission| record.resource == [admission.address.as_str()])
-        else {
-            return Ok(Err("no broker of the sign-in is admitted to".into()));
+        let [resource] = record.resource.as_slice() else {
+            return Ok(Err("the sign-in is for more than one broker".into()));
         };
+        // A broker the issuer no longer has a policy for is refused before GitHub is asked.
+        if self.admission(resource).is_none() {
+            return Ok(Err("the broker has no policy".into()));
+        }
         let Some(github) = self.github.as_ref() else {
             return Ok(Err("the issuer has no GitHub App".into()));
         };
@@ -136,12 +137,9 @@ impl Issuer {
         let Some(login) = github.login(id).await? else {
             return Ok(Err("GitHub has no such account".into()));
         };
-        let (organization, team) = (&admission.organization, &admission.team);
-        match github.member(organization, team, &login).await? {
-            true => Ok(Ok(login)),
-            false => Ok(Err(format!(
-                "{login} is no member of {organization}/{team}"
-            ))),
+        match self.admits(github, resource, &login).await? {
+            Ok(()) => Ok(Ok(login)),
+            Err(why) => Ok(Err(format!("{login}: {why}"))),
         }
     }
 

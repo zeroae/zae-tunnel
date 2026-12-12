@@ -6,6 +6,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use http::{Method, Request, StatusCode, header};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use url::{Url, form_urlencoded};
@@ -202,26 +203,70 @@ impl GitHub {
         }
     }
 
-    /// Whether a person is an active member of a team, as the installation asks.
-    pub async fn member(
-        &self,
-        organization: &str,
-        team: &str,
-        login: &str,
-    ) -> Result<bool, Failed> {
+    /// What the installation reads at `path`: `None` where GitHub has nothing there.
+    async fn read(&self, path: &str) -> Result<Option<Value>, Failed> {
         let token = self.token().await?;
-        let path = format!("orgs/{organization}/teams/{team}/memberships/{login}");
-        let (status, answer) = self.send(self.api(Method::GET, &path, &token)).await?;
+        let (status, answer) = self.send(self.api(Method::GET, path, &token)).await?;
         match status {
-            StatusCode::OK => Ok(answer["state"] == "active"),
-            StatusCode::NOT_FOUND => Ok(false),
+            StatusCode::OK => Ok(Some(answer)),
+            StatusCode::NOT_FOUND => Ok(None),
             _ => {
                 let message = answer["message"].as_str().unwrap_or_default();
                 let status = status.as_u16();
                 Err(Failed::Refused(format!(
-                    "a team's membership answered {status} {message}"
+                    "{path} answered {status} {message}"
                 )))
             }
         }
     }
+
+    /// The id of the organisation that has the login `organization` now.
+    pub async fn organization(&self, organization: &str) -> Result<Option<u64>, Failed> {
+        let found = self.read(&format!("orgs/{organization}")).await?;
+        Ok(found.and_then(|found| found["id"].as_u64()))
+    }
+
+    /// The team that has the name `team` in `organization` now: its organisation's id and
+    /// its own.
+    pub async fn team(&self, organization: &str, team: &str) -> Result<Option<Team>, Failed> {
+        let found = self
+            .read(&format!("orgs/{organization}/teams/{team}"))
+            .await?;
+        Ok(found.and_then(|found| {
+            Some(Team {
+                organization: found["organization"]["id"].as_u64()?,
+                team: found["id"].as_u64()?,
+            })
+        }))
+    }
+
+    /// Whether the team is still there.
+    pub async fn exists(&self, team: Team) -> Result<bool, Failed> {
+        let path = format!("organizations/{}/team/{}", team.organization, team.team);
+        Ok(self.read(&path).await?.is_some())
+    }
+
+    /// Whether a person is an active member of the team, as the installation asks.
+    pub async fn member(&self, team: Team, login: &str) -> Result<bool, Failed> {
+        let path = format!(
+            "organizations/{}/team/{}/memberships/{login}",
+            team.organization, team.team
+        );
+        let membership = self.read(&path).await?;
+        Ok(membership.is_some_and(|membership| membership["state"] == "active"))
+    }
+
+    /// Whether a person is an active member of the organisation, by its id.
+    pub async fn in_organization(&self, organization: u64, login: &str) -> Result<bool, Failed> {
+        let path = format!("organizations/{organization}/memberships/{login}");
+        let membership = self.read(&path).await?;
+        Ok(membership.is_some_and(|membership| membership["state"] == "active"))
+    }
+}
+
+/// A team, by GitHub's ids, which never change: a name may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Team {
+    pub organization: u64,
+    pub team: u64,
 }

@@ -172,9 +172,8 @@ impl Issuer {
         let request = AuthorizationRequest::from_pairs(asked);
         let request = self.server.validate_authorization_request(&request).await;
         let request = request.map_err(refused)?;
-        let admitted = self.admission.as_ref().map(|admission| &admission.address);
         match request.resource.as_slice() {
-            [resource] if Some(resource) == admitted => Ok(request),
+            [resource] if self.admission(resource).is_some() => Ok(request),
             // With no resource the library signs for its default audience
             // (tests/sign_in.rs).
             _ => {
@@ -237,13 +236,10 @@ impl Issuer {
         };
         let (id, login) = (person.id, person.login.as_str());
         // A request is only ever taken for the broker admitted to (`validated`).
-        let admission = self.admission.as_ref().expect("a broker admitted to");
-        let resource = admission.address.as_str();
-        let (organization, team) = (&admission.organization, &admission.team);
-        match github.member(organization, team, login).await {
-            Ok(true) => {}
-            Ok(false) => {
-                let why = format!("no member of {organization}/{team}");
+        let resource = request.resource[0].as_str();
+        match self.admits(github, resource, login).await {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => {
                 tracing::info!(resource, id, login, why, "refused at sign-in");
                 let why = format!("{login} is not admitted to {resource}; ask its operator");
                 return back(&request, ErrorCode::AccessDenied, why);

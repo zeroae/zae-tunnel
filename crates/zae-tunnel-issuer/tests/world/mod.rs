@@ -30,7 +30,7 @@ use axum::{Router, body::Bytes, extract::State, response::IntoResponse};
 use serde_json::Value;
 use tempfile::TempDir;
 use zae_tunnel_issuer::{
-    Admission, Issuer, Registered, Settings,
+    Admission, Issuer, Registered, Settings, Team, Teams,
     store::{EXPIRES, FAMILIES, FAMILY, KEY},
 };
 
@@ -341,11 +341,11 @@ impl Running {
                 client_id: CLIENT.to_owned(),
                 redirect_uris: vec![REDIRECT.to_owned()],
             }];
-            settings.admission = Some(Admission {
-                address: BROKER.to_owned(),
+            settings.admissions = vec![Admission {
+                addresses: vec![BROKER.to_owned()],
                 organization: ORGANIZATION.to_owned(),
-                team: TEAM.to_owned(),
-            });
+                teams: Teams::Of(vec![Team::named(TEAM)]),
+            }];
             github = Some(fixture);
         }
         change(&mut settings);

@@ -171,6 +171,38 @@ impl Store {
         }
     }
 
+    /// What [`Store::pin`] kept under `key`.
+    pub async fn pinned<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, StorageError> {
+        self.get(format!("pin#{}", digest(key))).await
+    }
+
+    /// Keeps `value` under `key` for good, unless a value is kept there already: answers
+    /// the value that stands, which is the first kept.
+    pub async fn pin<T: Serialize + DeserializeOwned>(
+        &self,
+        key: &str,
+        value: T,
+    ) -> Result<T, StorageError> {
+        let pk = format!("pin#{}", digest(key));
+        let item = Store::item(pk.clone(), json(&value)?, None);
+        let put = self.dynamodb.put_item().table_name(&self.table);
+        let put = put.set_item(Some(item));
+        let put = put.condition_expression("attribute_not_exists(#key)");
+        match put.expression_attribute_names("#key", KEY).send().await {
+            Ok(_) => Ok(value),
+            Err(SdkError::ServiceError(error))
+                if matches!(
+                    error.err(),
+                    PutItemError::ConditionalCheckFailedException(_)
+                ) =>
+            {
+                let kept = self.get(pk).await?;
+                kept.ok_or_else(|| failed("a pin that was kept is gone"))
+            }
+            Err(error) => Err(failed(error)),
+        }
+    }
+
     /// Keeps `value` for `life`, found by `kind` and `key`. The key is kept as its digest.
     pub async fn keep<T: Serialize>(
         &self,

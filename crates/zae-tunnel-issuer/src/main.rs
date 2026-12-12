@@ -30,7 +30,7 @@ async fn main() -> Result<(), Error> {
         clients: Clients::default(),
         // Documents are fetched from where their addresses say, and nowhere else.
         documents_from: None,
-        admission: None,
+        admissions: Vec::new(),
         lives: Default::default(),
         page_origins: Vec::new(),
     };

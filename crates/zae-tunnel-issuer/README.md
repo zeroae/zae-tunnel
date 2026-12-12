@@ -6,6 +6,30 @@ This crate is a part of [zae-tunnel](https://zeroae.github.io/zae-tunnel/), a tu
 
 Nobody needs this crate from crates.io. It is published so that its name there is zae-tunnel's own, with the code of each release.
 
+## Who is admitted to a broker
+
+Each broker has a policy of its own at the issuer: an `Admission` in the issuer's settings, with every address the broker has, one GitHub organisation, and who of it is admitted. A token names the one address a client asked for in `aud`. Two brokers on one issuer share no admission.
+
+- `Teams::Of(teams)` admits a person on any of the teams. An empty list admits nobody.
+- `Teams::WholeOrganization` admits every member of the organisation. Nothing else does: leaving the teams out is never read as everyone.
+- A broker with no policy gets no token.
+
+The issuer asks GitHub at sign-in and before every renewal, and it asks by GitHub's ids, not by names. The first time an organisation's login or a team's name resolves, the issuer keeps the id in its table and asks by that id from then on:
+
+- A team that is renamed keeps its members.
+- A team that is deleted refuses everyone. Its old name, taken by another team, admits nobody new.
+- A name that resolves to nothing refuses everyone, and is looked up again at the next sign-in or renewal. That covers a team that is missing and a name that is written wrongly. The log has an `ERROR` line, "the broker's policy names what GitHub does not have", with the broker's address and what is missing. A person who is simply not a member is refused at `INFO`, with "no member of" and the team.
+
+### Pointing a policy at another team of the same name
+
+A kept id is not changed by the issuer. If you deleted or renamed a team, and you mean the team that now has its old name, write that team's id beside the name in the policy and deploy the issuer again:
+
+```rust
+Team { name: "tunnel-people".into(), id: Some(4711) }
+```
+
+The id written in the policy wins over the one kept, for that policy alone. From the next sign-in or renewal, members of the team the name meant before get no token. `gh api orgs/<organisation>/teams/<name> --jq .id` gives the id of the team that has the name now.
+
 ## Read on
 
 - [The handbook](https://zeroae.github.io/zae-tunnel/): a page for each task, from your first tunnel to running a deployment.

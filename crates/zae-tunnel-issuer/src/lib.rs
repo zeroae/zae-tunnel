@@ -15,6 +15,7 @@ use oauth_as::{
 };
 use url::form_urlencoded;
 
+mod admission;
 pub mod documents;
 pub mod github;
 pub mod keys;
@@ -47,9 +48,9 @@ pub struct Settings {
     /// For tests on loopback alone: where the documents of one origin are fetched from.
     #[doc(hidden)]
     pub documents_from: Option<documents::StandIn>,
-    /// Who it admits to the one broker it gives tokens for. The list of brokers is spec
-    /// #360's ticket for admission.
-    pub admission: Option<Admission>,
+    /// Who it admits to each broker it gives tokens for. A broker with no entry gets no
+    /// token.
+    pub admissions: Vec<Admission>,
     /// How long a sign-in and its access tokens last.
     pub lives: Lives,
     /// The origins of the pages that may read the metadata and call the token and
@@ -109,15 +110,44 @@ pub struct Registered {
     pub redirect_uris: Vec<String>,
 }
 
-/// Who may have a token for a broker: the members of one team of one organisation.
+/// A broker's policy: who may have a token for it (spec #360, decision 19).
 #[derive(Clone, Debug)]
 pub struct Admission {
-    /// The broker's address, which is its tokens' `aud`.
-    pub address: String,
+    /// Every address of the broker. Each is a resource a client may ask for, and a token
+    /// names the one asked for in `aud`.
+    pub addresses: Vec<String>,
     /// The organisation's login.
     pub organization: String,
+    pub teams: Teams,
+}
+
+/// Who of the organisation a policy admits.
+#[derive(Clone, Debug)]
+pub enum Teams {
+    /// A member of any of these teams. With none, nobody.
+    Of(Vec<Team>),
+    /// Every member of the organisation: said so in as many words, and never read from a
+    /// list of teams that is empty.
+    WholeOrganization,
+}
+
+/// A team, written by its name and enforced by GitHub's id (spec #360, decision 20).
+#[derive(Clone, Debug)]
+pub struct Team {
     /// The team's name in the organisation, as GitHub writes it in a URL.
-    pub team: String,
+    pub name: String,
+    /// The id of the team the name means, where the operator writes it: it wins over the
+    /// id the issuer kept when the name first resolved. The crate's README says when to.
+    pub id: Option<u64>,
+}
+
+impl Team {
+    pub fn named(name: &str) -> Team {
+        Team {
+            name: name.to_owned(),
+            id: None,
+        }
+    }
 }
 
 /// The grants the issuer takes. The library offers more, which the issuer refuses.
@@ -155,7 +185,7 @@ pub struct Issuer {
     github: Option<GitHub>,
     clients: Clients,
     documents: documents::Documents,
-    admission: Option<Admission>,
+    admissions: Vec<Admission>,
     lives: Lives,
     page_origins: Vec<String>,
 }
@@ -230,10 +260,8 @@ impl Issuer {
         // Always a list: with none the library signs a token for any address a client
         // names. With no broker admitted the list is empty, and the library refuses every
         // resource (tests/refusals.rs).
-        let admitted = settings
-            .admission
-            .iter()
-            .map(|admission| &admission.address);
+        let admitted = settings.admissions.iter();
+        let admitted = admitted.flat_map(|admission| &admission.addresses);
         config.allowed_resources = Some(admitted.map(|address| address.as_str().into()).collect());
         config.access_token_format = AccessTokenFormat::Jwt(Box::new(tokens));
         config.access_token_ttl = settings.lives.access_token;
@@ -278,9 +306,20 @@ impl Issuer {
             github,
             clients: settings.clients,
             documents: documents::Documents::new(settings.documents_from)?,
-            admission: settings.admission,
+            admissions: settings.admissions,
             lives: settings.lives,
             page_origins: settings.page_origins,
+        })
+    }
+
+    /// The policy of the broker that has `resource` among its addresses.
+    fn admission(&self, resource: &str) -> Option<&Admission> {
+        let mut admissions = self.admissions.iter();
+        admissions.find(|admission| {
+            admission
+                .addresses
+                .iter()
+                .any(|address| address == resource)
         })
     }
 
