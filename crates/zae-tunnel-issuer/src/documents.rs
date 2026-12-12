@@ -21,8 +21,9 @@ use rustls_platform_verifier::BuilderVerifierExt;
 use crate::SCOPE;
 
 /// How long the fetch of a document may take, from its request to the last byte of its
-/// answer. A sign-in asks GitHub up to four questions after it, of `github::PATIENCE`
-/// each, and API Gateway gives a request 30 seconds.
+/// answer. The authorization request that fetches it asks GitHub nothing; the questions
+/// to GitHub, each of `github::PATIENCE`, come in the callback, a request of its own
+/// within API Gateway's 30 seconds.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 
 /// What the library takes of a document.

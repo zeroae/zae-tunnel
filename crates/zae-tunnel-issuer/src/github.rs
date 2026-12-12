@@ -14,8 +14,13 @@ use zae_tunnel_native::Http;
 
 use crate::keys::Key;
 
-/// How long one question to GitHub may take. A sign-in asks up to four in one request,
-/// and API Gateway gives a request 30 seconds.
+/// How long one question to GitHub may take. A sign-in asks two for the person, one for
+/// the installation's token when it has none, one for the organisation and, for each
+/// team of the policy, up to three (`admission.rs`); a renewal asks the same less the
+/// person's two. The first question GitHub does not answer ends the request, so only a
+/// GitHub that answers every question just inside this limit takes a policy of several
+/// teams past API Gateway's 30 seconds, and API Gateway then answers `503` and nothing
+/// is issued.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The GitHub App the issuer signs people in as, and asks GitHub as.
