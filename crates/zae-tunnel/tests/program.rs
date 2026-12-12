@@ -527,6 +527,42 @@ async fn the_command_line_signs_in_as_its_own_client_document_and_says_what_a_si
     assert_eq!(files(home.path()), []);
 }
 
+/// A broker of this release at an issuer outside the deployment, which takes the command
+/// line's own client document as its client id.
+async fn outside() -> Deployment {
+    let deployment = Deployment::outside().await;
+    deployment.state().client_id = "https://zeroae.github.io/zae-tunnel/oauth/cli.json".into();
+    deployment
+}
+
+/// `auth whoami` shows the first of the access token's `preferred_username`, `username`
+/// and `email`, or else its `sub` (spec #360, decision 53).
+#[tokio::test]
+async fn whoami_shows_the_first_name_the_access_token_holds_or_its_subject() {
+    for (claims, shown) in [
+        (
+            json!({"preferred_username": "octocat", "username": "u-1", "email": "o@example.com"}),
+            "octocat",
+        ),
+        (json!({"username": "u-1", "email": "o@example.com"}), "u-1"),
+        (json!({"email": "o@example.com"}), "o@example.com"),
+        (json!({}), "github:1001"),
+        (json!({"sub": null}), "somebody the token does not name"),
+    ] {
+        let deployment = outside().await;
+        deployment.state().claims = claims.clone();
+        let home = tempfile::tempdir().unwrap();
+        let login = sign_in(home.path(), &deployment.url).await;
+        assert!(login.succeeded, "{login:?}");
+
+        let run = run(home.path(), &["auth", "whoami"]).await;
+
+        assert!(run.succeeded, "{claims} {run:?}");
+        let said = format!("{} (default): signed in as {shown}\n", deployment.url);
+        assert_eq!(run.stdout, said, "{claims}");
+    }
+}
+
 #[tokio::test]
 async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
