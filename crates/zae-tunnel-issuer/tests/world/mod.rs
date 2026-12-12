@@ -10,7 +10,7 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Arc,
+    sync::{Arc, RwLock},
     time::Duration,
 };
 
@@ -35,9 +35,11 @@ use zae_tunnel_issuer::{
 };
 
 pub mod browser;
+pub mod documents;
 #[path = "../../../zae-tunnel-client/tests/stand_in/github.rs"]
 pub mod github;
 
+use documents::Documents;
 use github::GitHub;
 
 /// The one broker the issuer admits to.
@@ -259,11 +261,16 @@ impl Socket {
     }
 }
 
+/// The issuer behind its socket. Its operator may configure it again, and it starts again
+/// at the same address.
+type Serving = Arc<RwLock<Arc<Issuer>>>;
+
 /// The issuer behind a socket, as API Gateway would hand it each request.
 async fn handed(
-    State(issuer): State<Arc<Issuer>>,
+    State(serving): State<Serving>,
     request: axum::extract::Request,
 ) -> impl IntoResponse {
+    let issuer = Arc::clone(&serving.read().unwrap());
     let (parts, body) = request.into_parts();
     let body = axum::body::to_bytes(body, 1 << 20).await.unwrap();
     let body = lambda_http::Body::Text(String::from_utf8_lossy(&body).into_owned());
@@ -280,6 +287,12 @@ pub struct Running {
     pub dynamodb: aws_sdk_dynamodb::Client,
     pub http: reqwest::Client,
     github: Option<GitHub>,
+    /// The stand-in for the site of client documents, which the issuer fetches the
+    /// documents of [`documents::ORIGIN`] from.
+    pub documents: Documents,
+    /// What the issuer was last started with.
+    pub settings: Settings,
+    serving: Serving,
     pub emulator: Emulator,
 }
 
@@ -304,20 +317,25 @@ impl Running {
         let dynamodb = emulator.table(&table).await;
         let token_key = emulator.key().await;
         let socket = Socket::open().await;
+        let documents = Documents::start().await;
         let mut settings = Settings {
             address: socket.address.clone(),
             table: table.clone(),
             token_keys: vec![token_key.clone()],
+            documents_from: Some(zae_tunnel_issuer::documents::StandIn {
+                origin: documents::ORIGIN.to_owned(),
+                served: documents.address.clone(),
+            }),
             ..Settings::default()
         };
         let mut github = None;
         if with_github {
             let (app, fixture) = app(&emulator, &socket.address).await;
             settings.github = Some(app);
-            settings.client = Some(Registered {
+            settings.clients.registered = vec![Registered {
                 client_id: CLIENT.to_owned(),
                 redirect_uris: vec![REDIRECT.to_owned()],
-            });
+            }];
             settings.admission = Some(Admission {
                 address: BROKER.to_owned(),
                 organization: ORGANIZATION.to_owned(),
@@ -325,8 +343,11 @@ impl Running {
             });
             github = Some(fixture);
         }
-        let issuer = Issuer::new(&emulator.config, settings).await.unwrap();
-        let router = Router::new().fallback(handed).with_state(Arc::new(issuer));
+        let issuer = Issuer::new(&emulator.config, settings.clone()).await;
+        let serving = Arc::new(RwLock::new(Arc::new(issuer.unwrap())));
+        let router = Router::new()
+            .fallback(handed)
+            .with_state(Arc::clone(&serving));
         tokio::spawn(async move { axum::serve(socket.listener, router).await.unwrap() });
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
@@ -340,8 +361,19 @@ impl Running {
             dynamodb,
             http,
             github,
+            documents,
+            settings,
+            serving,
             emulator,
         }
+    }
+
+    /// The issuer started again at its address, on its table and keys, with its settings
+    /// changed by `change`.
+    pub async fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+        let issuer = Issuer::new(&self.emulator.config, self.settings.clone()).await;
+        *self.serving.write().unwrap() = Arc::new(issuer.unwrap());
     }
 
     /// The stand-in for GitHub.

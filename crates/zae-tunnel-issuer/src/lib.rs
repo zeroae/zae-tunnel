@@ -15,6 +15,7 @@ use oauth_as::{
 };
 use url::form_urlencoded;
 
+pub mod documents;
 pub mod github;
 pub mod keys;
 mod sign_in;
@@ -39,12 +40,42 @@ pub struct Settings {
     pub token_keys: Vec<String>,
     /// The GitHub App it signs people in as. With none it signs nobody in.
     pub github: Option<github::App>,
-    /// The one client it takes, registered beforehand. The list of clients is spec #360's
-    /// ticket for clients.
-    pub client: Option<Registered>,
+    /// The clients it takes, and no other.
+    pub clients: Clients,
+    /// For tests on loopback alone: where the documents of one origin are fetched from.
+    #[doc(hidden)]
+    pub documents_from: Option<documents::StandIn>,
     /// Who it admits to the one broker it gives tokens for. The list of brokers is spec
     /// #360's ticket for admission.
     pub admission: Option<Admission>,
+}
+
+/// The clients an issuer takes: only those its operator lists, each exactly, with no
+/// prefix, pattern or implied privilege (spec #360, decision 26). With none listed it takes
+/// no client.
+#[derive(Clone, Debug, Default)]
+pub struct Clients {
+    /// Registered beforehand, each by its exact id.
+    pub registered: Vec<Registered>,
+    /// The exact addresses of client documents.
+    pub documents: Vec<String>,
+}
+
+impl Clients {
+    fn registers(&self, client: &str) -> bool {
+        self.registered.iter().any(|r| r.client_id == client)
+    }
+
+    /// Whether the operator lists the client of this id.
+    fn lists(&self, client: &str) -> bool {
+        self.registers(client) || self.documents.iter().any(|address| address == client)
+    }
+
+    /// Whether the client of this id is a listed document's, and fetched from it. A
+    /// client registered beforehand is not, whatever its id.
+    fn document(&self, client: &str) -> bool {
+        self.lists(client) && !self.registers(client)
+    }
 }
 
 /// A client registered beforehand: its id, and the redirects it may be sent back to.
@@ -71,7 +102,7 @@ const GRANTS: [&str; 2] = ["authorization_code", "refresh_token"];
 /// What the library's metadata says that this issuer serves as the library serves it.
 /// Every other member is left out, so that a member a later version of the library adds
 /// is not offered before someone has decided that the issuer serves it.
-const SERVED: [&str; 9] = [
+const SERVED: [&str; 10] = [
     "issuer",
     "authorization_endpoint",
     "token_endpoint",
@@ -81,6 +112,8 @@ const SERVED: [&str; 9] = [
     "response_modes_supported",
     "code_challenge_methods_supported",
     "authorization_response_iss_parameter_supported",
+    // From the library's `cimd` setting, which the issuer always gives.
+    "client_id_metadata_document_supported",
 ];
 
 type Server = AuthorizationServer<Store, SystemClock>;
@@ -95,8 +128,8 @@ pub struct Issuer {
     metadata: String,
     /// GitHub, as the App. With none, the issuer signs nobody in.
     github: Option<GitHub>,
-    /// The id of the one client it takes.
-    client: Option<String>,
+    clients: Clients,
+    documents: documents::Documents,
     admission: Option<Admission>,
 }
 
@@ -164,6 +197,9 @@ impl Issuer {
         let mut config = ServerConfig::new(address.clone(), format!("{address}/device"));
         config.jwks_uri = Some(format!("{address}/jwks"));
         config.scopes_supported = Some(vec![SCOPE.to_owned()]);
+        // The issuer takes a client document at an address its operator lists, and fetches it
+        // itself (`documents`).
+        config.cimd = Some(Box::new(documents::policy()));
         // Always a list: with none the library signs a token for any address a client
         // names. With no broker admitted the list is empty, and the library refuses every
         // resource (tests/refusals.rs).
@@ -177,24 +213,20 @@ impl Issuer {
         config.access_token_ttl = Duration::from_mins(5);
         let store = Store::new(aws_sdk_dynamodb::Client::new(aws), settings.table);
         let server = Arc::new(AuthorizationServer::new(config, store.clone()));
-        let client = settings
-            .client
-            .as_ref()
-            .map(|client| client.client_id.clone());
-        if let Some(registered) = settings.client {
+        for registered in &settings.clients.registered {
             let scopes = ScopeSet::parse(SCOPE).expect("a scope");
             let client = Client {
-                client_id: ClientId::new(registered.client_id),
+                client_id: ClientId::new(&registered.client_id),
                 auth: ClientAuth::Public,
                 grant_types: vec![GrantType::AuthorizationCode, GrantType::RefreshToken],
-                redirect_uris: registered.redirect_uris,
+                redirect_uris: registered.redirect_uris.clone(),
                 allowed_scopes: scopes,
                 default_scopes: ScopeSet::empty(),
                 name: None,
                 registration: None,
             };
             let put = server.register_client(client).await;
-            put.map_err(|error| format!("the registered client: {error}"))?;
+            put.map_err(|error| format!("a registered client: {error}"))?;
         }
         let service = ServiceBuilder::new(Arc::clone(&server)).build();
         let service = service.map_err(|error| format!("the service: {error}"))?;
@@ -213,7 +245,8 @@ impl Issuer {
             store,
             metadata,
             github,
-            client,
+            clients: settings.clients,
+            documents: documents::Documents::new(settings.documents_from)?,
             admission: settings.admission,
         })
     }
@@ -260,6 +293,22 @@ impl Issuer {
                 if grants.any(|(_, grant)| !GRANTS.contains(&grant.as_ref())) {
                     let why = "this issuer takes the authorization code and refresh token grants";
                     return token_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", why);
+                }
+                // The library takes any client its table holds, one that an earlier
+                // configuration listed among them (tests/clients.rs).
+                let form = form_urlencoded::parse(request.body());
+                let mut named = form.filter(|(name, _)| name == "client_id");
+                let client = match (named.next(), named.next()) {
+                    (Some((_, client)), None) => Some(client),
+                    _ => None,
+                };
+                if !client
+                    .as_ref()
+                    .is_some_and(|client| self.clients.lists(client))
+                {
+                    tracing::warn!(?client, "a token request named a client not taken");
+                    let why = "this issuer does not take this client";
+                    return token_error(StatusCode::BAD_REQUEST, "invalid_client", why);
                 }
                 self.library(request).await
             }

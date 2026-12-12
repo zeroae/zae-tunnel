@@ -10,7 +10,7 @@ use aws_smithy_http_client::{
 use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
 use aws_types::{SdkConfig, region::Region};
 use lambda_http::{Error, Request, run, service_fn, tracing};
-use zae_tunnel_issuer::{Issuer, Settings};
+use zae_tunnel_issuer::{Clients, Issuer, Settings};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
@@ -27,7 +27,9 @@ async fn main() -> Result<(), Error> {
         // The construct gives no GitHub App, client or admission yet, so the issuer signs
         // nobody in.
         github: None,
-        client: None,
+        clients: Clients::default(),
+        // Documents are fetched from where their addresses say, and nowhere else.
+        documents_from: None,
         admission: None,
     };
     let issuer = Arc::new(Issuer::new(&aws()?, settings).await?);

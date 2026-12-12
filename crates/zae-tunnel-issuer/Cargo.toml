@@ -26,11 +26,15 @@ getrandom = "0.4"
 http = "1"
 lambda_http = { version = "1.3.2", default-features = false, features = ["apigw_http", "tracing"] }
 oauth-as = { workspace = true }
+# What fetches a client document: its own resolver, `https` alone, no redirect followed.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rsa = { version = "0.10.0", default-features = false, features = ["std", "encoding"] }
+rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 # What the SDK and Lambda's runtime log below this level holds tokens and codes, so
 # no setting of the Lambda's turns it on.
 tracing = { version = "0.1", default-features = false, features = ["max_level_info"] }
@@ -40,6 +44,8 @@ zae-tunnel-native = { workspace = true, features = ["http"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# A document that never ends, from the stand-in for its site.
+futures-util = { version = "0.3", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 # The library's own check of a store against its storage contract.
 oauth-as = { workspace = true, features = ["test-util"] }
