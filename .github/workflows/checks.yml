@@ -94,8 +94,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --workspace --locked
-      - run: cargo test --workspace --locked
+      - run: scripts/ci/install-nextest.sh
+      # No plain `cargo build` first: the release build's dry run builds the program and the
+      # Python wheel on both systems, and Linux builds the whole workspace.
+      # One machine builds and runs, so no archive: nextest runs the tests of every binary
+      # in one pool, where `cargo test` runs the binaries one after another.
+      - run: cargo nextest run --workspace --locked
+        env:
+          # Allow waiting tests to overlap, as the Linux workers do.
+          NEXTEST_TEST_THREADS: 8
+      # Nextest does not run documentation tests.
+      - run: cargo test --workspace --locked --doc
       # It installs the agent for the runner's user: as a LaunchAgent on macOS, and as a
       # value of the Run key on Windows. Linux has a job of its own.
       - run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture

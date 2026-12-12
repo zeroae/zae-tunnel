@@ -2405,7 +2405,11 @@ test("every pull request runs the workspace's tests on Windows and macOS, as rus
         step.if === undefined || evaluate(`\${{ ${step.if} }}`, { matrix }),
     );
     const runOf = (command) => steps.find(({ run }) => run === command);
-    assert.ok(runOf("cargo test --workspace --locked"), name);
+    // Nextest runs the tests of every binary in one pool, and `cargo test` the
+    // documentation tests that it leaves out.
+    assert.ok(runOf("scripts/ci/install-nextest.sh"), name);
+    assert.ok(runOf("cargo nextest run --workspace --locked"), name);
+    assert.ok(runOf("cargo test --workspace --locked --doc"), name);
     // The agent's install, for the runner's user, as a LaunchAgent or the Run key.
     const install = runOf(
       "cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture",
