@@ -1879,7 +1879,7 @@
 <h3 id="lowestagentversion"><code>lowestAgentVersion</code><a class="headerlink" href="#lowestagentversion" title="Permanent link">&para;</a></h3>
 <p>The lowest version of the agent that the deployment accepts. An older agent says that a newer one is needed, and runs on; it does not update itself.</p>
 <ul>
-<li><strong>Default:</strong> the one this release of zae-tunnel needs, <code>0.1.0</code>. At an issuer outside the deployment, <code>0.2.0</code>: an agent of 0.1.x does not read the broker's addresses at the standard path, so it says that a newer one is needed, and runs on at the address its device registered through.</li>
+<li><strong>Default:</strong> the one this release of zae-tunnel needs, <code>0.1.0</code>. At an issuer outside the deployment, <code>0.2.0</code>, the first release whose agent reads the broker's addresses at the standard path, which later releases keep: an agent of 0.1.x does not read them there, so it says that a newer one is needed, and runs on at the address its device registered through.</li>
 <li><strong>Limits:</strong> a version of zae-tunnel, three whole numbers, such as <code>0.1.0</code>.</li>
 </ul>
 <h3 id="lowestclientversion"><code>lowestClientVersion</code><a class="headerlink" href="#lowestclientversion" title="Permanent link">&para;</a></h3>
