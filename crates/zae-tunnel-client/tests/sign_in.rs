@@ -2600,6 +2600,49 @@ async fn a_token_for_another_audience_or_of_another_issuer_is_refused_at_an_outs
     }
 }
 
+/// At a renewal the client works its client id out again, and an issuer or a client id
+/// that is not the kept one is "the broker's sign-in is another one now", with nothing sent
+/// anywhere (spec #360, decision 51).
+#[tokio::test]
+async fn a_renewal_at_another_issuer_or_as_another_client_sends_nothing() {
+    let deployment = Deployment::outside().await;
+    let machine = Machine::outside(&deployment);
+    machine.sign_in().await.unwrap();
+    let document = deployment.state().standard.clone().unwrap();
+    let thief = Deployment::outside().await;
+    let theirs = thief.state().issuer.clone();
+    let kept = machine.kept();
+
+    for change in [
+        json!({"authorization_servers": [theirs]}),
+        json!({"zae_tunnel": {"build": "stand-in", "client_id": "registered-beforehand"}}),
+    ] {
+        let mut changed = document.clone();
+        merge(&mut changed, &change);
+        deployment.state().standard = Some(changed);
+        let asked = deployment.state().token_requests.len();
+
+        let error = machine.another_run(&deployment).access_token().await;
+
+        let error = error.unwrap_err();
+        let said = "sign-in needed: the broker's sign-in is another one now";
+        assert_eq!(error.to_string(), said, "{change}");
+        assert_eq!(deployment.state().token_requests.len(), asked, "{change}");
+        assert!(deployment.state().revocations.is_empty());
+        assert_eq!(machine.kept(), kept);
+    }
+    let thief = thief.state();
+    assert!(thief.token_requests.is_empty() && thief.revocations.is_empty());
+    drop(thief);
+
+    deployment.state().standard = Some(document);
+    machine
+        .another_run(&deployment)
+        .access_token()
+        .await
+        .unwrap();
+}
+
 /// A renewal that the issuer could not answer keeps the sign-in, opens no browser, and
 /// can be tried again; only `invalid_grant` says that the sign-in has ended (spec #360,
 /// decisions 9 and 23).
