@@ -124,7 +124,10 @@ test("outside-issuer.ts deploys a broker that takes the issuer's tokens, and no 
 test("independent-issuer.ts deploys a broker at an issuer it does not run, with the client registered there, and no Cognito, no issuer and no team", (t) => {
   for (const [context, issuer] of [
     [{}, "https://login.example.com/realms/acme"],
-    [{ issuer: "https://127.0.0.1:8443/realms/acme" }, "https://127.0.0.1:8443/realms/acme"],
+    [
+      { issuer: "https://127.0.0.1:8443/realms/acme" },
+      "https://127.0.0.1:8443/realms/acme",
+    ],
   ]) {
     const template = synthesise(
       t,

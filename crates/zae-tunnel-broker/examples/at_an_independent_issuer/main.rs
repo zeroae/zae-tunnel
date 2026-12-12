@@ -27,7 +27,6 @@
 //! It exits when its standard input ends.
 
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 #[path = "../../tests/emulator/mod.rs"]
 mod emulator;
 #[cfg(target_os = "linux")]
@@ -35,10 +34,13 @@ mod emulator;
 #[path = "../../tests/faults/mod.rs"]
 mod faults;
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 #[path = "../../tests/gateway/mod.rs"]
 mod gateway;
 
+// API Gateway's JWT authorizer, as the joined world has it.
+#[cfg(target_os = "linux")]
+#[path = "../../../zae-tunnel/tests/joined/authorizer.rs"]
+mod authorizer;
 #[cfg(target_os = "linux")]
 mod front;
 #[cfg(target_os = "linux")]
@@ -73,11 +75,13 @@ async fn main() {
 
     use crate::{emulator::Deployment, front::Front, issuer::Issuer, tls::Tls};
 
+    // The one provider of TLS that reqwest is built with here.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let (at_issuer, at_broker) = (Tls::bind().await, Tls::bind().await);
     let broker = at_broker.url();
     let issuer = Issuer::new(&at_issuer.url(), vec![broker.clone()]);
     let issuer_url = issuer.state().url.clone();
-    let front = Front::new(&broker, &issuer_url, Issuer::key());
+    let front = Front::new(&broker, &issuer_url, tls::client());
     let routes = issuer.router();
     tokio::spawn(async move { axum::serve(at_issuer, routes).await.unwrap() });
     let routes = front.router();
@@ -133,8 +137,7 @@ async fn main() {
                                 scope: text("ZAE_TUNNEL_SCOPE").unwrap_or_default().to_owned(),
                                 other_scopes: words("ZAE_TUNNEL_OTHER_SCOPES"),
                                 client_id: text("ZAE_TUNNEL_CLIENT_ID").map(str::to_owned),
-                                subject_claim: text("ZAE_TUNNEL_SUBJECT_CLAIM")
-                                    .map(str::to_owned),
+                                subject_claim: text("ZAE_TUNNEL_SUBJECT_CLAIM").map(str::to_owned),
                             };
                             let scope = outside.scope.clone();
                             let mut deployment = Deployment::new().await;

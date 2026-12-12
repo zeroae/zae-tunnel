@@ -1,22 +1,20 @@
 //! What stands in for API Gateway in front of the broker, as the construct sets it up
-//! (`packages/zae-tunnel-cdk/src/broker.ts`): its JWT authorizer, on every path but the
-//! documents', which takes a token of the one issuer, for one of the broker's addresses,
-//! with the broker's scope, unexpired and signed by the issuer's key; its CORS for the
-//! pages of `pageOrigins`; and the event it hands the broker, in the format 2.0, with the
-//! token's claims each as a string. The emulator's own authorizer checks no signature
-//! (spec #360, "The emulator's limit"); this one does.
+//! (`packages/zae-tunnel-cdk/src/broker.ts`): its JWT authorizer on every path but the
+//! documents', the joined world's (`crates/zae-tunnel/tests/joined/authorizer.rs`); its
+//! CORS for the pages of `pageOrigins`; and the event it hands the broker, in the format
+//! 2.0, with the token's claims each as a string. The emulator's own authorizer checks no
+//! signature (spec #360, "The emulator's limit"); this one does.
 
 use std::sync::{Arc, Mutex, RwLock};
 
+use crate::{authorizer, emulator::Deployment, issuer::json_answer};
 use axum::{
     Router,
     body::Bytes,
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
-use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde_json::{Map, Value, json};
-use crate::{emulator::Deployment, issuer::json_answer};
 
 /// The headers a page may send, as the construct allows them.
 const ALLOWED_HEADERS: &str = "authorization, content-type, mcp-protocol-version";
@@ -29,7 +27,8 @@ struct Inner {
     /// The broker's address: `https://` and the host a client asks at.
     address: String,
     issuer: String,
-    key: DecodingKey,
+    /// What the authorizer reads the issuer's keys with.
+    http: reqwest::Client,
     deployed: RwLock<Option<Deployed>>,
     pages: Mutex<Vec<String>>,
     /// Every call that the authorizer refused, with why.
@@ -43,11 +42,11 @@ struct Deployed {
 }
 
 impl Front {
-    pub fn new(address: &str, issuer: &str, key: DecodingKey) -> Front {
+    pub fn new(address: &str, issuer: &str, http: reqwest::Client) -> Front {
         Front(Arc::new(Inner {
             address: address.to_owned(),
             issuer: issuer.to_owned(),
-            key,
+            http,
             deployed: RwLock::new(None),
             pages: Mutex::default(),
             refused: Mutex::default(),
@@ -106,7 +105,13 @@ impl Front {
         answer
     }
 
-    async fn handed(&self, method: Method, uri: &Uri, headers: &HeaderMap, body: &[u8]) -> Response {
+    async fn handed(
+        &self,
+        method: Method,
+        uri: &Uri,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> Response {
         let Some(deployed) = self.0.deployed.read().unwrap().clone() else {
             return json_answer(503, &json!({"message": "Service Unavailable"}));
         };
@@ -121,7 +126,7 @@ impl Front {
         let claims = if open {
             None
         } else {
-            match self.authorized(headers, &deployed.scope) {
+            match self.authorized(headers, &deployed.scope).await {
                 Ok(claims) => Some(claims),
                 Err(why) => {
                     let mut refused = self.0.refused.lock().unwrap();
@@ -137,23 +142,25 @@ impl Front {
         (parts, axum::body::Body::from(body.to_vec())).into_response()
     }
 
-    /// The token's claims, where its authorizer takes the token.
-    fn authorized(&self, headers: &HeaderMap, scope: &str) -> Result<Map<String, Value>, String> {
-        let bearer = headers.get(header::AUTHORIZATION).and_then(|a| a.to_str().ok());
+    /// The token's claims, where the authorizer takes the token.
+    async fn authorized(
+        &self,
+        headers: &HeaderMap,
+        scope: &str,
+    ) -> Result<Map<String, Value>, String> {
+        let bearer = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|a| a.to_str().ok());
         let token = bearer
             .and_then(|bearer| bearer.strip_prefix("Bearer "))
             .ok_or("no bearer token")?;
-        let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(&[&self.0.issuer]);
-        validation.set_audience(&[&self.0.address]);
-        validation.set_required_spec_claims(&["exp", "iss", "aud"]);
-        let data = jsonwebtoken::decode::<Map<String, Value>>(token, &self.0.key, &validation);
-        let claims = data.map_err(|error| error.to_string())?.claims;
-        let scopes = claims.get("scope").and_then(Value::as_str).unwrap_or_default();
-        if !scopes.split(' ').any(|given| given == scope) {
-            return Err(format!("no scope {scope}"));
-        }
-        Ok(claims)
+        let addresses = [self.0.address.clone()];
+        let issuer = &self.0.issuer;
+        let claims = authorizer::checked(&self.0.http, issuer, &addresses, scope, token).await?;
+        claims
+            .as_object()
+            .cloned()
+            .ok_or_else(|| "claims that are no object".into())
     }
 
     /// The event API Gateway's HTTP API hands the broker, at the host the client asked
@@ -197,7 +204,9 @@ impl Front {
             let claims: Map<String, Value> = claims
                 .iter()
                 .map(|(name, value)| {
-                    let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+                    let text = value
+                        .as_str()
+                        .map_or_else(|| value.to_string(), str::to_owned);
                     (name.clone(), json!(text))
                 })
                 .collect();

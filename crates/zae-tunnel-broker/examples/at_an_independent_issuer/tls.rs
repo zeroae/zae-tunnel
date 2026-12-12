@@ -43,6 +43,15 @@ pub fn authority() -> String {
     format!("{folder}/examples/at_an_independent_issuer/ca.pem")
 }
 
+/// An HTTP client that trusts the test's certificate authority alone.
+pub fn client() -> reqwest::Client {
+    let authority = reqwest::Certificate::from_pem(AUTHORITY).unwrap();
+    reqwest::Client::builder()
+        .tls_certs_only([authority])
+        .build()
+        .unwrap()
+}
+
 /// A listener on loopback that hands on each connection once its handshake is done, so
 /// that a connection that never finishes one, as a browser's guess ahead may, holds
 /// nobody up.

@@ -20,6 +20,10 @@
 #[path = "../../../zae-tunnel-issuer/tests/world/mod.rs"]
 pub mod issuer;
 
+// API Gateway's JWT authorizer, which the broker's world at an independent issuer shares.
+#[path = "authorizer.rs"]
+mod authorizer;
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -329,7 +333,8 @@ async fn answer(
     let token = headers.get(header::AUTHORIZATION);
     let token = token.and_then(|it| it.to_str().ok()?.strip_prefix("Bearer "));
     let token = token.unwrap_or_default().to_owned();
-    let taken = checked(&issuer, &addresses, &token).await;
+    let http = reqwest::Client::new();
+    let taken = authorizer::checked(&http, &issuer, &addresses, "tunnels", &token).await;
     let mut state = state.lock().unwrap();
     let call = Call {
         path: path.clone(),
@@ -351,40 +356,6 @@ async fn answer(
             json_answer(StatusCode::NOT_FOUND, &missing, &cors)
         }
     }
-}
-
-/// The token's claims, where API Gateway's JWT authorizer, as the construct configures it,
-/// takes it for a broker at `addresses` of `issuer`: or why it does not.
-async fn checked(issuer: &str, addresses: &[String], token: &str) -> Result<Value, String> {
-    let http = reqwest::Client::new();
-    let get = async |url: &str| -> Result<Value, String> {
-        let answer = http.get(url).send().await.map_err(|e| e.to_string())?;
-        answer.json::<Value>().await.map_err(|e| e.to_string())
-    };
-    // The authorizer reads OpenID Connect's configuration of the issuer, and its keys.
-    let configuration = get(&format!("{issuer}/.well-known/openid-configuration")).await?;
-    let keys = configuration["jwks_uri"].as_str().ok_or("no jwks_uri")?;
-    let keys = get(keys).await?;
-    let header = jsonwebtoken::decode_header(token).map_err(|e| e.to_string())?;
-    let keys = keys["keys"].as_array().ok_or("no keys")?;
-    let key = keys
-        .iter()
-        .find(|key| key["kid"].as_str() == header.kid.as_deref());
-    let key = key.ok_or("no key of the issuer's signed it")?;
-    let n = key["n"].as_str().ok_or("no n")?;
-    let e = key["e"].as_str().ok_or("no e")?;
-    let key = jsonwebtoken::DecodingKey::from_rsa_components(n, e).map_err(|e| e.to_string())?;
-    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
-    validation.set_audience(addresses);
-    validation.set_issuer(&[issuer]);
-    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
-    let claims = jsonwebtoken::decode::<Value>(token, &key, &validation);
-    let claims = claims.map_err(|e| e.to_string())?.claims;
-    let scopes = claims["scope"].as_str().unwrap_or_default();
-    if !scopes.split(' ').any(|scope| scope == "tunnels") {
-        return Err(format!("the scope is {scopes:?}, not tunnels"));
-    }
-    Ok(claims)
 }
 
 /// A person's browser, signed in at GitHub already.

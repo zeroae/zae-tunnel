@@ -114,10 +114,14 @@ function synthesised(t, issuer) {
 let built;
 function commandLine() {
   built ??= (() => {
-    execFileSync("cargo", ["build", "--quiet", "--locked", "-p", "zae-tunnel"], {
-      cwd: root,
-      stdio: "inherit",
-    });
+    execFileSync(
+      "cargo",
+      ["build", "--quiet", "--locked", "-p", "zae-tunnel"],
+      {
+        cwd: root,
+        stdio: "inherit",
+      },
+    );
     const { target_directory } = JSON.parse(
       execFileSync(
         "cargo",
@@ -133,8 +137,11 @@ function commandLine() {
 /**
  * A person's machine: a configuration folder of its own, the test's certificate authority
  * as the one it trusts, and every request for anywhere but this machine sent through the
- * world's proxy, which only counts them. Nothing of this process's environment is passed
- * on, so no GitHub credential is either.
+ * world's proxy, which counts and refuses them. On Linux the command line's TLS verifier,
+ * rustls-platform-verifier, takes its roots from `SSL_CERT_FILE`, through
+ * rustls-native-certs; its HTTP client takes the proxy from the environment, by reqwest's
+ * `system-proxy` (`crates/zae-tunnel-native/Cargo.toml`). Nothing of this process's
+ * environment is passed on, so no GitHub credential is either.
  */
 function machine(t, world) {
   const home = mkdtempSync(join(tmpdir(), "zae-tunnel-person-"));
@@ -162,7 +169,7 @@ function machine(t, world) {
         stderr += data;
       });
       program.on("error", reject);
-      program.on("exit", (code) => resolve({ code, stdout, stderr }));
+      program.on("close", (code) => resolve({ code, stdout, stderr }));
     });
   /**
    * `auth login` at the broker, with a browser that is signed in at the issuer already:
@@ -193,7 +200,7 @@ function machine(t, world) {
         }
       });
       program.on("error", reject);
-      program.on("exit", (code) => resolve({ code, stdout, stderr }));
+      program.on("close", (code) => resolve({ code, stdout, stderr }));
     });
   return { home, env, run, signIn };
 }
@@ -254,7 +261,10 @@ test("the shipping command line signs in at an independent issuer from the broke
     world,
     `${world.broker}/.well-known/oauth-protected-resource`,
   );
-  assert.equal(document.zae_tunnel.client_id, world.lambda.ZAE_TUNNEL_CLIENT_ID);
+  assert.equal(
+    document.zae_tunnel.client_id,
+    world.lambda.ZAE_TUNNEL_CLIENT_ID,
+  );
   assert.deepEqual(document.authorization_servers, [world.issuer]);
   const seen = await world.ask("seen");
   assert.equal(seen.authorizations.length, 1);
@@ -292,7 +302,10 @@ test("the shipping command line signs in at an independent issuer from the broke
   // An https broker is named by its host.
   const host = new URL(world.broker).host;
   assert.ok(listed.stdout.startsWith(`* ${host}/home  `), listed.stdout);
-  assert.deepEqual((await world.ask("seen")).refused, []);
+  const { refused, outside } = await world.ask("seen");
+  assert.deepEqual(refused, []);
+  // Nothing was asked of anywhere but this machine: of GitHub, or of a client document.
+  assert.deepEqual(outside, []);
 });
 
 /**
@@ -348,6 +361,7 @@ test("the owner is named from the independent issuer's URL and its opaque subjec
     },
   ]);
   assert.doesNotMatch(world.subject, /github/i);
+  assert.deepEqual(seen.outside, []);
 });
 
 /**
@@ -426,14 +440,17 @@ test("the page in a browser signs in at the independent issuer from the broker's
     second: { status: 200, names: ["home"] },
     renewed: true,
   });
-  const { authorizations, tokens, refused, owners } = await world.ask("seen");
+  const { authorizations, tokens, refused, owners, ...rest } =
+    await world.ask("seen");
   const asked = authorizations.at(-1);
   assert.equal(asked.client_id, world.client_id);
   assert.equal(asked.redirect_uri, `${origin}/`);
   assert.equal(asked.resource, world.broker);
   assert.equal(asked.code_challenge_method, "S256");
   assert.deepEqual(
-    tokens.slice(-2).map(({ grant_type, client_id }) => ({ grant_type, client_id })),
+    tokens
+      .slice(-2)
+      .map(({ grant_type, client_id }) => ({ grant_type, client_id })),
     [
       { grant_type: "authorization_code", client_id: world.client_id },
       { grant_type: "refresh_token", client_id: world.client_id },
@@ -441,5 +458,35 @@ test("the page in a browser signs in at the independent issuer from the broker's
   );
   assert.deepEqual(refused, []);
   assert.equal(owners.length, 1);
+  // Nothing was asked of anywhere but this machine, by the page or the command line.
   assert.deepEqual(outside, []);
+  assert.deepEqual(rest.outside, []);
+});
+
+test("the deployment has no issuer of its own, no team and no GitHub setting, the person's machine no GitHub credential, and a request for anywhere else is caught", {
+  skip,
+}, async (t) => {
+  const world = await startWorld(t);
+  const person = machine(t, world);
+
+  // What the construct gave the broker: its one Lambda's variables, of which none is of
+  // GitHub, a team, an organisation or an admission.
+  assert.equal(world.lambda.ZAE_TUNNEL_ISSUER_AT, world.issuer);
+  assert.deepEqual(
+    Object.keys(world.lambda).filter((name) =>
+      /GITHUB|TEAM|ORGANI[SZ]ATION|ADMISSION|_APP_/.test(name),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    Object.keys(person.env).filter((name) => /GITHUB|^GH_/.test(name)),
+    [],
+  );
+
+  // The guard the other tests lean on: the person's machine sends a request for anywhere
+  // else to the world's proxy, which counts it and refuses it.
+  const elsewhere = await person.run(["auth", "login", "https://github.com"]);
+  assert.notEqual(elsewhere.code, 0);
+  const { outside } = await world.ask("seen");
+  assert.deepEqual(outside, ["CONNECT github.com:443 HTTP/1.1"]);
 });

@@ -22,7 +22,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header};
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use url::{Url, form_urlencoded};
@@ -96,11 +96,6 @@ impl Issuer {
     /// Lets a page at `origin` call it, and come back to `<origin>/`.
     pub fn allow_page(&self, origin: &str) {
         self.state().pages.push(origin.to_owned());
-    }
-
-    /// The public half of its key, as a JWT authorizer reads it from `jwks_uri`.
-    pub fn key() -> DecodingKey {
-        DecodingKey::from_rsa_components(MODULUS, "AQAB").unwrap()
     }
 
     pub fn router(&self) -> Router {
@@ -199,12 +194,14 @@ impl State {
         // A client that is not the registered one, or a redirect that is not one of its,
         // is told so here, and nobody is sent anywhere.
         if given("client_id") != Some(CLIENT_ID) {
-            self.refused.push(format!("authorization: client {:?}", given("client_id")));
+            self.refused
+                .push(format!("authorization: client {:?}", given("client_id")));
             return json_answer(400, &json!({"error": "invalid_client"}));
         }
         let redirect = given("redirect_uri").unwrap_or_default().to_owned();
         if !self.redirects_to(&redirect) {
-            self.refused.push(format!("authorization: redirect {redirect:?}"));
+            self.refused
+                .push(format!("authorization: redirect {redirect:?}"));
             return json_answer(400, &json!({"error": "invalid_request"}));
         }
         let state = given("state").unwrap_or_default().to_owned();
@@ -223,7 +220,8 @@ impl State {
             return refusal("invalid_request");
         }
         if !given("resource").is_some_and(|resource| self.resources.iter().any(|r| r == resource)) {
-            self.refused.push(format!("authorization: resource {:?}", given("resource")));
+            self.refused
+                .push(format!("authorization: resource {:?}", given("resource")));
             return refusal("invalid_target");
         }
         let code = self.made("code");
@@ -244,7 +242,11 @@ impl State {
             json_answer(400, &json!({"error": error}))
         };
         if given("client_id") != Some(CLIENT_ID) {
-            return refused(self, "invalid_client", format!("client {:?}", given("client_id")));
+            return refused(
+                self,
+                "invalid_client",
+                format!("client {:?}", given("client_id")),
+            );
         }
         let signed_in = match given("grant_type") {
             Some("authorization_code") => {
@@ -264,7 +266,11 @@ impl State {
             Some("refresh_token") => {
                 let token = given("refresh_token").unwrap_or_default();
                 let Some(signed_in) = self.refresh.remove(token) else {
-                    return refused(self, "invalid_grant", "a refresh token that does not hold".into());
+                    return refused(
+                        self,
+                        "invalid_grant",
+                        "a refresh token that does not hold".into(),
+                    );
                 };
                 signed_in
             }
@@ -292,7 +298,10 @@ impl State {
     }
 
     fn access_token(&mut self, resource: &str) -> String {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         let claims = json!({
             "iss": self.url,
             "sub": SUBJECT,
