@@ -374,9 +374,13 @@ import_key() {
 # parameter_exists NAME: whether the parameter is there. Its value is not read.
 parameter_exists() {
   local count
-  # An assignment, so that a read that fails stops the wizard and is not "none".
-  count=$(aws ssm describe-parameters --parameter-filters "Key=Name,Values=$1" \
-    --query 'length(Parameters)' --output text)
+  # Called only as an `if`'s condition, where bash runs it with no `set -e` and no ERR
+  # trap: a read that fails stops the wizard here, and is never taken as "there".
+  if ! count=$(aws ssm describe-parameters --parameter-filters "Key=Name,Values=$1" \
+    --query 'length(Parameters)' --output text); then
+    warn "AWS did not say whether the parameter $1 is there."
+    exit 2
+  fi
   [[ "$count" != 0 ]]
 }
 
@@ -672,9 +676,10 @@ stack_values
 }
 
 # page_origin DOCUMENT: the origin of a client document's https address, as a browser
-# sends it, or a failure for anything else.
+# sends it, or a failure for anything else: a site's root, which names no document, too,
+# as the Issuer's clientDocuments refuses it (packages/zae-tunnel-cdk/src/issuer.ts).
 page_origin() {
-  [[ "$1" =~ ^https://([A-Za-z0-9.-]+(:[0-9]+)?)(/[^?#[:space:]]*)?$ ]] || return 1
+  [[ "$1" =~ ^https://([A-Za-z0-9.-]+(:[0-9]+)?)/[^?#[:space:]]+$ ]] || return 1
   printf 'https://%s' "${BASH_REMATCH[1],,}"
 }
 

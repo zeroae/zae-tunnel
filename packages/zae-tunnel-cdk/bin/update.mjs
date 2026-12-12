@@ -51,9 +51,12 @@ function fail(message) {
 const assembly = mkdtempSync(join(tmpdir(), `${PROGRAM}-`));
 process.on("exit", () => rmSync(assembly, { recursive: true, force: true }));
 
+// --exclusively: the stacks it depends on are updated by their own run, each with its
+// own check, and never prepared here and left unread.
 run("cdk", [
   "deploy",
   stack,
+  "--exclusively",
   "--method=prepare-change-set",
   "--change-set-name",
   CHANGE_SET,
@@ -62,14 +65,22 @@ run("cdk", [
   assembly,
 ]);
 
+/** Every stack of an assembly, and of each assembly it nests, as a stage's stacks are. */
+function stacks(folder) {
+  const manifest = JSON.parse(
+    readFileSync(join(folder, "manifest.json"), "utf8"),
+  );
+  return Object.entries(manifest.artifacts ?? {}).flatMap(([id, artifact]) => {
+    if (artifact.type === "cdk:cloud-assembly") {
+      return stacks(join(folder, artifact.properties.directoryName));
+    }
+    return artifact.type === "aws:cloudformation:stack" ? [[id, artifact]] : [];
+  });
+}
+
 // The stack, as CloudFormation names it, and its region where the app gives one.
-const manifest = JSON.parse(
-  readFileSync(join(assembly, "manifest.json"), "utf8"),
-);
-const found = Object.entries(manifest.artifacts ?? {}).filter(
-  ([id, artifact]) =>
-    artifact.type === "aws:cloudformation:stack" &&
-    (id === stack || artifact.displayName === stack),
+const found = stacks(assembly).filter(
+  ([id, artifact]) => id === stack || artifact.displayName === stack,
 );
 if (found.length !== 1) fail(`the app has no one stack ${stack}`);
 const [[id, artifact]] = found;
@@ -93,6 +104,8 @@ function aws(...args) {
 
 const named = ["--stack-name", name, "--change-set-name", CHANGE_SET];
 const changes = [];
+let status;
+let reason;
 for (let next; ; ) {
   const page = aws(
     "cloudformation",
@@ -100,9 +113,27 @@ for (let next; ; ) {
     ...named,
     ...(next ? ["--next-token", next] : []),
   );
+  status ??= page.Status;
+  reason ??= page.StatusReason;
   changes.push(...(page.Changes ?? []));
   next = page.NextToken;
   if (!next) break;
+}
+
+// A change set that lists no resource may still change the stack's outputs: only one that
+// CloudFormation failed for having no change is nothing to update, by the words CDK's
+// command line reads as that (changeSetHasNoChanges, in the package aws-cdk).
+if (status === "FAILED") {
+  aws("cloudformation", "delete-change-set", ...named);
+  if (
+    /^(The submitted information didn't contain changes\.|No updates are to be performed\.)/.test(
+      reason ?? "",
+    )
+  ) {
+    console.log(`${PROGRAM}: ${name} has nothing to update`);
+    process.exit(0);
+  }
+  fail(`CloudFormation made no change set for ${name}: ${reason}`);
 }
 
 /** What a change does to a resource that is there: nothing, or ends it. */
@@ -140,16 +171,11 @@ if (stopped.length > 0) {
   );
 }
 
-if (changes.length === 0) {
-  aws("cloudformation", "delete-change-set", ...named);
-  console.log(`${PROGRAM}: ${name} has nothing to update`);
-  process.exit(0);
-}
-
 // The change set that was read, from the app as it was synthesised for it.
 run("cdk", [
   "deploy",
   stack,
+  "--exclusively",
   "--method=execute-change-set",
   "--change-set-name",
   CHANGE_SET,

@@ -84,6 +84,10 @@ if (command === "cdk") {
     const out = option("--output");
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, "manifest.json"), JSON.stringify(state.manifest));
+    for (const [dir, manifest] of Object.entries(state.nested ?? {})) {
+      mkdirSync(join(out, dir), { recursive: true });
+      writeFileSync(join(out, dir, "manifest.json"), JSON.stringify(manifest));
+    }
   }
   process.exit(state.cdkStatus ?? 0);
 }
@@ -105,7 +109,18 @@ if (answer !== undefined) process.stdout.write(JSON.stringify(answer));
  * Runs the procedure for the stack, with CloudFormation's change set as given and the
  * stack's template as deployed, and returns what it said and every call it made.
  */
-function update(t, { changes, template = deployed(), args = [], manifest }) {
+function update(
+  t,
+  {
+    changes,
+    template = deployed(),
+    args = [],
+    manifest,
+    nested,
+    changeSet = {},
+    stack = STACK,
+  },
+) {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-cdk-update-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   for (const command of ["cdk", "aws"]) {
@@ -118,6 +133,7 @@ function update(t, { changes, template = deployed(), args = [], manifest }) {
     JSON.stringify({
       log,
       template,
+      nested,
       manifest: manifest ?? {
         version: "48.0.0",
         artifacts: {
@@ -135,10 +151,11 @@ function update(t, { changes, template = deployed(), args = [], manifest }) {
         Status: "CREATE_COMPLETE",
         ExecutionStatus: "AVAILABLE",
         Changes: changes,
+        ...changeSet,
       },
     }),
   );
-  const ran = spawnSync(process.execPath, [UPDATE, STACK, ...args], {
+  const ran = spawnSync(process.execPath, [UPDATE, stack, ...args], {
     env: {
       ...process.env,
       PATH: `${folder}:${process.env.PATH}`,
@@ -157,7 +174,7 @@ function update(t, { changes, template = deployed(), args = [], manifest }) {
 
 /** Whether a call executes a change set, by CDK's command line or by AWS's. */
 const executes = ([command, ...args]) =>
-  (command === "cdk" && args.includes("execute-change-set")) ||
+  (command === "cdk" && args.includes("--method=execute-change-set")) ||
   (command === "aws" && args[1] === "execute-change-set");
 
 // Ticket #370: an update that would replace the API that owns the issuer's URL is caught
@@ -219,6 +236,7 @@ test("an update that keeps the issuer's API applies the change set it read", (t)
     "cdk",
     "deploy",
     STACK,
+    "--exclusively",
     "--method=prepare-change-set",
     "--change-set-name",
     CHANGE_SET,
@@ -235,6 +253,7 @@ test("an update that keeps the issuer's API applies the change set it read", (t)
       "cdk",
       "deploy",
       STACK,
+      "--exclusively",
       "--method=execute-change-set",
       "--change-set-name",
       CHANGE_SET,
@@ -277,4 +296,80 @@ test("an update that would remove the issuer's API, or may replace it, is stoppe
     assert.match(ran.stderr, new RegExp(said));
     assert.match(ran.stderr, /Nothing was applied/);
   }
+});
+
+// A change set that changes only the stack's outputs lists no resource, and CloudFormation
+// makes it all the same; one it found nothing in is FAILED, with the reason CDK's command
+// line reads as "no changes" (changeSetHasNoChanges, in the package aws-cdk). Only that
+// one is nothing to update.
+test("an update that lists no resource is applied, unless CloudFormation found nothing to change", (t) => {
+  const outputs = update(t, { changes: [] });
+  assert.equal(outputs.status, 0, outputs.stderr);
+  assert.equal(outputs.calls.filter(executes).length, 1);
+
+  const none = update(t, {
+    changes: [],
+    changeSet: {
+      Status: "FAILED",
+      ExecutionStatus: "UNAVAILABLE",
+      StatusReason:
+        "The submitted information didn't contain changes. Submit different information to create a change set.",
+    },
+  });
+  assert.equal(none.status, 0, none.stderr);
+  assert.deepEqual(none.calls.filter(executes), []);
+  assert.match(none.stdout, /has nothing to update/);
+
+  const refused = update(t, {
+    changes: [],
+    changeSet: {
+      Status: "FAILED",
+      ExecutionStatus: "UNAVAILABLE",
+      StatusReason: "Template format error: Unresolved resource dependencies",
+    },
+  });
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.deepEqual(refused.calls.filter(executes), []);
+  assert.match(refused.stderr, /Unresolved resource dependencies/);
+});
+
+// A stack inside a CDK Stage is in an assembly of its own, which the root names.
+test("a stack inside a stage is found in its own assembly, and its change set is read and applied", (t) => {
+  const stage = "Prod/Issuer";
+  const ran = update(t, {
+    stack: stage,
+    changes: [],
+    manifest: {
+      version: "48.0.0",
+      artifacts: {
+        "assembly-Prod": {
+          type: "cdk:cloud-assembly",
+          properties: { directoryName: "assembly-Prod", displayName: "Prod" },
+        },
+      },
+    },
+    nested: {
+      "assembly-Prod": {
+        version: "48.0.0",
+        artifacts: {
+          ProdIssuer1234ABCD: {
+            type: "aws:cloudformation:stack",
+            environment: "aws://111122223333/us-east-1",
+            properties: {
+              templateFile: "ProdIssuer1234ABCD.template.json",
+              stackName: "Prod-Issuer",
+            },
+            displayName: stage,
+          },
+        },
+      },
+    },
+  });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  const described = ran.calls.find(
+    ([command, , call]) => command === "aws" && call === "describe-change-set",
+  );
+  assert.equal(described[described.indexOf("--stack-name") + 1], "Prod-Issuer");
+  assert.equal(ran.calls.filter(executes).length, 1);
 });

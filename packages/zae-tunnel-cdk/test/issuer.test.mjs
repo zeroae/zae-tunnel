@@ -10,6 +10,10 @@ import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy } from "aws-cdk-lib/aws-iam";
 import { unzipSync } from "fflate";
 import { Broker, BrokerIssuer, Issuer } from "../dist/index.js";
+import {
+  MOST_ACCESS_TOKEN_MINUTES,
+  MOST_SIGN_IN_MINUTES,
+} from "../dist/issuer.js";
 
 const ACCOUNT = { account: "111122223333", region: "us-east-1" };
 
@@ -374,9 +378,19 @@ test("a setting the issuer cannot take fails at synthesis, with a message that n
       },
       /^Error: registeredClients /,
     ],
+    // Lives are whole minutes: less than one, and one and a half, are refused.
     [{ signInLife: Duration.seconds(30) }, /^Error: signInLife /],
     [{ signInLife: Duration.seconds(90) }, /^Error: signInLife /],
-    [{ accessTokenLife: Duration.minutes(61) }, /^Error: accessTokenLife /],
+    // One minute past each longest life.
+    [
+      { accessTokenLife: Duration.minutes(MOST_ACCESS_TOKEN_MINUTES + 1) },
+      /^Error: accessTokenLife /,
+    ],
+    [
+      { signInLife: Duration.minutes(MOST_SIGN_IN_MINUTES + 1) },
+      /^Error: signInLife /,
+    ],
+    // A sign-in shorter than the access token it gives.
     [
       { signInLife: Duration.minutes(4), accessTokenLife: Duration.minutes(5) },
       /^Error: signInLife /,
@@ -432,6 +446,31 @@ test("a broker admitted later shares no address with one admitted before", () =>
         wholeOrganization: true,
       }),
     /^Error: admissions names https:\/\/tunnel\.example\.com in two policies/,
+  );
+});
+
+// A broker's own address is a token until deploy, and the issuer's program refuses an
+// address in two policies at every start (crates/zae-tunnel-issuer/src/variables.rs): a
+// broker admitted twice is refused here, before it can stop the issuer.
+test("a broker admitted twice is refused at synthesis, though its address is not known until deploy", () => {
+  const stack = new Stack(new App(), "Stack", { env: ACCOUNT });
+  const github = new Issuer(stack, "github");
+  const broker = new Broker(stack, "home", {
+    issuer: BrokerIssuer.at(github.url),
+  });
+  github.admit({
+    addresses: broker.addresses,
+    organization: "a",
+    teams: ["people"],
+  });
+  assert.throws(
+    () =>
+      github.admit({
+        addresses: broker.addresses,
+        organization: "b",
+        teams: ["people"],
+      }),
+    /^Error: admissions names .* in two policies/,
   );
 });
 

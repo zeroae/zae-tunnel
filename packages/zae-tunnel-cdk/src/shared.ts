@@ -50,7 +50,7 @@ export class Roles {
   }
 }
 
-export function formatted(
+function formatted(
   setting: "roleNameFormat" | "policyNameFormat",
   format: string | undefined,
   name: string,

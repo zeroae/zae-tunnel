@@ -331,6 +331,8 @@ export class Issuer extends Construct {
       code: lambda.Code.fromAsset(join(__dirname, "issuer.zip")),
       role,
       logGroup,
+      // Under the 30 seconds an HTTP API waits for its integration (API Gateway's quotas
+      // for HTTP APIs), so that a slow call ends as the issuer's answer, not the API's.
       timeout: Duration.seconds(28),
       environment: {
         ZAE_TUNNEL_ISSUER: this.url,
@@ -387,8 +389,9 @@ export class Issuer extends Construct {
       );
     }
     for (const address of addresses) {
-      if (Token.isUnresolved(address)) continue;
-      brokerAddress(address);
+      // A broker's own address is a token until deploy, and one token is one address: a
+      // repeat is refused here, as the issuer's program would refuse it at every start.
+      if (!Token.isUnresolved(address)) brokerAddress(address);
       if (this.admitted.has(address)) {
         throw new Error(`admissions names ${address} in two policies`);
       }
@@ -508,10 +511,13 @@ function gitHubApp(app: IssuerGitHubApp): IssuerGitHubApp {
   return app;
 }
 
-/** The longest an access token lasts: an hour, in minutes. */
-const MOST_ACCESS_TOKEN_MINUTES = 60;
+/**
+ * The longest an access token lasts: an hour, in minutes. Exported for the tests; jsii
+ * leaves a constant out of the package's API.
+ */
+export const MOST_ACCESS_TOKEN_MINUTES = 60;
 /** The longest a sign-in lasts: 3650 days, as the construct's own pool's, in minutes. */
-const MOST_SIGN_IN_MINUTES = 3650 * 24 * 60;
+export const MOST_SIGN_IN_MINUTES = 3650 * 24 * 60;
 
 /** A life in whole minutes, from one to `most`. */
 function life(setting: string, given: Duration, most: number): number {

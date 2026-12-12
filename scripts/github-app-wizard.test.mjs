@@ -114,7 +114,13 @@ const STAND_IN = `#!/usr/bin/env bash
 printf '%s\\0' "$(basename "$0")" "$@" >>"$CALLS"
 printf '\\n' >>"$CALLS"
 case "$(basename "$0")" in
-  aws) exec "$REAL_AWS" "$@" ;;
+  aws)
+    # A call the test says fails, as AWS refuses one: no answer, and status 255.
+    if [[ -n "\${FAIL_AWS:-}" && "$1 $2" == "$FAIL_AWS" ]]; then
+      echo "An error occurred (AccessDeniedException) when calling $2" >&2
+      exit 255
+    fi
+    exec "$REAL_AWS" "$@" ;;
 esac
 `;
 
@@ -123,7 +129,13 @@ esac
  * typed once the wizard asks (every prompt ends in a space and no newline), as in
  * scripts/registries-wizard.test.mjs.
  */
-async function runWizard(t, account, stage, answers, { folder } = {}) {
+async function runWizard(
+  t,
+  account,
+  stage,
+  answers,
+  { folder, env = {} } = {},
+) {
   folder ??= aFolder(t);
   const bin = join(folder, "bin");
   const home = join(folder, "home");
@@ -155,6 +167,7 @@ async function runWizard(t, account, stage, answers, { folder } = {}) {
         CALLS: calls,
         REAL_AWS: realAws,
         ...account.env,
+        ...env,
       },
     },
   );
@@ -599,4 +612,49 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   const after = await runWizard(t, account, "setup", ["", "y"], { folder });
   assert.equal(after.status, 0, after.said);
   assert.equal(printedKeyArn(after.said), fresh);
+});
+
+// Whether the parameter is there is read with describe-parameters, inside an `if`, where
+// bash runs the function with no `set -e` and no ERR trap: a read that fails is a failed
+// step, never "the parameter holds the secret".
+test("setup stops when AWS does not say whether the parameter is there, and never takes it as done", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const path = downloaded(folder, aGitHubKey());
+
+  const { status, said } = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(path),
+    { folder, env: { FAIL_AWS: "ssm describe-parameters" } },
+  );
+
+  assert.equal(status, 2, said);
+  assert.ok(!said.includes("Done already: the parameter"), said);
+  assert.ok(!said.includes("gitHubApp"), said);
+});
+
+// The construct takes a client document by its exact address, and refuses one whose path
+// is the site's root (packages/zae-tunnel-cdk/src/issuer.ts): so does the wizard.
+test("setup asks again for a page's document given as a site with no document's path", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const path = downloaded(folder, aGitHubKey());
+  const answers = setupAnswers(path);
+  answers.splice(answers.length - 1, 0, "https://tunnels.example.com/");
+
+  const { status, said } = await runWizard(t, account, "setup", answers, {
+    folder,
+  });
+
+  assert.equal(status, 0, said);
+  assert.match(said, /That is not the https address of a document/);
+  const summary = said.slice(said.lastIndexOf("gitHubApp"));
+  assert.ok(
+    summary.includes(
+      `The Issuer's clientDocuments: ["https://zeroae.github.io/zae-tunnel/oauth/cli.json", "${PAGE}"]`,
+    ),
+    summary,
+  );
 });
