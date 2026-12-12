@@ -287,6 +287,17 @@ impl Server {
         }
     }
 
+    /// Why a sign-in that came with no refresh token is refused, with what the issuer's
+    /// operator can do: a machine keeps no access token, so nothing could renew it (spec
+    /// #360, decision 9).
+    pub(super) fn no_refresh_token(&self) -> Error {
+        Error::SignInNeeded(format!(
+            "{} gave no refresh token, and a sign-in is kept only with one: its operator can \
+             give the client {} the refresh_token grant",
+            self.issuer, self.client_id
+        ))
+    }
+
     /// Why the token endpoint gave no tokens, in its own words where it said any. A
     /// refusal is a sign-in needed only where `refusal` says the SDK read it as one.
     fn refused(&self, refusal: bool) -> Error {

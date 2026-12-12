@@ -195,7 +195,7 @@ impl SignIn {
         let (code, iss) = answer?;
         let tokens = server.exchange(&code, &state, iss.as_deref()).await?;
         let Some(refresh_token) = tokens.refresh.clone() else {
-            return Err(Error::SignInNeeded("there is no refresh token".into()));
+            return Err(server.no_refresh_token());
         };
         let kept = server.kept(refresh_token);
         let checked = server.check(&tokens);

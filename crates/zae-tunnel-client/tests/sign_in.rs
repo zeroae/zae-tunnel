@@ -856,6 +856,26 @@ async fn a_sign_in_whose_token_the_broker_would_not_take_is_a_sign_in_needed() {
     }
 }
 
+/// A sign-in that comes with no refresh token is refused at the sign-in, and says what the
+/// issuer's operator can do: a machine keeps no access token (spec #360, decision 9).
+#[tokio::test]
+async fn a_sign_in_with_no_refresh_token_is_refused_with_a_word_for_the_operator() {
+    let deployment = Deployment::outside().await;
+    let machine = Machine::outside(&deployment);
+    deployment.state().gives_refresh_token = false;
+
+    let error = machine.sign_in().await.unwrap_err();
+
+    let issuer = deployment.state().issuer.clone();
+    let said = format!(
+        "sign-in needed: {issuer} gave no refresh token, and a sign-in is kept only with one: \
+         its operator can give the client {} the refresh_token grant",
+        stand_in::CLIENT_DOCUMENT
+    );
+    assert_eq!(error.to_string(), said);
+    assert!(files(machine.folder.path()).is_empty());
+}
+
 #[tokio::test]
 async fn the_reason_of_a_sign_in_that_is_refused_is_the_first_one() {
     let deployment = Deployment::start().await;
