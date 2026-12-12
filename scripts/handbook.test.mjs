@@ -1957,3 +1957,36 @@ test("the GitHub page's figures that the code sets are the code's: the seconds a
     ),
   );
 });
+
+/** A setting's part of the construct reference: what is under `### \`<name>\`` in `part`. */
+const settingOf = (part, name) => {
+  const found = section("docs/reference/construct.md", part)
+    .split(/^### /m)
+    .find((each) => each.startsWith(`\`${name}\`\n`));
+  assert.ok(found, `${part} of the construct reference has no ${name}`);
+  return found.replace(/\s+/g, " ");
+};
+
+test("the construct reference's grantLife gives a removed person's two deadlines apart, a start of a session until the access token they hold runs out and traffic for at most one grant's life after that, by the sign-in page's sum (#382)", () => {
+  const grantLife = settingOf("Settings", "grantLife");
+  // A grant's life alone is neither deadline: the sign-in page adds an access token's.
+  assert.doesNotMatch(grantLife, /for longer than this/);
+  assert.match(
+    grantLife,
+    /starts? sessions? until the access token they hold runs out/,
+  );
+  assert.match(
+    grantLife,
+    /moves nothing[^.]* (later|longer) than one grant's life after that/,
+  );
+  assert.match(
+    section("docs/sign-in.md", "How long a removed person keeps access"),
+    /an access token's life, set at the issuer, plus a grant's life/,
+  );
+  assert.ok(
+    grantLife.includes(
+      "(../sign-in.md#how-long-a-removed-person-keeps-access)",
+    ),
+    grantLife,
+  );
+});
