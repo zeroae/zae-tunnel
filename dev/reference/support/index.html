@@ -394,6 +394,116 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../../architecture/" class="md-nav__link">
         
@@ -432,10 +542,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +563,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -810,8 +920,8 @@
 <p>The Python package's tests have run on Linux alone, on arm64 until 2026-12-08 and on x86-64 since. On macOS and Windows a release runs the Python example against AWS, with the package built from its tag on that runner, so the wheels it publishes for them are <strong>untested</strong> themselves. The npm packages' tests have run on Linux alone, and a release runs the Node and browser examples on macOS and Windows too. The examples' full list, which proves the protocol's limits, has run on Linux alone. <code>examples.yml</code> can run their short subset on Windows or macOS when it is started by hand too.</p>
 <h2 id="what-is-not-there-yet">What is not there yet<a class="headerlink" href="#what-is-not-there-yet" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Signing in on a machine without a browser.</strong> <code>auth login</code> signs a person in in a browser on the same machine, which comes back to the program on the machine's loopback, so a machine with no browser cannot sign in, and cannot connect as a client. A device needs no sign-in: a tunnel is registered there with a registration code made on a machine that has a browser (<a href="../../command-line/#make-a-tunnel">Make a tunnel</a>). The owner decided that the device authorization grant comes later, when someone needs it (<a href="https://github.com/zeroae/zae-tunnel/issues/34">#34</a>); no issue is open for building it.</li>
-<li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). A person you remove from the user pool moves nothing over what is open for longer than a grant lives, an hour by default (<a href="../../operate/#settings-by-what-they-are-for">Settings, by what they are for</a>). Removing a tunnel ends its sessions at once.</li>
+<li><strong>Signing in on a machine without a browser.</strong> <code>auth login</code> signs a person in in a browser on the same machine, which comes back to the program on the machine's loopback, so a machine with no browser cannot sign in, and cannot connect as a client. A device needs no sign-in: a tunnel is registered there with a registration code made on a machine that has a browser (<a href="../../command-line/#make-a-tunnel">Make a tunnel</a>). Such a machine signs in by the device authorization grant, which is the issuer's to offer: the construct's own pool offers none, neither does the issuer we ship, and the command line does not ask for it yet at any issuer. The build is tracked in <a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a> (<a href="../../sign-in/#a-machine-with-no-browser">Choose who signs in</a>).</li>
+<li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). A person you remove at your sign-in provider gets no new token, and moves nothing over what is open for longer than an access token's life and a grant's, which at the construct's own pool is an hour and, by default, an hour more (<a href="../../sign-in/#how-long-a-removed-person-keeps-access">Choose who signs in</a>). Removing a tunnel ends its sessions at once.</li>
 </ul>
 
 

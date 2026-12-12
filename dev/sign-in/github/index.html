@@ -1,0 +1,1605 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/dev/sign-in/github/">
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../../architecture/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Admit by GitHub team - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#admit-by-github-team" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Admit by GitHub team
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../try/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../command-line/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-it-costs-idle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What it costs idle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-the-issuer-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy the issuer first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#make-the-github-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Make the GitHub App
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#say-who-is-admitted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Say who is admitted
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#say-which-clients-it-takes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Say which clients it takes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-the-brokers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy the brokers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sign-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sign in
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-person-who-is-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A person who is refused
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#removing-a-person" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Removing a person
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-long-a-sign-in-lasts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long a sign-in lasts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-depends-on-the-issuers-url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What depends on the issuer's URL
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#replacing-the-apps-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replacing the App's key
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-your-site-must-provide" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What your site must provide
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-not-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is not there
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-each-claim-rests-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each claim rests on
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-it-costs-idle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What it costs idle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-the-issuer-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy the issuer first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#make-the-github-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Make the GitHub App
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#say-who-is-admitted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Say who is admitted
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#say-which-clients-it-takes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Say which clients it takes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-the-brokers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy the brokers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sign-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sign in
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-person-who-is-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A person who is refused
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#removing-a-person" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Removing a person
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-long-a-sign-in-lasts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long a sign-in lasts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-depends-on-the-issuers-url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What depends on the issuer's URL
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#replacing-the-apps-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replacing the App's key
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-your-site-must-provide" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What your site must provide
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-not-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is not there
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-each-claim-rests-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each claim rests on
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="admit-by-github-team">Admit by GitHub team<a class="headerlink" href="#admit-by-github-team" title="Permanent link">&para;</a></h1>
+<p><strong>A broker at this issuer needs release 0.2.0 or newer, at every client and every device's agent.</strong> A client of 0.1.x cannot sign in at such a broker, and all it can say is <code>broker unreachable</code>: it reads only release 0.1.0's discovery document, which a broker at an issuer outside its deployment does not serve. That is the wrong name for what happened, and it cannot be changed in a client that is already released, so tell your people to update before you move them here. An agent of 0.1.x says once, in its log, that a newer one is needed, and runs on, under the address its device registered through and under none of the broker's other addresses, until the person at the device updates it (<a href="../../operate/#updating">Updating</a> shows the line). The agent's half is held by a test that runs the released 0.1.1 agent against stand-ins; what a 0.1.x client prints follows from the one document it reads, and was not run.</p>
+<p>A deployment whose people sign in at GitHub. For each broker you name one GitHub organisation and at least one of its teams, and the issuer that zae-tunnel ships, the <code>Issuer</code> construct, gives a token for that broker to a person on one of them. It asks GitHub at sign-in and again before every renewal, so taking a person off the team is all you do to remove them.</p>
+<p>This page is for whoever runs the deployment. Follow it from top to bottom: it is in the order a deployment comes up, which is the issuer, the GitHub App, who is admitted, which clients the issuer takes, and the brokers. <a href="../">Choose who signs in</a> has what holds under every issuer, and <a href="../../reference/construct/#the-issuer">Reference: construct</a> every setting named here, with its default and its limits. <a href="#what-each-claim-rests-on">What each claim rests on</a> says which of this page's claims were seen live, which a test holds against stand-ins alone, which were computed, and which nobody has verified.</p>
+<p>You need a CDK app of your own with <code>@zeroae/zae-tunnel-cdk</code> (<a href="../../reference/construct/#install">Reference: construct</a>), in an account and region that are bootstrapped for CDK, and a person who may register a GitHub App under the organisation and install it there. <a href="#what-your-site-must-provide">What your site must provide</a> lists the rest.</p>
+<h2 id="what-it-costs-idle">What it costs idle<a class="headerlink" href="#what-it-costs-idle" title="Permanent link">&para;</a></h2>
+<p>Nothing of the issuer runs all month. It is a Lambda that runs when it is called, a DynamoDB table billed by request, and KMS keys. An idle deployment with an issuer of its own has three customer managed KMS keys, each at AWS's price for a key, about $1 a month:</p>
+<table>
+<thead>
+<tr>
+<th>The key</th>
+<th>What makes it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The broker's, which signs its grants</td>
+<td>The <code>Broker</code></td>
+</tr>
+<tr>
+<td>The issuer's token key, which signs its tokens</td>
+<td>The <code>Issuer</code></td>
+</tr>
+<tr>
+<td>The App's key, which holds the GitHub App's private key</td>
+<td>The setup script, in <a href="#make-the-github-app">Make the GitHub App</a></td>
+</tr>
+</tbody>
+</table>
+<p>That is about $3.00 a month at list price in <code>us-east-1</code>. The figure is computed from the resources the constructs deploy and AWS's price for a key, and not measured: we have read no bill of such a deployment. Each further broker on the same issuer adds its own key, and nothing for the issuer. While you <a href="#replacing-the-apps-key">replace the App's key</a>, a fourth key bills for as long as the old and the new overlap.</p>
+<p>Everything else bills by use, at AWS's prices for each service: the API's calls, the Lambda's time, the table's requests, the logs and each signature KMS makes. One person who signs in every day and renews through eight hours was computed at about $0.03 a month, which is not measured either. What a session costs does not depend on the issuer (<a href="../../operate/#what-it-costs">What it costs</a>).</p>
+<h2 id="deploy-the-issuer-first">Deploy the issuer first<a class="headerlink" href="#deploy-the-issuer-first" title="Permanent link">&para;</a></h2>
+<p>API Gateway reads an issuer's OpenID configuration as it makes a broker's authorizer that names it, so the issuer has to answer before any broker is deployed (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it">measured</a>): a deploy of everything at once rolled back. So a deployment comes up in three deploys of one CDK app, each with more given to it:</p>
+<ol>
+<li>The issuer alone. It serves its metadata and its keys, and signs nobody in.</li>
+<li>The issuer with its GitHub App. Still no broker.</li>
+<li>The brokers, each at the issuer's address, and each admitted there.</li>
+</ol>
+<p>Each construct keeps its id through the three, so nothing that was made is replaced. Nothing is made for the order itself, so nothing bills while a stage waits for the next. A single deploy of an issuer and a broker with a dependency between them was not tried.</p>
+<p>The example is one app for all three, which takes what each deploy adds as context, <code>-c</code>. With no context it makes the issuer alone:</p>
+<div class="highlight"><span class="filename">examples/cdk/github-issuer.ts</span><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">appId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">context</span><span class="p">(</span><span class="s2">"appId"</span><span class="p">);</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">issuer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Issuer</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"github"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">clientDocuments</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"https://zeroae.github.io/zae-tunnel/oauth/cli.json"</span><span class="p">],</span>
+<span class="w">  </span><span class="nx">gitHubApp</span><span class="o">:</span>
+<span class="w">    </span><span class="kt">appId</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="kc">undefined</span>
+<span class="w">      </span><span class="o">?</span><span class="w"> </span><span class="kc">undefined</span>
+<span class="w">      </span><span class="o">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nx">appId</span><span class="p">,</span>
+<span class="w">          </span><span class="nx">clientId</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"appClientId"</span><span class="p">),</span>
+<span class="w">          </span><span class="nx">installationId</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"installationId"</span><span class="p">),</span>
+<span class="w">          </span><span class="nx">keyArn</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"appKeyArn"</span><span class="p">),</span>
+<span class="w">          </span><span class="nx">clientSecretParameter</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"clientSecretParameter"</span><span class="p">),</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="p">});</span>
+<span class="ow">new</span><span class="w"> </span><span class="nx">CfnOutput</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"IssuerUrl"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">issuer.url</span><span class="w"> </span><span class="p">});</span>
+<span class="ow">new</span><span class="w"> </span><span class="nx">CfnOutput</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"GitHubCallback"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">issuer.gitHubCallback</span><span class="w"> </span><span class="p">});</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>cdk<span class="w"> </span>deploy<span class="w"> </span>zae-tunnel-home
+</code></pre></div>
+<p>The deploy creates the issuer's HTTP API, its Lambda, its table and the key that signs its tokens (<a href="../../reference/construct/#the-issuer">The issuer</a>), and prints two addresses:</p>
+<ul>
+<li><code>IssuerUrl</code>, the issuer's URL: AWS's own hostname for the issuer's API. It needs no domain name of yours. It is kept for the deployment's life, and <a href="#what-depends-on-the-issuers-url">What depends on the issuer's URL</a> says why.</li>
+<li><code>GitHubCallback</code>, the address the GitHub App is registered with, which is the issuer's URL and <code>/github/callback</code>.</li>
+</ul>
+<p>The construct's id, <code>github</code> in the example, in lower case, is in the name of everything the issuer creates, <code>zae-tunnel-github-issuer</code>. Until the issuer has its App it refuses every sign-in, and tells the browser of a person who tries:</p>
+<div class="highlight"><pre><span></span><code>This issuer has no GitHub App yet, and signs nobody in until its operator sets one.
+</code></pre></div>
+<h2 id="make-the-github-app">Make the GitHub App<a class="headerlink" href="#make-the-github-app" title="Permanent link">&para;</a></h2>
+<p>The issuer signs people in at GitHub as a GitHub App of your organisation, and asks GitHub who is on a team as that App's installation. The App is registered after the first deploy because its callback is the issuer's address. The steps are ones that only you can take, at GitHub and in your AWS account, and a script walks you through them. It is in the repository and in no package: run <a href="https://github.com/zeroae/zae-tunnel/blob/main/scripts/github-app-wizard.sh"><code>scripts/github-app-wizard.sh</code></a> from a checkout of the repository at your release's tag, on a terminal:</p>
+<div class="highlight"><pre><span></span><code>scripts/github-app-wizard.sh<span class="w"> </span>setup
+</code></pre></div>
+<p>It needs bash, the AWS CLI v2, OpenSSL 3 and <code>jq</code>, and the AWS CLI's credentials for the issuer's account and region, which may make a KMS key, import key material into it and sign with it, and put a parameter. It opens GitHub's pages in your browser, tells you what to do on each, and takes back what you copy:</p>
+<ol>
+<li>It shows the account and region the AWS CLI reaches, and goes on once you say they are the issuer's.</li>
+<li>It asks for the issuer's address, <code>IssuerUrl</code>, and the organisation's login.</li>
+<li>It opens GitHub's form for a new App of the organisation, filled in. Check the form before you create the App, since GitHub's documentation of a form filled in by its address names no permission: the callback is <code>GitHubCallback</code> and nothing else, the webhook is off, the one permission is Organization permissions → Members: Read-only, and the App can be installed only on this account. You copy back the App ID and the Client ID.</li>
+<li>It has you install the App on the organisation, and asks for the installation's id.</li>
+<li>It has you generate a client secret at GitHub and paste it, which shows nothing. The secret goes into a standard <code>SecureString</code> parameter, <code>/zae-tunnel/github-app-client-secret</code> unless you name another, and is in no file and on no command line.</li>
+<li>It makes a KMS key that only signs, RSA 2048, whose material is imported. It has you generate the App's private key at GitHub, imports the <code>.pem</code> file your browser downloads, checks that KMS signs as that key, and deletes the file. KMS gives no imported key back, so from then on nothing but KMS holds the App's key.</li>
+<li>It asks for the client document of your page, where a page signs people in to this deployment.</li>
+</ol>
+<p>It ends by printing what the issuer is given: the five values of <a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a>, also as the example's context, the addresses for <a href="../../reference/construct/#clientdocuments"><code>clientDocuments</code></a>, and the page's origin for the issuer's and each broker's <code>pageOrigins</code>. None of those is a secret. It keeps them in <code>./zae-tunnel-github-app.env</code>, so stop it at any time and run it again: it goes on from the first step that is not done.</p>
+<p>No secret passes through a chat, an issue or a log. The client secret is typed at the terminal into the parameter, the private key goes from GitHub's download into KMS, and neither is in the template: the construct is given the key's ARN and the parameter's name.</p>
+<p>Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL (<a href="../../operate/#updating">Updating</a>), with the context the script printed:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>key<span class="s1">'s ARN&gt; -c clientSecretParameter=&lt;the parameter'</span>s<span class="w"> </span>name&gt;
+</code></pre></div>
+<p>The issuer reads the secret from the parameter as it starts. It can now sign a person in at GitHub, and still gives nobody a token: no broker is admitted yet.</p>
+<h2 id="say-who-is-admitted">Say who is admitted<a class="headerlink" href="#say-who-is-admitted" title="Permanent link">&para;</a></h2>
+<p>Admission is the issuer's, and it is for one broker at a time. Each broker has a policy of its own at the issuer, one of <a href="../../reference/construct/#admissions"><code>admissions</code></a> or a call of the construct's <code>admit</code>: every address the broker has, one organisation, and at least one team. A person on any of the teams is admitted.</p>
+<ul>
+<li><strong>A broker with no policy gets no token</strong>, and a policy with no team admits nobody.</li>
+<li><strong>A whole organisation is admitted only in as many words</strong>: <code>wholeOrganization: true</code>, with no <code>teams</code>. Leaving the teams out is never read as everyone.</li>
+<li><strong>Two brokers share no admission</strong> because they share an issuer. A person admitted to one has no token for the other.</li>
+<li><strong>A team is written by its name and enforced by its id.</strong> Write the name as GitHub has it in the team's address, <code>https://github.com/orgs/&lt;organization&gt;/teams/&lt;name&gt;</code>. The first time the name resolves, the issuer keeps GitHub's id of the team in its table, and asks by that id from then on.</li>
+</ul>
+<p>What follows from the id:</p>
+<table>
+<thead>
+<tr>
+<th>What happens at GitHub</th>
+<th>What the issuer does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The team is renamed</td>
+<td>It keeps its members: they are admitted as before, and the policy may keep the old name</td>
+</tr>
+<tr>
+<td>The team is deleted</td>
+<td>It admits nobody, and members of the policy's other teams are admitted as before. Another team that takes its old name admits nobody new</td>
+</tr>
+<tr>
+<td>The name is written wrongly, or no team has it</td>
+<td>That name admits nobody, and is looked up again at the next sign-in or renewal. Members of the policy's other teams are admitted as before</td>
+</tr>
+<tr>
+<td>A person changes their login</td>
+<td>Nothing: a person is known by GitHub's number for their account, and keeps their tunnels</td>
+</tr>
+</tbody>
+</table>
+<p>In the second and third cases the issuer's log says which team is missing (<a href="#a-person-who-is-refused">A person who is refused</a>). Where you deleted or renamed a team and mean the team that has its old name now, write that team's id beside the name, as <code>teamIds</code> of the policy (<a href="../../reference/construct/#admissions"><code>admissions</code></a>), and deploy the issuer again: from the next sign-in or renewal, members of the team the name meant before get no token.</p>
+<p>A policy names the broker's addresses, and a broker's own address is known only once the broker is deployed. So the example writes the policy beside the broker, in the third deploy, <a href="#deploy-the-brokers">below</a>.</p>
+<p>Whether the members of a child team count as members of its parent is claimed nowhere: we have not tried one. Name the team whose own members you mean.</p>
+<h2 id="say-which-clients-it-takes">Say which clients it takes<a class="headerlink" href="#say-which-clients-it-takes" title="Permanent link">&para;</a></h2>
+<p>Which programs may sign people in is a setting apart from who is admitted. The issuer takes only the clients you list, each exactly, with no prefix and no pattern, and listing a client admits nobody:</p>
+<ul>
+<li><strong>By its client document</strong>, in <a href="../../reference/construct/#clientdocuments"><code>clientDocuments</code></a>: the exact address of the file the client's publisher hosts. The command line's is <code>https://zeroae.github.io/zae-tunnel/oauth/cli.json</code>, which the example lists. A page that signs people in publishes a document of its own beside itself (<a href="../../client/#sign-in">Write a client</a>); list its address, and give the page's origin to the issuer's <a href="../../reference/construct/#pageorigins_1"><code>pageOrigins</code></a> and to each broker's <a href="../../reference/construct/#pageorigins"><code>pageOrigins</code></a>.</li>
+<li><strong>By a registration made beforehand</strong>, in <a href="../../reference/construct/#registeredclients"><code>registeredClients</code></a>: its exact client id, with the addresses it may be sent back to. The broker then publishes that id, as <code>clientId</code> of <a href="../../reference/construct/#brokerissuerat"><code>BrokerIssuer.at</code></a>. <a href="../#how-a-client-gets-its-client-id">How a client gets its client id</a> lists what the command line and a page need of such a registration.</li>
+</ul>
+<p>The people who use a tunnel register nothing: a person types the broker's host, and the command line or the page brings its own document.</p>
+<p>The issuer fetches a listed document at each sign-in, over <code>https</code>, never from a private address, and keeps no copy for the next. So every sign-in with the command line depends on <code>zeroae.github.io</code>, which serves its document. Where your issuer must not depend on that host, register the command line beforehand instead. A client that is not listed is refused before GitHub is asked, with no redirect, and the person's browser shows:</p>
+<div class="highlight"><pre><span></span><code>invalid_client: this issuer does not take this client
+</code></pre></div>
+<h2 id="deploy-the-brokers">Deploy the brokers<a class="headerlink" href="#deploy-the-brokers" title="Permanent link">&para;</a></h2>
+<p>A broker is given the issuer's URL and nothing else of it. It holds nothing of GitHub, and the deployment has no user pool. The example adds the broker, and the policy that admits a team to it, once it is given the organisation and the team:</p>
+<div class="highlight"><span class="filename">examples/cdk/github-issuer.ts</span><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">broker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Broker</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"home"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">issuer</span><span class="o">:</span><span class="w"> </span><span class="kt">BrokerIssuer.at</span><span class="p">(</span><span class="nx">issuer</span><span class="p">.</span><span class="nx">url</span><span class="p">),</span>
+<span class="p">});</span>
+<span class="nx">issuer</span><span class="p">.</span><span class="nx">admit</span><span class="p">({</span>
+<span class="w">  </span><span class="nx">addresses</span><span class="o">:</span><span class="w"> </span><span class="kt">broker.addresses</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">organization</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">teams</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">required</span><span class="p">(</span><span class="s2">"team"</span><span class="p">)],</span>
+<span class="p">});</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>key<span class="s1">'s ARN&gt; -c clientSecretParameter=&lt;the parameter'</span>s<span class="w"> </span>name&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">organization</span><span class="o">=</span>&lt;login&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">team</span><span class="o">=</span>&lt;name&gt;
+</code></pre></div>
+<p>It prints <code>BrokerUrl</code>, the one value a person is given. <code>broker.addresses</code> has every address the broker answers at, AWS's own and each of its <a href="../../operate/#domain-names">domain names</a>, and the policy names them all: a token names the one address its client asked at, and an address with no policy gets no token.</p>
+<p>Several brokers may name one issuer. Each is <code>BrokerIssuer.at(issuer.url)</code>, each needs a policy of its own, and a token for one is refused at every other. Each further broker adds its own signing key to <a href="#what-it-costs-idle">what the deployment costs idle</a>, and nothing for the issuer.</p>
+<p>A broker at this issuer accepts an agent of 0.2.0 or newer by default (<a href="../../reference/construct/#lowestagentversion"><code>lowestAgentVersion</code></a>).</p>
+<h2 id="sign-in">Sign in<a class="headerlink" href="#sign-in" title="Permanent link">&para;</a></h2>
+<p>A person types the broker's host and nothing else:</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>tunnel.example.com
+</code></pre></div>
+<p>Their browser opens at GitHub, where they sign in as they always do and, the first time, authorise the App. GitHub sends them back to the issuer, the issuer asks GitHub whether they are on a team of the broker's policy, and the command line is signed in. A page signs its person in the same way, in its own tab.</p>
+<p>The issuer knows a person by its subject for them, <code>github:</code> and GitHub's number for their account, which never changes: <code>zae-tunnel auth whoami</code> shows it, and a person who changes their login keeps their tunnels. The login is only shown, in the issuer's log and in a refusal. The issuer stores no GitHub token of the person's.</p>
+<p>Where the organisation enforces SAML single sign-on, what a person meets at this sign-in is claimed nowhere: we have tried no such organisation.</p>
+<h2 id="a-person-who-is-refused">A person who is refused<a class="headerlink" href="#a-person-who-is-refused" title="Permanent link">&para;</a></h2>
+<p>A person the issuer does not admit is sent back to their client with a sentence that names them and the broker, and the client reports it under <code>sign-in needed</code>:</p>
+<div class="highlight"><pre><span></span><code>&lt;login&gt; is not admitted to &lt;address&gt;; ask its operator
+</code></pre></div>
+<p>The sentence is the same whatever the reason, so the person learns nothing of your teams. The reason is in the issuer's log, which is its Lambda's log group, <code>/aws/lambda/zae-tunnel-&lt;id&gt;-issuer</code>, kept for a month. Each admission and each refusal is one line there, with the broker's address as <code>resource</code>, GitHub's number for the person as <code>id</code> at a sign-in, or their subject as <code>subject</code> at a renewal, their <code>login</code>, and the reason as <code>why</code>. No key, token or secret is logged.</p>
+<table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>What the person reads</th>
+<th>What the log says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>They are admitted</td>
+<td>Nothing: they are signed in</td>
+<td>At <code>INFO</code>, <code>admitted at sign-in</code>, and <code>admitted at a renewal</code> each time their client renews</td>
+</tr>
+<tr>
+<td>They are on no team of the broker's policy</td>
+<td><code>sign-in needed</code>, with the sentence above</td>
+<td>At <code>INFO</code>, <code>refused at sign-in</code>, whose <code>why</code> has <code>no member of &lt;organization&gt;/&lt;team&gt; (team &lt;id&gt;)</code> for each team</td>
+</tr>
+<tr>
+<td>The policy names a team that GitHub does not have, and they are on none of its other teams</td>
+<td>The same</td>
+<td>At <code>ERROR</code>, <code>the broker's policy names what GitHub does not have</code>, whose <code>missing</code> is <code>the team &lt;organization&gt;/&lt;team&gt;</code>, or <code>the team &lt;organization&gt;/&lt;team&gt; (team &lt;id&gt;), which is gone</code> for a deleted one; then the <code>refused at sign-in</code> line</td>
+</tr>
+<tr>
+<td>They were taken off the team, and their client renews</td>
+<td><code>sign-in needed</code>, with <code>the sign-in has ended; sign in again</code></td>
+<td>At <code>INFO</code>, <code>refused at a renewal</code>, whose <code>why</code> has their login and the reason, as at a sign-in</td>
+</tr>
+<tr>
+<td>GitHub could not be asked</td>
+<td>At a sign-in, <code>sign-in needed</code>, with <code>GitHub could not be asked; try again</code>. At a renewal, <code>broker unreachable</code>: the issuer <code>could not renew the sign-in, which is kept</code></td>
+<td>At <code>ERROR</code>, <code>GitHub could not be asked who signed in</code> where GitHub did not say who the person is, <code>GitHub could not be asked at sign-in</code> where it did not say whether they are on a team, or <code>GitHub could not be asked at a renewal</code></td>
+</tr>
+<tr>
+<td>GitHub refuses the App itself</td>
+<td>At a sign-in, <code>sign-in needed</code>, with <code>GitHub refused this issuer; tell its operator</code>. At a renewal, <code>broker unreachable</code>, as in the row above, and the sign-in is kept</td>
+<td>At <code>ERROR</code>, <code>GitHub refused the App at sign-in</code>, or <code>GitHub refused the App at a renewal</code></td>
+</tr>
+</tbody>
+</table>
+<p>The lines at <code>ERROR</code> are the ones only you can put right. A team that is missing admits nobody until the policy names one that GitHub has, while members of the policy's other teams are admitted as before, with the <code>ERROR</code> line at each of their sign-ins and renewals that reaches the missing team first (<a href="#say-who-is-admitted">Say who is admitted</a>). GitHub refuses the App where its installation, its permission or its key is gone, and then the App is what to look at, at GitHub.</p>
+<p>When GitHub cannot be asked, the issuer gives no token and spends nothing: a sign-in that was under way is started again, and a sign-in that a machine keeps holds, and renews with the same refresh token once GitHub answers.</p>
+<p>A person outside the organisation, a member who is on no team of the policy, a renamed and a deleted team, and GitHub that cannot be asked are each held by a test against a stand-in for GitHub, and were not seen live.</p>
+<h2 id="removing-a-person">Removing a person<a class="headerlink" href="#removing-a-person" title="Permanent link">&para;</a></h2>
+<p>Take the person off the team at GitHub, or out of the organisation. That is all you do. The issuer asks GitHub before every renewal, so the person is refused at their next renewal, and the issuer ends that sign-in for good. What they still hold runs out by two lives:</p>
+<ul>
+<li><strong>An access token's life</strong>, <a href="../../reference/construct/#accesstokenlife"><code>accessTokenLife</code></a> of the <code>Issuer</code>: 5 minutes by default. Until the token they hold runs out, they can still start a session.</li>
+<li><strong>A grant's life</strong>, <a href="../../reference/construct/#grantlife"><code>grantLife</code></a> of the <code>Broker</code>: an hour by default. A stream that is open moves nothing once the last grant the broker gave for it has run out.</li>
+</ul>
+<p>So with every default a removed person is out within an hour and 5 minutes of the moment you take them off the team: they start nothing after 5 minutes, and what they had open moves nothing an hour after that. Set either life lower for a shorter bound. Nothing ends their open sessions sooner (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>); removing a tunnel ends its sessions at once.</p>
+<p>The person's client says <code>sign-in needed</code> at that renewal, and a new sign-in is refused as <a href="#a-person-who-is-refused">above</a>.</p>
+<ul>
+<li><strong>Put back on the team</strong>, the person signs in again: the sign-in they had stays ended. They are the same owner, with the tunnels they had, since the issuer names them by GitHub's number for their account.</li>
+<li><strong>A person who only withdraws their authorisation of the App at GitHub</strong>, and stays on the team, may keep their sign-in until it ends by <a href="#how-long-a-sign-in-lasts">its own life</a>.</li>
+<li><strong>While GitHub cannot be asked</strong>, nobody gets a new token, so people lose access within an access token's life. Their sign-ins are kept, and renew once GitHub answers again.</li>
+</ul>
+<p>A renewal refused after a removal from the team was seen live. That an open session then stops within the sum was not seen, and rests on the two lives. A renewal that is tried again within the 30 seconds in which the issuer answers a repeated request asks GitHub again too, which a test holds and no live run has shown.</p>
+<h2 id="how-long-a-sign-in-lasts">How long a sign-in lasts<a class="headerlink" href="#how-long-a-sign-in-lasts" title="Permanent link">&para;</a></h2>
+<p>A sign-in that nobody removes ends by its own life: <a href="../../reference/construct/#signinlife_1"><code>signInLife</code></a> of the <code>Issuer</code>, 8 hours by default, counted from the sign-in at GitHub, whatever was renewed in between. Then the person signs in again, in a browser.</p>
+<p>It is also how long a saved listener works with nobody there. When the sign-in ends, the machine's agent closes the saved listener, says <code>sign-in needed</code> for it in <code>zae-tunnel agent status</code>, and opens it again at its first look after a sign-in. With the default that is a working day, where the construct's own pool gives 30 days.</p>
+<p>A longer life does not lengthen <a href="#removing-a-person">a removed person's bound</a>, since every renewal asks GitHub. It lengthens two other things: how long a person who only withdrew their authorisation of the App keeps a sign-in, and how long a refresh token copied from a machine goes on renewing while its person stays on the team. That a sign-in ends when its life is over is held by a test against stand-ins, and was not seen live.</p>
+<h2 id="what-depends-on-the-issuers-url">What depends on the issuer's URL<a class="headerlink" href="#what-depends-on-the-issuers-url" title="Permanent link">&para;</a></h2>
+<p>The issuer's URL, <code>IssuerUrl</code>, is AWS's own hostname for the issuer's API, which names the API by an id that nobody chooses. Four things hold it:</p>
+<ul>
+<li>every token the issuer signs, as its <code>iss</code>;</li>
+<li>each broker at the issuer, which is given it as <code>BrokerIssuer.at(issuer.url)</code> and takes tokens of no other;</li>
+<li>the name of every owner of a tunnel at those brokers, which a broker makes from the issuer's URL and the person's subject;</li>
+<li>the GitHub App, whose callback is <code>GitHubCallback</code>.</li>
+</ul>
+<p>So the URL is kept for the deployment's life, and it stays as long as the API does. Update the stack with <code>npx zae-tunnel-cdk-update</code>, as this page does from the second deploy on: it stops an update that would replace the API or remove it, with nothing applied, where <code>npx cdk deploy</code> checks none of this. The issuer's table and its token key stay when the stack is deleted, unless the issuer is <a href="../../reference/construct/#disposable_1"><code>disposable</code></a>, and keeping them does not bring a lost URL back. <a href="../../operate/#an-issuers-url">An issuer's URL</a> says what each of the four needs where the API is lost all the same.</p>
+<p>The App's key and the parameter that holds its client secret are not the stack's. The setup script made them, so they stay, and the key bills, until you delete them yourself.</p>
+<h2 id="replacing-the-apps-key">Replacing the App's key<a class="headerlink" href="#replacing-the-apps-key" title="Permanent link">&para;</a></h2>
+<p>The App's private key is what the issuer signs with to ask GitHub as the App's installation. Replace it when a copy of it may exist outside KMS, or when your organisation asks for a new one on a schedule. KMS takes no other material into a key that holds some, so the new private key goes into a new KMS key, and for a while there are two. The script walks you through it, from the values that <code>setup</code> kept:</p>
+<div class="highlight"><pre><span></span><code>scripts/github-app-wizard.sh<span class="w"> </span>rotate-key
+</code></pre></div>
+<ol>
+<li><strong>Import the new key, and check it.</strong> The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there.</li>
+<li><strong>Switch the issuer to it.</strong> Deploy the issuer with the new key's ARN, as <code>keyArn</code> of <a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a> or the example's <code>-c appKeyArn</code>, with <code>npx zae-tunnel-cdk-update</code>. The script prints both, and of the example's context only the App's five values: give the rest of your deployment's context with them, as the command below the steps does.</li>
+<li><strong>Check a real read as the installation.</strong> Have a member of an admitted team sign in, with <code>zae-tunnel auth login</code> and the broker's host. The issuer reads the team as the App's installation, with a token it gets by signing with the new key, so a sign-in that works is the check. Until you tell the script that one did, it takes the issuer as still on the old key; to go back, deploy the issuer with the old key's ARN.</li>
+<li><strong>Retire the old key, after the overlap.</strong> Keep the old key for as long as you may want to go back. Then the script names the old key by the fingerprint GitHub lists it under, for you to delete on the App's page, and schedules the old KMS key's deletion in 7 days, the least KMS waits. Until then <code>aws kms cancel-key-deletion</code> brings it back.</li>
+</ol>
+<p>Answer no at a step that is not done yet, and run the script again when it is: it goes on from there.</p>
+<p>The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without <code>-c organization</code>, so a deploy with the App's five values alone removes the broker:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>new<span class="w"> </span>key<span class="s1">'s ARN&gt; -c clientSecretParameter=&lt;the parameter'</span>s<span class="w"> </span>name&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">organization</span><span class="o">=</span>&lt;login&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">team</span><span class="o">=</span>&lt;name&gt;
+</code></pre></div>
+<p><strong>What the overlap costs.</strong> A KMS key is about $1 a month at list price, which is about $0.03 a day. While the old key and the new one are both there, the two bill about $0.07 a day, where the one billed about $0.03 before. That is computed from AWS's price for a key over a month of 30 days, and not measured.</p>
+<p><strong>What is unverified.</strong> This procedure has never been run at GitHub and AWS: the script's tests run it against AWS's emulator, with a person's answers typed for them. Nothing claims that it needs no downtime, since no run has shown that sign-ins and renewals go on while the issuer moves to the new key. So switch when few people sign in, and keep the old key until you are sure. That GitHub lets an App hold two private keys at once, which the overlap relies on, is from GitHub's documentation, and we have not tried it.</p>
+<h2 id="what-your-site-must-provide">What your site must provide<a class="headerlink" href="#what-your-site-must-provide" title="Permanent link">&para;</a></h2>
+<p>A deployment that admits by GitHub team rests on seven site assumptions of its own, beside the ten that every deployment rests on (<a href="../../operate/#what-your-site-must-provide">What your site must provide</a>, whose numbers are another list's). Each answer is for our sandbox, one AWS account and one GitHub organisation with one team and one person, from the live run of 2026-12-11, and each says what to check at yours.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>What the site must provide</th>
+<th>Our answer, 2026-12-11</th>
+<th>What it means for your site</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SA1</td>
+<td>You can register a GitHub App under the organisation, with the one permission "Members" read, and install it there.</td>
+<td>Pass.</td>
+<td>Find out who may register an App under your organisation before you start, which by GitHub's documentation is an owner of it: the setup script can go no further than GitHub's form without them.</td>
+</tr>
+<tr>
+<td>SA2</td>
+<td>The account lets a KMS key of origin <code>EXTERNAL</code> take an RSA 2048 key as imported material, and GitHub accepts its signature as RS256.</td>
+<td>Pass.</td>
+<td>The setup script makes the key and checks the signature. An account whose policies forbid imported key material stops it there.</td>
+</tr>
+<tr>
+<td>SA3</td>
+<td>The account holds a standard <code>SecureString</code> parameter that the issuer's role can read.</td>
+<td>Pass.</td>
+<td>The parameter is encrypted with AWS's own key for Systems Manager. One encrypted with a key of yours needs a grant that the issuer's role does not hold (<a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a>).</td>
+</tr>
+<tr>
+<td>SA4</td>
+<td>The issuer's Lambda reaches <code>api.github.com</code>, <code>github.com</code> and the host of each listed client document over the internet.</td>
+<td>Pass.</td>
+<td>The construct puts the Lambda in no VPC. Check it only where your account routes or filters what its Lambdas reach.</td>
+</tr>
+<tr>
+<td>SA5</td>
+<td>API Gateway reaches the issuer's OpenID configuration when a broker's authorizer is made, so the issuer answers first.</td>
+<td>Pass, in stages. A deploy of everything at once rolled back.</td>
+<td>Deploy in the three stages of <a href="#deploy-the-issuer-first">Deploy the issuer first</a>.</td>
+</tr>
+<tr>
+<td>SA6</td>
+<td>The organisation's settings let the App read team membership by id.</td>
+<td>Pass, in an organisation that enforces no SAML single sign-on.</td>
+<td>Where yours enforces it, what a person meets is unknown: we tried no such organisation. Try one sign-in before you move people.</td>
+</tr>
+<tr>
+<td>SA7</td>
+<td><code>https://zeroae.github.io/zae-tunnel/oauth/cli.json</code> is served, or you register the command line beforehand.</td>
+<td>Unknown on that day: nothing was published yet.</td>
+<td>Fetch the address before you list it, as with <code>curl -f</code>. Where it is not served, or your issuer must not depend on that host, register the command line beforehand (<a href="#say-which-clients-it-takes">Say which clients it takes</a>).</td>
+</tr>
+</tbody>
+</table>
+<p>Two things are claimed nowhere, on this page or any other:</p>
+<ul>
+<li><strong>SAML single sign-on.</strong> What a person meets where the organisation enforces it, at the sign-in or when the issuer asks about their membership, was not seen.</li>
+<li><strong>A child team.</strong> Whether a member of a child team counts as a member of its parent was not seen. Name the team whose own members you mean.</li>
+</ul>
+<h2 id="what-is-not-there">What is not there<a class="headerlink" href="#what-is-not-there" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>The device authorization grant.</strong> A machine with no browser cannot sign a person in at this issuer: it offers no such grant, and the command line asks for it at no issuer yet (<a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>; <a href="../#a-machine-with-no-browser">A machine with no browser</a>).</li>
+<li><strong>Dynamic registration (RFC 7591).</strong> No client registers itself here. The issuer has no registration endpoint, and takes only the clients <a href="#say-which-clients-it-takes">you listed</a>.</li>
+<li><strong>Return addresses for signing out.</strong> A sign-out clears what the machine or the tab keeps and revokes the refresh token at the issuer. It leaves the browser's sign-in standing, which here is GitHub's own, so the next sign-in in that browser may ask for no password (<a href="../#what-signing-out-ends">What signing out ends</a>).</li>
+<li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). The <a href="#removing-a-person">bound</a> is all that is promised.</li>
+<li><strong>Another sign-in provider behind this issuer.</strong> It signs people in through GitHub alone.</li>
+</ul>
+<p>The issuer's metadata lists no endpoint for the first two, and a broker at it lists no return address in its discovery document, so a client finds out before it asks. None of the three is ruled out for a later release.</p>
+<h2 id="what-each-claim-rests-on">What each claim rests on<a class="headerlink" href="#what-each-claim-rests-on" title="Permanent link">&para;</a></h2>
+<p>The decisions behind this page are in <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md">ADR 0013</a>, which ends with its own list of what was seen, and, for what holds under every issuer, in <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a>.</p>
+<ul>
+<li><strong>Seen live</strong>, on 2026-12-11, in our sandbox, for one organisation, one team and one person. What ran was a prototype of this issuer, and the issuer that ships was built from the same decisions after it. Seen: a sign-in at GitHub from the broker's host alone, from the command line and from a page; a token taken at its own broker and refused at another broker of the same issuer; a renewal refused after the person was taken off the team; KMS signing as the GitHub App with a key of imported material, and the client secret read from a parameter; a client document that is not listed refused with <code>invalid_client</code>; and the deployment coming up in stages, where a deploy of everything at once rolled back.</li>
+<li><strong>Held by tests against stand-ins alone</strong>, which are AWS's emulator and a stand-in for GitHub on loopback, and not seen live: a person outside the organisation; a member who is on no team of the policy; a renamed login; a renamed and a deleted team; a whole organisation admitted; a broker with several addresses under one policy; GitHub that cannot be asked, and a token key that does not sign; a sign-in ending by its life; a renewal tried again within 30 seconds of a removal; a client registered beforehand; both commands of the setup script; an update that would replace the issuer's API being stopped; signing out; and the agent of release 0.1.1 at a broker of this issuer.</li>
+<li><strong>Computed, and not measured</strong>: the $3 a month of an idle deployment, the $0.03 a month of one person who signs in daily, and what two keys cost by the day while the App's key is replaced. Each is from AWS's list prices.</li>
+<li><strong>Verified by nobody</strong>: what a person meets where the organisation enforces SAML single sign-on; whether a child team's members count; replacing the App's key at GitHub and AWS, that it needs no downtime, and that GitHub lets an App hold two private keys at once, which is from its documentation; a single deploy of the issuer and a broker; what a client of 0.1.x prints at such a broker; that an open session stops within the bound after a removal; and the issuer fetching the command line's published client document. The library that the issuer's side of OAuth is built on, <code>oauth-as</code>, is young, has one maintainer and has had no outside audit, and the issuer takes it at one exact version.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../" class="md-footer__link md-footer__link--prev" aria-label="Previous: Choose who signs in">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Choose who signs in
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../../architecture/" class="md-footer__link md-footer__link--next" aria-label="Next: Architecture and trust">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Architecture and trust
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>

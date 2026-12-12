@@ -551,6 +551,116 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sign-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sign-in/github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../architecture/" class="md-nav__link">
         
@@ -587,10 +697,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -608,8 +718,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1018,7 +1128,7 @@ zae-tunnel-try.BrokerUrl = https://abcde12345.execute-api.us-east-1.amazonaws.co
 <li>When the first deploy fails, delete the stack with <code>npx cdk destroy zae-tunnel-try</code> and deploy again.</li>
 </ul>
 <h2 id="2-sign-in">2. Sign in<a class="headerlink" href="#2-sign-in" title="Permanent link">&para;</a></h2>
-<p>Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of <code>us-east-1</code>:</p>
+<p>This walk's deployment signs people in with the construct's own pool, which is what a deployment with nothing set has; <a href="../sign-in/">Choose who signs in</a> has the other choices. Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of <code>us-east-1</code>:</p>
 <div class="highlight"><pre><span></span><code>aws<span class="w"> </span>cognito-idp<span class="w"> </span>list-user-pools<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--max-results<span class="w"> </span><span class="m">60</span><span class="w"> </span>--query<span class="w"> </span><span class="s2">"UserPools[?Name=='zae-tunnel-try'].Id"</span><span class="w"> </span>--output<span class="w"> </span>text
 aws<span class="w"> </span>cognito-idp<span class="w"> </span>admin-create-user<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--user-pool-id<span class="w"> </span>&lt;the<span class="w"> </span>pool<span class="err">'</span>s<span class="w"> </span>id&gt;<span class="w"> </span>--username<span class="w"> </span>&lt;your<span class="w"> </span>email<span class="w"> </span>address&gt;<span class="w"> </span>--user-attributes<span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email,Value<span class="o">=</span>&lt;your<span class="w"> </span>email<span class="w"> </span>address&gt;<span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email_verified,Value<span class="o">=</span><span class="nb">true</span><span class="w"> </span>--desired-delivery-mediums<span class="w"> </span>EMAIL
 </code></pre></div>

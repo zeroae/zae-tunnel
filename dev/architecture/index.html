@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/dev/architecture/">
       
       
-        <link rel="prev" href="../operate/">
+        <link rel="prev" href="../sign-in/github/">
       
       
         <link rel="next" href="../reference/cli/">
@@ -392,6 +392,116 @@
       
   
   
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sign-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sign-in/github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
     
   
   
@@ -587,10 +697,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -608,8 +718,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -957,7 +1067,8 @@
 <p>The solid lines carry a tunnel's traffic, encrypted between the client and the agent. The dashed lines carry sign-in and grants.</p>
 <ul>
 <li><strong>A client</strong> is the command line, a program that uses the Rust, Node or Python client, or a page in a browser. It holds no AWS credentials: a person signs in to the broker, and the broker grants each session (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0002-every-registration-and-session-goes-through-a-broker-and-clients-hold-no-aws-credentials.md">ADR 0002</a>).</li>
-<li><strong>The broker</strong> is a deployment in your own AWS account: a Cognito user pool that signs people in, an HTTP API in API Gateway, a Lambda that answers it, a DynamoDB table that records tunnels and sessions, and a KMS key that signs grants. <a href="../reference/construct/#what-it-creates">Reference: construct</a> has everything that a deployment creates.</li>
+<li><strong>The issuer</strong> signs the tokens that the broker takes, and so decides who signs in. Each deployment has one: the construct's own pool, a Cognito user pool in the deployment, or an issuer outside the deployment, which the broker knows by its URL alone (<a href="../sign-in/">Choose who signs in</a>; <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a>).</li>
+<li><strong>The broker</strong> is a deployment in your own AWS account: an HTTP API in API Gateway, a Lambda that answers it, a DynamoDB table that records tunnels and sessions, a KMS key that signs grants, and, at the construct's own pool, the user pool. <a href="../reference/construct/#what-it-creates">Reference: construct</a> has everything that a deployment creates.</li>
 <li><strong>AWS's session service</strong> is AWS Systems Manager's Session Manager. It carries every session between the client and the agent, and a device opens no port for it: the agent reaches out to it.</li>
 <li><strong>The agent</strong> is zae-tunnel's own program on the device, and the only thing zae-tunnel installs there; AWS's agent is not installed (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0001-a-device-runs-an-agent-of-our-own-with-a-tunnel-layer-inside-aws-s-session-protocol.md">ADR 0001</a>). It decides what each session reaches.</li>
 <li><strong>The app</strong> is whatever listens at a service's target: a port of the device, or a host and a port that the device reaches.</li>
@@ -993,8 +1104,14 @@
 <td>AWS credentials. The tunnel's private key. What other clients' sessions carry.</td>
 </tr>
 <tr>
+<td>The issuer</td>
+<td>Who may sign in: at the construct's own pool, the user pool's people; at the issuer we ship, each broker's policy of a GitHub organisation and its teams. The key that signs its tokens. The issuer we ship keeps its sign-ins in a table of its own, and no GitHub token of any person.</td>
+<td>Who signs in for which broker, with which client, and when, at each sign-in and each renewal.</td>
+<td>A tunnel's private key or a client's. What a session carries. The broker's KMS key. Which tunnel a person reaches.</td>
+</tr>
+<tr>
 <td>The broker</td>
-<td>The people who may sign in, in its user pool. Its table: each tunnel's owner, name, managed node, public key and protocols, and a copy of its services and their targets; each session's tunnel, client's public key and protocol. The KMS key that signs grants, which never leaves KMS. A role that may start a session to the deployment's managed nodes.</td>
+<td>At the construct's own pool, the people who may sign in, in its user pool. Of an issuer outside the deployment, its URL and nothing else: no key, and nobody's admission. Its table: each tunnel's owner, and for an owner at an outside issuer the issuer, the claim's name and the subject that name them, in the clear; each tunnel's name, managed node, public key and protocols, and a copy of its services and their targets; each session's tunnel, client's public key and protocol. The KMS key that signs grants, which never leaves KMS. A role that may start a session to the deployment's managed nodes.</td>
 <td>Who asks for a session to which service of which tunnel, and when. The person's access token with each call. The session's address and token, as it passes them to the client.</td>
 <td>The private key of a tunnel or of a client. What a session carries.</td>
 </tr>
@@ -1063,7 +1180,8 @@
 <li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md">ADR 0003</a>: sessions are encrypted end to end between client and agent, with keys the broker vouches for. ADR 0011 superseded it.</li>
 <li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0011-what-a-session-carries-holds-against-a-recorder-by-a-second-encryption-protocol-that-follows-noise-s-own-extension.md">ADR 0011</a>: a session's encryption holds against a recorder, by a second encryption protocol with a hybrid key exchange, and states its limits.</li>
 <li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0004-the-core-is-a-protocol-library-with-no-i-o-and-a-session-carries-streams-to-several-services.md">ADR 0004</a>: a session carries streams to several services, each with a grant of its own, and a refusal says why only to a client the broker vouched for.</li>
-<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a>: a token names the one broker it is for, and a broker takes no other.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a>: a broker takes the tokens of one issuer, which a client finds from the broker's host, a token names the one broker it is for, and a broker takes no other.</li>
+<li><a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md">ADR 0013</a>: an issuer of zae-tunnel's own admits a person to a broker by GitHub team.</li>
 </ul>
 
 
@@ -1100,7 +1218,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../operate/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Self-host and operate">
+          <a href="../sign-in/github/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Admit by GitHub team">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1110,7 +1228,7 @@
                 Previous
               </span>
               <div class="md-ellipsis">
-                Self-host and operate
+                Admit by GitHub team
               </div>
             </div>
           </a>

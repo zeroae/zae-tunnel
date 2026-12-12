@@ -457,6 +457,116 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="sign-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="sign-in/github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="architecture/" class="md-nav__link">
         
@@ -493,10 +603,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -514,8 +624,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -772,7 +882,7 @@
 <h2 id="how-the-parts-fit">How the parts fit<a class="headerlink" href="#how-the-parts-fit" title="Permanent link">&para;</a></h2>
 <p><img alt="A client on its machine sends its streams, encrypted, through AWS's session service to the agent on the device, which passes them on to a service on the device's loopback. Dashed lines: the client signs in and asks the broker in your AWS account for a session; the broker starts the session with AWS's session service; the agent reports the tunnel's key to the broker." src="assets/diagrams/architecture.svg#gh-light-mode-only" /><img alt="A client on its machine sends its streams, encrypted, through AWS's session service to the agent on the device, which passes them on to a service on the device's loopback. Dashed lines: the client signs in and asks the broker in your AWS account for a session; the broker starts the session with AWS's session service; the agent reports the tunnel's key to the broker." src="assets/diagrams/architecture-dark.svg#gh-dark-mode-only" /></p>
 <p>The solid lines carry a tunnel's traffic. A client, which is the command line, a program or a page in a browser, sends its streams to AWS's session service, which carries them to the device's agent; the streams are encrypted between the client and the agent, and the agent passes each on, in plain, to a service that listens on the device's <code>127.0.0.1</code>. The device opens no port: its agent reaches out to the session service.</p>
-<p>The dashed lines carry sign-in and grants. The client signs a person in with the broker's sign-in, and asks the broker's HTTP API for a session. The broker's Lambda starts the session with AWS's session service, and answers with the tunnel's key and a grant for the session, which the agent checks before it passes a stream on. The agent reports the tunnel's key to the broker once the device is online.</p>
+<p>The dashed lines carry sign-in and grants. The client signs a person in at the broker's issuer, which each deployment chooses (<a href="sign-in/">Choose who signs in</a>), and asks the broker's HTTP API for a session. The broker's Lambda starts the session with AWS's session service, and answers with the tunnel's key and a grant for the session, which the agent checks before it passes a stream on. The agent reports the tunnel's key to the broker once the device is online.</p>
 <h2 id="where-to-start">Where to start<a class="headerlink" href="#where-to-start" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -797,6 +907,14 @@
 <tr>
 <td>Run a deployment</td>
 <td><a href="operate/">Self-host and operate</a></td>
+</tr>
+<tr>
+<td>Decide who may sign in, and what that promises</td>
+<td><a href="sign-in/">Choose who signs in</a></td>
+</tr>
+<tr>
+<td>Set up a deployment that admits by GitHub team</td>
+<td><a href="sign-in/github/">Admit by GitHub team</a></td>
 </tr>
 <tr>
 <td>Decide whether to trust it</td>

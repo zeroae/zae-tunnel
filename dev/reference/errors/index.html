@@ -394,6 +394,116 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../../architecture/" class="md-nav__link">
         
@@ -432,10 +542,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +563,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1052,7 +1162,7 @@
 </table>
 <p>Each prints as its name, a colon and its reason, and a command that fails prints it that way and exits with 1. A later client may have an error that an older one does not know; Python gives such an error as <code>zae_tunnel.errors.Error</code> with the name it has.</p>
 <h2 id="sign-in-needed"><code>sign-in needed</code><a class="headerlink" href="#sign-in-needed" title="Permanent link">&para;</a></h2>
-<p>Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, the issuer refused a renewal, which the reason gives in the issuer's own words, or the broker does not take the access token. A person runs <code>zae-tunnel auth login</code> with the broker, and an app signs its person in again. Where the broker does not take the access token that a new sign-in gives either, the reason has a line for the broker's operator, and the client asks for no other. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in <code>zae-tunnel agent status</code>, and opens it again at its first look after a sign-in.</p>
+<p>Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, the issuer refused a renewal, as where it no longer admits the person, which the reason gives in the issuer's own words, or the broker does not take the access token. A person runs <code>zae-tunnel auth login</code> with the broker, and an app signs its person in again. Where the broker does not take the access token that a new sign-in gives either, the reason has a line for the broker's operator, and the client asks for no other. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in <code>zae-tunnel agent status</code>, and opens it again at its first look after a sign-in.</p>
 <h2 id="broker-unreachable"><code>broker unreachable</code><a class="headerlink" href="#broker-unreachable" title="Permanent link">&para;</a></h2>
 <p>The broker, or the authorization server it names, cannot be reached, or answered something else than it should, such as a page that is not an answer of its, or a grant that cannot be used. It is neither of the two limits below. A renewal that the issuer could not answer keeps the sign-in, and the reason names the issuer. A person checks the network and the broker's address, as <code>zae-tunnel list</code> shows it; an app reports it and may ask again later. Where the broker takes no client below a version above this one's, a sign-in stops before a browser opens, and the reason names the version needed.</p>
 <h2 id="sign-out-incomplete"><code>sign-out incomplete</code><a class="headerlink" href="#sign-out-incomplete" title="Permanent link">&para;</a></h2>

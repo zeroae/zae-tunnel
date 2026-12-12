@@ -1,0 +1,1329 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A tunnel in your own AWS account, from a client to a local port on a device behind NAT.">
+      
+      
+      
+        <link rel="canonical" href="https://zeroae.github.io/zae-tunnel/dev/sign-in/">
+      
+      
+        <link rel="prev" href="../operate/">
+      
+      
+        <link rel="next" href="github/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/brand/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Choose who signs in - zae-tunnel</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/handbook.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#choose-who-signs-in" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="zae-tunnel" class="md-header__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            zae-tunnel
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Choose who signs in
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="zae-tunnel" class="md-nav__button md-logo" aria-label="zae-tunnel" data-md-component="logo">
+      
+  <img src="../assets/brand/mark.svg" alt="logo">
+
+    </a>
+    zae-tunnel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zeroae/zae-tunnel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zeroae/zae-tunnel
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    zae-tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../try/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first tunnel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../command-line/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write a client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Self-host and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Choose who signs in
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose who signs in
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#one-issuer-for-each-deployment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One issuer for each deployment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-person-outside-your-sign-in-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A person outside your sign-in provider
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-a-client-gets-its-client-id" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a client gets its client id
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-long-a-removed-person-keeps-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long a removed person keeps access
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-signing-out-ends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What signing out ends
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-name-auth-whoami-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The name auth whoami shows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#naming-another-claim-as-the-subject" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Naming another claim as the subject
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-machine-with-no-browser" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A machine with no browser
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-not-in-this-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is not in this release
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-each-claim-rests-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each claim rests on
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="github/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admit by GitHub team
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture and trust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/construct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Construct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tested platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Develop and release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#one-issuer-for-each-deployment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One issuer for each deployment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-person-outside-your-sign-in-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A person outside your sign-in provider
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-a-client-gets-its-client-id" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a client gets its client id
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-long-a-removed-person-keeps-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long a removed person keeps access
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-signing-out-ends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What signing out ends
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-name-auth-whoami-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The name auth whoami shows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#naming-another-claim-as-the-subject" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Naming another claim as the subject
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-machine-with-no-browser" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A machine with no browser
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-not-in-this-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is not in this release
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-each-claim-rests-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each claim rests on
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="choose-who-signs-in">Choose who signs in<a class="headerlink" href="#choose-who-signs-in" title="Permanent link">&para;</a></h1>
+<p>A deployment's broker takes the tokens of one issuer, and that issuer decides who signs in. This page is for whoever runs a deployment, and holds what is true whichever issuer you choose: what the choice fixes, how a client finds the issuer, how long a removed person keeps access, and what signing out ends. A sign-in provider's own page has its setup from top to bottom. <a href="#what-each-claim-rests-on">What each claim rests on</a> says which of the claims below were seen live, which a test holds on loopback alone, and which nobody has verified.</p>
+<h2 id="one-issuer-for-each-deployment">One issuer for each deployment<a class="headerlink" href="#one-issuer-for-each-deployment" title="Permanent link">&para;</a></h2>
+<p>A broker trusts one issuer, the one its discovery document names, and takes no other's tokens. Each deployment makes its own choice, with <a href="../reference/construct/#issuer"><code>issuer</code></a>, a setting of the <code>Broker</code> that holds one of two values:</p>
+<ul>
+<li><strong>The construct's own pool</strong>, <code>BrokerIssuer.ownPool()</code>, which is also what a deployment with nothing set has: a Cognito user pool that the construct makes, to which you add each person yourself.</li>
+<li><strong>An issuer at an address</strong>, <code>BrokerIssuer.at(&lt;the issuer's URL&gt;)</code>: an issuer outside the deployment, which the broker knows by its URL and nothing else. The deployment then has no user pool. zae-tunnel ships one such issuer, the <code>Issuer</code> construct, which admits people by GitHub organisation and team. Any other issuer that gives a token as the broker needs it can be named the same way: the token's <code>aud</code> is the address of the one broker it is for, its <code>iss</code> is the issuer's URL, it carries the broker's scope, and it names its person in a subject.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Sign-in provider</th>
+<th><code>issuer</code></th>
+<th>Its setup</th>
+<th>The lowest release of its clients and agents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The construct's own pool</td>
+<td>Nothing, or <code>BrokerIssuer.ownPool()</code></td>
+<td><a href="../operate/">Self-host and operate</a>, and <a href="../try/">Your first tunnel</a> for the walk</td>
+<td>0.1.0</td>
+</tr>
+<tr>
+<td>A GitHub organisation's teams, by the issuer we ship</td>
+<td><code>BrokerIssuer.at(issuer.url)</code>, with an <code>Issuer</code> beside it</td>
+<td><a href="github/">Admit by GitHub team</a>; <a href="../reference/construct/#the-issuer">Reference: construct</a> has its settings</td>
+<td>0.2.0</td>
+</tr>
+<tr>
+<td>Another issuer of your own</td>
+<td><code>BrokerIssuer.at(&lt;its URL&gt;)</code></td>
+<td>No page: <a href="../reference/construct/#brokerissuerat"><code>BrokerIssuer.at</code></a> has what the broker asks of it</td>
+<td>0.2.0</td>
+</tr>
+</tbody>
+</table>
+<p>At a broker whose issuer is outside the deployment, a client of 0.1.x cannot sign in: it reads only release 0.1.0's document, which such a broker does not serve, and it prints <code>broker unreachable</code>, which is the wrong name for what happened and cannot be changed in a client that is already released. An agent of 0.1.x at such a broker says once that a newer one is needed and runs on, at the address its device registered through and at none of the broker's other addresses (<a href="../reference/construct/#lowestagentversion"><code>lowestAgentVersion</code></a>).</p>
+<p>No named provider but GitHub has been run. That a broker and the shipping clients work at an issuer zae-tunnel does not ship, by configuration alone, is held by a test at an OpenID Connect issuer on loopback; Microsoft Entra ID, Okta, Keycloak, Auth0 and every other named product are untried, and Entra normally gives its tokens the application's id as their audience, where the broker requires its own address.</p>
+<p><strong>The issuer is chosen when the deployment is set up, and so is the claim that holds the subject.</strong> An owner is one subject of one issuer: at an issuer outside the deployment, the issuer's URL, the name of the claim and the subject are each part of every owner's name. Changing an existing deployment's sign-in provider, and linking a person's owners across two issuers, are <a href="#what-is-not-in-this-release">not in this release</a>. zae-tunnel never takes a person at one issuer for the same person at another: they are two owners, and the second has none of the first's tunnels.</p>
+<h2 id="a-person-outside-your-sign-in-provider">A person outside your sign-in provider<a class="headerlink" href="#a-person-outside-your-sign-in-provider" title="Permanent link">&para;</a></h2>
+<p>Your organisation is at one sign-in provider, and somebody you want to let in is not: a contractor with a GitHub account alone, where your people are in another directory. zae-tunnel has no feature for them, since a broker takes one issuer. There are three things you can do:</p>
+<ul>
+<li><strong>Make them a guest at your provider</strong>, where it has guests and lets one in with the account the person has. Then they are one of its people, with a subject of its own, and nothing differs for the deployment.</li>
+<li><strong>Put an issuer of your own in front of both.</strong> The broker's one issuer is then yours, and it signs people in through each provider in turn and names each person once. zae-tunnel ships no such issuer: the one it ships signs people in through GitHub alone.</li>
+<li><strong>Run a second deployment</strong> for them, with its own id and its own issuer. Its tunnels are its own, and a person who uses both signs in to each as to two brokers.</li>
+</ul>
+<h2 id="how-a-client-gets-its-client-id">How a client gets its client id<a class="headerlink" href="#how-a-client-gets-its-client-id" title="Permanent link">&para;</a></h2>
+<p>A person types the broker's host and nothing else, and no client holds code for a sign-in provider. The client reads the broker's discovery document, finds the one issuer in it, reads that issuer's metadata, and then needs a client id at that issuer. It takes, in this order:</p>
+<ol>
+<li>The client id the discovery document carries, where you registered one at the issuer beforehand and gave it to the broker.</li>
+<li>Otherwise the address of its own client document (a client ID metadata document, by its standard's name), where the issuer's metadata says that it takes one. The command line's is <code>https://zeroae.github.io/zae-tunnel/oauth/cli.json</code>, and a page publishes its own beside itself (<a href="../client/#sign-in">Write a client</a>).</li>
+<li>Otherwise it stops before a browser opens, and names both remedies for you.</li>
+</ol>
+<p>A client never registers itself: no client of zae-tunnel's sends a registration request, also where the issuer offers one.</p>
+<p>Which clients an issuer takes is a setting at the issuer, and yours to make there. It is apart from admission, which is about a person: listing a client admits nobody, and a person who is admitted still signs in only with a client the issuer takes. At the construct's own pool there is nothing to do: the construct makes the one registration and the broker publishes its id. At the issuer we ship, you list each client document by its exact address, or a client registered beforehand by its exact id (<a href="../reference/construct/#clientdocuments"><code>clientDocuments</code></a>, <a href="../reference/construct/#registeredclients"><code>registeredClients</code></a>).</p>
+<p>A sign-in with a client document depends on the host that serves the document, since the issuer fetches it at each sign-in: for the command line that host is <code>zeroae.github.io</code>. Where your issuer takes no client document, or must not depend on that host, register the clients at the issuer yourself and give the broker the id, as <a href="../reference/construct/#brokerissuerat"><code>clientId</code></a> of <code>BrokerIssuer.at</code>. Such a registration must allow:</p>
+<ul>
+<li>a public client, with no secret;</li>
+<li>the authorization code grant with PKCE's <code>S256</code>;</li>
+<li>renewal by the refresh token grant, with no secret;</li>
+<li>for the command line, a redirect to <code>http://127.0.0.1/callback</code> at any port;</li>
+<li>for each page, its exact redirect, and calls to the token endpoint, and the revocation endpoint where there is one, from the page's origin;</li>
+<li>the broker's scope, <code>tunnels</code> unless you set another, and a token whose <code>aud</code> is the broker's address, which the client asks for as <code>resource</code>.</li>
+</ul>
+<p>We have signed in with a client id registered beforehand only against issuers on loopback. Whether a named product takes a client document is its own to say, and we have tried none.</p>
+<h2 id="how-long-a-removed-person-keeps-access">How long a removed person keeps access<a class="headerlink" href="#how-long-a-removed-person-keeps-access" title="Permanent link">&para;</a></h2>
+<p>Removing a person is done at the sign-in provider: you take them out of the user pool, or off the team. What every issuer promises is that a removed person gets no new token. So the bound is a sum of two lives:</p>
+<p><strong>an access token's life, set at the issuer, plus a grant's life, <a href="../reference/construct/#grantlife"><code>grantLife</code></a>.</strong></p>
+<p>Once the access token they hold runs out, they start no session and ask the broker for nothing. A stream that is open moves nothing after the last grant the broker gave for it runs out, which is at most a grant's life after that. With both at an hour, a removed person is out within two hours; with five minutes and an hour, within an hour and five minutes.</p>
+<table>
+<thead>
+<tr>
+<th>Sign-in provider</th>
+<th>Where an access token's life is set</th>
+<th>Its default</th>
+<th>Out within, with a grant's default hour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The construct's own pool</td>
+<td>Nowhere in the construct: it is Cognito's own default for the pool's app client</td>
+<td>An hour</td>
+<td>2 hours</td>
+</tr>
+<tr>
+<td>The issuer we ship</td>
+<td><a href="../reference/construct/#accesstokenlife"><code>accessTokenLife</code></a>, a setting of the <code>Issuer</code></td>
+<td>5 minutes</td>
+<td>An hour and 5 minutes (<a href="github/#removing-a-person">Removing a person</a>)</td>
+</tr>
+<tr>
+<td>Another issuer</td>
+<td>At that issuer, which also has to refuse a removed person's renewal: the broker cannot check it</td>
+<td>Its own</td>
+<td>Its own, and an hour</td>
+</tr>
+</tbody>
+</table>
+<p>The own pool's hour is from Cognito's documentation, and we have measured neither it nor a renewal for a person taken out of the pool. At the issuer we ship, a renewal refused after removal from the team was seen live; that an open session then stops within the sum was not, and rests on the two lives.</p>
+<p>The sum bounds a person who was removed. A sign-in that nobody removes ends by its own life, which is a different setting at each: the own pool's <code>signInLife</code> (<a href="../operate/#how-long-a-sign-in-lasts">How long a sign-in lasts</a>), and the <code>Issuer</code>'s <a href="../reference/construct/#signinlife_1"><code>signInLife</code></a>.</p>
+<p>Ending a removed person's sessions at once is not there (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). Removing a tunnel ends its sessions at once.</p>
+<h2 id="what-signing-out-ends">What signing out ends<a class="headerlink" href="#what-signing-out-ends" title="Permanent link">&para;</a></h2>
+<p><code>zae-tunnel auth logout</code>, and a page's sign-out, end three things, the first always and the others where the issuer can:</p>
+<ul>
+<li><strong>What the machine or the tab keeps</strong>: always, whatever else fails.</li>
+<li><strong>The refresh token</strong>, at the issuer: where its metadata lists a revocation endpoint. Where it lists none the sign-out says so once and is complete, and the refresh token holds at the issuer until the sign-in's own life ends, so a copy of it taken from the machine before the sign-out would still renew.</li>
+<li><strong>The browser's sign-in</strong>, which is the issuer's and no part of a sign-in: only where the broker's discovery document lists addresses for a sign-out to come back to. Today that is the construct's own pool alone. Elsewhere the sign-out says once that it left the browser's sign-in alone, and the next sign-in in that browser may ask for no password.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Sign-in provider</th>
+<th>The refresh token</th>
+<th>The browser's sign-in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The construct's own pool</td>
+<td>Revoked</td>
+<td>Ended: the browser is sent to Cognito's sign-out page</td>
+</tr>
+<tr>
+<td>The issuer we ship</td>
+<td>Revoked</td>
+<td>Left standing, which here is GitHub's own: the broker lists no return address</td>
+</tr>
+<tr>
+<td>Another issuer</td>
+<td>Revoked where its metadata says it can be</td>
+<td>Left standing</td>
+</tr>
+</tbody>
+</table>
+<p>Whatever the issuer, a sign-out leaves standing an access token that was already given, until it runs out, the sessions that are open, each until its grant runs out, and the sign-ins on other machines and in other browsers. Signing out at an issuer outside the deployment is held by tests on loopback and was not run live.</p>
+<h2 id="the-name-auth-whoami-shows">The name <code>auth whoami</code> shows<a class="headerlink" href="#the-name-auth-whoami-shows" title="Permanent link">&para;</a></h2>
+<p><code>zae-tunnel auth whoami</code> shows, for each broker, the first of <code>preferred_username</code>, <code>username</code> and <code>email</code> that the access token holds, and the token's <code>sub</code> where it holds none of them (<a href="../command-line/#sign-in-to-brokers">Use the command line</a>). The name is for a person to recognise and names nobody to the broker, which goes by the subject alone. To have a name shown, have your issuer put one of the three claims in its access tokens. The issuer we ship puts none there, so <code>auth whoami</code> shows its subject, <code>github:</code> and GitHub's number for the person, which stays the same when they change their login.</p>
+<h2 id="naming-another-claim-as-the-subject">Naming another claim as the subject<a class="headerlink" href="#naming-another-claim-as-the-subject" title="Permanent link">&para;</a></h2>
+<p>Where an issuer's <code>sub</code> is not a subject, because it differs for each client registration a token was given to, <code>BrokerIssuer.at</code> takes the name of the claim that is, as <a href="../reference/construct/#brokerissuerat"><code>subjectClaim</code></a>. The reference has the four promises such a claim must keep, which nothing but you can check, and why an email address or a user name does not keep them. Naming the claim is a decision of setup, as the issuer is: the claim's name is part of every owner's name, so another name at a deployment that has owners leaves them behind.</p>
+<h2 id="a-machine-with-no-browser">A machine with no browser<a class="headerlink" href="#a-machine-with-no-browser" title="Permanent link">&para;</a></h2>
+<p><code>auth login</code> signs a person in through a browser on the same machine. A machine with no browser signs in by the device authorization grant, and that grant is the issuer's to offer: the construct's own pool offers none, and neither does the issuer we ship. The command line does not ask for it yet either, at any issuer; the build is tracked in <a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>. A device needs no sign-in, so this is about a machine that connects as a client. <a href="../reference/support/#what-is-not-there-yet">What is not there yet</a> says the same beside the rest.</p>
+<p>A program on such a machine cannot borrow a sign-in from elsewhere either: <code>zae-tunnel auth token</code> prints an access token, alone or with <code>--json</code> as a document that says how long it has left, from a sign-in on the machine it runs on (<a href="../command-line/#sign-in-to-brokers">Use the command line</a>, and <a href="../reference/cli/#zae-tunnel-auth-token">Reference: commands</a> for the option).</p>
+<h2 id="what-is-not-in-this-release">What is not in this release<a class="headerlink" href="#what-is-not-in-this-release" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Changing an existing deployment's sign-in provider.</strong> You choose one issuer when you set a deployment up. Nothing moves a deployment's owners or their tunnels to another issuer, takes them back, or ends the sessions open at such a change, and this handbook describes no way to do it.</li>
+<li><strong>Linking owners across issuers.</strong> A person at two issuers is two owners.</li>
+<li><strong>Listing and removing the tunnels of an owner who can no longer sign in</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/321">#321</a>).</li>
+<li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>).</li>
+<li><strong>The device authorization grant</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>).</li>
+<li><strong>Return addresses for a sign-out at an issuer outside the deployment</strong>, which is why the browser's sign-in is left standing there.</li>
+<li><strong>A client that registers itself</strong> (RFC 7591).</li>
+</ul>
+<p>Two things that were planned for later are in this release: <code>zae-tunnel auth token --json</code>, whose document's members are on <a href="../command-line/#sign-in-to-brokers">Use the command line</a> and in <a href="../reference/cli/#zae-tunnel-auth-token">Reference: commands</a>, and <code>subjectClaim</code>, whose promises are in <a href="../reference/construct/#brokerissuerat">Reference: construct</a>. Like the issuer, <code>subjectClaim</code> is chosen when the deployment is set up.</p>
+<h2 id="what-each-claim-rests-on">What each claim rests on<a class="headerlink" href="#what-each-claim-rests-on" title="Permanent link">&para;</a></h2>
+<p>The decisions behind this page are <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a>, for every issuer, and <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md">ADR 0013</a>, for the issuer we ship; each ends with its own list of what was seen.</p>
+<ul>
+<li><strong>Seen live</strong>, on 2026-12-11, in our sandbox, at a prototype of the issuer we ship, for one organisation, one team and one person: a sign-in from the broker's host alone, from the command line and from a page, each with its own client document; a token taken at its own broker and refused at another broker of the same issuer; and a renewal refused after the person was taken off the team.</li>
+<li><strong>Held by tests on loopback alone</strong>, against stand-ins for AWS and for GitHub, and not seen live: a sign-in with a client id registered beforehand; a broker and the shipping clients at an issuer that zae-tunnel does not ship; the agent of release 0.1.1 at a broker of an outside issuer, saying once that a newer one is needed and running on; signing out at an outside issuer; <code>auth token</code>, with and without <code>--json</code>; and a deployment that names another claim with <code>subjectClaim</code>.</li>
+<li><strong>Verified by nobody</strong>: any named sign-in provider but GitHub; what a client of 0.1.x prints at a broker of an outside issuer, which follows from the one document it reads and was not run; Cognito's hour for the own pool's access token, which is from its documentation; that Cognito refuses a renewal for a person taken out of the pool, which we have not measured; that an open session stops within the sum after a removal, at any issuer; and what a named product does at a renewal for a person it has disabled, which is from its own pages or not said there.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../operate/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Self-host and operate">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Self-host and operate
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="github/" class="md-footer__link md-footer__link--next" aria-label="Next: Admit by GitHub team">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Admit by GitHub team
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
