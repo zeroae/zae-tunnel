@@ -632,6 +632,42 @@ test("a sign-in kept by 0.1.x, which names no issuer, is no sign-in", async (t) 
   assert.deepEqual(issuer.tokenRequests, []);
 });
 
+test("PageSignIn keeps the API it had: its members, and the one function a Client takes", async (t) => {
+  const { tab } = await ends(t);
+  // As release 0.1.x has them (spec #360, decision 46): a page's author changes nothing.
+  assert.deepEqual(Object.getOwnPropertyNames(PageSignIn.prototype).sort(), [
+    "complete",
+    "constructor",
+    "signIn",
+    "signOut",
+    "signedIn",
+  ]);
+  const signIn = tab();
+  assert.deepEqual(Object.keys(signIn).sort(), [
+    "accessToken",
+    "broker",
+    "redirect",
+  ]);
+  assert.equal(typeof signIn.accessToken, "function");
+});
+
+test("a page checks no signature of a token: the broker's side does", async (t) => {
+  const { issuer, signedIn, tab } = await ends(t);
+  await signedIn();
+  // A header that names RS256, and a signature that is none at all.
+  issuer.claims = {};
+  const forged = issuer.accessToken.bind(issuer);
+  issuer.accessToken = (...args) =>
+    `${forged(...args)
+      .split(".")
+      .slice(0, 2)
+      .join(".")}.not-a-signature`;
+
+  const token = await tab().accessToken();
+
+  assert.match(token, /\.not-a-signature$/);
+});
+
 test("a page's client document is an https URL", async (t) => {
   const { tab } = await ends(t);
   for (const clientDocument of [
