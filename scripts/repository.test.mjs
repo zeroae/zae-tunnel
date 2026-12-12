@@ -3333,10 +3333,11 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
 
 // The order of decision 4 of #257: each layer is built only on those before it.
 const CRATES_IN_ORDER = [
-  ["zae-tunnel-grant", "zae-tunnel-issuer"],
+  ["zae-tunnel-grant"],
   ["zae-tunnel-types", "zae-tunnel-core", "zae-tunnel-http"],
   ["zae-tunnel-native", "zae-tunnel-broker", "zae-tunnel-wasm"],
   ["zae-tunnel-agent", "zae-tunnel-client", "zae-tunnel-pairing"],
+  ["zae-tunnel-issuer"],
   ["zae-tunnel", "zae-tunnel-python"],
 ].flat();
 

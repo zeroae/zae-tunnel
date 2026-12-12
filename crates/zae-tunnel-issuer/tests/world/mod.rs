@@ -30,9 +30,71 @@ use axum::{Router, body::Bytes, extract::State, response::IntoResponse};
 use serde_json::Value;
 use tempfile::TempDir;
 use zae_tunnel_issuer::{
-    Issuer, Settings,
+    Admission, Issuer, Registered, Settings,
     store::{EXPIRES, FAMILIES, FAMILY, KEY},
 };
+
+pub mod browser;
+#[path = "../../../zae-tunnel-client/tests/stand_in/github.rs"]
+pub mod github;
+
+use github::GitHub;
+
+/// The one broker the issuer admits to.
+pub const BROKER: &str = "https://broker.example.test";
+/// The one client the issuer takes, registered beforehand, and its redirect.
+pub const CLIENT: &str = "the-command-line";
+pub const REDIRECT: &str = "http://127.0.0.1:53999/callback";
+/// The organisation and the team admitted to [`BROKER`].
+pub const ORGANIZATION: &str = "zeroae-test";
+pub const TEAM: &str = "tunnel-people";
+/// A member of the team.
+pub const ALICE: u64 = 1001;
+/// A member of the organisation, outside the team.
+pub const BOB: u64 = 1002;
+/// A person outside the organisation.
+pub const CAROL: u64 = 1003;
+
+/// The GitHub App, as the issuer is given it and as the stand-in for GitHub has it: its
+/// private key in a KMS key of the emulator, and GitHub with the public half.
+async fn app(emulator: &Emulator, issuer: &str) -> (zae_tunnel_issuer::github::App, GitHub) {
+    use rsa::{pkcs8::DecodePublicKey, traits::PublicKeyParts};
+    let key = emulator.key().await;
+    let kms = aws_sdk_kms::Client::new(&emulator.config);
+    let public = kms.get_public_key().key_id(&key).send().await.unwrap();
+    let public = rsa::PublicKey::from_public_key_der(public.public_key.unwrap().as_ref());
+    let public = public.unwrap();
+    let n = public.n().to_be_bytes_trimmed_vartime();
+    let e = public.e().to_be_bytes_trimmed_vartime();
+    let fixture = GitHub::start(github::App {
+        id: "424242".to_owned(),
+        client_id: "Iv1.fixture".to_owned(),
+        client_secret: "the-app-s-client-secret".to_owned(),
+        installation: "7".to_owned(),
+        callback: format!("{issuer}/github/callback"),
+        key: jsonwebtoken::DecodingKey::from_rsa_raw_components(&n, &e),
+    })
+    .await;
+    fixture.person(ALICE, "alice");
+    fixture.person(BOB, "bob");
+    fixture.person(CAROL, "carol");
+    fixture.organization(ORGANIZATION, 77);
+    fixture.organization("elsewhere", 78);
+    fixture.team(ORGANIZATION, 501, TEAM, &[ALICE]);
+    fixture.world().join(ORGANIZATION, BOB);
+    fixture.world().join("elsewhere", CAROL);
+    let at = url::Url::parse(&fixture.address).unwrap();
+    let app = zae_tunnel_issuer::github::App {
+        web: at.clone(),
+        api: at,
+        id: "424242".to_owned(),
+        client_id: "Iv1.fixture".to_owned(),
+        client_secret: "the-app-s-client-secret".to_owned(),
+        installation: "7".to_owned(),
+        key,
+    };
+    (app, fixture)
+}
 
 /// The one place that names the version.
 const INSTALLER: &str = include_str!("../../../../scripts/install-aws-emulator.sh");
@@ -217,6 +279,7 @@ pub struct Running {
     pub token_key: String,
     pub dynamodb: aws_sdk_dynamodb::Client,
     pub http: reqwest::Client,
+    github: Option<GitHub>,
     pub emulator: Emulator,
 }
 
@@ -224,16 +287,44 @@ impl Running {
     /// An issuer with a table and a token key of its own, as the construct makes them,
     /// and no GitHub App.
     pub async fn start() -> Running {
+        Running::open(false).await
+    }
+
+    /// An issuer with a GitHub App at the stand-in for GitHub, which takes the one client
+    /// [`CLIENT`] and admits the team [`TEAM`] of [`ORGANIZATION`] to [`BROKER`].
+    /// [`ALICE`] is on the team, [`BOB`] is in the organisation and not on the team, and
+    /// [`CAROL`] is in neither.
+    pub async fn with_github() -> Running {
+        Running::open(true).await
+    }
+
+    async fn open(with_github: bool) -> Running {
         let emulator = Emulator::start();
         let table = "issuer".to_owned();
         let dynamodb = emulator.table(&table).await;
         let token_key = emulator.key().await;
         let socket = Socket::open().await;
-        let settings = Settings {
+        let mut settings = Settings {
             address: socket.address.clone(),
             table: table.clone(),
             token_keys: vec![token_key.clone()],
+            ..Settings::default()
         };
+        let mut github = None;
+        if with_github {
+            let (app, fixture) = app(&emulator, &socket.address).await;
+            settings.github = Some(app);
+            settings.client = Some(Registered {
+                client_id: CLIENT.to_owned(),
+                redirect_uris: vec![REDIRECT.to_owned()],
+            });
+            settings.admission = Some(Admission {
+                address: BROKER.to_owned(),
+                organization: ORGANIZATION.to_owned(),
+                team: TEAM.to_owned(),
+            });
+            github = Some(fixture);
+        }
         let issuer = Issuer::new(&emulator.config, settings).await.unwrap();
         let router = Router::new().fallback(handed).with_state(Arc::new(issuer));
         tokio::spawn(async move { axum::serve(socket.listener, router).await.unwrap() });
@@ -248,8 +339,14 @@ impl Running {
             token_key,
             dynamodb,
             http,
+            github,
             emulator,
         }
+    }
+
+    /// The stand-in for GitHub.
+    pub fn github(&self) -> &GitHub {
+        self.github.as_ref().expect("an issuer with a GitHub App")
     }
 
     pub async fn get(&self, path: &str) -> reqwest::Response {

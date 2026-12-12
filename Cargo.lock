@@ -4053,6 +4053,7 @@ dependencies = [
  "aws-types",
  "axum",
  "base64 0.22.1",
+ "getrandom 0.4.3",
  "http",
  "jsonwebtoken",
  "lambda_http",
@@ -4066,7 +4067,9 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "url",
+ "zae-tunnel-native 0.2.0",
 ]
 
 [[package]]

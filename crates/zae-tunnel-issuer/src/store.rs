@@ -13,7 +13,7 @@
 use std::{
     collections::HashMap,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use aws_sdk_dynamodb::{
@@ -168,6 +168,44 @@ impl Store {
                 Ok(false)
             }
             Err(error) => Err(failed(error)),
+        }
+    }
+
+    /// Keeps `value` for `life`, found by `kind` and `key`. The key is kept as its digest.
+    pub async fn keep<T: Serialize>(
+        &self,
+        kind: &str,
+        key: &str,
+        value: &T,
+        life: Duration,
+    ) -> Result<(), StorageError> {
+        let pk = format!("{kind}#{}", digest(key));
+        let ends = SystemTime::now() + life;
+        self.put(Store::item(pk, json(value)?, Some(ends))).await
+    }
+
+    /// Takes what [`Store::keep`] kept, once: it is gone after, and nothing is found once
+    /// its life is over, whether or not DynamoDB has removed it yet.
+    pub async fn take_kept<T: DeserializeOwned>(
+        &self,
+        kind: &str,
+        key: &str,
+    ) -> Result<Option<T>, StorageError> {
+        let pk = format!("{kind}#{}", digest(key));
+        let deleted = self.dynamodb.delete_item().table_name(&self.table);
+        let deleted = deleted.set_key(Some(self.key(pk)));
+        let deleted = deleted.return_values(ReturnValue::AllOld).send().await;
+        let Some(item) = deleted.map_err(failed)?.attributes else {
+            return Ok(None);
+        };
+        let ends = item.get(EXPIRES).and_then(|ends| ends.as_n().ok());
+        let ends = ends.and_then(|ends| ends.parse::<u64>().ok());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        match ends {
+            Some(ends) if now.as_secs() < ends => read(Some(item)),
+            _ => Ok(None),
         }
     }
 

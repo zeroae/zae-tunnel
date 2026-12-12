@@ -344,10 +344,11 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: >-
           scripts/ci/publish-crates.sh "$RUNNER_TEMP/crates"
-          zae-tunnel-grant zae-tunnel-issuer
+          zae-tunnel-grant
           zae-tunnel-types zae-tunnel-core zae-tunnel-http
           zae-tunnel-native zae-tunnel-broker zae-tunnel-wasm
           zae-tunnel-agent zae-tunnel-client zae-tunnel-pairing
+          zae-tunnel-issuer
           zae-tunnel zae-tunnel-python
 
   # The Python package's four wheels and its source distribution, to PyPI and no other

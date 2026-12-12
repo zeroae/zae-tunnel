@@ -8,15 +8,19 @@ use aws_types::SdkConfig;
 use http::{HeaderValue, Method, StatusCode, header};
 use lambda_http::{Body, Response};
 use oauth_as::{
+    Client, ClientAuth, ClientId, GrantType, ScopeSet,
     http::{AuthorizationService, ServiceBuilder},
     jwt::{AccessTokenFormat, JwtConfig},
     server::{AuthorizationServer, ServerConfig, SystemClock},
 };
 use url::form_urlencoded;
 
+pub mod github;
 pub mod keys;
+mod sign_in;
 pub mod store;
 
+use github::GitHub;
 use keys::{Key, TokenKey};
 use store::Store;
 
@@ -24,7 +28,7 @@ use store::Store;
 pub const SCOPE: &str = "tunnels";
 
 /// What the construct gives the issuer.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Settings {
     /// The issuer's address: its `iss`, and where its metadata says it serves.
     pub address: String,
@@ -33,6 +37,32 @@ pub struct Settings {
     /// The KMS keys of its tokens: the first signs, and the public halves of the others
     /// stay published.
     pub token_keys: Vec<String>,
+    /// The GitHub App it signs people in as. With none it signs nobody in.
+    pub github: Option<github::App>,
+    /// The one client it takes, registered beforehand. The list of clients is spec #360's
+    /// ticket for clients.
+    pub client: Option<Registered>,
+    /// Who it admits to the one broker it gives tokens for. The list of brokers is spec
+    /// #360's ticket for admission.
+    pub admission: Option<Admission>,
+}
+
+/// A client registered beforehand: its id, and the redirects it may be sent back to.
+#[derive(Clone, Debug)]
+pub struct Registered {
+    pub client_id: String,
+    pub redirect_uris: Vec<String>,
+}
+
+/// Who may have a token for a broker: the members of one team of one organisation.
+#[derive(Clone, Debug)]
+pub struct Admission {
+    /// The broker's address, which is its tokens' `aud`.
+    pub address: String,
+    /// The organisation's login.
+    pub organization: String,
+    /// The team's name in the organisation, as GitHub writes it in a URL.
+    pub team: String,
 }
 
 /// The grants the issuer takes. The library offers more, which the issuer refuses.
@@ -56,9 +86,18 @@ const SERVED: [&str; 9] = [
 type Server = AuthorizationServer<Store, SystemClock>;
 
 pub struct Issuer {
+    /// Its address, with no `/` at the end.
+    address: String,
+    server: Arc<Server>,
     service: AuthorizationService<Store, SystemClock>,
+    store: Store,
     /// The metadata, at both paths.
     metadata: String,
+    /// GitHub, as the App. With none, the issuer signs nobody in.
+    github: Option<GitHub>,
+    /// The id of the one client it takes.
+    client: Option<String>,
+    admission: Option<Admission>,
 }
 
 /// The library's metadata, rewritten to say only what the issuer serves: no device
@@ -126,18 +165,57 @@ impl Issuer {
         config.jwks_uri = Some(format!("{address}/jwks"));
         config.scopes_supported = Some(vec![SCOPE.to_owned()]);
         // Always a list: with none the library signs a token for any address a client
-        // names. No broker is admitted yet, and with an empty list the library refuses every
+        // names. With no broker admitted the list is empty, and the library refuses every
         // resource (tests/refusals.rs).
-        config.allowed_resources = Some(Box::new([]));
+        let admitted = settings
+            .admission
+            .iter()
+            .map(|admission| &admission.address);
+        config.allowed_resources = Some(admitted.map(|address| address.as_str().into()).collect());
         config.access_token_format = AccessTokenFormat::Jwt(Box::new(tokens));
         // An access token's life by default (spec #360, decision 25).
         config.access_token_ttl = Duration::from_mins(5);
         let store = Store::new(aws_sdk_dynamodb::Client::new(aws), settings.table);
-        let server = Arc::new(AuthorizationServer::new(config, store));
+        let server = Arc::new(AuthorizationServer::new(config, store.clone()));
+        let client = settings
+            .client
+            .as_ref()
+            .map(|client| client.client_id.clone());
+        if let Some(registered) = settings.client {
+            let scopes = ScopeSet::parse(SCOPE).expect("a scope");
+            let client = Client {
+                client_id: ClientId::new(registered.client_id),
+                auth: ClientAuth::Public,
+                grant_types: vec![GrantType::AuthorizationCode, GrantType::RefreshToken],
+                redirect_uris: registered.redirect_uris,
+                allowed_scopes: scopes,
+                default_scopes: ScopeSet::empty(),
+                name: None,
+                registration: None,
+            };
+            let put = server.register_client(client).await;
+            put.map_err(|error| format!("the registered client: {error}"))?;
+        }
         let service = ServiceBuilder::new(Arc::clone(&server)).build();
         let service = service.map_err(|error| format!("the service: {error}"))?;
         let metadata = metadata(&server)?;
-        Ok(Issuer { service, metadata })
+        let github = match settings.github {
+            Some(app) => {
+                let key = Key::new(kms, &app.key);
+                Some(GitHub::new(app, key)?)
+            }
+            None => None,
+        };
+        Ok(Issuer {
+            address,
+            server,
+            service,
+            store,
+            metadata,
+            github,
+            client,
+            admission: settings.admission,
+        })
     }
 
     /// Answers one request.
@@ -153,6 +231,16 @@ impl Issuer {
                 answer
             }
             (&Method::GET, "/jwks") => self.library(request).await,
+            (&Method::GET, "/authorize") if self.github.is_some() => {
+                self.authorize(request.uri().query().unwrap_or_default())
+                    .await
+            }
+            (&Method::GET, sign_in::CALLBACK) if self.github.is_some() => {
+                let cookies = request.headers().get_all(header::COOKIE).iter();
+                let cookies: Vec<_> = cookies.filter_map(|c| c.to_str().ok()).collect();
+                let query = request.uri().query().unwrap_or_default();
+                self.callback(query, &cookies.join("; ")).await
+            }
             (&Method::GET, "/authorize") => {
                 // A deployment comes up with its issuer first, before a GitHub App can be
                 // registered for its address (spec #360, decision 36). Until there is one it
