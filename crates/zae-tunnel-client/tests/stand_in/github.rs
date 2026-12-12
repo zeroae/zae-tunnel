@@ -19,7 +19,7 @@ use std::{
 use axum::{
     Router,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -55,6 +55,10 @@ pub enum Answering {
     Refusing,
     /// `503`, as in an outage.
     Unavailable,
+    /// `403` with no requests left, as GitHub answers past the installation's rate limit.
+    RateLimited,
+    /// `403` with `retry-after`, as GitHub answers past a secondary rate limit.
+    SlowedDown,
     /// Nothing: the connection is taken and no answer ever comes.
     Silent,
 }
@@ -240,6 +244,22 @@ async fn unless_answering(world: &Arc<Mutex<World>>, asked: String) -> Option<Re
         Answering::AsGitHub => None,
         Answering::Refusing => None,
         Answering::Unavailable => Some(StatusCode::SERVICE_UNAVAILABLE.into_response()),
+        Answering::RateLimited => {
+            let message = json!({"message": "API rate limit exceeded for installation."});
+            let mut answer = json_answer(StatusCode::FORBIDDEN, message);
+            let none_left = HeaderValue::from_static("0");
+            answer
+                .headers_mut()
+                .insert("x-ratelimit-remaining", none_left);
+            Some(answer)
+        }
+        Answering::SlowedDown => {
+            let message = json!({"message": "You have exceeded a secondary rate limit."});
+            let mut answer = json_answer(StatusCode::FORBIDDEN, message);
+            let later = HeaderValue::from_static("60");
+            answer.headers_mut().insert(header::RETRY_AFTER, later);
+            Some(answer)
+        }
         Answering::Silent => std::future::pending().await,
     }
 }

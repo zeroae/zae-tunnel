@@ -92,6 +92,17 @@ async fn a_renewal_while_github_cannot_be_asked_spends_nothing_and_the_same_refr
             StatusCode::SERVICE_UNAVAILABLE,
             "temporarily_unavailable",
         ),
+        // A rate limit is GitHub not answering for now, and no refusal of the App.
+        (
+            Answering::RateLimited,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+        ),
+        (
+            Answering::SlowedDown,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+        ),
         // GitHub refuses the App itself, which its operator puts right.
         (
             Answering::Refusing,

@@ -95,7 +95,16 @@ impl GitHub {
         };
         let answer = answer.map_err(|error| Failed::Unreachable(error.to_string()))?;
         let status = answer.status();
-        if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+        // GitHub answers a rate limit with 403 or 429, and says which by its headers: no
+        // requests left, or a time to wait (docs.github.com, "Rate limits for the REST
+        // API"). It answers later.
+        let headers = answer.headers();
+        let none_left = headers
+            .get("x-ratelimit-remaining")
+            .is_some_and(|left| left == "0");
+        let limited = status == StatusCode::FORBIDDEN
+            && (none_left || headers.contains_key(header::RETRY_AFTER));
+        if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS || limited {
             let status = status.as_u16();
             return Err(Failed::Unreachable(format!("{path} answered {status}")));
         }
