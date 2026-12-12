@@ -30,7 +30,7 @@ use axum::{Router, body::Bytes, extract::State, response::IntoResponse};
 use serde_json::Value;
 use tempfile::TempDir;
 use zae_tunnel_issuer::{
-    Admission, Issuer, Registered, Settings,
+    Admission, Issuer, Registered, Settings, Team, Teams,
     store::{EXPIRES, FAMILIES, FAMILY, KEY},
 };
 
@@ -259,11 +259,15 @@ impl Socket {
     }
 }
 
+/// The issuer behind its socket, which a redeploy replaces.
+type Deployed = Arc<std::sync::RwLock<Arc<Issuer>>>;
+
 /// The issuer behind a socket, as API Gateway would hand it each request.
 async fn handed(
-    State(issuer): State<Arc<Issuer>>,
+    State(deployed): State<Deployed>,
     request: axum::extract::Request,
 ) -> impl IntoResponse {
+    let issuer = Arc::clone(&deployed.read().unwrap());
     let (parts, body) = request.into_parts();
     let body = axum::body::to_bytes(body, 1 << 20).await.unwrap();
     let body = lambda_http::Body::Text(String::from_utf8_lossy(&body).into_owned());
@@ -281,6 +285,8 @@ pub struct Running {
     pub http: reqwest::Client,
     github: Option<GitHub>,
     pub emulator: Emulator,
+    settings: Settings,
+    deployed: Deployed,
 }
 
 impl Running {
@@ -323,16 +329,21 @@ impl Running {
                 client_id: CLIENT.to_owned(),
                 redirect_uris: vec![REDIRECT.to_owned()],
             });
-            settings.admission = Some(Admission {
-                address: BROKER.to_owned(),
+            settings.admissions = vec![Admission {
+                addresses: vec![BROKER.to_owned()],
                 organization: ORGANIZATION.to_owned(),
-                team: TEAM.to_owned(),
-            });
+                teams: Teams::Of(vec![Team::named(TEAM)]),
+            }];
             github = Some(fixture);
         }
         change(&mut settings);
-        let issuer = Issuer::new(&emulator.config, settings).await.unwrap();
-        let router = Router::new().fallback(handed).with_state(Arc::new(issuer));
+        let issuer = Issuer::new(&emulator.config, settings.clone())
+            .await
+            .unwrap();
+        let deployed = Arc::new(std::sync::RwLock::new(Arc::new(issuer)));
+        let router = Router::new()
+            .fallback(handed)
+            .with_state(Arc::clone(&deployed));
         tokio::spawn(async move { axum::serve(socket.listener, router).await.unwrap() });
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
@@ -347,7 +358,17 @@ impl Running {
             http,
             github,
             emulator,
+            settings,
+            deployed,
         }
+    }
+
+    /// The issuer deployed again with its settings changed by `change`: at the same
+    /// address, with the same table, keys and GitHub App.
+    pub async fn reconfigure(&mut self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+        let issuer = Issuer::new(&self.emulator.config, self.settings.clone()).await;
+        *self.deployed.write().unwrap() = Arc::new(issuer.unwrap());
     }
 
     /// The stand-in for GitHub.

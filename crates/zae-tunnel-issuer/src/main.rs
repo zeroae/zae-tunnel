@@ -28,7 +28,7 @@ async fn main() -> Result<(), Error> {
         // issuer signs nobody in.
         github: None,
         client: None,
-        admission: None,
+        admissions: Vec::new(),
         lives: Default::default(),
         page_origins: Vec::new(),
     };

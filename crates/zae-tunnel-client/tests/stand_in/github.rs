@@ -140,9 +140,16 @@ impl GitHub {
                 "/app/installations/{installation}/access_tokens",
                 post(installation),
             )
+            .route("/orgs/{organization}", get(organization))
+            .route("/orgs/{organization}/teams/{team}", get(team))
             .route(
-                "/orgs/{organization}/teams/{team}/memberships/{login}",
-                get(membership),
+                "/organizations/{organization}/memberships/{login}",
+                get(organization_membership),
+            )
+            .route("/organizations/{organization}/team/{team}", get(team_by_id))
+            .route(
+                "/organizations/{organization}/team/{team}/memberships/{login}",
+                get(membership_by_id),
             )
             .with_state(Arc::clone(&world));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -169,6 +176,18 @@ impl GitHub {
         let login = login.to_owned();
         let organization = Organization { login, id, members };
         self.world().organizations.push(organization);
+    }
+
+    /// Gives the team `id` another name, as its organisation's owner can.
+    pub fn rename_team(&self, id: u64, slug: &str) {
+        let mut world = self.world();
+        let team = world.teams.iter_mut().find(|team| team.id == id);
+        team.unwrap().slug = slug.to_owned();
+    }
+
+    /// Deletes the team `id`, as its organisation's owner can.
+    pub fn delete_team(&self, id: u64) {
+        self.world().teams.retain(|team| team.id != id);
     }
 
     /// A team of an organisation, with these members, who are the organisation's too.
@@ -380,30 +399,147 @@ async fn installation(
     )
 }
 
-/// Whether a person is a member of a team, asked as the App's installation.
-async fn membership(
-    State(world): State<Arc<Mutex<World>>>,
-    Path((organization, slug, login)): Path<(String, String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    let asked = format!("GET /orgs/{organization}/teams/{slug}/memberships/{login}");
-    if let Some(answer) = unless_answering(&world, asked).await {
-        return answer;
+/// The answer to a call the App makes as its installation, before the world is read:
+/// GitHub's answer where it is not answering as itself, or refuses the token.
+async fn as_installation(
+    world: &Arc<Mutex<World>>,
+    asked: String,
+    headers: &HeaderMap,
+) -> Option<Response> {
+    if let Some(answer) = unless_answering(world, asked).await {
+        return Some(answer);
     }
-    if refusing(&world) {
-        return bad_credentials();
+    if refusing(world) {
+        return Some(bad_credentials());
     }
     let world = world.lock().unwrap();
-    if !world.installation_tokens.contains(&bearer(&headers)) {
-        return bad_credentials();
+    let ours = world.installation_tokens.contains(&bearer(headers));
+    (!ours).then(bad_credentials)
+}
+
+fn team_json(world: &World, team: &Team) -> Value {
+    let organization = world
+        .organizations
+        .iter()
+        .find(|found| found.login.eq_ignore_ascii_case(&team.organization));
+    let organization = organization.expect("a team's organisation");
+    json!({
+        "id": team.id,
+        "slug": team.slug,
+        "name": team.slug,
+        "organization": {"login": organization.login, "id": organization.id},
+    })
+}
+
+/// An organisation by its login, as GitHub has it now.
+async fn organization(
+    State(world): State<Arc<Mutex<World>>>,
+    Path(login): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let asked = format!("GET /orgs/{login}");
+    if let Some(answer) = as_installation(&world, asked, &headers).await {
+        return answer;
     }
-    let person = world.people.iter().find(|(_, name)| **name == login);
-    let team = world
+    let world = world.lock().unwrap();
+    let found = world.organizations.iter();
+    let mut found = found.filter(|found| found.login.eq_ignore_ascii_case(&login));
+    match found.next() {
+        Some(found) => json_answer(
+            StatusCode::OK,
+            json!({"login": found.login, "id": found.id}),
+        ),
+        None => not_found(),
+    }
+}
+
+/// A team by its organisation's login and its name, as GitHub has them now.
+async fn team(
+    State(world): State<Arc<Mutex<World>>>,
+    Path((organization, slug)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let asked = format!("GET /orgs/{organization}/teams/{slug}");
+    if let Some(answer) = as_installation(&world, asked, &headers).await {
+        return answer;
+    }
+    let world = world.lock().unwrap();
+    let found = world
         .teams
         .iter()
         .find(|team| team.organization.eq_ignore_ascii_case(&organization) && team.slug == slug);
-    match (person, team) {
-        (Some((id, _)), Some(team)) if team.members.contains(id) => {
+    match found {
+        Some(team) => json_answer(StatusCode::OK, team_json(&world, team)),
+        None => not_found(),
+    }
+}
+
+/// The team of an organisation, both by GitHub's ids, which never change.
+fn by_id(world: &World, organization: u64, team: u64) -> Option<&Team> {
+    let login = &world
+        .organizations
+        .iter()
+        .find(|found| found.id == organization)?
+        .login;
+    let mut teams = world.teams.iter();
+    teams.find(|found| found.id == team && found.organization.eq_ignore_ascii_case(login))
+}
+
+/// A team by its organisation's id and its own.
+async fn team_by_id(
+    State(world): State<Arc<Mutex<World>>>,
+    Path((organization, id)): Path<(u64, u64)>,
+    headers: HeaderMap,
+) -> Response {
+    let asked = format!("GET /organizations/{organization}/team/{id}");
+    if let Some(answer) = as_installation(&world, asked, &headers).await {
+        return answer;
+    }
+    let world = world.lock().unwrap();
+    match by_id(&world, organization, id) {
+        Some(team) => json_answer(StatusCode::OK, team_json(&world, team)),
+        None => not_found(),
+    }
+}
+
+/// Whether a person is a member of a team, the team by its organisation's id and its own.
+async fn membership_by_id(
+    State(world): State<Arc<Mutex<World>>>,
+    Path((organization, id, login)): Path<(u64, u64, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let asked = format!("GET /organizations/{organization}/team/{id}/memberships/{login}");
+    if let Some(answer) = as_installation(&world, asked, &headers).await {
+        return answer;
+    }
+    let world = world.lock().unwrap();
+    let person = world.people.iter().find(|(_, name)| **name == login);
+    match (person, by_id(&world, organization, id)) {
+        (Some((person, _)), Some(team)) if team.members.contains(person) => {
+            json_answer(StatusCode::OK, json!({"state": "active", "role": "member"}))
+        }
+        _ => not_found(),
+    }
+}
+
+/// Whether a person is a member of an organisation, by its id.
+async fn organization_membership(
+    State(world): State<Arc<Mutex<World>>>,
+    Path((organization, login)): Path<(u64, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let asked = format!("GET /organizations/{organization}/memberships/{login}");
+    if let Some(answer) = as_installation(&world, asked, &headers).await {
+        return answer;
+    }
+    let world = world.lock().unwrap();
+    let person = world.people.iter().find(|(_, name)| **name == login);
+    let found = world
+        .organizations
+        .iter()
+        .find(|found| found.id == organization);
+    match (person, found) {
+        (Some((person, _)), Some(found)) if found.members.contains(person) => {
             json_answer(StatusCode::OK, json!({"state": "active", "role": "member"}))
         }
         _ => not_found(),
