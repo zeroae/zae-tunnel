@@ -889,6 +889,30 @@ async fn a_client_of_release_0_1_1_takes_the_sign_in_the_command_line_keeps() {
     assert_eq!(deployment.state().token_requests.len(), renewals + 2);
 }
 
+/// The Rust example takes the sign-in that the command line keeps, and renews with it at an
+/// issuer outside the deployment, where the broker names no client id and the command
+/// line signed in as its own client document: the issuer renews for that client alone,
+/// so the example names the same document (spec #360, decision 56).
+#[tokio::test]
+async fn the_rust_example_renews_the_sign_in_the_command_line_keeps_at_an_outside_issuer() {
+    let (deployment, home) = signed_in_outside().await;
+    let example = zae_tunnel_rust_example::kept_sign_in(&deployment.url, home.path()).unwrap();
+
+    let renewals = deployment.state().token_requests.len();
+    // A machine keeps no access token (decision 54), so the first one is a renewal.
+    let renewed = example.access_token().await.unwrap();
+
+    let state = deployment.state();
+    println!("the token requests: {:?}", state.token_requests);
+    let [renewal] = &state.token_requests[renewals..] else {
+        panic!("not one renewal in {:?}", state.token_requests);
+    };
+    assert_eq!(renewal["grant_type"], "refresh_token");
+    assert_eq!(renewal["client_id"], COMMAND_LINE_CLIENT_DOCUMENT);
+    let given = state.access_tokens.last().unwrap();
+    assert_eq!(renewed.secret(), given);
+}
+
 /// Signed in at an issuer outside the deployment, by `auth login`.
 async fn signed_in_outside() -> (Deployment, TempDir) {
     let deployment = outside().await;

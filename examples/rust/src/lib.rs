@@ -23,7 +23,7 @@ mod subset;
 mod tap;
 mod transfer;
 
-use std::{fmt, io};
+use std::{fmt, io, path::Path};
 
 pub use asleep::{Asleep, asleep};
 pub use cut::{Cut, cut};
@@ -37,7 +37,7 @@ pub use subset::{Subset, subset};
 use tap::Tap;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, split};
 pub use transfer::{Transferred, transfer};
-use zae_tunnel_client::{AccessToken, Client, Error};
+use zae_tunnel_client::{AccessToken, COMMAND_LINE_CLIENT_DOCUMENT, Client, Error, SignIn};
 
 /// How many lines the known payload has.
 const LINES: usize = 2000;
@@ -125,6 +125,15 @@ where
         true => Ok(()),
         false => Err(Error::SessionLost("the app sent something else".into())),
     }
+}
+
+/// The sign-in that the command line keeps in `folder`, its configuration folder. Where
+/// the broker names no client id, the command line signed in as its own client document,
+/// and an issuer renews a sign-in for the client it was made for alone: so the example
+/// names that document too (spec #360, decision 56).
+pub fn kept_sign_in(broker: &str, folder: &Path) -> Result<SignIn, Error> {
+    let sign_ins = folder.join("sign-in");
+    SignIn::with_client_document(broker, sign_ins, COMMAND_LINE_CLIENT_DOCUMENT)
 }
 
 /// The error of the client's inside a stream's, where there is one.

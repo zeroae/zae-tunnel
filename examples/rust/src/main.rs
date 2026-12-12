@@ -58,7 +58,7 @@ use std::{env, num::NonZeroU64, path::PathBuf, pin::Pin, process::ExitCode, time
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 use zae_tunnel_client::{AccessToken, Error, SignIn};
 use zae_tunnel_rust_example::{
-    Listening, Started, expired, held, hold, lost, show, streams, transfer, unknown,
+    Listening, Started, expired, held, hold, kept_sign_in, lost, show, streams, transfer, unknown,
 };
 
 const USAGE: &str = "\
@@ -373,5 +373,5 @@ fn sign_in(broker: &str) -> Result<SignIn, Error> {
             .unwrap_or_default()
             .join("zae-tunnel"),
     };
-    SignIn::new(broker, folder.join("sign-in"))
+    kept_sign_in(broker, &folder)
 }
