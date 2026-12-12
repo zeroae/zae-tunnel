@@ -13,7 +13,7 @@ Each prints as its name, a colon and its reason, and a command that fails prints
 
 ## `sign-in needed`
 
-Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, the issuer refused a renewal, which the reason gives in the issuer's own words, or the broker does not take the access token. A person runs `zae-tunnel auth login` with the broker, and an app signs its person in again. Where the broker does not take the access token that a new sign-in gives either, the reason has a line for the broker's operator, and the client asks for no other. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in `zae-tunnel agent status`, and opens it again at its first look after a sign-in.
+Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, the issuer refused a renewal, as where it no longer admits the person, which the reason gives in the issuer's own words, or the broker does not take the access token. A person runs `zae-tunnel auth login` with the broker, and an app signs its person in again. Where the broker does not take the access token that a new sign-in gives either, the reason has a line for the broker's operator, and the client asks for no other. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in `zae-tunnel agent status`, and opens it again at its first look after a sign-in.
 
 ## `broker unreachable`
 

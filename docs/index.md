@@ -10,7 +10,7 @@ Every session is encrypted between the client and the device's agent, so AWS's s
 
 The solid lines carry a tunnel's traffic. A client, which is the command line, a program or a page in a browser, sends its streams to AWS's session service, which carries them to the device's agent; the streams are encrypted between the client and the agent, and the agent passes each on, in plain, to a service that listens on the device's `127.0.0.1`. The device opens no port: its agent reaches out to the session service.
 
-The dashed lines carry sign-in and grants. The client signs a person in with the broker's sign-in, and asks the broker's HTTP API for a session. The broker's Lambda starts the session with AWS's session service, and answers with the tunnel's key and a grant for the session, which the agent checks before it passes a stream on. The agent reports the tunnel's key to the broker once the device is online.
+The dashed lines carry sign-in and grants. The client signs a person in at the broker's issuer, which each deployment chooses ([Choose who signs in](sign-in.md)), and asks the broker's HTTP API for a session. The broker's Lambda starts the session with AWS's session service, and answers with the tunnel's key and a grant for the session, which the agent checks before it passes a stream on. The agent reports the tunnel's key to the broker once the device is online.
 
 ## Where to start
 
@@ -20,6 +20,7 @@ The dashed lines carry sign-in and grants. The client signs a person in with the
 | Work with tunnels day to day, at either end       | [Use the command line](command-line.md)             |
 | Reach a tunnel from code or a page                | [Write a client](client.md)                         |
 | Run a deployment                                  | [Self-host and operate](operate.md)                 |
+| Decide who may sign in, and what that promises    | [Choose who signs in](sign-in.md)                   |
 | Decide whether to trust it                        | [Architecture and trust](architecture.md)           |
 | Look up a command or an option                    | [Reference: commands](reference/cli.md)             |
 | Look up a setting of the construct                | [Reference: construct](reference/construct.md)      |

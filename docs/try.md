@@ -105,7 +105,7 @@ That URL is the one value you give the program. The steps below call it `<the br
 
 ## 2. Sign in
 
-Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of `us-east-1`:
+This walk's deployment signs people in with the construct's own pool, which is what a deployment with nothing set has; [Choose who signs in](sign-in.md) has the other choices. Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of `us-east-1`:
 
 ```sh
 aws cognito-idp list-user-pools --region us-east-1 --max-results 60 --query "UserPools[?Name=='zae-tunnel-try'].Id" --output text

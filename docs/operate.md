@@ -2,6 +2,8 @@
 
 A deployment of zae-tunnel is one broker, with everything it runs on, in your own AWS account and region. This page is for whoever runs one: what lands in the account, what it costs, what the account and the devices must provide, and how to update and remove it. [Reference: construct](reference/construct.md) has every setting with its default and its limits, and how to install the construct.
 
+A deployment with nothing set signs its people in with the construct's own pool, a Cognito user pool that the construct makes. This page's sentences about the user pool, about Cognito and about a sign-in's life are the construct's own pool's. [Choose who signs in](sign-in.md) has the other choices of an issuer, and what holds under each.
+
 ## The construct and the deployment's id
 
 A deployment is made by `Broker`, the CDK construct of `@zeroae/zae-tunnel-cdk`, in a CDK app of your own. It works with no settings, on AWS's own addresses:
@@ -30,7 +32,7 @@ The construct's id, `home` above, in lower case, is the **deployment's id**. It 
 
 ![One deployment, zae-tunnel-<id>, in your AWS account: a user pool that signs people in, an HTTP API with the broker's Lambda behind it, a table, a signing key, the broker's role, which the Lambda runs as, the node role, which a device runs as, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions only with the session document. A device's agent reports its tunnel to the HTTP API and opens its channels with AWS's session service.](assets/diagrams/deployment.svg#gh-light-mode-only)![One deployment, zae-tunnel-<id>, in your AWS account: a user pool that signs people in, an HTTP API with the broker's Lambda behind it, a table, a signing key, the broker's role, which the Lambda runs as, the node role, which a device runs as, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions only with the session document. A device's agent reports its tunnel to the HTTP API and opens its channels with AWS's session service.](assets/diagrams/deployment-dark.svg#gh-dark-mode-only)
 
-- **The user pool**, a Cognito user pool on the Essentials plan, signs people in, with its sign-in address on managed login in Cognito's own look and a public app client. Nobody signs up: you add each person yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user --user-pool-id <the pool's id> --username <their email address>`.
+- **The user pool**, where the deployment's issuer is the construct's own pool, as it is with nothing set: a Cognito user pool on the Essentials plan signs people in, with its sign-in address on managed login in Cognito's own look and a public app client. Nobody signs up: you add each person yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user --user-pool-id <the pool's id> --username <their email address>`. A deployment whose [`issuer`](reference/construct.md#issuer) is outside it has no user pool.
 - **The HTTP API**, in API Gateway, checks that a caller's token is for one of the broker's own addresses, and passes the call to **the broker's Lambda**, `zae-tunnel-<id>-broker`. Its logs are kept for a month.
 - **The table**, in DynamoDB and billed by request, holds the tunnels, the sessions the broker started, and the counts of its caps.
 - **The signing key**, in KMS, signs the grants that a device's agent checks before it passes a stream on.
@@ -42,7 +44,7 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 
 ## Domain names
 
-With no domain name, the broker answers at AWS's own address, as `https://abcde12345.execute-api.us-east-1.amazonaws.com`, and a tunnel's full name begins with that host. A domain name of your own gives tunnels short full names, as `tunnel.example.com/desk`. [`domains`](reference/construct.md#domains) takes up to 9 names, each with its certificate in the broker's region. The construct makes neither the certificates nor the DNS records: its property `domainNames` has each name in API Gateway, in the order of `domains`, to point a record at, as in a Route 53 alias record. The first name is in the broker's URL. AWS's own address stays open too, so a name added later strands nobody who was given that one; a name that is removed takes the tokens for it with it. Sign-in stays on Cognito's own address.
+With no domain name, the broker answers at AWS's own address, as `https://abcde12345.execute-api.us-east-1.amazonaws.com`, and a tunnel's full name begins with that host. A domain name of your own gives tunnels short full names, as `tunnel.example.com/desk`. [`domains`](reference/construct.md#domains) takes up to 9 names, each with its certificate in the broker's region. The construct makes neither the certificates nor the DNS records: its property `domainNames` has each name in API Gateway, in the order of `domains`, to point a record at, as in a Route 53 alias record. The first name is in the broker's URL. AWS's own address stays open too, so a name added later strands nobody who was given that one; a name that is removed takes the tokens for it with it. At the construct's own pool, sign-in stays on Cognito's own address.
 
 ```ts title="examples/cdk/domains.ts"
 const broker = new Broker(stack, "home", {
@@ -80,15 +82,17 @@ Every setting is optional. A setting outside its limits stops the construct, wit
 
 **The caps on sessions** are what keeps your bill in bounds, since each session that starts is paid for. An owner has at most `liveSessionLimit` live sessions, 10 by default, and starts at most `sessionStartLimit` in a day, 200 by default; the deployment starts at most `deploymentSessionStartLimit` in a day, of all its owners, 1000 by default. Past any of them the broker refuses with `cap_reached` before AWS is asked, and says when to ask again. A client process uses one session for each tunnel it reaches, and resumes it after a drop, which starts nothing and is free.
 
-**A grant** lives for `grantLife`, an hour by default, and a client that has a stream open gets a fresh one in time. A person who loses access, because you removed them from the user pool, moves nothing over what is open for longer than that. Ending a removed person's sessions at once is not there yet ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
+**A grant** lives for `grantLife`, an hour by default, and a client that has a stream open gets a fresh one in time. A person you remove at your sign-in provider gets no new token, and moves nothing over what is open for longer than an access token's life and a grant's: [Choose who signs in](sign-in.md#how-long-a-removed-person-keeps-access) has the sum, and where each issuer sets the first of the two. Ending a removed person's sessions at once is not there yet ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
 
 ## How long a sign-in lasts
 
-The own pool's [`signInLife`](reference/construct.md#brokerissuerownpool), given to `BrokerIssuer.ownPool`, is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
+At the construct's own pool, [`signInLife`](reference/construct.md#brokerissuerownpool), given to `BrokerIssuer.ownPool`, is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
 
 It is also how long a listener that a person saved on a machine keeps working with nobody there: the machine's agent opens the listener's sessions with that person's sign-in, and when it runs out the listener stops until they sign in again on that machine. A device's own tunnels do not stop, since a device holds a key of its own and needs no sign-in.
 
 A shorter life ends a lost laptop's access sooner, and asks everyone to sign in more often; a longer one keeps saved listeners working longer unattended.
+
+At an issuer outside the deployment, a sign-in's life is that issuer's own setting, and the same holds of a saved listener there. How long a person you removed keeps access is another matter, and shorter: [Choose who signs in](sign-in.md#how-long-a-removed-person-keeps-access).
 
 ## What a page's origin needs
 
@@ -110,7 +114,7 @@ new Broker(stack, "home", {
 
 ### A page's own sign-in
 
-`PageSignIn`, of the npm package, does what follows for a page ([Write a client](client.md#sign-in)). A page that signs its person in by itself asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL ([Reference: construct](reference/construct.md#what-the-broker-answers)), and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience.
+At the construct's own pool, `PageSignIn`, of the npm package, does what follows for a page ([Write a client](client.md#sign-in)). A page that signs its person in by itself asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL ([Reference: construct](reference/construct.md#what-the-broker-answers)), and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience.
 
 To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`, and then sends the browser to the `logout_endpoint` with `client_id` and, as `logout_uri`, one of its `pageRedirects`, exactly as it is listed (`PageSignIn` sends its own `redirect`): that ends the user pool's own sign-in in the browser, so the next sign-in there asks the person again, and the user pool sends the browser back to that address.
 
@@ -137,7 +141,7 @@ new Broker(stack, "home", {
 
 ## What it costs
 
-A deployment has one fixed cost: the signing key, about $1 a month at AWS's price for a KMS key. Everything else bills per use, at AWS's prices for each service: the user pool's active people, the HTTP API's calls, the Lambda's time, the table's requests and the logs. We have not measured those for a deployment, so this page gives no figure for them.
+A deployment has one fixed cost: the signing key, about $1 a month at AWS's price for a KMS key. Everything else bills per use, at AWS's prices for each service: the user pool's active people, the HTTP API's calls, the Lambda's time, the table's requests and the logs. We have not measured those for a deployment, so this page gives no figure for them. A deployment with an issuer of its own, as the one that admits by GitHub team, has that issuer's two keys too, about $3 a month in all while idle, which is computed from AWS's price for a key and not measured ([Reference: construct](reference/construct.md#the-issuer)).
 
 What we have measured is what a session costs, from Cost Explorer and CloudTrail in our own account, `zeroae-code`, in `us-east-1`, read on 2026-12-02 for that day, whose figures AWS marked as estimates ([#16](https://github.com/zeroae/zae-tunnel/issues/16)):
 
@@ -183,7 +187,7 @@ Spec [#51](https://github.com/zeroae/zae-tunnel/issues/51) rests on ten site ass
 
 ## Several deployments in one account
 
-One account and region can hold several deployments, each with an id of its own, such as one for a team and one to try a new release on. Each names and tags everything with its own id, and its broker's role may start sessions only to the nodes that carry its tag, only with its own session document, so neither broker can start a session to the other's tunnels. Each has its own user pool, so a person signs in to each as they would to two brokers.
+One account and region can hold several deployments, each with an id of its own, such as one for a team and one to try a new release on. Each names and tags everything with its own id, and its broker's role may start sessions only to the nodes that carry its tag, only with its own session document, so neither broker can start a session to the other's tunnels. Each has an issuer of its own, at the construct's own pool a user pool of its own, so a person signs in to each as they would to two brokers, and is an owner at each apart ([Choose who signs in](sign-in.md#one-issuer-for-each-deployment)).
 
 A deployment whose id is taken in the account and region fails to deploy. An id may be used again in another region: the region is in the names of the roles. What they share is the account's: its 3 session starts a second, and the region's list of activations. AWS lets nobody limit a role to some activations when it lists them or deletes them, so each broker's role may list and delete any of the region's activations; each broker deletes only activations with its own deployment's tag.
 
