@@ -45,8 +45,10 @@ impl Key {
         Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature)))
     }
 
-    /// The public half, as a JWK whose `kid` is the key's id.
-    async fn public(&self) -> Result<Jwk, String> {
+    /// The key itself, by its ARN, whatever name it was given, and its public half, as a
+    /// JWK whose `kid` is the key's id. An alias can be pointed at another key, and a
+    /// `kid` must name one key for good.
+    async fn public(&self) -> Result<(Key, Jwk), String> {
         let public = self.kms.get_public_key().key_id(&self.id).send().await;
         let public = public.map_err(|error| format!("{}: {error:?}", self.id))?;
         let rs256 = SigningAlgorithmSpec::RsassaPkcs1V15Sha256;
@@ -58,13 +60,15 @@ impl Key {
         let der = public.public_key.ok_or("KMS gave no public key")?;
         let key = PublicKey::from_public_key_der(der.as_ref());
         let key = key.map_err(|error| format!("{}: not an RSA key: {error}", self.id))?;
+        let arn = public.key_id.ok_or("KMS gave no key id")?;
         let part = |number: Vec<u8>| URL_SAFE_NO_PAD.encode(number);
-        Ok(Jwk::Rsa {
+        let jwk = Jwk::Rsa {
             n: part(key.n().to_be_bytes_trimmed_vartime().into_vec()),
             e: part(key.e().to_be_bytes_trimmed_vartime().into_vec()),
-            // The last piece of an ARN, or the id as it is.
-            kid: Some(self.id.rsplit('/').next().unwrap_or(&self.id).to_owned()),
-        })
+            // The last piece of the key's ARN, which is its id.
+            kid: Some(arn.rsplit('/').next().unwrap_or(&arn).to_owned()),
+        };
+        Ok((Key::new(self.kms.clone(), arn), jwk))
     }
 }
 
@@ -76,8 +80,10 @@ pub struct TokenKey {
 }
 
 impl TokenKey {
+    /// The key `key` names now: it signs with that key alone, as the `kid` it publishes
+    /// says.
     pub async fn read(key: Key) -> Result<TokenKey, String> {
-        let jwk = key.public().await?;
+        let (key, jwk) = key.public().await?;
         Ok(TokenKey { key, jwk })
     }
 }
