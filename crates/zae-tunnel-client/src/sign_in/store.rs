@@ -13,22 +13,26 @@ use zae_tunnel_native::files::Draft;
 use crate::{Error, broker::Broker};
 
 /// A sign-in as it is kept: the refresh token, where it came from, and the broker's
-/// addresses as its metadata document said them last.
+/// addresses as its metadata document said them last (spec #360, decision 51).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Kept {
     pub(super) issuer: String,
-    pub(super) token_endpoint: String,
     pub(super) client_id: String,
     pub(super) refresh_token: String,
     /// A sign-in of an earlier release has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) addresses: Vec<String>,
-    /// The members this client does not know, which only a later release adds and never
-    /// with another meaning: a renewal carries them over, and a new sign-in has none (spec
-    /// #360, decision 51).
+    /// The members this client does not read. One is [`TOKEN_ENDPOINT`]; the others only a
+    /// later release adds, never with another meaning, and a renewal carries them over.
     #[serde(flatten)]
-    pub(super) later: Map<String, Value>,
+    pub(super) unread: Map<String, Value>,
 }
+
+/// The member that holds the issuer's token endpoint, which a reader of release 0.1.x
+/// requires, so that it takes the file as a sign-in: it is written until the release that
+/// drops 0.1.x, and no client of this release reads it, since the endpoint is the
+/// issuer's own metadata's to say (spec #360, decision 51).
+pub(super) const TOKEN_ENDPOINT: &str = "token_endpoint";
 
 /// The one file of one broker.
 pub(super) struct Store {

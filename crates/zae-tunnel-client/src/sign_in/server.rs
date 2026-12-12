@@ -22,13 +22,13 @@ use rmcp::transport::auth::{
     VendorExtraTokenFields,
 };
 use serde::Deserialize;
-use serde_json::Map;
+use serde_json::{Map, Value};
 use url::{Url, form_urlencoded};
 use zae_tunnel_native::{RESOURCE, confirmed};
 
 use super::{
     discovery::{self, secure},
-    store::Kept,
+    store::{Kept, TOKEN_ENDPOINT},
     token,
     wire::Wire,
 };
@@ -374,26 +374,24 @@ impl Server {
         Ok(address)
     }
 
-    /// A refresh token of this issuer's as it is kept, with the broker's addresses as the
-    /// broker's document says them. The token endpoint is written for a 0.1.x reader of
-    /// the file, and read by no client of this release (spec #360, decision 51).
+    /// A refresh token of this issuer's as a new sign-in keeps it, with the broker's
+    /// addresses as the broker's document says them, and the token endpoint for a reader of
+    /// release 0.1.x, which no client of this release reads (spec #360, decision 51).
     pub(super) fn kept(&self, refresh_token: String) -> Kept {
+        self.renewed(Map::new(), refresh_token)
+    }
+
+    /// The same, as a renewal keeps it in place of a sign-in, with what that one holds
+    /// that this client does not read.
+    pub(super) fn renewed(&self, mut unread: Map<String, Value>, refresh_token: String) -> Kept {
+        let endpoint = self.token_endpoint.to_string();
+        unread.insert(TOKEN_ENDPOINT.to_owned(), Value::String(endpoint));
         Kept {
             issuer: self.issuer.clone(),
-            token_endpoint: self.token_endpoint.to_string(),
             client_id: self.client_id.clone(),
             refresh_token,
             addresses: self.addresses.clone(),
-            later: Map::new(),
-        }
-    }
-
-    /// The sign-in that a renewal keeps in place of `kept`, with a refresh token that may
-    /// be a new one, and with the members of `kept` that this client does not know.
-    pub(super) fn renewed(&self, kept: &Kept, refresh_token: String) -> Kept {
-        Kept {
-            later: kept.later.clone(),
-            ..self.kept(refresh_token)
+            unread,
         }
     }
 

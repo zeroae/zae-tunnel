@@ -2068,6 +2068,43 @@ async fn a_renewal_carries_over_what_it_does_not_know_and_a_new_sign_in_does_not
     assert_eq!(signed_in.get("a_member_of_a_later_release"), None);
 }
 
+/// The file holds the token endpoint, which a reader of release 0.1.x requires, and no
+/// client of this release reads it: a renewal goes to the endpoint the issuer's metadata
+/// names, and writes that one (spec #360, decision 51).
+#[tokio::test]
+async fn the_token_endpoint_is_kept_for_a_0_1_reader_and_read_by_no_client_of_this_release() {
+    for outside in [false, true] {
+        let deployment = match outside {
+            false => Deployment::start().await,
+            true => Deployment::outside().await,
+        };
+        let machine = match outside {
+            false => Machine::new(&deployment),
+            true => Machine::outside(&deployment),
+        };
+        machine.sign_in().await.unwrap();
+        deployment.state().rotates = true;
+        let endpoint = deployment.state().metadata["token_endpoint"].clone();
+        let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+        assert_eq!(kept["token_endpoint"], endpoint, "{kept}");
+
+        for written in [Value::Null, json!("https://another.example/oauth2/token")] {
+            let (file, text) = files(machine.folder.path()).pop().unwrap();
+            let mut kept: Value = serde_json::from_str(&text).unwrap();
+            merge(&mut kept, &json!({ "token_endpoint": written }));
+            std::fs::write(file, kept.to_string()).unwrap();
+            let renewals = deployment.state().token_requests.len();
+
+            let renewed = machine.another_run(&deployment).access_token().await;
+
+            renewed.unwrap_or_else(|error| panic!("{outside} {written}: {error}"));
+            assert_eq!(deployment.state().token_requests.len(), renewals + 1);
+            let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+            assert_eq!(kept["token_endpoint"], endpoint, "{kept}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_renewal_that_another_run_overtook_uses_what_that_run_kept() {
     let (deployment, machine) = signed_in().await;

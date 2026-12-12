@@ -485,7 +485,7 @@ impl Inner {
                 Ok(tokens) => {
                     let token = tokens.refresh.clone();
                     let token = token.unwrap_or_else(|| kept.refresh_token.clone());
-                    let new = server.renewed(&kept, token);
+                    let new = server.renewed(kept.unread.clone(), token);
                     // Kept before the check, which can fail when the old one no longer
                     // holds.
                     let replaced = self.replace(&kept, &new);

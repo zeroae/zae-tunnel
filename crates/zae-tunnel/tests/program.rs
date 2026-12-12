@@ -563,6 +563,26 @@ async fn whoami_shows_the_first_name_the_access_token_holds_or_its_subject() {
     }
 }
 
+/// A client of release 0.1.1, as crates.io has it, takes the sign-in that the command line
+/// keeps, and renews with it, as a Python package of 0.1.x beside a newer command line
+/// would; and the command line takes what it kept in its place (spec #360, decision 51).
+#[tokio::test]
+async fn a_client_of_release_0_1_1_takes_the_sign_in_the_command_line_keeps() {
+    let (deployment, home) = signed_in().await;
+    deployment.state().rotates = true;
+    let folder = home.path().join("sign-in");
+    let released = zae_tunnel_client_0_1::SignIn::new(&deployment.url, &folder).unwrap();
+
+    assert_eq!(released.addresses().unwrap(), [&*deployment.url]);
+    let renewals = deployment.state().token_requests.len();
+    released.access_token().await.unwrap();
+    assert_eq!(deployment.state().token_requests.len(), renewals + 1);
+
+    let whoami = run(home.path(), &["auth", "whoami"]).await;
+    assert!(whoami.succeeded, "{whoami:?}");
+    assert_eq!(deployment.state().token_requests.len(), renewals + 2);
+}
+
 #[tokio::test]
 async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
