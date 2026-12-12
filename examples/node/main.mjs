@@ -8,12 +8,13 @@
 // as many through that. Both are in one session to the tunnel. It prints what came back,
 // and exits with 1 when that is not what it sent.
 //
-// It uses the sign-in that `zae-tunnel auth login <BROKER>` keeps (sign-in.mjs). What fails
-// is printed by the name of its error, and the program exits with 1.
+// It asks the command line for each access token, as `zae-tunnel auth token <BROKER>`, of
+// the sign-in that `zae-tunnel auth login <BROKER>` made (token.mjs), so `zae-tunnel` is on
+// the PATH. What fails is printed by the name of its error, and the program exits with 1.
 import { createHash } from "node:crypto";
 import { connect as tcp } from "node:net";
 import { Client } from "@zeroae/zae-tunnel";
-import { keptSignIn } from "./sign-in.mjs";
+import { commandLineToken } from "./token.mjs";
 
 const USAGE = "usage: node main.mjs <BROKER> <TUNNEL> <SERVICE> <BYTES>";
 
@@ -59,7 +60,7 @@ async function main([broker, tunnel, service, count, ...rest]) {
     return 2;
   }
   const payload = content(bytes);
-  const client = new Client(broker, keptSignIn(broker));
+  const client = new Client(broker, commandLineToken(broker));
   try {
     const listed = (await client.tunnels()).find(({ name }) => name === tunnel);
     const services = listed?.services.map(({ name }) => name) ?? [];
