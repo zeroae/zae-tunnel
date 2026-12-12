@@ -24,6 +24,8 @@ export class Issuer {
   answersAs = undefined;
   /** What it refuses the next person with, as its `error_description`. */
   refuses = null;
+  /** The `expires_in` of its token endpoint's answers: `undefined` leaves it out. */
+  lasts = 3600;
   /** What its token endpoint answers next, in place of what it should. */
   tokenRefusals = [];
   /** Whether it answers a request for its metadata with a redirect, within its origin. */
@@ -203,7 +205,7 @@ export class Issuer {
           access_token: this.accessToken(asked.resource, asked.client_id),
           refresh_token: refresh,
           token_type: "Bearer",
-          expires_in: 3600,
+          expires_in: this.lasts,
           scope: asked.scope,
         });
       }

@@ -433,6 +433,37 @@ test("a page asks for every scope the broker lists, as the client the broker's d
   assert.equal(issuer.authorized[0].code_challenge_method, "S256");
 });
 
+test("the broker's client id comes before the page's own document, even where the issuer takes documents", async (t) => {
+  const { deployment, issuer, assigned, tab } = await ends(t);
+  deployment.resource = (broker) => {
+    const document = issuer.resource(broker);
+    document.zae_tunnel.client_id = "the-operators-registration";
+    return document;
+  };
+
+  await tab().signIn();
+
+  assert.equal(
+    new URL(assigned.pop()).searchParams.get("client_id"),
+    "the-operators-registration",
+  );
+});
+
+test("a token whose answer has no expires_in is held until its exp", async (t) => {
+  const { issuer, signedIn, tab } = await ends(t);
+  await signedIn();
+  // The issuer's answer of the renewal says nothing of how long the token lasts.
+  issuer.lasts = undefined;
+  const signIn = tab();
+
+  const token = await signIn.accessToken();
+
+  // The token's `exp` is five minutes away, more than the minute before it is renewed.
+  assert.equal(claimsOf(token).exp > Date.now() / 1000 + 240, true);
+  assert.equal(signIn.accessToken(), token);
+  assert.equal(issuer.tokenRequests.length, 2);
+});
+
 test("a page finds the issuer's metadata in MCP's order, and follows no redirect to it", async (t) => {
   const { issuer, assigned, tab } = await ends(t);
   // An issuer with no path, whose metadata is OpenID Connect's alone.
