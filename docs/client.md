@@ -101,7 +101,7 @@ import { commandLineToken } from "./token.mjs";
 const client = new Client(broker, commandLineToken(broker));
 ```
 
-**Python.** `zae_tunnel.SignIn` gives a current access token of the sign-in that `zae-tunnel auth login` keeps, renewed as it needs to be, from the folder that `ZAE_TUNNEL_CONFIG_DIR` names when it is set. A `Client` is used under `async with`, which closes it, and its session, at the end:
+**Python.** `zae_tunnel.SignIn` gives a current access token of the sign-in that `zae-tunnel auth login` keeps, renewed as it needs to be, from the folder that `ZAE_TUNNEL_CONFIG_DIR` names when it is set. It renews as the command line does: as the command line's client document, `https://zeroae.github.io/zae-tunnel/oauth/cli.json`, where the broker publishes no client id of its own. A `Client` is used under `async with`, which closes it, and its session, at the end:
 
 ```python title="examples/python/example.py"
 async def main(broker: str, tunnel: str, service: str) -> int:
