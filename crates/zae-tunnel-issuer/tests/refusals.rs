@@ -7,6 +7,7 @@ mod world;
 use reqwest::StatusCode;
 use serde_json::Value;
 use world::Running;
+use zae_tunnel_issuer::Registered;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_token_endpoint_refuses_client_credentials_and_every_other_grant_it_does_not_offer() {
@@ -154,10 +155,18 @@ async fn with_no_github_app_no_token_is_issued_for_any_client_or_resource() {
 /// The issuer always gives the library a list of the resources it may sign for, since
 /// without one the library signs a token for any address a client names. With no broker
 /// admitted yet the list is empty, and `oauth-as` 1.2.0 then refuses every resource with
-/// `invalid_target`, at the token endpoint before it looks for the client.
+/// `invalid_target`, at the token endpoint before it looks for the client. The client is
+/// listed, since the issuer refuses any other before the library sees it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_library_refuses_every_resource_while_the_issuer_admits_none() {
-    let issuer = Running::start().await;
+    let mut issuer = Running::start().await;
+    let client = Registered {
+        client_id: "a-client".to_owned(),
+        redirect_uris: vec!["http://127.0.0.1:53999/callback".to_owned()],
+    };
+    issuer
+        .configure(|settings| settings.clients.registered = vec![client])
+        .await;
     for resource in ["https://broker.example.test", &issuer.address] {
         for grant in [
             [("grant_type", "authorization_code"), ("code", "a-code")],

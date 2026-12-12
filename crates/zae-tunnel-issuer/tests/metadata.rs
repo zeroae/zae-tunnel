@@ -8,8 +8,8 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 use world::Running;
 
-/// The document the issuer serves: only what it serves (spec #360, decision 16), and
-/// nothing yet of what later tickets add.
+/// The document the issuer serves: only what it serves (spec #360, decision 16). It takes
+/// a client document and offers no registration endpoint (decisions 27 and 33).
 fn served(issuer: &str) -> Value {
     json!({
         "issuer": issuer,
@@ -24,6 +24,7 @@ fn served(issuer: &str) -> Value {
         "token_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": ["S256"],
         "authorization_response_iss_parameter_supported": true,
+        "client_id_metadata_document_supported": true,
     })
 }
 

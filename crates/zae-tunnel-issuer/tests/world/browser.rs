@@ -13,12 +13,18 @@ pub const VERIFIER: &str = "verifier-verifier-verifier-verifier-verifier";
 
 /// The authorization request a client sends a person's browser to, for `resource`.
 pub fn authorization(client: &str, resource: Option<&str>) -> String {
+    authorization_back_to(client, REDIRECT, resource)
+}
+
+/// The authorization request a client sends a person's browser to, for `resource`, to be
+/// sent back to `redirect`.
+pub fn authorization_back_to(client: &str, redirect: &str, resource: Option<&str>) -> String {
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(VERIFIER));
     let mut query = url::form_urlencoded::Serializer::new(String::new());
     query.extend_pairs([
         ("response_type", "code"),
         ("client_id", client),
-        ("redirect_uri", REDIRECT),
+        ("redirect_uri", redirect),
         ("scope", "tunnels"),
         ("state", "client-state"),
         ("code_challenge", &challenge),
@@ -117,11 +123,21 @@ impl Browser<'_> {
 
 /// The token endpoint's answer to a code.
 pub async fn exchange(issuer: &Running, code: &str) -> (StatusCode, Value) {
+    exchange_by(issuer, CLIENT, REDIRECT, code).await
+}
+
+/// The token endpoint's answer to a code `client` was sent back to `redirect` with.
+pub async fn exchange_by(
+    issuer: &Running,
+    client: &str,
+    redirect: &str,
+    code: &str,
+) -> (StatusCode, Value) {
     let form = [
         ("grant_type", "authorization_code"),
         ("code", code),
-        ("redirect_uri", REDIRECT),
-        ("client_id", CLIENT),
+        ("redirect_uri", redirect),
+        ("client_id", client),
         ("code_verifier", VERIFIER),
     ];
     let answer = issuer.post("/token", &form).await;
