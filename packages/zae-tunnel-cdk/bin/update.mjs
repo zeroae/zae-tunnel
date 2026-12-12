@@ -13,8 +13,9 @@
 // was made from, where a resource first marked by this update is: a release 0.1.x broker's
 // API has no mark (test/release-0.1.template.json). Such a resource that the update removes
 // is known by a marked one of its type and name in the new template. A change set is read
-// by AWS's reference for DescribeChangeSet: a change of a resource that is `Remove`,
-// or `Modify` with `Replacement` `True` or `Conditional`, would end the resource that is.
+// by AWS's reference for DescribeChangeSet, as CloudFormation answered it on a live run
+// (test/recorded/change-sets.json): a change of a resource that is `Remove`, or `Modify`
+// with `Replacement` `True` or `Conditional`, would end the resource that is.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,7 +132,10 @@ for (let next; ; ) {
 
 // A change set that lists no resource may still change the stack's outputs: only one that
 // CloudFormation failed for having no change is nothing to update, by the words CDK's
-// command line reads as that (changeSetHasNoChanges, in the package aws-cdk).
+// command line reads as that (changeSetHasNoChanges, in the package aws-cdk). A change set
+// of outputs alone, and one with no change in the first of those words, are recorded
+// (`outputs` and `none` in test/recorded/change-sets.json); the second words, for a
+// template with a transform, are CDK's and were not measured.
 if (status === "FAILED") {
   aws("cloudformation", "delete-change-set", ...named);
   if (

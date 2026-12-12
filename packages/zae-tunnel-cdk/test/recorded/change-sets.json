@@ -1,0 +1,226 @@
+{
+  "recorded": "2026-12-12T22:24:56.756Z",
+  "cli": "aws-cli/2.41.0",
+  "api": "githubApi7E4A9988",
+  "answers": {
+    "replaces": {
+      "Changes": [
+        {
+          "Type": "Resource",
+          "ResourceChange": {
+            "PolicyAction": "ReplaceAndDelete",
+            "Action": "Modify",
+            "LogicalResourceId": "githubApi7E4A9988",
+            "PhysicalResourceId": "abcde12345",
+            "ResourceType": "AWS::ApiGatewayV2::Api",
+            "Replacement": "True",
+            "Scope": ["Properties"],
+            "Details": [
+              {
+                "Target": {
+                  "Attribute": "Properties",
+                  "Name": "ProtocolType",
+                  "RequiresRecreation": "Always"
+                },
+                "Evaluation": "Static",
+                "ChangeSource": "DirectModification"
+              },
+              {
+                "Target": {
+                  "Attribute": "Properties",
+                  "Name": "RouteSelectionExpression",
+                  "RequiresRecreation": "Never"
+                },
+                "Evaluation": "Static",
+                "ChangeSource": "DirectModification"
+              }
+            ]
+          }
+        }
+      ],
+      "ChangeSetName": "record-replaces",
+      "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-replaces/00000000-0000-0000-0000-000000000000",
+      "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-change-sets/00000000-0000-0000-0000-000000000000",
+      "StackName": "zae-tunnel-record-change-sets",
+      "Description": null,
+      "Parameters": null,
+      "CreationTime": "2026-12-12T22:21:58.711000+00:00",
+      "ExecutionStatus": "AVAILABLE",
+      "Status": "CREATE_COMPLETE",
+      "StatusReason": null,
+      "NotificationARNs": [],
+      "RollbackConfiguration": {},
+      "Capabilities": [],
+      "Tags": null,
+      "ParentChangeSetId": null,
+      "IncludeNestedStacks": false,
+      "RootChangeSetId": null,
+      "OnStackFailure": null,
+      "ImportExistingResources": null,
+      "StackDriftStatus": null,
+      "DeploymentMode": null,
+      "DeploymentConfig": {
+        "Mode": "STANDARD",
+        "DisableRollback": false
+      }
+    },
+    "keeps": {
+      "Changes": [
+        {
+          "Type": "Resource",
+          "ResourceChange": {
+            "Action": "Modify",
+            "LogicalResourceId": "githubApi7E4A9988",
+            "PhysicalResourceId": "abcde12345",
+            "ResourceType": "AWS::ApiGatewayV2::Api",
+            "Replacement": "False",
+            "Scope": ["Properties"],
+            "Details": [
+              {
+                "Target": {
+                  "Attribute": "Properties",
+                  "Name": "Description",
+                  "RequiresRecreation": "Never"
+                },
+                "Evaluation": "Static",
+                "ChangeSource": "DirectModification"
+              }
+            ]
+          }
+        }
+      ],
+      "ChangeSetName": "record-keeps",
+      "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps/00000000-0000-0000-0000-000000000000",
+      "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-change-sets/00000000-0000-0000-0000-000000000000",
+      "StackName": "zae-tunnel-record-change-sets",
+      "Description": null,
+      "Parameters": null,
+      "CreationTime": "2026-12-12T22:22:33.749000+00:00",
+      "ExecutionStatus": "AVAILABLE",
+      "Status": "CREATE_COMPLETE",
+      "StatusReason": null,
+      "NotificationARNs": [],
+      "RollbackConfiguration": {},
+      "Capabilities": [],
+      "Tags": null,
+      "ParentChangeSetId": null,
+      "IncludeNestedStacks": false,
+      "RootChangeSetId": null,
+      "OnStackFailure": null,
+      "ImportExistingResources": null,
+      "StackDriftStatus": null,
+      "DeploymentMode": null,
+      "DeploymentConfig": {
+        "Mode": "STANDARD",
+        "DisableRollback": false
+      }
+    },
+    "removes": {
+      "Changes": [
+        {
+          "Type": "Resource",
+          "ResourceChange": {
+            "PolicyAction": "Delete",
+            "Action": "Remove",
+            "LogicalResourceId": "githubApi7E4A9988",
+            "PhysicalResourceId": "abcde12345",
+            "ResourceType": "AWS::ApiGatewayV2::Api",
+            "Scope": [],
+            "Details": []
+          }
+        },
+        {
+          "Type": "Resource",
+          "ResourceChange": {
+            "Action": "Add",
+            "LogicalResourceId": "movedApi1234ABCD",
+            "ResourceType": "AWS::ApiGatewayV2::Api",
+            "Scope": [],
+            "Details": []
+          }
+        }
+      ],
+      "ChangeSetName": "record-removes",
+      "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-removes/00000000-0000-0000-0000-000000000000",
+      "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-change-sets/00000000-0000-0000-0000-000000000000",
+      "StackName": "zae-tunnel-record-change-sets",
+      "Description": null,
+      "Parameters": null,
+      "CreationTime": "2026-12-12T22:23:07.863000+00:00",
+      "ExecutionStatus": "AVAILABLE",
+      "Status": "CREATE_COMPLETE",
+      "StatusReason": null,
+      "NotificationARNs": [],
+      "RollbackConfiguration": {},
+      "Capabilities": [],
+      "Tags": null,
+      "ParentChangeSetId": null,
+      "IncludeNestedStacks": false,
+      "RootChangeSetId": null,
+      "OnStackFailure": null,
+      "ImportExistingResources": null,
+      "StackDriftStatus": null,
+      "DeploymentMode": null,
+      "DeploymentConfig": {
+        "Mode": "STANDARD",
+        "DisableRollback": false
+      }
+    },
+    "outputs": {
+      "Changes": [],
+      "ChangeSetName": "record-outputs",
+      "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-outputs/00000000-0000-0000-0000-000000000000",
+      "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-change-sets/00000000-0000-0000-0000-000000000000",
+      "StackName": "zae-tunnel-record-change-sets",
+      "Description": null,
+      "Parameters": null,
+      "CreationTime": "2026-12-12T22:23:45.631000+00:00",
+      "ExecutionStatus": "AVAILABLE",
+      "Status": "CREATE_COMPLETE",
+      "StatusReason": null,
+      "NotificationARNs": [],
+      "RollbackConfiguration": {},
+      "Capabilities": [],
+      "Tags": null,
+      "ParentChangeSetId": null,
+      "IncludeNestedStacks": false,
+      "RootChangeSetId": null,
+      "OnStackFailure": null,
+      "ImportExistingResources": null,
+      "StackDriftStatus": null,
+      "DeploymentMode": null,
+      "DeploymentConfig": {
+        "Mode": "STANDARD",
+        "DisableRollback": false
+      }
+    },
+    "none": {
+      "Changes": [],
+      "ChangeSetName": "record-none",
+      "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-none/00000000-0000-0000-0000-000000000000",
+      "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-change-sets/00000000-0000-0000-0000-000000000000",
+      "StackName": "zae-tunnel-record-change-sets",
+      "Description": null,
+      "Parameters": null,
+      "CreationTime": "2026-12-12T22:24:22.847000+00:00",
+      "ExecutionStatus": "UNAVAILABLE",
+      "Status": "FAILED",
+      "StatusReason": "The submitted information didn't contain changes. Submit different information to create a change set.",
+      "NotificationARNs": [],
+      "RollbackConfiguration": {},
+      "Capabilities": [],
+      "Tags": null,
+      "ParentChangeSetId": null,
+      "IncludeNestedStacks": false,
+      "RootChangeSetId": null,
+      "OnStackFailure": null,
+      "ImportExistingResources": null,
+      "StackDriftStatus": null,
+      "DeploymentMode": null,
+      "DeploymentConfig": {
+        "Mode": "STANDARD",
+        "DisableRollback": false
+      }
+    }
+  }
+}
