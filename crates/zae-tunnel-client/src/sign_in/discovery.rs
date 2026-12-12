@@ -70,13 +70,8 @@ struct Old {
     post_logout_redirect_uris: Vec<String>,
     #[serde(default)]
     addresses: Vec<String>,
-    authorization_server: OldServer,
-}
-
-#[derive(Deserialize)]
-#[serde(expecting = "authorization_server to name its issuer")]
-struct OldServer {
-    issuer: String,
+    /// Of which the issuer alone is read.
+    authorization_server: Value,
 }
 
 /// Reads what the broker says: RFC 9728's document, where the broker serves one, and
@@ -152,7 +147,7 @@ async fn old(http: &Http, broker: &Broker) -> Result<Says, Error> {
         scope,
         post_logout_redirect_uris,
         addresses: listed,
-        authorization_server: OldServer { issuer },
+        authorization_server,
     } = serde_json::from_slice(&document)
         .map_err(|error| wrong(words(&error.to_string(), None)))?;
     for (name, value) in [("client_id", &client_id), ("scope", &scope)] {
@@ -160,13 +155,14 @@ async fn old(http: &Http, broker: &Broker) -> Result<Says, Error> {
             return Err(wrong(format!("{name} is not one word")));
         }
     }
-    if !issuer_url(broker, &issuer) {
+    let issuer = authorization_server["issuer"].as_str().unwrap_or_default();
+    if !issuer_url(broker, issuer) {
         return Err(wrong(
             "authorization_server.issuer is not an https URL of an issuer".into(),
         ));
     }
     Ok(Says {
-        issuer,
+        issuer: issuer.to_owned(),
         client_id: Some(client_id),
         scopes: vec![scope],
         addresses: addresses(broker, &listed, &wrong)?,

@@ -533,7 +533,9 @@ async fn an_issuer_that_is_no_url_of_an_issuer_is_a_broker_unreachable() {
             matches!(error, Error::BrokerUnreachable(_)),
             "{change} {error}"
         );
-        assert!(error.to_string().contains("issuer"), "{change} {error}");
+        // Refused by what the document says, before any issuer is asked.
+        let named = "zae-tunnel: authorization_server";
+        assert!(error.to_string().contains(named), "{change} {error}");
         assert_eq!(deployment.state().asked, [RESOURCE, DOCUMENT]);
     }
 }
