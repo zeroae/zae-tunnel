@@ -24,4 +24,4 @@ cd packages/zae-tunnel-cdk
 node test/recorded/record.mjs --profile <profile>
 ```
 
-Then change this README's date and version, and run `pnpm --filter @zeroae/zae-tunnel-cdk test`.
+It stops with nothing written where a change set did not come back as its case expects. Then run `pnpm format`, which lays the file out as the repository's lint expects, change this README's date and version, and run `pnpm --filter @zeroae/zae-tunnel-cdk test`.

@@ -132,8 +132,10 @@ for (let next; ; ) {
 
 // A change set that lists no resource may still change the stack's outputs: only one that
 // CloudFormation failed for having no change is nothing to update, by the words CDK's
-// command line reads as that (changeSetHasNoChanges, in the package aws-cdk). Both answers
-// are recorded (`outputs` and `none` in test/recorded/change-sets.json).
+// command line reads as that (changeSetHasNoChanges, in the package aws-cdk). A change set
+// of outputs alone, and one with no change in the first of those words, are recorded
+// (`outputs` and `none` in test/recorded/change-sets.json); the second words, for a
+// template with a transform, are CDK's and were not measured.
 if (status === "FAILED") {
   aws("cloudformation", "delete-change-set", ...named);
   if (

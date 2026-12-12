@@ -343,13 +343,25 @@ test("an update that keeps the issuer's API applies the change set it read", (t)
 
   const changeSet = recorded("keeps");
   assert.equal(changeSet.Changes[0].ResourceChange.LogicalResourceId, api);
-  // A replacement beside it, of the issuer's Lambda, which owns no URL.
+  // Beside it, a replacement of the issuer's Lambda, which owns no URL, and the recorded
+  // addition of an API, which ends nothing though the new template marks it, as it marks a
+  // second issuer's.
+  const synthesized = structuredClone(template);
+  synthesized.Resources.movedApi1234ABCD = structuredClone(
+    template.Resources[api],
+  );
+  synthesized.Resources.movedApi1234ABCD.Properties.Name = "a-second-issuer";
   changeSet.Changes.push(
     ...recorded("replaces", { as: lambda, template }).Changes,
+    ...recorded("removes").Changes.filter(
+      ({ ResourceChange }) => ResourceChange.Action === "Add",
+    ),
   );
+  assert.equal(changeSet.Changes.length, 3);
 
   const ran = update(t, {
     template,
+    synthesized,
     args: ["-c", "team=tunnel-people", "--profile", "operator"],
     changeSet,
   });

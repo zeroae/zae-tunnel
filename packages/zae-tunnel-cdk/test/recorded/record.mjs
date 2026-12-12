@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Records what CloudFormation answers to DescribeChangeSet for the change sets that
 // `zae-tunnel-cdk-update` reads (bin/update.mjs), on a stack of its own, and writes them,
-// sanitised, to change-sets.json beside this file. README.md beside it says what ran and
+// sanitised, to change-sets.json beside this file, or to the file `--out` names. README.md beside it says what ran and
 // when. It writes to AWS: it creates the stack, makes a change set of each case and never
 // executes one, and deletes the stack again. Run it from the package's folder, built:
 //
-//   node test/recorded/record.mjs --profile <profile> [--stack <name>]
+//   node test/recorded/record.mjs --profile <profile> [--stack <name>] [--out <file>]
+//
+// A case whose change set CloudFormation did not answer as the case expects stops it, with
+// nothing written, so a recording never holds an answer for the wrong case.
 //
 // The stack holds the issuer's API as the construct makes it, under its logical id and with
 // its mark, and one output, so a recorded change names the resource the tests give it. It
@@ -22,13 +25,19 @@ const { values } = parseArgs({
   options: {
     profile: { type: "string" },
     stack: { type: "string", default: "zae-tunnel-record-change-sets" },
+    out: {
+      type: "string",
+      default: join(import.meta.dirname, "change-sets.json"),
+    },
   },
 });
 if (!values.profile) {
-  console.error("usage: record.mjs --profile <profile> [--stack <name>]");
+  console.error(
+    "usage: record.mjs --profile <profile> [--stack <name>] [--out <file>]",
+  );
   process.exit(2);
 }
-const { profile, stack } = values;
+const { profile, stack, out } = values;
 const region = "us-east-1";
 
 /** What AWS's command line answers, parsed, or nothing where it answers nothing. */
@@ -78,31 +87,40 @@ const withApi = (properties) => ({
   },
 });
 
-// Each case: the template a change set is made from, against the stack as `base` made it.
+// Each case: the template a change set is made from, against the stack as `base` made it,
+// and the status CloudFormation is to give its change set.
+const MADE = "CREATE_COMPLETE";
 const cases = {
   // ProtocolType is the API's one property whose change replaces it (AWS's reference for
   // AWS::ApiGatewayV2::Api); a WebSocket API needs a route selection expression too.
-  replaces: withApi({
-    ProtocolType: "WEBSOCKET",
-    RouteSelectionExpression: "$request.body.action",
-  }),
-  keeps: withApi({ Description: "A change that keeps the API." }),
+  replaces: [
+    withApi({
+      ProtocolType: "WEBSOCKET",
+      RouteSelectionExpression: "$request.body.action",
+    }),
+    MADE,
+  ],
+  keeps: [withApi({ Description: "A change that keeps the API." }), MADE],
   // The API under another logical id, as a construct given another place in the app.
-  removes: {
-    ...base,
-    Resources: { movedApi1234ABCD: base.Resources[api] },
-    Outputs: {
-      Url: { Value: { "Fn::GetAtt": ["movedApi1234ABCD", "ApiEndpoint"] } },
+  removes: [
+    {
+      ...base,
+      Resources: { movedApi1234ABCD: base.Resources[api] },
+      Outputs: {
+        Url: { Value: { "Fn::GetAtt": ["movedApi1234ABCD", "ApiEndpoint"] } },
+      },
     },
-  },
-  outputs: {
-    ...base,
-    Outputs: { ...base.Outputs, Id: { Value: { Ref: api } } },
-  },
-  none: base,
+    MADE,
+  ],
+  outputs: [
+    { ...base, Outputs: { ...base.Outputs, Id: { Value: { Ref: api } } } },
+    MADE,
+  ],
+  none: [base, "FAILED"],
 };
 
 const answers = {};
+let failed;
 aws([
   "cloudformation",
   "create-stack",
@@ -119,7 +137,7 @@ try {
     "--stack-name",
     stack,
   ]);
-  for (const [name, template] of Object.entries(cases)) {
+  for (const [name, [template, expected]] of Object.entries(cases)) {
     const named = [
       "--stack-name",
       stack,
@@ -141,8 +159,18 @@ try {
     });
     answers[name] = aws(["cloudformation", "describe-change-set", ...named]);
     aws(["cloudformation", "delete-change-set", ...named]);
+    const { Status, StatusReason } = answers[name];
+    if (Status !== expected) {
+      throw new Error(
+        `CloudFormation gave the change set for ${name} ${Status}, not ${expected}: ${StatusReason}`,
+      );
+    }
   }
-} finally {
+} catch (error) {
+  failed = error;
+}
+// The stack goes whatever happened, and a failure to delete it hides no failure before it.
+try {
   aws(["cloudformation", "delete-stack", "--stack-name", stack]);
   aws([
     "cloudformation",
@@ -151,6 +179,15 @@ try {
     "--stack-name",
     stack,
   ]);
+} catch (error) {
+  if (!failed) throw error;
+  console.error(
+    `record.mjs: the stack ${stack} may still stand: ${error.message}`,
+  );
+}
+if (failed) {
+  console.error(`record.mjs: ${failed.message}; nothing was written`);
+  process.exit(1);
 }
 
 // Sanitised: the account, the API's id and each id AWS made take a placeholder.
@@ -173,7 +210,7 @@ const version = spawnSync("aws", ["--version"], { encoding: "utf8" })
   .stdout.trim()
   .split(" ")[0];
 writeFileSync(
-  join(import.meta.dirname, "change-sets.json"),
+  out,
   `${JSON.stringify(
     {
       recorded: new Date().toISOString(),
