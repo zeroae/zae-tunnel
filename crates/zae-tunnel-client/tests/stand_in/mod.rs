@@ -113,6 +113,8 @@ pub struct State {
     down: bool,
     /// Every path asked for, in order.
     pub asked: Vec<String>,
+    /// Every request to the authorization endpoint, in order.
+    pub authorizations: Vec<HashMap<String, String>>,
     /// Every request to the token endpoint, in order.
     pub token_requests: Vec<HashMap<String, String>>,
     /// Every request to the revocation endpoint, in order.
@@ -228,6 +230,7 @@ impl Deployment {
             holds_answer: false,
             down: false,
             asked: Vec::new(),
+            authorizations: Vec::new(),
             token_requests: Vec::new(),
             revocations: Vec::new(),
             logouts: Vec::new(),
@@ -520,6 +523,7 @@ impl State {
     /// The authorization endpoint, where the person has just signed in.
     fn authorize(&mut self, query: &str) -> Response {
         let asked = parameters(query);
+        self.authorizations.push(asked.clone());
         let given = |name: &str| asked.get(name).map(String::as_str).unwrap_or_default();
         let redirect = Url::parse(given("redirect_uri")).ok();
         // What is registered is `http://127.0.0.1/callback`, with any port.

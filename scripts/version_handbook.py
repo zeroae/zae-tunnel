@@ -2,8 +2,10 @@
 # decision 24), with two changes of zae-tunnel's own: it also takes `dev`, main's
 # handbook, which every push to main replaces (ADR 0009), and it commits the addresses
 # with no version to gh-pages itself, which GitHub Pages serves, where countersign
-# writes them into an artifact that it hands to Pages (#273). The archive's job runs
-# it on a checkout of the release or of main: .github/workflows/handbook.yml.
+# writes them into an artifact that it hands to Pages (#273). A third is of #360,
+# decision 56: it commits the files of site-root/ at the branch's root, at addresses
+# that no version of the handbook changes. The archive's job runs it on a checkout of
+# the release or of main: .github/workflows/handbook.yml.
 """Add one release, or main's handbook as dev, to mike's local gh-pages branch."""
 import argparse
 import html
@@ -18,6 +20,11 @@ from packaging.version import Version
 
 # The name main's handbook is archived under, which no release takes.
 DEV = "dev"
+
+# The files that the site serves at its root, whichever versions it holds, each at its
+# path in this folder: the command line's client document, whose address is the
+# command line's client id (#360, decision 56).
+ROOT_FILES = Path(__file__).resolve().parent.parent / "site-root"
 
 
 def run(*command):
@@ -61,7 +68,9 @@ def redirect_unversioned(default):
     of gh-pages, committed beside mike's own; each run writes them again, so a page
     that the default version no longer has loses its address. Every address is a
     folder at the branch's root, so a file there, mike's own or one such as the CNAME
-    that Pages commits for a custom domain, is kept."""
+    that Pages commits for a custom domain, is kept. The files of ROOT_FILES are
+    written last, each run, since a folder of theirs is no version's and goes with the
+    stale addresses."""
     published = json.loads(subprocess.check_output(["mike", "list", "--json"]))
     keep = {name for item in published for name in [item["version"], *item["aliases"]]}
     with tempfile.TemporaryDirectory(prefix="gh-pages-") as folder:
@@ -84,6 +93,7 @@ def redirect_unversioned(default):
                     f'<meta http-equiv="refresh" content="0;url={html.escape(url, quote=True)}">'
                     f'<a href="{html.escape(url, quote=True)}">Open the current handbook</a>\n'
                 )
+            shutil.copytree(ROOT_FILES, site, dirs_exist_ok=True)
             run("git", "-C", str(site), "add", "--all")
             staged = subprocess.run(["git", "-C", str(site), "diff", "--cached", "--quiet"])
             if staged.returncode != 0:
