@@ -43,7 +43,7 @@ use lambda_http::{Body, Response, http::HeaderValue};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
-use zae_tunnel_broker::{Broker, Settings};
+use zae_tunnel_broker::{Broker, Issuer, OutsideIssuer, Settings};
 use zae_tunnel_types::{RegistrationCode, SessionRecord, TunnelRecord};
 
 use crate::{
@@ -195,6 +195,9 @@ pub struct Deployment {
     pub ssm: aws_sdk_ssm::Client,
     pub kms: aws_sdk_kms::Client,
     pub settings: Settings,
+    /// The issuer outside the deployment that the broker takes, where it is not the
+    /// deployment's own pool.
+    outside: Option<OutsideIssuer>,
     config: SdkConfig,
     emulator: Arc<Emulator>,
 }
@@ -218,6 +221,7 @@ impl Deployment {
             node_role: node_role.clone(),
             node_identity: node_identity(&node_role),
             lowest_agent_version: "0.1.0".into(),
+            lowest_client_version: None,
             code_life: crate::LIFE,
             code_limit: NonZeroU32::new(10).unwrap(),
             grant_key: create_grant_key(&kms).await,
@@ -229,8 +233,9 @@ impl Deployment {
             deployment_start_limit: NonZeroU32::new(1000).unwrap(),
         };
         Deployment {
-            broker: broker(&config, settings.clone()),
+            broker: broker(&config, settings.clone(), None),
             settings,
+            outside: None,
             ssm,
             kms,
             config,
@@ -244,10 +249,31 @@ impl Deployment {
         }
     }
 
+    /// The broker as it is deployed now.
+    fn deployed(&self) -> Broker {
+        broker(&self.config, self.settings.clone(), self.outside.clone())
+    }
+
+    /// Deploys the broker again at an issuer outside the deployment, with the same table.
+    pub fn at(&mut self, issuer: OutsideIssuer) {
+        self.outside = Some(issuer);
+        self.broker = self.deployed();
+    }
+
+    /// Every item of an owner's, as the broker names the owner.
+    pub async fn items(&self, owner: &str) -> Vec<HashMap<String, AttributeValue>> {
+        let partition = AttributeValue::S(format!("owner#{owner}"));
+        let query = self.dynamodb.query().table_name(&self.table);
+        let query = query
+            .key_condition_expression("pk = :owner")
+            .expression_attribute_values(":owner", partition);
+        query.send().await.unwrap().items.unwrap_or_default()
+    }
+
     /// Deploys the broker again with another limit on an owner's codes.
     pub fn limit_codes(&mut self, limit: u32) {
         self.settings.code_limit = NonZeroU32::new(limit).unwrap();
-        self.broker = broker(&self.config, self.settings.clone());
+        self.broker = self.deployed();
     }
 
     /// Deploys the broker again with other caps on sessions: on an owner's live ones, on
@@ -256,19 +282,19 @@ impl Deployment {
         self.settings.live_limit = NonZeroU32::new(live).unwrap();
         self.settings.start_limit = NonZeroU32::new(starts).unwrap();
         self.settings.deployment_start_limit = NonZeroU32::new(deployment_starts).unwrap();
-        self.broker = broker(&self.config, self.settings.clone());
+        self.broker = self.deployed();
     }
 
     /// Deploys the broker again with another life for a code.
     pub fn codes_hold(&mut self, life: Duration) {
         self.settings.code_life = life;
-        self.broker = broker(&self.config, self.settings.clone());
+        self.broker = self.deployed();
     }
 
     /// Deploys the broker again with another life for a grant.
     pub fn grants_live(&mut self, life: Duration) {
         self.settings.grant_life = life;
-        self.broker = broker(&self.config, self.settings.clone());
+        self.broker = self.deployed();
     }
 
     /// Deploys the broker again with another key for grants, in front of the ones it has.
@@ -276,7 +302,7 @@ impl Deployment {
         let key = create_grant_key(&self.kms).await;
         let before = std::mem::replace(&mut self.settings.grant_key, key);
         self.settings.other_grant_keys.push(before);
-        self.broker = broker(&self.config, self.settings.clone());
+        self.broker = self.deployed();
     }
 
     /// Makes an activation that no record names, for this deployment's node role.
@@ -558,8 +584,12 @@ impl From<Response<Body>> for Answer {
     }
 }
 
-fn broker(config: &SdkConfig, settings: Settings) -> Broker {
-    Broker::new(sign_in(), "the-build".into(), config, settings)
+fn broker(config: &SdkConfig, settings: Settings, outside: Option<OutsideIssuer>) -> Broker {
+    let issuer = match outside {
+        Some(outside) => Issuer::at(outside).unwrap(),
+        None => sign_in().into(),
+    };
+    Broker::new(issuer, "the-build".into(), config, settings)
 }
 
 /// The table as the construct makes it.

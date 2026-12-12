@@ -6,7 +6,7 @@ resolver = "3"
 # inherits each with `<key>.workspace = true`; .pnpmfile.cjs stamps the version
 # into an npm package when it is packed.
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -25,13 +25,13 @@ publish = ["crates-io"]
 # releases (#257, decision 5). The version is the declared one, and a test holds each the
 # same (scripts/repository.test.mjs).
 [workspace.dependencies]
-zae-tunnel-agent = { path = "crates/zae-tunnel-agent", version = "=0.1.1" }
-zae-tunnel-client = { path = "crates/zae-tunnel-client", version = "=0.1.1" }
-zae-tunnel-core = { path = "crates/zae-tunnel-core", version = "=0.1.1" }
-zae-tunnel-grant = { path = "crates/zae-tunnel-grant", version = "=0.1.1" }
-zae-tunnel-http = { path = "crates/zae-tunnel-http", version = "=0.1.1" }
-zae-tunnel-native = { path = "crates/zae-tunnel-native", version = "=0.1.1" }
-zae-tunnel-types = { path = "crates/zae-tunnel-types", version = "=0.1.1" }
+zae-tunnel-agent = { path = "crates/zae-tunnel-agent", version = "=0.2.0" }
+zae-tunnel-client = { path = "crates/zae-tunnel-client", version = "=0.2.0" }
+zae-tunnel-core = { path = "crates/zae-tunnel-core", version = "=0.2.0" }
+zae-tunnel-grant = { path = "crates/zae-tunnel-grant", version = "=0.2.0" }
+zae-tunnel-http = { path = "crates/zae-tunnel-http", version = "=0.2.0" }
+zae-tunnel-native = { path = "crates/zae-tunnel-native", version = "=0.2.0" }
+zae-tunnel-types = { path = "crates/zae-tunnel-types", version = "=0.2.0" }
 
 # The session's cipher, built unoptimized, moves about a megabyte a second on one core, so a
 # test that carries tens of megabytes outlasts its patience on a pull request's runners.

@@ -49,13 +49,15 @@ class Version(unittest.TestCase):
             else:
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(source, copy)
-        # The one declaration, and what requires a crate of the workspace at exactly it.
+        # The one declaration, and what requires a crate of the workspace at exactly it,
+        # both in the root manifest alone: a member's requirement at exactly the declared
+        # version is of a release crates.io has, as a test's of release 0.1.1.
         old = re.escape(declared())
-        for manifest in workspace.rglob("Cargo.toml"):
-            text = manifest.read_text()
-            text = re.sub(rf'^version = "{old}"$', f'version = "{version}"', text, flags=re.M)
-            text = re.sub(rf'"={old}"', f'"={version}"', text)
-            manifest.write_text(text)
+        manifest = workspace / "Cargo.toml"
+        text = manifest.read_text()
+        text = re.sub(rf'^version = "{old}"$', f'version = "{version}"', text, flags=re.M)
+        text = re.sub(rf'"={old}"', f'"={version}"', text)
+        manifest.write_text(text)
         out = workspace / "out"
         built = subprocess.run(
             [self.maturin, "sdist", "--manifest-path", "crates/zae-tunnel-python/Cargo.toml", "--out", out],

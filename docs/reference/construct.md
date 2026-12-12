@@ -26,7 +26,7 @@ CloudFormation names the roles and policies, after the stack and the construct's
 
 ## What it creates
 
-- A Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of [`pageRedirects`](#pageredirects) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.
+- With the construct's own pool, which is the default: a Cognito user pool, `zae-tunnel-<id>`, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope `<address>/broker`. The app client's sign-out URLs are `http://127.0.0.1:21894/signed-out`, and the same at the ports `26631` and `30413`: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of the own pool's [`pageRedirects`](#brokerissuerownpool) is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself. A broker at an issuer outside the deployment, [`BrokerIssuer.at`](#brokerissuerat), has no user pool and no other Cognito resource.
 - An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda, `zae-tunnel-<id>-broker`, behind it, with its log group, which keeps logs for a month.
 - A DynamoDB table, `zae-tunnel-<id>`, with an index `ids`.
 - A KMS key that signs grants, with the alias `zae-tunnel-<id>`: about $1 a month, the only fixed cost.
@@ -38,11 +38,13 @@ It creates no bucket and no network, no certificate and no DNS record. For each 
 
 ## What the broker answers
 
-The broker's URL is the one value a client is given. The rest it reads from the metadata document at `<url>/.well-known/zae-tunnel`, which needs no token. Its `build` is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, `POST <url>/report`, and its removal of the tunnel, `POST <url>/deregister`, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for `execute-api`).
+The broker's URL is the one value a client is given. The rest it reads from the discovery document at `<url>/.well-known/oauth-protected-resource`, as RFC 9728 has it, which needs no token. What is zae-tunnel's own is in its member `zae_tunnel`, whose `build` is the SHA-256 of the Lambda's zip that was deployed. At the construct's own pool the broker also serves release 0.1.0's document at `<url>/.well-known/zae-tunnel`, as 0.1.0 has it, for the clients of 0.1.x; at an issuer outside the deployment it serves nothing there, and a client of 0.1.x cannot sign in to it. The keys that an agent checks grants with, a JWK set at `<url>/.well-known/jwks.json`, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, `POST <url>/report`, and its removal of the tunnel, `POST <url>/deregister`, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for `execute-api`).
 
 ## How the broker keeps tunnels and sessions
 
-**A registration.** For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner's Cognito user id, and `zae-tunnel-tunnel`, the tunnel's name.
+**An owner.** A person owns tunnels as the token's issuer names them, by its `sub`, or by the claim that the outside issuer's [`subjectClaim`](#brokerissuerat) names. At the construct's own pool the owner is `user:<sub>`, as release 0.1.0 has it. At an issuer outside the deployment it is `user:sha256.<digest>`: the SHA-256, in lower case hexadecimal, of the issuer's URL, the claim's name, `sub` unless another is named, and the subject, each after its length in bytes as 8 bytes, high byte first. The same subject at another issuer, or in another claim, is another owner. A token whose claim is absent, empty or longer than 255 bytes is no person's, whatever its other claims hold. The first time the broker sees an owner at an outside issuer it writes one item in the owner's partition, with the sort key `owner`, that holds the issuer, the claim's name and the subject in the clear, and keeps it; until it has, it serves that owner nothing.
+
+**A registration.** For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: `zae-tunnel-owner`, the owner, and `zae-tunnel-tunnel`, the tunnel's name.
 
 An owner gets at most [`registrationCodeLimit`](#registrationcodelimit) codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A device keeps its managed node when its activation goes.
 
@@ -62,6 +64,93 @@ The table's index `ids` has the key of every tunnel and session by its id, and n
 
 All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
 
+### `issuer`
+
+The issuer whose tokens the broker takes: the one that signs people in to it. It is made by a function of `BrokerIssuer`, and by nothing else.
+
+- **Default:** the construct's own user pool, `BrokerIssuer.ownPool()`, with the deprecated top-level [`signInLife`](#signinlife) and [`pageRedirects`](#pageredirects) where they are given. A deployment of release 0.1.0 that sets nothing new keeps its user pool, its app client and its table, under the same names.
+- **Limits:** a value that no function of `BrokerIssuer` made stops the construct. So does a top-level `signInLife` or `pageRedirects` beside any `issuer`, even one with the same value: beside `BrokerIssuer.ownPool` with a message that names the setting to move into it, and beside `BrokerIssuer.at` with one that says the setting has no meaning there.
+
+#### `BrokerIssuer.ownPool`
+
+The construct's own Cognito user pool, as release 0.1.0 has it, with its settings, both optional. A deployment with a page that signs its people in:
+
+```ts title="examples/cdk/page-origins.ts"
+new Broker(stack, "home", {
+  issuer: BrokerIssuer.ownPool({
+    pageRedirects: ["https://app.example.com/"],
+  }),
+  pageOrigins: ["https://app.example.com"],
+});
+```
+
+**`pageRedirects`**
+
+The addresses a browser client's page may be sent back to after sign-in or sign-out.
+
+- **Default:** none. Only the command line's own loopback addresses are sent back to.
+- **Limits:** each is an `https` address, or an `http` one on `localhost`, `127.0.0.1` or `[::1]`, with no `#` and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.
+
+**`signInLife`**
+
+How long a person's sign-in lasts: the life of the refresh token the app client gives. It runs from when they sign in, and renewing a token does not lengthen it. It is also how long a listener that they saved on a machine keeps working with nobody there.
+
+- **Default:** the user pool's own, 30 days.
+- **Limits:** whole minutes, from an hour to 3650 days.
+
+#### `BrokerIssuer.at`
+
+An issuer outside the deployment, by its URL, written exactly as its tokens name it in `iss`, such as the `url` of an issuer you deploy beside the broker. The broker holds nothing else of it: no endpoint, no key and nobody's admission, and the deployment has no user pool. API Gateway takes a token of that issuer whose `aud` is one of the broker's addresses and that carries the scope, and reads the issuer's OpenID configuration as the broker is deployed, so the issuer has to answer first ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it)). The discovery document names the issuer and the scopes, and nothing at the old path. A deployment whose people sign in at one:
+
+```ts title="examples/cdk/outside-issuer.ts"
+const broker = new Broker(stack, "home", {
+  issuer: BrokerIssuer.at("https://issuer.example.com", {
+    otherScopes: ["offline_access"],
+  }),
+});
+```
+
+- **Limits:** the URL is `https`, with no user, password, query or fragment. One known only at the deploy, as another stack's or construct's is, the broker checks as it starts.
+
+**`scope`**
+
+The scope that a token needs to call the broker, the same at each of its addresses. A client asks for it, with [`otherScopes`](#brokerissuerat).
+
+- **Default:** `tunnels`.
+- **Limits:** a scope as RFC 6749 writes one: printable ASCII but for the space, `"` and `\`.
+
+**`otherScopes`**
+
+Scopes that a client is told to ask for too, such as `offline_access` where the issuer gives a refresh token only with it. No call needs them.
+
+- **Default:** none.
+- **Limits:** each a scope as `scope` is, and none given twice, `scope` included.
+
+**`clientId`**
+
+The client id of a registration made at the issuer beforehand for zae-tunnel's clients. The discovery document publishes it, and a client signs in with it.
+
+- **Default:** none. Each client signs in with a client document of its own, where the issuer takes one.
+- **Limits:** not empty.
+
+**`subjectClaim`**
+
+The claim of an access token that holds the subject, the issuer's name for one person, where the issuer's `sub` is not one. The broker alone reads it: the discovery document does not say it, and no client is told it. Entra's `sub`, for one, differs for each registration a token was given to, and its `oid` does not, so a deployment at Entra names `oid`.
+
+A claim named here must keep the four promises of a subject, which nothing but you can check:
+
+1. It names one person.
+2. It is never given to another person, even after the first is deleted.
+3. A rename or a change of email does not change it.
+4. It is the same whichever client registration the token was given to.
+
+An email address or a user name keeps none of the last three: a person changes theirs, and the issuer gives a freed one to somebody else, who then owns the first person's tunnels. A claim that breaks a promise names people wrongly, and zae-tunnel cannot tell.
+
+The claim's name is part of every owner's name, so naming another claim at a deployment that has owners, or going back to `sub`, leaves them behind, as a change of issuer does. From the deploy on every person signs in as a new owner with no tunnels. Their old tunnels run on at their devices, and nobody can open a session to them: each person registers each tunnel again at its device and removes the old one there. No record is touched, so naming the first claim again gives the old owners back.
+
+- **Default:** `sub`. A deployment that names none keeps the owners it had.
+- **Limits:** not empty, and none of the claims that [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519#section-4.1) registers for the token itself: `iss`, `aud`, `exp`, `nbf`, `iat` and `jti`. Each is the same for every person or differs for each token of one. The construct refuses them, and so does the broker. Any other claim is taken, and whether it keeps the four promises is still yours to check.
+
 ### `domains`
 
 Domain names for the broker, each with its certificate.
@@ -73,14 +162,11 @@ The first of them is in the broker's URL. The construct makes neither the certif
 
 ### `pageRedirects`
 
-The addresses a browser client's page may be sent back to after sign-in or sign-out.
-
-- **Default:** none. Only the command line's own loopback addresses are sent back to.
-- **Limits:** each is an `https` address, or an `http` one on `localhost`, `127.0.0.1` or `[::1]`, with no `#` and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.
+**Deprecated.** Release 0.1.0's name for the own pool's [`pageRedirects`](#brokerissuerownpool), taken where no [`issuer`](#issuer) is given: `issuer: BrokerIssuer.ownPool({ pageRedirects })` is the same deployment. It stays through 0.1.x. Beside any `issuer` it stops the construct.
 
 ### `pageOrigins`
 
-The origins whose pages may call the broker.
+The origins whose pages may call the broker, and read its discovery document. A page's preflight may ask for the `MCP-Protocol-Version` header, which an MCP client sends as it reads the document.
 
 - **Default:** none. No page may call the broker.
 - **Limits:** each is an origin as a browser sends it, such as `https://app.example.com`, with no path and no slash at the end: `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` with its port. No wildcard.
@@ -131,17 +217,21 @@ How long a grant lives. A client gets a fresh one in time while it has a stream 
 
 ### `signInLife`
 
-How long a person's sign-in lasts: the life of the refresh token the app client gives. It runs from when they sign in, and renewing a token does not lengthen it. It is also how long a listener that they saved on a machine keeps working with nobody there.
-
-- **Default:** the user pool's own, 30 days.
-- **Limits:** whole minutes, from an hour to 3650 days.
+**Deprecated.** Release 0.1.0's name for the own pool's [`signInLife`](#brokerissuerownpool), taken where no [`issuer`](#issuer) is given: `issuer: BrokerIssuer.ownPool({ signInLife })` is the same deployment. It stays through 0.1.x. Beside any `issuer` it stops the construct.
 
 ### `lowestAgentVersion`
 
 The lowest version of the agent that the deployment accepts. An older agent says that a newer one is needed, and runs on; it does not update itself.
 
-- **Default:** the one this release of zae-tunnel needs, `0.1.0`.
+- **Default:** the one this release of zae-tunnel needs, `0.1.0`. At an issuer outside the deployment, `0.2.0`: an agent of 0.1.x does not read the broker's addresses at the standard path, so it says that a newer one is needed, and runs on at the address its device registered through.
 - **Limits:** a version of zae-tunnel, three whole numbers, such as `0.1.0`.
+
+### `lowestClientVersion`
+
+The lowest version of zae-tunnel whose clients the deployment takes. The discovery document says it to a client, as `lowest_client_version` in `zae_tunnel`. It is a setting apart from [`lowestAgentVersion`](#lowestagentversion): neither sets the other, and an issuer outside the deployment raises only the agent's.
+
+- **Default:** none, and the document has no `lowest_client_version`.
+- **Limits:** a version of zae-tunnel, as `lowestAgentVersion` is.
 
 ### `disposable`
 

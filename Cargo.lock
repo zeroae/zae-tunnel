@@ -3769,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3793,18 +3793,43 @@ dependencies = [
  "webbrowser",
  "windows-registry",
  "windows-sys 0.61.2",
- "zae-tunnel-agent",
- "zae-tunnel-client",
- "zae-tunnel-core",
- "zae-tunnel-native",
+ "zae-tunnel-agent 0.1.1",
+ "zae-tunnel-agent 0.2.0",
+ "zae-tunnel-client 0.2.0",
+ "zae-tunnel-core 0.2.0",
+ "zae-tunnel-native 0.2.0",
  "zae-tunnel-rust-example",
  "zae-tunnel-test-app",
- "zae-tunnel-types",
+ "zae-tunnel-types 0.1.1",
+ "zae-tunnel-types 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-agent"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7baab02b270377ff900a890b0d2af1d4e79d4e48c4e5e4a389aad5e4e91c3272"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "gethostname",
+ "getrandom 0.4.3",
+ "http",
+ "ring",
+ "rsa",
+ "semver",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "zae-tunnel-core 0.1.1",
+ "zae-tunnel-native 0.1.1",
+ "zae-tunnel-types 0.1.1",
+]
+
+[[package]]
+name = "zae-tunnel-agent"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3822,14 +3847,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
- "zae-tunnel-core",
- "zae-tunnel-native",
- "zae-tunnel-types",
+ "zae-tunnel-core 0.2.0",
+ "zae-tunnel-native 0.2.0",
+ "zae-tunnel-types 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-broker"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aws-credential-types",
  "aws-sdk-dynamodb",
@@ -3843,6 +3868,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "jsonwebtoken",
  "lambda_http",
  "p256",
  "reqwest",
@@ -3855,14 +3881,41 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
- "zae-tunnel-grant",
- "zae-tunnel-types",
+ "zae-tunnel-client 0.1.1",
+ "zae-tunnel-grant 0.2.0",
+ "zae-tunnel-types 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-client"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cd4485ab3c666a42e7359e48c1391e4f8b51e831e88246ab7944e7f5b8a1ee1"
+dependencies = [
+ "base64 0.22.1",
+ "dirs",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jsonwebtoken",
+ "oauth2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "zae-tunnel-core 0.1.1",
+ "zae-tunnel-native 0.1.1",
+ "zae-tunnel-types 0.1.1",
+]
+
+[[package]]
+name = "zae-tunnel-client"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3880,14 +3933,28 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
- "zae-tunnel-core",
- "zae-tunnel-native",
- "zae-tunnel-types",
+ "zae-tunnel-core 0.2.0",
+ "zae-tunnel-native 0.2.0",
+ "zae-tunnel-types 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-core"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1440ff8e6de405614bac0cf10d0d569bb6ae3f7b2f3ef883f987fa08320345f6"
+dependencies = [
+ "bytes",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "snow",
+ "zae-tunnel-grant 0.1.1",
+]
+
+[[package]]
+name = "zae-tunnel-core"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "chacha20poly1305",
@@ -3901,13 +3968,26 @@ dependencies = [
  "sha2 0.11.3",
  "snow",
  "yamux",
- "zae-tunnel-grant",
+ "zae-tunnel-grant 0.2.0",
  "zeroize",
 ]
 
 [[package]]
 name = "zae-tunnel-grant"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc9433cba804425a218293238c0f45587b6f9e5a59ece747b4e2c41b0918209a"
+dependencies = [
+ "data-encoding",
+ "p256",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "zae-tunnel-grant"
+version = "0.2.0"
 dependencies = [
  "data-encoding",
  "p256",
@@ -3918,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "zae-tunnel-http"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "data-encoding",
@@ -3935,6 +4015,8 @@ dependencies = [
 [[package]]
 name = "zae-tunnel-native"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4585dcc65bf567ffe1d98f9e9c4c07f2136740bd2a6e6a002e72b9f8c097724"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3949,36 +4031,56 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "windows-sys 0.61.2",
- "zae-tunnel-core",
+ "zae-tunnel-core 0.1.1",
+]
+
+[[package]]
+name = "zae-tunnel-native"
+version = "0.2.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "getrandom 0.4.3",
+ "http",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "windows-sys 0.61.2",
+ "zae-tunnel-core 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-pairing"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "http",
  "serde",
  "serde_json",
  "tokio",
- "zae-tunnel-core",
- "zae-tunnel-native",
+ "zae-tunnel-core 0.2.0",
+ "zae-tunnel-native 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-python"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "pyo3",
  "pyo3-async-runtimes",
  "pyo3-build-config",
  "serde_json",
  "tokio",
- "zae-tunnel-client",
+ "zae-tunnel-client 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-rust-example"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "axum",
  "dirs",
@@ -3987,15 +4089,15 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tokio",
- "zae-tunnel-client",
- "zae-tunnel-core",
- "zae-tunnel-native",
+ "zae-tunnel-client 0.2.0",
+ "zae-tunnel-core 0.2.0",
+ "zae-tunnel-native 0.2.0",
  "zae-tunnel-test-app",
 ]
 
 [[package]]
 name = "zae-tunnel-test-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -4010,24 +4112,36 @@ dependencies = [
 [[package]]
 name = "zae-tunnel-types"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f21d360ba977a5d96d6ecdb7004d277035d28d9fb0c322d73b6be0f2ce58660"
 dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
- "zae-tunnel-grant",
+ "zae-tunnel-grant 0.1.1",
+]
+
+[[package]]
+name = "zae-tunnel-types"
+version = "0.2.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "zae-tunnel-grant 0.2.0",
 ]
 
 [[package]]
 name = "zae-tunnel-wasm"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "data-encoding",
  "serde",
  "serde_json",
- "zae-tunnel-core",
+ "zae-tunnel-core 0.2.0",
  "zae-tunnel-http",
- "zae-tunnel-types",
+ "zae-tunnel-types 0.2.0",
 ]
 
 [[package]]

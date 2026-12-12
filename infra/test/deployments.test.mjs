@@ -1,5 +1,6 @@
 // What our own deployments' templates hold.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Broker } from "@zeroae/zae-tunnel-cdk";
 import { App, Stack } from "aws-cdk-lib";
@@ -183,6 +184,22 @@ test("sign-in stays on Cognito's own address", () => {
     const { Resources } = template(name);
     const domain = only(Resources, "AWS::Cognito::UserPoolDomain").Properties;
     assert.equal(domain.CustomDomainConfig, undefined);
+  }
+});
+
+test("our deployments set the own pool's settings in BrokerIssuer.ownPool, not by their deprecated top-level names", () => {
+  const source = readFileSync(
+    new URL("../deployments.ts", import.meta.url),
+    "utf8",
+  );
+  // What is left once each call of BrokerIssuer.ownPool is taken out.
+  const outside = source.replace(/BrokerIssuer\.ownPool\(\{[\s\S]*?\}\)/g, "");
+  for (const name of ["signInLife", "pageRedirects"]) {
+    assert.doesNotMatch(
+      outside,
+      new RegExp(`\\b${name}\\s*:`),
+      `infra/deployments.ts sets ${name} at the top level`,
+    );
   }
 });
 

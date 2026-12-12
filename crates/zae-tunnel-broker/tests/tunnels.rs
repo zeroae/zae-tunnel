@@ -18,11 +18,11 @@ use aws_smithy_async::time::TimeSource;
 use emulator::{Answer, Deployment};
 use faults::{Fault, SECRET};
 use futures_util::future::join_all;
-use gateway::event;
+use gateway::{event, longest_subject};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
-use zae_tunnel_broker::HEARD_WITHIN;
+use zae_tunnel_broker::{HEARD_WITHIN, LONGEST_SUBJECT};
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -824,13 +824,10 @@ async fn a_call_with_no_persons_verified_token_is_not_served() {
         claims(json!({})),
         claims(json!({"username": ALICE})),
         claims(json!({"sub": ""})),
-        claims(json!({"sub": ALICE})),
-        // Another client's of the same pool, and no access token.
-        claims(json!({"sub": ALICE, "token_use": "access", "client_id": "another"})),
-        claims(json!({"sub": ALICE, "token_use": "access"})),
-        claims(json!({"sub": ALICE, "token_use": "id", "client_id": "the-client"})),
-        claims(json!({"sub": ALICE, "client_id": "the-client"})),
         claims(json!({"sub": "", "token_use": "access", "client_id": "the-client"})),
+        // Longer than a subject may be (spec #360, decision 6).
+        claims(json!({"sub": "a".repeat(LONGEST_SUBJECT + 1)})),
+        claims(json!({"sub": "é".repeat(LONGEST_SUBJECT / 2 + 1)})),
         // An agent's, when its route comes to be.
         json!({"iam": {"userId": format!("AROAEXAMPLE:{ALICE}"), "accountId": "111122223333"}}),
         json!({"lambda": {"sub": ALICE}}),
@@ -851,6 +848,71 @@ async fn a_call_with_no_persons_verified_token_is_not_served() {
     }
     assert_eq!(deployment.query(ALICE).await.count(), 0);
     assert_eq!(deployment.activations().await.len(), 0);
+}
+
+/// Neither the client a token was given to nor its use is asked of it, so an issuer's
+/// access token need name neither (spec #360, decision 5). The owner is still
+/// `user:<sub>`: what release 0.1.0 kept, of a token that named both, is the same
+/// person's.
+#[tokio::test]
+async fn a_token_that_names_no_client_and_no_use_is_its_subjects() {
+    let deployment = Deployment::new().await;
+    let code = deployment.code(ALICE, "home").await;
+    deployment.register(&code, ALICE).await;
+    let taken = |method, path, body: &str, changes: Value| {
+        let mut event = event(ALICE, method, path, body);
+        let claims = &mut event["requestContext"]["authorizer"]["jwt"]["claims"];
+        let claims = claims.as_object_mut().unwrap();
+        claims.remove("client_id");
+        claims.remove("token_use");
+        claims.remove("username");
+        claims.extend(changes.as_object().unwrap().clone());
+        event
+    };
+    for changes in [
+        json!({}),
+        json!({"client_id": "another-client"}),
+        json!({"token_use": "id"}),
+    ] {
+        let answer = deployment
+            .event(&taken("GET", "/tunnels", "", changes.clone()))
+            .await;
+
+        assert_eq!(answer.status, 200, "{changes} {answer:?}");
+        let tunnels = answer.body["tunnels"].as_array().unwrap();
+        let names: Vec<_> = tunnels.iter().map(|tunnel| &tunnel["name"]).collect();
+        assert_eq!(names, ["home"], "{changes}");
+    }
+    let body = json!({"name": "desk"}).to_string();
+    let answer = deployment
+        .event(&taken("POST", "/tunnels", &body, json!({})))
+        .await;
+
+    assert_eq!(answer.status, 201, "{answer:?}");
+    let owner = format!("user:{ALICE}");
+    let activations = deployment.activations().await;
+    let desk = activations.iter().find(|activation| {
+        let tags = activation.tags();
+        tags.iter()
+            .any(|tag| tag.key() == "zae-tunnel-tunnel" && tag.value() == "desk")
+    });
+    let tags = desk.unwrap().tags();
+    let tag = tags.iter().find(|tag| tag.key() == "zae-tunnel-owner");
+    assert_eq!(tag.unwrap().value(), owner);
+    assert!(deployment.kept(ALICE).await.contains_key("tunnel#desk"));
+}
+
+/// A subject as long as one may be is a person's.
+#[tokio::test]
+async fn a_subject_of_255_bytes_is_a_person() {
+    let deployment = Deployment::new().await;
+    let longest = longest_subject();
+    assert_eq!(longest.len(), LONGEST_SUBJECT);
+
+    let answer = deployment.ask(&longest, "home").await;
+
+    assert_eq!(answer.status, 201, "{answer:?}");
+    assert!(deployment.kept(&longest).await.contains_key("tunnel#home"));
 }
 
 #[tokio::test]

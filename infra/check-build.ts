@@ -19,12 +19,37 @@ const BrokerUrl: string = named
   : JSON.parse(readFileSync(args[0], "utf8"))[args[1]].BrokerUrl;
 const deployed = createHash("sha256").update(readFileSync(zip)).digest("hex");
 
+/** The JSON object at a path, or why there is none. */
+async function document(
+  path: string,
+): Promise<{ found: Record<string, unknown> } | { why: string }> {
+  const answer = await fetch(`${BrokerUrl}${path}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!answer.ok) return { why: `status ${answer.status} at ${path}` };
+  const found = await answer.json().catch(() => undefined);
+  return found && typeof found === "object" && !Array.isArray(found)
+    ? { found }
+    : { why: `no document at ${path}` };
+}
+
+/**
+ * The build at the standard path, in what is ours, and at release 0.1.0's path where
+ * the standard path gives no document, as at a broker of 0.1.x (spec #360, decision 45).
+ */
 async function shown(): Promise<unknown> {
   try {
-    const answer = await fetch(`${BrokerUrl}/.well-known/zae-tunnel`, {
-      signal: AbortSignal.timeout(10_000),
-    });
-    return answer.ok ? (await answer.json()).build : `status ${answer.status}`;
+    const standard = await document("/.well-known/oauth-protected-resource");
+    if ("found" in standard) {
+      const ours = standard.found.zae_tunnel as
+        | Record<string, unknown>
+        | undefined;
+      return typeof ours?.build === "string"
+        ? ours.build
+        : `no zae_tunnel.build at /.well-known/oauth-protected-resource`;
+    }
+    const old = await document("/.well-known/zae-tunnel");
+    return "found" in old ? old.found.build : `${standard.why}, ${old.why}`;
   } catch (error) {
     return error;
   }

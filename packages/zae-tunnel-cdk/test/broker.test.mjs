@@ -10,7 +10,7 @@ import { Template } from "aws-cdk-lib/assertions";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { unzipSync } from "fflate";
-import { Broker } from "../dist/index.js";
+import { Broker, BrokerIssuer } from "../dist/index.js";
 
 function deployment({ id = "test", props, env } = {}) {
   const stack = new Stack(new App(), "Stack", { env });
@@ -116,9 +116,9 @@ test("with no settings the construct creates its inventory and nothing else", ()
     "AWS::ApiGatewayV2::Stage": 1,
     "AWS::ApiGatewayV2::Authorizer": 1,
     "AWS::ApiGatewayV2::Integration": 1,
-    // The metadata document, the key set, the agents' reports and removals, and the
+    // The two documents, the key set, the agents' reports and removals, and the
     // methods of everything else.
-    "AWS::ApiGatewayV2::Route": 10,
+    "AWS::ApiGatewayV2::Route": 11,
     "AWS::Lambda::Function": 1,
     "AWS::Lambda::Permission": 1,
     // The Lambda's. Left out, Lambda makes one that no stack owns.
@@ -469,7 +469,9 @@ test("a page at a listed origin may call the broker with its token and JSON, and
   assert.deepEqual(api.CorsConfiguration, {
     AllowOrigins: ["https://app.example.com", "http://localhost:8080"],
     AllowMethods: ["GET", "POST", "PUT", "DELETE"],
-    AllowHeaders: ["authorization", "content-type"],
+    // And the header an MCP client sends as it reads the standard path (spec #360,
+    // decision 38; #352).
+    AllowHeaders: ["authorization", "content-type", "mcp-protocol-version"],
   });
 });
 
@@ -513,7 +515,7 @@ test("an origin no browser would send, or that names more than one page's, is re
   deployment({ props: { pageOrigins } });
 });
 
-test("every route needs a token of ours, or for an agent's calls a signature, but the metadata document's and the key set's", () => {
+test("every route needs a token of ours, or for an agent's calls a signature, but the two documents' and the key set's", () => {
   const { resources } = deployment();
   const routes = all(resources, "AWS::ApiGatewayV2::Route");
   const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
@@ -534,6 +536,12 @@ test("every route needs a token of ours, or for an agent's calls a signature, bu
         [{ "Fn::Join": ["", [endpoint, "/broker"]] }],
         "{ApiAuthorizer}",
       ]),
+      [
+        "GET /.well-known/oauth-protected-resource",
+        "NONE",
+        undefined,
+        undefined,
+      ],
       ["GET /.well-known/zae-tunnel", "NONE", undefined, undefined],
       ["GET /.well-known/jwks.json", "NONE", undefined, undefined],
       ["POST /report", "AWS_IAM", undefined, undefined],
@@ -1502,3 +1510,453 @@ function unixMode(zip, name) {
   assert.equal(zip.readUInt8(entry + 5), 3);
   return (zip.readUInt32LE(entry + 38) >>> 16) & 0o777;
 }
+
+/**
+ * The template of release 0.1.x, as its construct synthesised it with `aws-cdk-lib`
+ * 2.278.0. The construct's source is the same at v0.1.0 and v0.1.1, and this was
+ * synthesised from it before the construct took `issuer`, for these settings.
+ */
+const RELEASE_0_1 = JSON.parse(
+  readFileSync(join(import.meta.dirname, "release-0.1.template.json"), "utf8"),
+);
+const release01 = {
+  id: "home",
+  env: { account: "111122223333", region: "us-east-1" },
+  props: {
+    domains: [
+      { domainName: "tunnel.example.com", certificate: certificate("c") },
+    ],
+    signInLife: Duration.days(7),
+    pageRedirects: ["https://app.example.com/"],
+    pageOrigins: ["https://app.example.com"],
+  },
+};
+
+/** The properties that name a resource where AWS sees it. */
+const physicalNames = ({ Properties = {} }) =>
+  Object.fromEntries(
+    Object.entries(Properties).filter(([key]) =>
+      /Name$|^Domain$|^Identifier$/.test(key),
+    ),
+  );
+
+// Decision 58 of #360: an operator who upgrades and changes nothing keeps the
+// deployment they have.
+test("a release 0.1.x stack upgrades with every resource under its logical and physical name, and the pool, its client and the owners' table as they were", () => {
+  const after = deployment(release01).resources;
+
+  for (const [id, before] of Object.entries(RELEASE_0_1.Resources)) {
+    assert.ok(after[id], `${id} (${before.Type}) is gone`);
+    assert.equal(after[id].Type, before.Type, id);
+    assert.deepEqual(physicalNames(after[id]), physicalNames(before), id);
+    assert.equal(after[id].DeletionPolicy, before.DeletionPolicy, id);
+    assert.equal(after[id].UpdateReplacePolicy, before.UpdateReplacePolicy, id);
+  }
+  for (const type of [
+    "AWS::Cognito::UserPool",
+    "AWS::Cognito::UserPoolClient",
+    "AWS::DynamoDB::Table",
+  ]) {
+    const [[id, before]] = Object.entries(RELEASE_0_1.Resources).filter(
+      ([, { Type }]) => Type === type,
+    );
+    assert.deepEqual(after[id], before, type);
+  }
+});
+
+/** The whole template of a deployment with the settings. */
+const templateOf = (props) =>
+  Template.fromStack(deployment({ ...release01, props }).stack).toJSON();
+
+// Decisions 40 and 58 of #360: nothing set is the construct's own pool, and release
+// 0.1.0's spelling of its settings is the same deployment as the new one.
+test("nothing set, release 0.1.0's spelling and BrokerIssuer.ownPool with the same values are one template", () => {
+  const { signInLife, pageRedirects, ...rest } = release01.props;
+
+  const nothing = templateOf({});
+  assert.deepEqual(templateOf({ issuer: BrokerIssuer.ownPool() }), nothing);
+  assert.deepEqual(templateOf({ issuer: BrokerIssuer.ownPool({}) }), nothing);
+
+  const old = templateOf(release01.props);
+  assert.notDeepEqual(old, nothing);
+  assert.deepEqual(
+    templateOf({
+      ...rest,
+      issuer: BrokerIssuer.ownPool({ signInLife, pageRedirects }),
+    }),
+    old,
+  );
+  // Each alone, too.
+  assert.deepEqual(
+    templateOf({ signInLife }),
+    templateOf({ issuer: BrokerIssuer.ownPool({ signInLife }) }),
+  );
+  assert.deepEqual(
+    templateOf({ pageRedirects }),
+    templateOf({ issuer: BrokerIssuer.ownPool({ pageRedirects }) }),
+  );
+});
+
+// Decisions 42 and 43 of #360: the top-level names are taken only where no issuer is
+// given. This file is JavaScript, so its caller has no types to stop it either.
+test("a top-level signInLife or pageRedirects beside an issuer fails at synthesis, and names the member to move", () => {
+  const { signInLife, pageRedirects } = release01.props;
+  const issuers = {
+    "an own pool with nothing": () => BrokerIssuer.ownPool(),
+    "an own pool with the same values": () =>
+      BrokerIssuer.ownPool({ signInLife, pageRedirects }),
+    "an own pool with other values": () =>
+      BrokerIssuer.ownPool({
+        signInLife: Duration.days(1),
+        pageRedirects: ["https://other.example.com/"],
+      }),
+  };
+  for (const [what, issuer] of Object.entries(issuers)) {
+    for (const [member, value] of Object.entries({
+      signInLife,
+      pageRedirects,
+    })) {
+      assert.throws(
+        () => deployment({ props: { issuer: issuer(), [member]: value } }),
+        (error) =>
+          error.message ===
+          `${member} is a setting of the construct's own pool, and issuer is given: move it into BrokerIssuer.ownPool({ ${member} })`,
+        `${member} beside ${what}`,
+      );
+    }
+  }
+  // Left out or undefined, they are not given.
+  deployment({
+    props: {
+      issuer: BrokerIssuer.ownPool({ signInLife }),
+      signInLife: undefined,
+      pageRedirects: undefined,
+    },
+  });
+});
+
+// Decision 43 of #360. A caller with no types can give anything.
+test("an issuer that no function of BrokerIssuer made fails at synthesis", () => {
+  const made = BrokerIssuer.ownPool();
+  const unmade = {
+    "an object of its own": {},
+    "the own pool's settings, as an object": { signInLife: Duration.days(1) },
+    "an object made from a made one": Object.create(made),
+    "a copy of a made one": { ...made },
+    "a string": "ownPool",
+    null: null,
+  };
+  for (const [what, issuer] of Object.entries(unmade)) {
+    assert.throws(
+      () => deployment({ props: { issuer } }),
+      (error) =>
+        error.message ===
+        "issuer takes what a function of BrokerIssuer makes, such as BrokerIssuer.ownPool()",
+      what,
+    );
+  }
+});
+
+/** The issuer of the brokers at an outside issuer here, as its tokens name it. */
+const OUTSIDE = "https://issuer.example/tenant";
+
+/** A deployment whose broker takes the tokens of an issuer outside it. */
+const atOutside = ({ options, ...props } = {}) =>
+  deployment({
+    props: { issuer: BrokerIssuer.at(OUTSIDE, options), ...props },
+  });
+
+// Decision 41 of #360: the broker holds nothing of any provider.
+test("a broker at an outside issuer creates no Cognito resource, and the rest of its inventory", () => {
+  const { resources } = atOutside({ domains });
+  const types = count(Object.values(resources).map(({ Type }) => Type));
+
+  assert.deepEqual(
+    Object.keys(types).filter((type) => type.startsWith("AWS::Cognito::")),
+    [],
+  );
+  assert.equal(types["AWS::ApiGatewayV2::Authorizer"], 1);
+  assert.equal(types["AWS::Lambda::Function"], 1);
+  assert.equal(types["AWS::DynamoDB::Table"], 1);
+});
+
+// Decisions 4 and 40 of #360: the issuer as its tokens name it, the broker's addresses as
+// the audience, and the one scope a call needs.
+test("a broker at an outside issuer takes its tokens for its own addresses, with the scope given", () => {
+  for (const [options, scope] of [
+    [undefined, "tunnels"],
+    [{}, "tunnels"],
+    [{ scope: "broker", otherScopes: ["offline_access"] }, "broker"],
+  ]) {
+    const { resources } = atOutside({ options, domains });
+    const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
+
+    assert.equal(authorizer.AuthorizerType, "JWT");
+    // Exactly as given: a token's `iss` is compared as it is written.
+    assert.equal(authorizer.JwtConfiguration.Issuer, OUTSIDE);
+    assert.deepEqual(audiences(resources), [
+      "{Api.ApiEndpoint}",
+      "https://tunnel.example.com",
+      "https://b.example.com",
+    ]);
+    const routes = all(resources, "AWS::ApiGatewayV2::Route");
+    const token = routes.filter(
+      ({ AuthorizationType }) => AuthorizationType === "JWT",
+    );
+    assert.equal(token.length, 6);
+    for (const route of token) {
+      assert.deepEqual(route.AuthorizationScopes, [scope], route.RouteKey);
+      assert.equal(text(route.AuthorizerId), "{ApiAuthorizer}");
+    }
+  }
+});
+
+// Decisions 3, 38 and 40 of #360: the Lambda is told the issuer, the scopes and a
+// registration made beforehand, and nothing of a pool.
+test("the Lambda of a broker at an outside issuer is told the issuer, its scopes and a client id only where one is given", () => {
+  const told = (options) => {
+    const { Environment } = only(
+      atOutside({ options }).resources,
+      "AWS::Lambda::Function",
+    );
+    const { ZAE_TUNNEL_BUILD, ...variables } = Environment.Variables;
+    return mapValues(variables, text);
+  };
+  const common = {
+    ZAE_TUNNEL_ADDRESSES: "{Api.ApiEndpoint}",
+    ZAE_TUNNEL_DEPLOYMENT: "test",
+    ZAE_TUNNEL_TABLE: "{Table}",
+    ZAE_TUNNEL_NODE_ROLE: "{NodeRole}",
+    ZAE_TUNNEL_NODE_IDENTITY:
+      "arn:{AWS::Partition}:sts::{AWS::AccountId}:assumed-role/{NodeRole}/",
+    ZAE_TUNNEL_CODE_MINUTES: "10",
+    ZAE_TUNNEL_CODE_LIMIT: "10",
+    ZAE_TUNNEL_GRANT_KEYS: "{SigningKey}",
+    ZAE_TUNNEL_GRANT_MINUTES: "60",
+    ZAE_TUNNEL_DOCUMENT: "{SessionDocument}",
+    ZAE_TUNNEL_LIVE_SESSION_LIMIT: "10",
+    ZAE_TUNNEL_START_LIMIT: "200",
+    ZAE_TUNNEL_DEPLOYMENT_START_LIMIT: "1000",
+  };
+  const { ZAE_TUNNEL_LOWEST_AGENT_VERSION, ...withNone } = told();
+  assert.deepEqual(withNone, {
+    ...common,
+    ZAE_TUNNEL_ISSUER_AT: OUTSIDE,
+    ZAE_TUNNEL_SCOPE: "tunnels",
+  });
+  const { ZAE_TUNNEL_LOWEST_AGENT_VERSION: _, ...withAll } = told({
+    scope: "broker",
+    otherScopes: ["offline_access", "email"],
+    clientId: "a-registration",
+    subjectClaim: "oid",
+  });
+  assert.deepEqual(withAll, {
+    ...common,
+    ZAE_TUNNEL_ISSUER_AT: OUTSIDE,
+    ZAE_TUNNEL_SCOPE: "broker",
+    ZAE_TUNNEL_OTHER_SCOPES: "offline_access email",
+    ZAE_TUNNEL_CLIENT_ID: "a-registration",
+    ZAE_TUNNEL_SUBJECT_CLAIM: "oid",
+  });
+});
+
+// #387: the claim that holds the subject is the broker's alone to read. Its Lambda is
+// told it, and nothing a client reads is: no other resource of the stack holds it. With
+// none named the Lambda is told nothing, as at the first release, and names its owners
+// by sub.
+test("only the Lambda of a broker at an outside issuer is told the claim that holds the subject, and only where one is named", () => {
+  const claim = "a-claim-named-for-this-test";
+  const { stack, resources } = atOutside({ options: { subjectClaim: claim } });
+  assert.equal(
+    only(resources, "AWS::Lambda::Function").Environment.Variables
+      .ZAE_TUNNEL_SUBJECT_CLAIM,
+    claim,
+  );
+  const template = JSON.stringify(Template.fromStack(stack).toJSON());
+  assert.equal(template.split(claim).length - 1, 1, template);
+
+  for (const options of [undefined, {}, { subjectClaim: undefined }]) {
+    const { Variables: variables } = only(
+      atOutside({ options }).resources,
+      "AWS::Lambda::Function",
+    ).Environment;
+    assert.equal(
+      "ZAE_TUNNEL_SUBJECT_CLAIM" in variables,
+      false,
+      JSON.stringify(options),
+    );
+  }
+});
+
+// Decision 43 of #360: each also fails as the broker starts.
+// The claims that the broker refuses as an outside issuer's subject claim, as it lists them.
+const TOKENS_OWN_CLAIMS = (() => {
+  const broker = readFileSync(
+    join(import.meta.dirname, "../../../crates/zae-tunnel-broker/src/lib.rs"),
+    "utf8",
+  );
+  const list =
+    /pub const TOKENS_OWN_CLAIMS: \[&str; \d+\] = \[([^\]]*)\];/.exec(broker);
+  return [...list[1].matchAll(/"([^"]+)"/g)].map(([, claim]) => claim);
+})();
+
+test("an outside issuer the broker cannot take fails at synthesis, with a message that names the setting", () => {
+  assert.ok(TOKENS_OWN_CLAIMS.includes("iss"), TOKENS_OWN_CLAIMS);
+  const url = (given) =>
+    `BrokerIssuer.at takes an https URL with no user, password, query or fragment, not ${JSON.stringify(given)}`;
+  for (const [given, options, message] of [
+    ["http://issuer.example", {}, url("http://issuer.example")],
+    ["https://user@issuer.example", {}, url("https://user@issuer.example")],
+    [
+      "https://user:secret@issuer.example",
+      {},
+      url("https://user:secret@issuer.example"),
+    ],
+    ["https://issuer.example/?a=b", {}, url("https://issuer.example/?a=b")],
+    ["https://issuer.example/?", {}, url("https://issuer.example/?")],
+    ["https://issuer.example/#a", {}, url("https://issuer.example/#a")],
+    ["https://issuer.example/#", {}, url("https://issuer.example/#")],
+    ["issuer.example", {}, url("issuer.example")],
+    ["", {}, url("")],
+    [
+      OUTSIDE,
+      { scope: "" },
+      'scope takes a scope as RFC 6749 writes one, not ""',
+    ],
+    [
+      OUTSIDE,
+      { scope: "two words" },
+      'scope takes a scope as RFC 6749 writes one, not "two words"',
+    ],
+    [
+      OUTSIDE,
+      { otherScopes: [""] },
+      'otherScopes takes scopes as RFC 6749 writes them, not ""',
+    ],
+    [
+      OUTSIDE,
+      { otherScopes: ["offline access"] },
+      'otherScopes takes scopes as RFC 6749 writes them, not "offline access"',
+    ],
+    [
+      OUTSIDE,
+      { otherScopes: ["tunnels"] },
+      'the scope "tunnels" is given twice',
+    ],
+    [
+      OUTSIDE,
+      { scope: "broker", otherScopes: ["email", "email"] },
+      'the scope "email" is given twice',
+    ],
+    [OUTSIDE, { clientId: "" }, "clientId takes a client id, not an empty one"],
+    // #387.
+    [
+      OUTSIDE,
+      { subjectClaim: "" },
+      "subjectClaim takes a claim's name, not an empty one",
+    ],
+    // A claim that RFC 7519 registers for the token itself is the same for every
+    // person, or differs for each token of one: no owner is named by it. The construct
+    // refuses each that the broker does.
+    ...TOKENS_OWN_CLAIMS.map((claim) => [
+      OUTSIDE,
+      { subjectClaim: claim },
+      `subjectClaim takes a claim that names a person, not ${JSON.stringify(claim)}, which RFC 7519 registers for the token itself`,
+    ]),
+  ]) {
+    assert.throws(
+      () => BrokerIssuer.at(given, options),
+      (error) => error.message === message,
+      `${given} ${JSON.stringify(options)}`,
+    );
+  }
+  // Each as its tokens have it: taken as it is written.
+  for (const given of [
+    "https://issuer.example",
+    "https://issuer.example/",
+    "https://issuer.example:8443/tenant/v2.0",
+  ]) {
+    const { resources } = deployment({
+      props: { issuer: BrokerIssuer.at(given) },
+    });
+    const authorizer = only(resources, "AWS::ApiGatewayV2::Authorizer");
+    assert.equal(authorizer.JwtConfiguration.Issuer, given);
+  }
+  // A URL known only at the deploy, such as an Issuer construct's, the broker checks.
+  const stack = new Stack(new App(), "Stack");
+  const later = Token.asString({ "Fn::ImportValue": "an-issuer" });
+  new Broker(stack, "test", { issuer: BrokerIssuer.at(later) });
+  const authorizer = only(resourcesOf(stack), "AWS::ApiGatewayV2::Authorizer");
+  assert.deepEqual(authorizer.JwtConfiguration.Issuer, {
+    "Fn::ImportValue": "an-issuer",
+  });
+});
+
+// User story 29 of #360: a setting that has no meaning at the broker's issuer fails, and
+// says so, where it would otherwise be silently ignored.
+test("a top-level signInLife or pageRedirects beside an outside issuer fails at synthesis, as having no meaning there", () => {
+  for (const [member, value] of Object.entries({
+    signInLife: Duration.days(7),
+    pageRedirects: ["https://app.example.com/"],
+  })) {
+    assert.throws(
+      () =>
+        deployment({
+          props: { issuer: BrokerIssuer.at(OUTSIDE), [member]: value },
+        }),
+      (error) =>
+        error.message ===
+        `${member} is a setting of the construct's own pool, and has no meaning at an issuer outside the deployment: leave it out`,
+      member,
+    );
+  }
+  // A page's origin is every broker's.
+  const { resources } = atOutside({ pageOrigins: ["https://app.example.com"] });
+  assert.deepEqual(
+    only(resources, "AWS::ApiGatewayV2::Api").CorsConfiguration.AllowOrigins,
+    ["https://app.example.com"],
+  );
+});
+
+const lambdaVariables = (resources) =>
+  only(resources, "AWS::Lambda::Function").Environment.Variables;
+
+// Decision 44 of #360: at an outside issuer an agent of 0.1.x cannot confirm the broker's
+// other addresses, and is told that a newer one is needed.
+test("at an outside issuer the lowest version of the agent is the release that reads the standard path, unless one is given", () => {
+  const outside = (props) =>
+    lambdaVariables(atOutside(props).resources).ZAE_TUNNEL_LOWEST_AGENT_VERSION;
+  assert.equal(outside(), "0.2.0");
+  assert.equal(outside({ lowestAgentVersion: "0.1.0" }), "0.1.0");
+  assert.equal(outside({ lowestAgentVersion: "0.3.1" }), "0.3.1");
+  // At the construct's own pool it stays.
+  for (const props of [{}, { issuer: BrokerIssuer.ownPool() }]) {
+    assert.equal(
+      lambdaVariables(deployment({ props }).resources)
+        .ZAE_TUNNEL_LOWEST_AGENT_VERSION,
+      "0.1.0",
+    );
+  }
+});
+
+// Decisions 3 and 44 of #360.
+test("the lowest version of a client is told to the broker only where one is given", () => {
+  for (const make of [
+    (props) => deployment({ props }),
+    (props) => atOutside(props),
+  ]) {
+    const told = (props) =>
+      lambdaVariables(make(props).resources).ZAE_TUNNEL_LOWEST_CLIENT_VERSION;
+    assert.equal(told(), undefined);
+    assert.equal(told({ lowestClientVersion: "0.2.0" }), "0.2.0");
+    for (const refused of ["", "0.2", "v0.2.0", "0.2.0\n"]) {
+      assert.throws(
+        () => told({ lowestClientVersion: refused }),
+        (error) =>
+          error.message ===
+          `lowestClientVersion takes a version of zae-tunnel, such as 0.1.0, not "${refused}"`,
+        JSON.stringify(refused),
+      );
+    }
+  }
+});

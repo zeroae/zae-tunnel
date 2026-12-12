@@ -28,7 +28,7 @@ pub use broker::{Broker, NotABroker, is_this_machine};
 #[cfg(feature = "driver")]
 pub use carry::carry;
 #[cfg(feature = "confirm")]
-pub use confirm::{CONFIRMING, DOCUMENT, confirmed};
+pub use confirm::{CONFIRMING, DOCUMENT, RESOURCE, confirmed};
 #[cfg(feature = "driver")]
 pub use connection::{Connection, LastChannel, NotReopened, Reconnects, Reopened};
 #[cfg(feature = "http")]
