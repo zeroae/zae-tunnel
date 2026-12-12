@@ -255,12 +255,12 @@ impl GitHub {
 
     /// The team that has the name `team` in `organization` now: its organisation's id and
     /// its own.
-    pub async fn team(&self, organization: &str, team: &str) -> Result<Option<Team>, Failed> {
+    pub async fn team(&self, organization: &str, team: &str) -> Result<Option<TeamIds>, Failed> {
         let found = self
             .read(&format!("orgs/{organization}/teams/{team}"))
             .await?;
         Ok(found.and_then(|found| {
-            Some(Team {
+            Some(TeamIds {
                 organization: found["organization"]["id"].as_u64()?,
                 team: found["id"].as_u64()?,
             })
@@ -268,13 +268,13 @@ impl GitHub {
     }
 
     /// Whether the team is still there.
-    pub async fn exists(&self, team: Team) -> Result<bool, Failed> {
+    pub async fn exists(&self, team: TeamIds) -> Result<bool, Failed> {
         let path = format!("organizations/{}/team/{}", team.organization, team.team);
         Ok(self.read(&path).await?.is_some())
     }
 
     /// Whether a person is an active member of the team, as the installation asks.
-    pub async fn member(&self, team: Team, login: &str) -> Result<bool, Failed> {
+    pub async fn member(&self, team: TeamIds, login: &str) -> Result<bool, Failed> {
         let path = format!(
             "organizations/{}/team/{}/memberships/{login}",
             team.organization, team.team
@@ -293,7 +293,7 @@ impl GitHub {
 
 /// A team, by GitHub's ids, which never change: a name may.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Team {
+pub struct TeamIds {
     pub organization: u64,
     pub team: u64,
 }

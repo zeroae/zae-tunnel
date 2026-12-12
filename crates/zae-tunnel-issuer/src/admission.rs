@@ -13,7 +13,7 @@ use oauth_as::store::StorageError;
 
 use crate::{
     Issuer, Teams,
-    github::{Failed, GitHub, Team},
+    github::{Failed, GitHub, TeamIds},
 };
 
 fn unread(error: StorageError) -> Failed {
@@ -58,7 +58,7 @@ impl Issuer {
         for written in teams {
             let named = format!("{name}/{}", written.name);
             let team = match written.id {
-                Some(team) => Team { organization, team },
+                Some(team) => TeamIds { organization, team },
                 None => match self.team(github, organization, name, &written.name).await? {
                     Some(team) => team,
                     None => {
@@ -105,7 +105,7 @@ impl Issuer {
         organization: u64,
         login: &str,
         name: &str,
-    ) -> Result<Option<Team>, Failed> {
+    ) -> Result<Option<TeamIds>, Failed> {
         let pin = format!("team {organization} {}", name.to_lowercase());
         if let Some(team) = self.store.pinned(&pin).await.map_err(unread)? {
             return Ok(Some(team));
