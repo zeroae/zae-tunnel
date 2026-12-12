@@ -2070,6 +2070,9 @@ async fn an_access_token_lives_as_the_answer_says_and_else_as_its_exp_says() {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         json!({ "exp": now.unwrap().as_secs() + seconds })
     };
+    // The client renews a token 60 seconds before it expires (`EARLY` in
+    // `src/sign_in/mod.rs`, private to the crate): a life of 30 seconds is renewed at the
+    // next call, and one of 3600 is held.
     for (answer, claims, renewals) in [
         (json!({"expires_in": 30}), in_a_while(3600), 2),
         (json!({"expires_in": 3600}), in_a_while(30), 1),

@@ -733,8 +733,9 @@ async fn auth_token_json_prints_the_token_and_the_seconds_the_answer_gives_it() 
 /// token endpoint's answer has no `expires_in` (spec #360, decisions 51 and 54).
 #[tokio::test]
 async fn auth_token_json_counts_the_seconds_from_the_tokens_exp_where_the_answer_has_none() {
+    const LIFE: u64 = 2000;
     let (deployment, home) = signed_in_outside().await;
-    let exp = unix_now() + 2000;
+    let exp = unix_now() + LIFE;
     deployment.state().token_answer = json!({"expires_in": null});
     deployment.state().claims = json!({"exp": exp});
 
@@ -748,8 +749,8 @@ async fn auth_token_json_counts_the_seconds_from_the_tokens_exp_where_the_answer
         document,
         json!({"access_token": given, "expires_in": expires_in})
     );
-    // `exp` is 2000 seconds after a whole second at most a second before the run began.
-    assert!((2000 - took..=2000).contains(&expires_in), "{expires_in}");
+    // `exp` is LIFE seconds after a whole second at most a second before the run began.
+    assert!((LIFE - took..=LIFE).contains(&expires_in), "{expires_in}");
 }
 
 /// `auth token --json` says no seconds are left where neither the answer nor the token says
