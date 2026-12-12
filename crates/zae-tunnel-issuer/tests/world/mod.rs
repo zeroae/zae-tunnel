@@ -300,7 +300,7 @@ impl Running {
     /// An issuer with a table and a token key of its own, as the construct makes them,
     /// and no GitHub App.
     pub async fn start() -> Running {
-        Running::open(false).await
+        Running::open(false, |_| ()).await
     }
 
     /// An issuer with a GitHub App at the stand-in for GitHub, which takes the one client
@@ -308,10 +308,15 @@ impl Running {
     /// [`ALICE`] is on the team, [`BOB`] is in the organisation and not on the team, and
     /// [`CAROL`] is in neither.
     pub async fn with_github() -> Running {
-        Running::open(true).await
+        Running::open(true, |_| ()).await
     }
 
-    async fn open(with_github: bool) -> Running {
+    /// An issuer as [`Running::with_github`], with its settings changed by `change`.
+    pub async fn with_github_and(change: impl FnOnce(&mut Settings)) -> Running {
+        Running::open(true, change).await
+    }
+
+    async fn open(with_github: bool, change: impl FnOnce(&mut Settings)) -> Running {
         let emulator = Emulator::start();
         let table = "issuer".to_owned();
         let dynamodb = emulator.table(&table).await;
@@ -343,6 +348,7 @@ impl Running {
             });
             github = Some(fixture);
         }
+        change(&mut settings);
         let issuer = Issuer::new(&emulator.config, settings.clone()).await;
         let serving = Arc::new(RwLock::new(Arc::new(issuer.unwrap())));
         let router = Router::new()

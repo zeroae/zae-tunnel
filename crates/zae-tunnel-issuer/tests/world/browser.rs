@@ -145,6 +145,18 @@ pub async fn exchange_by(
     (status, answer.json().await.unwrap())
 }
 
+/// The token endpoint's answer to a refresh token, from a client with no secret.
+pub async fn renew(issuer: &Running, refresh_token: &str) -> (StatusCode, Value) {
+    let form = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+        ("client_id", CLIENT),
+    ];
+    let answer = issuer.post("/token", &form).await;
+    let status = answer.status();
+    (status, answer.json().await.unwrap())
+}
+
 /// A whole sign-in of `person` for `resource`, to the token endpoint's answer.
 pub async fn signed_in(issuer: &Running, person: u64, resource: &str) -> Value {
     let browser = Browser { issuer, person };

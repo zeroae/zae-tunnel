@@ -82,7 +82,6 @@ async fn what_the_issuer_does_not_serve_is_not_found() {
         (true, "/device_authorization"),
         (true, "/register"),
         (true, "/introspect"),
-        (true, "/revoke"),
         (false, "/device"),
         (false, "/github/callback"),
         (false, "/token"),

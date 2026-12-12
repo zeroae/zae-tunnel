@@ -18,6 +18,8 @@ use url::form_urlencoded;
 pub mod documents;
 pub mod github;
 pub mod keys;
+mod pages;
+pub mod renewal;
 mod sign_in;
 pub mod store;
 
@@ -48,6 +50,28 @@ pub struct Settings {
     /// Who it admits to the one broker it gives tokens for. The list of brokers is spec
     /// #360's ticket for admission.
     pub admission: Option<Admission>,
+    /// How long a sign-in and its access tokens last.
+    pub lives: Lives,
+    /// The origins of the pages that may read the metadata and call the token and
+    /// revocation endpoints, each as a browser writes it in `Origin`.
+    pub page_origins: Vec<String>,
+}
+
+/// How long a sign-in and an access token last (spec #360, decision 25).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lives {
+    /// From the sign-in at GitHub, whatever was renewed in between.
+    pub sign_in: Duration,
+    pub access_token: Duration,
+}
+
+impl Default for Lives {
+    fn default() -> Lives {
+        Lives {
+            sign_in: Duration::from_hours(8),
+            access_token: Duration::from_mins(5),
+        }
+    }
 }
 
 /// The clients an issuer takes: only those its operator lists, each exactly, with no
@@ -102,11 +126,12 @@ const GRANTS: [&str; 2] = ["authorization_code", "refresh_token"];
 /// What the library's metadata says that this issuer serves as the library serves it.
 /// Every other member is left out, so that a member a later version of the library adds
 /// is not offered before someone has decided that the issuer serves it.
-const SERVED: [&str; 10] = [
+const SERVED: [&str; 11] = [
     "issuer",
     "authorization_endpoint",
     "token_endpoint",
     "jwks_uri",
+    "revocation_endpoint",
     "scopes_supported",
     "response_types_supported",
     "response_modes_supported",
@@ -131,6 +156,8 @@ pub struct Issuer {
     clients: Clients,
     documents: documents::Documents,
     admission: Option<Admission>,
+    lives: Lives,
+    page_origins: Vec<String>,
 }
 
 /// The library's metadata, rewritten to say only what the issuer serves: no device
@@ -209,8 +236,12 @@ impl Issuer {
             .map(|admission| &admission.address);
         config.allowed_resources = Some(admitted.map(|address| address.as_str().into()).collect());
         config.access_token_format = AccessTokenFormat::Jwt(Box::new(tokens));
-        // An access token's life by default (spec #360, decision 25).
-        config.access_token_ttl = Duration::from_mins(5);
+        config.access_token_ttl = settings.lives.access_token;
+        // Every refresh token of a sign-in ends with the sign-in: the library carries the
+        // end of the first to each it gives at a renewal.
+        config.refresh_token_ttl = Some(settings.lives.sign_in);
+        // A renewal that failed after GitHub was asked, at signing, spends nothing.
+        config.refresh_retry_window = renewal::RETRY;
         let store = Store::new(aws_sdk_dynamodb::Client::new(aws), settings.table);
         let server = Arc::new(AuthorizationServer::new(config, store.clone()));
         for registered in &settings.clients.registered {
@@ -248,11 +279,28 @@ impl Issuer {
             clients: settings.clients,
             documents: documents::Documents::new(settings.documents_from)?,
             admission: settings.admission,
+            lives: settings.lives,
+            page_origins: settings.page_origins,
         })
     }
 
     /// Answers one request.
     pub async fn handle(&self, request: lambda_http::Request) -> Response<Body> {
+        let Some((method, origin)) = self.page(&request) else {
+            return self.answer(request).await;
+        };
+        let origin = origin.cloned();
+        if let Some(origin) = &origin
+            && Issuer::is_preflight(&request)
+        {
+            return Issuer::preflight(origin, method);
+        }
+        let mut answer = self.answer(request).await;
+        Issuer::for_page(origin.as_ref(), &mut answer);
+        answer
+    }
+
+    async fn answer(&self, request: lambda_http::Request) -> Response<Body> {
         match (request.method(), request.uri().path()) {
             (
                 &Method::GET,
@@ -263,7 +311,8 @@ impl Issuer {
                 answer.headers_mut().insert(header::CONTENT_TYPE, json);
                 answer
             }
-            (&Method::GET, "/jwks") => self.library(request).await,
+            // RFC 7009's revocation, for signing out (spec #360, decision 10).
+            (&Method::GET, "/jwks") | (&Method::POST, "/revoke") => self.library(request).await,
             (&Method::GET, "/authorize") if self.github.is_some() => {
                 self.authorize(request.uri().query().unwrap_or_default())
                     .await
@@ -309,6 +358,9 @@ impl Issuer {
                     tracing::warn!(?client, "a token request named a client not taken");
                     let why = "this issuer does not take this client";
                     return token_error(StatusCode::BAD_REQUEST, "invalid_client", why);
+                }
+                if let Some(refusal) = self.renewal(request.body()).await {
+                    return refusal;
                 }
                 self.library(request).await
             }
