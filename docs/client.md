@@ -135,6 +135,8 @@ if (await signIn.complete()) say("signed in");
 
 A deployment takes a page only at the addresses its owner lists: where the sign-in sends the person back, and whose pages may call the broker. [Reference: construct](reference/construct.md#brokerissuerownpool) has the two settings, the own pool's `pageRedirects` and `pageOrigins`.
 
+At a broker whose issuer is outside the deployment, a page is a client of that issuer by a client ID metadata document of its own: a JSON file published beside the page that lists the page's address among its `redirect_uris`. The page gives `PageSignIn` the document's address, `new PageSignIn(broker, { clientDocument })`, and the issuer's operator lists that address and the page's origin. `PageSignIn` reads the issuer from the broker's host alone, and signs in through the official MCP TypeScript SDK's OAuth operations, which the package's build holds.
+
 ## Connect
 
 A client connects to a service by the tunnel's name and the service's: the first stream to a tunnel starts its session, and each stream after it, to any service of that tunnel, shares the session.
