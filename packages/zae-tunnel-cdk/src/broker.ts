@@ -305,9 +305,10 @@ export interface BrokerProps {
 
   /**
    * How long a grant lives, in whole minutes: up to an hour. A client gets a fresh one
-   * in time while it has a stream open. A person who loses access moves nothing over what
-   * is open for longer than this, and the device closes it a minute after it hears their
-   * client.
+   * in time while it has a stream open. A person who loses access may start sessions until
+   * the access token they hold runs out, a life set at the issuer, and moves nothing over
+   * what is open later than one grant's life after that; the device closes it a minute
+   * after it hears their client.
    *
    * @default Duration.hours(1)
    */

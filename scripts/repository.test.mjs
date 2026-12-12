@@ -3163,7 +3163,7 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
   });
   assert.match(
     github.steps[1].run,
-    /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
+    /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{notes\[@\]\}" "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
   );
 
   // The public npm registry, signed in to as the release itself (ADR 0010): a job of the
@@ -3748,6 +3748,90 @@ test("a pre-release is marked as one on its GitHub release and on the public npm
       assert.equal(line.includes("|--tag|next|"), prerelease, line);
     }
   }
+});
+
+test("a release's GitHub release has the notes kept for its version in release-notes/ before the generated ones, a pre-release has its release's, a version with none has the generated ones alone, and a listing that fails makes no release (#383)", (t) => {
+  const step = release().jobs["github-release"].steps[1];
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-release-notes-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  // A gh with no release yet, which lists the folder and gives a file of it as GitHub's
+  // contents API does, at the tag alone, and prints every other command it is given.
+  writeFileSync(
+    join(folder, "gh"),
+    `#!/usr/bin/env bash
+[[ " $* " != *" view "* ]] || exit 1
+if [[ "$1" == api ]]; then
+  case " $* " in
+    *" -H Accept: application/vnd.github.raw repos/o/r/contents/release-notes/$STAND_IN_FILE?ref=$TAG "*)
+      echo "the notes of $STAND_IN_FILE, see https://zeroae.github.io/zae-tunnel/0.2.0/sign-in/ and https://zeroae.github.io/zae-tunnel/0.2.0-rc.9/"; exit 0 ;;
+    *" repos/o/r/contents/release-notes?ref=$TAG "*)
+      [[ -z "$STAND_IN_FAILS" ]] || exit 1
+      printf '%s\\n' $STAND_IN_LISTED; exit 0 ;;
+  esac
+  exit 1
+fi
+printf '%s|' gh "$@"; echo
+`,
+    { mode: 0o755 },
+  );
+  const runner = join(folder, "runner");
+  // GitHub runs a step with no shell named as `bash -e`, with no pipefail.
+  const create = (tag, file, listed, fails = "") => {
+    rmSync(runner, { recursive: true, force: true });
+    mkdirSync(runner);
+    return spawnSync("bash", ["-e", "-c", step.run], {
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        RUNNER_TEMP: runner,
+        REPOSITORY: "o/r",
+        TAG: tag,
+        STAND_IN_FILE: file,
+        STAND_IN_LISTED: listed,
+        STAND_IN_FAILS: fails,
+      },
+      encoding: "utf8",
+    });
+  };
+  const given = (stdout) =>
+    /^gh\|release\|create\|.*$/m.exec(stdout)?.[0].split("|") ?? [];
+
+  for (const tag of ["v0.2.0", "v0.2.0-rc.1"]) {
+    const made = create(tag, "0.2.0.md", "0.1.5.md 0.2.0.md");
+    assert.equal(made.status, 0, made.stderr);
+    const args = given(made.stdout);
+    assert.ok(args.includes("--generate-notes"), made.stdout);
+    const file = args[args.indexOf("--notes-file") + 1];
+    assert.ok(args.includes("--notes-file"), made.stdout);
+    // A link to the handbook of the notes' version is to the tag's own, which is where a
+    // pre-release's handbook is archived; any other address is left as it is.
+    assert.equal(
+      readFileSync(file, "utf8"),
+      `the notes of 0.2.0.md, see https://zeroae.github.io/zae-tunnel/${tag.slice(1)}/sign-in/ and https://zeroae.github.io/zae-tunnel/0.2.0-rc.9/\n`,
+    );
+    assert.equal(args.includes("--prerelease"), tag.includes("-"));
+  }
+
+  // A version with no file of its own, a patch of one that has among them.
+  const none = create("v0.2.1", "0.2.1.md", "0.2.0.md");
+  assert.equal(none.status, 0, none.stderr);
+  assert.ok(given(none.stdout).includes("--generate-notes"), none.stdout);
+  assert.ok(!given(none.stdout).includes("--notes-file"), none.stdout);
+
+  // Whether there are notes is not known: no release is made without them, and the job
+  // is run again.
+  const unknown = create("v0.2.0", "0.2.0.md", "0.2.0.md", "1");
+  assert.notEqual(unknown.status, 0);
+  assert.deepEqual(given(unknown.stdout), []);
+
+  // The folder holds notes by their version alone, which is how the step finds them, and
+  // the developer page says where they go.
+  const kept = readdirSync(join(root, "release-notes"));
+  assert.ok(kept.length > 0, "release-notes/ holds no notes");
+  for (const name of kept) assert.match(name, /^\d+\.\d+\.\d+\.md$/);
+  assert.match(
+    read("docs/develop.md"),
+    /`release-notes\/X\.Y\.Z\.md`[^\n]*before the notes GitHub generates/,
+  );
 });
 
 test("the npm job publishes nothing with an npm too old to sign in as the release (#257, decision 15)", (t) => {

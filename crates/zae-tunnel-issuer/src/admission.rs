@@ -22,8 +22,10 @@ fn unread(error: StorageError) -> Failed {
 
 impl Issuer {
     /// `Ok(())` where the person `login` is admitted to the broker that has the address
-    /// `resource`, or why not. What its policy names and GitHub does not have refuses
-    /// everyone, and is logged as an error, since only the operator can put it right.
+    /// `resource`, or why not. A team its policy names and GitHub does not have admits
+    /// nobody through it, and a member of another team the policy lists is still
+    /// admitted; an organisation GitHub does not have refuses everyone. Either is logged
+    /// as an error, since only the operator can put it right.
     pub(crate) async fn admits(
         &self,
         github: &GitHub,
