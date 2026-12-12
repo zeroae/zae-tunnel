@@ -42,7 +42,7 @@ const OF_THEIR_DAY: [&str; 3] = [
 ];
 
 /// The lines that spell a removed command on purpose: a file, and what its line holds.
-const KEPT: [(&str, &str); 4] = [
+const KEPT: [(&str, &str); 5] = [
     // The mark of an installation of the old name, which `agent install` replaces.
     (
         "crates/zae-tunnel/src/agent/launchd.rs",
@@ -60,6 +60,10 @@ const KEPT: [(&str, &str); 4] = [
     (
         "packages/zae-tunnel/test/sign-in.test.mjs",
         "`zae-tunnel sign-in ${signIn.broker}`",
+    ),
+    (
+        "packages/zae-tunnel/test/issuer.test.mjs",
+        "`zae-tunnel sign-in ${deployment.url}`",
     ),
 ];
 
