@@ -118,6 +118,49 @@ test("outside-issuer.ts deploys a broker that takes the issuer's tokens, and no 
   );
 });
 
+// #380: a deployment chooses its issuer apart from every other. This one runs none: its
+// broker is given an independent issuer's URL and the client registered there for
+// zae-tunnel's clients, and holds nothing of GitHub or of Cognito.
+test("independent-issuer.ts deploys a broker at an issuer it does not run, with the client registered there, and no Cognito, no issuer and no team", (t) => {
+  for (const [context, issuer] of [
+    [{}, "https://login.example.com/realms/acme"],
+    [
+      { issuer: "https://127.0.0.1:8443/realms/acme" },
+      "https://127.0.0.1:8443/realms/acme",
+    ],
+  ]) {
+    const template = synthesise(
+      t,
+      "independent-issuer.ts",
+      "zae-tunnel-home",
+      context,
+    );
+    const types = Object.values(template.Resources).map(({ Type }) => Type);
+
+    assert.deepEqual(
+      types.filter((type) => type.startsWith("AWS::Cognito::")),
+      [],
+    );
+    // The broker's Lambda alone: no issuer runs in the deployment.
+    const variables = only(template, "AWS::Lambda::Function").Environment
+      .Variables;
+    assert.equal(variables.ZAE_TUNNEL_ISSUER_AT, issuer);
+    assert.equal(variables.ZAE_TUNNEL_CLIENT_ID, "zae-tunnel");
+    assert.equal(variables.ZAE_TUNNEL_SCOPE, "tunnels");
+    assert.deepEqual(
+      Object.keys(variables).filter((name) =>
+        /GITHUB|TEAM|ORGANI[SZ]ATION|ADMISSION|_APP_/.test(name),
+      ),
+      [],
+    );
+    assert.equal(
+      only(template, "AWS::ApiGatewayV2::Authorizer").JwtConfiguration.Issuer,
+      issuer,
+    );
+    assert.ok(template.Outputs?.BrokerUrl, "no BrokerUrl");
+  }
+});
+
 test("iam-names.ts names both roles and policies by the format, with the boundary", (t) => {
   const template = synthesise(t, "iam-names.ts");
   const names = (type, key) =>

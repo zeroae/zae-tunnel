@@ -39,7 +39,7 @@ const PACKAGES = readdirSync(join(root, "packages"))
   )
   .sort();
 
-// One program for cargo, npm, gh and the browser opener: it hands its call to the
+// One program for cargo, npm, gh, sleep and the browser opener: it hands its call to the
 // test's server and prints what the server answers. gh's --jq runs through jq, as
 // gh runs it.
 const STAND_IN = `#!/usr/bin/env node
@@ -91,11 +91,8 @@ function aWorld(changes = {}) {
     me: "maintainer",
     // name → { owners, trustpub_only, configs, published }
     crates: {},
-    // crates.io takes five new crates at once, then one each time its refill
-    // passes (ten minutes, in its src/rate_limiter.rs).
+    // A limited registry gains one new-crate slot when the wizard waits ten minutes.
     newCrates: Number.POSITIVE_INFINITY,
-    refillMs: 0,
-    refilled: Date.now(),
     refuseTrustpubOnly: [],
     // crates whose trusted publishers crates.io fails to list
     failConfigReads: [],
@@ -256,6 +253,12 @@ function run(state, { program, args, stdin, files, env }) {
     state.opened.push(args[0]);
     return ok();
   }
+  if (program === "sleep") {
+    if (args[0] !== "600")
+      return fail("expected the ten-minute new-crate wait");
+    state.newCrates += 1;
+    return ok();
+  }
   if (program === "cargo") return cargo(state, args, files, env);
   if (program === "npm") return npm(state, args, files);
   if (program === "gh") return gh(state, args, stdin);
@@ -275,11 +278,6 @@ function cargo(state, args, files, env) {
     return fail(
       `error: the remote server responded with an error (status 400 Bad Request): crate ${name}@${version} already exists`,
     );
-  if (state.refillMs) {
-    const refills = Math.floor((Date.now() - state.refilled) / state.refillMs);
-    state.newCrates = Math.min(5, state.newCrates + refills);
-    state.refilled += refills * state.refillMs;
-  }
   if (state.newCrates <= 0)
     return {
       // The words are cargo's (crates/crates-io/lib.rs at 1.99.0) around a detail
@@ -474,7 +472,7 @@ async function runWizard(
   const temp = join(folder, "tmp");
   for (const dir of [bin, home, temp]) mkdirSync(dir);
   writeFileSync(join(bin, "stand-in"), STAND_IN, { mode: 0o755 });
-  for (const program of ["cargo", "npm", "gh", "wslview"])
+  for (const program of ["cargo", "npm", "gh", "sleep", "wslview"])
     symlinkSync(join(bin, "stand-in"), join(bin, program));
   const [program, args] = terminal
     ? [
@@ -790,11 +788,8 @@ test("stage one ends by saying what is still missing, read from the registries a
 });
 
 test("crates.io's limit on new crates makes the wizard wait, and it holds every crate in the same run", async (t) => {
-  // Ten minutes become 300 ms, and the wizard's wait 0.4 s.
-  const state = aWorld({ newCrates: 5, refillMs: 300 });
-  const { status, said } = await runWizard(t, state, "hold-names", STAGE_ONE, {
-    env: { ZAE_WIZARD_NEW_CRATE_WAIT: "0.4" },
-  });
+  const state = aWorld({ newCrates: 5 });
+  const { status, said } = await runWizard(t, state, "hold-names", STAGE_ONE);
 
   assert.equal(status, 0, said);
   assert.match(

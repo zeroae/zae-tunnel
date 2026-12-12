@@ -18,13 +18,13 @@ The Python package is built by maturin, and needs `python3` with `venv`. Its tes
 
 ### What the broker's tests need
 
-On Linux the broker's tests, and the tests of the GitHub App's wizard (`scripts/github-app-wizard.test.mjs`), run against AWS's emulator, on loopback, and fail until the pinned version of it is in your cache. Install it once, which takes 1.2 GB:
+On Linux the broker's and the issuer's tests, the joined tests at the issuer that ships (`crates/zae-tunnel/tests/joined/issuer.rs`), the npm package's at it in a browser (`packages/zae-tunnel/test/production-issuer.test.mjs`, which builds and runs `crates/zae-tunnel/examples/issuer.rs`), the tests of the shipping clients at an OpenID Connect issuer that zae-tunnel does not ship (`scripts/independent-issuer.test.mjs`, which builds and runs `crates/zae-tunnel-broker/examples/at_an_independent_issuer`), the official MCP SDK's at the issuer (`scripts/mcp-sdk.test.mjs`, which builds and runs `crates/zae-tunnel-issuer/examples/on_loopback.rs`), and the tests of the GitHub App's wizard (`scripts/github-app-wizard.test.mjs`), run against AWS's emulator, on loopback, and fail until the pinned version of it is in your cache. Install it once, which takes 1.2 GB:
 
 ```sh
 scripts/install-aws-emulator.sh
 ```
 
-On other systems those tests are not built.
+On other systems the Rust ones are not built, and the npm package's are skipped, saying why.
 
 ### The agent's install test
 

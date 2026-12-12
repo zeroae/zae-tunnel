@@ -10,7 +10,7 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, RwLock},
+    sync::{Arc, Mutex, RwLock},
     time::Duration,
 };
 
@@ -265,16 +265,43 @@ impl Socket {
 /// at the same address.
 type Serving = Arc<RwLock<Arc<Issuer>>>;
 
+/// A request the issuer was handed, and the status it answered.
+#[derive(Clone, Debug)]
+pub struct Heard {
+    pub method: String,
+    pub path: String,
+    /// The parameters of its form, as a client posts to the token and revocation endpoints.
+    pub form: std::collections::HashMap<String, String>,
+    pub status: u16,
+}
+
+#[derive(Clone)]
+struct Behind {
+    serving: Serving,
+    heard: Arc<Mutex<Vec<Heard>>>,
+}
+
 /// The issuer behind a socket, as API Gateway would hand it each request.
 async fn handed(
-    State(serving): State<Serving>,
+    State(behind): State<Behind>,
     request: axum::extract::Request,
 ) -> impl IntoResponse {
-    let issuer = Arc::clone(&serving.read().unwrap());
+    let issuer = Arc::clone(&behind.serving.read().unwrap());
     let (parts, body) = request.into_parts();
     let body = axum::body::to_bytes(body, 1 << 20).await.unwrap();
-    let body = lambda_http::Body::Text(String::from_utf8_lossy(&body).into_owned());
+    let body = String::from_utf8_lossy(&body).into_owned();
+    let mut heard = Heard {
+        method: parts.method.to_string(),
+        path: parts.uri.path().to_owned(),
+        form: url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect(),
+        status: 0,
+    };
+    let body = lambda_http::Body::Text(body);
     let answer = issuer.handle(http::Request::from_parts(parts, body)).await;
+    heard.status = answer.status().as_u16();
+    behind.heard.lock().unwrap().push(heard);
     let (parts, body) = answer.into_parts();
     http::Response::from_parts(parts, axum::body::Body::from(Bytes::copy_from_slice(&body)))
 }
@@ -293,6 +320,7 @@ pub struct Running {
     /// What the issuer was last started with.
     pub settings: Settings,
     serving: Serving,
+    heard: Arc<Mutex<Vec<Heard>>>,
     pub emulator: Emulator,
 }
 
@@ -351,9 +379,12 @@ impl Running {
         change(&mut settings);
         let issuer = Issuer::new(&emulator.config, settings.clone()).await;
         let serving = Arc::new(RwLock::new(Arc::new(issuer.unwrap())));
-        let router = Router::new()
-            .fallback(handed)
-            .with_state(Arc::clone(&serving));
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let behind = Behind {
+            serving: Arc::clone(&serving),
+            heard: Arc::clone(&heard),
+        };
+        let router = Router::new().fallback(handed).with_state(behind);
         tokio::spawn(async move { axum::serve(socket.listener, router).await.unwrap() });
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
@@ -370,6 +401,7 @@ impl Running {
             documents,
             settings,
             serving,
+            heard,
             emulator,
         }
     }
@@ -380,6 +412,11 @@ impl Running {
         change(&mut self.settings);
         let issuer = Issuer::new(&self.emulator.config, self.settings.clone()).await;
         *self.serving.write().unwrap() = Arc::new(issuer.unwrap());
+    }
+
+    /// Every request the issuer was handed, in order.
+    pub fn heard(&self) -> Vec<Heard> {
+        self.heard.lock().unwrap().clone()
     }
 
     /// The stand-in for GitHub.

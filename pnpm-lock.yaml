@@ -190,6 +190,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.9
         version: 2.6.9
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2

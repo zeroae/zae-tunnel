@@ -54,4 +54,8 @@ zae-tunnel-client-0-1 = { package = "zae-tunnel-client", version = "=0.1.1" }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "rustls-no-provider"] }
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
+# The world of examples/at_an_independent_issuer: an issuer and a broker over TLS on
+# loopback, and the commands it reads.
+tokio = { version = "1", features = ["io-std"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
