@@ -1365,10 +1365,15 @@ test("the sign-in page's table has a row for each sign-in provider with the lowe
     outside,
     "the construct's OUTSIDE_ISSUER_AGENT_VERSION is not found",
   );
+  // The oldest release the own pool's broker takes, from the same file.
+  const own = /^const LOWEST_AGENT_VERSION = "([\d.]+)";$/m.exec(
+    read("packages/zae-tunnel-cdk/src/broker.ts"),
+  )?.[1];
+  assert.ok(own, "the construct's LOWEST_AGENT_VERSION is not found");
   assert.deepEqual(
     rows.map(([provider, , , release]) => [provider, release]),
     [
-      ["The construct's own pool", "0.1.0"],
+      ["The construct's own pool", own],
       ["A GitHub organisation's teams, by the issuer we ship", outside],
       ["Another issuer of your own", outside],
     ],
@@ -1611,16 +1616,24 @@ test("the GitHub page's top names the lowest release its clients and agents need
     /^# Admit by GitHub team\n\n\*\*A broker at this issuer needs release /,
   );
   const handbook = handbookPages(treeFiles());
+  // Each link names the notes' own version, the one address that holds this release's
+  // pages whatever `latest` is; the release step writes a pre-release's own in its place
+  // (scripts/repository.test.mjs).
   const linked = [...notes.matchAll(SITE)].map(([, path]) => path);
   assert.ok(
-    linked.includes("/sign-in/github/"),
-    "the notes do not link to the page",
+    linked.includes(`/${lowest}/sign-in/github/`),
+    "the notes do not link to the page at their version",
   );
-  for (const path of linked)
+  for (const path of linked) {
     assert.ok(
-      siteAddresses(handbook).has(path.replace(/^\//, "")),
+      path.startsWith(`/${lowest}/`),
+      `the notes link to ${path}, which names no version or another`,
+    );
+    assert.ok(
+      siteAddresses(handbook).has(path.slice(`/${lowest}/`.length)),
       `the notes link to ${path}, which is no page of the handbook`,
     );
+  }
 });
 
 test("the GitHub page gives what an idle deployment with an issuer of its own costs as three keys, about $3 a month at list price, computed and not measured, and the operating page's cost points there (#383)", () => {
@@ -1717,6 +1730,10 @@ test("the GitHub page quotes what a refused or removed person reads and what the
       ['"refused at sign-in"', "refused at sign-in"],
       ['"admitted at sign-in"', "admitted at sign-in"],
       [
+        '"GitHub could not be asked who signed in"',
+        "GitHub could not be asked who signed in",
+      ],
+      [
         '"GitHub could not be asked at sign-in"',
         "GitHub could not be asked at sign-in",
       ],
@@ -1775,7 +1792,12 @@ test("the GitHub page quotes what a refused or removed person reads and what the
     const code = read(file).replace(/\s+/g, " ");
     for (const [inCode, onPage] of pairs) {
       assert.ok(code.includes(inCode), `${file} no longer has ${inCode}`);
-      assert.ok(refused.includes(onPage), `the page does not quote: ${onPage}`);
+      // Whole, between its backticks or on a line of its own: one quote is the start of
+      // another, which must not stand in for it.
+      assert.ok(
+        refused.includes(`\`${onPage}\``) || refused.includes(`\n${onPage}\n`),
+        `the page does not quote: ${onPage}`,
+      );
     }
   }
   // The log's name, as the construct gives it, and that it holds no secret.
@@ -1873,4 +1895,65 @@ test("the GitHub page says what this issuer does not offer, the device authoriza
     ],
   );
   assert.match(rests, /\[ADR 0013\]\(/);
+});
+
+test("the GitHub page says that a team GitHub does not have admits nobody while the policy's other teams admit as before, as the issuer goes on to the next team (#383)", () => {
+  // The issuer's loop over a policy's teams goes on past one that is missing.
+  assert.match(
+    read("crates/zae-tunnel-issuer/src/admission.rs").replace(/\s+/g, " "),
+    /why\.push\(format!\("\{named\} is missing"\)\); continue;/,
+  );
+  for (const title of ["Say who is admitted", "A person who is refused"]) {
+    const text = section(GITHUB_PAGE, title).replace(/\s+/g, " ");
+    assert.doesNotMatch(
+      text,
+      /Everyone is refused|so nobody gets in|refuses everyone/,
+    );
+    assert.match(text, /members of the policy's other teams are admitted/i);
+  }
+});
+
+test("the GitHub page's deploy after a new App key gives the example's whole context, the organisation and team with it, since the example makes no broker without them (#383)", () => {
+  assert.match(
+    read("examples/cdk/github-issuer.ts"),
+    /const organization = context\("organization"\);\nif \(organization !== undefined\) \{/,
+  );
+  const replacing = section(GITHUB_PAGE, "Replacing the App's key");
+  const command =
+    /^ *npx zae-tunnel-cdk-update .*$/m.exec(replacing)?.[0] ?? "";
+  for (const name of [
+    "appId",
+    "appClientId",
+    "installationId",
+    "appKeyArn",
+    "clientSecretParameter",
+    "organization",
+    "team",
+  ])
+    assert.ok(command.includes(`-c ${name}=`), `the command has no -c ${name}`);
+  assert.match(replacing.replace(/\s+/g, " "), /removes the broker/);
+});
+
+test("the GitHub page's figures that the code sets are the code's: the seconds a refused renewal may be tried again, the parameter's and the kept file's default names, and the days before the old key is deleted (#383)", () => {
+  const page = read(GITHUB_PAGE);
+  const retry =
+    /^pub const RETRY: Duration = Duration::from_secs\((\d+)\);$/m.exec(
+      read("crates/zae-tunnel-issuer/src/renewal.rs"),
+    )?.[1];
+  assert.ok(retry, "the issuer's RETRY is not found");
+  assert.ok(page.includes(`within the ${retry} seconds`));
+  const wizard = read("scripts/github-app-wizard.sh");
+  const parameter = /^DEFAULT_PARAMETER="([^"]+)"$/m.exec(wizard)?.[1];
+  const kept = /^ENV_FILE="\$\{ZAE_TUNNEL_GITHUB_APP_FILE:-([^}]+)\}"$/m.exec(
+    wizard,
+  )?.[1];
+  const days = /--pending-window-in-days (\d+)/.exec(wizard)?.[1];
+  assert.ok(parameter && kept && days, "the wizard's defaults are not found");
+  assert.ok(page.includes(`\`${parameter}\` unless you name another`));
+  assert.ok(page.includes(`\`./${kept}\``));
+  assert.ok(
+    section(GITHUB_PAGE, "Replacing the App's key").includes(
+      `deletion in ${days} days`,
+    ),
+  );
 });

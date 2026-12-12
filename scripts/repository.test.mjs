@@ -3763,7 +3763,7 @@ test("a release's GitHub release has the notes kept for its version in release-n
 if [[ "$1" == api ]]; then
   case " $* " in
     *" -H Accept: application/vnd.github.raw repos/o/r/contents/release-notes/$STAND_IN_FILE?ref=$TAG "*)
-      echo "the notes of $STAND_IN_FILE"; exit 0 ;;
+      echo "the notes of $STAND_IN_FILE, see https://zeroae.github.io/zae-tunnel/0.2.0/sign-in/ and https://zeroae.github.io/zae-tunnel/0.2.0-rc.9/"; exit 0 ;;
     *" repos/o/r/contents/release-notes?ref=$TAG "*)
       [[ -z "$STAND_IN_FAILS" ]] || exit 1
       printf '%s\\n' $STAND_IN_LISTED; exit 0 ;;
@@ -3802,7 +3802,12 @@ printf '%s|' gh "$@"; echo
     assert.ok(args.includes("--generate-notes"), made.stdout);
     const file = args[args.indexOf("--notes-file") + 1];
     assert.ok(args.includes("--notes-file"), made.stdout);
-    assert.equal(readFileSync(file, "utf8"), "the notes of 0.2.0.md\n");
+    // A link to the handbook of the notes' version is to the tag's own, which is where a
+    // pre-release's handbook is archived; any other address is left as it is.
+    assert.equal(
+      readFileSync(file, "utf8"),
+      `the notes of 0.2.0.md, see https://zeroae.github.io/zae-tunnel/${tag.slice(1)}/sign-in/ and https://zeroae.github.io/zae-tunnel/0.2.0-rc.9/\n`,
+    );
     assert.equal(args.includes("--prerelease"), tag.includes("-"));
   }
 

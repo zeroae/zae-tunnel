@@ -274,12 +274,16 @@ jobs:
             # which gh puts before the notes GitHub generates (docs/develop.md). The job
             # has no checkout, so it asks GitHub for the file. A listing that fails stops
             # the step with no release made, since nothing then says whether there are notes.
+            # The notes link to the handbook of their version, and a pre-release's handbook
+            # is archived under its own, so its links are written to that.
             notes=()
             version="${TAG#v}"
             file="${version%%-*}.md"
             listed=$(gh api "repos/$REPOSITORY/contents/release-notes?ref=$TAG" --jq '.[].name')
             if grep -qxF "$file" <<<"$listed"; then
-              gh api -H "Accept: application/vnd.github.raw" "repos/$REPOSITORY/contents/release-notes/$file?ref=$TAG" >"$RUNNER_TEMP/notes.md"
+              gh api -H "Accept: application/vnd.github.raw" "repos/$REPOSITORY/contents/release-notes/$file?ref=$TAG" >"$RUNNER_TEMP/notes.raw"
+              base="${version%%-*}"
+              sed "s#zeroae\.github\.io/zae-tunnel/${base//./\\.}/#zeroae.github.io/zae-tunnel/$version/#g" "$RUNNER_TEMP/notes.raw" >"$RUNNER_TEMP/notes.md"
               notes=(--notes-file "$RUNNER_TEMP/notes.md")
             fi
             gh release create "$TAG" --repo "$REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${notes[@]}" "${prerelease[@]}" "$RUNNER_TEMP"/release/*
