@@ -67,8 +67,8 @@ const records = () =>
       return { number: file.slice(0, 4), file, text, matter };
     });
 
-// ADR 0003 was left as it was when ADR 0011 took its place (#319), and a test of
-// `scripts/repository.test.mjs` keeps everything else from pointing at it.
+// The one superseded record that names nothing: ADR 0011 superseded it in #319 and left it
+// as it was, and a test of `scripts/repository.test.mjs` keeps the rest from pointing at it.
 const LEFT_UNMARKED = ["0003"];
 
 test("the decision records are numbered in order, and one that another takes the place of, whole or in part, points to it (#381)", () => {
