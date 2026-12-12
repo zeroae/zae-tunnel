@@ -58,6 +58,11 @@ pub fn code_at(broker: &str, tunnel: &str, name: &str) -> RegistrationCode {
     serde_json::from_value(code).unwrap()
 }
 
+/// Where a test joins a client's end to a session's channel, by the session's id after it.
+/// The stand-in joins the two ends directly, as `Ends` in `crates/zae-tunnel/tests/joined`
+/// does, with nothing that acts as AWS's session service, and only where a test asks it to.
+pub const JOINED: &str = "/joined/";
+
 /// What the stand-in is, by the recordings it replays.
 pub struct Aws {
     pub url: String,
@@ -71,6 +76,9 @@ struct Shared {
     open: broadcast::Sender<Act>,
     /// The calls that were not answered are, when it says so.
     answer: broadcast::Sender<()>,
+    /// The client's end of each session that a test joined, by the session's id, until the
+    /// agent's channel of the session takes it.
+    joined: Mutex<HashMap<String, WebSocket>>,
 }
 
 /// A request of a recording, and what came of it.
@@ -89,6 +97,8 @@ enum Act {
     Hang,
     /// A message on each control channel.
     Say(&'static str, Value),
+    /// A client's end of the session of this id is there to join.
+    Join(String),
 }
 
 #[derive(Default)]
@@ -140,6 +150,10 @@ pub struct Inner {
     /// The same of the document at the standard path, RFC 9728's, which lists them in
     /// `zae_tunnel` (spec #360, decision 3).
     resources: HashMap<String, Option<Vec<String>>>,
+    /// The keys that the broker signs grants with, as it shows them, if it shows any: under
+    /// every address, as they are the broker's. Where it shows none, the stand-in answers
+    /// 404.
+    keys: Option<Value>,
     replayed: HashSet<usize>,
     /// The public key and the fingerprint of each node.
     nodes: HashMap<String, (String, String)>,
@@ -170,6 +184,7 @@ impl Aws {
             state: Mutex::default(),
             open: broadcast::channel(1000).0,
             answer: broadcast::channel(1).0,
+            joined: Mutex::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -263,6 +278,11 @@ impl Aws {
         self.state()
             .resources
             .insert(host(address), Some(addresses));
+    }
+
+    /// Shows these as the keys that the broker signs grants with.
+    pub fn grant_keys(&self, keys: Value) {
+        self.state().keys = Some(keys);
     }
 
     /// Never answers a request for a document at `address`, at either path.
@@ -418,6 +438,37 @@ async fn document(shared: &Shared, parts: &Parts, standard: bool) -> Response {
     }
 }
 
+/// The keys that the broker signs grants with. They are the broker's own, so nothing of
+/// them is recorded from AWS. An agent asks for them at the stand-in's own address, as it
+/// does for a report, and names no host of the broker's.
+fn keys(shared: &Shared, parts: &Parts) -> Response {
+    let mut state = shared.state.lock().unwrap();
+    state.asked.push(Asked {
+        what: "GET jwks.json".into(),
+        node: String::new(),
+        headers: parts.headers.clone(),
+        body: Value::Null,
+    });
+    match &state.keys {
+        Some(keys) => ([("content-type", "application/json")], keys.to_string()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Takes a client's end of a session, for the agent's channel of the session to join.
+async fn join(shared: Arc<Shared>, mut parts: Parts) -> Response {
+    let session = parts.uri.path()[JOINED.len()..].to_owned();
+    let upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
+    upgrade.unwrap().on_upgrade(move |socket| async move {
+        shared
+            .joined
+            .lock()
+            .unwrap()
+            .insert(session.clone(), socket);
+        let _ = shared.open.send(Act::Join(session));
+    })
+}
+
 async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let (mut parts, body) = request.into_parts();
     match parts.uri.path() {
@@ -425,6 +476,8 @@ async fn serve(State(shared): State<Arc<Shared>>, request: Request) -> Response 
         "/.well-known/oauth-protected-resource" => {
             return document(&shared, &parts, true).await;
         }
+        "/.well-known/jwks.json" => return keys(&shared, &parts),
+        path if path.starts_with(JOINED) => return join(shared, parts).await,
         _ => {}
     }
     let body = body.collect().await.unwrap().to_bytes().to_vec();
@@ -586,6 +639,11 @@ impl Shared {
         // read here.
         let mut held = Vec::new();
         let mut frames = self.recorded[exchange].frames.iter().peekable();
+        // The client's end of the session, once a test joins one to it.
+        let mut client = match control {
+            true => None,
+            false => self.joined.lock().unwrap().remove(&id),
+        };
         loop {
             if let Some(frame) = frames.peek().and_then(|frame| frame.get("service")) {
                 let sent = message(frame, &names);
@@ -601,7 +659,25 @@ impl Shared {
                 }
             }
             tokio::select! {
+                // What the client sends crosses to the agent as it was sent, but for the text
+                // that opens its channel, which is for the stand-in: the session's own
+                // messages are binary.
+                received = async { client.as_mut().expect("it is there").recv().await },
+                    if client.is_some() =>
+                {
+                    match received {
+                        Some(Ok(Message::Binary(bytes))) => {
+                            let _ = socket.send(Message::Binary(bytes)).await;
+                        }
+                        Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                        Some(Ok(_)) => {}
+                    }
+                }
                 act = open.recv() => match act {
+                    Ok(Act::Join(session)) if !control && session == id && client.is_none() => {
+                        client = self.joined.lock().unwrap().remove(&id);
+                    }
+                    Ok(Act::Join(_)) => {}
                     Ok(Act::Say(kind, payload)) if control => held.push((kind, payload)),
                     Ok(Act::Hang) if control => {
                         self.state.lock().unwrap().online.remove(&id);
@@ -622,6 +698,15 @@ impl Shared {
                         Some(Ok(_)) => continue,
                         Some(Err(_)) | None => break,
                     };
+                    // Once the agent's channel is open, what it sends crosses to a client
+                    // that is joined to it as it was sent, and is not compared with what
+                    // was recorded: it is of the session, which no recording holds.
+                    if let (true, Some(client), Frame::Binary(bytes)) =
+                        (opened, client.as_mut(), &frame)
+                    {
+                        let _ = client.send(Message::Binary(bytes.clone())).await;
+                        continue;
+                    }
                     let mut state = self.state.lock().unwrap();
                     state.sent(&path, &frame, !opened);
                     if control && !opened {
