@@ -64,14 +64,16 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # issuer and of the discovery document's one issuer are in its sign-in.ts; the MCP SDK's
 # operations that it calls for the rest are chosen in mcp-oauth.ts, bundled by
 # bundle-sdk.mjs, and pinned to one version of the SDK in the package's manifest
-# (decisions 46 and 65).
+# (decisions 46 and 65). The issuer's construct (issuer.ts) decides who is admitted to which
+# broker and which clients the issuer takes; it and the broker's share how their roles are
+# named and bounded and which pages' origins they take (shared.ts).
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
 # they sign, where they are kept and removed, and what a recording leaves out of them;
 # and the files and folders that only their user can read, which hold them and the
 # command line's refresh token (the native crate's files.rs).
-# IAM: the construct's roles and policies, our account's (all of infra/), and every
+# IAM: the constructs' roles and policies, our account's (all of infra/), and every
 # workflow, since a workflow holds the token GitHub gives it and may assume a role; and
 # what the release's crates.io job runs with the token crates.io gives it (ADR 0010).
 TABLE='
@@ -117,6 +119,8 @@ sign-in           crates/zae-tunnel-broker/src/caller.rs
 sign-in           crates/zae-tunnel-broker/src/owners.rs
 sign-in           crates/zae-tunnel-broker/src/main.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts
+sign-in           packages/zae-tunnel-cdk/src/issuer.ts
+sign-in           packages/zae-tunnel-cdk/src/shared.ts
 sign-in           crates/zae-tunnel/src/name.rs
 sign-in           crates/zae-tunnel-native/src/confirm.rs
 sign-in           crates/zae-tunnel-issuer/*
@@ -142,6 +146,8 @@ node-credentials  crates/zae-tunnel-agent/Cargo.toml
 node-credentials  crates/zae-tunnel-native/src/files.rs
 
 iam               packages/zae-tunnel-cdk/src/broker.ts
+iam               packages/zae-tunnel-cdk/src/issuer.ts
+iam               packages/zae-tunnel-cdk/src/shared.ts
 iam               infra/*
 iam               .github/workflows/*
 iam               scripts/ci/publish-crates.sh

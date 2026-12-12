@@ -6,11 +6,20 @@ use std::process::{Command, Output, Stdio};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_zae-tunnel-issuer");
 
-/// The settings the construct gives the Lambda.
-const SETTINGS: [(&str, &str); 3] = [
+/// The settings the construct gives the Lambda whatever it is given, with no GitHub App
+/// (`packages/zae-tunnel-cdk/src/issuer.ts`).
+const SETTINGS: [(&str, &str); 8] = [
     ("ZAE_TUNNEL_ISSUER", "https://issuer.example.test"),
     ("ZAE_TUNNEL_ISSUER_TABLE", "zae-tunnel-test-issuer"),
     ("ZAE_TUNNEL_ISSUER_TOKEN_KEYS", "a-key another-key"),
+    ("ZAE_TUNNEL_ISSUER_ADMISSIONS", "[]"),
+    (
+        "ZAE_TUNNEL_ISSUER_CLIENTS",
+        r#"{"documents":[],"registered":[]}"#,
+    ),
+    ("ZAE_TUNNEL_ISSUER_PAGE_ORIGINS", "[]"),
+    ("ZAE_TUNNEL_ISSUER_SIGN_IN_MINUTES", "480"),
+    ("ZAE_TUNNEL_ISSUER_ACCESS_TOKEN_MINUTES", "5"),
 ];
 
 /// A function's program gets its address and its limits from Lambda this way.

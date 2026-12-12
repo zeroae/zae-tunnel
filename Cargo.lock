@@ -4173,6 +4173,7 @@ dependencies = [
  "aws-credential-types",
  "aws-sdk-dynamodb",
  "aws-sdk-kms",
+ "aws-sdk-ssm",
  "aws-smithy-http-client",
  "aws-smithy-runtime-api",
  "aws-types",
