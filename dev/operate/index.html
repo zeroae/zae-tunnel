@@ -588,6 +588,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a-brokers-address" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A broker's address
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1168,6 +1179,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a-brokers-address" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A broker's address
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1489,7 +1511,7 @@
 <p>A deployment changes only when you deploy it. To update it, install a newer <code>@zeroae/zae-tunnel-cdk</code> in your CDK app, keep each construct's id, and update the stack with the command the package carries, in the app's folder, as here for the stack <code>zae-tunnel-home</code>:</p>
 <div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home
 </code></pre></div>
-<p>It takes <code>cdk deploy</code>'s options after the stack's name, such as <code>-c</code> and <code>--profile</code>, and needs AWS's command line, <code>aws</code>, besides CDK's, signed in as for <code>cdk deploy</code>. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an <a href="#an-issuers-url">issuer's API</a>. Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. <code>npx cdk deploy</code> updates a stack too, and checks none of this.</p>
+<p>It takes <code>cdk deploy</code>'s options after the stack's name, such as <code>-c</code> and <code>--profile</code>, and needs AWS's command line, <code>aws</code>, besides CDK's, signed in as for <code>cdk deploy</code>. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an <a href="#an-issuers-url">issuer's API</a> or a <a href="#a-brokers-address">broker's</a>. Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. <code>npx cdk deploy</code> updates a stack too, and checks none of this.</p>
 <p>The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.</p>
 <p>Each release of the construct has a <a href="../reference/construct/#lowestagentversion"><code>lowestAgentVersion</code></a>: the lowest version of zae-tunnel whose agent the deployment accepts, <code>0.1.0</code> in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, after the tunnel's name, as here for the tunnel <code>desk</code> and a lowest version of <code>0.2.0</code>:</p>
 <div class="highlight"><pre><span></span><code>desk: a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.2.0 or newer
@@ -1504,11 +1526,20 @@
 <li>whoever is signed in signs in again.</li>
 </ul>
 <p>Keeping the issuer's table and its keys does not bring the URL back. AWS gives a new API an id of its own, which nobody chooses, and with it a new hostname.</p>
+<h3 id="a-brokers-address">A broker's address<a class="headerlink" href="#a-brokers-address" title="Permanent link">&para;</a></h3>
+<p>A broker's own address, as <code>https://abcde12345.execute-api.us-east-1.amazonaws.com</code>, is AWS's own hostname for its API, which names the API by its id, like an issuer's URL. It is the <code>aud</code> of every token for that address, the address that each device registered through it keeps and reports to, and the first of the addresses in the broker's discovery document. With no <a href="#domain-names">domain name</a> it is also the broker's URL, which every person and program was given, and the start of every tunnel's full name. An update keeps it as long as it keeps the API, and <code>zae-tunnel-cdk-update</code> stops one that would replace the API or remove it, as it does for an issuer's. Where the API is lost all the same, by <code>cdk deploy</code> or with its stack:</p>
+<ul>
+<li>every token for the old address is refused, so whoever is signed in there signs in again at the new one, and an <a href="../reference/construct/#the-issuer">issuer that admits the broker</a> is deployed again with the broker's new addresses;</li>
+<li>each device registered through the old address reports to an address that no longer answers, so its tunnel cannot be reached until it is made and registered again at the new one, under a full name that starts with the new host;</li>
+<li>whoever was given the old address is given the new one, since the discovery document names only the new one.</li>
+</ul>
+<p>A domain name of the broker's is mapped to the new API, so the tokens for it, and the devices registered through it, go on as they were. Keeping the broker's table and its key does not bring the address back.</p>
+<p>The update procedure stops this for the same reason as for an issuer's URL: nothing an operator does after the API is gone brings back what depended on its address, and an update that replaces an API seldom means to. What it costs an operator who does mean to replace the broker's API is one step: <code>zae-tunnel-cdk-update</code> will not apply that change, so they apply it with <code>npx cdk deploy</code>, which checks none of this, once they have read the list above.</p>
 <h2 id="deleting">Deleting<a class="headerlink" href="#deleting" title="Permanent link">&para;</a></h2>
 <p>To remove a deployment, delete its stack:</p>
 <div class="highlight"><pre><span></span><code>npx<span class="w"> </span>cdk<span class="w"> </span>destroy<span class="w"> </span>zae-tunnel-home
 </code></pre></div>
-<p>By default the table, the signing key and the user pool <strong>stay</strong> when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias, and an issuer's API, with its URL: an issuer deployed again from the table and keys that stayed has another URL, which <a href="#an-issuers-url">An issuer's URL</a> says what depends on. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.</p>
+<p>By default the table, the signing key and the user pool <strong>stay</strong> when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias, the broker's API, with its address, and an issuer's API, with its URL: a broker or an issuer deployed again from the table and keys that stayed has another address, which <a href="#a-brokers-address">A broker's address</a> and <a href="#an-issuers-url">An issuer's URL</a> say what depends on. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.</p>
 <p><a href="../reference/construct/#disposable"><code>disposable: true</code></a> switches all of that off, and the stack's deletion takes everything. AWS keeps a deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it, deploy, and then delete the stack.</p>
 <p>When the first deploy of a protected deployment fails, CloudFormation may not be able to delete the protected table and pool. They are empty: turn off their deletion protection and delete them, delete the stack, and deploy again.</p>
 <p>Delete the tunnels before the stack: <code>zae-tunnel delete</code> for each ends its sessions and deregisters its device's managed node. The stack holds none of the managed nodes, so deleting it deregisters none: a managed node of a tunnel that was not deleted stays in Systems Manager's list of the account after the stack is gone. Deregister it there, by the tag <code>zae-tunnel-deployment</code>.</p>
