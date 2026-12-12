@@ -9,3 +9,8 @@ verifyDepsBeforeRun: install
 # docs/develop.md, "An advisory that does not apply".
 auditConfig:
   ignoreGhsas: []
+# What may run an install script. esbuild's only looks for the binary of this platform,
+# which pnpm installs as one of its optional dependencies, and the page package's build
+# runs it without the script (packages/zae-tunnel/bundle-sdk.mjs).
+allowBuilds:
+  esbuild: false

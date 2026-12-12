@@ -481,8 +481,16 @@ test("a page that signs out ends the sign-in at the user pool's sign-out page, a
 
   await signOut(page, deployment);
 
+  // OpenID's parameters, and Cognito's own beside them (spec #360, decision 10).
+  const [logout] = deployment.logouts;
+  assert.match(logout.state, /^[\w-]{22}$/);
   assert.deepEqual(deployment.logouts, [
-    { client_id: deployment.clientId, logout_uri: `${origin}/` },
+    {
+      client_id: deployment.clientId,
+      state: logout.state,
+      post_logout_redirect_uri: `${origin}/`,
+      logout_uri: `${origin}/`,
+    },
   ]);
   const revoked = deployment.tokenRequests.at(-1);
   assert.deepEqual(revoked, {
