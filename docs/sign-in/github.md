@@ -248,15 +248,17 @@ scripts/github-app-wizard.sh rotate-key
 ```
 
 1. **Import the new key, and check it.** The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there.
-2. **Switch the issuer to it.** Deploy the issuer with the new key's ARN, as `keyArn` of [`gitHubApp`](../reference/construct.md#githubapp) or the example's `-c appKeyArn`, with `npx zae-tunnel-cdk-update`. The script prints both, and of the example's context only the App's five values. Give the rest of your deployment's context with them, as at its last deploy: the example makes no broker without `-c organization`, so a deploy with the five values alone removes the broker.
-
-   ```sh
-   npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
-   ```
+2. **Switch the issuer to it.** Deploy the issuer with the new key's ARN, as `keyArn` of [`gitHubApp`](../reference/construct.md#githubapp) or the example's `-c appKeyArn`, with `npx zae-tunnel-cdk-update`. The script prints both, and of the example's context only the App's five values: give the rest of your deployment's context with them, as the command below the steps does.
 3. **Check a real read as the installation.** Have a member of an admitted team sign in, with `zae-tunnel auth login` and the broker's host. The issuer reads the team as the App's installation, with a token it gets by signing with the new key, so a sign-in that works is the check. Until you tell the script that one did, it takes the issuer as still on the old key; to go back, deploy the issuer with the old key's ARN.
 4. **Retire the old key, after the overlap.** Keep the old key for as long as you may want to go back. Then the script names the old key by the fingerprint GitHub lists it under, for you to delete on the App's page, and schedules the old KMS key's deletion in 7 days, the least KMS waits. Until then `aws kms cancel-key-deletion` brings it back.
 
 Answer no at a step that is not done yet, and run the script again when it is: it goes on from there.
+
+The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without `-c organization`, so a deploy with the App's five values alone removes the broker:
+
+```sh
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
+```
 
 **What the overlap costs.** A KMS key is about $1 a month at list price, which is about $0.03 a day. While the old key and the new one are both there, the two bill about $0.07 a day, where the one billed about $0.03 before. That is computed from AWS's price for a key over a month of 30 days, and not measured.
 

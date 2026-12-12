@@ -17,8 +17,9 @@ Each broker has a policy of its own at the issuer: one of the `Issuer` construct
 The issuer asks GitHub at sign-in and before every renewal, and it asks by GitHub's ids, not by names. The first time an organisation's login or a team's name resolves, the issuer keeps the id in its table and asks by that id from then on:
 
 - A team that is renamed keeps its members.
-- A team that is deleted refuses everyone. Its old name, taken by another team, admits nobody new.
-- A name that resolves to nothing refuses everyone, and is looked up again at the next sign-in or renewal. That covers a team that is missing and a name that is written wrongly. The log has an `ERROR` line, "the broker's policy names what GitHub does not have", with the broker's address and what is missing. A person who is simply not a member is refused at `INFO`, with "no member of" and the team.
+- A team that is deleted admits nobody through it, and the issuer keeps its id: its old name, taken by another team, admits nobody new. A member of another team the policy lists is still admitted.
+- A team's name that resolves to nothing admits nobody through it, and is looked up again at the next sign-in or renewal. That covers a team that is missing and a name that is written wrongly. A member of another team the policy lists is still admitted.
+- An organisation's login that resolves to nothing refuses everyone the policy would admit, and is looked up again in the same way. The log has an `ERROR` line, "the broker's policy names what GitHub does not have", with the broker's address and what is missing. A person who is simply not a member is refused at `INFO`, with "no member of" and the team.
 
 ### Pointing a policy at another team of the same name
 

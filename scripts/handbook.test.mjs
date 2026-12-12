@@ -1624,15 +1624,22 @@ test("the GitHub page's top names the lowest release its clients and agents need
     linked.includes(`/${lowest}/sign-in/github/`),
     "the notes do not link to the page at their version",
   );
-  for (const path of linked) {
-    assert.ok(
-      path.startsWith(`/${lowest}/`),
-      `the notes link to ${path}, which names no version or another`,
-    );
-    assert.ok(
-      siteAddresses(handbook).has(path.slice(`/${lowest}/`.length)),
-      `the notes link to ${path}, which is no page of the handbook`,
-    );
+  // Every release's notes, each at the version its file is named by.
+  const kept = treeFiles().filter((file) => file.startsWith("release-notes/"));
+  assert.ok(kept.includes(`release-notes/${lowest}.md`));
+  for (const file of kept) {
+    const version = /^release-notes\/(\d+\.\d+\.\d+)\.md$/.exec(file)?.[1];
+    assert.ok(version, `${file} is not named by a version`);
+    for (const [, path] of read(file).matchAll(SITE)) {
+      assert.ok(
+        path.startsWith(`/${version}/`),
+        `${file} links to ${path}, which names no version or another`,
+      );
+      assert.ok(
+        siteAddresses(handbook).has(path.slice(`/${version}/`.length)),
+        `${file} links to ${path}, which is no page of the handbook`,
+      );
+    }
   }
 });
 
@@ -1932,6 +1939,24 @@ test("the GitHub page's deploy after a new App key gives the example's whole con
   ])
     assert.ok(command.includes(`-c ${name}=`), `the command has no -c ${name}`);
   assert.match(replacing.replace(/\s+/g, " "), /removes the broker/);
+  // The command stands after the steps and not inside one: a fence in a numbered step
+  // ends the list where it is not indented as the page's Markdown wants, and the steps
+  // after it then read as one paragraph.
+  const lines = replacing.split("\n");
+  const numbered = lines.flatMap((line, at) =>
+    /^\d+\. /.test(line) ? [at] : [],
+  );
+  assert.equal(numbered.length, 4);
+  assert.deepEqual(
+    numbered,
+    numbered.map((_, step) => numbered[0] + step),
+    "the steps are not one list",
+  );
+  assert.ok(
+    lines.findIndex((line) =>
+      line.includes("npx zae-tunnel-cdk-update zae-tunnel-home"),
+    ) > numbered[3],
+  );
 });
 
 test("the GitHub page's figures that the code sets are the code's: the seconds a refused renewal may be tried again, the parameter's and the kept file's default names, and the days before the old key is deleted (#383)", () => {
