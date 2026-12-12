@@ -19,11 +19,11 @@ case "$(uname -s)-$(uname -m)" in
     digest=cc6bf4b6a7ac18e462cd6c9bae67e26921b888249c2988c6acabf3df387ed9d6 ;;
   *) echo "Unsupported nextest platform: $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
-# macOS has shasum and no sha256sum.
-if command -v sha256sum >/dev/null; then
-  check() { echo "$1  $2" | sha256sum --check; }
-else
+# macOS has a sha256sum of its own that takes no --check: its shasum does.
+if [ "$(uname -s)" = Darwin ]; then
   check() { echo "$1  $2" | shasum -a 256 --check; }
+else
+  check() { echo "$1  $2" | sha256sum --check; }
 fi
 dir=$(mktemp -d)
 cd "$dir"
