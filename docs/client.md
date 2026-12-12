@@ -67,10 +67,11 @@ A change on `main` that no release has yet is taken from a checkout, built as [D
 
 The broker signs people in with its own sign-in, OAuth's authorization code grant with PKCE, and a client sends its person's access token to the broker with each call. A program whose app already signs its people in to the deployment's user pool gives the client a token function of its own. Otherwise the Rust client, the Python package and a page each have a sign-in to use, and a program in Node, or in any other language, asks the command line for a token: `zae-tunnel auth token BROKER` prints one, renewed at each call ([Command line](command-line.md#sign-in-to-brokers)). A program that keeps a token a while asks with `--json`, which prints one JSON document of the token, as `access_token`, and the whole seconds it has left, as `expires_in`, so that the program knows when to ask again without reading the token.
 
-**Rust.** `SignIn`, of the crate's feature `sign-in`, which is on by default, signs a person in through their browser and keeps the sign-in in a folder of your choosing. A `Client`'s token function calls its `access_token`. The example uses the sign-in that `zae-tunnel auth login` keeps, in the command line's folder:
+**Rust.** `SignIn`, of the crate's feature `sign-in`, which is on by default, signs a person in through their browser and keeps the sign-in in a folder of your choosing. A `Client`'s token function calls its `access_token`. The example uses the sign-in that `zae-tunnel auth login` keeps, in the command line's folder, and names the command line's client document, `COMMAND_LINE_CLIENT_DOCUMENT`, as the command line does, so that it renews the sign-in at an issuer that knows the command line by that document. A program with sign-ins of its own uses `SignIn::new`, or names a client document of its own:
 
 ```rust title="examples/rust/src/main.rs"
-/// The sign-in that the command-line client keeps.
+/// The sign-in that the command-line client keeps, renewed as the command line's own
+/// client document, as the command line renews it.
 fn sign_in(broker: &str) -> Result<SignIn, Error> {
     let folder = match env::var_os("ZAE_TUNNEL_CONFIG_DIR").filter(|folder| !folder.is_empty()) {
         Some(folder) => PathBuf::from(folder),
@@ -78,7 +79,7 @@ fn sign_in(broker: &str) -> Result<SignIn, Error> {
             .unwrap_or_default()
             .join("zae-tunnel"),
     };
-    SignIn::new(broker, folder.join("sign-in"))
+    SignIn::with_client_document(broker, folder.join("sign-in"), COMMAND_LINE_CLIENT_DOCUMENT)
 }
 ```
 
