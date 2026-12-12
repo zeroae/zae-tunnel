@@ -288,11 +288,20 @@ impl Server {
             .save(held)
             .await
             .map_err(|error| Error::BrokerUnreachable(words(&error.to_string(), None)))?;
-        match self.sdk.refresh_token().await {
-            Ok(answer) => Ok(self.tokens(&answer, Some(&token))),
-            Err(AuthError::TokenRefreshRejected(_)) => Err(self.refused(true)),
-            Err(_) => Err(self.refused(false)),
-        }
+        let refused = match self.sdk.refresh_token().await {
+            Ok(answer) => return Ok(self.tokens(&answer, Some(&token))),
+            Err(AuthError::TokenRefreshRejected(_)) => self.refused(true),
+            Err(_) => self.refused(false),
+        };
+        // The person reads that it is the issuer that could not be asked, and that nothing
+        // was lost (spec #360, decision 55).
+        Err(match refused {
+            Error::BrokerUnreachable(why) => Error::BrokerUnreachable(format!(
+                "the issuer {} could not renew the sign-in, which is kept: {why}",
+                self.issuer
+            )),
+            refused => refused,
+        })
     }
 
     /// Why a sign-in that came with no refresh token is refused, with what the issuer's

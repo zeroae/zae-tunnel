@@ -13,11 +13,11 @@ Each prints as its name, a colon and its reason, and a command that fails prints
 
 ## `sign-in needed`
 
-Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, or the broker does not take the access token. A person runs `zae-tunnel auth login` with the broker, and an app signs its person in again. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in `zae-tunnel agent status`, and opens it again at its first look after a sign-in.
+Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, the issuer refused a renewal, which the reason gives in the issuer's own words, or the broker does not take the access token. A person runs `zae-tunnel auth login` with the broker, and an app signs its person in again. Where the broker does not take the access token that a new sign-in gives either, the reason has a line for the broker's operator, and the client asks for no other. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in `zae-tunnel agent status`, and opens it again at its first look after a sign-in.
 
 ## `broker unreachable`
 
-The broker, or the authorization server it names, cannot be reached, or answered something else than it should, such as a page that is not an answer of its, or a grant that cannot be used. It is neither of the two limits below. A person checks the network and the broker's address, as `zae-tunnel list` shows it; an app reports it and may ask again later.
+The broker, or the authorization server it names, cannot be reached, or answered something else than it should, such as a page that is not an answer of its, or a grant that cannot be used. It is neither of the two limits below. A renewal that the issuer could not answer keeps the sign-in, and the reason names the issuer. A person checks the network and the broker's address, as `zae-tunnel list` shows it; an app reports it and may ask again later. Where the broker takes no client below a version above this one's, a sign-in stops before a browser opens, and the reason names the version needed.
 
 ## `sign-out incomplete`
 

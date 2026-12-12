@@ -10,7 +10,7 @@ pub enum Error {
     /// Nobody is signed in, or the sign-in no longer holds.
     SignInNeeded(String),
     /// The broker, or the authorization server it names, cannot be reached or
-    /// answers something else than it should.
+    /// answers something else than it should, or takes no client of this version.
     BrokerUnreachable(String),
     /// The sign-out on this machine is not all of it: the refresh token may still hold,
     /// or the file is still there.

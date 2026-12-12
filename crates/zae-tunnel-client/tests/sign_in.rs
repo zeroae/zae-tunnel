@@ -2680,9 +2680,10 @@ async fn a_renewal_at_another_issuer_or_as_another_client_sends_nothing() {
         assert!(deployment.state().revocations.is_empty());
         assert_eq!(machine.kept(), kept);
     }
-    let thief = thief.state();
-    assert!(thief.token_requests.is_empty() && thief.revocations.is_empty());
-    drop(thief);
+    {
+        let thief = thief.state();
+        assert!(thief.token_requests.is_empty() && thief.revocations.is_empty());
+    }
 
     deployment.state().standard = Some(document);
     machine

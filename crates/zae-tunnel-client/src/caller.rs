@@ -90,9 +90,14 @@ impl Caller {
         let refusal: Refusal = serde_json::from_slice(answer.body()).unwrap_or_default();
         let message = words(&refusal.message, None);
         Err(match (answer.status(), &*refusal.error) {
-            // The token does not hold, or does not carry the broker's scope.
+            // The token does not hold, or does not carry the broker's scope. A client of
+            // ours renews a token before it runs out, so one that it brings is current by
+            // its issuer's word, and this is the broker's side refusing what the issuer
+            // gives, which no new sign-in mends: the operator's (spec #360, decision 55).
             (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => Error::SignInNeeded(format!(
-                "{} does not take the access token",
+                "{} does not take the access token; if a new sign-in does not mend it, its \
+                 operator can check that the broker takes the tokens of the issuer it names: \
+                 their issuer, audience, scope and signing key",
                 self.broker.as_str()
             )),
             (_, "name_taken") => Error::NameTaken(message),
