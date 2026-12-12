@@ -1,11 +1,14 @@
 ---
 
-status: accepted
+status: superseded
 date: 2026-12-03
 supersedes: none
+superseded-by: 0012, on 2026-12-12
 ---
 
 # A token names the one broker it is for, and a broker takes no other
+
+> Superseded on 2026-12-12 by [ADR 0012](0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md), which restates this rule for any issuer as its decision 4. What follows is as it was decided on 2026-12-03, and is not edited.
 
 ADR 0002 decides that a person signs in to a Cognito user pool through OAuth 2.0 as published, and leaves open which broker a token is for. A client learns where to sign in from the broker it is given, so a hostile broker can name another deployment's sign-in, and then use the token it is given there. The owner decided this on 2026-12-03.
 
