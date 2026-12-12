@@ -1135,7 +1135,7 @@
 </tr>
 <tr>
 <td>Pages in a browser</td>
-<td><a href="../reference/construct/#pageredirects"><code>pageRedirects</code></a>, <a href="../reference/construct/#pageorigins"><code>pageOrigins</code></a></td>
+<td><a href="../reference/construct/#issuer"><code>issuer</code></a>'s <code>pageRedirects</code>, <a href="../reference/construct/#pageorigins"><code>pageOrigins</code></a></td>
 </tr>
 <tr>
 <td>Registering tunnels</td>
@@ -1147,7 +1147,7 @@
 </tr>
 <tr>
 <td>How long access lasts</td>
-<td><a href="../reference/construct/#grantlife"><code>grantLife</code></a>, <a href="../reference/construct/#signinlife"><code>signInLife</code></a></td>
+<td><a href="../reference/construct/#grantlife"><code>grantLife</code></a>, <a href="../reference/construct/#issuer"><code>issuer</code></a>'s <code>signInLife</code></td>
 </tr>
 <tr>
 <td>Updating</td>
@@ -1166,18 +1166,20 @@
 <p><strong>The caps on sessions</strong> are what keeps your bill in bounds, since each session that starts is paid for. An owner has at most <code>liveSessionLimit</code> live sessions, 10 by default, and starts at most <code>sessionStartLimit</code> in a day, 200 by default; the deployment starts at most <code>deploymentSessionStartLimit</code> in a day, of all its owners, 1000 by default. Past any of them the broker refuses with <code>cap_reached</code> before AWS is asked, and says when to ask again. A client process uses one session for each tunnel it reaches, and resumes it after a drop, which starts nothing and is free.</p>
 <p><strong>A grant</strong> lives for <code>grantLife</code>, an hour by default, and a client that has a stream open gets a fresh one in time. A person who loses access, because you removed them from the user pool, moves nothing over what is open for longer than that. Ending a removed person's sessions at once is not there yet (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>).</p>
 <h2 id="how-long-a-sign-in-lasts">How long a sign-in lasts<a class="headerlink" href="#how-long-a-sign-in-lasts" title="Permanent link">&para;</a></h2>
-<p><a href="../reference/construct/#signinlife"><code>signInLife</code></a> is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.</p>
+<p>The own pool's <a href="../reference/construct/#brokerissuerownpool"><code>signInLife</code></a>, given to <code>BrokerIssuer.ownPool</code>, is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.</p>
 <p>It is also how long a listener that a person saved on a machine keeps working with nobody there: the machine's agent opens the listener's sessions with that person's sign-in, and when it runs out the listener stops until they sign in again on that machine. A device's own tunnels do not stop, since a device holds a key of its own and needs no sign-in.</p>
 <p>A shorter life ends a lost laptop's access sooner, and asks everyone to sign in more often; a longer one keeps saved listeners working longer unattended.</p>
 <h2 id="what-a-pages-origin-needs">What a page's origin needs<a class="headerlink" href="#what-a-pages-origin-needs" title="Permanent link">&para;</a></h2>
 <p>A page in a browser that reaches a tunnel needs two settings, and no page may call the broker without them:</p>
 <ul>
-<li>Its address in <a href="../reference/construct/#pageredirects"><code>pageRedirects</code></a>: where Cognito sends the browser back after a sign-in or a sign-out. A page signs out by naming one of these exactly as it is listed.</li>
+<li>Its address in the own pool's <a href="../reference/construct/#brokerissuerownpool"><code>pageRedirects</code></a>, given to <code>BrokerIssuer.ownPool</code>: where Cognito sends the browser back after a sign-in or a sign-out. A page signs out by naming one of these exactly as it is listed.</li>
 <li>Its origin in <a href="../reference/construct/#pageorigins"><code>pageOrigins</code></a>, written as a browser sends it, as <code>https://app.example.com</code>, with no path and no slash at the end. The broker then answers that origin's calls, with the headers <code>authorization</code> and <code>content-type</code>.</li>
 </ul>
 <p>Both are <code>https</code>, but a page on <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code> may use <code>http</code>, and neither takes a wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the redirect names; an origin names its port.</p>
 <div class="highlight"><span class="filename">examples/cdk/page-origins.ts</span><pre><span></span><code><span class="ow">new</span><span class="w"> </span><span class="nx">Broker</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"home"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
-<span class="w">  </span><span class="nx">pageRedirects</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"https://app.example.com/"</span><span class="p">],</span>
+<span class="w">  </span><span class="nx">issuer</span><span class="o">:</span><span class="w"> </span><span class="kt">BrokerIssuer.ownPool</span><span class="p">({</span>
+<span class="w">    </span><span class="nx">pageRedirects</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"https://app.example.com/"</span><span class="p">],</span>
+<span class="w">  </span><span class="p">}),</span>
 <span class="w">  </span><span class="nx">pageOrigins</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"https://app.example.com"</span><span class="p">],</span>
 <span class="p">});</span>
 </code></pre></div>

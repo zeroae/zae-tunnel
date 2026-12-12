@@ -626,6 +626,45 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#issuer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        issuer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="issuer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#brokerissuerownpool" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrokerIssuer.ownPool
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#brokerissuerat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrokerIssuer.at
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#domains" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -740,6 +779,17 @@
     <span class="md-ellipsis">
       
         lowestAgentVersion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lowestclientversion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        lowestClientVersion
       
     </span>
   </a>
@@ -1016,6 +1066,45 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#issuer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        issuer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="issuer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#brokerissuerownpool" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrokerIssuer.ownPool
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#brokerissuerat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrokerIssuer.at
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#domains" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1137,6 +1226,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#lowestclientversion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        lowestClientVersion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#disposable" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1220,7 +1320,7 @@
 <p>CloudFormation names the roles and policies, after the stack and the construct's id, unless you give a format (<a href="#rolenameformat"><code>roleNameFormat</code></a>, <a href="#policynameformat"><code>policyNameFormat</code></a>). It tags no policy, app client or route.</p>
 <h2 id="what-it-creates">What it creates<a class="headerlink" href="#what-it-creates" title="Permanent link">&para;</a></h2>
 <ul>
-<li>A Cognito user pool, <code>zae-tunnel-&lt;id&gt;</code>, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope <code>&lt;address&gt;/broker</code>. The app client's sign-out URLs are <code>http://127.0.0.1:21894/signed-out</code>, and the same at the ports <code>26631</code> and <code>30413</code>: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of <a href="#pageredirects"><code>pageRedirects</code></a> is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself.</li>
+<li>With the construct's own pool, which is the default: a Cognito user pool, <code>zae-tunnel-&lt;id&gt;</code>, on the Essentials plan, with its sign-in address on managed login in Cognito's own look, a public app client, and a resource server for each of the broker's addresses with the scope <code>&lt;address&gt;/broker</code>. The app client's sign-out URLs are <code>http://127.0.0.1:21894/signed-out</code>, and the same at the ports <code>26631</code> and <code>30413</code>: a command line that signs out sends the browser to the pool's sign-out page, which sends it back to the first of them whose port is free on that machine. Each of the own pool's <a href="#brokerissuerownpool"><code>pageRedirects</code></a> is a sign-out URL too, which a page that signs out comes back to. Nobody signs up: you add each person to the pool yourself. A broker at an issuer outside the deployment, <a href="#brokerissuerat"><code>BrokerIssuer.at</code></a>, has no user pool and no other Cognito resource.</li>
 <li>An HTTP API that checks the caller's token, which has to be for one of the broker's own addresses, and the broker's Lambda, <code>zae-tunnel-&lt;id&gt;-broker</code>, behind it, with its log group, which keeps logs for a month.</li>
 <li>A DynamoDB table, <code>zae-tunnel-&lt;id&gt;</code>, with an index <code>ids</code>.</li>
 <li>A KMS key that signs grants, with the alias <code>zae-tunnel-&lt;id&gt;</code>: about $1 a month, the only fixed cost.</li>
@@ -1230,9 +1330,10 @@
 </ul>
 <p>It creates no bucket and no network, no certificate and no DNS record. For each registration code the broker makes a one-use activation in Systems Manager, and a device that registers becomes a managed node of the account.</p>
 <h2 id="what-the-broker-answers">What the broker answers<a class="headerlink" href="#what-the-broker-answers" title="Permanent link">&para;</a></h2>
-<p>The broker's URL is the one value a client is given. The rest it reads from the metadata document at <code>&lt;url&gt;/.well-known/zae-tunnel</code>, which needs no token. Its <code>build</code> is the SHA-256 of the Lambda's zip that was deployed. The keys that an agent checks grants with, a JWK set at <code>&lt;url&gt;/.well-known/jwks.json</code>, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, <code>POST &lt;url&gt;/report</code>, and its removal of the tunnel, <code>POST &lt;url&gt;/deregister</code>, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for <code>execute-api</code>).</p>
+<p>The broker's URL is the one value a client is given. The rest it reads from the discovery document at <code>&lt;url&gt;/.well-known/oauth-protected-resource</code>, as RFC 9728 has it, which needs no token. What is zae-tunnel's own is in its member <code>zae_tunnel</code>, whose <code>build</code> is the SHA-256 of the Lambda's zip that was deployed. At the construct's own pool the broker also serves release 0.1.0's document at <code>&lt;url&gt;/.well-known/zae-tunnel</code>, as 0.1.0 has it, for the clients of 0.1.x; at an issuer outside the deployment it serves nothing there, and a client of 0.1.x cannot sign in to it. The keys that an agent checks grants with, a JWK set at <code>&lt;url&gt;/.well-known/jwks.json</code>, need no token either. Every other call needs a person's token, but two: an agent's report of its tunnel, <code>POST &lt;url&gt;/report</code>, and its removal of the tunnel, <code>POST &lt;url&gt;/deregister</code>, are signed with the AWS identity of the tunnel's managed node (Signature Version 4, for <code>execute-api</code>).</p>
 <h2 id="how-the-broker-keeps-tunnels-and-sessions">How the broker keeps tunnels and sessions<a class="headerlink" href="#how-the-broker-keeps-tunnels-and-sessions" title="Permanent link">&para;</a></h2>
-<p><strong>A registration.</strong> For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: <code>zae-tunnel-owner</code>, the owner's Cognito user id, and <code>zae-tunnel-tunnel</code>, the tunnel's name.</p>
+<p><strong>An owner.</strong> A person owns tunnels as the token's issuer names them, by its <code>sub</code>, or by the claim that the outside issuer's <a href="#brokerissuerat"><code>subjectClaim</code></a> names. At the construct's own pool the owner is <code>user:&lt;sub&gt;</code>, as release 0.1.0 has it. At an issuer outside the deployment it is <code>user:sha256.&lt;digest&gt;</code>: the SHA-256, in lower case hexadecimal, of the issuer's URL, the claim's name, <code>sub</code> unless another is named, and the subject, each after its length in bytes as 8 bytes, high byte first. The same subject at another issuer, or in another claim, is another owner. A token whose claim is absent, empty or longer than 255 bytes is no person's, whatever its other claims hold. The first time the broker sees an owner at an outside issuer it writes one item in the owner's partition, with the sort key <code>owner</code>, that holds the issuer, the claim's name and the subject in the clear, and keeps it; until it has, it serves that owner nothing.</p>
+<p><strong>A registration.</strong> For each registration code the broker makes a one-use activation in Systems Manager, for one machine and the node role, and records the tunnel in the table. The activation carries the deployment's tag, and the device's managed node takes it over. Two more tags are copies for whoever reads the account: <code>zae-tunnel-owner</code>, the owner, and <code>zae-tunnel-tunnel</code>, the tunnel's name.</p>
 <p>An owner gets at most <a href="#registrationcodelimit"><code>registrationCodeLimit</code></a> codes within one code's life, counted in the table; past it the broker says when to ask again. A record whose code ran out unused leaves the table by DynamoDB's own expiry, a day after the code or later, and so does the count; a registered tunnel's record stays. Each registration also deletes activations of this deployment that ran out, used or not, up to 20 of them in up to 2 seconds. A device keeps its managed node when its activation goes.</p>
 <p><strong>A report.</strong> Once its device is online, a tunnel's agent reports the tunnel's public key and the protocols it can encrypt a session with. API Gateway takes the signature of anybody in the account who may invoke the route, so the broker checks who it is. It takes a report only from a node of its own node role, and only for the tunnel which that node registered: the node's activation, as Systems Manager lists it, is the one that the broker made for the tunnel. From then on the record holds the node. The tags prove nothing, since an earlier tunnel of the same name has the same ones and people of the account can change them. Until Systems Manager lists the new node, the broker answers a report <code>node_unknown</code>, and the agent tries again.</p>
 <p>The answer to a report carries the lowest version of the agent that the deployment accepts, <a href="#lowestagentversion"><code>lowestAgentVersion</code></a>. An older agent says that a newer one is needed and runs on; it does not update itself. An agent that runs reads the answer when it reports, so it sees a higher one after it next starts.</p>
@@ -1242,6 +1343,77 @@
 <p><strong>A removal.</strong> A tunnel is removed by its owner, or by its device. The broker marks its record first, and from then on starts, grants, resumes and takes a report of nothing for it. Then it ends the sessions it started to the tunnel, deregisters the tunnel's managed node (for a device that registered and never reported, the node that registered with its code, found by the code's activation), deletes the activation of a code that no device reported with, and deletes the record, which frees the name. A removal that fails midway is done when it is asked for again.</p>
 <h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
 <p>All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.</p>
+<h3 id="issuer"><code>issuer</code><a class="headerlink" href="#issuer" title="Permanent link">&para;</a></h3>
+<p>The issuer whose tokens the broker takes: the one that signs people in to it. It is made by a function of <code>BrokerIssuer</code>, and by nothing else.</p>
+<ul>
+<li><strong>Default:</strong> the construct's own user pool, <code>BrokerIssuer.ownPool()</code>, with the deprecated top-level <a href="#signinlife"><code>signInLife</code></a> and <a href="#pageredirects"><code>pageRedirects</code></a> where they are given. A deployment of release 0.1.0 that sets nothing new keeps its user pool, its app client and its table, under the same names.</li>
+<li><strong>Limits:</strong> a value that no function of <code>BrokerIssuer</code> made stops the construct. So does a top-level <code>signInLife</code> or <code>pageRedirects</code> beside any <code>issuer</code>, even one with the same value: beside <code>BrokerIssuer.ownPool</code> with a message that names the setting to move into it, and beside <code>BrokerIssuer.at</code> with one that says the setting has no meaning there.</li>
+</ul>
+<h4 id="brokerissuerownpool"><code>BrokerIssuer.ownPool</code><a class="headerlink" href="#brokerissuerownpool" title="Permanent link">&para;</a></h4>
+<p>The construct's own Cognito user pool, as release 0.1.0 has it, with its settings, both optional. A deployment with a page that signs its people in:</p>
+<div class="highlight"><span class="filename">examples/cdk/page-origins.ts</span><pre><span></span><code><span class="ow">new</span><span class="w"> </span><span class="nx">Broker</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"home"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">issuer</span><span class="o">:</span><span class="w"> </span><span class="kt">BrokerIssuer.ownPool</span><span class="p">({</span>
+<span class="w">    </span><span class="nx">pageRedirects</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"https://app.example.com/"</span><span class="p">],</span>
+<span class="w">  </span><span class="p">}),</span>
+<span class="w">  </span><span class="nx">pageOrigins</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"https://app.example.com"</span><span class="p">],</span>
+<span class="p">});</span>
+</code></pre></div>
+<p><strong><code>pageRedirects</code></strong></p>
+<p>The addresses a browser client's page may be sent back to after sign-in or sign-out.</p>
+<ul>
+<li><strong>Default:</strong> none. Only the command line's own loopback addresses are sent back to.</li>
+<li><strong>Limits:</strong> each is an <code>https</code> address, or an <code>http</code> one on <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code>, with no <code>#</code> and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.</li>
+</ul>
+<p><strong><code>signInLife</code></strong></p>
+<p>How long a person's sign-in lasts: the life of the refresh token the app client gives. It runs from when they sign in, and renewing a token does not lengthen it. It is also how long a listener that they saved on a machine keeps working with nobody there.</p>
+<ul>
+<li><strong>Default:</strong> the user pool's own, 30 days.</li>
+<li><strong>Limits:</strong> whole minutes, from an hour to 3650 days.</li>
+</ul>
+<h4 id="brokerissuerat"><code>BrokerIssuer.at</code><a class="headerlink" href="#brokerissuerat" title="Permanent link">&para;</a></h4>
+<p>An issuer outside the deployment, by its URL, written exactly as its tokens name it in <code>iss</code>, such as the <code>url</code> of an issuer you deploy beside the broker. The broker holds nothing else of it: no endpoint, no key and nobody's admission, and the deployment has no user pool. API Gateway takes a token of that issuer whose <code>aud</code> is one of the broker's addresses and that carries the scope, and reads the issuer's OpenID configuration as the broker is deployed, so the issuer has to answer first (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it">measured</a>). The discovery document names the issuer and the scopes, and nothing at the old path. A deployment whose people sign in at one:</p>
+<div class="highlight"><span class="filename">examples/cdk/outside-issuer.ts</span><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">broker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Broker</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"home"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">issuer</span><span class="o">:</span><span class="w"> </span><span class="kt">BrokerIssuer.at</span><span class="p">(</span><span class="s2">"https://issuer.example.com"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">otherScopes</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"offline_access"</span><span class="p">],</span>
+<span class="w">  </span><span class="p">}),</span>
+<span class="p">});</span>
+</code></pre></div>
+<ul>
+<li><strong>Limits:</strong> the URL is <code>https</code>, with no user, password, query or fragment. One known only at the deploy, as another stack's or construct's is, the broker checks as it starts.</li>
+</ul>
+<p><strong><code>scope</code></strong></p>
+<p>The scope that a token needs to call the broker, the same at each of its addresses. A client asks for it, with <a href="#brokerissuerat"><code>otherScopes</code></a>.</p>
+<ul>
+<li><strong>Default:</strong> <code>tunnels</code>.</li>
+<li><strong>Limits:</strong> a scope as RFC 6749 writes one: printable ASCII but for the space, <code>"</code> and <code>\</code>.</li>
+</ul>
+<p><strong><code>otherScopes</code></strong></p>
+<p>Scopes that a client is told to ask for too, such as <code>offline_access</code> where the issuer gives a refresh token only with it. No call needs them.</p>
+<ul>
+<li><strong>Default:</strong> none.</li>
+<li><strong>Limits:</strong> each a scope as <code>scope</code> is, and none given twice, <code>scope</code> included.</li>
+</ul>
+<p><strong><code>clientId</code></strong></p>
+<p>The client id of a registration made at the issuer beforehand for zae-tunnel's clients. The discovery document publishes it, and a client signs in with it.</p>
+<ul>
+<li><strong>Default:</strong> none. Each client signs in with a client document of its own, where the issuer takes one.</li>
+<li><strong>Limits:</strong> not empty.</li>
+</ul>
+<p><strong><code>subjectClaim</code></strong></p>
+<p>The claim of an access token that holds the subject, the issuer's name for one person, where the issuer's <code>sub</code> is not one. The broker alone reads it: the discovery document does not say it, and no client is told it. Entra's <code>sub</code>, for one, differs for each registration a token was given to, and its <code>oid</code> does not, so a deployment at Entra names <code>oid</code>.</p>
+<p>A claim named here must keep the four promises of a subject, which nothing but you can check:</p>
+<ol>
+<li>It names one person.</li>
+<li>It is never given to another person, even after the first is deleted.</li>
+<li>A rename or a change of email does not change it.</li>
+<li>It is the same whichever client registration the token was given to.</li>
+</ol>
+<p>An email address or a user name keeps none of the last three: a person changes theirs, and the issuer gives a freed one to somebody else, who then owns the first person's tunnels. A claim that breaks a promise names people wrongly, and zae-tunnel cannot tell.</p>
+<p>The claim's name is part of every owner's name, so naming another claim at a deployment that has owners, or going back to <code>sub</code>, leaves them behind, as a change of issuer does. From the deploy on every person signs in as a new owner with no tunnels. Their old tunnels run on at their devices, and nobody can open a session to them: each person registers each tunnel again at its device and removes the old one there. No record is touched, so naming the first claim again gives the old owners back.</p>
+<ul>
+<li><strong>Default:</strong> <code>sub</code>. A deployment that names none keeps the owners it had.</li>
+<li><strong>Limits:</strong> not empty, and none of the claims that <a href="https://www.rfc-editor.org/rfc/rfc7519#section-4.1">RFC 7519</a> registers for the token itself: <code>iss</code>, <code>aud</code>, <code>exp</code>, <code>nbf</code>, <code>iat</code> and <code>jti</code>. Each is the same for every person or differs for each token of one. The construct refuses them, and so does the broker. Any other claim is taken, and whether it keeps the four promises is still yours to check.</li>
+</ul>
 <h3 id="domains"><code>domains</code><a class="headerlink" href="#domains" title="Permanent link">&para;</a></h3>
 <p>Domain names for the broker, each with its certificate.</p>
 <ul>
@@ -1250,13 +1422,9 @@
 </ul>
 <p>The first of them is in the broker's URL. The construct makes neither the certificates nor the DNS records: <code>domainNames</code>, a property of the construct, has each domain name in API Gateway, in the order of <code>domains</code>, to point a record at. AWS's own address stays open too.</p>
 <h3 id="pageredirects"><code>pageRedirects</code><a class="headerlink" href="#pageredirects" title="Permanent link">&para;</a></h3>
-<p>The addresses a browser client's page may be sent back to after sign-in or sign-out.</p>
-<ul>
-<li><strong>Default:</strong> none. Only the command line's own loopback addresses are sent back to.</li>
-<li><strong>Limits:</strong> each is an <code>https</code> address, or an <code>http</code> one on <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code>, with no <code>#</code> and no wildcard. At a loopback address Cognito sends a sign-in back at any port, but a sign-out only at the port the address names.</li>
-</ul>
+<p><strong>Deprecated.</strong> Release 0.1.0's name for the own pool's <a href="#brokerissuerownpool"><code>pageRedirects</code></a>, taken where no <a href="#issuer"><code>issuer</code></a> is given: <code>issuer: BrokerIssuer.ownPool({ pageRedirects })</code> is the same deployment. It stays through 0.1.x. Beside any <code>issuer</code> it stops the construct.</p>
 <h3 id="pageorigins"><code>pageOrigins</code><a class="headerlink" href="#pageorigins" title="Permanent link">&para;</a></h3>
-<p>The origins whose pages may call the broker.</p>
+<p>The origins whose pages may call the broker, and read its discovery document. A page's preflight may ask for the <code>MCP-Protocol-Version</code> header, which an MCP client sends as it reads the document.</p>
 <ul>
 <li><strong>Default:</strong> none. No page may call the broker.</li>
 <li><strong>Limits:</strong> each is an origin as a browser sends it, such as <code>https://app.example.com</code>, with no path and no slash at the end: <code>https</code>, or <code>http</code> on <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code> with its port. No wildcard.</li>
@@ -1299,16 +1467,18 @@
 <li><strong>Limits:</strong> whole minutes, from 1 to 60.</li>
 </ul>
 <h3 id="signinlife"><code>signInLife</code><a class="headerlink" href="#signinlife" title="Permanent link">&para;</a></h3>
-<p>How long a person's sign-in lasts: the life of the refresh token the app client gives. It runs from when they sign in, and renewing a token does not lengthen it. It is also how long a listener that they saved on a machine keeps working with nobody there.</p>
-<ul>
-<li><strong>Default:</strong> the user pool's own, 30 days.</li>
-<li><strong>Limits:</strong> whole minutes, from an hour to 3650 days.</li>
-</ul>
+<p><strong>Deprecated.</strong> Release 0.1.0's name for the own pool's <a href="#brokerissuerownpool"><code>signInLife</code></a>, taken where no <a href="#issuer"><code>issuer</code></a> is given: <code>issuer: BrokerIssuer.ownPool({ signInLife })</code> is the same deployment. It stays through 0.1.x. Beside any <code>issuer</code> it stops the construct.</p>
 <h3 id="lowestagentversion"><code>lowestAgentVersion</code><a class="headerlink" href="#lowestagentversion" title="Permanent link">&para;</a></h3>
 <p>The lowest version of the agent that the deployment accepts. An older agent says that a newer one is needed, and runs on; it does not update itself.</p>
 <ul>
-<li><strong>Default:</strong> the one this release of zae-tunnel needs, <code>0.1.0</code>.</li>
+<li><strong>Default:</strong> the one this release of zae-tunnel needs, <code>0.1.0</code>. At an issuer outside the deployment, <code>0.2.0</code>: an agent of 0.1.x does not read the broker's addresses at the standard path, so it says that a newer one is needed, and runs on at the address its device registered through.</li>
 <li><strong>Limits:</strong> a version of zae-tunnel, three whole numbers, such as <code>0.1.0</code>.</li>
+</ul>
+<h3 id="lowestclientversion"><code>lowestClientVersion</code><a class="headerlink" href="#lowestclientversion" title="Permanent link">&para;</a></h3>
+<p>The lowest version of zae-tunnel whose clients the deployment takes. The discovery document says it to a client, as <code>lowest_client_version</code> in <code>zae_tunnel</code>. It is a setting apart from <a href="#lowestagentversion"><code>lowestAgentVersion</code></a>: neither sets the other, and an issuer outside the deployment raises only the agent's.</p>
+<ul>
+<li><strong>Default:</strong> none, and the document has no <code>lowest_client_version</code>.</li>
+<li><strong>Limits:</strong> a version of zae-tunnel, as <code>lowestAgentVersion</code> is.</li>
 </ul>
 <h3 id="disposable"><code>disposable</code><a class="headerlink" href="#disposable" title="Permanent link">&para;</a></h3>
 <p>Whether the deployment is meant to be thrown away.</p>
