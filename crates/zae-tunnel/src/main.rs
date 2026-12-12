@@ -158,9 +158,13 @@
 //!   else there, to a terminal as to a pipe. It renews the sign-in at its issuer at each
 //!   call, since a machine keeps no access token, and keeps a refresh token that the issuer
 //!   gave in place of the one it took. It is for a program in a language with no sign-in of
-//!   ours, which reads no file of this one (spec #360, decision 54). Where there is no
-//!   sign-in to give a token, it prints nothing on its standard output and says so on its
-//!   standard error, as `sign-in needed`, and fails.
+//!   ours, which reads no file of this one (spec #360, decision 54). With `--json` it
+//!   prints one JSON document in place of the token and its newline: the token as
+//!   `access_token`, and the whole seconds it has left as `expires_in`, counted from the
+//!   token endpoint's `expires_in`, or else from the token's own `exp`, and `0` where
+//!   neither said. Where there is no sign-in to give a token, it prints nothing on its
+//!   standard output, with `--json` as without, says so on its standard error, as
+//!   `sign-in needed`, and fails.
 //! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine, and revokes
 //!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
 //!   that the next sign-in there asks for the password again, and waits up to two
@@ -866,7 +870,7 @@ mod tests {
     }
 
     #[test]
-    fn only_list_show_and_auth_whoami_take_json() {
+    fn only_list_show_auth_whoami_and_auth_token_take_json() {
         let mut found = Vec::new();
         every(&Arguments::command(), "", &mut found);
         let mut taking: Vec<String> = found
@@ -879,6 +883,6 @@ mod tests {
             .map(|(spelled, _)| spelled)
             .collect();
         taking.sort();
-        assert_eq!(taking, ["auth whoami", "list", "show"]);
+        assert_eq!(taking, ["auth token", "auth whoami", "list", "show"]);
     }
 }

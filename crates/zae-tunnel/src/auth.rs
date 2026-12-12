@@ -11,6 +11,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
+    time::SystemTime,
 };
 
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -60,10 +61,15 @@ pub enum Commands {
     /// Print an access token to a broker, for a program to send it
     ///
     /// It renews the sign-in at each call, and prints the token and a newline and nothing
-    /// else. A program holds the token in memory, and asks again before it expires.
+    /// else, or with --json one JSON document that also says the seconds the token has
+    /// left. A program holds the token in memory, and asks again before it expires.
     Token {
         /// The broker's host or URL. Without it: the default broker
         broker: Option<String>,
+        /// Print one JSON document: the token as access_token, and the seconds it has left
+        /// as expires_in
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -87,7 +93,7 @@ pub async fn run(command: Commands, folder: &Path) -> Result<String, String> {
         Commands::Logout { all: true, .. } => logout_all(folder).await,
         Commands::Logout { broker, .. } => logout(broker, folder).await,
         Commands::Whoami { json } => whoami(folder, json).await,
-        Commands::Token { broker } => token(broker, folder).await,
+        Commands::Token { broker, json } => token(broker, folder, json).await,
         Commands::Switch { broker } => {
             let url = url(&broker);
             let mut brokers = Brokers::read(folder)?;
@@ -278,8 +284,9 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-/// A current access token to a broker, renewed at its issuer, alone.
-async fn token(broker: Option<String>, folder: &Path) -> Result<String, String> {
+/// A current access token to a broker, renewed at its issuer, alone, or with the seconds it
+/// has left as one JSON document.
+async fn token(broker: Option<String>, folder: &Path, json: bool) -> Result<String, String> {
     let url = match broker {
         Some(broker) => url(&broker),
         None => match Brokers::read(folder)? {
@@ -296,9 +303,21 @@ async fn token(broker: Option<String>, folder: &Path) -> Result<String, String> 
             brokers => return Err(brokers.no_default()),
         },
     };
-    let token = sign_in(&url, folder)?.access_token().await;
-    let token = token.map_err(|error| crate::advice(&error, &url))?;
-    Ok(token.secret().to_owned())
+    let token = sign_in(&url, folder)?.access_token_and_expiry().await;
+    let (token, expires) = token.map_err(|error| crate::advice(&error, &url))?;
+    if !json {
+        return Ok(token.secret().to_owned());
+    }
+    // Whole seconds, floored, and 0 once it has passed, as where nothing said when it
+    // expires (spec #360, decision 51).
+    let left = expires
+        .duration_since(SystemTime::now())
+        .unwrap_or_default();
+    let document = serde_json::json!({
+        "access_token": token.secret(),
+        "expires_in": left.as_secs(),
+    });
+    Ok(serde_json::to_string_pretty(&document).unwrap_or_default())
 }
 
 impl Brokers {

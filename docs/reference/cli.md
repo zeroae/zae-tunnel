@@ -295,15 +295,19 @@ Arguments:
 
 Print an access token to a broker, for a program to send it
 
-It renews the sign-in at each call, and prints the token and a newline and nothing else. A program holds the token in memory, and asks again before it expires.
+It renews the sign-in at each call, and prints the token and a newline and nothing else, or with --json one JSON document that also says the seconds the token has left. A program holds the token in memory, and asks again before it expires.
 
 ```text
-Usage: zae-tunnel auth token [BROKER]
+Usage: zae-tunnel auth token [OPTIONS] [BROKER]
 ```
 
 Arguments:
 
 - `[BROKER]`: The broker's host or URL. Without it: the default broker
+
+Options:
+
+- `--json`: Print one JSON document: the token as access_token, and the seconds it has left as expires_in
 
 ### `zae-tunnel agent`
 

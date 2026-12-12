@@ -648,49 +648,120 @@ async fn auth_token_renews_at_each_call_and_keeps_a_refresh_token_the_issuer_rep
 }
 
 /// `auth token` with no sign-in to give a token from prints nothing on its standard
-/// output, says "sign-in needed" on its standard error with the command that signs in, and
-/// fails, as the other `auth` commands do (spec #360, decisions 54 and 55).
+/// output, with `--json` as without it, says "sign-in needed" on its standard error with
+/// the command that signs in, and fails, as the other `auth` commands do (spec #360,
+/// decisions 54 and 55).
 #[tokio::test]
 async fn auth_token_with_no_sign_in_prints_nothing_and_says_sign_in_needed() {
-    let deployment = outside().await;
-    let url = deployment.url.clone();
-    let home = tempfile::tempdir().unwrap();
+    for json in [&[][..], &["--json"]] {
+        let deployment = outside().await;
+        let url = deployment.url.clone();
+        let home = tempfile::tempdir().unwrap();
 
-    let nobody = run(home.path(), &["auth", "token"]).await;
-    let not_this_one = run(home.path(), &["auth", "token", &url]).await;
-    let login = sign_in(home.path(), &url).await;
-    assert!(login.succeeded, "{login:?}");
-    let sentence = format!("octocat is not admitted to {url}; ask its operator");
-    let refusal = json!({"error": "invalid_grant", "error_description": sentence});
-    let refusal = (400, "application/json", refusal.to_string());
-    deployment.state().answers.insert("/oauth2/token", refusal);
-    let refused = run(home.path(), &["auth", "token"]).await;
+        let nobody = run(home.path(), &[&["auth", "token"], json].concat()).await;
+        let not_this_one = run(home.path(), &[&["auth", "token", &url], json].concat()).await;
+        let login = sign_in(home.path(), &url).await;
+        assert!(login.succeeded, "{login:?}");
+        let sentence = format!("octocat is not admitted to {url}; ask its operator");
+        let refusal = json!({"error": "invalid_grant", "error_description": sentence});
+        let refusal = (400, "application/json", refusal.to_string());
+        deployment.state().answers.insert("/oauth2/token", refusal);
+        let refused = run(home.path(), &[&["auth", "token"], json].concat()).await;
 
-    for (run, said) in [
-        (
-            nobody,
-            "sign-in needed: you are signed in to no broker\nTo sign in: zae-tunnel auth login \
-             BROKER\n"
-                .to_owned(),
-        ),
-        (
-            not_this_one,
-            format!(
-                "sign-in needed: not signed in to {url}\nTo sign in: zae-tunnel auth login {url}\n"
+        for (run, said) in [
+            (
+                nobody,
+                "sign-in needed: you are signed in to no broker\nTo sign in: zae-tunnel auth \
+                 login BROKER\n"
+                    .to_owned(),
             ),
-        ),
-        (
-            refused,
-            format!(
-                "sign-in needed: invalid_grant: {sentence}\nTo sign in: zae-tunnel auth login \
-                 {url}\n"
+            (
+                not_this_one,
+                format!(
+                    "sign-in needed: not signed in to {url}\nTo sign in: zae-tunnel auth login \
+                     {url}\n"
+                ),
             ),
-        ),
-    ] {
-        assert!(!run.succeeded, "{run:?}");
-        assert_eq!(run.stdout, "", "{run:?}");
-        assert_eq!(run.stderr, said);
+            (
+                refused,
+                format!(
+                    "sign-in needed: invalid_grant: {sentence}\nTo sign in: zae-tunnel auth \
+                     login {url}\n"
+                ),
+            ),
+        ] {
+            assert!(!run.succeeded, "{json:?} {run:?}");
+            assert_eq!(run.stdout, "", "{json:?} {run:?}");
+            assert_eq!(run.stderr, said, "{json:?}");
+        }
     }
+}
+
+/// `auth token --json` prints one JSON document, with the access token and the seconds it
+/// has left when the command printed it, as the token endpoint's `expires_in` says, and
+/// nothing else (spec #360, decision 54 and user story 49).
+#[tokio::test]
+async fn auth_token_json_prints_the_token_and_the_seconds_the_answer_gives_it() {
+    let (deployment, home) = signed_in_outside().await;
+    let in_an_hour = unix_now() + 3600;
+    deployment.state().token_answer = json!({"expires_in": 1234});
+    deployment.state().claims = json!({"exp": in_an_hour});
+
+    let started = Instant::now();
+    let document = json(home.path(), &["auth", "token", "--json"]).await;
+    let took = started.elapsed().as_secs() + 1;
+
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    let expires_in = document["expires_in"].as_u64().unwrap();
+    assert_eq!(
+        document,
+        json!({"access_token": given, "expires_in": expires_in})
+    );
+    // Counted from the answer, somewhere in the run, and floored to whole seconds.
+    assert!((1234 - took..=1234).contains(&expires_in), "{expires_in}");
+}
+
+/// `auth token --json` counts the seconds the token has left from its own `exp` where the
+/// token endpoint's answer has no `expires_in` (spec #360, decisions 51 and 54).
+#[tokio::test]
+async fn auth_token_json_counts_the_seconds_from_the_tokens_exp_where_the_answer_has_none() {
+    let (deployment, home) = signed_in_outside().await;
+    let exp = unix_now() + 2000;
+    deployment.state().token_answer = json!({"expires_in": null});
+    deployment.state().claims = json!({"exp": exp});
+
+    let started = Instant::now();
+    let document = json(home.path(), &["auth", "token", "--json"]).await;
+    let took = started.elapsed().as_secs() + 1;
+
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    let expires_in = document["expires_in"].as_u64().unwrap();
+    assert_eq!(
+        document,
+        json!({"access_token": given, "expires_in": expires_in})
+    );
+    // `exp` is 2000 seconds after a whole second at most a second before the run began.
+    assert!((2000 - took..=2000).contains(&expires_in), "{expires_in}");
+}
+
+/// `auth token --json` says no seconds are left where neither the answer nor the token says
+/// when it expires, as the client renews such a token at each call (spec #360, decision 51).
+#[tokio::test]
+async fn auth_token_json_says_no_seconds_are_left_where_nothing_says_when_the_token_expires() {
+    let (deployment, home) = signed_in_outside().await;
+    deployment.state().token_answer = json!({"expires_in": null});
+    deployment.state().claims = json!({"exp": null});
+
+    let document = json(home.path(), &["auth", "token", "--json"]).await;
+
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    assert_eq!(document, json!({"access_token": given, "expires_in": 0}));
+}
+
+/// The seconds since the epoch, on this machine's clock.
+fn unix_now() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.unwrap().as_secs()
 }
 
 /// A client of release 0.1.1, as crates.io has it, takes the sign-in that the command line

@@ -135,12 +135,13 @@ enum Held {
     Renewal(Renewal),
 }
 
+#[derive(Clone)]
 struct Token {
     access: AccessToken,
-    renew: SystemTime,
+    expires: SystemTime,
 }
 
-type Renewal = Shared<BoxFuture<'static, Result<AccessToken, Error>>>;
+type Renewal = Shared<BoxFuture<'static, Result<Token, Error>>>;
 
 impl SignIn {
     /// A sign-in to the broker at `broker`, kept in `folder`, which is for sign-ins
@@ -239,11 +240,24 @@ impl SignIn {
     /// A current access token: the one held, or a renewed one when that is about to
     /// expire. Callers at the same time share one renewal. Nobody is asked anything.
     pub async fn access_token(&self) -> Result<AccessToken, Error> {
+        Ok(self.token().await?.access)
+    }
+
+    /// A current access token, as [`access_token`](SignIn::access_token) gives it, and
+    /// when it expires: when the token endpoint's `expires_in` said, counted from its
+    /// answer, or else at the token's own `exp`. Where neither said, or said what makes no
+    /// sense, it is when the token was given, and the next call renews it.
+    pub async fn access_token_and_expiry(&self) -> Result<(AccessToken, SystemTime), Error> {
+        let Token { access, expires } = self.token().await?;
+        Ok((access, expires))
+    }
+
+    async fn token(&self) -> Result<Token, Error> {
         let renewal = {
             let mut held = self.0.held();
             match &*held {
-                Held::Token(token) if SystemTime::now() < token.renew => {
-                    return Ok(token.access.clone());
+                Held::Token(token) if SystemTime::now() < token.renews() => {
+                    return Ok(token.clone());
                 }
                 Held::Renewal(renewal) if renewal.peek().is_none() => renewal.clone(),
                 _ => {
@@ -471,7 +485,7 @@ impl Inner {
     }
 
     /// Gets a new access token for the refresh token that is kept, and holds it.
-    async fn renew(&self) -> Result<AccessToken, Error> {
+    async fn renew(&self) -> Result<Token, Error> {
         loop {
             let broker = self.broker.as_str();
             let Some(kept) = self.store.read()? else {
@@ -500,9 +514,9 @@ impl Inner {
                         let mut held = self.held();
                         if self.store.read()?.as_ref() == Some(&new) {
                             checked?;
-                            let access = tokens.access.clone();
-                            *held = Held::Token(tokens.into());
-                            return Ok(access);
+                            let token = Token::from(tokens);
+                            *held = Held::Token(token.clone());
+                            return Ok(token);
                         }
                     } else if let Some(unkept) = tokens.refresh
                         && (replaced.is_err() || matches!(self.store.read(), Ok(None)))
@@ -560,8 +574,15 @@ impl From<Tokens> for Token {
     fn from(tokens: Tokens) -> Token {
         Token {
             access: tokens.access,
-            renew: tokens.expires - EARLY,
+            expires: tokens.expires,
         }
+    }
+}
+
+impl Token {
+    /// When the token is renewed, a while before it expires.
+    fn renews(&self) -> SystemTime {
+        self.expires - EARLY
     }
 }
 
