@@ -1173,6 +1173,76 @@ async fn each_broker_has_a_sign_in_of_its_own() {
     later(&other).access_token().await.unwrap();
 }
 
+/// Two brokers on one issuer are two sign-ins: each keeps a refresh token of its own,
+/// which is sent for its own broker's address alone, and signing out of one leaves the
+/// other (spec #360, decision 51).
+#[tokio::test]
+async fn two_brokers_on_one_issuer_are_two_sign_ins_and_a_refresh_token_is_sent_for_its_own_alone()
+{
+    let (one, other) = (Deployment::outside().await, Deployment::outside().await);
+    let issuer = one.state().issuer.clone();
+    {
+        // The issuer is the first's, which takes the other broker's address as a resource.
+        let mut state = one.state();
+        state.standard.as_mut().unwrap()["zae_tunnel"]["addresses"] = json!([one.url]);
+        state.addresses.push(other.url.clone());
+    }
+    other.state().standard.as_mut().unwrap()["authorization_servers"] = json!([issuer]);
+    one.state().rotates = true;
+    let folder = tempfile::tempdir().unwrap();
+    let sign_in = |deployment: &Deployment| {
+        let document = stand_in::CLIENT_DOCUMENT;
+        SignIn::with_client_document(&deployment.url, folder.path(), document).unwrap()
+    };
+    for deployment in [&one, &other] {
+        let machine = Machine {
+            sign_in: sign_in(deployment),
+            folder: tempfile::tempdir().unwrap(),
+            document: Some(stand_in::CLIENT_DOCUMENT),
+        };
+        machine.sign_in().await.unwrap();
+    }
+    assert_eq!(files(folder.path()).len(), 2);
+    assert!(other.state().token_requests.is_empty());
+
+    for _ in 0..2 {
+        // Each broker's refresh token, as its file holds it before the renewals.
+        let held: Vec<_> = [&one, &other]
+            .map(|deployment| {
+                let kept = files(folder.path()).into_iter().find(|(file, _)| {
+                    let name = deployment.url.replace("://", "_").replace(':', "-");
+                    file.ends_with(format!("{name}.json"))
+                });
+                let kept: Value = serde_json::from_str(&kept.unwrap().1).unwrap();
+                (kept["refresh_token"].clone(), json!(deployment.url))
+            })
+            .into();
+        let asked = one.state().token_requests.len();
+        for deployment in [&one, &other] {
+            let token = sign_in(deployment).access_token().await.unwrap();
+            let claims = token.secret().split('.').nth(1).unwrap();
+            let claims = base64_url(claims);
+            assert_eq!(claims["aud"], json!(deployment.url));
+        }
+        let renewals = one.state().token_requests[asked..].to_vec();
+        assert_eq!(renewals.len(), 2);
+        for renewal in renewals {
+            let sent = (json!(renewal["refresh_token"]), json!(renewal["resource"]));
+            assert!(held.contains(&sent), "{sent:?} of {held:?}");
+        }
+    }
+
+    sign_in(&one).sign_out(|_| {}).await.unwrap();
+    sign_in(&one).access_token().await.unwrap_err();
+    sign_in(&other).access_token().await.unwrap();
+}
+
+/// The claims of a JWT's middle part.
+fn base64_url(claims: &str) -> Value {
+    use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+    serde_json::from_slice(&BASE64_URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap()
+}
+
 #[tokio::test]
 async fn signing_out_removes_the_file_and_forgets_the_token() {
     let (deployment, machine) = signed_in().await;
