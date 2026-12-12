@@ -565,8 +565,10 @@ yes_or_no() {
   done
 }
 
-# stack_values: what the issuer's stack is given, as the Issuer's gitHubApp setting and as
-# the context of examples/cdk/github-issuer.ts. None of it is a secret (decision 30).
+# stack_values [switched]: what the issuer's stack is given, as the Issuer's gitHubApp
+# setting and as the context of examples/cdk/github-issuer.ts, and the deploy that gives it;
+# with "switched", from rotate-key, that deploy was made at the switch. None of it is a
+# secret (decision 30).
 stack_values() {
   _clear
   printf '\n%s%s  ✓ The App is ready for the issuer%s\n\n' "$BOLD" "$GREEN" "$RESET"
@@ -599,12 +601,19 @@ stack_values() {
   say "exact address in clientDocuments once, and, if it runs in a browser, its origin in"
   say "both settings pageOrigins."
   printf '\n'
-  if [[ "$BROKER_DEPLOYED" == yes ]]; then
-    say "Then deploy the whole deployment with this context, by npx zae-tunnel-cdk-update."
-  else
-    say "Then deploy the issuer again with this context, by npx zae-tunnel-cdk-update."
+  if [[ "${1:-}" == switched ]]; then
+    say "The issuer was deployed with this key at the switch. A later deploy is given this"
+    say "context, with npx zae-tunnel-cdk-update <stack>, where <stack> is zae-tunnel-home in"
+    say "the example."
+    return
   fi
-  say "That keeps the issuer's URL, and the issuer reads the secret from the parameter as it starts."
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
+    say "Then deploy the whole deployment: npx zae-tunnel-cdk-update <stack> and this context,"
+  else
+    say "Then deploy the issuer again: npx zae-tunnel-cdk-update <stack> and this context,"
+  fi
+  say "where <stack> is zae-tunnel-home in the example. That keeps the issuer's URL, and the"
+  say "issuer reads the secret from the parameter as it starts."
 }
 
 # example_context KEY-ARN: the context of examples/cdk/github-issuer.ts for the next deploy,
@@ -711,7 +720,11 @@ else
   warn "Nothing about rotation without downtime has been verified: no run has shown that"
   warn "sign-ins and renewals go on while the issuer moves to the new key (spec #360,"
   warn "decision 31). Switch when few people sign in, and keep the old key to switch back."
-  say "Deploy the issuer with its setting gitHubApp.keyArn now:"
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
+    say "Deploy the whole deployment now, with the issuer's setting gitHubApp.keyArn:"
+  else
+    say "Deploy the issuer now, with its setting gitHubApp.keyArn:"
+  fi
   note "  keyArn: \"$NEW_APP_KEY_ARN\","
   example_context "$NEW_APP_KEY_ARN"
   say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
@@ -747,7 +760,7 @@ else
   note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN brings it back."
   write_env OLD_APP_KEY_ARN ""
 fi
-stack_values
+stack_values switched
 }
 
 # page_origin DOCUMENT: the origin of a client document's https address, as a browser

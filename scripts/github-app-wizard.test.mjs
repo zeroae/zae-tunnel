@@ -440,9 +440,11 @@ test("at a first setup, with no broker yet, the deploy it prints is the issuer a
   assert.equal(printedContext(said), appContext(printedKeyArn(said)));
   const summary = said.slice(said.lastIndexOf("gitHubApp"));
   assert.match(summary, /That is the issuer-only deploy: it makes no broker\./);
-  assert.match(
+  assert.ok(
+    summary.includes(
+      "Then deploy the issuer again: npx zae-tunnel-cdk-update <stack> and this context,",
+    ),
     summary,
-    /Then deploy the issuer again with this context, by npx zae-tunnel-cdk-update\./,
   );
   assert.ok(
     summary.includes(
@@ -479,9 +481,11 @@ test("setup, run again once a broker is deployed, prints the App's values with t
   assert.equal(printedContext(again.said), whole);
   const summary = again.said.slice(again.said.lastIndexOf("gitHubApp"));
   assert.doesNotMatch(summary, /That is the issuer-only deploy/);
-  assert.match(
+  assert.ok(
+    summary.includes(
+      "Then deploy the whole deployment: npx zae-tunnel-cdk-update <stack> and this context,",
+    ),
     summary,
-    /Then deploy the whole deployment with this context, by npx zae-tunnel-cdk-update\./,
   );
   assert.doesNotMatch(summary, /Then deploy the issuer again/);
   assert.match(
@@ -686,6 +690,10 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   assert.ok(signsAs(account, fresh, second));
   assert.ok(!existsSync(path), "the new key's file is still there");
   // With no broker, the deploy it prints is the issuer alone, and it says so.
+  assert.match(
+    switched.said,
+    /Deploy the issuer now, with its setting gitHubApp\.keyArn:/,
+  );
   assert.equal(printedContext(switched.said), appContext(fresh));
   assert.match(switched.said, /That is the issuer-only deploy/);
   // The old key signs on through the overlap.
@@ -755,6 +763,10 @@ test("rotate-key, at a deployment with a broker, prints the new key's deploy wit
   assert.equal(printedContext(switched.said), whole);
   assert.match(
     switched.said,
+    /Deploy the whole deployment now, with the issuer's setting gitHubApp\.keyArn:/,
+  );
+  assert.match(
+    switched.said,
     /a\s+deploy with the App's values alone removes the broker\./,
   );
 
@@ -769,6 +781,10 @@ test("rotate-key, at a deployment with a broker, prints the new key's deploy wit
   assert.equal(retired.status, 0, retired.said);
   assert.equal(retired.unused, 0, retired.said);
   assert.equal(printedContext(retired.said), whole);
+  // The deploy was made at the switch: the end asks for none.
+  const end = retired.said.slice(retired.said.lastIndexOf("gitHubApp"));
+  assert.match(end, /The issuer was deployed with this key at the switch\./);
+  assert.doesNotMatch(end, /Then deploy/);
 });
 
 // Whether the parameter is there is read with describe-parameters, inside an `if`, where
