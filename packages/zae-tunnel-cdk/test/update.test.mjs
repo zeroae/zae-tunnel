@@ -2,10 +2,9 @@
 // command line and AWS's: it applies a change set only once it has read it, and stops one
 // that would replace what owns a durable URL (spec #360, decision 35; ticket #370).
 //
-// The stand-in's change sets are shaped by AWS's reference for DescribeChangeSet
-// (https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeChangeSet.html)
-// and its ResourceChange: `Action` and `Replacement` there are what the procedure reads.
-// None was recorded from a live run: no check here may call AWS.
+// The stand-in answers DescribeChangeSet with what CloudFormation answered on a live run,
+// recorded in test/recorded/change-sets.json (its README says what ran, and how to record
+// it again; #397): no check here may call AWS.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -64,16 +63,30 @@ function brokerApi(template) {
   return api;
 }
 
-/** A change of a resource, as DescribeChangeSet gives it. */
-const change = (template, id, Action, Replacement) => ({
-  Type: "Resource",
-  ResourceChange: {
-    Action,
-    LogicalResourceId: id,
-    ResourceType: template.Resources[id]?.Type ?? "AWS::ApiGatewayV2::Api",
-    ...(Action === "Modify" ? { Replacement, Scope: ["Properties"] } : {}),
-  },
-});
+const RECORDED = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, "recorded", "change-sets.json"),
+    "utf8",
+  ),
+);
+
+/**
+ * What DescribeChangeSet answered for a recorded change set: `replaces`, `keeps`,
+ * `removes`, `outputs` or `none`. The recording's changes are of the issuer's API; given
+ * `as`, a resource of `template`, each of them is a change of that resource instead, so a
+ * recorded answer stands for the same change of another API or of a Lambda.
+ */
+function recorded(name, { as, template } = {}) {
+  const answer = structuredClone(RECORDED.answers[name]);
+  if (as) {
+    for (const { ResourceChange: change } of answer.Changes) {
+      if (change.LogicalResourceId !== RECORDED.api) continue;
+      change.LogicalResourceId = as;
+      change.ResourceType = template.Resources[as].Type;
+    }
+  }
+  return answer;
+}
 
 // One program for both commands: it logs how it was called, and answers as told.
 const STAND_IN = `#!/usr/bin/env node
@@ -127,19 +140,18 @@ if (answer !== undefined) process.stdout.write(JSON.stringify(answer));
 `;
 
 /**
- * Runs the procedure for the stack, with CloudFormation's change set as given and the
+ * Runs the procedure for the stack, with DescribeChangeSet's answer as given and the
  * stack's template as deployed, and returns what it said and every call it made.
  */
 function update(
   t,
   {
-    changes,
+    changeSet,
     template = deployed(),
     synthesized = template,
     args = [],
     manifest,
     nested,
-    changeSet = {},
     stack = STACK,
   },
 ) {
@@ -168,14 +180,7 @@ function update(
           },
         },
       },
-      changeSet: {
-        ChangeSetName: CHANGE_SET,
-        StackName: STACK,
-        Status: "CREATE_COMPLETE",
-        ExecutionStatus: "AVAILABLE",
-        Changes: changes,
-        ...changeSet,
-      },
+      changeSet,
     }),
   );
   const ran = spawnSync(process.execPath, [UPDATE, stack, ...args], {
@@ -205,11 +210,10 @@ const executes = ([command, ...args]) =>
 test("an update that would replace the issuer's API is stopped, nothing is applied, and it says what depends on the URL", (t) => {
   const template = deployed();
   const api = issuerApi(template);
+  // The recording is of this API, under the id the construct gives it.
+  assert.equal(RECORDED.api, api);
 
-  const ran = update(t, {
-    template,
-    changes: [change(template, api, "Modify", "True")],
-  });
+  const ran = update(t, { template, changeSet: recorded("replaces") });
 
   assert.equal(ran.status, 1, ran.stderr);
   assert.deepEqual(ran.calls.filter(executes), []);
@@ -240,14 +244,11 @@ test("an update that would replace the broker's API, or remove it, is stopped, n
   const template = deployed();
   const api = brokerApi(template);
 
-  for (const [changes, said] of [
-    [[change(template, api, "Modify", "True")], `would replace ${api}`],
-    [
-      [change(template, api, "Remove"), change(template, "Renamed", "Add")],
-      `would remove ${api}`,
-    ],
+  for (const [changeSet, said] of [
+    [recorded("replaces", { as: api, template }), `would replace ${api}`],
+    [recorded("removes", { as: api, template }), `would remove ${api}`],
   ]) {
-    const ran = update(t, { template, changes });
+    const ran = update(t, { template, changeSet });
 
     assert.equal(ran.status, 1, ran.stderr);
     assert.deepEqual(ran.calls.filter(executes), []);
@@ -290,7 +291,7 @@ test("the first update of a release 0.1.x deployment, whose broker's API has no 
   const ran = update(t, {
     template: release,
     synthesized,
-    changes: [change(synthesized, api, "Modify", "True")],
+    changeSet: recorded("replaces", { as: api, template: synthesized }),
   });
 
   assert.equal(ran.status, 1, ran.stderr);
@@ -315,14 +316,17 @@ test("the first update of a release 0.1.x deployment is stopped where it would r
   moved.Resources.movedApi1234ABCD = moved.Resources[old];
   delete moved.Resources[old];
 
-  const ran = update(t, {
-    template: release,
-    synthesized: moved,
-    changes: [
-      change(release, old, "Remove"),
-      change(moved, "movedApi1234ABCD", "Add"),
-    ],
-  });
+  // The recording's API is added under this id too.
+  const changeSet = recorded("removes", { as: old, template: release });
+  assert.ok(
+    changeSet.Changes.some(
+      ({ ResourceChange }) =>
+        ResourceChange.Action === "Add" &&
+        ResourceChange.LogicalResourceId === "movedApi1234ABCD",
+    ),
+  );
+
+  const ran = update(t, { template: release, synthesized: moved, changeSet });
 
   assert.equal(ran.status, 1, ran.stderr);
   assert.deepEqual(ran.calls.filter(executes), []);
@@ -337,14 +341,17 @@ test("an update that keeps the issuer's API applies the change set it read", (t)
   const api = issuerApi(template);
   const [lambda] = idOf(template, "AWS::Lambda::Function");
 
+  const changeSet = recorded("keeps");
+  assert.equal(changeSet.Changes[0].ResourceChange.LogicalResourceId, api);
+  // A replacement beside it, of the issuer's Lambda, which owns no URL.
+  changeSet.Changes.push(
+    ...recorded("replaces", { as: lambda, template }).Changes,
+  );
+
   const ran = update(t, {
     template,
     args: ["-c", "team=tunnel-people", "--profile", "operator"],
-    changes: [
-      change(template, api, "Modify", "False"),
-      change(template, lambda, "Modify", "True"),
-      change(template, "Added", "Add"),
-    ],
+    changeSet,
   });
 
   assert.equal(ran.status, 0, ran.stderr);
@@ -398,18 +405,20 @@ test("an update that keeps the issuer's API applies the change set it read", (t)
 
 // A construct whose API is given another id removes the one there and adds another, and
 // CloudFormation says `Conditional` where it cannot tell before it applies the change.
+// No recording holds `Conditional`: AWS's reference for ResourceChange gives it for a
+// change that depends on another resource's, and none of the API's properties can, so it
+// is the recorded replacement with the one value AWS's reference gives in its place.
 test("an update that would remove the issuer's API, or may replace it, is stopped too", (t) => {
   const template = deployed();
   const api = issuerApi(template);
+  const conditional = recorded("replaces");
+  conditional.Changes[0].ResourceChange.Replacement = "Conditional";
 
-  for (const [changes, said] of [
-    [
-      [change(template, api, "Remove"), change(template, "Renamed", "Add")],
-      `would remove ${api}`,
-    ],
-    [[change(template, api, "Modify", "Conditional")], `may replace ${api}`],
+  for (const [changeSet, said] of [
+    [recorded("removes"), `would remove ${api}`],
+    [conditional, `may replace ${api}`],
   ]) {
-    const ran = update(t, { template, changes });
+    const ran = update(t, { template, changeSet });
 
     assert.equal(ran.status, 1, ran.stderr);
     assert.deepEqual(ran.calls.filter(executes), []);
@@ -421,30 +430,22 @@ test("an update that would remove the issuer's API, or may replace it, is stoppe
 // A change set that changes only the stack's outputs lists no resource, and CloudFormation
 // makes it all the same; one it found nothing in is FAILED, with the reason CDK's command
 // line reads as "no changes" (changeSetHasNoChanges, in the package aws-cdk). Only that
-// one is nothing to update.
+// one is nothing to update. Both are recorded.
 test("an update that lists no resource is applied, unless CloudFormation found nothing to change", (t) => {
-  const outputs = update(t, { changes: [] });
+  const outputs = update(t, { changeSet: recorded("outputs") });
   assert.equal(outputs.status, 0, outputs.stderr);
   assert.equal(outputs.calls.filter(executes).length, 1);
 
-  const none = update(t, {
-    changes: [],
-    changeSet: {
-      Status: "FAILED",
-      ExecutionStatus: "UNAVAILABLE",
-      StatusReason:
-        "The submitted information didn't contain changes. Submit different information to create a change set.",
-    },
-  });
+  const none = update(t, { changeSet: recorded("none") });
   assert.equal(none.status, 0, none.stderr);
   assert.deepEqual(none.calls.filter(executes), []);
   assert.match(none.stdout, /has nothing to update/);
 
+  // A failure for another reason, which no recording holds: the recorded failure with
+  // other words, as a stand-in may shape a fault (CODING_STANDARDS.md).
   const refused = update(t, {
-    changes: [],
     changeSet: {
-      Status: "FAILED",
-      ExecutionStatus: "UNAVAILABLE",
+      ...recorded("none"),
       StatusReason: "Template format error: Unresolved resource dependencies",
     },
   });
@@ -458,7 +459,7 @@ test("a stack inside a stage is found in its own assembly, and its change set is
   const stage = "Prod/Issuer";
   const ran = update(t, {
     stack: stage,
-    changes: [],
+    changeSet: recorded("outputs"),
     manifest: {
       version: "48.0.0",
       artifacts: {
