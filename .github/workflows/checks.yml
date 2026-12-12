@@ -95,7 +95,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/ci/install-nextest.sh
-      - run: cargo build --workspace --locked
+      # No plain `cargo build` first: the release build's dry run builds the program and the
+      # Python wheel on both systems, and Linux builds the whole workspace.
       # One machine builds and runs, so no archive: nextest runs the tests of every binary
       # in one pool, where `cargo test` runs the binaries one after another.
       - run: cargo nextest run --workspace --locked
