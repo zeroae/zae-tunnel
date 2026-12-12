@@ -55,8 +55,16 @@ An issuer's name for one person, which it never changes and never gives to anoth
 _Avoid_: user id, account, username, `sub` (but as the claim)
 
 **Discovery document**:
-What a broker serves at each address, to anyone, to say how to sign in to it: its issuer, the client registration and what to ask for.
+What a broker serves at each address, to anyone, to say how to sign in to it: its issuer and what to ask for. It is a broker's, about itself, and does not describe a client: what a client is, is in a client document. It may carry the id of a client that the operator registered beforehand.
 _Avoid_: metadata document, well-known, configuration
+
+**Client document**:
+The file a client's publisher hosts to say what the client is, whose address is the client's id at an issuer that takes one. Its standard's name, written at first use, is a client ID metadata document. A discovery document is a broker's; a client document is a client's.
+_Avoid_: metadata document (alone), CIMD, client metadata, client registration, manifest
+
+**Admission**:
+An issuer's decision that a person may have a token for one broker. It is apart from client registration, which is about a program and admits nobody, and from a listing in a registry, which is how a client is found.
+_Avoid_: authorization, access control, allowlist, enrolment, membership
 
 **Registration code**:
 The one-use code the broker issues for registering one tunnel. It registers a tunnel on a device and signs nobody in.

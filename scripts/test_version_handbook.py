@@ -266,6 +266,56 @@ class TheBranchHoldsTheAddressesWithNoVersion(unittest.TestCase):
             self.assertIn(kept, paths)
 
 
+class TheRootHoldsTheCommandLinesClientDocument(unittest.TestCase):
+    def test_it_is_at_its_address_after_a_version_is_added_and_after_one_is_rebuilt(self):
+        # The command line's client id is the address of this file, with no version in
+        # it (#360, decision 56), so it is at the root of the branch Pages serves, and
+        # in no version's folder.
+        folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
+        self.addCleanup(shutil.rmtree, folder)
+        archive = Archive(folder)
+        document = (ROOT / "site-root" / "oauth" / "cli.json").read_text()
+        site = yaml.safe_load((ROOT / "mkdocs.yml").read_text())["site_url"]
+        self.assertEqual(json.loads(document)["client_id"], f"{site}oauth/cli.json")
+
+        def assertPublished(after):
+            paths = archive.paths()
+            self.assertTrue("oauth/cli.json" in paths, f"not at its address: {after}")
+            self.assertEqual(archive.show("oauth/cli.json"), document, after)
+            self.assertEqual({path for path in paths if path.endswith("cli.json")},
+                             {"oauth/cli.json"}, after)
+
+        archive.main()
+        assertPublished("main's handbook is added")
+        archive.release("1.0.0")
+        assertPublished("a release is added")
+        archive.main()
+        assertPublished("main's handbook is rebuilt")
+        archive.release("1.0.0")
+        assertPublished("a release is rebuilt")
+        # The addresses with no version are still written beside it.
+        self.assertIn("develop/index.html", archive.paths())
+
+
+    def test_a_release_leaves_the_document_that_main_published(self):
+        # A release's checkout may be behind main, a patch to an older series for one,
+        # and the site serves main's file: only main's handbook writes over what the
+        # site holds, and a release writes the document only where the site has none.
+        folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
+        self.addCleanup(shutil.rmtree, folder)
+        archive = Archive(folder)
+        document = (ROOT / "site-root" / "oauth" / "cli.json").read_text()
+        archive.release("1.0.0")
+        self.assertEqual(archive.show("oauth/cli.json"), document,
+                         "a release before any of main's handbooks")
+        archive.plant("oauth/cli.json", '{"of": "a newer main"}\n')
+        archive.release("1.0.1")
+        self.assertEqual(archive.show("oauth/cli.json"), '{"of": "a newer main"}\n',
+                         "a release after main published another")
+        archive.main()
+        self.assertEqual(archive.show("oauth/cli.json"), document, "main's handbook")
+
+
 class ThePushWritesOnlyTheBranch(unittest.TestCase):
     def test_a_bundle_whose_gh_pages_is_a_tag(self):
         # The push job's token writes gh-pages and nothing else, whatever the archive

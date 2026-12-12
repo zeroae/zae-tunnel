@@ -26,6 +26,7 @@ use tokio::{
     time::{Instant, timeout},
 };
 use zae_tunnel_agent::Lock;
+use zae_tunnel_client::COMMAND_LINE_CLIENT_DOCUMENT;
 use zae_tunnel_core::grant::Protocol;
 
 /// The program with nothing of this process's environment, so with no AWS
@@ -529,6 +530,97 @@ async fn the_command_line_signs_in_as_its_own_client_document_and_says_what_a_si
     );
     assert!(logout.stderr.contains("left as it is"), "{logout:?}");
     assert_eq!(files(home.path()), []);
+}
+
+/// The command line's client document as the repository holds it, which the handbook's
+/// archive publishes at the address that is its `client_id` (spec #360, decision 56;
+/// `scripts/version_handbook.py`).
+fn client_document() -> serde_json::Value {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site-root/oauth/cli.json");
+    let text = std::fs::read_to_string(&file)
+        .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+}
+
+/// An issuer that takes client documents reads the command line's and holds each request
+/// to it: so what the program sends at a sign-in and at a renewal is what the document
+/// lists, its client id, its redirect, its grants and its scope (spec #360, decision 56).
+/// The scope is the one a broker lists by default, and the program asks for every scope
+/// its broker lists (decision 49): the document covers no broker that lists another, and
+/// `docs/develop.md` says what an operator of one does.
+#[tokio::test]
+async fn the_command_line_sends_what_its_published_client_document_lists() {
+    let document = client_document();
+    println!("the document: {document}");
+    let listed = |member: &str| -> Vec<String> {
+        let values = document[member].as_array();
+        let values = values.unwrap_or_else(|| panic!("no list {member} in {document}"));
+        let string = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        values.iter().map(|value| string(value).unwrap()).collect()
+    };
+    // Its id is the address it is published at, and the one the program names.
+    assert_eq!(document["client_id"], COMMAND_LINE_CLIENT_DOCUMENT);
+    let deployment = Deployment::outside().await;
+    deployment.state().client_id = COMMAND_LINE_CLIENT_DOCUMENT.to_owned();
+    // A broker that lists the default scope and no other: the construct's `scope` where
+    // none is given (`packages/zae-tunnel-cdk/src/broker.ts`), which is the issuer's own
+    // (`zae_tunnel_issuer::SCOPE`).
+    for lists in ["standard", "metadata"] {
+        let mut state = deployment.state();
+        let document = match lists {
+            "standard" => state.standard.as_mut().unwrap(),
+            _ => &mut state.metadata,
+        };
+        document["scopes_supported"] = json!(["tunnels"]);
+    }
+    let home = tempfile::tempdir().unwrap();
+
+    let login = sign_in(home.path(), &deployment.url).await;
+    assert!(login.succeeded, "{login:?}");
+    // Every `auth token` renews at the issuer (decision 54).
+    let renewal = run(home.path(), &["auth", "token"]).await;
+    assert!(renewal.succeeded, "{renewal:?}");
+
+    let state = deployment.state();
+    let [authorization] = &state.authorizations[..] else {
+        panic!("{:?}", state.authorizations);
+    };
+    println!("the authorization request: {authorization:?}");
+    assert_eq!(authorization["client_id"], document["client_id"]);
+    assert!(listed("response_types").contains(&authorization["response_type"]));
+    // One redirect, on this machine: an issuer takes a loopback redirect at any port
+    // (RFC 8252, section 7.3), and the system picks the program's.
+    let [redirect] = &listed("redirect_uris")[..] else {
+        panic!("not one redirect in {document}");
+    };
+    let mut sent = url::Url::parse(&authorization["redirect_uri"]).unwrap();
+    let mut redirect = url::Url::parse(redirect).unwrap();
+    assert!(sent.port().is_some() && redirect.port().is_some());
+    sent.set_port(None).unwrap();
+    redirect.set_port(None).unwrap();
+    assert_eq!(sent.as_str(), redirect.as_str());
+    assert_eq!(redirect.as_str(), "http://127.0.0.1/callback");
+
+    // What it asks for at a broker of the default scope is the document's scope, whole:
+    // an issuer that holds a client to its registered scopes refuses any other.
+    assert_eq!(authorization["scope"], "tunnels");
+    assert_eq!(document["scope"], authorization["scope"]);
+
+    println!("the token requests: {:?}", state.token_requests);
+    let mut grants = Vec::new();
+    for request in &state.token_requests {
+        assert_eq!(request["client_id"], document["client_id"]);
+        // A public client: it sends no secret, and its document says so.
+        assert!(!request.contains_key("client_secret"), "{request:?}");
+        if request["grant_type"] == "authorization_code" {
+            assert_eq!(request["redirect_uri"], authorization["redirect_uri"]);
+        }
+        grants.push(request["grant_type"].clone());
+    }
+    assert_eq!(document["token_endpoint_auth_method"], "none");
+    // The code grant and renewal, each sent once here, and no other grant listed.
+    assert_eq!(grants, ["authorization_code", "refresh_token"]);
+    assert_eq!(listed("grant_types"), grants);
 }
 
 /// A broker of this release at an issuer outside the deployment, which takes the command
