@@ -297,6 +297,25 @@ class TheRootHoldsTheCommandLinesClientDocument(unittest.TestCase):
         self.assertIn("develop/index.html", archive.paths())
 
 
+    def test_a_release_leaves_the_document_that_main_published(self):
+        # A release's checkout may be behind main, a patch to an older series for one,
+        # and the site serves main's file: only main's handbook writes over what the
+        # site holds, and a release writes the document only where the site has none.
+        folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
+        self.addCleanup(shutil.rmtree, folder)
+        archive = Archive(folder)
+        document = (ROOT / "site-root" / "oauth" / "cli.json").read_text()
+        archive.release("1.0.0")
+        self.assertEqual(archive.show("oauth/cli.json"), document,
+                         "a release before any of main's handbooks")
+        archive.plant("oauth/cli.json", '{"of": "a newer main"}\n')
+        archive.release("1.0.1")
+        self.assertEqual(archive.show("oauth/cli.json"), '{"of": "a newer main"}\n',
+                         "a release after main published another")
+        archive.main()
+        self.assertEqual(archive.show("oauth/cli.json"), document, "main's handbook")
+
+
 class ThePushWritesOnlyTheBranch(unittest.TestCase):
     def test_a_bundle_whose_gh_pages_is_a_tag(self):
         # The push job's token writes gh-pages and nothing else, whatever the archive

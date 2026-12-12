@@ -23,7 +23,9 @@ DEV = "dev"
 
 # The files that the site serves at its root, whichever versions it holds, each at its
 # path in this folder: the command line's client document, whose address is the
-# command line's client id (#360, decision 56).
+# command line's client id (#360, decision 56). The site serves main's: main's handbook
+# writes them over what the site holds, and a release, whose checkout may be behind
+# main, writes only those the site lacks.
 ROOT_FILES = Path(__file__).resolve().parent.parent / "site-root"
 
 
@@ -59,20 +61,22 @@ def main():
         default = args.version
     run("mike", "set-default", default)
 
-    redirect_unversioned(default)
+    redirect_unversioned(default, args.version)
 
 
-def redirect_unversioned(default):
+def redirect_unversioned(default, version):
     """Preserve unversioned deep links from the repository and registry READMEs: each
     opens that page of the version an address with no version opens. They are files
     of gh-pages, committed beside mike's own; each run writes them again, so a page
     that the default version no longer has loses its address. Every address is a
     folder at the branch's root, so a file there, mike's own or one such as the CNAME
-    that Pages commits for a custom domain, is kept. The files of ROOT_FILES are
-    written last, each run, since a folder of theirs is no version's and goes with the
-    stale addresses."""
+    that Pages commits for a custom domain, is kept. A folder of ROOT_FILES is no
+    version's either: main's handbook removes it with the stale addresses and writes
+    its files again, last, and a release keeps it and adds only the files it lacks."""
     published = json.loads(subprocess.check_output(["mike", "list", "--json"]))
     keep = {name for item in published for name in [item["version"], *item["aliases"]]}
+    if version != DEV:
+        keep |= {entry.name for entry in ROOT_FILES.iterdir() if entry.is_dir()}
     with tempfile.TemporaryDirectory(prefix="gh-pages-") as folder:
         site = Path(folder) / "site"
         run("git", "worktree", "add", "--quiet", str(site), "gh-pages")
@@ -93,7 +97,11 @@ def redirect_unversioned(default):
                     f'<meta http-equiv="refresh" content="0;url={html.escape(url, quote=True)}">'
                     f'<a href="{html.escape(url, quote=True)}">Open the current handbook</a>\n'
                 )
-            shutil.copytree(ROOT_FILES, site, dirs_exist_ok=True)
+            for file in ROOT_FILES.rglob("*"):
+                served = site / file.relative_to(ROOT_FILES)
+                if file.is_file() and (version == DEV or not served.exists()):
+                    served.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(file, served)
             run("git", "-C", str(site), "add", "--all")
             staged = subprocess.run(["git", "-C", str(site), "diff", "--cached", "--quiet"])
             if staged.returncode != 0:
