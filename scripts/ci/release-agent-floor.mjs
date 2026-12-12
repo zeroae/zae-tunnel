@@ -12,7 +12,8 @@
 // release after it reads the path. So the first that does is the lowest release of the
 // agent on crates.io above that one, or, with none published yet, the release being
 // made. A pre-release is no release, since the construct takes none as a floor: the
-// release it comes before stands for it.
+// release it comes before stands for it. A pre-release of the first release itself
+// stops, since its own agent is below the floor.
 //
 //   node scripts/ci/release-agent-floor.mjs [<crates.io's index, https://index.crates.io>]
 import { readFileSync } from "node:fs";
@@ -48,6 +49,26 @@ export const firstReading = ({ newestWithout, released, declared }) => {
   return [...released.filter((version) => parts(version).pre === ""), release]
     .filter((version) => compare(version, newestWithout) > 0)
     .sort(compare)[0];
+};
+
+/**
+ * Why a release that declares `declared` stops, when its construct's `floor` is not the
+ * first release whose agent reads the standard path; none when it may go on.
+ */
+export const refusal = ({ floor, declared, newestWithout, released }) => {
+  const first = firstReading({ newestWithout, released, declared });
+  if (first === undefined) {
+    return `The version declared, ${declared}, is not newer than ${newestWithout}, the newest release whose agent does not read the standard path`;
+  }
+  if (floor !== first) {
+    return `The construct's lowest agent version at an outside issuer is ${floor}, but the first release whose agent reads the standard path is ${first}. Set OUTSIDE_ISSUER_AGENT_VERSION in packages/zae-tunnel-cdk/src/broker.ts to ${first}; or, if ${first}'s agent does not read the standard path, pin zae-tunnel-agent-0-1 in crates/zae-tunnel/Cargo.toml to the newest release whose agent does not`;
+  }
+  // Semantic Versioning puts a pre-release below its release, so its agent would be told
+  // that a newer one is needed at a broker its own construct deployed.
+  if (parts(declared).pre !== "" && compare(declared, floor) === 0) {
+    return `The version declared, ${declared}, is a pre-release of ${floor}, the first release whose agent reads the standard path: its own agent is below that, and would be told at a broker of an outside issuer that a newer one is needed. Release ${floor} with its normal version`;
+  }
+  return undefined;
 };
 
 /** The one match of `pattern` in the file at `path`, or a stop that names both. */
@@ -87,21 +108,13 @@ const main = async ([index = "https://index.crates.io"]) => {
     "crates/zae-tunnel/Cargo.toml",
     /^zae-tunnel-agent-0-1 = \{ package = "zae-tunnel-agent", version = "=(.+)" \}$/m,
   );
-  const first = firstReading({
+  const refused = refusal({
+    floor,
+    declared,
     newestWithout,
     released: await releasedAt(index),
-    declared,
   });
-  if (first === undefined) {
-    throw new Error(
-      `The version declared, ${declared}, is not newer than ${newestWithout}, the newest release whose agent does not read the standard path`,
-    );
-  }
-  if (floor !== first) {
-    throw new Error(
-      `The construct's lowest agent version at an outside issuer is ${floor}, but the first release whose agent reads the standard path is ${first}. Set OUTSIDE_ISSUER_AGENT_VERSION in packages/zae-tunnel-cdk/src/broker.ts to ${first}; or, if ${first}'s agent does not read the standard path, pin zae-tunnel-agent-0-1 in crates/zae-tunnel/Cargo.toml to the newest release whose agent does not`,
-    );
-  }
+  if (refused !== undefined) throw new Error(refused);
   console.log(
     `the lowest agent version at an outside issuer is ${floor}, the first release whose agent reads the standard path`,
   );

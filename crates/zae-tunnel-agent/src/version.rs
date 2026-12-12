@@ -86,8 +86,11 @@ mod tests {
         assert_eq!(needed_by(floor, floor), None);
     }
 
-    // The released agent before it, and a pre-release of it, which Semantic Versioning
-    // puts below the release: each is told the floor.
+    // The released agent before it, 0.1.1, the newest release whose agent does not read
+    // the standard path (`zae-tunnel-agent-0-1` in `crates/zae-tunnel/Cargo.toml`), and a
+    // pre-release of it, which Semantic Versioning puts below the release, and which the
+    // release's check refuses to publish (`scripts/ci/release-agent-floor.mjs`): each is
+    // told the floor.
     #[test]
     fn an_agent_before_the_floor_of_an_outside_issuer_is_told_it() {
         let floor = outside_issuer_floor();
