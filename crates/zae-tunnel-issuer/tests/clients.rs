@@ -119,6 +119,54 @@ async fn a_client_whose_id_is_a_listed_document_s_address_signs_in_and_its_docum
     assert_eq!(asked, ["/cli.json", "/cli.json"]);
 }
 
+/// The command line's own document, the file the handbook's archive publishes at the
+/// address that is its `client_id` (spec #360, decision 56; `scripts/version_handbook.py`),
+/// is one the issuer takes when its operator lists that address: the command line signs
+/// in at a port the system picked, and renews.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_command_line_s_published_document_is_taken_and_the_command_line_signs_in_and_renews_as_it()
+ {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../site-root/oauth/cli.json"
+    );
+    let text = std::fs::read(file).unwrap_or_else(|error| panic!("{file}: {error}"));
+    let cli: Value = serde_json::from_slice(&text).unwrap();
+    let address = cli["client_id"].as_str().expect("a client_id").to_owned();
+    let published = url::Url::parse(&address).unwrap();
+    let origin = published.origin().ascii_serialization();
+    let mut issuer = Running::with_github().await;
+    // The file's own bytes, served as GitHub Pages serves a `.json` file.
+    let served = Served::Answer {
+        status: StatusCode::OK,
+        kind: Some("application/json; charset=utf-8"),
+        location: None,
+        body: text,
+    };
+    issuer.documents.serve(published.path(), served);
+    let site = issuer.documents.address.clone();
+    issuer
+        .configure(|settings| {
+            settings.clients.documents = vec![address.clone()];
+            settings.documents_from = Some(zae_tunnel_issuer::documents::StandIn {
+                origin,
+                served: site,
+            });
+        })
+        .await;
+
+    let body = signed_in_by(&issuer, &address).await;
+
+    let (_, claims) = verified(&issuer, body["access_token"].as_str().unwrap()).await;
+    println!("{claims:#}");
+    assert_eq!(claims["client_id"], address);
+    let refresh = body["refresh_token"].as_str().expect("a refresh token");
+    let (status, body) = renewed(&issuer, &address, refresh).await;
+    println!("renewed: {status}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(issuer.documents.asked(), [published.path()]);
+}
+
 /// Where a browser is left by a sign-in of [`ALICE`] by `client`: a page that refuses the
 /// client, or why not.
 async fn refused(issuer: &Running, client: &str) -> Result<String, String> {
