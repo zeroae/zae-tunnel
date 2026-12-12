@@ -43,9 +43,10 @@ pub fn configuration_folder() -> Option<PathBuf> {
 /// The address of the command line's own client ID metadata document, its client id at an
 /// issuer that takes such documents (spec #360, decision 56), published by #377. The
 /// command line signs in and renews as it, through [`SignIn::with_client_document`], and
-/// the Python package renews the sign-ins the command line keeps as it.
-/// [`SignIn::new`] names no client document: an application with sign-ins of its own
-/// publishes its own document.
+/// a program that renews the sign-ins the command line keeps names it too, as the Python
+/// package and the Rust example in `examples/rust` do: an issuer renews a sign-in for the
+/// client it was made for alone. [`SignIn::new`] names no client document: an application
+/// with sign-ins of its own publishes its own document.
 pub const COMMAND_LINE_CLIENT_DOCUMENT: &str = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
 
 /// How long before it expires an access token is renewed.

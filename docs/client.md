@@ -78,7 +78,16 @@ fn sign_in(broker: &str) -> Result<SignIn, Error> {
             .unwrap_or_default()
             .join("zae-tunnel"),
     };
-    SignIn::new(broker, folder.join("sign-in"))
+    kept_sign_in(broker, &folder)
+}
+```
+
+The command line signs in as its own client document where the broker names no client id, and an issuer renews a sign-in for the client it was made for alone. So the example names that document too, with `SignIn::with_client_document`, and can renew what the command line keeps. A program with sign-ins of its own, in a folder of its own, calls `SignIn::new` where its broker names a client id, or names a document that it publishes itself:
+
+```rust title="examples/rust/src/lib.rs"
+pub fn kept_sign_in(broker: &str, folder: &Path) -> Result<SignIn, Error> {
+    let sign_ins = folder.join("sign-in");
+    SignIn::with_client_document(broker, sign_ins, COMMAND_LINE_CLIENT_DOCUMENT)
 }
 ```
 
