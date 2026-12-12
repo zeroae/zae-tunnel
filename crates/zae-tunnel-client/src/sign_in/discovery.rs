@@ -37,6 +37,8 @@ pub(super) struct Says {
     pub(super) signed_out: Vec<Url>,
     /// The URL of the document it was read from.
     pub(super) at: String,
+    /// The lowest version of a client that the broker takes, where it names one.
+    pub(super) lowest_client_version: Option<String>,
 }
 
 /// RFC 9728's document. A member not named here is ignored.
@@ -55,6 +57,7 @@ struct Standard {
 #[derive(Default, Deserialize)]
 struct Ours {
     client_id: Option<String>,
+    lowest_client_version: Option<String>,
     #[serde(default)]
     addresses: Vec<String>,
     #[serde(default)]
@@ -134,6 +137,7 @@ fn standard(broker: &Broker, url: String, document: Value) -> Result<Says, Error
         addresses: addresses(broker, &ours.addresses, &wrong_in_ours)?,
         signed_out: signed_out(&ours.post_logout_redirect_uris, &wrong_in_ours)?,
         at: url,
+        lowest_client_version: ours.lowest_client_version,
     })
 }
 
@@ -168,6 +172,8 @@ async fn old(http: &Http, broker: &Broker) -> Result<Says, Error> {
         addresses: addresses(broker, &listed, &wrong)?,
         signed_out: signed_out(&post_logout_redirect_uris, &wrong)?,
         at: url,
+        // Only RFC 9728's document has a floor (spec #360, decision 44).
+        lowest_client_version: None,
     })
 }
 
@@ -182,6 +188,23 @@ fn issuer_url(broker: &Broker, text: &str) -> bool {
             && url.password().is_none()
     })
 }
+
+/// The version of a client that is needed, where the broker takes none below `lowest`
+/// and this one is (#292, point 7). What is no version asks for nothing, as an agent's
+/// floor does.
+pub(super) fn needed(lowest: Option<&str>) -> Option<Error> {
+    let lowest = semver::Version::parse(lowest?).ok()?;
+    let own = semver::Version::parse(VERSION).expect("a package has a version");
+    (own < lowest).then(|| {
+        Error::BrokerUnreachable(format!(
+            "a newer zae-tunnel is needed: this one is {VERSION}, and its broker accepts \
+             {lowest} or newer"
+        ))
+    })
+}
+
+/// This client's version, which is the one of the zae-tunnel it is in.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Whether a URL is `https`, or of this machine where the broker is.
 pub(super) fn secure(broker: &Broker, url: &Url) -> bool {

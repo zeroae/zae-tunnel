@@ -364,17 +364,22 @@ async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {
     sign_out.map_err(|error| error.to_string())
 }
 
-/// Who the access token is for: the user pool's `username`, which the sign-in checked
-/// came from it.
+/// The claims of an access token that name its person to show, in the order they are
+/// taken, and the `sub` where it has none of them (spec #360, decision 53). They are for
+/// display alone: the sign-in checked the token's audience and issuer, and nothing else.
+const NAMES: [&str; 4] = ["preferred_username", "username", "email", "sub"];
+
+/// Who the access token is for, as a person would recognise them where it says.
 fn person(token: &AccessToken) -> String {
     let claims = token.secret().split('.').nth(1);
     let claims = claims.and_then(|claims| BASE64_URL_SAFE_NO_PAD.decode(claims).ok());
     let claims =
         claims.and_then(|claims| serde_json::from_slice::<serde_json::Value>(&claims).ok());
-    let username = claims
-        .as_ref()
-        .and_then(|claims| claims["username"].as_str());
-    username.map_or_else(|| "somebody the token does not name".into(), plain)
+    let name = claims.as_ref().and_then(|claims| {
+        let mut named = NAMES.iter().filter_map(|name| claims[name].as_str());
+        named.find(|name| !name.is_empty())
+    });
+    name.map_or_else(|| "somebody the token does not name".into(), plain)
 }
 
 /// What a sign-in says of the address it opens.

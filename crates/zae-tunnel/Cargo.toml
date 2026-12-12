@@ -56,6 +56,9 @@ zae-tunnel-native = { workspace = true, features = ["driver"] }
 # runs: the joined tests run it at a broker of this release (spec #360, decision 60).
 zae-tunnel-agent-0-1 = { package = "zae-tunnel-agent", version = "=0.1.1" }
 zae-tunnel-types-0-1 = { package = "zae-tunnel-types", version = "=0.1.1" }
+# The client of release 0.1.1, as a Python package of 0.1.x beside a newer command line
+# has it, which takes the sign-in that the command line keeps (spec #360, decision 51).
+zae-tunnel-client-0-1 = { package = "zae-tunnel-client", version = "=0.1.1" }
 zae-tunnel-rust-example = { path = "../../examples/rust" }
 zae-tunnel-test-app = { path = "../../examples/test-app" }
 

@@ -81,7 +81,11 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 /// # What is kept
 ///
 /// Only the refresh token is, with where it came from and the broker's
-/// [addresses](SignIn::addresses), in one file for each broker.
+/// [addresses](SignIn::addresses), in one file for each broker: two brokers on one issuer
+/// are two sign-ins. The file also holds the issuer's token endpoint, which a client of
+/// release 0.1.x reads and this one does not, and a renewal keeps the members of the file
+/// that only a later release writes. No access token is kept: one lives in the process for
+/// as long as the token endpoint's `expires_in` says, or else its own `exp`.
 /// On Unix the file and its folder are their user's alone from their creation; on
 /// Windows they have the permissions of the folder they are in, so give one in the
 /// local profile folder. A renewal and a sign-out send the refresh token only where
@@ -195,7 +199,7 @@ impl SignIn {
         let (code, iss) = answer?;
         let tokens = server.exchange(&code, &state, iss.as_deref()).await?;
         let Some(refresh_token) = tokens.refresh.clone() else {
-            return Err(Error::SignInNeeded("there is no refresh token".into()));
+            return Err(server.no_refresh_token());
         };
         let kept = server.kept(refresh_token);
         let checked = server.check(&tokens);
@@ -484,7 +488,8 @@ impl Inner {
             match renewed {
                 Ok(tokens) => {
                     let token = tokens.refresh.clone();
-                    let new = server.kept(token.unwrap_or_else(|| kept.refresh_token.clone()));
+                    let token = token.unwrap_or_else(|| kept.refresh_token.clone());
+                    let new = server.renewed(kept.unread.clone(), token);
                     // Kept before the check, which can fail when the old one no longer
                     // holds.
                     let replaced = self.replace(&kept, &new);

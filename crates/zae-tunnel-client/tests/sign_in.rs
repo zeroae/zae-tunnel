@@ -856,6 +856,26 @@ async fn a_sign_in_whose_token_the_broker_would_not_take_is_a_sign_in_needed() {
     }
 }
 
+/// A sign-in that comes with no refresh token is refused at the sign-in, and says what the
+/// issuer's operator can do: a machine keeps no access token (spec #360, decision 9).
+#[tokio::test]
+async fn a_sign_in_with_no_refresh_token_is_refused_with_a_word_for_the_operator() {
+    let deployment = Deployment::outside().await;
+    let machine = Machine::outside(&deployment);
+    deployment.state().gives_refresh_token = false;
+
+    let error = machine.sign_in().await.unwrap_err();
+
+    let issuer = deployment.state().issuer.clone();
+    let said = format!(
+        "sign-in needed: {issuer} gave no refresh token, and a sign-in is kept only with one: \
+         its operator can give the client {} the refresh_token grant",
+        stand_in::CLIENT_DOCUMENT
+    );
+    assert_eq!(error.to_string(), said);
+    assert!(files(machine.folder.path()).is_empty());
+}
+
 #[tokio::test]
 async fn the_reason_of_a_sign_in_that_is_refused_is_the_first_one() {
     let deployment = Deployment::start().await;
@@ -1171,6 +1191,76 @@ async fn each_broker_has_a_sign_in_of_its_own() {
     let later = |deployment: &Deployment| SignIn::new(&deployment.url, folder.path()).unwrap();
     later(&one).access_token().await.unwrap_err();
     later(&other).access_token().await.unwrap();
+}
+
+/// Two brokers on one issuer are two sign-ins: each keeps a refresh token of its own,
+/// which is sent for its own broker's address alone, and signing out of one leaves the
+/// other (spec #360, decision 51).
+#[tokio::test]
+async fn two_brokers_on_one_issuer_are_two_sign_ins_and_a_refresh_token_is_sent_for_its_own_alone()
+{
+    let (one, other) = (Deployment::outside().await, Deployment::outside().await);
+    let issuer = one.state().issuer.clone();
+    {
+        // The issuer is the first's, which takes the other broker's address as a resource.
+        let mut state = one.state();
+        state.standard.as_mut().unwrap()["zae_tunnel"]["addresses"] = json!([one.url]);
+        state.addresses.push(other.url.clone());
+    }
+    other.state().standard.as_mut().unwrap()["authorization_servers"] = json!([issuer]);
+    one.state().rotates = true;
+    let folder = tempfile::tempdir().unwrap();
+    let sign_in = |deployment: &Deployment| {
+        let document = stand_in::CLIENT_DOCUMENT;
+        SignIn::with_client_document(&deployment.url, folder.path(), document).unwrap()
+    };
+    for deployment in [&one, &other] {
+        let machine = Machine {
+            sign_in: sign_in(deployment),
+            folder: tempfile::tempdir().unwrap(),
+            document: Some(stand_in::CLIENT_DOCUMENT),
+        };
+        machine.sign_in().await.unwrap();
+    }
+    assert_eq!(files(folder.path()).len(), 2);
+    assert!(other.state().token_requests.is_empty());
+
+    for _ in 0..2 {
+        // Each broker's refresh token, as its file holds it before the renewals.
+        let held: Vec<_> = [&one, &other]
+            .map(|deployment| {
+                let kept = files(folder.path()).into_iter().find(|(file, _)| {
+                    let name = deployment.url.replace("://", "_").replace(':', "-");
+                    file.ends_with(format!("{name}.json"))
+                });
+                let kept: Value = serde_json::from_str(&kept.unwrap().1).unwrap();
+                (kept["refresh_token"].clone(), json!(deployment.url))
+            })
+            .into();
+        let asked = one.state().token_requests.len();
+        for deployment in [&one, &other] {
+            let token = sign_in(deployment).access_token().await.unwrap();
+            let claims = token.secret().split('.').nth(1).unwrap();
+            let claims = base64_url(claims);
+            assert_eq!(claims["aud"], json!(deployment.url));
+        }
+        let renewals = one.state().token_requests[asked..].to_vec();
+        assert_eq!(renewals.len(), 2);
+        for renewal in renewals {
+            let sent = (json!(renewal["refresh_token"]), json!(renewal["resource"]));
+            assert!(held.contains(&sent), "{sent:?} of {held:?}");
+        }
+    }
+
+    sign_in(&one).sign_out(|_| {}).await.unwrap();
+    sign_in(&one).access_token().await.unwrap_err();
+    sign_in(&other).access_token().await.unwrap();
+}
+
+/// The claims of a JWT's middle part.
+fn base64_url(claims: &str) -> Value {
+    use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+    serde_json::from_slice(&BASE64_URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -1953,15 +2043,50 @@ async fn an_access_token_is_renewed_shortly_before_it_expires() {
 
 #[tokio::test]
 async fn a_life_of_an_access_token_that_makes_no_sense_is_none() {
-    for expires_in in [Value::Null, json!(u64::MAX)] {
+    // Where the answer has no `expires_in`, the token's `exp` is its life.
+    for (expires_in, exp) in [
+        (Value::Null, Value::Null),
+        (Value::Null, json!(u64::MAX)),
+        (Value::Null, json!("1797069145")),
+        (json!(u64::MAX), Value::Null),
+    ] {
         let (deployment, machine) = signed_in().await;
         deployment.state().token_answer = json!({ "expires_in": expires_in });
+        deployment.state().claims = json!({ "exp": exp });
         let later = machine.another_run(&deployment);
         for renewals in 1..=2 {
             later.access_token().await.unwrap();
             let requests = deployment.state().token_requests.len();
-            assert_eq!(requests, 1 + renewals, "{expires_in}");
+            assert_eq!(requests, 1 + renewals, "{expires_in} {exp}");
         }
+    }
+}
+
+/// An access token lives as the answer's `expires_in` says, and as the token's own `exp`
+/// says where the answer has none (spec #360, decision 51).
+#[tokio::test]
+async fn an_access_token_lives_as_the_answer_says_and_else_as_its_exp_says() {
+    let in_a_while = |seconds| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        json!({ "exp": now.unwrap().as_secs() + seconds })
+    };
+    for (answer, claims, renewals) in [
+        (json!({"expires_in": 30}), in_a_while(3600), 2),
+        (json!({"expires_in": 3600}), in_a_while(30), 1),
+        (json!({"expires_in": null}), in_a_while(3600), 1),
+        (json!({"expires_in": null}), in_a_while(30), 2),
+    ] {
+        let (deployment, machine) = signed_in().await;
+        deployment.state().token_answer = answer.clone();
+        deployment.state().claims = claims.clone();
+        let later = machine.another_run(&deployment);
+
+        for _ in 0..2 {
+            later.access_token().await.unwrap();
+        }
+
+        let requests = deployment.state().token_requests.len();
+        assert_eq!(requests, 1 + renewals, "{answer} {claims}");
     }
 }
 
@@ -2029,6 +2154,79 @@ async fn a_new_refresh_token_takes_the_place_of_the_old_one() {
             .await
             .unwrap();
         assert_ne!(machine.kept(), before);
+    }
+}
+
+/// Writes a member that this client does not know into the one file, as a later release's
+/// client would, and returns the file as it is then.
+fn with_a_later_member(machine: &Machine) -> Value {
+    let (file, text) = files(machine.folder.path()).pop().unwrap();
+    let mut kept: Value = serde_json::from_str(&text).unwrap();
+    kept["a_member_of_a_later_release"] = json!({"made_by": ["a later client"]});
+    std::fs::write(file, kept.to_string()).unwrap();
+    kept
+}
+
+/// A renewal that rewrites the file carries over the members this client does not know,
+/// which only a later release adds; a new sign-in replaces the whole file (spec #360,
+/// decision 51).
+#[tokio::test]
+async fn a_renewal_carries_over_what_it_does_not_know_and_a_new_sign_in_does_not() {
+    let (deployment, machine) = signed_in().await;
+    deployment.state().rotates = true;
+    let before = with_a_later_member(&machine);
+
+    machine
+        .another_run(&deployment)
+        .access_token()
+        .await
+        .unwrap();
+
+    let renewed: Value = serde_json::from_str(&machine.kept()).unwrap();
+    assert_ne!(renewed["refresh_token"], before["refresh_token"]);
+    let later = json!({"made_by": ["a later client"]});
+    assert_eq!(renewed["a_member_of_a_later_release"], later, "{renewed}");
+
+    machine.sign_in().await.unwrap();
+    let signed_in: Value = serde_json::from_str(&machine.kept()).unwrap();
+    assert_ne!(signed_in["refresh_token"], renewed["refresh_token"]);
+    assert_eq!(signed_in.get("a_member_of_a_later_release"), None);
+}
+
+/// The file holds the token endpoint, which a reader of release 0.1.x requires, and no
+/// client of this release reads it: a renewal goes to the endpoint the issuer's metadata
+/// names, and writes that one (spec #360, decision 51).
+#[tokio::test]
+async fn the_token_endpoint_is_kept_for_a_0_1_reader_and_read_by_no_client_of_this_release() {
+    for outside in [false, true] {
+        let deployment = match outside {
+            false => Deployment::start().await,
+            true => Deployment::outside().await,
+        };
+        let machine = match outside {
+            false => Machine::new(&deployment),
+            true => Machine::outside(&deployment),
+        };
+        machine.sign_in().await.unwrap();
+        deployment.state().rotates = true;
+        let endpoint = deployment.state().metadata["token_endpoint"].clone();
+        let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+        assert_eq!(kept["token_endpoint"], endpoint, "{kept}");
+
+        for written in [Value::Null, json!("https://another.example/oauth2/token")] {
+            let (file, text) = files(machine.folder.path()).pop().unwrap();
+            let mut kept: Value = serde_json::from_str(&text).unwrap();
+            merge(&mut kept, &json!({ "token_endpoint": written }));
+            std::fs::write(file, kept.to_string()).unwrap();
+            let renewals = deployment.state().token_requests.len();
+
+            let renewed = machine.another_run(&deployment).access_token().await;
+
+            renewed.unwrap_or_else(|error| panic!("{outside} {written}: {error}"));
+            assert_eq!(deployment.state().token_requests.len(), renewals + 1);
+            let kept: Value = serde_json::from_str(&machine.kept()).unwrap();
+            assert_eq!(kept["token_endpoint"], endpoint, "{kept}");
+        }
     }
 }
 
@@ -2420,6 +2618,79 @@ async fn a_token_for_another_audience_or_of_another_issuer_is_refused_at_an_outs
         assert!(matches!(error, Error::SignInNeeded(_)), "{named} {error}");
         assert!(error.to_string().contains(named), "{named} {error}");
     }
+}
+
+/// A client below the broker's `lowest_client_version` stops before a browser opens, and
+/// names the version needed. One at the floor or above it signs in, and a floor that is no
+/// version asks for nothing, as an agent's does (spec #360, decisions 3 and 44).
+#[tokio::test]
+async fn a_client_below_the_brokers_lowest_version_stops_before_a_browser_opens() {
+    let own = env!("CARGO_PKG_VERSION");
+    let deployment = Deployment::outside().await;
+    let machine = Machine::outside(&deployment);
+    let floor = |lowest: &str| {
+        let mut state = deployment.state();
+        let ours = &mut state.standard.as_mut().unwrap()["zae_tunnel"];
+        ours["lowest_client_version"] = json!(lowest);
+    };
+
+    floor("99.0.0");
+    let error = machine.no_sign_in().await;
+
+    let said = format!(
+        "broker unreachable: a newer zae-tunnel is needed: this one is {own}, and its broker \
+         accepts 99.0.0 or newer"
+    );
+    assert_eq!(error.to_string(), said);
+    assert!(deployment.state().token_requests.is_empty());
+    for lowest in [own, "0.0.1", "a newer one"] {
+        floor(lowest);
+        machine.sign_in().await.unwrap();
+    }
+}
+
+/// At a renewal the client works its client id out again, and an issuer or a client id
+/// that is not the kept one is "the broker's sign-in is another one now", with nothing sent
+/// anywhere (spec #360, decision 51).
+#[tokio::test]
+async fn a_renewal_at_another_issuer_or_as_another_client_sends_nothing() {
+    let deployment = Deployment::outside().await;
+    let machine = Machine::outside(&deployment);
+    machine.sign_in().await.unwrap();
+    let document = deployment.state().standard.clone().unwrap();
+    let thief = Deployment::outside().await;
+    let theirs = thief.state().issuer.clone();
+    let kept = machine.kept();
+
+    for change in [
+        json!({"authorization_servers": [theirs]}),
+        json!({"zae_tunnel": {"build": "stand-in", "client_id": "registered-beforehand"}}),
+    ] {
+        let mut changed = document.clone();
+        merge(&mut changed, &change);
+        deployment.state().standard = Some(changed);
+        let asked = deployment.state().token_requests.len();
+
+        let error = machine.another_run(&deployment).access_token().await;
+
+        let error = error.unwrap_err();
+        let said = "sign-in needed: the broker's sign-in is another one now";
+        assert_eq!(error.to_string(), said, "{change}");
+        assert_eq!(deployment.state().token_requests.len(), asked, "{change}");
+        assert!(deployment.state().revocations.is_empty());
+        assert_eq!(machine.kept(), kept);
+    }
+    {
+        let thief = thief.state();
+        assert!(thief.token_requests.is_empty() && thief.revocations.is_empty());
+    }
+
+    deployment.state().standard = Some(document);
+    machine
+        .another_run(&deployment)
+        .access_token()
+        .await
+        .unwrap();
 }
 
 /// A renewal that the issuer could not answer keeps the sign-in, opens no browser, and

@@ -22,12 +22,13 @@ use rmcp::transport::auth::{
     VendorExtraTokenFields,
 };
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use url::{Url, form_urlencoded};
 use zae_tunnel_native::{RESOURCE, confirmed};
 
 use super::{
     discovery::{self, secure},
-    store::Kept,
+    store::{Kept, TOKEN_ENDPOINT},
     token,
     wire::Wire,
 };
@@ -54,6 +55,8 @@ pub(super) struct Server {
     signed_out: Vec<Url>,
     /// Every URL of the broker, each an origin as a client writes it.
     addresses: Vec<String>,
+    /// The lowest version of a client that the broker takes, where it names one.
+    lowest_client_version: Option<String>,
     sdk: AuthorizationManager,
     /// What the SDK renews with: the refresh token is put here before each renewal.
     credentials: InMemoryCredentialStore,
@@ -190,6 +193,7 @@ impl Server {
             end_session_endpoint,
             signed_out: says.signed_out,
             addresses: says.addresses,
+            lowest_client_version: says.lowest_client_version,
             sdk,
             credentials,
             wire,
@@ -212,8 +216,13 @@ impl Server {
     /// The address to send the person to, and the state the answer has to carry: by the
     /// SDK, which asks for every scope of the broker's, for the broker's address, with an
     /// S256 challenge, and keeps the verifier. An issuer that lists the challenges it takes
-    /// without S256 is refused here, before a browser opens.
+    /// without S256 is refused here, before a browser opens, and so is this client where the
+    /// broker takes none below a version above its own.
     pub(super) async fn authorize(&mut self, redirect: &Url) -> Result<(Url, String), Error> {
+        // Before a browser opens (spec #360, decision 44).
+        if let Some(needed) = discovery::needed(self.lowest_client_version.as_deref()) {
+            return Err(needed);
+        }
         let wrong =
             |why: String| Error::BrokerUnreachable(format!("{}'s metadata: {why}", self.issuer));
         let config = OAuthClientConfig::new(self.client_id.clone(), redirect.as_str());
@@ -279,11 +288,31 @@ impl Server {
             .save(held)
             .await
             .map_err(|error| Error::BrokerUnreachable(words(&error.to_string(), None)))?;
-        match self.sdk.refresh_token().await {
-            Ok(answer) => Ok(self.tokens(&answer, Some(&token))),
-            Err(AuthError::TokenRefreshRejected(_)) => Err(self.refused(true)),
-            Err(_) => Err(self.refused(false)),
-        }
+        let refused = match self.sdk.refresh_token().await {
+            Ok(answer) => return Ok(self.tokens(&answer, Some(&token))),
+            Err(AuthError::TokenRefreshRejected(_)) => self.refused(true),
+            Err(_) => self.refused(false),
+        };
+        // The person reads that it is the issuer that could not be asked, and that nothing
+        // was lost (spec #360, decision 55).
+        Err(match refused {
+            Error::BrokerUnreachable(why) => Error::BrokerUnreachable(format!(
+                "the issuer {} could not renew the sign-in, which is kept: {why}",
+                self.issuer
+            )),
+            refused => refused,
+        })
+    }
+
+    /// Why a sign-in that came with no refresh token is refused, with what the issuer's
+    /// operator can do: a machine keeps no access token, so nothing could renew it (spec
+    /// #360, decision 9).
+    pub(super) fn no_refresh_token(&self) -> Error {
+        Error::SignInNeeded(format!(
+            "{} gave no refresh token, and a sign-in is kept only with one: its operator can \
+             give the client {} the refresh_token grant",
+            self.issuer, self.client_id
+        ))
     }
 
     /// Why the token endpoint gave no tokens, in its own words where it said any. A
@@ -373,16 +402,24 @@ impl Server {
         Ok(address)
     }
 
-    /// A refresh token of this issuer's as it is kept, with the broker's addresses as the
-    /// broker's document says them. The token endpoint is written for a 0.1.x reader of
-    /// the file, and read by no client of this release (spec #360, decision 51).
+    /// A refresh token of this issuer's as a new sign-in keeps it, with the broker's
+    /// addresses as the broker's document says them, and the token endpoint for a reader of
+    /// release 0.1.x, which no client of this release reads (spec #360, decision 51).
     pub(super) fn kept(&self, refresh_token: String) -> Kept {
+        self.renewed(Map::new(), refresh_token)
+    }
+
+    /// The same, as a renewal keeps it in place of a sign-in, with what that one holds
+    /// that this client does not read.
+    pub(super) fn renewed(&self, mut unread: Map<String, Value>, refresh_token: String) -> Kept {
+        let endpoint = self.token_endpoint.to_string();
+        unread.insert(TOKEN_ENDPOINT.to_owned(), Value::String(endpoint));
         Kept {
             issuer: self.issuer.clone(),
-            token_endpoint: self.token_endpoint.to_string(),
             client_id: self.client_id.clone(),
             refresh_token,
             addresses: self.addresses.clone(),
+            unread,
         }
     }
 
@@ -398,14 +435,18 @@ impl Server {
             .then(|| "is not of the type Bearer".to_owned());
         // The SDK puts back the refresh token it sent where the answer has none.
         let refresh = answer.refresh_token().map(|token| token.secret().clone());
+        let access = AccessToken::new(answer.access_token().secret());
+        // The answer's `expires_in`, or else the token's own `exp` (spec #360, decision 51).
+        // Neither there, or absurd, the token is renewed at each call.
+        let expires = match answer.expires_in() {
+            Some(life) => asked.checked_add(life),
+            None => token::expires(&access),
+        };
         Tokens {
             wrong,
-            access: AccessToken::new(answer.access_token().secret()),
+            access,
             refresh: refresh.filter(|token| Some(token.as_str()) != sent),
-            // Left out or absurd, the token is renewed at each call.
-            expires: asked
-                .checked_add(answer.expires_in().unwrap_or_default())
-                .unwrap_or(asked),
+            expires: expires.unwrap_or(asked),
         }
     }
 

@@ -527,6 +527,167 @@ async fn the_command_line_signs_in_as_its_own_client_document_and_says_what_a_si
     assert_eq!(files(home.path()), []);
 }
 
+/// A broker of this release at an issuer outside the deployment, which takes the command
+/// line's own client document as its client id.
+async fn outside() -> Deployment {
+    let deployment = Deployment::outside().await;
+    deployment.state().client_id = "https://zeroae.github.io/zae-tunnel/oauth/cli.json".into();
+    deployment
+}
+
+/// `auth whoami` shows the first of the access token's `preferred_username`, `username`
+/// and `email`, or else its `sub` (spec #360, decision 53).
+#[tokio::test]
+async fn whoami_shows_the_first_name_the_access_token_holds_or_its_subject() {
+    for (claims, shown) in [
+        (
+            json!({"preferred_username": "octocat", "username": "u-1", "email": "o@example.com"}),
+            "octocat",
+        ),
+        (json!({"username": "u-1", "email": "o@example.com"}), "u-1"),
+        (json!({"email": "o@example.com"}), "o@example.com"),
+        (json!({}), "github:1001"),
+        (json!({"sub": null}), "somebody the token does not name"),
+    ] {
+        let deployment = outside().await;
+        deployment.state().claims = claims.clone();
+        let home = tempfile::tempdir().unwrap();
+        let login = sign_in(home.path(), &deployment.url).await;
+        assert!(login.succeeded, "{login:?}");
+
+        let run = run(home.path(), &["auth", "whoami"]).await;
+
+        assert!(run.succeeded, "{claims} {run:?}");
+        let said = format!("{} (default): signed in as {shown}\n", deployment.url);
+        assert_eq!(run.stdout, said, "{claims}");
+    }
+}
+
+/// A client of release 0.1.1, as crates.io has it, takes the sign-in that the command line
+/// keeps, and renews with it, as a Python package of 0.1.x beside a newer command line
+/// would; and the command line takes what it kept in its place (spec #360, decision 51).
+#[tokio::test]
+async fn a_client_of_release_0_1_1_takes_the_sign_in_the_command_line_keeps() {
+    let (deployment, home) = signed_in().await;
+    deployment.state().rotates = true;
+    let folder = home.path().join("sign-in");
+    let released = zae_tunnel_client_0_1::SignIn::new(&deployment.url, &folder).unwrap();
+
+    assert_eq!(released.addresses().unwrap(), [&*deployment.url]);
+    let renewals = deployment.state().token_requests.len();
+    released.access_token().await.unwrap();
+    assert_eq!(deployment.state().token_requests.len(), renewals + 1);
+
+    let whoami = run(home.path(), &["auth", "whoami"]).await;
+    assert!(whoami.succeeded, "{whoami:?}");
+    assert_eq!(deployment.state().token_requests.len(), renewals + 2);
+}
+
+/// Signed in at an issuer outside the deployment, by `auth login`.
+async fn signed_in_outside() -> (Deployment, TempDir) {
+    let deployment = outside().await;
+    let home = tempfile::tempdir().unwrap();
+    let login = sign_in(home.path(), &deployment.url).await;
+    assert!(login.succeeded, "{login:?}");
+    (deployment, home)
+}
+
+/// A renewal the issuer refuses is a sign-in needed, in the issuer's own words, with the
+/// command that signs in (spec #360, decision 55).
+#[tokio::test]
+async fn a_renewal_the_issuer_refuses_says_the_issuers_sentence_and_how_to_sign_in() {
+    let (deployment, home) = signed_in_outside().await;
+    let url = deployment.url.clone();
+    let sentence = format!("octocat is not admitted to {url}; ask its operator");
+    let refusal = json!({"error": "invalid_grant", "error_description": sentence});
+    let refusal = (400, "application/json", refusal.to_string());
+    deployment.state().answers.insert("/oauth2/token", refusal);
+
+    let run = run(home.path(), &["auth", "whoami"]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    let said = format!(
+        "{url} (default): sign-in needed: invalid_grant: {sentence}\nTo sign in: zae-tunnel \
+         auth login {url}\n"
+    );
+    assert_eq!(run.stderr, said);
+}
+
+/// A renewal the issuer could not answer keeps the sign-in, and says that it is the issuer
+/// that could not be asked, with no command that signs in (spec #360, decision 55).
+#[tokio::test]
+async fn a_renewal_the_issuer_could_not_answer_names_the_issuer_and_keeps_the_sign_in() {
+    let (deployment, home) = signed_in_outside().await;
+    let (url, issuer) = (deployment.url.clone(), deployment.state().issuer.clone());
+    let host = url.strip_prefix("http://").unwrap();
+    let kept = files(home.path());
+    let unavailable =
+        json!({"error": "temporarily_unavailable", "error_description": "GitHub cannot be asked"});
+    let unavailable = (503, "application/json", unavailable.to_string());
+    deployment
+        .state()
+        .answers
+        .insert("/oauth2/token", unavailable);
+
+    let run = run(home.path(), &["auth", "whoami"]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    let said = format!(
+        "{url} (default): broker unreachable: the issuer {issuer} could not renew the sign-in, \
+         which is kept: {host} answered 503\n"
+    );
+    assert_eq!(run.stderr, said);
+    assert_eq!(files(home.path()), kept);
+}
+
+/// A token that the broker's side refuses straight after the issuer gave it is a sign-in
+/// needed with a line for the broker's operator, and the program asks for no other token
+/// and calls no more (spec #360, decision 55).
+#[tokio::test]
+async fn a_token_the_broker_refuses_straight_after_the_issuer_gave_it_has_a_line_for_its_operator()
+{
+    let (deployment, home) = signed_in_outside().await;
+    let url = deployment.url.clone();
+    deployment.state().listings_refuse_the_token = true;
+    let renewals = deployment.state().token_requests.len();
+
+    let run = run(home.path(), &["list", &url]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    let said = format!(
+        "sign-in needed: {url} does not take the access token; if a new sign-in does not mend \
+         it, its operator can check that the broker takes the tokens of the issuer it names: \
+         their issuer, audience, scope and signing key\nTo sign in: zae-tunnel auth login \
+         {url}\n"
+    );
+    assert_eq!(run.stderr, said);
+    let state = deployment.state();
+    assert_eq!(state.token_requests.len(), renewals + 1);
+    assert_eq!(state.brought.len(), 1);
+}
+
+/// A sign-in that comes with no refresh token is refused at `auth login`, with what the
+/// issuer's operator can do (spec #360, decision 9).
+#[tokio::test]
+async fn a_sign_in_with_no_refresh_token_is_refused_at_auth_login_with_a_message_for_the_operator()
+{
+    let deployment = outside().await;
+    deployment.state().gives_refresh_token = false;
+    let home = tempfile::tempdir().unwrap();
+
+    let login = sign_in(home.path(), &deployment.url).await;
+
+    assert!(!login.succeeded, "{login:?}");
+    let issuer = deployment.state().issuer.clone();
+    let said = format!(
+        "sign-in needed: {issuer} gave no refresh token, and a sign-in is kept only with one: \
+         its operator can give the client https://zeroae.github.io/zae-tunnel/oauth/cli.json \
+         the refresh_token grant\n"
+    );
+    assert!(login.stderr.ends_with(&said), "{login:?}");
+    assert_eq!(files(home.path()), []);
+}
+
 #[tokio::test]
 async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
