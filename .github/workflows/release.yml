@@ -313,7 +313,7 @@ jobs:
           published zae-tunnel || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-$VERSION.tgz"
           published zae-tunnel-cdk || npm publish --ignore-scripts --registry https://registry.npmjs.org "${dist_tag[@]}" "$RUNNER_TEMP/npm/zeroae-zae-tunnel-cdk-$VERSION.tgz"
 
-  # The twelve crates, to crates.io, signed in as the release itself with the identity
+  # The thirteen crates, to crates.io, signed in as the release itself with the identity
   # GitHub gives this job in the environment crates.io, which lets in v* tags alone; no
   # registry token is kept anywhere (ADR 0010). On GitHub's own runner, as every job is.
   # It builds nothing: it packs again with no build, and publishes only a crate whose
@@ -344,7 +344,7 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: >-
           scripts/ci/publish-crates.sh "$RUNNER_TEMP/crates"
-          zae-tunnel-grant
+          zae-tunnel-grant zae-tunnel-issuer
           zae-tunnel-types zae-tunnel-core zae-tunnel-http
           zae-tunnel-native zae-tunnel-broker zae-tunnel-wasm
           zae-tunnel-agent zae-tunnel-client zae-tunnel-pairing
