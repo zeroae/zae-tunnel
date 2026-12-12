@@ -428,6 +428,25 @@ class SignIn(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(zae_tunnel.SignInNeeded):
                 await sign_in.access_token()
 
+    async def test_it_renews_a_sign_in_the_command_line_kept_at_an_issuer_outside_the_deployment(
+        self,
+    ) -> None:
+        """The broker's document names no client id, and the issuer takes client documents:
+        the sign-in renews as the command line's own client document, as the command line
+        signed in (spec #360, decisions 49, 51, 54 and 56, and user story 50)."""
+        stand_in = StandIn()
+        self.addCleanup(stand_in.stop)
+        with tempfile.TemporaryDirectory() as folder:
+            broker = stand_in.signed_in_outside(folder)
+            sign_in = zae_tunnel.SignIn(broker, folder)
+
+            token = await asyncio.wait_for(sign_in.access_token(), PATIENCE)
+
+        renewed = stand_in.renewed()
+        self.assertEqual(renewed["grant_type"], "refresh_token")
+        self.assertEqual(renewed["client_id"], "https://zeroae.github.io/zae-tunnel/oauth/cli.json")
+        self.assertEqual(token, renewed["access_token"])
+
 
 if __name__ == "__main__":
     unittest.main()

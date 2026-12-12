@@ -367,7 +367,9 @@ impl Listener {
     }
 }
 
-/// Our own sign-in, as the command line keeps it.
+/// Our own sign-in, as the command line keeps it, and as its client: the command line's
+/// own client document, where the broker names no client id and its issuer takes client
+/// documents (spec #360, decisions 51 and 56).
 #[pyclass(frozen, module = "zae_tunnel._native")]
 struct SignIn(zae_tunnel_client::SignIn);
 
@@ -386,7 +388,9 @@ impl SignIn {
             })?,
         };
         let _runtime = get_runtime().enter();
-        let sign_in = zae_tunnel_client::SignIn::new(broker, folder.join("sign-in"));
+        let document = zae_tunnel_client::COMMAND_LINE_CLIENT_DOCUMENT;
+        let kept = folder.join("sign-in");
+        let sign_in = zae_tunnel_client::SignIn::with_client_document(broker, kept, document);
         Ok(SignIn(sign_in.map_err(raised)?))
     }
 
