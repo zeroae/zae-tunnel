@@ -256,3 +256,81 @@ async fn a_sign_in_while_github_refuses_the_app_itself_tells_the_person_to_tell_
     assert_eq!(parameter(&back, "error_description").as_deref(), Some(why));
     assert_eq!(parameter(&back, "code"), None);
 }
+
+/// The authorization request of `authorization`, with its PKCE parameters changed by
+/// `change`.
+fn with_pkce(change: impl Fn(&str, &str) -> Option<(String, String)>) -> String {
+    let request = url::Url::parse(&format!(
+        "http://issuer{}",
+        authorization(CLIENT, Some(BROKER))
+    ))
+    .unwrap();
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in request.query_pairs() {
+        if let Some((key, value)) = change(&key, &value) {
+            query.append_pair(&key, &value);
+        }
+    }
+    format!("/authorize?{}", query.finish())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_takes_only_an_s256_challenge_and_a_code_only_with_its_verifier() {
+    let issuer = Running::with_github().await;
+    let browser = Browser {
+        issuer: &issuer,
+        person: ALICE,
+    };
+    let keep = |key: &str, value: &str| Some((key.to_owned(), value.to_owned()));
+    let requests = [
+        (
+            "no challenge",
+            with_pkce(|key, value| {
+                (!key.starts_with("code_challenge"))
+                    .then(|| keep(key, value))
+                    .flatten()
+            }),
+        ),
+        (
+            "a plain challenge",
+            with_pkce(|key, value| match key {
+                "code_challenge" => keep(key, "verifier-verifier-verifier-verifier-verifier"),
+                "code_challenge_method" => keep(key, "plain"),
+                _ => keep(key, value),
+            }),
+        ),
+    ];
+    for (case, request) in requests {
+        let left = browser.sign_in(&request).await;
+        println!("{case}: {left:?}");
+        if let Left::At(back) = &left {
+            assert_eq!(parameter(back, "code"), None, "{case}: a code");
+            assert_eq!(parameter(back, "error").as_deref(), Some("invalid_request"));
+        }
+        let asked = issuer.github().world().asked.clone();
+        assert!(asked.is_empty(), "{case}: GitHub was asked {asked:?}");
+    }
+
+    let back = browser
+        .sign_in(&authorization(CLIENT, Some(BROKER)))
+        .await
+        .at();
+    let code = parameter(&back, "code").expect("a code");
+    let form = [
+        ("grant_type", "authorization_code"),
+        ("code", code.as_str()),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        (
+            "code_verifier",
+            "another-verifier-another-verifier-another-verifier",
+        ),
+    ];
+    let answer = issuer.post("/token", &form).await;
+    let status = answer.status();
+    let body: serde_json::Value = answer.json().await.unwrap();
+    println!("another verifier: {status} {body}");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_grant");
+    assert!(body.get("access_token").is_none());
+}
