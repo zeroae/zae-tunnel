@@ -227,7 +227,7 @@ Arguments:
 
 ### `zae-tunnel auth`
 
-Sign in to brokers and out of them, and choose the default
+Sign in to brokers and out of them, choose the default, and give a program a token
 
 ```text
 Usage: zae-tunnel auth <COMMAND>
@@ -251,7 +251,7 @@ Arguments:
 
 Sign out of a broker on this machine, and revoke the sign-in
 
-It also opens the sign-out page in your browser, so that the next sign-in there asks for your password again. Sign-ins on other machines and in other browsers hold.
+It revokes the sign-in where the issuer has an endpoint for that. Where the broker lists addresses for a sign-out to come back to, it also opens the issuer's sign-out page in your browser, so that the next sign-in there asks for your password again. What it leaves as it is, it says once. Sign-ins on other machines and in other browsers hold.
 
 ```text
 Usage: zae-tunnel auth logout [OPTIONS] [BROKER]
@@ -290,6 +290,24 @@ Usage: zae-tunnel auth switch <BROKER>
 Arguments:
 
 - `<BROKER>`: The broker's host or URL
+
+#### `zae-tunnel auth token`
+
+Print an access token to a broker, for a program to send it
+
+It renews the sign-in at each call, and prints the token and a newline and nothing else, or with --json one JSON document that also says the seconds the token has left. A program holds the token in memory, and asks again before it expires.
+
+```text
+Usage: zae-tunnel auth token [OPTIONS] [BROKER]
+```
+
+Arguments:
+
+- `[BROKER]`: The broker's host or URL. Without it: the default broker
+
+Options:
+
+- `--json`: Print one JSON document: the token as access_token, and the seconds it has left as expires_in
 
 ### `zae-tunnel agent`
 

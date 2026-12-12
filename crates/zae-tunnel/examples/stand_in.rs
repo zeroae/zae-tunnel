@@ -22,20 +22,42 @@
 //! - `require <hybrid|any>`: what `zae-tunnel set --encryption` requires at the tunnel's
 //!   device, so that its agent reports and its cores accept those protocols alone;
 //! - `grants <name>`: the broker grants this encryption protocol from now on, whatever the
-//!   agent reported, as a broker that someone else controls may.
+//!   agent reported, as a broker that someone else controls may;
+//! - `outside <folder>`: another broker, the client crate's stand-in for one at an issuer
+//!   outside the deployment, whose document names no client id and whose issuer takes the
+//!   command line's own client document as its client id; and a sign-in to it, kept as the
+//!   command line keeps one in its configuration folder `<folder>`. The answer is
+//!   `{"broker": <its URL>}`;
+//! - `renewed`: what that broker's issuer was last asked for a token and gave, as JSON:
+//!   `{"grant_type": ..., "client_id": ..., "access_token": ...}`.
 //!
-//! An answer is `ok`, or the counts, or `error: <why>`. It exits when its standard input
-//! ends.
+//! An answer is `ok`, JSON, or `error: <why>`. It exits when its standard input ends.
 
 #[allow(dead_code)]
 #[path = "../tests/joined/ends.rs"]
 mod ends;
 
+// The client crate's stand-in for a deployment, for a broker at an outside issuer.
+#[path = "../../zae-tunnel-client/tests/stand_in/mod.rs"]
+mod deployment;
+
+use std::{path::Path, time::Duration};
+
+use deployment::{Deployment, get, sign_in_at};
 use ends::{Ends, token};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader, stdin};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader, stdin},
+    sync::oneshot,
+    time::timeout,
+};
 use zae_tunnel_agent::Encryption;
+use zae_tunnel_client::{COMMAND_LINE_CLIENT_DOCUMENT, SignIn};
 use zae_tunnel_core::grant::Protocol;
+
+/// The command line's client document as spec #360's decision 56 gives it, which the
+/// outside issuer takes as the client id.
+const SPEC_CLIENT_DOCUMENT: &str = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -49,14 +71,61 @@ async fn main() {
     });
     println!("{started}");
 
+    let mut outside = Vec::new();
     let mut lines = BufReader::new(stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        let answer = match command(&ends, &line) {
-            Ok(answer) => answer,
-            Err(why) => format!("error: {why}"),
+        let answer = match line.trim().strip_prefix("outside ") {
+            Some(folder) => signed_in_outside(Path::new(folder))
+                .await
+                .map(|deployment| {
+                    let answer = json!({"broker": deployment.url});
+                    outside.push(deployment);
+                    answer.to_string()
+                }),
+            None if line.trim() == "renewed" => renewed(outside.last()),
+            None => command(&ends, &line),
         };
+        let answer = answer.unwrap_or_else(|why| format!("error: {why}"));
         println!("{answer}");
     }
+}
+
+/// A broker at an issuer outside the deployment, and a sign-in to it kept in the
+/// configuration folder `folder`, made as `zae-tunnel auth login` makes one.
+async fn signed_in_outside(folder: &Path) -> Result<Deployment, String> {
+    let deployment = Deployment::outside().await;
+    deployment.state().client_id = SPEC_CLIENT_DOCUMENT.to_owned();
+    let kept = folder.join("sign-in");
+    let sign_in = SignIn::with_client_document(&deployment.url, kept, COMMAND_LINE_CLIENT_DOCUMENT);
+    let sign_in = sign_in.map_err(|error| error.to_string())?;
+    let (open, opened) = oneshot::channel::<String>();
+    let browser = async {
+        if let Ok(address) = opened.await {
+            get(&sign_in_at(&address).await).await;
+        }
+    };
+    let opens = |address: &str| drop(open.send(address.to_owned()));
+    let both = async { tokio::join!(sign_in.sign_in(opens), browser).0 };
+    let signed_in = timeout(Duration::from_secs(20), both).await;
+    signed_in
+        .map_err(|_| "the sign-in does not end".to_owned())?
+        .map_err(|error| error.to_string())?;
+    Ok(deployment)
+}
+
+/// What the outside issuer was last asked for a token, and the access token it last gave.
+fn renewed(deployment: Option<&Deployment>) -> Result<String, String> {
+    let state = deployment.ok_or("no broker at an outside issuer")?.state();
+    let asked = state
+        .token_requests
+        .last()
+        .ok_or("no token was asked for")?;
+    let renewed = json!({
+        "grant_type": asked.get("grant_type"),
+        "client_id": asked.get("client_id"),
+        "access_token": state.access_tokens.last(),
+    });
+    Ok(renewed.to_string())
 }
 
 fn command(ends: &Ends, line: &str) -> Result<String, String> {

@@ -153,11 +153,26 @@
 //!   does not hold, or when nobody is signed in.
 //! - `zae-tunnel auth switch <BROKER>` makes a broker that somebody is signed in to the
 //!   default.
+//! - `zae-tunnel auth token [BROKER]` prints an access token to the broker, or to the
+//!   default broker with none named, and a newline, on its standard output and nothing
+//!   else there, to a terminal as to a pipe. It renews the sign-in at its issuer at each
+//!   call, since a machine keeps no access token, and keeps a refresh token that the issuer
+//!   gave in place of the one it took. It is for a program in a language with no sign-in of
+//!   ours, which reads no file of this one (spec #360, decision 54). With `--json` it
+//!   prints one JSON document in place of the token and its newline: the token as
+//!   `access_token`, and the whole seconds it has left as `expires_in`, counted from the
+//!   token endpoint's `expires_in`, or else from the token's own `exp`, and `0` where
+//!   neither said. Where there is no sign-in to give a token, it prints nothing on its
+//!   standard output, with `--json` as without, says so on its standard error, as
+//!   `sign-in needed`, and fails.
 //! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine, and revokes
-//!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
-//!   that the next sign-in there asks for the password again, and waits up to two
-//!   minutes for the browser to come back. When any of that fails, as with no network,
-//!   it says so and the sign-in is removed all the same. Sign-ins on other machines
+//!   its refresh token where the issuer's metadata lists a revocation endpoint. Where the
+//!   broker lists addresses for a sign-out to come back to, it then opens the issuer's
+//!   sign-out page in the browser, so that the next sign-in there asks for the password
+//!   again, and waits up to two minutes for the browser to come back. What it leaves as
+//!   it is, a refresh token no endpoint revokes or the browser's sign-in, it says once,
+//!   and the sign-out is complete (spec #360, decision 10). When any of that fails, as
+//!   with no network, it says so and the sign-in is removed all the same. Sign-ins on other machines
 //!   and in other browsers hold. With no broker it signs out of the default broker, and
 //!   with `--all` out of every one. Signing out of the default broker leaves no default:
 //!   while somebody is signed in to another, `auth login` and `auth logout` with no
@@ -355,7 +370,7 @@ const HELP: &str = "\
 
 \x1b[1;4mCommand groups:\x1b[0m
   \x1b[1mservice\x1b[0m     What the tunnels of this machine lead to: add, set, remove, allow, disallow
-  \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, and choose the default: login, logout, whoami, switch
+  \x1b[1mauth\x1b[0m        Sign in to brokers and out of them, choose the default, and give a program a token: login, logout, whoami, switch, token
   \x1b[1magent\x1b[0m       The agent of this machine, which runs its tunnels and saved listeners: run, install, uninstall, status, set
 
 \x1b[1;4mOptions:\x1b[0m
@@ -400,7 +415,7 @@ enum Commands {
     /// The agent of this machine, which runs its tunnels and saved listeners
     #[command(subcommand)]
     Agent(agent::Commands),
-    /// Sign in to brokers and out of them, and choose the default
+    /// Sign in to brokers and out of them, choose the default, and give a program a token
     #[command(subcommand)]
     Auth(auth::Commands),
     /// Make a tunnel, and register it on a device with a one-use code, or here at once
@@ -858,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn only_list_show_and_auth_whoami_take_json() {
+    fn only_list_show_auth_whoami_and_auth_token_take_json() {
         let mut found = Vec::new();
         every(&Arguments::command(), "", &mut found);
         let mut taking: Vec<String> = found
@@ -871,6 +886,6 @@ mod tests {
             .map(|(spelled, _)| spelled)
             .collect();
         taking.sort();
-        assert_eq!(taking, ["auth whoami", "list", "show"]);
+        assert_eq!(taking, ["auth token", "auth whoami", "list", "show"]);
     }
 }

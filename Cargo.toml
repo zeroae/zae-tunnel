@@ -39,6 +39,13 @@ zae-tunnel-types = { path = "crates/zae-tunnel-types", version = "=0.2.0" }
 # client document, which the issuer fetches itself.
 oauth-as = { version = "=1.2.0", features = ["cimd", "http", "jwt"] }
 
+# OAuth's client side, for the command line's sign-in (crates/zae-tunnel-client): the MCP Rust
+# SDK's `auth`, which spec #360's decision 48 tries in the command line (#372). Exactly this
+# version, as the trial ran it (docs/research/2026-12-12-the-command-line-signs-in-through-rmcp.md).
+# `auth` compiles only beside `client`, which builds the SDK's MCP client service; nothing of
+# ours calls it, and no `transport-*` feature is on, so no MCP transport is built.
+rmcp = { version = "=3.13.0", default-features = false, features = ["auth", "client"] }
+
 # The session's cipher, built unoptimized, moves about a megabyte a second on one core, so a
 # test that carries tens of megabytes outlasts its patience on a pull request's runners.
 [profile.dev.package]

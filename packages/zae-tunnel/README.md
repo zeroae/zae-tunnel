@@ -20,15 +20,15 @@ It needs Node 22.4 or later. A bundler takes the browser build for a page by its
 
 ## An example
 
-A `Client` takes the broker's URL and a function that gives a current access token. This one, from the example `examples/node/main.mjs`, uses the sign-in that `zae-tunnel auth login` keeps:
+A `Client` takes the broker's URL and a function that gives a current access token. This one, from the example `examples/node/main.mjs`, asks the command line for each token, as `zae-tunnel auth token BROKER`, of the sign-in that `zae-tunnel auth login` made:
 
 ```js title="examples/node/main.mjs"
 import { Client } from "@zeroae/zae-tunnel";
-import { keptSignIn } from "./sign-in.mjs";
+import { commandLineToken } from "./token.mjs";
 ```
 
 ```js title="examples/node/main.mjs"
-const client = new Client(broker, keptSignIn(broker));
+const client = new Client(broker, commandLineToken(broker));
 ```
 
 `Client.connect` gives a duplex stream to the app on the device:

@@ -29,8 +29,9 @@ use crate::{Error, error::words};
 /// How long a browser has to ask and to take its page.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// The code, or why there is none.
-type Answer = Result<String, Error>;
+/// The code, with the `iss` that came with it where one did (RFC 9207), or why there is
+/// none.
+type Answer = Result<(String, Option<String>), Error>;
 
 /// The state the answer has to carry, until an answer has.
 type Awaited = Arc<Mutex<Option<String>>>;
@@ -192,8 +193,9 @@ fn accept(request: &Request<Incoming>, awaited: &Awaited) -> Accepted<Answer> {
     };
     let (code, error) = (one("code")?, one("error")?);
     let (description, state) = (one("error_description")?, one("state")?);
+    let iss = one("iss")?;
     let answer = match (code, error) {
-        (Some(code), None) if !code.is_empty() => Ok(code),
+        (Some(code), None) if !code.is_empty() => Ok((code, iss)),
         (None, Some(error)) => Err(Error::SignInNeeded(words(&error, description.as_deref()))),
         _ => return Err(not_it),
     };

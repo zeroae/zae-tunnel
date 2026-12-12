@@ -65,7 +65,7 @@ A change on `main` that no release has yet is taken from a checkout, built as [D
 
 ## Sign in
 
-The broker signs people in with its own sign-in, OAuth's authorization code grant with PKCE, and a client sends its person's access token to the broker with each call. A program whose app already signs its people in to the deployment's user pool gives the client a token function of its own. Otherwise the Rust client, the Python package and a page each have a sign-in to use, and a program in Node brings its own.
+The broker signs people in with its own sign-in, OAuth's authorization code grant with PKCE, and a client sends its person's access token to the broker with each call. A program whose app already signs its people in to the deployment's user pool gives the client a token function of its own. Otherwise the Rust client, the Python package and a page each have a sign-in to use, and a program in Node, or in any other language, asks the command line for a token: `zae-tunnel auth token BROKER` prints one, renewed at each call ([Command line](command-line.md#sign-in-to-brokers)). A program that keeps a token a while asks with `--json`, which prints one JSON document of the token, as `access_token`, and the whole seconds it has left, as `expires_in`, so that the program knows when to ask again without reading the token.
 
 **Rust.** `SignIn`, of the crate's feature `sign-in`, which is on by default, signs a person in through their browser and keeps the sign-in in a folder of your choosing. A `Client`'s token function calls its `access_token`. The example uses the sign-in that `zae-tunnel auth login` keeps, in the command line's folder:
 
@@ -90,18 +90,18 @@ let token = move || {
 };
 ```
 
-**Node.** The package takes the broker's URL and a token function, and has no sign-in for Node: a program has one of its own. The example's function renews the sign-in that `zae-tunnel auth login` keeps, with OAuth's refresh grant ([`examples/node/sign-in.mjs`](https://github.com/zeroae/zae-tunnel/blob/main/examples/node/sign-in.mjs)):
+**Node.** The package takes the broker's URL and a token function, and has no sign-in for Node: a program asks the command line. The example's function runs `zae-tunnel auth token BROKER` for each token, so it holds no renewal and reads no file of the command line's ([`examples/node/token.mjs`](https://github.com/zeroae/zae-tunnel/blob/main/examples/node/token.mjs)):
 
 ```js title="examples/node/main.mjs"
 import { Client } from "@zeroae/zae-tunnel";
-import { keptSignIn } from "./sign-in.mjs";
+import { commandLineToken } from "./token.mjs";
 ```
 
 ```js title="examples/node/main.mjs"
-const client = new Client(broker, keptSignIn(broker));
+const client = new Client(broker, commandLineToken(broker));
 ```
 
-**Python.** `zae_tunnel.SignIn` gives a current access token of the sign-in that `zae-tunnel auth login` keeps, renewed as it needs to be, from the folder that `ZAE_TUNNEL_CONFIG_DIR` names when it is set. A `Client` is used under `async with`, which closes it, and its session, at the end:
+**Python.** `zae_tunnel.SignIn` gives a current access token of the sign-in that `zae-tunnel auth login` keeps, renewed as it needs to be, from the folder that `ZAE_TUNNEL_CONFIG_DIR` names when it is set. It renews as the command line does: as the command line's client document, `https://zeroae.github.io/zae-tunnel/oauth/cli.json`, where the broker publishes no client id of its own. A `Client` is used under `async with`, which closes it, and its session, at the end:
 
 ```python title="examples/python/example.py"
 async def main(broker: str, tunnel: str, service: str) -> int:
@@ -274,12 +274,12 @@ fn named(error: io::Error) -> Error {
 }
 ```
 
-**Node and a page.** An error is a `TunnelError`, whose `name` is the error's name and whose `message` is its reason. A token function of your own throws one when nobody is signed in, as the example's does:
+**Node and a page.** An error is a `TunnelError`, whose `name` is the error's name and whose `message` is its reason. A token function of your own throws one when it has no token to give, as the example's does with what the command line said:
 
-```js title="examples/node/sign-in.mjs"
-if (error.code === "ENOENT") {
-  throw new TunnelError("sign-in needed", `not signed in to ${origin}`);
-}
+```js title="examples/node/token.mjs"
+const name = ERROR_NAMES.find((name) => said.startsWith(`${name}: `));
+const reason = name ? said.slice(name.length + 2) : said;
+reject(new TunnelError(name ?? "sign-in needed", reason));
 ```
 
 **Python.** An error is an exception of `zae_tunnel.errors`, whose class is the Rust client's name for it, as `SessionLost`, and whose `name` is its name in words, as `"session lost"`. Each is a `zae_tunnel.Error`, which prints as its name and its reason, as the example's `main`, under [Sign in](#sign-in), prints it.

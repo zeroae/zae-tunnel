@@ -52,6 +52,8 @@ fn program(home: &Path, arguments: &[&str]) -> Command {
 #[derive(Debug)]
 struct Run {
     succeeded: bool,
+    /// The code it exited with, where it exited and was not stopped by a signal.
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
@@ -62,6 +64,7 @@ async fn run(home: &Path, arguments: &[&str]) -> Run {
     let output = output.expect("the program does not end").unwrap();
     Run {
         succeeded: output.status.success(),
+        code: output.status.code(),
         stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8(output.stderr).unwrap(),
     }
@@ -113,6 +116,7 @@ async fn with_browser(mut program: Command, browser: impl AsyncFnOnce(String) ->
         let output = program.wait_with_output().await.unwrap();
         Run {
             succeeded: output.status.success(),
+            code: output.status.code(),
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr,
         }
@@ -498,13 +502,413 @@ async fn signing_out_ends_the_sign_in_in_the_browser_too() {
     assert_eq!(deployment.state().logouts.len(), 1);
 }
 
+/// The command line signs in from the broker's host alone at an issuer outside the
+/// deployment, as its own client document, and its sign-out says once what it leaves as it
+/// is (spec #360, decisions 10, 49 and 56).
+#[tokio::test]
+async fn the_command_line_signs_in_as_its_own_client_document_and_says_what_a_sign_out_leaves() {
+    let deployment = Deployment::outside().await;
+    let document = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
+    deployment.state().client_id = document.to_owned();
+    merge(
+        &mut deployment.state().metadata,
+        &json!({"revocation_endpoint": null}),
+    );
+    let home = tempfile::tempdir().unwrap();
+
+    let login = sign_in(home.path(), &deployment.url).await;
+    assert!(login.succeeded, "{login:?}");
+    let asked = deployment.state().token_requests.clone();
+    assert_eq!(asked[0]["client_id"], document);
+    let logout = run(home.path(), &["auth", "logout", &deployment.url]).await;
+
+    assert!(logout.succeeded, "{logout:?}");
+    assert!(
+        logout.stderr.contains("lists no revocation_endpoint"),
+        "{logout:?}"
+    );
+    assert!(logout.stderr.contains("left as it is"), "{logout:?}");
+    assert_eq!(files(home.path()), []);
+}
+
+/// A broker of this release at an issuer outside the deployment, which takes the command
+/// line's own client document as its client id.
+async fn outside() -> Deployment {
+    let deployment = Deployment::outside().await;
+    deployment.state().client_id = "https://zeroae.github.io/zae-tunnel/oauth/cli.json".into();
+    deployment
+}
+
+/// `auth whoami` shows the first of the access token's `preferred_username`, `username`
+/// and `email`, or else its `sub` (spec #360, decision 53).
+#[tokio::test]
+async fn whoami_shows_the_first_name_the_access_token_holds_or_its_subject() {
+    for (claims, shown) in [
+        (
+            json!({"preferred_username": "octocat", "username": "u-1", "email": "o@example.com"}),
+            "octocat",
+        ),
+        (json!({"username": "u-1", "email": "o@example.com"}), "u-1"),
+        (json!({"email": "o@example.com"}), "o@example.com"),
+        (json!({}), "github:1001"),
+        (json!({"sub": null}), "somebody the token does not name"),
+    ] {
+        let deployment = outside().await;
+        deployment.state().claims = claims.clone();
+        let home = tempfile::tempdir().unwrap();
+        let login = sign_in(home.path(), &deployment.url).await;
+        assert!(login.succeeded, "{login:?}");
+
+        let run = run(home.path(), &["auth", "whoami"]).await;
+
+        assert!(run.succeeded, "{claims} {run:?}");
+        let said = format!("{} (default): signed in as {shown}\n", deployment.url);
+        assert_eq!(run.stdout, said, "{claims}");
+    }
+}
+
+/// `auth token` prints the access token and a newline on its standard output and nothing
+/// else, for the broker named or the default one (spec #360, decision 54).
+#[tokio::test]
+async fn auth_token_prints_the_access_token_alone_for_the_broker_named_or_the_default_one() {
+    let (deployment, home) = signed_in_outside().await;
+    let url = deployment.url.clone();
+
+    for arguments in [&["auth", "token", &url][..], &["auth", "token"]] {
+        let run = run(home.path(), arguments).await;
+
+        assert!(run.succeeded, "{arguments:?} {run:?}");
+        let given = deployment.state().access_tokens.last().unwrap().clone();
+        assert_eq!(run.stdout, format!("{given}\n"), "{arguments:?}");
+        assert_eq!(run.stderr, "", "{arguments:?}");
+    }
+}
+
+/// `auth token` prints the same at a terminal as to a pipe: the token and a newline, which
+/// the terminal shows as a carriage return and a line feed (spec #360, decision 54).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn auth_token_prints_the_access_token_alone_at_a_terminal() {
+    use std::{ffi::OsStr, fs::File, io::Read, os::unix::ffi::OsStrExt};
+
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+
+    let (deployment, home) = signed_in_outside().await;
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let name = ptsname(&terminal, Vec::new()).unwrap();
+    let other_end = File::options()
+        .write(true)
+        .open(OsStr::from_bytes(name.as_bytes()))
+        .unwrap();
+    let mut program = program(home.path(), &["auth", "token"]);
+    program.stdout(other_end);
+    let mut terminal = File::from(terminal);
+    // It ends when the program does, which holds the other end alone.
+    let screen = std::thread::spawn(move || {
+        let mut screen = Vec::new();
+        let mut bytes = [0; 4096];
+        while let Ok(count @ 1..) = terminal.read(&mut bytes) {
+            screen.extend_from_slice(&bytes[..count]);
+        }
+        screen
+    });
+
+    let running = program.spawn().unwrap();
+    drop(program);
+    let output = timeout(Duration::from_secs(20), running.wait_with_output()).await;
+    let output = output.expect("the program does not end").unwrap();
+    let screen = screen.join().unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    assert_eq!(String::from_utf8(screen).unwrap(), format!("{given}\r\n"));
+}
+
+/// Each call of `auth token` renews at the issuer, since a machine keeps no access token,
+/// and keeps the refresh token that the issuer gave in place of the one it took (spec
+/// #360, decision 54).
+#[tokio::test]
+async fn auth_token_renews_at_each_call_and_keeps_a_refresh_token_the_issuer_replaced() {
+    let (deployment, home) = signed_in_outside().await;
+    deployment.state().rotates = true;
+
+    for _ in 0..3 {
+        let renewals = deployment.state().token_requests.len();
+        let run = run(home.path(), &["auth", "token"]).await;
+
+        assert!(run.succeeded, "{run:?}");
+        let state = deployment.state();
+        assert_eq!(state.token_requests.len(), renewals + 1);
+        assert_eq!(
+            state.token_requests[renewals]["grant_type"],
+            "refresh_token"
+        );
+        let given = state.access_tokens.last().unwrap();
+        assert_eq!(run.stdout, format!("{given}\n"));
+    }
+}
+
+/// `auth token` with no sign-in to give a token from prints nothing on its standard
+/// output, with `--json` as without it, says "sign-in needed" on its standard error with
+/// the command that signs in, and fails, as the other `auth` commands do (spec #360,
+/// decisions 54 and 55).
+#[tokio::test]
+async fn auth_token_with_no_sign_in_prints_nothing_and_says_sign_in_needed() {
+    for json in [&[][..], &["--json"]] {
+        let deployment = outside().await;
+        let url = deployment.url.clone();
+        let home = tempfile::tempdir().unwrap();
+
+        let nobody = run(home.path(), &[&["auth", "token"], json].concat()).await;
+        // Another `auth` command that fails the same way, for the code it exits with.
+        let whoami = run(home.path(), &["auth", "whoami"]).await;
+        assert!(!whoami.succeeded, "{whoami:?}");
+        let not_this_one = run(home.path(), &[&["auth", "token", &url], json].concat()).await;
+        let login = sign_in(home.path(), &url).await;
+        assert!(login.succeeded, "{login:?}");
+        let sentence = format!("octocat is not admitted to {url}; ask its operator");
+        let refusal = json!({"error": "invalid_grant", "error_description": sentence});
+        let refusal = (400, "application/json", refusal.to_string());
+        deployment.state().answers.insert("/oauth2/token", refusal);
+        let refused = run(home.path(), &[&["auth", "token"], json].concat()).await;
+
+        for (run, said) in [
+            (
+                nobody,
+                "sign-in needed: you are signed in to no broker\nTo sign in: zae-tunnel auth \
+                 login BROKER\n"
+                    .to_owned(),
+            ),
+            (
+                not_this_one,
+                format!(
+                    "sign-in needed: not signed in to {url}\nTo sign in: zae-tunnel auth login \
+                     {url}\n"
+                ),
+            ),
+            (
+                refused,
+                format!(
+                    "sign-in needed: invalid_grant: {sentence}\nTo sign in: zae-tunnel auth \
+                     login {url}\n"
+                ),
+            ),
+        ] {
+            assert!(!run.succeeded, "{json:?} {run:?}");
+            assert_eq!(run.code, whoami.code, "{json:?} {run:?}");
+            assert_eq!(run.stdout, "", "{json:?} {run:?}");
+            assert_eq!(run.stderr, said, "{json:?}");
+        }
+    }
+}
+
+/// `auth token --json` prints one JSON document, with the access token and the seconds it
+/// has left when the command printed it, as the token endpoint's `expires_in` says, and
+/// nothing else (spec #360, decision 54 and user story 49).
+#[tokio::test]
+async fn auth_token_json_prints_the_token_and_the_seconds_the_answer_gives_it() {
+    let (deployment, home) = signed_in_outside().await;
+    let in_an_hour = unix_now() + 3600;
+    deployment.state().token_answer = json!({"expires_in": 1234});
+    deployment.state().claims = json!({"exp": in_an_hour});
+
+    let started = Instant::now();
+    let document = json(home.path(), &["auth", "token", "--json"]).await;
+    let took = started.elapsed().as_secs() + 1;
+
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    let expires_in = document["expires_in"].as_u64().unwrap();
+    assert_eq!(
+        document,
+        json!({"access_token": given, "expires_in": expires_in})
+    );
+    // Counted from the answer, somewhere in the run, and floored to whole seconds.
+    assert!((1234 - took..=1234).contains(&expires_in), "{expires_in}");
+}
+
+/// `auth token --json` counts the seconds the token has left from its own `exp` where the
+/// token endpoint's answer has no `expires_in` (spec #360, decisions 51 and 54).
+#[tokio::test]
+async fn auth_token_json_counts_the_seconds_from_the_tokens_exp_where_the_answer_has_none() {
+    const LIFE: u64 = 2000;
+    let (deployment, home) = signed_in_outside().await;
+    let exp = unix_now() + LIFE;
+    deployment.state().token_answer = json!({"expires_in": null});
+    deployment.state().claims = json!({"exp": exp});
+
+    let started = Instant::now();
+    let document = json(home.path(), &["auth", "token", "--json"]).await;
+    let took = started.elapsed().as_secs() + 1;
+
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    let expires_in = document["expires_in"].as_u64().unwrap();
+    assert_eq!(
+        document,
+        json!({"access_token": given, "expires_in": expires_in})
+    );
+    // `exp` is LIFE seconds after a whole second at most a second before the run began, and
+    // the program floors what is left when it prints: up to `took` + 1 seconds go.
+    assert!(
+        (LIFE - took - 1..=LIFE).contains(&expires_in),
+        "{expires_in}"
+    );
+}
+
+/// `auth token --json` says no seconds are left where neither the answer nor the token says
+/// when it expires, as the client renews such a token at each call (spec #360, decision 51).
+#[tokio::test]
+async fn auth_token_json_says_no_seconds_are_left_where_nothing_says_when_the_token_expires() {
+    let (deployment, home) = signed_in_outside().await;
+    deployment.state().token_answer = json!({"expires_in": null});
+    deployment.state().claims = json!({"exp": null});
+
+    let document = json(home.path(), &["auth", "token", "--json"]).await;
+
+    let given = deployment.state().access_tokens.last().unwrap().clone();
+    assert_eq!(document, json!({"access_token": given, "expires_in": 0}));
+}
+
+/// The seconds since the epoch, on this machine's clock.
+fn unix_now() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.unwrap().as_secs()
+}
+
+/// A client of release 0.1.1, as crates.io has it, takes the sign-in that the command line
+/// keeps, and renews with it, as a Python package of 0.1.x beside a newer command line
+/// would; and the command line takes what it kept in its place (spec #360, decision 51).
+#[tokio::test]
+async fn a_client_of_release_0_1_1_takes_the_sign_in_the_command_line_keeps() {
+    let (deployment, home) = signed_in().await;
+    deployment.state().rotates = true;
+    let folder = home.path().join("sign-in");
+    let released = zae_tunnel_client_0_1::SignIn::new(&deployment.url, &folder).unwrap();
+
+    assert_eq!(released.addresses().unwrap(), [&*deployment.url]);
+    let renewals = deployment.state().token_requests.len();
+    released.access_token().await.unwrap();
+    assert_eq!(deployment.state().token_requests.len(), renewals + 1);
+
+    let whoami = run(home.path(), &["auth", "whoami"]).await;
+    assert!(whoami.succeeded, "{whoami:?}");
+    assert_eq!(deployment.state().token_requests.len(), renewals + 2);
+}
+
+/// Signed in at an issuer outside the deployment, by `auth login`.
+async fn signed_in_outside() -> (Deployment, TempDir) {
+    let deployment = outside().await;
+    let home = tempfile::tempdir().unwrap();
+    let login = sign_in(home.path(), &deployment.url).await;
+    assert!(login.succeeded, "{login:?}");
+    (deployment, home)
+}
+
+/// A renewal the issuer refuses is a sign-in needed, in the issuer's own words, with the
+/// command that signs in (spec #360, decision 55).
+#[tokio::test]
+async fn a_renewal_the_issuer_refuses_says_the_issuers_sentence_and_how_to_sign_in() {
+    let (deployment, home) = signed_in_outside().await;
+    let url = deployment.url.clone();
+    let sentence = format!("octocat is not admitted to {url}; ask its operator");
+    let refusal = json!({"error": "invalid_grant", "error_description": sentence});
+    let refusal = (400, "application/json", refusal.to_string());
+    deployment.state().answers.insert("/oauth2/token", refusal);
+
+    let run = run(home.path(), &["auth", "whoami"]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    let said = format!(
+        "{url} (default): sign-in needed: invalid_grant: {sentence}\nTo sign in: zae-tunnel \
+         auth login {url}\n"
+    );
+    assert_eq!(run.stderr, said);
+}
+
+/// A renewal the issuer could not answer keeps the sign-in, and says that it is the issuer
+/// that could not be asked, with no command that signs in (spec #360, decision 55).
+#[tokio::test]
+async fn a_renewal_the_issuer_could_not_answer_names_the_issuer_and_keeps_the_sign_in() {
+    let (deployment, home) = signed_in_outside().await;
+    let (url, issuer) = (deployment.url.clone(), deployment.state().issuer.clone());
+    let host = url.strip_prefix("http://").unwrap();
+    let kept = files(home.path());
+    let unavailable =
+        json!({"error": "temporarily_unavailable", "error_description": "GitHub cannot be asked"});
+    let unavailable = (503, "application/json", unavailable.to_string());
+    deployment
+        .state()
+        .answers
+        .insert("/oauth2/token", unavailable);
+
+    let run = run(home.path(), &["auth", "whoami"]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    let said = format!(
+        "{url} (default): broker unreachable: the issuer {issuer} could not renew the sign-in, \
+         which is kept: {host} answered 503\n"
+    );
+    assert_eq!(run.stderr, said);
+    assert_eq!(files(home.path()), kept);
+}
+
+/// A token that the broker's side refuses straight after the issuer gave it is a sign-in
+/// needed with a line for the broker's operator, and the program asks for no other token
+/// and calls no more (spec #360, decision 55).
+#[tokio::test]
+async fn a_token_the_broker_refuses_straight_after_the_issuer_gave_it_has_a_line_for_its_operator()
+{
+    let (deployment, home) = signed_in_outside().await;
+    let url = deployment.url.clone();
+    deployment.state().listings_refuse_the_token = true;
+    let renewals = deployment.state().token_requests.len();
+
+    let run = run(home.path(), &["list", &url]).await;
+
+    assert!(!run.succeeded, "{run:?}");
+    let said = format!(
+        "sign-in needed: {url} does not take the access token; if a new sign-in does not mend \
+         it, its operator can check that the broker takes the tokens of the issuer it names: \
+         their issuer, audience, scope and signing key\nTo sign in: zae-tunnel auth login \
+         {url}\n"
+    );
+    assert_eq!(run.stderr, said);
+    let state = deployment.state();
+    assert_eq!(state.token_requests.len(), renewals + 1);
+    assert_eq!(state.brought.len(), 1);
+}
+
+/// A sign-in that comes with no refresh token is refused at `auth login`, with what the
+/// issuer's operator can do (spec #360, decision 9).
+#[tokio::test]
+async fn a_sign_in_with_no_refresh_token_is_refused_at_auth_login_with_a_message_for_the_operator()
+{
+    let deployment = outside().await;
+    deployment.state().gives_refresh_token = false;
+    let home = tempfile::tempdir().unwrap();
+
+    let login = sign_in(home.path(), &deployment.url).await;
+
+    assert!(!login.succeeded, "{login:?}");
+    let issuer = deployment.state().issuer.clone();
+    let said = format!(
+        "sign-in needed: {issuer} gave no refresh token, and a sign-in is kept only with one: \
+         its operator can give the client https://zeroae.github.io/zae-tunnel/oauth/cli.json \
+         the refresh_token grant\n"
+    );
+    assert!(login.stderr.ends_with(&said), "{login:?}");
+    assert_eq!(files(home.path()), []);
+}
+
 #[tokio::test]
 async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
-    // A broker from before it named its sign-out page.
+    // An issuer with no sign-out page, where the broker lists addresses to come back to.
     merge(
-        &mut deployment.state().document["authorization_server"],
-        &json!({"logout_endpoint": null}),
+        &mut deployment.state().metadata,
+        &json!({"end_session_endpoint": null}),
     );
 
     let run = run(home.path(), &["auth", "logout", &deployment.url]).await;
@@ -3444,7 +3848,7 @@ async fn the_help_says_what_the_commands_do() {
         "  service ",
         "  agent ",
         "  auth ",
-        "login, logout, whoami, switch",
+        "login, logout, whoami, switch, token",
         "run, install, uninstall, status, set",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",

@@ -61,7 +61,14 @@ zae-tunnel auth whoami
 zae-tunnel auth switch home.example.net   # now the default
 ```
 
-`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in and opens the sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
+`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in where the issuer has an endpoint for that, and, where the broker lists addresses for a sign-out to come back to, opens the issuer's sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. What it leaves as it is, it says once, and the sign-out is complete. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
+
+A program of your own, in a language that has no sign-in of zae-tunnel's, gets an access token from the command line: `auth token` prints one for the default broker, and `auth token home.example.net` for that one, with a newline and nothing else on its standard output. It renews the sign-in at each call, since nothing keeps an access token on the machine. A program holds the token in memory and calls again before it expires. With `--json` it prints one JSON document in place of the token and its newline: the token as `access_token`, and the whole seconds it has left as `expires_in`, which the issuer said when it gave the token, or else the token's own `exp` says, and `0` where neither did. Where there is no sign-in to give one, it prints nothing on its standard output, with `--json` as without, says `sign-in needed` on its standard error and fails.
+
+```sh
+TOKEN=$(zae-tunnel auth token)
+zae-tunnel auth token --json   # access_token and expires_in, as one JSON document
+```
 
 ## A tunnel's full name
 

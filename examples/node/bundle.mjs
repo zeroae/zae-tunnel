@@ -22,7 +22,7 @@ const out = join(folder, "node-example");
 const zaeTunnel = join(out, "node_modules", "@zeroae", "zae-tunnel");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(zaeTunnel, { recursive: true });
-for (const file of ["main.mjs", "sign-in.mjs"]) {
+for (const file of ["main.mjs", "token.mjs"]) {
   cpSync(here(file), join(out, file));
 }
 writeFileSync(join(out, "package.json"), '{ "type": "module" }\n');

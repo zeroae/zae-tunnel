@@ -284,6 +284,9 @@ class SignIn:
     """Our own sign-in, as the command line keeps it: ``zae-tunnel auth login <broker>``
     signs a person in, and this gives a current access token of that sign-in, renewed as
     it needs to be. Its :meth:`access_token` is a token function for :class:`Client`.
+    It renews as the command line does, as the command line's client document
+    (``https://zeroae.github.io/zae-tunnel/oauth/cli.json``) where the broker publishes
+    no client id of its own.
 
     ``folder`` is the command line's configuration folder; by default it is where
     ``zae-tunnel`` finds it, which ``ZAE_TUNNEL_CONFIG_DIR`` names when it is set.

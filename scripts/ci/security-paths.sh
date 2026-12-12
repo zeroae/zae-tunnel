@@ -57,10 +57,14 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # only where the document at that address lists the broker back (the native crate's
 # confirm.rs). The issuer that signs the tokens a broker takes: its whole crate, and the
 # root manifest, which pins the version of oauth-as it is built on (spec #360, decision
-# 65). The page's checks of a token's audience and issuer and of the discovery
-# document's one issuer are in its sign-in.ts; the MCP SDK's operations that it calls
-# for the rest are chosen in mcp-oauth.ts, bundled by bundle-sdk.mjs, and pinned to one
-# version of the SDK in the package's manifest (decisions 46 and 65).
+# 65). The command line's checks of a token's audience and issuer are in the client's
+# sign_in/token.rs, and of the discovery document's one issuer in sign_in/discovery.rs;
+# sign_in/wire.rs lets rmcp, whose version the root manifest pins, send only the requests
+# a sign-in makes (decisions 46 to 49 and 65). The page's checks of a token's audience and
+# issuer and of the discovery document's one issuer are in its sign-in.ts; the MCP SDK's
+# operations that it calls for the rest are chosen in mcp-oauth.ts, bundled by
+# bundle-sdk.mjs, and pinned to one version of the SDK in the package's manifest
+# (decisions 46 and 65).
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
@@ -101,6 +105,9 @@ grants            crates/zae-tunnel-agent/src/agent.rs
 grants            crates/zae-tunnel-agent/src/server.rs
 
 sign-in           crates/zae-tunnel-client/src/sign_in/*
+sign-in           crates/zae-tunnel-client/src/sign_in/discovery.rs
+sign-in           crates/zae-tunnel-client/src/sign_in/token.rs
+sign-in           crates/zae-tunnel-client/src/sign_in/wire.rs
 sign-in           packages/zae-tunnel/src/sign-in.ts
 sign-in           packages/zae-tunnel/src/mcp-oauth.ts
 sign-in           packages/zae-tunnel/bundle-sdk.mjs

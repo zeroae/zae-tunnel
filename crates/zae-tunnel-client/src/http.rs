@@ -6,6 +6,7 @@ use zae_tunnel_native::WebSocket;
 
 use crate::Error;
 
+#[derive(Clone)]
 pub(crate) struct Http(zae_tunnel_native::Http);
 
 impl From<Unreachable> for Error {
@@ -33,6 +34,15 @@ impl Http {
             )));
         }
         Ok(answer.into_body())
+    }
+
+    /// Asks for a document, and returns the answer whatever its status: only a server
+    /// that gives no answer is unreachable.
+    #[cfg(feature = "sign-in")]
+    pub(crate) async fn ask(&self, url: &str) -> Result<Response<Vec<u8>>, Unreachable> {
+        let request = http::Request::get(url).body(Vec::new());
+        let request = request.map_err(|error| Unreachable(format!("{url}: {error}")))?;
+        self.exchange(request).await
     }
 
     /// Sends a request to a server whose answer says nothing to act on when it cannot

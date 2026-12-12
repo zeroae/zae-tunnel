@@ -1,6 +1,12 @@
 //! A stand-in for a deployment, in this process on loopback: the broker's metadata
 //! document and calls, API Gateway's check of the token in front of them, and an
 //! authorization server that checks what the user pool checks.
+//!
+//! [`Deployment::start`] is a broker of release 0.1.x at the construct's own pool: it
+//! serves `/.well-known/zae-tunnel` alone, and the pool its own OpenID Connect metadata.
+//! [`Deployment::outside`] is a broker of this release at an issuer outside the
+//! deployment: it serves RFC 9728's document alone, and the issuer RFC 8414's metadata
+//! (spec #360, decisions 3, 38 and 50).
 
 // Each test program uses a part of it.
 #![allow(dead_code)]
@@ -37,6 +43,10 @@ use url::{Url, form_urlencoded};
 
 pub const CLIENT_ID: &str = "the-client";
 
+/// The address of a client's own client ID metadata document, its client id at an issuer
+/// that takes one.
+pub const CLIENT_DOCUMENT: &str = "https://clients.example/zae-tunnel/cli.json";
+
 const INVALID_TARGET: &str =
     "custom scopes requested for resource-binding must be assigned to the resource being requested";
 
@@ -53,7 +63,7 @@ pub struct Deployment {
 
 /// What the deployment knows, and what a test changes about it.
 pub struct State {
-    url: String,
+    pub url: String,
     /// The broker's own addresses, whose audience its tokens carry.
     pub addresses: Vec<String>,
     /// The identifiers of the user pool's resource servers, each with our scope.
@@ -61,8 +71,24 @@ pub struct State {
     /// Whether a sign-in for a resource is refused, as Cognito refuses it, when its
     /// scope is another resource server's.
     pub refuses_targets: bool,
-    /// The metadata document.
+    /// The metadata document at `/.well-known/zae-tunnel`. Null, the path serves nothing.
     pub document: Value,
+    /// RFC 9728's document at `/.well-known/oauth-protected-resource`. None, the path
+    /// answers `401`, as API Gateway does in front of a broker of release 0.1.x.
+    pub standard: Option<Value>,
+    /// The issuer, as its tokens name it.
+    pub issuer: String,
+    /// The issuer's metadata, and the one path it is served at.
+    pub metadata: Value,
+    pub metadata_path: String,
+    /// The client id the issuer takes.
+    pub client_id: String,
+    /// Whether the issuer is outside the deployment: it asks for the scopes of RFC 9728's
+    /// document, names the broker it is asked for, and puts `iss` in its answer to the
+    /// browser (RFC 9207).
+    pub outside: bool,
+    /// What is changed in the answer the browser brings back.
+    pub answer_changes: Vec<(&'static str, Option<String>)>,
     /// What a path answers in place of what it should.
     pub answers: HashMap<&'static str, (u16, &'static str, String)>,
     /// The broker that answers what is asked of sessions, at a URL with no path, and the
@@ -141,7 +167,31 @@ impl Deployment {
             .iter()
             .map(|socket| format!("http://{}/signed-out", socket.local_addr().unwrap()))
             .collect();
+        let pool = format!("{url}/us-east-1_Pool");
         let state = Arc::new(Mutex::new(State {
+            standard: None,
+            issuer: pool.clone(),
+            // As Cognito's, read on 2026-12-12
+            // (docs/research/2026-12-12-the-page-signs-in-through-the-mcp-sdk.md, section 5).
+            metadata: json!({
+                "issuer": pool,
+                "authorization_endpoint": format!("{url}/oauth2/authorize"),
+                "token_endpoint": format!("{url}/oauth2/token"),
+                "revocation_endpoint": format!("{url}/oauth2/revoke"),
+                "end_session_endpoint": format!("{url}/logout"),
+                "jwks_uri": format!("{pool}/.well-known/jwks.json"),
+                "userinfo_endpoint": format!("{url}/oauth2/userInfo"),
+                "response_types_supported": ["code", "token"],
+                "scopes_supported": ["openid", "email", "phone", "profile"],
+                "subject_types_supported": ["public"],
+                "id_token_signing_alg_values_supported": ["RS256"],
+                "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
+                "code_challenge_methods_supported": ["S256"],
+            }),
+            metadata_path: "/us-east-1_Pool/.well-known/openid-configuration".to_owned(),
+            client_id: CLIENT_ID.to_owned(),
+            outside: false,
+            answer_changes: Vec::new(),
             document: json!({
                 "client_id": CLIENT_ID,
                 "scope": format!("{url}/broker"),
@@ -211,6 +261,45 @@ impl Deployment {
             server,
             _sign_out_ports: ports,
         }
+    }
+
+    /// A broker of this release at an issuer outside the deployment, which takes the
+    /// client's own document as its client id. The issuer is at a path of the broker's
+    /// origin, and its metadata at RFC 8414's place for it.
+    pub async fn outside() -> Deployment {
+        let deployment = Deployment::start().await;
+        {
+            let mut state = deployment.state();
+            let url = state.url.clone();
+            let issuer = format!("{url}/issuer");
+            state.document = Value::Null;
+            state.standard = Some(json!({
+                "resource": url,
+                "authorization_servers": [issuer],
+                "scopes_supported": ["tunnels", "profile"],
+                "bearer_methods_supported": ["header"],
+                "zae_tunnel": {"build": "stand-in"},
+            }));
+            state.metadata = json!({
+                "issuer": issuer,
+                "authorization_endpoint": format!("{url}/oauth2/authorize"),
+                "token_endpoint": format!("{url}/oauth2/token"),
+                "revocation_endpoint": format!("{url}/oauth2/revoke"),
+                "jwks_uri": format!("{issuer}/jwks"),
+                "response_types_supported": ["code"],
+                "grant_types_supported": ["authorization_code", "refresh_token"],
+                "token_endpoint_auth_methods_supported": ["none"],
+                "code_challenge_methods_supported": ["S256"],
+                "scopes_supported": ["tunnels", "profile"],
+                "client_id_metadata_document_supported": true,
+                "authorization_response_iss_parameter_supported": true,
+            });
+            state.metadata_path = "/.well-known/oauth-authorization-server/issuer".to_owned();
+            state.issuer = issuer;
+            state.client_id = CLIENT_DOCUMENT.to_owned();
+            state.outside = true;
+        }
+        deployment
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -345,6 +434,9 @@ fn done(
 ) -> Response {
     let mut state = state.lock().unwrap();
     match (method, uri.path()) {
+        (Method::GET, "/.well-known/zae-tunnel") if state.document.is_null() => {
+            json_answer(404, &json!({"message": "Not Found"}))
+        }
         (Method::GET, "/.well-known/zae-tunnel") => {
             // The broker's addresses, as it has them now, unless the test says otherwise.
             let mut document = state.document.clone();
@@ -353,6 +445,22 @@ fn done(
             }
             json_answer(200, &document)
         }
+        (Method::GET, "/.well-known/oauth-protected-resource") => match &state.standard {
+            Some(document) => {
+                let mut document = document.clone();
+                if document["zae_tunnel"].get("addresses").is_none() {
+                    document["zae_tunnel"]["addresses"] = json!(state.addresses);
+                }
+                json_answer(200, &document)
+            }
+            None => json_answer(401, &json!({"message": "Unauthorized"})),
+        },
+        (Method::GET, path) if path == state.metadata_path => json_answer(200, &state.metadata),
+        // Dynamic registration (RFC 7591), which a client of ours never asks for.
+        (Method::POST, "/register") => json_answer(
+            201,
+            &json!({"client_id": "registered", "redirect_uris": [], "token_endpoint_auth_method": "none"}),
+        ),
         (Method::GET, "/us-east-1_Pool/.well-known/jwks.json") => json_answer(
             200,
             &json!({"keys": [
@@ -421,7 +529,7 @@ impl State {
             })
         });
         if !registered
-            || given("client_id") != CLIENT_ID
+            || given("client_id") != self.client_id
             || given("response_type") != "code"
             || given("code_challenge_method") != "S256"
             || given("code_challenge").len() != 43
@@ -434,16 +542,35 @@ impl State {
         }
         let mut to = redirect.unwrap();
         to.query_pairs_mut().append_pair("state", given("state"));
-        let server = given("scope").strip_suffix("/broker");
-        let server = server.filter(|server| self.resource_servers.iter().any(|it| it == server));
-        let refused = match (server, asked.get("resource")) {
-            (None, _) => Some(("invalid_scope", "")),
-            // As Cognito has it (measured on 2026-12-03).
-            (Some(server), Some(resource)) if self.refuses_targets && server != resource => {
-                Some(("invalid_target", INVALID_TARGET))
+        let refused = if self.outside {
+            // Every scope of the broker's document, and a resource the issuer serves.
+            let scopes = self.standard.as_ref().map(|it| &it["scopes_supported"]);
+            let scopes: Vec<&str> = (scopes.and_then(Value::as_array).into_iter().flatten())
+                .filter_map(Value::as_str)
+                .collect();
+            if given("scope") != scopes.join(" ") {
+                Some(("invalid_scope", ""))
+            } else if !self.addresses.iter().any(|it| it == given("resource")) {
+                Some(("invalid_target", "not a resource of this issuer"))
+            } else {
+                None
             }
-            _ => None,
+        } else {
+            let server = given("scope").strip_suffix("/broker");
+            let server =
+                server.filter(|server| self.resource_servers.iter().any(|it| it == server));
+            match (server, asked.get("resource")) {
+                (None, _) => Some(("invalid_scope", "")),
+                // As Cognito has it (measured on 2026-12-03).
+                (Some(server), Some(resource)) if self.refuses_targets && server != resource => {
+                    Some(("invalid_target", INVALID_TARGET))
+                }
+                _ => None,
+            }
         };
+        if self.outside {
+            to.query_pairs_mut().append_pair("iss", &self.issuer);
+        }
         if let Some((error, description)) = refused {
             to.query_pairs_mut()
                 .append_pair("error", error)
@@ -454,6 +581,15 @@ impl State {
             to.query_pairs_mut().append_pair("code", &code);
             self.codes.insert(code, asked);
         }
+        let pairs: Vec<(String, String)> = to.query_pairs().into_owned().collect();
+        let mut pairs: HashMap<String, String> = pairs.into_iter().collect();
+        for (name, value) in &self.answer_changes {
+            match value {
+                Some(value) => pairs.insert((*name).to_owned(), value.clone()),
+                None => pairs.remove(*name),
+            };
+        }
+        to.query_pairs_mut().clear().extend_pairs(pairs);
         (
             axum::http::StatusCode::FOUND,
             [(header::LOCATION, to.to_string())],
@@ -465,7 +601,7 @@ impl State {
         let asked = parameters(body);
         self.token_requests.push(asked.clone());
         let given = |name: &str| asked.get(name).map(String::as_str).unwrap_or_default();
-        if given("client_id") != CLIENT_ID {
+        if given("client_id") != self.client_id {
             return oauth_error("invalid_client");
         }
         match given("grant_type") {
@@ -477,6 +613,7 @@ impl State {
                     BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(given("code_verifier")));
                 if challenge != code["code_challenge"]
                     || given("redirect_uri") != code["redirect_uri"]
+                    || (self.outside && asked.get("resource") != code.get("resource"))
                 {
                     return oauth_error("invalid_grant");
                 }
@@ -492,6 +629,9 @@ impl State {
                 };
                 // What the sign-in was for, a renewal is for too.
                 let sign_in = self.sign_ins[given("refresh_token")].clone();
+                if self.outside && asked.get("resource") != sign_in.get("resource") {
+                    return oauth_error("invalid_target");
+                }
                 let refresh_token = self.rotates.then(|| {
                     self.refresh_tokens.remove(place);
                     self.refresh_token(&sign_in)
@@ -507,7 +647,7 @@ impl State {
     fn revoke(&mut self, body: &str) -> Response {
         let asked = parameters(body);
         self.revocations.push(asked.clone());
-        if asked.get("client_id").map(String::as_str) != Some(CLIENT_ID) {
+        if asked.get("client_id") != Some(&self.client_id) {
             return oauth_error("invalid_client");
         }
         let Some(token) = asked.get("token") else {
@@ -525,12 +665,15 @@ impl State {
     fn logout(&mut self, query: &str) -> Response {
         let asked = parameters(query);
         self.logouts.push(asked.clone());
-        let registered = self.document["post_logout_redirect_uris"].as_array();
+        let registered = match &self.standard {
+            Some(standard) => standard["zae_tunnel"]["post_logout_redirect_uris"].as_array(),
+            None => self.document["post_logout_redirect_uris"].as_array(),
+        };
         let back = asked.get("logout_uri").filter(|back| {
             registered.is_some_and(|registered| registered.iter().any(|it| it == *back))
         });
         match back {
-            Some(back) if asked.get("client_id").map(String::as_str) == Some(CLIENT_ID) => (
+            Some(back) if asked.get("client_id") == Some(&self.client_id) => (
                 axum::http::StatusCode::FOUND,
                 [(header::LOCATION, back.clone())],
             )
@@ -728,14 +871,22 @@ impl State {
             "token_use": "access",
             "scope": sign_in["scope"],
             "auth_time": now,
-            "iss": format!("{}/us-east-1_Pool", self.url),
+            "iss": self.issuer,
             "exp": now + self.expires_in,
             "iat": now,
             "version": 2,
             "jti": format!("token-{}", self.made),
-            "client_id": CLIENT_ID,
+            "client_id": self.client_id,
             "username": "a-person",
         });
+        if self.outside {
+            // As the issuer of ours signs one (spec #360, decision 17).
+            let object = claims.as_object_mut().unwrap();
+            for member in ["token_use", "auth_time", "version", "username"] {
+                object.remove(member);
+            }
+            claims["sub"] = json!("github:1001");
+        }
         if let Some(resource) = sign_in.get("resource") {
             claims["aud"] = json!(resource);
         }

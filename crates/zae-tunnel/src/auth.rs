@@ -11,13 +11,14 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
+    time::SystemTime,
 };
 
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use zae_tunnel_client::{AccessToken, SignIn};
+use zae_tunnel_client::{AccessToken, COMMAND_LINE_CLIENT_DOCUMENT, SignIn};
 use zae_tunnel_native::files::Draft;
 
 use crate::{BROWSER, plain, variable};
@@ -35,8 +36,11 @@ pub enum Commands {
     },
     /// Sign out of a broker on this machine, and revoke the sign-in
     ///
-    /// It also opens the sign-out page in your browser, so that the next sign-in there asks
-    /// for your password again. Sign-ins on other machines and in other browsers hold.
+    /// It revokes the sign-in where the issuer has an endpoint for that. Where the broker
+    /// lists addresses for a sign-out to come back to, it also opens the issuer's sign-out
+    /// page in your browser, so that the next sign-in there asks for your password again.
+    /// What it leaves as it is, it says once. Sign-ins on other machines and in other
+    /// browsers hold.
     Logout {
         /// The broker's host or URL. Without it: the default broker
         broker: Option<String>,
@@ -56,6 +60,19 @@ pub enum Commands {
     Switch {
         /// The broker's host or URL
         broker: String,
+    },
+    /// Print an access token to a broker, for a program to send it
+    ///
+    /// It renews the sign-in at each call, and prints the token and a newline and nothing
+    /// else, or with --json one JSON document that also says the seconds the token has
+    /// left. A program holds the token in memory, and asks again before it expires.
+    Token {
+        /// The broker's host or URL. Without it: the default broker
+        broker: Option<String>,
+        /// Print one JSON document: the token as access_token, and the seconds it has left
+        /// as expires_in
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -79,6 +96,7 @@ pub async fn run(command: Commands, folder: &Path) -> Result<String, String> {
         Commands::Logout { all: true, .. } => logout_all(folder).await,
         Commands::Logout { broker, .. } => logout(broker, folder).await,
         Commands::Whoami { json } => whoami(folder, json).await,
+        Commands::Token { broker, json } => token(broker, folder, json).await,
         Commands::Switch { broker } => {
             let url = url(&broker);
             let mut brokers = Brokers::read(folder)?;
@@ -269,6 +287,42 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
     }
 }
 
+/// A current access token to a broker, renewed at its issuer, alone, or with the seconds it
+/// has left as one JSON document.
+async fn token(broker: Option<String>, folder: &Path, json: bool) -> Result<String, String> {
+    let url = match broker {
+        Some(broker) => url(&broker),
+        None => match Brokers::read(folder)? {
+            Brokers {
+                default: Some(url), ..
+            } => url,
+            brokers if brokers.signed_in.is_empty() => {
+                return Err(
+                    "sign-in needed: you are signed in to no broker\nTo sign in: \
+                            zae-tunnel auth login BROKER"
+                        .into(),
+                );
+            }
+            brokers => return Err(brokers.no_default()),
+        },
+    };
+    let token = sign_in(&url, folder)?.access_token_and_expiry().await;
+    let (token, expires) = token.map_err(|error| crate::advice(&error, &url))?;
+    if !json {
+        return Ok(token.secret().to_owned());
+    }
+    // Whole seconds, floored, and 0 once it has passed, as where nothing said when it
+    // expires (spec #360, decision 51).
+    let left = expires
+        .duration_since(SystemTime::now())
+        .unwrap_or_default();
+    let document = serde_json::json!({
+        "access_token": token.secret(),
+        "expires_in": left.as_secs(),
+    });
+    Ok(serde_json::to_string_pretty(&document).unwrap_or_default())
+}
+
 impl Brokers {
     fn file(folder: &Path) -> PathBuf {
         folder.join(BROKERS)
@@ -341,9 +395,12 @@ pub fn shown(url: &str) -> &str {
     url.strip_prefix("https://").unwrap_or(url)
 }
 
-/// The sign-in to a broker, kept in the folder `sign-in` of the configuration folder.
+/// The sign-in to a broker, kept in the folder `sign-in` of the configuration folder, as
+/// the command line's own client document.
 pub fn sign_in(url: &str, folder: &Path) -> Result<SignIn, String> {
-    SignIn::new(url, sign_ins(folder)).map_err(|error| error.to_string())
+    let document = COMMAND_LINE_CLIENT_DOCUMENT;
+    let sign_in = SignIn::with_client_document(url, sign_ins(folder), document);
+    sign_in.map_err(|error| error.to_string())
 }
 
 /// The folder that the sign-ins of the machine are kept in.
@@ -353,21 +410,28 @@ pub fn sign_ins(folder: &Path) -> PathBuf {
 
 async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {
     let open = |address: &str| open(TO_SIGN_OUT, address);
-    let sign_out = sign_in(url, folder)?.sign_out(open).await;
+    // What it leaves as it is, it says, and it is no failure.
+    let note = |note: &str| eprintln!("{}", plain(note));
+    let sign_out = sign_in(url, folder)?.sign_out_with(open, note).await;
     sign_out.map_err(|error| error.to_string())
 }
 
-/// Who the access token is for: the user pool's `username`, which the sign-in checked
-/// came from it.
+/// The claims of an access token that name its person to show, in the order they are
+/// taken, and the `sub` where it has none of them (spec #360, decision 53). They are for
+/// display alone: the sign-in checked the token's audience and issuer, and nothing else.
+const NAMES: [&str; 4] = ["preferred_username", "username", "email", "sub"];
+
+/// Who the access token is for, as a person would recognise them where it says.
 fn person(token: &AccessToken) -> String {
     let claims = token.secret().split('.').nth(1);
     let claims = claims.and_then(|claims| BASE64_URL_SAFE_NO_PAD.decode(claims).ok());
     let claims =
         claims.and_then(|claims| serde_json::from_slice::<serde_json::Value>(&claims).ok());
-    let username = claims
-        .as_ref()
-        .and_then(|claims| claims["username"].as_str());
-    username.map_or_else(|| "somebody the token does not name".into(), plain)
+    let name = claims.as_ref().and_then(|claims| {
+        let mut named = NAMES.iter().filter_map(|name| claims[name].as_str());
+        named.find(|name| !name.is_empty())
+    });
+    name.map_or_else(|| "somebody the token does not name".into(), plain)
 }
 
 /// What a sign-in says of the address it opens.

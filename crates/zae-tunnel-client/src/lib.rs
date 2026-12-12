@@ -56,7 +56,10 @@ pub use listen::{ListenOptions, Listener};
 use once::Once;
 use rate::RateCap;
 #[cfg(feature = "sign-in")]
-pub use sign_in::{BROWSER_PATIENCE, CONFIG_DIR, CONFIRMING, SignIn, configuration_folder};
+pub use sign_in::{
+    BROWSER_PATIENCE, COMMAND_LINE_CLIENT_DOCUMENT, CONFIG_DIR, CONFIRMING, SignIn,
+    configuration_folder,
+};
 use tokio::sync::watch;
 pub use tunnels::{Outcome, RegistrationCode};
 pub use zae_tunnel_core::grant::Refusal;

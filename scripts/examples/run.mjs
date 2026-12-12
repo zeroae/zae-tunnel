@@ -32,7 +32,8 @@
 // 4. runs the Rust example's short subset; the Python example (examples/python), which
 //    listens and connects under asyncio; the command line's example: `zae-tunnel
 //    connect` and an unmodified `curl` through its port; the Node example, which
-//    listens and connects through the npm package; and the browser example, whose page
+//    listens and connects through the npm package, with tokens from `zae-tunnel auth
+//    token`; and the browser example, whose page
 //    in headless Chromium signs in on the hosted page, holds a WebSocket and moves
 //    100 MB each way through `fetch`, at http://localhost:8080, which the test
 //    deployment lists; or the full list's checks;
@@ -53,7 +54,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   freshPassword,
@@ -144,6 +145,15 @@ async function main(argv) {
       ZAE_TUNNEL_CONFIG_DIR: folder,
       ZAE_TUNNEL_BROWSER: browser,
     });
+  // With this run's programs first on the PATH, under the name it has here, which is
+  // `Path` on Windows: the Node example asks `zae-tunnel` for its tokens.
+  const withPrograms = (environment) => {
+    const named = Object.keys(environment).find(
+      (name) => name.toUpperCase() === "PATH",
+    );
+    const path = [folder, environment[named]].filter(Boolean).join(delimiter);
+    return { ...environment, [named ?? "PATH"]: path };
+  };
   const zae = (folder, ...args) =>
     run(program("zae-tunnel"), args, { env: env(folder) });
   // What the teardown runs, which a run that is stopping still lets start.
@@ -421,7 +431,7 @@ async function main(argv) {
               "echo",
               String(NODE_BYTES),
             ],
-            { env: env(me), timeout: 300_000 },
+            { env: withPrograms(env(me)), timeout: 300_000 },
           );
           log(stdout.trim());
         },
