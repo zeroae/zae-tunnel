@@ -26,6 +26,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
+import { origin, pageAddress, Roles } from "./shared";
 
 /** A domain name of the broker's own. */
 export interface BrokerDomain {
@@ -405,6 +406,13 @@ export class Broker extends Construct {
   /** The broker's URL, the one value a client is given. */
   public readonly url: string;
 
+  /**
+   * Every address the broker answers at, as a client writes it and a token names it in
+   * `aud`: AWS's own first, then each of `domains`. An issuer's policy for the broker
+   * names them all (`Issuer.admit`).
+   */
+  public readonly addresses: string[];
+
   /** The broker's domain names in API Gateway, in the order of `domains`. */
   public readonly domainNames: apigateway.DomainName[];
 
@@ -771,6 +779,7 @@ export class Broker extends Construct {
       return domain;
     });
     this.url = addresses[1] ?? api.apiEndpoint;
+    this.addresses = [api.apiEndpoint, ...addresses.slice(1)];
   }
 
   /** The user pool, and what a person needs to sign in to it for the addresses. */
@@ -873,45 +882,6 @@ export class Broker extends Construct {
       },
       lowestAgentVersion: LOWEST_AGENT_VERSION,
     };
-  }
-}
-
-/** Makes every role and policy of a broker. */
-class Roles {
-  constructor(
-    private readonly scope: Construct,
-    private readonly name: string,
-    private readonly props: BrokerProps,
-  ) {}
-
-  /**
-   * A role that holds the one policy. The policy is managed because only a managed
-   * policy's name can be left to CloudFormation; a statement added to it later
-   * changes neither the policy's name nor the role.
-   */
-  role(made: {
-    id: string;
-    principal: iam.IPrincipal;
-    statements: iam.PolicyStatement[];
-  }): iam.Role {
-    // IAM's names span regions, and a deployment's id does not.
-    const name = `${this.name}-${made.id.toLowerCase()}-${Stack.of(this.scope).region}`;
-    const role = new iam.Role(this.scope, `${made.id}Role`, {
-      roleName: formatted("roleNameFormat", this.props.roleNameFormat, name),
-      assumedBy: made.principal,
-      permissionsBoundary: this.props.permissionsBoundary,
-    });
-    role.addManagedPolicy(
-      new iam.ManagedPolicy(this.scope, `${made.id}Policy`, {
-        managedPolicyName: formatted(
-          "policyNameFormat",
-          this.props.policyNameFormat,
-          name,
-        ),
-        statements: made.statements,
-      }),
-    );
-    return role;
   }
 }
 
@@ -1100,31 +1070,6 @@ function version(
   return version;
 }
 
-function formatted(
-  setting: "roleNameFormat" | "policyNameFormat",
-  format: string | undefined,
-  name: string,
-): string | undefined {
-  if (format !== undefined && !format.includes("{name}")) {
-    throw new Error(`${setting} holds no {name}: "${format}"`);
-  }
-  return format?.replaceAll("{name}", name);
-}
-
-/**
- * The address of a page, when browsers keep others from reading or changing it: on
- * `https`, or on the machine itself. These are also the only ones Cognito takes
- * from a page. It names one host, so no wildcard.
- */
-function pageAddress(address: string): URL | undefined {
-  if (!URL.canParse(address)) return undefined;
-  const url = new URL(address);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  const safe =
-    url.protocol === "https:" || (url.protocol === "http:" && loopback);
-  return safe && !url.hostname.includes("*") ? url : undefined;
-}
-
 /**
  * The broker's URL at a domain name, in the one form that a client sends and a token
  * names. It is compared as it is written.
@@ -1149,16 +1094,6 @@ function redirect(address: string): string {
   if (!pageAddress(address) || address.includes("#")) {
     throw new Error(
       `pageRedirects takes https addresses, or http ones on localhost, with no "#" or wildcard, not "${address}"`,
-    );
-  }
-  return address;
-}
-
-function origin(address: string): string {
-  if (Token.isUnresolved(address)) return address;
-  if (pageAddress(address)?.origin !== address) {
-    throw new Error(
-      `pageOrigins takes origins as a browser sends them, such as https://app.example.com, or an http one on localhost, with no wildcard, not "${address}"`,
     );
   }
   return address;

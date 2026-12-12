@@ -6,7 +6,7 @@
 // `cdk synth --debug`, a program saw CDK_OUTDIR set, and with no credentials the CLI
 // logged "Unable to determine the default AWS account (CredentialsProviderError)".
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ const folder = join(import.meta.dirname, "..");
  * profile, and with none of the CDK's variables of the shell that runs the test, such as
  * its context.
  */
-function synthesise(t, app, stack = "zae-tunnel-home") {
+function synthesise(t, app, stack = "zae-tunnel-home", context = {}) {
   const out = mkdtempSync(join(tmpdir(), "zae-tunnel-cdk-example-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const env = Object.fromEntries(
@@ -29,7 +29,8 @@ function synthesise(t, app, stack = "zae-tunnel-home") {
   );
   execFileSync(process.execPath, [app], {
     cwd: folder,
-    env: { ...env, CDK_OUTDIR: out },
+    // How the CLI gives the app its context, `-c` among it.
+    env: { ...env, CDK_OUTDIR: out, CDK_CONTEXT_JSON: JSON.stringify(context) },
     stdio: ["ignore", "inherit", "inherit"],
   });
   return JSON.parse(readFileSync(join(out, `${stack}.template.json`), "utf8"));
@@ -163,4 +164,110 @@ test("try.ts, the walk's app, is a disposable deployment named try that gives it
   for (const resource of Object.values(template.Resources))
     if (resource.Type === "AWS::DynamoDB::Table")
       assert.equal(resource.DeletionPolicy, "Delete");
+});
+
+/** The GitHub App's context, as the second deploy of github-issuer.ts gives it. */
+const APP = {
+  appId: "123456",
+  appClientId: "Iv23liExampleClient",
+  installationId: "7890123",
+  appKeyArn:
+    "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+  clientSecretParameter: "/zae-tunnel/github-app-client-secret",
+};
+const BROKER = { organization: "example", team: "tunnel-people" };
+
+/** The template's resources, by logical id, as id and type. */
+const inventory = (template) =>
+  Object.entries(template.Resources).map(([id, { Type }]) => `${id} ${Type}`);
+
+/** The variables of the Lambda that has the issuer's. */
+const issuerVariables = (template) =>
+  all(template, "AWS::Lambda::Function")
+    .map(({ Environment }) => Environment.Variables)
+    .find((variables) => variables.ZAE_TUNNEL_ISSUER_TABLE);
+
+// #369, decision 36: the issuer first, then its App, then the broker, and no Cognito.
+test("github-issuer.ts comes up in three deploys, the issuer first, then its App, then the broker it admits", (t) => {
+  const first = synthesise(t, "github-issuer.ts");
+  const second = synthesise(t, "github-issuer.ts", "zae-tunnel-home", APP);
+  const third = synthesise(t, "github-issuer.ts", "zae-tunnel-home", {
+    ...APP,
+    ...BROKER,
+  });
+  for (const template of [first, second, third]) {
+    const types = Object.values(template.Resources).map(({ Type }) => Type);
+    assert.deepEqual(
+      types.filter((type) => type.startsWith("AWS::Cognito::")),
+      [],
+    );
+  }
+
+  // The issuer alone, which serves its metadata and keys and signs nobody in.
+  assert.equal(all(first, "AWS::ApiGatewayV2::Authorizer").length, 0);
+  assert.equal(all(first, "AWS::Lambda::Function").length, 1);
+  assert.deepEqual(
+    Object.keys(issuerVariables(first)).filter((name) =>
+      name.includes("_APP_"),
+    ),
+    [],
+  );
+  assert.ok(first.Outputs?.IssuerUrl, "no IssuerUrl");
+  assert.ok(first.Outputs?.GitHubCallback, "no GitHubCallback");
+
+  // Its App, and still no broker.
+  assert.equal(all(second, "AWS::ApiGatewayV2::Authorizer").length, 0);
+  assert.equal(
+    issuerVariables(second).ZAE_TUNNEL_ISSUER_APP_KEY,
+    APP.appKeyArn,
+  );
+
+  // The broker, at the issuer's address, admitted there by the team.
+  const { JwtConfiguration } = only(third, "AWS::ApiGatewayV2::Authorizer");
+  const told = issuerVariables(third);
+  assert.deepEqual(JwtConfiguration.Issuer, told.ZAE_TUNNEL_ISSUER);
+  assert.match(
+    JSON.stringify(told.ZAE_TUNNEL_ISSUER_ADMISSIONS),
+    /\\"organization\\":\\"example\\",\\"teams\\":\[\{\\"name\\":\\"tunnel-people\\"\}\]/,
+  );
+  assert.ok(third.Outputs?.BrokerUrl, "no BrokerUrl");
+
+  // Each deploy keeps what the one before made, under the same ids, and adds nothing for
+  // the order: nothing that waits, no custom resource, nothing that bills while it does.
+  assert.deepEqual(
+    inventory(first).filter((each) => !inventory(second).includes(each)),
+    [],
+  );
+  assert.deepEqual(inventory(second), inventory(first));
+  const added = inventory(third).filter(
+    (each) => !inventory(second).includes(each),
+  );
+  assert.deepEqual(
+    added.filter((each) => !each.startsWith("home")),
+    [],
+  );
+  for (const template of [first, second, third]) {
+    for (const each of inventory(template)) {
+      assert.doesNotMatch(each, / (Custom::|AWS::CloudFormation::)/);
+    }
+  }
+});
+
+test("github-issuer.ts makes no broker before the App, which is the order's second step", () => {
+  const out = mkdtempSync(join(tmpdir(), "zae-tunnel-cdk-example-"));
+  try {
+    const refused = spawnSync(process.execPath, ["github-issuer.ts"], {
+      cwd: folder,
+      env: {
+        PATH: process.env.PATH,
+        CDK_OUTDIR: out,
+        CDK_CONTEXT_JSON: JSON.stringify(BROKER),
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /the GitHub App comes before the broker/);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });

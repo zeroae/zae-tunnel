@@ -1,6 +1,6 @@
 # Reference: construct
 
-`@zeroae/zae-tunnel-cdk` is a CDK construct, `Broker`, that deploys one zae-tunnel broker into your own AWS account: one deployment. This page has every setting of the construct, with its default and its limits, and what the construct creates.
+`@zeroae/zae-tunnel-cdk` holds two CDK constructs. `Broker` deploys one zae-tunnel broker into your own AWS account: one deployment. [`Issuer`](#the-issuer) deploys an issuer of zae-tunnel's own beside it, which admits people to brokers by GitHub organisation and team. This page has every setting of each, with its default and its limits, and what each creates: the broker's first, the issuer's in its second part.
 
 ## Install
 
@@ -158,7 +158,7 @@ Domain names for the broker, each with its certificate.
 - **Default:** none. The broker answers at AWS's own address alone.
 - **Limits:** up to 9 names, since API Gateway takes 10 scopes for a route and AWS's own address has one. Each is one name, such as `tunnel.example.com`, with no wildcard. Each is given as its `domainName` and its `certificate`, which has to be in the broker's region.
 
-The first of them is in the broker's URL. The construct makes neither the certificates nor the DNS records: `domainNames`, a property of the construct, has each domain name in API Gateway, in the order of `domains`, to point a record at. AWS's own address stays open too.
+The first of them is in the broker's URL. The construct makes neither the certificates nor the DNS records: `domainNames`, a property of the construct, has each domain name in API Gateway, in the order of `domains`, to point a record at. AWS's own address stays open too. `addresses`, another property, has every address the broker answers at, AWS's own first: an issuer's policy for the broker names them all ([`admissions`](#admissions)).
 
 ### `pageRedirects`
 
@@ -260,3 +260,192 @@ The permissions boundary of both roles, a managed policy.
 
 - **Default:** none. The roles have no boundary.
 - **Limits:** it has to allow what the roles do, `iam:PassRole` too.
+
+## The issuer
+
+`Issuer` deploys an issuer of zae-tunnel's own. It signs the tokens a broker takes, and admits people to each broker by GitHub organisation and team, asking GitHub at sign-in and before every renewal. A broker is given its address, `BrokerIssuer.at(issuer.url)`, and nothing else of it. Several brokers may name one issuer, and each is admitted there by a policy of its own: a broker with no policy gets no token. The construct's id, in lower case, is in the names of everything it creates, `zae-tunnel-<id>-issuer`.
+
+It creates:
+
+- An HTTP API with no authorizer, `zae-tunnel-<id>-issuer`, since everyone who calls an issuer has no token yet, and the issuer's Lambda behind it, `zae-tunnel-<id>-issuer`, with its log group, which keeps logs for a month. The API answers no preflight itself: the issuer answers a page of an origin it lists ([`pageOrigins`](#issuer-settings)).
+- A DynamoDB table, `zae-tunnel-<id>-issuer`, billed by request, with an index `families`.
+- A KMS key that signs its tokens, RSA 2048, with the alias `zae-tunnel-<id>-issuer`: about $1 a month.
+- Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the one parameter that holds the App's client secret.
+
+It creates no GitHub App, no key for the App and no parameter. The App's private key is imported into a KMS key that only signs, and its client secret is typed into a standard `SecureString` parameter of AWS's own key for Systems Manager; the construct is given the key's ARN and the parameter's name, and no secret is in the template. Nothing of it runs all month: an idle deployment with an issuer of its own has three KMS keys, the broker's, the issuer's and the App's, about $3 a month.
+
+**The order.** API Gateway reads an issuer's OpenID configuration as it makes a broker's authorizer that names it, so the issuer has to answer first ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it)). A deployment comes up in three deploys of one app, each with more given to it:
+
+1. The issuer alone. It serves its metadata and its keys, and refuses every sign-in. Its `gitHubCallback`, a property of the construct, is the address to register the GitHub App with.
+2. The issuer with its [`gitHubApp`](#issuer-settings). Still no broker.
+3. The brokers, each at the issuer's address, and each admitted there.
+
+Each construct keeps its id through the three, so nothing made is replaced, and nothing is made for the order itself. The example gives the App and the broker's team as context, `-c`, and adds the broker in the third deploy:
+
+```ts title="examples/cdk/github-issuer.ts"
+const broker = new Broker(stack, "home", {
+  issuer: BrokerIssuer.at(issuer.url),
+});
+issuer.admit({
+  addresses: broker.addresses,
+  organization,
+  teams: [required("team")],
+});
+```
+
+`admit`, a method of the construct, adds a broker's policy after the issuer is made, as one of [`admissions`](#admissions) does.
+
+## Issuer settings
+
+All are optional. A setting outside its limits stops the construct, with a message that names the setting, before anything is deployed.
+
+### `admissions`
+
+Who may have a token for each broker: one policy for each broker, with every address it has. A token names the one address a client asked for in `aud`, and a broker with no policy gets no token. Two brokers on one issuer share no admission.
+
+- **Default:** none. No broker gets a token.
+- **Limits:** no address in two policies, and each policy as below.
+
+**`addresses`**
+
+Every address of the broker, as its clients write it: the broker's `addresses`.
+
+- **Limits:** at least one. Each is `https`, a host and nothing after it, with no slash at the end, such as `https://tunnel.example.com`. One known only at the deploy, as a broker's is, is taken as it is.
+
+**`organization`**
+
+The organisation's login at GitHub, as in `https://github.com/<organization>`.
+
+- **Limits:** a GitHub login: letters, digits and single hyphens between them, up to 39.
+
+**`teams`**
+
+The teams whose members are admitted, by their names as GitHub writes them in a URL. The issuer asks GitHub by each team's id, which it keeps from the first time the name resolves: a team that is renamed keeps its members, and a team that is deleted refuses everyone, its old name included.
+
+- **Default:** none: nobody is admitted, unless `wholeOrganization` says otherwise.
+- **Limits:** each name once, with no space or `/`. With `wholeOrganization`, none.
+
+**`teamIds`**
+
+GitHub's id of a team of `teams`, written beside its name, where the name is to mean the team that has it now and not the one the issuer kept, such as after a team was deleted or renamed and another took its name. From the next sign-in or renewal, members of the team the name meant before get no token. `gh api orgs/<organization>/teams/<name> --jq .id` gives the id.
+
+- **Default:** none: each name means the team it first resolved to.
+- **Limits:** each a whole number, for a team of `teams`.
+
+**`wholeOrganization`**
+
+Whether every member of the organisation is admitted. Only this admits them all: no `teams` is never read as everyone.
+
+- **Default:** `false`.
+- **Limits:** `true` only with no `teams`.
+
+### `clientDocuments`
+
+The exact addresses of the client documents of the clients the issuer takes, such as the command line's, `https://zeroae.github.io/zae-tunnel/oauth/cli.json`. A client signs in with the address of its document as its client id. The issuer fetches a document only from an address listed here, never a private one, and takes no prefix or pattern.
+
+- **Default:** none.
+- **Limits:** each an `https` address of a document, with a path, no user, password or fragment, and listed once.
+
+### `registeredClients`
+
+The clients registered at the issuer beforehand, each by its exact client id, for a client that brings no document or an issuer that must not depend on a document's host.
+
+- **Default:** none.
+- **Limits:** each client id once, and not the address of a listed document.
+
+**`clientId`**
+
+Its client id.
+
+- **Limits:** not empty, with no space.
+
+**`redirectUris`**
+
+The addresses it may be sent back to after a sign-in. One on `127.0.0.1` or `[::1]` is taken at any port.
+
+- **Limits:** at least one. Each is `https`, or `http` on `127.0.0.1` or `[::1]`, with no `#`.
+
+### `signInLife`
+
+How long a sign-in lasts, from the sign-in at GitHub, whatever was renewed in between. A person who only withdraws consent to the App at GitHub may keep their sign-in until it ends.
+
+- **Default:** 8 hours.
+- **Limits:** whole minutes, at least `accessTokenLife`, and at most 3650 days.
+
+### `accessTokenLife`
+
+How long an access token lasts. A person taken off a team gets no new token, so they start nothing once theirs runs out, and move nothing after that and a grant's life, [`grantLife`](#grantlife).
+
+- **Default:** 5 minutes.
+- **Limits:** whole minutes, from 1 to 60.
+
+### `pageOrigins`
+
+The origins whose pages may read the issuer's metadata and call its token and revocation endpoints. A page's preflight may ask for the `MCP-Protocol-Version` header, which an MCP client sends as it reads the metadata. A page that signs people in to a broker needs its origin in the broker's [`pageOrigins`](#pageorigins) too.
+
+- **Default:** none.
+- **Limits:** as the broker's: each an origin as a browser sends it, `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` with its port, with no wildcard.
+
+### `gitHubApp`
+
+The GitHub App the issuer signs people in as, and asks GitHub about membership as, with the one permission, "Members" read. None of it is a secret.
+
+- **Default:** none. The issuer serves its metadata and its keys, and refuses every sign-in: the first deploy, before the App is registered with [`gitHubCallback`](#the-issuer).
+
+**`appId`**
+
+The App's id.
+
+- **Limits:** a whole number.
+
+**`clientId`**
+
+The App's client id.
+
+- **Limits:** not empty, with no space.
+
+**`installationId`**
+
+The id of the App's installation in the organisation.
+
+- **Limits:** a whole number.
+
+**`keyArn`**
+
+The ARN of the KMS key that holds the App's private key as imported material: an RSA 2048 key whose use is to sign. The issuer's role may sign with it and do nothing else with it, so the issuer cannot read it, and nor can anyone: KMS gives no imported key back.
+
+- **Limits:** a key's ARN, `arn:aws:kms:<region>:<account>:key/<id>`, not an alias's: a grant names a key by its ARN, and an alias's grants none of its key's. One known only at the deploy is taken as it is.
+
+**`clientSecretParameter`**
+
+The name of the standard `SecureString` parameter that holds the App's client secret, in the issuer's account and region, encrypted with AWS's own key for Systems Manager. The issuer reads it as it starts, and its role may read that one parameter and no other ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#13-a-role-reads-a-securestring-of-awss-own-key-for-systems-manager-with-ssmgetparameter-alone)). A parameter encrypted with a key of your own needs a grant of that key's, which the role does not hold.
+
+- **Limits:** a parameter's name as it is written, such as `/zae-tunnel/github-app-client-secret`: letters, digits, `_`, `.`, `-` and `/`, beginning with `/` where it has one.
+
+### `disposable`
+
+Whether the issuer is meant to be thrown away.
+
+- **Default:** `false`. The table and the token key stay when the stack is deleted, and the table is protected from deletion and has point-in-time recovery, as a broker's are. A table that stays keeps its name, so the same id cannot be deployed again until the table is imported into a new stack or removed.
+- **Limits:** `true` or `false`. `true` switches all of that off.
+
+### `roleNameFormat`
+
+The format of the name of the issuer's role, as a broker's: the construct's own name for it, `zae-tunnel-<id>-issuer-<region>`, in place of `{name}`.
+
+- **Default:** none. CloudFormation names the role.
+- **Limits:** it holds `{name}`.
+
+### `policyNameFormat`
+
+The format of the name of the issuer's policy, in the same form.
+
+- **Default:** none. CloudFormation names the policy.
+- **Limits:** it holds `{name}`.
+
+### `permissionsBoundary`
+
+The permissions boundary of the issuer's role, a managed policy.
+
+- **Default:** none.
+- **Limits:** it has to allow what the role does.

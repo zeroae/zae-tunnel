@@ -1,0 +1,12 @@
+{
+  "ZAE_TUNNEL_ISSUER_ADMISSIONS": "[{\"addresses\":[\"https://tunnel.example.com\",\"https://tunnel.example.org\"],\"organization\":\"example\",\"teams\":[{\"name\":\"tunnel-people\"},{\"name\":\"ops\",\"id\":4711}]},{\"addresses\":[\"https://prod.example.com\"],\"organization\":\"example\",\"whole_organization\":true}]",
+  "ZAE_TUNNEL_ISSUER_CLIENTS": "{\"documents\":[\"https://zeroae.github.io/zae-tunnel/oauth/cli.json\",\"https://app.example.com/client.json\"],\"registered\":[{\"client_id\":\"tunnel-page\",\"redirect_uris\":[\"https://app.example.com/signed-in\",\"http://127.0.0.1/callback\"]}]}",
+  "ZAE_TUNNEL_ISSUER_PAGE_ORIGINS": "[\"https://app.example.com\"]",
+  "ZAE_TUNNEL_ISSUER_SIGN_IN_MINUTES": "720",
+  "ZAE_TUNNEL_ISSUER_ACCESS_TOKEN_MINUTES": "10",
+  "ZAE_TUNNEL_ISSUER_APP_ID": "123456",
+  "ZAE_TUNNEL_ISSUER_APP_CLIENT_ID": "Iv23liExampleClient",
+  "ZAE_TUNNEL_ISSUER_APP_INSTALLATION": "7890123",
+  "ZAE_TUNNEL_ISSUER_APP_KEY": "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+  "ZAE_TUNNEL_ISSUER_APP_SECRET_PARAMETER": "/zae-tunnel/github-app-client-secret"
+}

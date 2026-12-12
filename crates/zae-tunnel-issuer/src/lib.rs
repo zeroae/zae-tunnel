@@ -23,6 +23,7 @@ mod pages;
 pub mod renewal;
 mod sign_in;
 pub mod store;
+pub mod variables;
 
 use github::GitHub;
 use keys::{Key, TokenKey};
