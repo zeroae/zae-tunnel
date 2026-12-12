@@ -1268,3 +1268,254 @@ test("the architecture page says that a session between two ends of this release
   );
   assert.doesNotMatch(protocols, /lists the first protocol first/);
 });
+
+test("the page that says who signs in under every issuer comes after the operating page in the navigation, with its row in the home page's table (#382)", () => {
+  const { nav } = parse(read("mkdocs.yml"));
+  const entries = nav.map((entry) => Object.entries(entry)[0]);
+  const at = entries.findIndex(([, page]) => page === "operate.md");
+  assert.notEqual(at, -1, "the navigation has no operating page");
+  // A provider's page goes under it, so the entry is the page alone or a list it leads.
+  const [title, value] = entries[at + 1];
+  assert.equal(title, "Choose who signs in");
+  const [first] = Array.isArray(value) ? value : [value];
+  assert.equal(
+    typeof first === "string" ? first : Object.values(first)[0],
+    "sign-in.md",
+  );
+  assert.match(read("docs/sign-in.md"), /^# Choose who signs in\n/);
+  assert.match(
+    section("docs/index.md", "Where to start"),
+    /^\| Decide who may sign in, and what that promises\s*\| \[Choose who signs in\]\(sign-in\.md\)\s*\|$/m,
+  );
+});
+
+test("the sign-in page says that the device authorization grant is the issuer's, that the construct's own pool offers none, and where the build is tracked (#382)", () => {
+  const grant = section("docs/sign-in.md", "A machine with no browser").replace(
+    /\s+/g,
+    " ",
+  );
+  assert.match(
+    grant,
+    /the device authorization grant, and that grant is the issuer's to offer/,
+  );
+  assert.match(grant, /the construct's own pool offers none/);
+  assert.match(
+    grant,
+    /\[#343\]\(https:\/\/github\.com\/zeroae\/zae-tunnel\/issues\/343\)/,
+  );
+  assert.match(grant, /\(reference\/support\.md#what-is-not-there-yet\)/);
+});
+
+test("the sign-in page names what is not in the release, a change of an existing deployment's provider and owners linked across issuers, and says that auth token --json and subjectClaim are there, by their references, and that the issuer and subjectClaim are chosen at setup (#382)", () => {
+  const absent = section(
+    "docs/sign-in.md",
+    "What is not in this release",
+  ).replace(/\s+/g, " ");
+  assert.match(
+    absent,
+    /\*\*Changing an existing deployment's sign-in provider\.\*\*/,
+  );
+  assert.match(absent, /\*\*Linking owners across issuers\.\*\*/);
+  // What is there is said by the pages that hold it, and not said again.
+  const there = absent.slice(absent.indexOf("are in this release"));
+  assert.match(there, /`zae-tunnel auth token --json`/);
+  assert.match(there, /\(command-line\.md#sign-in-to-brokers\)/);
+  assert.match(there, /\(reference\/cli\.md#zae-tunnel-auth-token\)/);
+  assert.match(there, /`subjectClaim`/);
+  assert.match(there, /\(reference\/construct\.md#brokerissuerat\)/);
+  assert.match(
+    there,
+    /Like the issuer, `subjectClaim` is chosen when the deployment is set up/,
+  );
+  assert.doesNotMatch(
+    read("docs/sign-in.md"),
+    /^## Changing a deployment's issuer/m,
+    "the page describes a change of a deployment's provider, which is outside E2",
+  );
+  // The option and the setting are the program's and the construct's, where the links lead.
+  const token = read("docs/reference/cli.md")
+    .split(/^#### /m)
+    .find((each) => each.startsWith("`zae-tunnel auth token`\n"));
+  assert.match(token ?? "", /^- `--json`: /m);
+  assert.match(
+    read("docs/reference/construct.md"),
+    /^\*\*`subjectClaim`\*\*$/m,
+  );
+});
+
+test("the sign-in page's table has a row for each sign-in provider with the lowest release it needs, the one a manifest of this release declares for a provider outside the deployment (#382)", () => {
+  const rows = section("docs/sign-in.md", "One issuer for each deployment")
+    .split("\n")
+    .filter((line) => line.startsWith("|"))
+    .slice(2)
+    .map((line) =>
+      line
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim()),
+    );
+  // The release that first reads the standard path, as the construct has it.
+  const outside = /^const OUTSIDE_ISSUER_AGENT_VERSION = "([\d.]+)";$/m.exec(
+    read("packages/zae-tunnel-cdk/src/broker.ts"),
+  )?.[1];
+  assert.ok(
+    outside,
+    "the construct's OUTSIDE_ISSUER_AGENT_VERSION is not found",
+  );
+  assert.deepEqual(
+    rows.map(([provider, , , release]) => [provider, release]),
+    [
+      ["The construct's own pool", "0.1.0"],
+      ["A GitHub organisation's teams, by the issuer we ship", outside],
+      ["Another issuer of your own", outside],
+    ],
+  );
+  assert.match(rows[0][2], /\(operate\.md\)/);
+});
+
+test("the tested-platforms page says that the device authorization grant is the issuer's, with where its build is tracked, and gives a removed person's bound as the sign-in page's sum; the walk stays on the construct's own pool with one pointer (#382)", () => {
+  const absent = section(
+    "docs/reference/support.md",
+    "What is not there yet",
+  ).replace(/\s+/g, " ");
+  assert.match(absent, /the device authorization grant, which is the issuer's/);
+  assert.match(absent, /the construct's own pool offers none/);
+  assert.match(
+    absent,
+    /\[#343\]\(https:\/\/github\.com\/zeroae\/zae-tunnel\/issues\/343\)/,
+  );
+  assert.doesNotMatch(absent, /no issue is open/);
+  assert.match(
+    absent,
+    /\(\.\.\/sign-in\.md#how-long-a-removed-person-keeps-access\)/,
+  );
+  assert.match(absent, /\(\.\.\/sign-in\.md#a-machine-with-no-browser\)/);
+
+  // One pointer, and no other sign-in provider's setup, on the shortest way to a tunnel.
+  const walk = read("docs/try.md");
+  assert.equal([...walk.matchAll(/\]\(sign-in\.md[^)]*\)/g)].length, 1);
+  assert.match(section("docs/try.md", "2. Sign in"), /\]\(sign-in\.md\)/);
+  assert.doesNotMatch(walk, /GitHub App|BrokerIssuer\.at/);
+  assert.match(walk, /\(reference\/support\.md#what-is-not-there-yet\)/);
+});
+
+test("the command-line page says what auth logout ends at the construct's own pool and what auth whoami shows, the client page that a program asks zae-tunnel auth token and where a client's id comes from, the configuration reference that a program reads no file of sign-in/, and the errors reference that an issuer that no longer admits a person is sign-in needed, each by the sign-in page (#382)", () => {
+  const text = (page, heading) => section(page, heading).replace(/\s+/g, " ");
+
+  const commandLine = text("docs/command-line.md", "Sign in to brokers");
+  assert.match(commandLine, /At the construct's own pool it does both/);
+  assert.match(commandLine, /\(sign-in\.md#what-signing-out-ends\)/);
+  // The claims in the order the program takes them (`NAMES` in its `auth.rs`).
+  const names = /^const NAMES: \[&str; 4\] = \[([^\]]+)\];$/m.exec(
+    read("crates/zae-tunnel/src/auth.rs"),
+  );
+  assert.ok(names, "the program's `NAMES` is not found");
+  const [preferred, username, email, sub] = names[1]
+    .split(",")
+    .map((name) => name.trim().replace(/"/g, ""));
+  const shown = `the first of \`${preferred}\`, \`${username}\` and \`${email}\` that the access token holds, and the token's \`${sub}\` where it holds none`;
+  assert.ok(
+    commandLine.includes(shown),
+    `the command-line page lacks: ${shown}`,
+  );
+  assert.ok(
+    text("docs/sign-in.md", "The name `auth whoami` shows").includes(shown),
+    `the sign-in page lacks: ${shown}`,
+  );
+  assert.match(commandLine, /\(sign-in\.md#the-name-auth-whoami-shows\)/);
+
+  const client = text("docs/client.md", "Sign in");
+  assert.match(
+    client,
+    /asks the command line for a token: `zae-tunnel auth token BROKER`/,
+  );
+  assert.match(client, /\(sign-in\.md#how-a-client-gets-its-client-id\)/);
+  assert.doesNotMatch(client, /a program has one of its own/);
+
+  const kept = read("docs/reference/config.md")
+    .split("\n")
+    .find((line) => line.startsWith("| `sign-in/`"));
+  assert.match(
+    kept ?? "",
+    /They are zae-tunnel's own, and not for a program to read: a program asks `zae-tunnel auth token`/,
+  );
+
+  const needed = text("docs/reference/errors.md", "`sign-in needed`");
+  assert.match(needed, /as where it no longer admits the person/);
+  assert.doesNotMatch(
+    text("docs/reference/errors.md", "`sign-out incomplete`"),
+    /no revocation endpoint/,
+  );
+});
+
+test("the operating page marks its sentences on the user pool, Cognito and a sign-in's life as the construct's own pool's and gives a removed person's bound by the sign-in page, the architecture page names the issuer where it said the user pool, and the home page says that the issuer is the deployment's choice (#382)", () => {
+  const text = (page, heading) => section(page, heading).replace(/\s+/g, " ");
+
+  const operate = read("docs/operate.md");
+  // The page's opening says whose its Cognito sentences are, and where the rest is.
+  assert.match(
+    operate.split(/^## /m)[0],
+    /are the construct's own pool's[\s\S]*\]\(sign-in\.md\)/,
+  );
+  assert.match(
+    text("docs/operate.md", "What the construct creates"),
+    /\*\*The user pool\*\*, where the deployment's issuer is the construct's own pool/,
+  );
+  const settings = text("docs/operate.md", "Settings, by what they are for");
+  assert.match(
+    settings,
+    /\(sign-in\.md#how-long-a-removed-person-keeps-access\)/,
+  );
+  assert.doesNotMatch(settings, /because you removed them from the user pool/);
+  assert.match(
+    text("docs/operate.md", "How long a sign-in lasts"),
+    /^How long a sign-in lasts At the construct's own pool, /,
+  );
+  assert.match(
+    text("docs/operate.md", "What a page's origin needs"),
+    /### A page's own sign-in At the construct's own pool, /,
+  );
+  assert.match(
+    text("docs/operate.md", "What it costs"),
+    /\(reference\/construct\.md#the-issuer\)/,
+  );
+  assert.match(
+    text("docs/operate.md", "Domain names"),
+    /At the construct's own pool, sign-in stays on Cognito's own address/,
+  );
+  assert.match(
+    text("docs/operate.md", "Several deployments in one account"),
+    /Each has an issuer of its own, at the construct's own pool a user pool of its own/,
+  );
+
+  const parts = text("docs/architecture.md", "How the parts fit");
+  assert.match(
+    parts,
+    /- \*\*The issuer\*\* signs the tokens that the broker takes/,
+  );
+  assert.match(parts, /\(sign-in\.md\)/);
+  const holds = section(
+    "docs/architecture.md",
+    "Who holds what, and who sees what",
+  )
+    .split("\n")
+    .filter((line) => line.startsWith("|"))
+    .map((line) => line.split("|")[1].trim());
+  assert.deepEqual(holds.slice(2), [
+    "The client",
+    "The issuer",
+    "The broker",
+    "AWS's session service",
+    "The agent",
+    "The app",
+  ]);
+  assert.match(
+    text("docs/architecture.md", "The decisions behind it"),
+    /\[ADR 0013\]\(/,
+  );
+
+  assert.match(
+    text("docs/index.md", "How the parts fit"),
+    /at the broker's issuer, which each deployment chooses \(\[Choose who signs in\]\(sign-in\.md\)\)/,
+  );
+});
