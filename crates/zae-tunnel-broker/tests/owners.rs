@@ -13,11 +13,12 @@ use std::{
 };
 
 use aws_sdk_dynamodb::types::AttributeValue;
-use emulator::{Answer, Deployment};
+use emulator::{Answer, Deployment, NOISE, TUNNEL_X, jwk};
 use faults::{Fault, SECRET};
 use gateway::{longest_subject, outside, outside_event};
 use serde_json::{Value, json};
 use zae_tunnel_broker::{LONGEST_SUBJECT, OutsideIssuer};
+use zae_tunnel_types::RegistrationCode;
 
 /// The life of a registration code here.
 const LIFE: Duration = Duration::from_secs(600);
@@ -385,4 +386,85 @@ async fn a_call_whose_owner_cannot_be_kept_is_unavailable() {
             .await
             .contains(&"owner".to_owned())
     );
+}
+
+/// An issuer's URL at AWS's own hostname for its API, as the construct's test of an
+/// upgrade makes it for an API of id `a1b2c3d4e5` (`packages/zae-tunnel-cdk/test/
+/// issuer.test.mjs`), and the URL another API would have.
+const ISSUER_API: &str = "https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com";
+const ANOTHER_API: &str = "https://f6g7h8i9j0.execute-api.us-east-1.amazonaws.com";
+
+/// Alice as the owner of `ISSUER_API`, worked out apart from the broker as
+/// `ALICE_AT_OUTSIDE` is, without its `user:`, which the deployment's helpers put in.
+const ALICE_AT_ISSUER_API: &str =
+    "sha256.6add47e4e2437ccc532d8a9dc6a4ff8d9bc323cc848c0103b3f4d92ae77265d9";
+
+/// A call of Alice's with a token of the issuer at `url`.
+async fn alice_at(
+    deployment: &Deployment,
+    url: &str,
+    method: &str,
+    path: &str,
+    body: &Value,
+) -> Answer {
+    let claims = [("iss", url), ("sub", ALICE)];
+    call_with(deployment, &claims, method, path, body).await
+}
+
+/// A start of a session to a service of Alice's tunnel `home`.
+fn start_home() -> Value {
+    json!({
+        "tunnel": "home",
+        "service": "web",
+        "client_key": jwk("hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"),
+        "protocols": [NOISE],
+    })
+}
+
+/// Across an upgrade that keeps the API that owns the issuer's URL, the broker is
+/// deployed again with that URL, names the same subject the same owner, and that owner
+/// reaches the tunnel they registered before it. At the URL a new API would have, the
+/// same person is another owner, whose tunnel it is not (ticket #370, spec #360, decision
+/// 35).
+#[tokio::test]
+async fn after_an_upgrade_at_the_issuers_url_as_it_was_the_owner_reaches_their_tunnel_and_at_another_it_is_nobodys()
+ {
+    let mut deployment = Deployment::new().await;
+    let issuer = OutsideIssuer {
+        issuer: ISSUER_API.into(),
+        ..outside()
+    };
+    deployment.at(issuer.clone());
+    let body = json!({"name": "home"});
+    let asked = alice_at(&deployment, ISSUER_API, "POST", "/tunnels", &body).await;
+    assert_eq!(asked.status, 201, "{asked:?}");
+    let code: RegistrationCode = asked.body["code"].as_str().unwrap().parse().unwrap();
+    let node = deployment.node().await;
+    deployment.register(&code, ALICE_AT_ISSUER_API).await;
+    let kept = AttributeValue::S(node);
+    deployment
+        .change(&code, ALICE_AT_ISSUER_API, "kept", kept)
+        .await;
+    let key = serde_dynamo::to_attribute_value(jwk(TUNNEL_X)).unwrap();
+    deployment
+        .change(&code, ALICE_AT_ISSUER_API, "public_key", key)
+        .await;
+    deployment
+        .report_protocols(&code, ALICE_AT_ISSUER_API, &[NOISE])
+        .await;
+
+    deployment.at(issuer);
+
+    let started = alice_at(&deployment, ISSUER_API, "POST", "/sessions", &start_home()).await;
+    assert_eq!(started.status, 201, "{started:?}");
+
+    deployment.at(OutsideIssuer {
+        issuer: ANOTHER_API.into(),
+        ..outside()
+    });
+
+    let refused = alice_at(&deployment, ANOTHER_API, "POST", "/sessions", &start_home()).await;
+    assert_eq!(refused.status, 404, "{refused:?}");
+    // The one answer for a tunnel that is not there and one that is somebody else's.
+    assert_eq!(refused.body["error"], "no_such_service");
 }

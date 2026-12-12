@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { App, Duration, Stack, Stage } from "aws-cdk-lib";
+import { App, CfnOutput, Duration, Stack, Stage } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { ManagedPolicy } from "aws-cdk-lib/aws-iam";
@@ -646,4 +646,130 @@ test("API Gateway answers no preflight itself, and passes every call to the issu
   for (const { AuthorizationType } of routes) {
     assert.equal(AuthorizationType, "NONE");
   }
+});
+
+/**
+ * A deployment with the issuer, its App and a broker at it, and the issuer's URL and the
+ * App's callback as outputs, as `examples/cdk/github-issuer.ts` comes up in its third
+ * deploy.
+ */
+function withBroker() {
+  const stack = new Stack(new App(), "zae-tunnel-home", { env: ACCOUNT });
+  const made = new Issuer(stack, "github", {
+    clientDocuments: ["https://zeroae.github.io/zae-tunnel/oauth/cli.json"],
+    gitHubApp: {
+      appId: "123456",
+      clientId: "Iv23liExampleClient",
+      installationId: "7890123",
+      keyArn:
+        "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      clientSecretParameter: "/zae-tunnel/github-app-client-secret",
+    },
+  });
+  const broker = new Broker(stack, "home", {
+    issuer: BrokerIssuer.at(made.url),
+  });
+  made.admit({
+    addresses: broker.addresses,
+    organization: "example",
+    teams: ["tunnel-people"],
+  });
+  new CfnOutput(stack, "IssuerUrl", { value: made.url });
+  new CfnOutput(stack, "GitHubCallback", { value: made.gitHubCallback });
+  return Template.fromStack(stack).toJSON();
+}
+
+/**
+ * The template of release 0.2, the first that carries the issuer, for `withBroker`. It
+ * was synthesised by the construct as ticket #370 left it, before the release was made,
+ * with `aws-cdk-lib` 2.278.0, and is the earliest issuer a deployment can have: a later
+ * construct is held to it, never it to a later construct.
+ */
+const ISSUER_0_2 = JSON.parse(
+  readFileSync(join(import.meta.dirname, "issuer-0.2.template.json"), "utf8"),
+);
+
+/**
+ * A value of the template as CloudFormation makes it, for an API whose id AWS gave as
+ * `a1b2c3d4e5`: its `ApiEndpoint` is AWS's own hostname for it, by its id, as
+ * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-apigatewayv2-api.html
+ * says.
+ */
+function resolved(value, api) {
+  if (typeof value === "string") return value;
+  const [of, attribute] = value["Fn::GetAtt"] ?? [];
+  if (of === api && attribute === "ApiEndpoint") {
+    return "https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com";
+  }
+  if (value["Fn::Join"]) {
+    const [separator, parts] = value["Fn::Join"];
+    return parts.map((part) => resolved(part, api)).join(separator);
+  }
+  throw new Error(`no value for ${JSON.stringify(value)}`);
+}
+
+/** The issuer's URL where each part of the deployment reads it, made. */
+function whereTheUrlIs(template) {
+  const [[api]] = all(template.Resources, "AWS::ApiGatewayV2::Api").filter(
+    ([, { Properties }]) => Properties.Name.endsWith("-issuer"),
+  );
+  const lambdas = all(template.Resources, "AWS::Lambda::Function").map(
+    ([, { Properties }]) => Properties.Environment.Variables,
+  );
+  const make = (value) => resolved(value, api);
+  const [authorizer] = all(template.Resources, "AWS::ApiGatewayV2::Authorizer");
+  return {
+    api,
+    signed: make(
+      lambdas.find((it) => it.ZAE_TUNNEL_ISSUER_TABLE).ZAE_TUNNEL_ISSUER,
+    ),
+    broker: make(
+      lambdas.find((it) => it.ZAE_TUNNEL_ISSUER_AT).ZAE_TUNNEL_ISSUER_AT,
+    ),
+    authorizer: make(authorizer[1].Properties.JwtConfiguration.Issuer),
+    output: make(template.Outputs.IssuerUrl.Value),
+    callback: make(template.Outputs.GitHubCallback.Value),
+  };
+}
+
+// Ticket #370, spec #360 decision 35: across an upgrade of the construct, the API that
+// owns the issuer's URL is kept, so the URL is the same everywhere it is read: the `iss`
+// the issuer signs, the broker's issuer, which names each owner from it and a subject
+// (crates/zae-tunnel-broker/tests/owners.rs holds the owner for this URL), its
+// authorizer's, and the App's callback.
+test("an issuer of release 0.2 upgrades with its API as it was, so its URL, its App's callback and each broker's issuer are the same", () => {
+  const before = whereTheUrlIs(ISSUER_0_2);
+  const after = whereTheUrlIs(withBroker());
+
+  const url = "https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com";
+  assert.deepEqual(before, {
+    api: before.api,
+    signed: url,
+    broker: url,
+    authorizer: url,
+    output: url,
+    callback: `${url}/github/callback`,
+  });
+  assert.deepEqual(after, before);
+  // The API itself as it was: a change to it is one to look at, and the update procedure
+  // stops one that CloudFormation makes by replacing it (bin/update.mjs).
+  const api = withBroker().Resources[before.api];
+  const { DeletionPolicy, UpdateReplacePolicy, Properties, Metadata } =
+    ISSUER_0_2.Resources[before.api];
+  assert.deepEqual(
+    {
+      Type: api.Type,
+      Properties: api.Properties,
+      DeletionPolicy: api.DeletionPolicy,
+      UpdateReplacePolicy: api.UpdateReplacePolicy,
+      durable: api.Metadata?.["zae-tunnel:durable"],
+    },
+    {
+      Type: "AWS::ApiGatewayV2::Api",
+      Properties,
+      DeletionPolicy,
+      UpdateReplacePolicy,
+      durable: Metadata["zae-tunnel:durable"],
+    },
+  );
 });
