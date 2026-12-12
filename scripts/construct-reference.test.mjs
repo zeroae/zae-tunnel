@@ -71,22 +71,33 @@ const section = (page, heading) => {
   return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
 };
 
-/** The settings the page names: each `### \`name\`` heading of its section "Settings". */
-const named = (page) => {
+/**
+ * The settings the page names in a part: each `### \`name\`` heading of its section
+ * `part`, "Settings" for the broker's.
+ */
+const named = (page, part = "Settings") => {
   const section = page
     .split(/^## /m)
-    .find((part) => part.startsWith("Settings\n"));
-  assert.ok(section, "the page has no section Settings");
+    .find((each) => each.startsWith(`${part}\n`));
+  assert.ok(section, `the page has no section ${part}`);
   return [...section.matchAll(/^### `(\w+)`$/gm)].map(([, name]) => name);
 };
+
+/** The issuer's source, and the part of the page that holds its settings (#369). */
+const ISSUER = "packages/zae-tunnel-cdk/src/issuer.ts";
+const ISSUER_SETTINGS = "Issuer settings";
 
 test("the construct reference names every setting of the construct, and no other", () => {
   const declared = settings(read("packages/zae-tunnel-cdk/src/broker.ts"));
   assert.ok(declared.length > 0, "BrokerProps has no property this test reads");
-  assert.deepEqual(
-    named(read("docs/reference/construct.md")).toSorted(),
-    declared.toSorted(),
+  const page = read("docs/reference/construct.md");
+  assert.deepEqual(named(page).toSorted(), declared.toSorted());
+  // #369: and the issuer's, as the page's second part.
+  const issuer = properties(read(ISSUER), "IssuerProps").map(
+    ({ name }) => name,
   );
+  assert.ok(issuer.length > 0, "IssuerProps has no property this test reads");
+  assert.deepEqual(named(page, ISSUER_SETTINGS).toSorted(), issuer.toSorted());
 });
 
 const SOURCE = "packages/zae-tunnel-cdk/src/broker.ts";
@@ -130,6 +141,31 @@ test("the construct reference names each function of BrokerIssuer under issuer, 
       assert.ok(
         described.split("\n").includes(`**\`${option}\`**`),
         `BrokerIssuer.${name} names no ${option}`,
+      );
+    }
+  }
+});
+
+// #369: a setting of the issuer that holds several values names each of them.
+test("the construct reference names each member of the issuer's admissions, GitHub App and registered clients under its setting", () => {
+  const source = read(ISSUER);
+  const page = read(PAGE);
+  const part = page
+    .split(/^## /m)
+    .find((each) => each.startsWith(`${ISSUER_SETTINGS}\n`));
+  assert.ok(part, `the page has no section ${ISSUER_SETTINGS}`);
+  for (const [setting, members] of [
+    ["admissions", "IssuerAdmission"],
+    ["gitHubApp", "IssuerGitHubApp"],
+    ["registeredClients", "IssuerRegisteredClient"],
+  ]) {
+    const described = section(`## ${part}`, `### \`${setting}\``);
+    const declared = properties(source, members);
+    assert.ok(declared.length > 0, members);
+    for (const { name } of declared) {
+      assert.ok(
+        described.split("\n").includes(`**\`${name}\`**`),
+        `${setting} names no ${name}`,
       );
     }
   }

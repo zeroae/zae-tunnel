@@ -1,6 +1,6 @@
 # @zeroae/zae-tunnel-cdk
 
-A CDK construct, `Broker`, that deploys a zae-tunnel broker into your own AWS account: one deployment, with its sign-in, its API, its table and its signing key. The broker's Lambda is in the package, ready built.
+A CDK construct, `Broker`, that deploys a zae-tunnel broker into your own AWS account: one deployment, with its sign-in, its API, its table and its signing key. A second, `Issuer`, deploys an issuer of zae-tunnel's own beside it, which admits people to brokers by GitHub organisation and team. Both Lambdas are in the package, ready built.
 
 ## Install
 
@@ -37,5 +37,5 @@ The broker's URL is the one value a person or a client is given. The construct's
 ## Read on
 
 - [Self-host and operate](https://zeroae.github.io/zae-tunnel/operate/): what the construct creates, domain names, pages in a browser, IAM names and the permissions boundary, what it costs, updating and deleting.
-- [Reference: construct](https://zeroae.github.io/zae-tunnel/reference/construct/): every setting with its default and its limits, what the broker answers, and how it keeps tunnels and sessions.
+- [Reference: construct](https://zeroae.github.io/zae-tunnel/reference/construct/): every setting of each construct with its default and its limits, what the broker answers, how it keeps tunnels and sessions, and the order an issuer's deployment comes up in.
 - [Your first tunnel](https://zeroae.github.io/zae-tunnel/try/): a deployment, a tunnel and a connection, from nothing, and their removal.

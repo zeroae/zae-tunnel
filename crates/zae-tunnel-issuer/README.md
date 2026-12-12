@@ -8,10 +8,10 @@ Nobody needs this crate from crates.io. It is published so that its name there i
 
 ## Who is admitted to a broker
 
-Each broker has a policy of its own at the issuer: an `Admission` in the issuer's settings, with every address the broker has, one GitHub organisation, and who of it is admitted. A token names the one address a client asked for in `aud`. Two brokers on one issuer share no admission.
+Each broker has a policy of its own at the issuer: one of the `Issuer` construct's `admissions`, with every address the broker has, one GitHub organisation, and who of it is admitted. The construct gives it to the Lambda as an `Admission` of the issuer's settings. A token names the one address a client asked for in `aud`. Two brokers on one issuer share no admission.
 
-- `Teams::Of(teams)` admits a person on any of the teams. An empty list admits nobody.
-- `Teams::WholeOrganization` admits every member of the organisation. Nothing else does: leaving the teams out is never read as everyone.
+- `teams` (`Teams::Of`) admits a person on any of the teams. An empty list admits nobody.
+- `wholeOrganization: true` (`Teams::WholeOrganization`) admits every member of the organisation. Nothing else does: leaving the teams out is never read as everyone.
 - A broker with no policy gets no token.
 
 The issuer asks GitHub at sign-in and before every renewal, and it asks by GitHub's ids, not by names. The first time an organisation's login or a team's name resolves, the issuer keeps the id in its table and asks by that id from then on:
@@ -22,7 +22,7 @@ The issuer asks GitHub at sign-in and before every renewal, and it asks by GitHu
 
 ### Pointing a policy at another team of the same name
 
-A kept id is not changed by the issuer. If you deleted or renamed a team, and you mean the team that now has its old name, write that team's id beside the name in the policy, as in `Team { name: "tunnel-people".into(), id: Some(4711) }`, and deploy the issuer again.
+A kept id is not changed by the issuer. If you deleted or renamed a team, and you mean the team that now has its old name, write that team's id beside the name in the policy, as in `teams: ["tunnel-people"], teamIds: { "tunnel-people": 4711 }` (the issuer's `Team { name: "tunnel-people".into(), id: Some(4711) }`), and deploy the issuer again.
 
 The id written in the policy wins over the one kept, for that policy alone. From the next sign-in or renewal, members of the team the name meant before get no token. `gh api orgs/<organisation>/teams/<name> --jq .id` gives the id of the team that has the name now.
 

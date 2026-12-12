@@ -67,6 +67,11 @@ const PATHS = [
   ["packages/zae-tunnel/bundle-sdk.mjs", "sign-in"],
   ["packages/zae-tunnel/package.json", "sign-in"],
   ["packages/zae-tunnel-cdk/src/broker.ts", "sign-in iam"],
+  // The issuer's construct: its role, and the settings that decide who is admitted to
+  // which broker and which clients it takes (spec #360, decision 65; #369).
+  ["packages/zae-tunnel-cdk/src/issuer.ts", "sign-in iam"],
+  // How both constructs name and bound their roles, and the pages' origins they take.
+  ["packages/zae-tunnel-cdk/src/shared.ts", "sign-in iam"],
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
   ["crates/zae-tunnel-native/src/confirm.rs", "sign-in"],
   // The issuer, its whole crate, with the pin of oauth-as in the root manifest (spec
@@ -77,6 +82,9 @@ const PATHS = [
   ["crates/zae-tunnel-issuer/src/documents.rs", "sign-in"],
   ["crates/zae-tunnel-issuer/Cargo.toml", "sign-in"],
   ["Cargo.toml", "sign-in"],
+  // The wizard that puts the GitHub App's client secret into its parameter and its
+  // private key into a KMS key it makes (spec #360, decisions 30, 31 and 37; #371).
+  ["scripts/github-app-wizard.sh", "sign-in iam"],
 
   [
     "crates/zae-tunnel-agent/src/services.rs",

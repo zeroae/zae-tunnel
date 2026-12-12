@@ -150,6 +150,16 @@ An HTTP API's JWT authorizer is made with an issuer's URL. API Gateway fetched t
 
 **Relied on by** `BrokerIssuer.at` (`packages/zae-tunnel-cdk/src/broker.ts`) and its entry in `docs/reference/construct.md`, which tell an operator that the issuer has to answer before a broker that names it is deployed (spec #360, decision 36).
 
+## 13. A role reads a `SecureString` of AWS's own key for Systems Manager with `ssm:GetParameter` alone
+
+A Lambda's role that may call `ssm:GetParameter` on one parameter, and holds no grant of any KMS key for it, read that parameter's value with decryption, where the parameter is a standard `SecureString` put with no key named, which encrypts it with AWS's own key for Systems Manager.
+
+**Measured.** The live run of #352 on 2026-12-11, against the sandbox stack `zae-tunnel-proof-352` in `us-east-1`. The App's client secret was put by `scripts/proof-352/put-client-secret.sh` at `59d1574` on `prototype/github-rust-sign-in`, which calls `aws ssm put-parameter` with `Type: "SecureString"` and no `KeyId`. The issuer's role, made by `packages/zae-tunnel-cdk/src/issuer.ts` at the same commit, held `ssm:GetParameter` on that one parameter, and of KMS only `kms:GetPublicKey` and `kms:Sign` on the token key and `kms:Sign` on the App's key. Its program read the parameter with decryption as it started, and sent the secret to GitHub at each sign-in. [The run's record](https://github.com/zeroae/zae-tunnel/issues/352#issuecomment-7622393607), "App credentials": "The OAuth client secret was stored separately in a standard SSM SecureString", and the same person signed in at GitHub from both clients, which GitHub refuses without the secret. The record keeps no call of `GetParameter` itself.
+
+**Beyond AWS's documentation.** Systems Manager's guide, [Setting permissions to encrypt and decrypt parameter values](https://docs.aws.amazon.com/systems-manager/latest/userguide/secure-string-parameter-kms-encryption.html), says "To decrypt either type of `SecureString` parameter value, the user needs `kms:Decrypt` permission", and that "you cannot establish access control policies for the default `aws/ssm` KMS key"; [Managing access to Parameter Store parameters using IAM policies](https://docs.aws.amazon.com/systems-manager/latest/userguide/sysman-paramstore-access.html), in a note under "Denying permissions", says that key "has `Decrypt` permission for all IAM principals within the AWS account". Neither says that `ssm:GetParameter` alone is enough, with no statement of KMS in the role's policy: that is what the run showed (both pages read on 2026-12-12). A parameter encrypted with a key of the account's own was not tried, and would need a grant of that key's that the role does not hold.
+
+**Relied on by** the issuer's role in `packages/zae-tunnel-cdk/src/issuer.ts`, which holds `ssm:GetParameter` on the App's client secret and no grant of a key for it (spec #360, decision 30 and site assumption SA3).
+
 ## Not measured
 
 - Whether a resume resets AWS's idle timer (#47). The [idle timeout page](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) lists "Session reconnection (ResumeSession)" among the inputs that reset it, for a shell; nothing here depends on it.
