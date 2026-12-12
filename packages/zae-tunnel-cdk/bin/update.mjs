@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// Updates a deployment, the supported way: CDK's command line makes a change set and does
+// not apply it, this reads the change set, and applies it only where it replaces and
+// removes nothing that owns a URL the deployment cannot change. Run in the CDK app's
+// folder, as `cdk deploy` is:
+//
+//   npx zae-tunnel-cdk-update <stack> [cdk deploy's options]
+//
+// It needs CDK's command line, `cdk`, and AWS's, `aws`, signed in as for `cdk deploy`.
+// What owns such a URL is marked in the deployed template, by the construct
+// (`zae-tunnel:durable` in src/issuer.ts), with what depends on the URL. A change set is
+// read by AWS's reference for DescribeChangeSet: a change of a resource that is `Remove`,
+// or `Modify` with `Replacement` `True` or `Conditional`, would end the resource that is.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const PROGRAM = "zae-tunnel-cdk-update";
+const DURABLE = "zae-tunnel:durable";
+const CHANGE_SET = "zae-tunnel-update";
+
+const [stack, ...options] = process.argv.slice(2);
+if (stack === undefined || stack.startsWith("-")) {
+  console.error(`usage: ${PROGRAM} <stack> [cdk deploy's options]`);
+  process.exit(2);
+}
+
+/** The value of an option of CDK's that AWS's command line takes too. */
+function option(name) {
+  for (const [at, given] of options.entries()) {
+    if (given === name) return options[at + 1];
+    if (given.startsWith(`${name}=`)) return given.slice(name.length + 1);
+  }
+  return undefined;
+}
+const profile = option("--profile");
+
+/** Runs a command, with what it says shown, and stops where it fails. */
+function run(command, args) {
+  const ran = spawnSync(command, args, { stdio: "inherit" });
+  if (ran.error) fail(`${command} did not run: ${ran.error.message}`);
+  if (ran.status !== 0) process.exit(ran.status ?? 1);
+}
+
+function fail(message) {
+  console.error(`${PROGRAM}: ${message}`);
+  process.exit(1);
+}
+
+const assembly = mkdtempSync(join(tmpdir(), `${PROGRAM}-`));
+process.on("exit", () => rmSync(assembly, { recursive: true, force: true }));
+
+run("cdk", [
+  "deploy",
+  stack,
+  "--method=prepare-change-set",
+  "--change-set-name",
+  CHANGE_SET,
+  ...options,
+  "--output",
+  assembly,
+]);
+
+// The stack, as CloudFormation names it, and its region where the app gives one.
+const manifest = JSON.parse(
+  readFileSync(join(assembly, "manifest.json"), "utf8"),
+);
+const found = Object.entries(manifest.artifacts ?? {}).filter(
+  ([id, artifact]) =>
+    artifact.type === "aws:cloudformation:stack" &&
+    (id === stack || artifact.displayName === stack),
+);
+if (found.length !== 1) fail(`the app has no one stack ${stack}`);
+const [[id, artifact]] = found;
+const name = artifact.properties?.stackName ?? id;
+const region = artifact.environment?.split("/").at(-1);
+
+/** What AWS's command line answers, as JSON, or nothing where it answers nothing. */
+function aws(...args) {
+  const where = [
+    ...(region && region !== "unknown-region" ? ["--region", region] : []),
+    ...(profile ? ["--profile", profile] : []),
+  ];
+  const ran = spawnSync("aws", [...args, ...where, "--output", "json"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (ran.error) fail(`aws did not run: ${ran.error.message}`);
+  if (ran.status !== 0) fail(`aws ${args.slice(0, 2).join(" ")} failed`);
+  return ran.stdout.trim() === "" ? undefined : JSON.parse(ran.stdout);
+}
+
+const named = ["--stack-name", name, "--change-set-name", CHANGE_SET];
+const changes = [];
+for (let next; ; ) {
+  const page = aws(
+    "cloudformation",
+    "describe-change-set",
+    ...named,
+    ...(next ? ["--next-token", next] : []),
+  );
+  changes.push(...(page.Changes ?? []));
+  next = page.NextToken;
+  if (!next) break;
+}
+
+/** What a change does to a resource that is there: nothing, or ends it. */
+function ends({ Action, Replacement }) {
+  if (Action === "Remove") return "would remove";
+  if (Action !== "Modify") return undefined;
+  if (Replacement === "True") return "would replace";
+  if (Replacement === "Conditional") return "may replace";
+  return undefined;
+}
+
+const ending = changes
+  .map(({ ResourceChange }) => ResourceChange)
+  .filter((change) => change && ends(change));
+// Only a resource that is there can end, so the stack has a template.
+const resources =
+  ending.length === 0
+    ? {}
+    : template(aws("cloudformation", "get-template", "--stack-name", name))
+        .Resources;
+const stopped = ending.filter(
+  ({ LogicalResourceId }) => resources[LogicalResourceId]?.Metadata?.[DURABLE],
+);
+
+if (stopped.length > 0) {
+  aws("cloudformation", "delete-change-set", ...named);
+  for (const change of stopped) {
+    const { LogicalResourceId: resource, ResourceType: type } = change;
+    console.error(
+      `${PROGRAM}: this update of ${name} ${ends(change)} ${resource} (${type}). ${resources[resource].Metadata[DURABLE]}`,
+    );
+  }
+  fail(
+    "Nothing was applied, and the change set is deleted. Read Updating in the handbook's page for operators before you change what owns the URL.",
+  );
+}
+
+if (changes.length === 0) {
+  aws("cloudformation", "delete-change-set", ...named);
+  console.log(`${PROGRAM}: ${name} has nothing to update`);
+  process.exit(0);
+}
+
+// The change set that was read, from the app as it was synthesised for it.
+run("cdk", [
+  "deploy",
+  stack,
+  "--method=execute-change-set",
+  "--change-set-name",
+  CHANGE_SET,
+  "--app",
+  assembly,
+  ...(profile ? ["--profile", profile] : []),
+]);
+
+/** A template, as get-template gives it: JSON parsed, or as a string. */
+function template({ TemplateBody }) {
+  return typeof TemplateBody === "string"
+    ? JSON.parse(TemplateBody)
+    : TemplateBody;
+}

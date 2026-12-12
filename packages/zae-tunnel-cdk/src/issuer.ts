@@ -1,5 +1,12 @@
 import { join } from "node:path";
-import { Duration, Lazy, RemovalPolicy, Stack, Token } from "aws-cdk-lib";
+import {
+  type CfnResource,
+  Duration,
+  Lazy,
+  RemovalPolicy,
+  Stack,
+  Token,
+} from "aws-cdk-lib";
 import * as apigateway from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
@@ -191,6 +198,14 @@ const FAMILY = "family";
 const EXPIRES = "expires";
 
 /**
+ * The metadata of a resource that owns a URL a deployment cannot change, which the update
+ * procedure reads in the deployed template (bin/update.mjs): what depends on the URL.
+ */
+const DURABLE = "zae-tunnel:durable";
+const ISSUER_URL =
+  "It owns the issuer's URL, which is the `iss` of every token the issuer signs, the issuer that each broker at it is given, part of the name of every owner of a tunnel at those brokers, and the GitHub App's callback. A new API has a new URL: each broker refuses the issuer's tokens until it is deployed with the new one, the App's callback has to be changed at GitHub, and every owner is named anew, so the tunnels they have are nobody's. Keeping the issuer's table and its keys does not bring the URL back.";
+
+/**
  * An issuer of zae-tunnel's own, which signs the tokens a broker takes and admits people
  * to each broker by GitHub organisation and team: a Lambda behind an HTTP API, a table and
  * a KMS key that signs its tokens. Nothing of it runs all month.
@@ -301,6 +316,10 @@ export class Issuer extends Construct {
 
     // No authorizer: everyone who calls an issuer has no token yet.
     const api = new apigateway.HttpApi(this, "Api", { apiName: name });
+    // AWS's own hostname for the API is its id, so a new API is a new URL, and the
+    // update procedure stops a change set that would replace or remove this one
+    // (bin/update.mjs).
+    (api.node.defaultChild as CfnResource).addMetadata(DURABLE, ISSUER_URL);
     this.url = api.apiEndpoint;
     // The program's route (crates/zae-tunnel-issuer/src/sign_in.rs, CALLBACK).
     this.gitHubCallback = `${this.url}/github/callback`;
