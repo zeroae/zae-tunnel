@@ -57,6 +57,8 @@ Each check was broken in the built `dist/sign-in.js`, one at a time, and the pag
 | A revocation that fails says so                                | 3, among them "in a page, a revocation that the page's origin may not call leaves the sign-out incomplete, and says so"                                       |
 | The tab is cleared first                                       | 8                                                                                                                                                             |
 | A token's `exp` where the answer has no `expires_in`           | "a token whose answer has no expires_in is held until its exp"                                                                                                |
+| `PageSignIn`'s members, as 0.1.x has them (a getter added)     | "PageSignIn keeps the API it had: its members, and the one function a Client takes"                                                                           |
+| No signature checked (a check added)                           | "a page checks no signature of a token: the broker's side does"                                                                                               |
 
 ## 3. The browser build
 
