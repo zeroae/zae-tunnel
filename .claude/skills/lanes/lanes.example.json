@@ -1,0 +1,151 @@
+{
+  "repository": "zeroae/zae-tunnel",
+  "port": 47651,
+  "workflow": "zae-tunnel-lane",
+  "provider": "claudeAgent",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "dryRunModel": "claude-haiku-5-5",
+  "branchPrefix": "e1/",
+  "spec": 257,
+  "specs": [
+    257
+  ],
+  "followUpLabels": [
+    "origin:review",
+    "origin:retro"
+  ],
+  "marks": {
+    "live": "test deployment|real service|real deployment|against the real",
+    "ownerStep": "^Live step at merge:\\s*(?!none\\b)\\S"
+  },
+  "rules": [
+    "Only the coordinator uses AWS, one ticket at a time, and only against the test deployment; its children never sign in to AWS. Before the first deploy or other write to AWS, pause and ask the owner: other lanes share that deployment, and a merge to main redeploys it.",
+    "A criterion whose proof needs `main` or the owner goes on the `Not run:` line."
+  ],
+  "steps": [
+    {
+      "title": "Registries: the wizard",
+      "note": "the one-time steps on each registry come first; a release signs in as itself",
+      "lanes": [
+        {
+          "id": "reg-wizard",
+          "spec": 257,
+          "title": "Registries: wizard and ADR",
+          "note": "first, so the owner can hold the names (#266)",
+          "tickets": [
+            265
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Registries",
+      "note": "spec #257; one pull request, since all three edit the release workflows",
+      "lanes": [
+        {
+          "id": "reg-release",
+          "spec": 257,
+          "title": "Registries in the release",
+          "note": "crates, npm, PyPI, then the pages",
+          "tickets": [
+            260,
+            261,
+            262,
+            263,
+            264,
+            267
+          ],
+          "after": [
+            "reg-wizard"
+          ]
+        },
+        {
+          "id": "own-names",
+          "kind": "owner",
+          "spec": 257,
+          "title": "Hold the names",
+          "note": "stage one of the wizard, on the owner's accounts",
+          "tickets": [
+            266
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Follow-ups",
+      "note": "started 2026-12-08 beside the running handbook lane",
+      "lanes": [
+        {
+          "id": "hb-followups",
+          "kind": "follow-ups",
+          "title": "Handbook follow-ups",
+          "note": "CDK snippets held to a synthesised example; may conflict with #204's package pages",
+          "tickets": [
+            225
+          ]
+        },
+        {
+          "id": "ci-suites",
+          "kind": "follow-ups",
+          "title": "CI and test suites",
+          "note": "not in E1; #221 is a measurement and needs triage",
+          "tickets": [
+            220,
+            221
+          ]
+        }
+      ]
+    },
+    {
+      "title": "After 0.1.0",
+      "note": "from the first release (#268); two pull requests side by side",
+      "lanes": [
+        {
+          "id": "rel-workflow",
+          "spec": 257,
+          "title": "Release workflow",
+          "note": "examples in two stages, then a stale deploy role found; #276 was built by #277 and waits only for the next release",
+          "tickets": [
+            272,
+            275
+          ]
+        },
+        {
+          "id": "rel-wizard-pages",
+          "spec": 257,
+          "title": "Wizard and install pages",
+          "note": "stage two keeps npm on the terminal; the pages say where 0.1.0 installs from",
+          "tickets": [
+            274,
+            279
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The first release, finished",
+      "note": "the owner's remaining steps on #268",
+      "lanes": [
+        {
+          "id": "own-release",
+          "kind": "owner",
+          "spec": 257,
+          "title": "First release",
+          "note": "left on #268: deprecate the npm 0.0.0 placeholders with your passkey (the crates are yanked). #282 bumps the version to 0.1.1 (pull request #283, merged after the full examples run on the owner's machine), then the tag v0.1.1, whose PyPI files are #276's live check",
+          "tickets": [
+            268,
+            276,
+            282
+          ],
+          "after": [
+            "reg-release",
+            "own-names",
+            "rel-workflow",
+            "rel-wizard-pages"
+          ]
+        }
+      ]
+    }
+  ]
+}

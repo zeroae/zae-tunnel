@@ -11,3 +11,5 @@ __pycache__
 /crates/zae-tunnel-python/python/zae_tunnel/_native.*
 # What MkDocs writes when it is run with no --site-dir (scripts/build-handbook.sh writes to target/).
 /site
+# The lanes board's plan, which each person keeps (.claude/skills/lanes/SKILL.md).
+/.claude/lanes.json
